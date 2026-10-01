@@ -81,6 +81,7 @@
     "tests/architecture/structural_boundaries/test_weapon_release_structure.py",
     "tests/architecture/tasking_contracts/test_decision_registry.py",
     "tests/architecture/tasking_contracts/test_failure_domains.py",
+    "tests/architecture/tasking_contracts/test_ground_scripted_registry.py",
     "tests/architecture/tasking_contracts/test_policy_contract.py",
     "tests/architecture/tasking_contracts/test_scenario_loader_runtime_contract.py",
     "tests/architecture/tasking_contracts/test_tasking_contracts_boundary.py"
