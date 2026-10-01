@@ -947,6 +947,7 @@ set(EF_TEST_SOURCES
     src/tests/test_air_ew_native.cpp
     src/tests/test_simulation_kernel_rng_stream.cpp
     src/tests/test_native_world_state_codec.cpp
+    src/tests/test_terrain_line_of_sight.cpp
 )
 
 add_executable(ef_test ${EF_TEST_SOURCES})
