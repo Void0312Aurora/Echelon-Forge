@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/resolved_experiment_input_lock_adr.md`
 Owner: `architecture/experiment-contracts`
-Last verified: `2026-10-22`
+Last verified: `2026-12-03`
 
 **Status:** proposed static/qualification projection; native composition and
 RunReceipt authorities remain canonical.
@@ -247,5 +247,67 @@ This does not permit arbitrary configuration changes under a policy label.
 Tests cover bounded CPU WorldBatch execution and owner contract failures under
 both feature builds. Full registered Air training, receipt-bound repeat and
 policy A/B on a CUDA-capable GPU host, production release authorization, and external durable
-availability require their own execution evidence. The lifecycle of this ADR
-remains proposed.
+availability require their own execution evidence.
+
+### Receipt projection field ownership, trust boundaries, and overhead audit (Issue #296)
+
+Issue #296 audited which fields in `ResolvedInputLock`, `native_runtime`,
+`receipt_binding`, `completion_evidence`, world scope, realized topology, and
+comparison axes are independently authoritative versus duplicated across
+projections, without relaxing any #251 fail-closed unknown-state gate.
+
+#### 1. Field-level ownership map
+
+| Projection field / section | Authoritative owner | Classification | Independent purpose / consolidation disposition |
+| --- | --- | --- | --- |
+| `input_lock` (`experiment_id`, `scenario`, `config`, `effective_seed_set`, `policy`, `dependencies`, `identity_digest`) | `ResolvedInputLock` / `ScenarioCompiler` | **Independently derived fact** (pre-run canonical closure) | Defines pre-run input identity strictly separate from execution truth; never mutated by native runtime or receipt join. |
+| `native_runtime` (`resolved_manifest_sha256`, `executable_graph_sha256`, `realized_topology_digest`, `host_mode`, `input_lock_semantics_executed`, optional `composition_evidence_sha256`, `topology_artifact_digest`, `world_scope_artifact_digest`) | Native `RuntimeFacade` / composition evidence export | **Digest reference & observed runtime facts** | Identifies native admitted composition and realized scheduler topology; **redundant `receipt_binding`, flat receipt fields, and `receipt_world_bindings` copies are stripped from newly joined `native_runtime` projections** (still checked if supplied on legacy inputs via `_validate_native_receipt_projection`). |
+| `completion_evidence.receipt_sha256` & `receipt_binding` (`receipt_id`, `run_id`, `attempt_id`, `backend_system_graph_sha256`, `validation_evidence_sha256`, `output_artifacts`, `durable_ack`) | Native `RunReceipt` (`validate_run_receipt`) | **Single joined value copy + canonical SHA-256 digest reference** | Sole location for receipt-derived identity and durable output bindings inside a joined projection; prevents cross-run/cross-artifact substitution. |
+| `completion_evidence.world_scope` (`host_boot_id`, `incarnation_epoch`, `world_epoch`, `world_ids`, `bindings`) | Native `RunReceipt` + `runtime-world-scope-binding` artifact | **Single joined value copy** | Maps expected batch world indices to receipt `world_ids`, boot ID, incarnation, and world epoch; no longer duplicated in `native_runtime.receipt_world_bindings`. |
+| `completion_evidence.outcome` (`schema_version`, `batch_generation_ref`, `result`, `worlds`, `expected_world_indices`, `recovery_admission`) | `#251` / `#210` `BatchOperationOutcome` | **Value copied (owner-issued outcome)** | Preserves #251 unknown/partial failure semantics; required so a failed/partial batch can never be treated as synchronized completion. |
+| `ResolvedInputLock._validated_receipt_sha256` | Process-local `join_run_receipt` validator | **Non-serialized provenance handle** | Proves the in-memory `ResolvedInputLock` passed owner validation in this process; deserialized or hand-constructed `status="completed"` documents cannot enter `compare_resolved_input_locks` without rejoining through owner receipt validation. |
+| Comparison axes (`scenario`, `config`, `policy`, `effective_seed_set`, `dependencies`, `native_runtime`, `completion_evidence`) | `compare_resolved_input_locks` | **Independently derived comparison decision** | Compares pre-run inputs and post-run owner evidence directly against read-only `lock.document` without deep-thawing; intentional axes (`policy`, `mechanisms`, `seeds`) can never override failed status, host mode, or unexecuted lock semantics. |
+
+#### 2. Trust-boundary check placement
+
+- **File / host trust boundary (`_load_canonical_receipt`, `join_run_receipt_path`, `assert_run_receipt_input_lock_path`)**: single shared canonical-byte loader rejects unreadable, non-UTF8, non-mapping, and non-canonical JSON before invoking `validate_run_receipt`; verifies referenced topology and world-scope artifact bytes, size, media type, retention, and SHA-256 against the receipt's `output_artifacts`.
+- **Join boundary (`join_run_receipt`)**: verifies detached receipt payload digest and schema through `validate_run_receipt`, binds `inputs.artifacts.resolved_input_lock` to `candidate.identity_digest`, validates optional legacy `native_runtime` receipt/world copies against the receipt, checks world index coverage and host boot/incarnation/world-epoch alignment, strips duplicate receipt fields from `native_runtime`, and stamps process-local `_validated_receipt_sha256`.
+- **Comparison boundary (`compare_resolved_input_locks`)**: requires `status == "completed"`, structural completeness of `completion_evidence`, exact `_validated_receipt_sha256 == completion_evidence["receipt_sha256"]` provenance, and consistency of any legacy `native_runtime` copies; never relaxes #251 unknown/partial failure segregation.
+
+#### 3. Measured storage, parsing, and revalidation overhead (2026-12-03)
+
+Measured on Windows 11 CPython 3.12 (`build-project-delivery-20261123`) using the
+registered `air_combat_1v1_f16c_scripted_red_world_batch_smoke_v1` input lock
+(seed `239`) and canonical `run_receipt.v1.json` envelope (5,986 bytes; 100
+samples after 5 warmups for join/compare, 50 samples for topology projection):
+
+- **Canonical joined projection storage**: **4,795 bytes → 3,975 bytes**
+  (**-820 bytes / -17.1%**) after consolidating receipt-binding and world-scope
+  copies out of `native_runtime` into the single `completion_evidence` section.
+- **Join + owner validation median latency**: **1.6476 ms** (`join_run_receipt`
+  including full `validate_run_receipt` verification).
+- **Comparison median latency**: **0.0327 ms** (`compare_resolved_input_locks`
+  operating directly on immutable `lock.document` without deep-thawing).
+- **Multi-world topology projection (`project_native_composition_evidence`)**
+  deduplicating identical per-world topology JSON strings via `dict.fromkeys`
+  while preserving exact world-count coverage checks:
+
+| World count | Naive per-world JSON parse + SHA-256 (median ms) | Deduplicated projection (median ms) | Speedup |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.0687 | 0.0695 | 1.0x |
+| 4 | 0.2809 | 0.0715 | 3.9x |
+| 16 | 1.1122 | 0.0732 | 15.2x |
+| 64 | 4.9074 | 0.0893 | 55.0x |
+
+#### 4. Adversarial rejection matrix (verified in `tests/experiment/test_resolved_input_lock.py`)
+
+Covered fail-closed negative cases: forged `status="completed"` (both direct
+construction and serialized round-trip without rejoining), changed world
+identities / world index order swap / missing world coverage, changed realized
+topology digest or mismatched world topology exports, missing or corrupted
+topology/world-scope artifact files or metadata drift, partial/unknown
+`BatchOperationOutcome` (`#251`), receipt/input-lock digest mismatch, legacy
+`native_runtime` receipt copy drift, and stale host boot / incarnation /
+world-epoch generations.
+
+The lifecycle of this ADR remains proposed.
