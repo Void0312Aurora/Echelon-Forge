@@ -8,10 +8,26 @@ class SimulationKernel;
 
 namespace runtime::contracts {
 
-// Shared codec entrypoints used by the maintained facade and host adapters.
-// They take the engine owner directly, so they are engine-side declarations,
-// not facade contracts. Implementations live with the native state codec and
-// preserve the existing state-owner validation rules.
+// Friend access carrier for SimulationKernel private state serialization.
+struct NativeWorldStateCodec {
+    [[nodiscard]] static std::string serialize_world(SimulationKernel &kernel);
+    [[nodiscard]] static bool restore_world(SimulationKernel &kernel,
+                                            const std::vector<std::uint8_t> &payload);
+    [[nodiscard]] static std::string serialize_rng(SimulationKernel &kernel);
+    [[nodiscard]] static bool restore_rng(SimulationKernel &kernel,
+                                          const std::vector<std::uint8_t> &payload);
+    [[nodiscard]] static std::string serialize_clock(SimulationKernel &kernel,
+                                                     std::uint64_t step_sequence,
+                                                     std::uint64_t barrier_sequence);
+    [[nodiscard]] static bool restore_clock(SimulationKernel &kernel,
+                                            const std::vector<std::uint8_t> &payload);
+    [[nodiscard]] static std::string serialize_scenario_settings(SimulationKernel &kernel);
+    [[nodiscard]] static bool restore_scenario_settings(SimulationKernel &kernel,
+                                                        const std::vector<std::uint8_t> &payload);
+};
+
+// Shared pure state-serialization entrypoints consumed by the maintained facade
+// and native branch cloning. Implementations live in src/core/engine/.
 [[nodiscard]] std::string serialize_native_world_state(SimulationKernel &kernel);
 [[nodiscard]] bool restore_native_world_state(SimulationKernel &kernel,
                                               const std::vector<std::uint8_t> &payload);

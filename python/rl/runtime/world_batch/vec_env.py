@@ -145,22 +145,6 @@ class WorldBatchVecEnv(
         execution_step_batch_prepare: bool = False,
         policy_observation_torch_bridge: bool = True,
         observation_return_mode: str = "copy",
-        production_rollout_path: str | None = None,
-        production_rollout_key: bytes | None = None,
-        production_rollout_key_path: str | None = None,
-        production_rollout_snapshot_reader: Callable[[], Mapping[str, Any]] | None = None,
-        require_production_admission: bool = False,
-        production_release_id: str | None = None,
-        production_manifest_sha256: str | None = None,
-        production_plan_sha256: str | None = None,
-        production_release_manifest_path: str | None = None,
-        production_run_receipt_path: str | None = None,
-        production_resolved_input_lock_path: str | None = None,
-        production_package_digest: str | None = None,
-        production_wheel_digest: str | None = None,
-        require_production_evidence_binding: bool = False,
-        native_run_recorder_config: dict[str, Any] | None = None,
-        native_run_recorder_reopener: Callable[[dict[str, Any]], Any] | None = None,
         action_wrapper_kwargs: dict[str, Any] | None = None,
         air_combat_post_launch_assessment_enabled: bool = False,
         air_combat_post_launch_assessment_stages: Sequence[str] | str | None = None,
@@ -252,29 +236,9 @@ class WorldBatchVecEnv(
             )
         )
         self._compiled_scenario = ScenarioCompiler.compile_path(self.scenario_path)
-        if native_run_recorder_config is not None and native_run_recorder_reopener is None:
-            raise ValueError("native_run_recorder_config requires native_run_recorder_reopener")
-        self._native_run_recorder_config = native_run_recorder_config
-        self._native_run_recorder_reopener = native_run_recorder_reopener
-        self.resolved_training_run = None
         self._runtime_adapter = _RuntimeFacadeAdapter(
             self.n_envs,
-            native_run_recorder_config=native_run_recorder_config,
             use_typed_observation_view=bool(use_typed_observation_view),
-            production_rollout_path=production_rollout_path,
-            production_rollout_key=production_rollout_key,
-            production_rollout_key_path=production_rollout_key_path,
-            production_rollout_snapshot_reader=production_rollout_snapshot_reader,
-            require_production_admission=bool(require_production_admission),
-            production_release_id=production_release_id,
-            production_manifest_sha256=production_manifest_sha256,
-            production_plan_sha256=production_plan_sha256,
-            production_release_manifest_path=production_release_manifest_path,
-            production_run_receipt_path=production_run_receipt_path,
-            production_resolved_input_lock_path=production_resolved_input_lock_path,
-            production_package_digest=production_package_digest,
-            production_wheel_digest=production_wheel_digest,
-            require_production_evidence_binding=bool(require_production_evidence_binding),
         )
         self._batch_apply_buffer = BatchWorldApplyBuffer(self.n_envs)
         self._worker_threads = None if worker_threads is None else max(0, int(worker_threads))
@@ -963,8 +927,6 @@ class WorldBatchVecEnv(
             # subsequent steps until an explicit full reset is published.
             if self._projection_failure_reason is None:
                 self._projection_failure_reason = f"step_wait failed ({type(exc).__name__})"
-            if getattr(self, "_native_run_recorder_config", None) is not None:
-                self._runtime_adapter.facade.fail_recorded_run(self._projection_failure_reason)
             raise
         finally:
             # Never replay the pending action after a failed, possibly mutating
@@ -980,8 +942,6 @@ class WorldBatchVecEnv(
             observations = self._reset_worlds_and_publish_observations()
         except BaseException as exc:
             self._projection_failure_reason = f"reset failed ({type(exc).__name__})"
-            if getattr(self, "_native_run_recorder_config", None) is not None:
-                self._runtime_adapter.facade.fail_recorded_run(self._projection_failure_reason)
             raise
         self._projection_failure_reason = None
         return observations
@@ -1077,29 +1037,12 @@ class WorldBatchVecEnv(
         self._reset_options()
         return observations
 
-    def mark_recorded_run_failed(self, reason: str) -> None:
-        if getattr(self, "_native_run_recorder_config", None) is None or self._closed:
-            return
-        if self._projection_failure_reason is None:
-            self._projection_failure_reason = str(reason or "training_incomplete_exit")
-        self._runtime_adapter.facade.fail_recorded_run(self._projection_failure_reason)
-
     def close(self) -> None:
         if self._closed:
             return
-        try:
-            if getattr(self, "_native_run_recorder_config", None) is not None:
-                if self._projection_failure_reason is not None:
-                    self._runtime_adapter.facade.fail_recorded_run(self._projection_failure_reason)
-                self._runtime_adapter.facade.finish_recorded_run()
-                reopener = getattr(self, "_native_run_recorder_reopener", None)
-                if reopener is None:
-                    raise RuntimeError("native_run_recorder_reopener_missing")
-                self.resolved_training_run = reopener(self._native_run_recorder_config)
-        finally:
-            self._clear_policy_observation_device_cache()
-            self._actions = None
-            self._closed = True
+        self._clear_policy_observation_device_cache()
+        self._actions = None
+        self._closed = True
 
     def get_images(self) -> Sequence[np.ndarray | None]:
         if self.render_mode != "rgb_array":

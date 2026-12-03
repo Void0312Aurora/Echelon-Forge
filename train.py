@@ -146,12 +146,6 @@ def _build_launch_decision_checkpoint_callback(deps, *, save_freq: int, save_pat
     )
 
 
-def _mark_training_env_failed(vec_env, reason: str) -> None:
-    marker = getattr(vec_env, "mark_recorded_run_failed", None)
-    if callable(marker):
-        marker(reason)
-
-
 def main() -> int:
     parser = build_train_arg_parser()
     args = parser.parse_args()
@@ -477,11 +471,7 @@ def main() -> int:
     finally:
         try:
             if not training_completed:
-                _mark_training_env_failed(vec_env, exit_failure_reason or "training_incomplete_exit")
-                try:
-                    vec_env.close()
-                except InputLockError:
-                    pass
+                vec_env.close()
         finally:
             if getattr(bootstrap, "exp_lock", None) is not None:
                 bootstrap.exp_lock.close()

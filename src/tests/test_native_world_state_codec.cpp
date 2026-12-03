@@ -1,0 +1,224 @@
+#include <doctest/doctest.h>
+
+#include "components/basic/common.h"
+#include "components/combat/common/weapon_common.h"
+#include "components/systems/sensor.h"
+#include "core/engine/native_world_state_codec.h"
+#include "core/engine/simulation_kernel.h"
+#include "core/interfaces/unit_factory.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+std::vector<std::uint8_t> to_bytes(const std::string &text) {
+    return {text.begin(), text.end()};
+}
+
+} // namespace
+
+TEST_SUITE("native_world_state_codec") {
+
+    TEST_CASE("world, RNG, clock, and scenario settings round-trip cleanly") {
+        SimulationKernel source;
+        SimulationKernel target;
+        source.reset(71);
+        target.reset(999);
+        source.set_time_step(0.05);
+        auto blue = source.spawn_unit(Side::Blue, "Aircraft", 100.0, 200.0, 5000.0, 0.0, 0.0, 0.0,
+                                      0.0, 180.0, 0.0);
+        REQUIRE(blue.is_valid());
+        source.step();
+        source.step();
+
+        const std::string world = runtime::contracts::serialize_native_world_state(source);
+        const std::string rng = runtime::contracts::serialize_native_rng_state(source);
+        const std::string clock = runtime::contracts::serialize_native_clock_state(source, 2, 3);
+        const std::string settings = runtime::contracts::serialize_native_scenario_settings(source);
+
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(world)));
+        REQUIRE(runtime::contracts::restore_native_rng_state(target, to_bytes(rng)));
+        REQUIRE(runtime::contracts::restore_native_clock_state(target, to_bytes(clock)));
+        REQUIRE(runtime::contracts::restore_native_scenario_settings(target, to_bytes(settings)));
+
+        CHECK(nlohmann::json::parse(runtime::contracts::serialize_native_world_state(target)) ==
+              nlohmann::json::parse(world));
+        CHECK(runtime::contracts::serialize_native_rng_state(target) == rng);
+        CHECK(runtime::contracts::serialize_native_clock_state(target, 2, 3) == clock);
+        CHECK(runtime::contracts::serialize_native_scenario_settings(target) == settings);
+    }
+
+    TEST_CASE("RWR approach warnings rebind all entity references in the destination world") {
+        using json = nlohmann::json;
+        SimulationKernel source;
+        SimulationKernel target;
+        source.reset(71);
+        target.reset(72);
+        auto owner = source.spawn_unit(Side::Blue, "Aircraft", 0, 0, 5000, 0, 0, 0, 0, 0, 0);
+        auto launcher = source.spawn_unit(Side::Red, "Aircraft", 1000, 0, 5000, 0, 0, 0, 0, 0, 0);
+        auto inbound = source.spawn_unit(Side::Red, "Aircraft", 500, 0, 5000, 0, 0, 0, 0, 0, 0);
+        REQUIRE(owner.is_valid());
+        REQUIRE(launcher.is_valid());
+        REQUIRE(inbound.is_valid());
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity(launcher.id()).set_name("EWLauncher");
+            lease.world().entity(inbound.id()).set_name("EWInbound");
+            RWR rwr{};
+            rwr.sensitivity_dbm = -82.0;
+            rwr.detected_radar_ids = {launcher.id()};
+            rwr.locking_radar_ids = {launcher.id()};
+            rwr.missile_launch_source_ids = {launcher.id()};
+            rwr.is_missile_launch = true;
+            rwr.missile_approach_warnings = {{launcher.id(), inbound.id(), 37.5}};
+            lease.world().entity(owner.id()).set_name("EWOwner").set<RWR>(rwr);
+        }
+        {
+            auto lease = target.acquire_world_lease();
+            for (int index = 0; index < 3; ++index) {
+                REQUIRE(lease.world().entity().is_valid());
+            }
+        }
+        const auto current = runtime::contracts::serialize_native_world_state(source);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(current)));
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(current)));
+        {
+            auto lease = target.acquire_world_lease();
+            const auto target_owner = lease.world().lookup("EWOwner");
+            const auto target_launcher = lease.world().lookup("EWLauncher");
+            const auto target_inbound = lease.world().lookup("EWInbound");
+            REQUIRE(target_owner.is_valid());
+            REQUIRE(target_launcher.is_valid());
+            REQUIRE(target_inbound.is_valid());
+            CHECK(target_launcher.id() != launcher.id());
+            CHECK(target_inbound.id() != inbound.id());
+            const auto *rwr = target_owner.get<RWR>();
+            REQUIRE(rwr != nullptr);
+            CHECK(rwr->sensitivity_dbm == -82.0);
+            CHECK(rwr->is_missile_launch);
+            REQUIRE(rwr->detected_radar_ids.size() == 1);
+            CHECK(rwr->detected_radar_ids.front() == target_launcher.id());
+            REQUIRE(rwr->locking_radar_ids.size() == 1);
+            CHECK(rwr->locking_radar_ids.front() == target_launcher.id());
+            REQUIRE(rwr->missile_launch_source_ids.size() == 1);
+            CHECK(rwr->missile_launch_source_ids.front() == target_launcher.id());
+            REQUIRE(rwr->missile_approach_warnings.size() == 1);
+            const auto &warning = rwr->missile_approach_warnings.front();
+            CHECK(warning.source_id == target_launcher.id());
+            CHECK(warning.missile_id == target_inbound.id());
+            CHECK(warning.bearing_deg == 37.5);
+        }
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(target)) ==
+              json::parse(current));
+    }
+
+    TEST_CASE("world serialization preserves identically named ChildOf station children across "
+              "multiple aircraft without Flecs name collisions") {
+        using json = nlohmann::json;
+        const std::string db_path = "examples/config/database";
+        SimulationKernel source;
+        REQUIRE(source.load_database(db_path));
+        source.reset(239);
+        const auto blue = source.spawn_unit(Side::Blue, "F-16C_Block50", 0.0, 0.0, 1200.0, 0.0, 0.0,
+                                            0.0, 0.0, 180.0, 0.0);
+        const auto red = source.spawn_unit(Side::Red, "F-16C_Block50", 0.0, 8000.0, 1200.0, 180.0,
+                                           0.0, 0.0, 0.0, -180.0, 0.0);
+        REQUIRE(blue.is_valid());
+        REQUIRE(red.is_valid());
+
+        const std::string serialized = runtime::contracts::serialize_native_world_state(source);
+        const auto parsed = json::parse(serialized);
+        REQUIRE(parsed.contains("child_of"));
+        CHECK(parsed.at("child_of").size() >= 4);
+
+        std::size_t blue_station_children = 0;
+        std::size_t red_station_children = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity(blue.id()).children([&](flecs::entity child) {
+                const char *cname = ecs_get_name(lease.world().c_ptr(), child.id());
+                if (cname != nullptr && std::string(cname).find("F-16C_Block50_Stn_") == 0) {
+                    ++blue_station_children;
+                }
+            });
+            lease.world().entity(red.id()).children([&](flecs::entity child) {
+                const char *cname = ecs_get_name(lease.world().c_ptr(), child.id());
+                if (cname != nullptr && std::string(cname).find("F-16C_Block50_Stn_") == 0) {
+                    ++red_station_children;
+                }
+            });
+        }
+        CHECK(blue_station_children >= 2);
+        CHECK(red_station_children == blue_station_children);
+
+        SimulationKernel target;
+        REQUIRE(target.load_database(db_path));
+        target.reset(999);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(serialized)));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(target)) == parsed);
+
+        std::size_t restored_station_children = 0;
+        {
+            auto lease = target.acquire_world_lease();
+            lease.world().query<SimObject, Munition>().each(
+                [&](flecs::entity child, const SimObject &, const Munition &) {
+                    const char *cname = ecs_get_name(lease.world().c_ptr(), child.id());
+                    if (cname != nullptr && std::string(cname).find("F-16C_Block50_Stn_") == 0 &&
+                        ecs_get_target(lease.world().c_ptr(), child.id(), EcsChildOf, 0) != 0) {
+                        ++restored_station_children;
+                    }
+                });
+        }
+        CHECK(restored_station_children == blue_station_children + red_station_children);
+    }
+
+    TEST_CASE("world serialization clears destroyed entity track references while rejecting live "
+              "non-SimObject escapes and fabricated ids") {
+        using json = nlohmann::json;
+        SimulationKernel source;
+        source.reset(239);
+        const auto blue = source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 1200.0, 0.0, 0.0, 0.0,
+                                            0.0, 180.0, 0.0);
+        const auto ephemeral = source.spawn_unit(Side::Red, "Aircraft", 0.0, 5000.0, 1200.0, 180.0,
+                                                 0.0, 0.0, 0.0, -180.0, 0.0);
+        REQUIRE(blue.is_valid());
+        REQUIRE(ephemeral.is_valid());
+        Detection track{};
+        track.target_id = ephemeral.id();
+        track.range = 5000.0;
+        track.signal_strength = 1.0;
+        source.set_contact_list(blue.id(), {track});
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity(ephemeral.id()).destruct();
+        }
+
+        const std::string serialized = runtime::contracts::serialize_native_world_state(source);
+        SimulationKernel target;
+        target.reset(999);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(serialized)));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(target)) ==
+              json::parse(serialized));
+
+        std::uint64_t non_sim_id = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            non_sim_id = lease.world().entity().id();
+        }
+        track.target_id = non_sim_id;
+        source.set_contact_list(blue.id(), {track});
+        CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(source),
+                        std::runtime_error);
+
+        track.target_id = 999999999ULL;
+        source.set_contact_list(blue.id(), {track});
+        CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(source),
+                        std::runtime_error);
+    }
+
+} // TEST_SUITE

@@ -50,8 +50,8 @@ namespace runtime::providers {
 class DefaultSimulationComposition;
 }
 
-namespace runtime::host::integration {
-class SimulationKernelStateOwnerBridge;
+namespace runtime::contracts {
+struct NativeWorldStateCodec;
 }
 
 struct ExactStepStageDescriptor {
@@ -357,7 +357,7 @@ class SimulationKernel {
 
   private:
     friend class SimulationKernelCompositionTestAccess;
-    friend class runtime::host::integration::SimulationKernelStateOwnerBridge;
+    friend struct runtime::contracts::NativeWorldStateCodec;
     void ensure_active(const char *operation) const;
     void ensure_state_transfer_component_reflection();
     // The in-place composition rebuild is retired from the production API.

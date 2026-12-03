@@ -1,4 +1,4 @@
-#include "simulation_kernel_state_owner_adapters.h"
+#include "core/engine/native_world_state_codec.h"
 
 #include "core/engine/state_transfer_component_reflection.h"
 
@@ -10,8 +10,6 @@
 #include "components/domains/air/combat/damage_air.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
-#include "runtime/contracts/backend_profile_contracts.h"
-#include "core/engine/native_world_state_codec.h"
 
 #include <flecs/addons/json.h>
 #include <nlohmann/json.hpp>
@@ -39,7 +37,7 @@
 extern "C" void ef_flecs_restore_clock(ecs_world_t *world, double world_time_total,
                                        int64_t frame_count_total);
 
-namespace runtime::host::integration {
+namespace runtime::contracts {
 
 namespace {
 
@@ -1183,189 +1181,6 @@ bool decode_entity_references(
     }
     return true;
 }
-#ifndef EF_RUNTIME_KERNEL_STATE_CODEC_ONLY
-std::string identity_text(const RuntimeIdentity128 &identity) {
-    return std::to_string(identity.high) + ":" + std::to_string(identity.low);
-}
-
-std::string
-transaction_id(std::string_view transaction_namespace, const RuntimeStateTransferProfile &profile,
-               const RuntimeIncarnationRef &source_slot, const RuntimeStateCensusEntry &entry,
-               const RuntimeIdentity128 &candidate_identity, std::string_view payload_sha256) {
-    const std::string material =
-        std::string(transaction_namespace) + "|" + profile.profile_id + "|" +
-        std::to_string(profile.profile_generation) + "|" + profile.source_plan_sha256 + "|" +
-        profile.target_plan_sha256 + "|" + identity_text(source_slot.host.host_id) + "|" +
-        identity_text(source_slot.host.boot_id) + "|" +
-        std::to_string(source_slot.incarnation_epoch) + "|" +
-        std::string(runtime_state_category_name(entry.category)) + "|" +
-        std::to_string(entry.step_sequence) + "|" + std::to_string(entry.barrier_sequence) + "|" +
-        identity_text(candidate_identity) + "|" + std::string(payload_sha256);
-    const std::vector<std::uint8_t> material_bytes(material.begin(), material.end());
-    return runtime_state_payload_sha256(material_bytes);
-}
-
-std::string replay_evidence(std::string_view label, std::string_view payload_sha256,
-                            const RuntimeEpisodeCoordinatorSnapshot &barrier) {
-    const std::string material = std::string(label) + "|" + std::string(payload_sha256) + "|" +
-                                 std::to_string(barrier.step_sequence) + "|" +
-                                 std::to_string(barrier.barrier_sequence);
-    return runtime_state_payload_sha256(bytes(material));
-}
-
-std::string explicit_policy_payload(SimulationKernel &kernel, RuntimeStateCategory category,
-                                    const RuntimeStateOwnerExportContext &context) {
-    const auto &barrier = context.barrier_snapshot;
-    std::ostringstream output;
-    switch (category) {
-    case RuntimeStateCategory::PythonLoaderControllerCaches:
-        output << "python-mirror-rederive.v2\n"
-               << "disposition=rederive\n"
-               << "source_authority=native-ecs-command-episode\n"
-               << "target_action=discard-and-rebuild\n"
-               << "cache_transfer=forbidden\n"
-               << "resolved_plan_sha256=" << kernel.resolved_composition_sha256() << '\n'
-               << "source_step_sequence=" << barrier.step_sequence << '\n'
-               << "source_barrier_sequence=" << barrier.barrier_sequence << '\n';
-        break;
-    case RuntimeStateCategory::BackendDeviceAllocationsLeases:
-        output << "backend-resource-rederive.v2\n"
-               << "disposition=rederive\n"
-               << "backend_profile_id="
-               << runtime::backend_profiles::kBackendProfileIdCpuExactReference << '\n'
-               << "raw_handle_transfer=forbidden\n"
-               << "target_action=rehydrate-from-closed-plan\n"
-               << "source_release=host-draining-after-publication\n"
-               << "resolved_plan_sha256=" << kernel.resolved_composition_sha256() << '\n'
-               << "source_step_sequence=" << barrier.step_sequence << '\n'
-               << "source_barrier_sequence=" << barrier.barrier_sequence << '\n';
-        break;
-    case RuntimeStateCategory::InFlightRequestsResults:
-        if (!context.cooperative_cancellation_acknowledged) {
-            throw std::runtime_error(
-                "in-flight drain receipt requires host cancellation acknowledgement");
-        }
-        output << "in-flight-drain.v2\n"
-               << "disposition=drain\n"
-               << "truth_mutating_remaining=0\n"
-               << "read_only_result_leases=" << context.source_read_only_result_leases << '\n'
-               << "late_result_policy=source-slot-fenced-drain\n"
-               << "cancellation_acknowledged=1\n"
-               << "source_step_sequence=" << barrier.step_sequence << '\n'
-               << "source_barrier_sequence=" << barrier.barrier_sequence << '\n';
-        break;
-    case RuntimeStateCategory::ExternalSideEffects:
-        output << "side-effect-outbox.v2\n"
-               << "disposition=not-applicable\n"
-               << "external_receipt_count=0\n"
-               << "policy=no-external-outbox-owned-by-simulation-kernel\n";
-        break;
-    case RuntimeStateCategory::DiagnosticsTelemetry:
-        output << "telemetry-rederive.v2\n"
-               << "disposition=rederive\n"
-               << "continuity=reset-at-target\n"
-               << "resolved_plan_sha256=" << kernel.resolved_composition_sha256() << '\n'
-               << "source_step_sequence=" << barrier.step_sequence << '\n'
-               << "source_barrier_sequence=" << barrier.barrier_sequence << '\n';
-        break;
-    default:
-        throw std::runtime_error("state category has no explicit policy payload");
-    }
-    return output.str();
-}
-
-struct StagedImport {
-    SimulationKernel *kernel = nullptr;
-    RuntimeStateCategory category = RuntimeStateCategory::CompositionProviderSystemGraph;
-    std::vector<std::uint8_t> source_payload;
-    std::vector<std::uint8_t> before_payload;
-    std::uint64_t step_sequence = 0;
-    std::uint64_t barrier_sequence = 0;
-    std::size_t source_read_only_result_leases = 0;
-    bool cooperative_cancellation_acknowledged = false;
-    bool episode_barrier_validated = false;
-    RuntimeEpisodeCoordinatorSnapshot episode_barrier;
-    std::function<bool()> rederive_python_caches;
-    std::function<std::vector<std::uint8_t>()> snapshot_python_caches;
-    std::function<bool(const std::vector<std::uint8_t> &)> rollback_python_caches;
-    std::function<RuntimeStateOwnerImportTransactionPhase(const std::vector<std::uint8_t> &)>
-        recover_python_caches;
-    bool python_caches_applied = false;
-};
-
-bool is_lower_hex_sha256(std::string_view value) {
-    return value.size() == 64 && std::all_of(value.begin(), value.end(), [](char character) {
-               return (character >= '0' && character <= '9') ||
-                      (character >= 'a' && character <= 'f');
-           });
-}
-
-bool parse_prefixed_uint64(std::string_view line, std::string_view prefix, std::uint64_t *value) {
-    if (value == nullptr || !line.starts_with(prefix)) {
-        return false;
-    }
-    const std::string_view encoded = line.substr(prefix.size());
-    const auto parsed = std::from_chars(encoded.data(), encoded.data() + encoded.size(), *value);
-    return parsed.ec == std::errc{} && parsed.ptr == encoded.data() + encoded.size();
-}
-
-std::vector<std::string> policy_lines(std::string_view encoded) {
-    std::istringstream input{std::string(encoded)};
-    std::vector<std::string> lines;
-    for (std::string line; std::getline(input, line);) {
-        lines.push_back(std::move(line));
-    }
-    return lines;
-}
-
-bool decode_rederive_policy(std::string_view encoded, std::string_view header,
-                            const std::vector<std::string_view> &fixed_lines,
-                            std::uint64_t expected_step_sequence,
-                            std::uint64_t expected_barrier_sequence) {
-    const auto lines = policy_lines(encoded);
-    const std::size_t plan_index = 1 + fixed_lines.size();
-    if (lines.size() != plan_index + 3 || lines.front() != header) {
-        return false;
-    }
-    for (std::size_t index = 0; index < fixed_lines.size(); ++index) {
-        if (lines[index + 1] != fixed_lines[index]) {
-            return false;
-        }
-    }
-    const auto &plan = lines[plan_index];
-    if (!plan.starts_with("resolved_plan_sha256=") ||
-        !is_lower_hex_sha256(
-            std::string_view(plan).substr(std::string_view("resolved_plan_sha256=").size()))) {
-        return false;
-    }
-    std::uint64_t decoded_step = 0;
-    std::uint64_t decoded_barrier = 0;
-    return parse_prefixed_uint64(lines[plan_index + 1], "source_step_sequence=", &decoded_step) &&
-           parse_prefixed_uint64(lines[plan_index + 2],
-                                 "source_barrier_sequence=", &decoded_barrier) &&
-           decoded_step == expected_step_sequence && decoded_barrier == expected_barrier_sequence;
-}
-
-bool decode_in_flight_policy(std::string_view encoded, std::size_t expected_read_only_result_leases,
-                             std::uint64_t expected_step_sequence,
-                             std::uint64_t expected_barrier_sequence) {
-    const auto lines = policy_lines(encoded);
-    if (lines.size() != 8 || lines[0] != "in-flight-drain.v2" || lines[1] != "disposition=drain" ||
-        lines[2] != "truth_mutating_remaining=0" ||
-        lines[4] != "late_result_policy=source-slot-fenced-drain" ||
-        lines[5] != "cancellation_acknowledged=1") {
-        return false;
-    }
-    std::uint64_t read_only_result_leases = 0;
-    std::uint64_t step_sequence = 0;
-    std::uint64_t barrier_sequence = 0;
-    return parse_prefixed_uint64(lines[3], "read_only_result_leases=", &read_only_result_leases) &&
-           read_only_result_leases == expected_read_only_result_leases &&
-           parse_prefixed_uint64(lines[6], "source_step_sequence=", &step_sequence) &&
-           parse_prefixed_uint64(lines[7], "source_barrier_sequence=", &barrier_sequence) &&
-           step_sequence == expected_step_sequence && barrier_sequence == expected_barrier_sequence;
-}
-#endif // EF_RUNTIME_KERNEL_STATE_CODEC_ONLY
 
 bool decode_rng_state(std::string_view encoded, DecodedRngState *decoded) {
     if (decoded == nullptr) {
@@ -1415,42 +1230,6 @@ bool decode_clock_state(std::string_view encoded, DecodedClockState *decoded) {
     return true;
 }
 
-#ifndef EF_RUNTIME_KERNEL_STATE_CODEC_ONLY
-bool decode_episode_barrier(std::string_view encoded, RuntimeEpisodeCoordinatorSnapshot *decoded) {
-    if (decoded == nullptr) {
-        return false;
-    }
-    std::istringstream input{std::string(encoded)};
-    std::string header;
-    unsigned int phase = 0;
-    RuntimeEpisodeCoordinatorSnapshot candidate;
-    if (!std::getline(input, header) || header != "episode-barrier.v2" ||
-        !(input >> candidate.episode.world.incarnation.host.host_id.high >>
-          candidate.episode.world.incarnation.host.host_id.low >>
-          candidate.episode.world.incarnation.host.boot_id.high >>
-          candidate.episode.world.incarnation.host.boot_id.low >>
-          candidate.episode.world.incarnation.incarnation_epoch >>
-          candidate.episode.world.world_slot >> candidate.episode.world.world_generation >>
-          candidate.episode.episode_id.high >> candidate.episode.episode_id.low >>
-          candidate.episode.episode_generation >> phase >> candidate.step_sequence >>
-          candidate.barrier_sequence >> candidate.snapshot_id.high >> candidate.snapshot_id.low >>
-          candidate.snapshot_sha256)) {
-        return false;
-    }
-    input >> std::ws;
-    if (!input.eof() ||
-        (phase != static_cast<unsigned int>(RuntimeEpisodePhase::ReplacementBarrier) &&
-         phase != static_cast<unsigned int>(RuntimeEpisodePhase::BranchBarrier)) ||
-        !candidate.episode.well_formed() || candidate.barrier_sequence == 0 ||
-        !candidate.snapshot_id.well_formed() || !is_lower_hex_sha256(candidate.snapshot_sha256)) {
-        return false;
-    }
-    candidate.phase = static_cast<RuntimeEpisodePhase>(phase);
-    *decoded = std::move(candidate);
-    return true;
-}
-#endif // EF_RUNTIME_KERNEL_STATE_CODEC_ONLY
-
 } // namespace
 
 // The world-level identity singleton travels with the entities it numbers:
@@ -1494,8 +1273,7 @@ static bool identity_covers_serials(const nlohmann::json &document,
     return true;
 }
 
-#ifndef EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY
-std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &kernel) {
+std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_world");
     // Register transfer reflection lazily so the ordinary simulation path
@@ -1809,8 +1587,6 @@ std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &
     return document.dump();
 }
 
-#endif // EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY
-
 static bool validate_component_payload(ecs_world_t *world, std::string_view component_name,
                                        const nlohmann::json &decoded_value) {
     if (world == nullptr) {
@@ -2059,9 +1835,8 @@ static bool normalize_legacy_ecs_ground_commands(nlohmann::json &document) {
     return true;
 }
 
-#ifndef EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY
-bool SimulationKernelStateOwnerBridge::restore_world(SimulationKernel &kernel,
-                                                     const std::vector<std::uint8_t> &payload) {
+bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
+                                          const std::vector<std::uint8_t> &payload) {
     // Validate and stage the complete document before mutating the live ECS.
     // A defensive pre-image lets the fault-injection edges below restore the
     // exact source world if Flecs rejects a mutation after deletion/creation.
@@ -2369,10 +2144,7 @@ bool SimulationKernelStateOwnerBridge::restore_world(SimulationKernel &kernel,
     return restored;
 }
 
-#endif // EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY
-
-#ifndef EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY
-std::string SimulationKernelStateOwnerBridge::serialize_rng(SimulationKernel &kernel) {
+std::string NativeWorldStateCodec::serialize_rng(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_rng");
     std::ostringstream output;
@@ -2380,8 +2152,8 @@ std::string SimulationKernelStateOwnerBridge::serialize_rng(SimulationKernel &ke
     return output.str();
 }
 
-bool SimulationKernelStateOwnerBridge::restore_rng(SimulationKernel &kernel,
-                                                   const std::vector<std::uint8_t> &payload) {
+bool NativeWorldStateCodec::restore_rng(SimulationKernel &kernel,
+                                        const std::vector<std::uint8_t> &payload) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_rng");
     DecodedRngState restored;
@@ -2393,9 +2165,9 @@ bool SimulationKernelStateOwnerBridge::restore_rng(SimulationKernel &kernel,
     return true;
 }
 
-std::string SimulationKernelStateOwnerBridge::serialize_clock(SimulationKernel &kernel,
-                                                              std::uint64_t step_sequence,
-                                                              std::uint64_t barrier_sequence) {
+std::string NativeWorldStateCodec::serialize_clock(SimulationKernel &kernel,
+                                                   std::uint64_t step_sequence,
+                                                   std::uint64_t barrier_sequence) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_clock");
     const ecs_world_info_t *info = ecs_get_world_info(kernel.ecs.c_ptr());
@@ -2412,8 +2184,8 @@ std::string SimulationKernelStateOwnerBridge::serialize_clock(SimulationKernel &
     return output.str();
 }
 
-bool SimulationKernelStateOwnerBridge::restore_clock(SimulationKernel &kernel,
-                                                     const std::vector<std::uint8_t> &payload) {
+bool NativeWorldStateCodec::restore_clock(SimulationKernel &kernel,
+                                          const std::vector<std::uint8_t> &payload) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_clock");
     DecodedClockState restored;
@@ -2432,852 +2204,41 @@ bool SimulationKernelStateOwnerBridge::restore_clock(SimulationKernel &kernel,
     kernel.world_state_mutated_ = true;
     return true;
 }
-#endif // EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY
-
-#ifndef EF_RUNTIME_KERNEL_STATE_CODEC_ONLY
-std::string SimulationKernelStateOwnerBridge::serialize_episode_barrier(
-    const RuntimeEpisodeCoordinatorSnapshot &barrier) {
-    if ((barrier.phase != RuntimeEpisodePhase::ReplacementBarrier &&
-         barrier.phase != RuntimeEpisodePhase::BranchBarrier) ||
-        !barrier.episode.well_formed() || barrier.barrier_sequence == 0 ||
-        !barrier.snapshot_id.well_formed() || !is_lower_hex_sha256(barrier.snapshot_sha256)) {
-        throw std::runtime_error("episode owner requires a well-formed native episode barrier");
-    }
-    std::ostringstream output;
-    output << "episode-barrier.v2\n"
-           << barrier.episode.world.incarnation.host.host_id.high << '\n'
-           << barrier.episode.world.incarnation.host.host_id.low << '\n'
-           << barrier.episode.world.incarnation.host.boot_id.high << '\n'
-           << barrier.episode.world.incarnation.host.boot_id.low << '\n'
-           << barrier.episode.world.incarnation.incarnation_epoch << '\n'
-           << barrier.episode.world.world_slot << '\n'
-           << barrier.episode.world.world_generation << '\n'
-           << barrier.episode.episode_id.high << '\n'
-           << barrier.episode.episode_id.low << '\n'
-           << barrier.episode.episode_generation << '\n'
-           << static_cast<unsigned int>(barrier.phase) << '\n'
-           << barrier.step_sequence << '\n'
-           << barrier.barrier_sequence << '\n'
-           << barrier.snapshot_id.high << '\n'
-           << barrier.snapshot_id.low << '\n'
-           << barrier.snapshot_sha256 << '\n';
-    return output.str();
-}
-
-std::string SimulationKernelStateOwnerBridge::serialize_composition(SimulationKernel &kernel) {
-    return std::string("composition.v2\n") + kernel.requested_composition_sha256() + "\n" +
-           kernel.resolved_composition_sha256() + "\n" +
-           kernel.executable_composition_graph_sha256() + "\n";
-}
-
-const std::set<std::string_view> &delayed_component_owners() {
-    static const std::set<std::string_view> components{
-        "PendingMovementCommand", "PendingActionCommand", "PendingMissionCommand",
-        "MissionCommandPendingQueue", "ComponentDamageState"};
-    return components;
-}
-
-const std::set<std::string_view> &command_component_owners() {
-    static const std::set<std::string_view> components{
-        "MovementCommand", "ActionCommand", "MissionCommandControlState",
-        "MissionCommand",  "CommandLink",   "CommandLag",
-        "LaggedCommand",   "PilotAction",   "TaskOrder",
-        "LeaderIntent",    "PilotReport",   "PilotWeaponReleaseState"};
-    return components;
-}
-
-const std::set<std::string_view> &episode_component_owners() {
-    static const std::set<std::string_view> components{"Score",
-                                                       "Health",
-                                                       "GroundState",
-                                                       "PlatformDamageState",
-                                                       "AircraftDamageState",
-                                                       "StructuralBreakupState",
-                                                       "Lifetime"};
-    return components;
-}
-
-std::string component_subset_schema(RuntimeStateCategory category) {
-    switch (category) {
-    case RuntimeStateCategory::DelayedEventsQueues:
-        return "delayed-owner.v2";
-    case RuntimeStateCategory::CommandsLinksPendingIntent:
-        return "command-owner.v2";
-    case RuntimeStateCategory::EpisodeRewardTermination:
-        return "episode-owner.v3";
-    default:
-        throw std::runtime_error("state category has no component subset schema");
-    }
-}
-
-const std::set<std::string_view> &component_subset_owners(RuntimeStateCategory category) {
-    switch (category) {
-    case RuntimeStateCategory::DelayedEventsQueues:
-        return delayed_component_owners();
-    case RuntimeStateCategory::CommandsLinksPendingIntent:
-        return command_component_owners();
-    case RuntimeStateCategory::EpisodeRewardTermination:
-        return episode_component_owners();
-    default:
-        throw std::runtime_error("state category has no component subset owner");
-    }
-}
-
-std::string serialize_component_subset(SimulationKernel &kernel, RuntimeStateCategory category,
-                                       std::uint64_t step_sequence,
-                                       std::uint64_t barrier_sequence) {
-    auto document =
-        nlohmann::json::parse(SimulationKernelStateOwnerBridge::serialize_world(kernel));
-    const auto &owners = component_subset_owners(category);
-    for (auto &result : document.at("results")) {
-        auto &components = result.at("components");
-        for (auto iterator = components.begin(); iterator != components.end();) {
-            if (!owners.contains(iterator.key())) {
-                iterator = components.erase(iterator);
-            } else {
-                ++iterator;
-            }
-        }
-        result.erase("tags");
-    }
-    // Component-subset owners intentionally carry only their selected
-    // components; hierarchy closure and the identity singleton belong to the
-    // ECS truth owner.
-    document.erase("child_of");
-    document.erase("identity");
-    document["owner_schema"] = component_subset_schema(category);
-    document["step_sequence"] = step_sequence;
-    document["barrier_sequence"] = barrier_sequence;
-    return document.dump();
-}
-
-bool decode_component_subset_metadata(std::string_view payload, RuntimeStateCategory category,
-                                      std::uint64_t expected_step_sequence,
-                                      std::uint64_t expected_barrier_sequence);
-
-std::string serialize_episode_owner(SimulationKernel &kernel,
-                                    const RuntimeEpisodeCoordinatorSnapshot &barrier) {
-    auto document = nlohmann::json::parse(
-        serialize_component_subset(kernel, RuntimeStateCategory::EpisodeRewardTermination,
-                                   barrier.step_sequence, barrier.barrier_sequence));
-    document["episode_barrier"] =
-        SimulationKernelStateOwnerBridge::serialize_episode_barrier(barrier);
-    return document.dump();
-}
-
-bool decode_episode_owner(std::string_view payload, const RuntimeStateCensusEntry &entry,
-                          RuntimeEpisodeCoordinatorSnapshot *barrier) {
-    if (barrier == nullptr ||
-        !decode_component_subset_metadata(payload, RuntimeStateCategory::EpisodeRewardTermination,
-                                          entry.step_sequence, entry.barrier_sequence)) {
-        return false;
-    }
-    try {
-        const auto document = nlohmann::json::parse(payload);
-        return document.contains("episode_barrier") && document.at("episode_barrier").is_string() &&
-               decode_episode_barrier(document.at("episode_barrier").get_ref<const std::string &>(),
-                                      barrier);
-    } catch (const nlohmann::json::exception &) {
-        return false;
-    }
-}
-
-bool decode_component_subset_metadata(std::string_view payload, RuntimeStateCategory category,
-                                      std::uint64_t expected_step_sequence,
-                                      std::uint64_t expected_barrier_sequence) {
-    try {
-        const auto document = nlohmann::json::parse(payload);
-        const bool episode = category == RuntimeStateCategory::EpisodeRewardTermination;
-        const bool keys_valid =
-            episode ? only_object_keys(document, {"results", "owner_schema", "step_sequence",
-                                                  "barrier_sequence", "episode_barrier"})
-                    : only_object_keys(document, {"results", "owner_schema", "step_sequence",
-                                                  "barrier_sequence"});
-        return keys_valid && document.size() == (episode ? 5 : 4) && document.contains("results") &&
-               document.at("results").is_array() &&
-               document.value("owner_schema", "") == component_subset_schema(category) &&
-               document.value("step_sequence", std::uint64_t{0}) == expected_step_sequence &&
-               document.value("barrier_sequence", std::uint64_t{0}) == expected_barrier_sequence;
-    } catch (const nlohmann::json::exception &) {
-        return false;
-    }
-}
-
-bool restore_component_subset(SimulationKernel &kernel, RuntimeStateCategory category,
-                              const std::vector<std::uint8_t> &payload,
-                              std::uint64_t expected_step_sequence,
-                              std::uint64_t expected_barrier_sequence) {
-    static thread_local bool rollback_in_progress = false;
-    const bool rollback_enabled = !rollback_in_progress;
-    std::vector<std::uint8_t> before_payload;
-    if (rollback_enabled) {
-        try {
-            before_payload = bytes(serialize_component_subset(
-                kernel, category, expected_step_sequence, expected_barrier_sequence));
-        } catch (...) {
-            return false;
-        }
-    }
-    bool restored = false;
-    try {
-        restored = [&]() {
-            auto lease = kernel.acquire_world_lease();
-            auto &ecs = lease.world();
-            const std::string encoded = text(payload);
-            if (!decode_component_subset_metadata(encoded, category, expected_step_sequence,
-                                                  expected_barrier_sequence)) {
-                return false;
-            }
-            const auto document = nlohmann::json::parse(encoded);
-            const auto &owners = component_subset_owners(category);
-            std::unordered_map<std::string, std::uint64_t> target_entities;
-            for (const auto &result : document.at("results")) {
-                if (!only_object_keys(result, {"name", "pairs", "components"}) ||
-                    !result.contains("name") || !result.at("name").is_string() ||
-                    !result.contains("components") || !result.at("components").is_object() ||
-                    (result.contains("pairs") && !result.at("pairs").empty())) {
-                    return false;
-                }
-                for (auto iterator = result.at("components").begin();
-                     iterator != result.at("components").end(); ++iterator) {
-                    if (!owners.contains(iterator.key())) {
-                        return false;
-                    }
-                }
-                const auto &name = result.at("name").get_ref<const std::string &>();
-                const auto entity = ecs.lookup(name.c_str());
-                if (!entity.is_valid() || !entity.has<SimObject>() ||
-                    !target_entities.emplace(name, entity.id()).second) {
-                    return false;
-                }
-            }
-            ecs_from_json_desc_t descriptor{};
-            descriptor.strict = true;
-            for (const auto &result : document.at("results")) {
-                const auto &name = result.at("name").get_ref<const std::string &>();
-                const auto entity = ecs.entity(target_entities.at(name));
-                const auto &components = result.at("components");
-                for (const auto component_name : owners) {
-                    const ecs_entity_t component_id =
-                        ecs_lookup(ecs.c_ptr(), std::string(component_name).c_str());
-                    if (component_id == 0) {
-                        return false;
-                    }
-                    if (!components.contains(std::string(component_name))) {
-                        ecs_remove_id(ecs.c_ptr(), entity.id(), component_id);
-                        continue;
-                    }
-                    auto decoded_value = components.at(std::string(component_name));
-                    if (!decode_entity_references(decoded_value, target_entities)) {
-                        return false;
-                    }
-                    if (component_name == "ComponentDamageState") {
-                        ComponentDamageState damage;
-                        if (!decode_component_damage(decoded_value, &damage)) {
-                            return false;
-                        }
-                        entity.set<ComponentDamageState>(damage);
-                        continue;
-                    }
-                    const ecs_type_info_t *type_info = ecs_get_type_info(ecs.c_ptr(), component_id);
-                    void *destination = ecs_ensure_id(ecs.c_ptr(), entity.id(), component_id);
-                    if (type_info == nullptr || type_info->size == 0 || destination == nullptr) {
-                        return false;
-                    }
-                    const std::string value_json = decoded_value.dump();
-                    const char *end = ecs_ptr_from_json(ecs.c_ptr(), component_id, destination,
-                                                        value_json.c_str(), &descriptor);
-                    if (end == nullptr) {
-                        return false;
-                    }
-                    while (*end != '\0' && std::isspace(static_cast<unsigned char>(*end))) {
-                        ++end;
-                    }
-                    if (*end != '\0') {
-                        return false;
-                    }
-                    ecs_modified_id(ecs.c_ptr(), entity.id(), component_id);
-                }
-            }
-            return true;
-        }();
-    } catch (...) {
-        restored = false;
-    }
-    if (!restored && rollback_enabled) {
-        rollback_in_progress = true;
-        try {
-            (void)restore_component_subset(kernel, category, before_payload, expected_step_sequence,
-                                           expected_barrier_sequence);
-        } catch (...) {
-        }
-        rollback_in_progress = false;
-    }
-    return restored;
-}
-
-std::vector<std::uint8_t> export_category_payload(SimulationKernel &kernel,
-                                                  RuntimeStateCategory category,
-                                                  const RuntimeStateOwnerExportContext &context) {
-    const auto &barrier = context.barrier_snapshot;
-    switch (category) {
-    case RuntimeStateCategory::CompositionProviderSystemGraph:
-        return bytes(SimulationKernelStateOwnerBridge::serialize_composition(kernel));
-    case RuntimeStateCategory::EcsComponentTruth:
-        return bytes(SimulationKernelStateOwnerBridge::serialize_world(kernel));
-    case RuntimeStateCategory::RngState:
-        return bytes(SimulationKernelStateOwnerBridge::serialize_rng(kernel));
-    case RuntimeStateCategory::ClockCadence:
-        return bytes(SimulationKernelStateOwnerBridge::serialize_clock(
-            kernel, barrier.step_sequence, barrier.barrier_sequence));
-    case RuntimeStateCategory::DelayedEventsQueues:
-    case RuntimeStateCategory::CommandsLinksPendingIntent:
-        return bytes(serialize_component_subset(kernel, category, barrier.step_sequence,
-                                                barrier.barrier_sequence));
-    case RuntimeStateCategory::EpisodeRewardTermination:
-        return bytes(serialize_episode_owner(kernel, barrier));
-    case RuntimeStateCategory::ScenarioSettings:
-        return bytes(SimulationKernelStateOwnerBridge::serialize_scenario_settings(kernel));
-    case RuntimeStateCategory::PythonLoaderControllerCaches:
-    case RuntimeStateCategory::BackendDeviceAllocationsLeases:
-    case RuntimeStateCategory::InFlightRequestsResults:
-    case RuntimeStateCategory::ExternalSideEffects:
-    case RuntimeStateCategory::DiagnosticsTelemetry:
-        return bytes(explicit_policy_payload(kernel, category, context));
-    }
-    throw std::runtime_error("unsupported state category");
-}
-
-bool apply_staged(StagedImport &staged) {
-    switch (staged.category) {
-    case RuntimeStateCategory::EcsComponentTruth:
-        return SimulationKernelStateOwnerBridge::restore_world(*staged.kernel,
-                                                               staged.source_payload);
-    case RuntimeStateCategory::RngState:
-        return SimulationKernelStateOwnerBridge::restore_rng(*staged.kernel, staged.source_payload);
-    case RuntimeStateCategory::ClockCadence:
-        return SimulationKernelStateOwnerBridge::restore_clock(*staged.kernel,
-                                                               staged.source_payload);
-    case RuntimeStateCategory::DelayedEventsQueues:
-    case RuntimeStateCategory::CommandsLinksPendingIntent:
-        return restore_component_subset(*staged.kernel, staged.category, staged.source_payload,
-                                        staged.step_sequence, staged.barrier_sequence);
-    case RuntimeStateCategory::EpisodeRewardTermination:
-        return staged.episode_barrier_validated &&
-               restore_component_subset(*staged.kernel, staged.category, staged.source_payload,
-                                        staged.step_sequence, staged.barrier_sequence);
-    case RuntimeStateCategory::ScenarioSettings:
-        return SimulationKernelStateOwnerBridge::restore_scenario_settings(*staged.kernel,
-                                                                           staged.source_payload);
-    case RuntimeStateCategory::PythonLoaderControllerCaches:
-        if (!staged.rederive_python_caches) {
-            staged.python_caches_applied = true;
-            return true;
-        }
-        staged.python_caches_applied = staged.rederive_python_caches();
-        return staged.python_caches_applied;
-    default:
-        return true;
-    }
-}
-
-bool abort_staged(StagedImport &staged) {
-    switch (staged.category) {
-    case RuntimeStateCategory::EcsComponentTruth:
-        return SimulationKernelStateOwnerBridge::restore_world(*staged.kernel,
-                                                               staged.before_payload);
-    case RuntimeStateCategory::RngState:
-        return SimulationKernelStateOwnerBridge::restore_rng(*staged.kernel, staged.before_payload);
-    case RuntimeStateCategory::ClockCadence:
-        return SimulationKernelStateOwnerBridge::restore_clock(*staged.kernel,
-                                                               staged.before_payload);
-    case RuntimeStateCategory::DelayedEventsQueues:
-    case RuntimeStateCategory::CommandsLinksPendingIntent:
-        return restore_component_subset(*staged.kernel, staged.category, staged.before_payload,
-                                        staged.step_sequence, staged.barrier_sequence);
-    case RuntimeStateCategory::EpisodeRewardTermination:
-        return staged.episode_barrier_validated &&
-               restore_component_subset(*staged.kernel, staged.category, staged.before_payload,
-                                        staged.step_sequence, staged.barrier_sequence);
-    case RuntimeStateCategory::ScenarioSettings:
-        return SimulationKernelStateOwnerBridge::restore_scenario_settings(*staged.kernel,
-                                                                           staged.before_payload);
-    case RuntimeStateCategory::PythonLoaderControllerCaches:
-        if (staged.rollback_python_caches &&
-            !staged.rollback_python_caches(staged.before_payload)) {
-            return false;
-        }
-        staged.python_caches_applied = false;
-        return true;
-    default:
-        return true;
-    }
-}
-
-RuntimeStateOwnerImportTransactionPhase recover_staged(StagedImport &staged) {
-    std::vector<std::uint8_t> current;
-    switch (staged.category) {
-    case RuntimeStateCategory::EcsComponentTruth:
-        current = bytes(SimulationKernelStateOwnerBridge::serialize_world(*staged.kernel));
-        break;
-    case RuntimeStateCategory::RngState:
-        current = bytes(SimulationKernelStateOwnerBridge::serialize_rng(*staged.kernel));
-        break;
-    case RuntimeStateCategory::ClockCadence:
-        current = bytes(SimulationKernelStateOwnerBridge::serialize_clock(
-            *staged.kernel, staged.step_sequence, staged.barrier_sequence));
-        break;
-    case RuntimeStateCategory::DelayedEventsQueues:
-    case RuntimeStateCategory::CommandsLinksPendingIntent:
-        current = bytes(serialize_component_subset(*staged.kernel, staged.category,
-                                                   staged.step_sequence, staged.barrier_sequence));
-        break;
-    case RuntimeStateCategory::EpisodeRewardTermination:
-        current = bytes(serialize_episode_owner(*staged.kernel, staged.episode_barrier));
-        break;
-    case RuntimeStateCategory::ScenarioSettings:
-        current =
-            bytes(SimulationKernelStateOwnerBridge::serialize_scenario_settings(*staged.kernel));
-        break;
-    case RuntimeStateCategory::PythonLoaderControllerCaches:
-        if (staged.recover_python_caches) {
-            return staged.recover_python_caches(staged.before_payload);
-        }
-        return staged.python_caches_applied ? RuntimeStateOwnerImportTransactionPhase::Committed
-                                            : RuntimeStateOwnerImportTransactionPhase::Aborted;
-    default:
-        return RuntimeStateOwnerImportTransactionPhase::Committed;
-    }
-    if (current == staged.source_payload) {
-        return RuntimeStateOwnerImportTransactionPhase::Committed;
-    }
-    if (current == staged.before_payload) {
-        return RuntimeStateOwnerImportTransactionPhase::Aborted;
-    }
-    return RuntimeStateOwnerImportTransactionPhase::Ambiguous;
-}
-
-std::shared_ptr<RuntimeStateTransferOwnerRegistry>
-SimulationKernelStateOwnerBridge::create_registry(SimulationKernelStateOwnerRegistryConfig config) {
-    if (config.kernel == nullptr || config.journal == nullptr ||
-        config.transaction_namespace.empty() ||
-        // A host-bound integration registry must carry both an immutable
-        // resource identity and a logical clock sampler.  Host-neutral tests
-        // may omit both, but a partially bound registry is rejected.
-        config.bound_resource_identity.well_formed() != static_cast<bool>(config.sample_tick) ||
-        (config.bound_resource_identity.well_formed() &&
-         (!config.rederive_python_caches || !config.snapshot_python_caches ||
-          !config.rollback_python_caches || !config.recover_python_caches))) {
-        return {};
-    }
-    std::array<RuntimeStateOwnerAdapterRegistration, kRuntimeStateCategoryCount> registrations{};
-    for (std::size_t index = 0; index < registrations.size(); ++index) {
-        const auto rule = runtime_state_decoder_replay_matrix()[index];
-        auto &registration = registrations[index];
-        registration.category = rule.category;
-        registration.owner_id = std::string(rule.owner_id);
-        registration.schema_id = std::string(rule.schema_id);
-        registration.migration_sha256 = std::string(rule.migration_sha256);
-        registration.export_state = [kernel = config.kernel, category = rule.category](
-                                        const RuntimeStateTransferProfile &profile,
-                                        const RuntimeIncarnationRef &source_slot,
-                                        const RuntimeStateOwnerExportContext &context) {
-            const auto &barrier = context.barrier_snapshot;
-            const auto policy = std::find_if(
-                profile.rows.begin(), profile.rows.end(),
-                [category](const auto &candidate) { return candidate.category == category; });
-            if (policy == profile.rows.end()) {
-                throw std::runtime_error("state profile category is missing");
-            }
-            if (category == RuntimeStateCategory::CompositionProviderSystemGraph &&
-                kernel->resolved_composition_sha256() != profile.source_plan_sha256) {
-                throw std::runtime_error(
-                    "source kernel composition does not match the admitted plan");
-            }
-            if (!barrier.episode.well_formed() ||
-                barrier.episode.world.incarnation != source_slot ||
-                barrier.episode.world.world_slot != 0 ||
-                (barrier.phase != RuntimeEpisodePhase::ReplacementBarrier &&
-                 barrier.phase != RuntimeEpisodePhase::BranchBarrier) ||
-                barrier.step_sequence == 0 || barrier.barrier_sequence == 0) {
-                throw std::runtime_error(
-                    "owner export is not bound to the quiesced host episode barrier");
-            }
-            RuntimeStateOwnerArtifact artifact{
-                .category = category,
-                .schema_id = policy->schema_id,
-                .schema_generation = kRuntimeStateTransferContractGeneration,
-                .payload = export_category_payload(*kernel, category, context),
-            };
-            artifact.payload_sha256 = runtime_state_payload_sha256(artifact.payload);
-            RuntimeStateCensusEntry entry{
-                .category = category,
-                .disposition = policy->disposition,
-                .owner_id = policy->owner_id,
-                .schema_id = policy->schema_id,
-                .schema_generation = kRuntimeStateTransferContractGeneration,
-                .rng_draw_position =
-                    category == RuntimeStateCategory::RngState ? kernel->rng.draw_position() : 0,
-                .step_sequence = barrier.step_sequence,
-                .barrier_sequence = barrier.barrier_sequence,
-            };
-            if (category == RuntimeStateCategory::InFlightRequestsResults) {
-                entry.item_count = context.source_read_only_result_leases;
-                entry.settled_item_count = context.source_read_only_result_leases;
-                entry.sequence_high_watermark = barrier.step_sequence;
-            }
-            if (policy->disposition == RuntimeStateDisposition::Transfer) {
-                entry.state_content_sha256 = artifact.payload_sha256;
-                entry.canonical_payload = runtime_state_canonical_payload(entry);
-                entry.canonical_payload_sha256 =
-                    runtime_state_payload_sha256(entry.canonical_payload);
-                entry.semantic_evidence_sha256 = replay_evidence(
-                    runtime_state_category_name(category), artifact.payload_sha256, barrier);
-            } else if (policy->disposition == RuntimeStateDisposition::Rederive ||
-                       policy->disposition == RuntimeStateDisposition::Drain ||
-                       policy->disposition == RuntimeStateDisposition::Cancel) {
-                entry.semantic_evidence_sha256 = replay_evidence(
-                    runtime_state_category_name(category), artifact.payload_sha256, barrier);
-            }
-            return RuntimeStateOwnerAdapterExport{.census_entry = std::move(entry),
-                                                  .artifact = std::move(artifact)};
-        };
-        registration.migrate_previous = [category = rule.category, kernel = config.kernel](
-                                            const RuntimeStateOwnerArtifact &source) {
-            RuntimeStateOwnerArtifact migrated = source;
-            migrated.schema_generation = kRuntimeStateTransferContractGeneration;
-            if (category == RuntimeStateCategory::EcsComponentTruth) {
-                if (source.category != category ||
-                    source.schema_generation != kRuntimeStateTransferPreviousGeneration) {
-                    throw std::runtime_error(
-                        "ECS byte migration requires an admitted N-1 artifact");
-                }
-                auto document = nlohmann::json::parse(text(source.payload));
-                // N-1 producers wrote no identity. The importing kernel's
-                // episode seed is the one their imports already used.
-                const std::uint64_t episode_seed = [&] {
-                    const auto lease = std::as_const(*kernel).acquire_world_lease();
-                    const auto *identity = lease.world().get<StableIdentityState>();
-                    if (identity == nullptr) {
-                        throw std::runtime_error(
-                            "N-1 ECS migration requires the target identity singleton");
-                    }
-                    return identity->episode_seed;
-                }();
-                if (!normalize_legacy_ecs_ships(document) ||
-                    !normalize_legacy_ecs_aero_tuning(document) ||
-                    !normalize_legacy_ecs_ground_commands(document) ||
-                    !normalize_legacy_ecs_identity(document, episode_seed)) {
-                    throw std::runtime_error(
-                        "N-1 ECS state is malformed or mixes component schemas");
-                }
-                migrated.payload = bytes(document.dump());
-            }
-            // Other categories retain their explicit reader promotion. The
-            // generation admission still prevents anything older than N-1.
-            migrated.payload_sha256 = runtime_state_payload_sha256(migrated.payload);
-            return migrated;
-        };
-        registration.import_state = [kernel = config.kernel, journal = config.journal,
-                                     transaction_namespace = config.transaction_namespace,
-                                     rederive_python_caches = config.rederive_python_caches,
-                                     snapshot_python_caches = config.snapshot_python_caches,
-                                     rollback_python_caches = config.rollback_python_caches,
-                                     recover_python_caches = config.recover_python_caches,
-                                     sample_tick = config.sample_tick, category = rule.category](
-                                        const RuntimeStateTransferProfile &profile,
-                                        const RuntimeIncarnationRef &source_slot,
-                                        const RuntimeStateCensusEntry &entry,
-                                        const RuntimeStateOwnerArtifact &source_artifact,
-                                        const RuntimeStateOwnerArtifact &admitted_artifact,
-                                        const RuntimeIdentity128 &candidate_identity) {
-            auto staged = std::make_shared<StagedImport>();
-            if (category == RuntimeStateCategory::CompositionProviderSystemGraph &&
-                kernel->resolved_composition_sha256() != profile.target_plan_sha256) {
-                throw std::runtime_error(
-                    "target kernel composition does not match the admitted plan");
-            }
-            staged->kernel = kernel;
-            staged->category = category;
-            staged->rederive_python_caches = rederive_python_caches;
-            staged->snapshot_python_caches = snapshot_python_caches;
-            staged->rollback_python_caches = rollback_python_caches;
-            staged->recover_python_caches = recover_python_caches;
-            staged->source_payload = admitted_artifact.payload;
-            staged->step_sequence = entry.step_sequence;
-            staged->barrier_sequence = entry.barrier_sequence;
-            staged->source_read_only_result_leases = entry.item_count;
-            staged->cooperative_cancellation_acknowledged =
-                category != RuntimeStateCategory::InFlightRequestsResults ||
-                entry.item_count == entry.settled_item_count;
-            if (category == RuntimeStateCategory::RngState) {
-                DecodedRngState decoded;
-                if (!decode_rng_state(text(admitted_artifact.payload), &decoded) ||
-                    decoded.draw_position != entry.rng_draw_position) {
-                    throw std::runtime_error(
-                        "RNG owner payload does not match its census position");
-                }
-            } else if (category == RuntimeStateCategory::ClockCadence) {
-                DecodedClockState decoded;
-                if (!decode_clock_state(text(admitted_artifact.payload), &decoded) ||
-                    decoded.step_sequence != entry.step_sequence ||
-                    decoded.barrier_sequence != entry.barrier_sequence) {
-                    throw std::runtime_error(
-                        "clock owner payload does not match its native barrier");
-                }
-            } else if ((category == RuntimeStateCategory::DelayedEventsQueues ||
-                        category == RuntimeStateCategory::CommandsLinksPendingIntent) &&
-                       !decode_component_subset_metadata(text(admitted_artifact.payload), category,
-                                                         entry.step_sequence,
-                                                         entry.barrier_sequence)) {
-                const auto diagnostic = nlohmann::json::parse(text(admitted_artifact.payload));
-                throw std::runtime_error(
-                    "component subset owner payload does not match its native barrier: " +
-                    std::string(runtime_state_category_name(category)) +
-                    " schema=" + diagnostic.value("owner_schema", "<missing>") +
-                    " step=" + std::to_string(diagnostic.value("step_sequence", 0ULL)) +
-                    " barrier=" + std::to_string(diagnostic.value("barrier_sequence", 0ULL)) +
-                    " expected=" + std::to_string(entry.step_sequence) + "/" +
-                    std::to_string(entry.barrier_sequence));
-            } else if (category == RuntimeStateCategory::EpisodeRewardTermination) {
-                RuntimeEpisodeCoordinatorSnapshot decoded;
-                if (!decode_episode_owner(text(admitted_artifact.payload), entry, &decoded) ||
-                    decoded.step_sequence != entry.step_sequence ||
-                    decoded.barrier_sequence != entry.barrier_sequence) {
-                    throw std::runtime_error(
-                        "episode owner payload does not match its native barrier");
-                }
-                staged->episode_barrier_validated = true;
-                staged->episode_barrier = decoded;
-            } else if (category == RuntimeStateCategory::ScenarioSettings &&
-                       !SimulationKernelStateOwnerBridge::scenario_settings_well_formed(
-                           admitted_artifact.payload)) {
-                throw std::runtime_error("scenario settings owner payload is malformed");
-            } else if (category == RuntimeStateCategory::ExternalSideEffects) {
-                const auto expected =
-                    explicit_policy_payload(*kernel, category,
-                                            {.barrier_snapshot = {
-                                                 .step_sequence = entry.step_sequence,
-                                                 .barrier_sequence = entry.barrier_sequence,
-                                             }});
-                if (text(admitted_artifact.payload) != expected) {
-                    throw std::runtime_error("external side-effect owner payload is not the "
-                                             "admitted not-applicable policy");
-                }
-            } else if (category == RuntimeStateCategory::PythonLoaderControllerCaches &&
-                       !decode_rederive_policy(
-                           text(admitted_artifact.payload), "python-mirror-rederive.v2",
-                           {"disposition=rederive", "source_authority=native-ecs-command-episode",
-                            "target_action=discard-and-rebuild", "cache_transfer=forbidden"},
-                           entry.step_sequence, entry.barrier_sequence)) {
-                throw std::runtime_error(
-                    "Python mirror owner payload is not a valid discard-and-rebuild policy");
-            } else if (category == RuntimeStateCategory::BackendDeviceAllocationsLeases &&
-                       !decode_rederive_policy(
-                           text(admitted_artifact.payload), "backend-resource-rederive.v2",
-                           {"disposition=rederive", "backend_profile_id=cpu_exact.reference",
-                            "raw_handle_transfer=forbidden",
-                            "target_action=rehydrate-from-closed-plan",
-                            "source_release=host-draining-after-publication"},
-                           entry.step_sequence, entry.barrier_sequence)) {
-                throw std::runtime_error(
-                    "backend resource owner payload is not a valid CPU rehydrate policy");
-            } else if (category == RuntimeStateCategory::InFlightRequestsResults &&
-                       (entry.item_count != entry.settled_item_count ||
-                        !decode_in_flight_policy(text(admitted_artifact.payload), entry.item_count,
-                                                 entry.step_sequence, entry.barrier_sequence))) {
-                throw std::runtime_error(
-                    "in-flight owner payload is not a host-fenced drain receipt");
-            } else if (category == RuntimeStateCategory::DiagnosticsTelemetry &&
-                       !decode_rederive_policy(
-                           text(admitted_artifact.payload), "telemetry-rederive.v2",
-                           {"disposition=rederive", "continuity=reset-at-target"},
-                           entry.step_sequence, entry.barrier_sequence)) {
-                throw std::runtime_error(
-                    "telemetry owner payload is not a valid target-rederive policy");
-            }
-            switch (category) {
-            case RuntimeStateCategory::EcsComponentTruth:
-                staged->before_payload =
-                    bytes(SimulationKernelStateOwnerBridge::serialize_world(*kernel));
-                break;
-            case RuntimeStateCategory::RngState:
-                staged->before_payload =
-                    bytes(SimulationKernelStateOwnerBridge::serialize_rng(*kernel));
-                break;
-            case RuntimeStateCategory::ClockCadence:
-                staged->before_payload = bytes(SimulationKernelStateOwnerBridge::serialize_clock(
-                    *kernel, entry.step_sequence, entry.barrier_sequence));
-                break;
-            case RuntimeStateCategory::DelayedEventsQueues:
-            case RuntimeStateCategory::CommandsLinksPendingIntent:
-                staged->before_payload = bytes(serialize_component_subset(
-                    *kernel, category, entry.step_sequence, entry.barrier_sequence));
-                break;
-            case RuntimeStateCategory::EpisodeRewardTermination:
-                staged->before_payload =
-                    bytes(serialize_episode_owner(*kernel, staged->episode_barrier));
-                break;
-            case RuntimeStateCategory::ScenarioSettings:
-                staged->before_payload =
-                    bytes(SimulationKernelStateOwnerBridge::serialize_scenario_settings(*kernel));
-                break;
-            case RuntimeStateCategory::PythonLoaderControllerCaches:
-                if (staged->snapshot_python_caches) {
-                    staged->before_payload = staged->snapshot_python_caches();
-                } else {
-                    staged->before_payload =
-                        export_category_payload(*kernel, category,
-                                                {.barrier_snapshot = {
-                                                     .step_sequence = entry.step_sequence,
-                                                     .barrier_sequence = entry.barrier_sequence,
-                                                 }});
-                }
-                break;
-            default:
-                // These rows are target-side no-op/rederive/drain policy
-                // owners in the current CPU candidate. Persist their
-                // explicit target policy as a non-empty pre-image so a
-                // reopen never fabricates an empty rollback identity.
-                staged->before_payload =
-                    export_category_payload(*kernel, category,
-                                            {.barrier_snapshot =
-                                                 {
-                                                     .step_sequence = entry.step_sequence,
-                                                     .barrier_sequence = entry.barrier_sequence,
-                                                 },
-                                             .source_read_only_result_leases = entry.item_count,
-                                             .cooperative_cancellation_acknowledged =
-                                                 staged->cooperative_cancellation_acknowledged});
-                break;
-            }
-            std::string candidate_payload_sha256 = admitted_artifact.payload_sha256;
-            if (entry.disposition == RuntimeStateDisposition::Rederive) {
-                const auto target_payload =
-                    export_category_payload(*kernel, category,
-                                            {.barrier_snapshot =
-                                                 {
-                                                     .step_sequence = entry.step_sequence,
-                                                     .barrier_sequence = entry.barrier_sequence,
-                                                 },
-                                             .source_read_only_result_leases = entry.item_count,
-                                             .cooperative_cancellation_acknowledged =
-                                                 staged->cooperative_cancellation_acknowledged});
-                candidate_payload_sha256 = runtime_state_payload_sha256(target_payload);
-            }
-            auto normalized = entry;
-            normalized.schema_generation = kRuntimeStateTransferContractGeneration;
-            if (entry.schema_generation != kRuntimeStateTransferContractGeneration) {
-                normalized.canonical_payload = runtime_state_canonical_payload(normalized);
-                normalized.canonical_payload_sha256 =
-                    runtime_state_payload_sha256(normalized.canonical_payload);
-            }
-            RuntimeStateOwnerObservation observation{
-                .category = category,
-                .owner_id = entry.owner_id,
-                .schema_id = entry.schema_id,
-                .schema_generation = kRuntimeStateTransferContractGeneration,
-                .source_entry_sha256 = runtime_state_census_entry_sha256(entry),
-                .candidate_entry_sha256 = runtime_state_census_entry_sha256(normalized),
-                .source_artifact_payload_sha256 = source_artifact.payload_sha256,
-                .candidate_artifact_payload_sha256 = candidate_payload_sha256,
-                .semantic_replay_sha256 = entry.semantic_evidence_sha256,
-                .candidate_resource_identity = candidate_identity,
-                .item_count = entry.item_count,
-                .settled_item_count = entry.settled_item_count,
-                .source_schema_generation = entry.schema_generation,
-                .exact_schema_decoded = true,
-            };
-            const std::string id =
-                transaction_id(transaction_namespace, profile, source_slot, entry,
-                               candidate_identity, admitted_artifact.payload_sha256);
-            // On reopen, recover the original pre-image from the durable
-            // WAL record instead of treating the process's current target
-            // bytes as a new pre-image.  A third state must remain
-            // Ambiguous unless the owner callback can independently prove
-            // the outcome.
-            if (const auto existing = journal->latest(id);
-                existing.status && existing.record &&
-                !existing.record->pre_mutation_payload.empty()) {
-                staged->before_payload = existing.record->pre_mutation_payload;
-            }
-            if (staged->before_payload.empty()) {
-                throw std::runtime_error("owner import has no durable target pre-mutation image");
-            }
-            const std::string pre_mutation_sha256 =
-                runtime_state_payload_sha256(staged->before_payload);
-            auto transaction = std::make_shared<RuntimeDurableOwnerImportTransaction>(
-                id, admitted_artifact.payload_sha256, journal,
-                RuntimeStateOwnerImportRecoveryCallbacks{
-                    .commit = [staged] { return apply_staged(*staged); },
-                    .abort = [staged] { return abort_staged(*staged); },
-                    .recover = [staged] { return recover_staged(*staged); },
-                    .compensate = [staged] { return abort_staged(*staged); },
-                    .verify =
-                        [staged](RuntimeStateOwnerImportTransactionPhase expected) {
-                            return recover_staged(*staged) == expected;
-                        },
-                    .sample_tick = sample_tick,
-                },
-                pre_mutation_sha256, staged->before_payload);
-            return RuntimeStateOwnerAdapterImport{
-                .observation = std::move(observation),
-                .transaction = std::move(transaction),
-            };
-        };
-    }
-    auto registry = std::make_shared<RuntimeStateOwnerAdapterRegistry>(
-        std::move(registrations), config.bound_resource_identity, config.kernel);
-    return registry->registration_status() ? registry : nullptr;
-}
-#endif // EF_RUNTIME_KERNEL_STATE_CODEC_ONLY
-
-} // namespace runtime::host::integration
-
-#ifndef EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY
-namespace runtime::contracts {
 
 std::string serialize_native_world_state(SimulationKernel &kernel) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::serialize_world(kernel);
+    return NativeWorldStateCodec::serialize_world(kernel);
 }
 
 bool restore_native_world_state(SimulationKernel &kernel,
                                 const std::vector<std::uint8_t> &payload) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::restore_world(kernel,
-                                                                                       payload);
+    return NativeWorldStateCodec::restore_world(kernel, payload);
 }
 
 std::string serialize_native_rng_state(SimulationKernel &kernel) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::serialize_rng(kernel);
+    return NativeWorldStateCodec::serialize_rng(kernel);
 }
 
 bool restore_native_rng_state(SimulationKernel &kernel, const std::vector<std::uint8_t> &payload) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::restore_rng(kernel,
-                                                                                     payload);
+    return NativeWorldStateCodec::restore_rng(kernel, payload);
 }
 
 std::string serialize_native_clock_state(SimulationKernel &kernel, std::uint64_t step_sequence,
                                          std::uint64_t barrier_sequence) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::serialize_clock(
-        kernel, step_sequence, barrier_sequence);
+    return NativeWorldStateCodec::serialize_clock(kernel, step_sequence, barrier_sequence);
 }
 
 bool restore_native_clock_state(SimulationKernel &kernel,
                                 const std::vector<std::uint8_t> &payload) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::restore_clock(kernel,
-                                                                                       payload);
+    return NativeWorldStateCodec::restore_clock(kernel, payload);
 }
 
 std::string serialize_native_scenario_settings(SimulationKernel &kernel) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::
-        serialize_scenario_settings(kernel);
+    return NativeWorldStateCodec::serialize_scenario_settings(kernel);
 }
 
 bool restore_native_scenario_settings(SimulationKernel &kernel,
                                       const std::vector<std::uint8_t> &payload) {
-    return runtime::host::integration::SimulationKernelStateOwnerBridge::restore_scenario_settings(
-        kernel, payload);
+    return NativeWorldStateCodec::restore_scenario_settings(kernel, payload);
 }
 
 } // namespace runtime::contracts
-#endif // EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY

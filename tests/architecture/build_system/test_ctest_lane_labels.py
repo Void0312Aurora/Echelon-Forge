@@ -85,34 +85,3 @@ def test_native_lane_labels_cover_the_declared_lane_audiences() -> None:
     labels.update(_labels(row))
   assert PRIMARY_LANES <= labels
   assert "native" in labels
-
-
-def test_p5b_qualification_selector_preserves_the_existing_native_gates() -> None:
-  selected = {
-    str(row["name"])
-    for row in _ctest_inventory()
-    if "p5b" in _labels(row)
-  }
-  assert selected == {
-    "runtime_run_recorder",
-    "runtime_run_recorder_boundary",
-    "runtime_kernel_candidate",
-    "runtime_kernel_candidate_parity",
-  }
-
-
-def test_candidate_parity_target_is_scoped_to_qualification_lane() -> None:
-  cmake = (REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-  assert (
-    'set_tests_properties(\n'
-    '    runtime_kernel_candidate_parity\n'
-    '    PROPERTIES LABELS "qualification;native;p5b"\n'
-    ')'
-  ) in cmake
-  workflow = (REPO_ROOT / ".github" / "workflows" / "ci-smoke.yml").read_text(encoding="utf-8")
-  release_job = workflow.split("  build-and-test:\n", 1)[1]
-  assert "ef_runtime_kernel_candidate_parity_test" not in release_job
-  qualification_job = workflow.split("  p5b-windows-qualification:\n", 1)[1].split(
-    "  build-and-test:\n", 1
-  )[0]
-  assert "ef_runtime_kernel_candidate_parity_test" in qualification_job

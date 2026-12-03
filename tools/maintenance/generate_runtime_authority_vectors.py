@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -16,7 +17,62 @@ from tools.maintenance.runtime_authority_contracts import (
   canonical_json_bytes,
   validate_authority_chain,
 )
-from tools.maintenance.runtime_artifact_ledger import ArtifactDescriptor, StoredArtifactInventory, inventory_payload
+
+
+LEDGER_CONTRACT_VERSION = "echelon_forge.artifact_ledger_contract.v1"
+INVENTORY_SCHEMA_VERSION = "echelon_forge.stored_artifact_inventory.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactDescriptor:
+  authority_kind: str
+  blob_sha256: str
+  media_type: str
+  size: int
+  writer_generation: int
+  reader_generation_min: int
+  reader_generation_max: int
+  state_schema_generation: int
+  truth_features: tuple[str, ...]
+  topology: str
+  rollback_eligible: bool
+
+
+@dataclass(frozen=True, slots=True)
+class StoredArtifactInventory:
+  release_id: str
+  compatibility_generation: int
+  writer_generation: int
+  minimum_reader_generation: int
+  rollback_deadline: str
+  last_reader_deadline: str
+  irreversible_write_boundary: str
+  eligible_reader_ids: tuple[str, ...]
+  artifacts: tuple[ArtifactDescriptor, ...]
+
+
+def inventory_payload(inventory: StoredArtifactInventory) -> dict[str, Any]:
+  artifacts = [asdict(artifact) for artifact in inventory.artifacts]
+  return {
+    "schema_version": INVENTORY_SCHEMA_VERSION,
+    "contract_version": LEDGER_CONTRACT_VERSION,
+    "release_id": inventory.release_id,
+    "compatibility_generation": str(inventory.compatibility_generation),
+    "writer_generation": str(inventory.writer_generation),
+    "minimum_reader_generation": str(inventory.minimum_reader_generation),
+    "rollback_deadline": inventory.rollback_deadline,
+    "last_reader_deadline": inventory.last_reader_deadline,
+    "irreversible_write_boundary": inventory.irreversible_write_boundary,
+    "eligible_reader_ids": list(inventory.eligible_reader_ids),
+    "artifacts": [{
+      **item,
+      "writer_generation": str(item["writer_generation"]),
+      "reader_generation_min": str(item["reader_generation_min"]),
+      "reader_generation_max": str(item["reader_generation_max"]),
+      "state_schema_generation": str(item["state_schema_generation"]),
+      "truth_features": list(item["truth_features"]),
+    } for item in artifacts],
+  }
 
 
 ROOT = Path(__file__).resolve().parents[2]

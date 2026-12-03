@@ -177,10 +177,7 @@ def test_cmake_uses_generated_target_properties_and_final_graph_gate() -> None:
   assert cmake.rstrip().endswith(gate_call)
   assert "ef_collect_directory_targets" in cmake
   assert 'PROPERTY SUBDIRECTORIES' in cmake
-  assert "allowed_host_consumers ef_runtime_host_candidate_test" in cmake
   assert "allowed_consumers ef_runtime_contracts_compile_test" in cmake
-  assert "P4-A/P4-B replace" in cmake
-  assert "P5-D cutover" in cmake
 
 
 def test_generated_boundary_verifier_rejects_link_include_source_and_install_drift(
@@ -260,8 +257,6 @@ def test_focused_native_consumer_and_production_graph_remain_separate() -> None:
 
   allowed_source_consumers = {
     REPO_ROOT / "src" / "runtime" / "contracts" / "public" / "runtime_identity.cpp",
-    REPO_ROOT / "src" / "runtime" / "host" / "runtime_host_candidate.h",
-    REPO_ROOT / "src" / "runtime" / "host" / "runtime_state_transfer_candidate.h",
     COMPILE_TEST,
   }
   source_consumers = {

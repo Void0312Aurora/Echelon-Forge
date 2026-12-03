@@ -14,7 +14,6 @@ option(EF_ENABLE_CUDA_RESIDENT_BACKEND "Enable experimental CUDA-resident world-
 option(EF_ENABLE_PROJECT_WARNINGS "Enable warning flags for maintained project targets" ON)
 option(EF_ENABLE_COMPILER_CACHE "Route C/C++ compiles through a compiler cache (sccache/ccache) when one is installed" OFF)
 option(EF_FETCHCONTENT_REVALIDATE_PINS "Re-run the git update/patch steps of the pinned FetchContent dependencies on every configure" ON)
-option(EF_ENABLE_TRAINING_RUN_RECORDER "Enable opt-in native training RunRecorder binding" OFF)
 option(EF_PRODUCTION_FACADE_ONLY "Build the production Python module with facade/contracts only" OFF)
 option(EF_BUILD_DIAGNOSTICS_BINDINGS "Build the explicit opt-in ef_py_diagnostics raw binding module" OFF)
 
@@ -234,6 +233,8 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/default_executable_composition_graph.cpp
     src/core/engine/system_contribution_registry.cpp
     src/core/engine/state_transfer_component_reflection.cpp
+    src/core/engine/native_world_state_codec.cpp
+    src/core/engine/native_scenario_settings_codec.cpp
     src/runtime/providers/default_simulation_provider_catalog.cpp
 )
 
@@ -296,7 +297,6 @@ set(EF_RUNTIME_FACADE_SOURCES
     src/runtime/facade/runtime_facade.cpp
     src/runtime/facade/runtime_facade_composition_evidence.cpp
     src/runtime/facade/runtime_facade_config.cpp
-    src/runtime/facade/runtime_facade_training_recorder.cpp
     src/runtime/facade/runtime_facade_world_setup.cpp
     src/runtime/facade/runtime_facade_query.cpp
     src/runtime/facade/runtime_facade_command_api.cpp
@@ -360,127 +360,6 @@ target_include_directories(ef_runtime_contracts PUBLIC
 )
 target_compile_features(ef_runtime_contracts PUBLIC cxx_std_20)
 
-# P4-A/P4-B dark/shadow host and state-transfer candidate. This is a native
-# lifecycle/authority-only link unit: it consumes engine-independent identity
-# contracts, but cannot link ef_core, ef_facade, Flecs, a binding runtime,
-# Cordis, or the production package. The candidate has no production mode;
-# P5-D remains the only cutover authority.
-add_library(ef_runtime_host_candidate STATIC
-    src/runtime/host/runtime_host_candidate.h
-    src/runtime/host/runtime_host_candidate.cpp
-    src/runtime/host/runtime_branch_contract.h
-    src/runtime/host/runtime_branch_contract.cpp
-    src/runtime/host/runtime_state_transfer_candidate.h
-    src/runtime/host/runtime_state_transfer_candidate.cpp
-    src/runtime/crypto/sha256.h
-)
-target_include_directories(ef_runtime_host_candidate
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
-target_compile_features(ef_runtime_host_candidate PUBLIC cxx_std_20)
-target_link_libraries(ef_runtime_host_candidate PUBLIC ef_runtime_contracts)
-
-# P5-B native RunRecorder boundary.  The recorder owns the admission ordering
-# but depends only on a durable ledger interface; it cannot link the engine,
-# facade, bindings, or Python/Cordis runtime.
-add_library(ef_runtime_run_recorder STATIC
-    src/runtime/host/runtime_run_recorder.h
-    src/runtime/host/runtime_run_recorder.cpp
-    src/runtime/host/runtime_file_artifact_ledger_store.h
-    src/runtime/host/runtime_file_artifact_ledger_store.cpp
-)
-target_include_directories(ef_runtime_run_recorder PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host>
-)
-target_include_directories(ef_runtime_run_recorder PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
-target_compile_features(ef_runtime_run_recorder PUBLIC cxx_std_20)
-target_link_libraries(ef_runtime_run_recorder PRIVATE nlohmann_json::nlohmann_json)
-if(WIN32)
-    target_link_libraries(ef_runtime_run_recorder PRIVATE Advapi32)
-endif()
-file(GENERATE
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_host_candidate_boundary_manifest.txt"
-    CONTENT
-"type=$<TARGET_PROPERTY:ef_runtime_host_candidate,TYPE>
-links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_host_candidate,LINK_LIBRARIES>,|>
-interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_host_candidate,INTERFACE_LINK_LIBRARIES>,|>
-includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_host_candidate,INCLUDE_DIRECTORIES>,|>
-interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_host_candidate,INTERFACE_INCLUDE_DIRECTORIES>,|>
-sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_host_candidate,SOURCES>,|>
-")
-
-# P4-B dark/shadow owner-integration probe. It exercises the twelve maintained
-# kernel/host owner adapters with strict codecs and durable candidate journals.
-# This target is deliberately
-# separate from ef_runtime_host_candidate so the host library keeps its
-# no-Flecs/no-core boundary, and it is not installed or linked by production
-# callers before the later P4-C/P5-D activation gates.
-add_library(ef_runtime_kernel_state_codec STATIC
-    src/core/engine/native_world_state_codec.h
-    src/runtime/host/integration/simulation_kernel_state_owner_adapters.h
-    src/runtime/host/integration/simulation_kernel_state_owner_adapters.cpp
-    src/runtime/host/integration/simulation_kernel_scenario_settings_codec.cpp
-)
-target_include_directories(ef_runtime_kernel_state_codec PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_compile_definitions(ef_runtime_kernel_state_codec PRIVATE
-    EF_RUNTIME_KERNEL_STATE_CODEC_ONLY=1
-)
-target_compile_features(ef_runtime_kernel_state_codec PUBLIC cxx_std_20)
-target_link_libraries(ef_runtime_kernel_state_codec PRIVATE
-    ef_core
-)
-
-add_library(ef_runtime_state_owner_adapters_candidate STATIC
-    src/runtime/host/integration/simulation_kernel_state_owner_adapters.h
-    src/runtime/host/integration/simulation_kernel_state_owner_adapters.cpp
-)
-target_include_directories(ef_runtime_state_owner_adapters_candidate PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-)
-target_compile_definitions(ef_runtime_state_owner_adapters_candidate PRIVATE
-    EF_RUNTIME_STATE_OWNER_ADAPTERS_CANDIDATE_ONLY=1
-)
-target_compile_features(ef_runtime_state_owner_adapters_candidate PUBLIC cxx_std_20)
-target_link_libraries(ef_runtime_state_owner_adapters_candidate PRIVATE
-    ef_runtime_host_candidate
-    ef_runtime_kernel_state_codec
-    ef_core
-)
-
-# P4-C dark/shadow candidate seam. This target is build-tree-only: it binds a
-# real SimulationKernel to the accepted host/state-transfer candidate. The
-# experiment/diagnostic binding may consume its bounded child-branch surface;
-# the production facade-only module remains unable to link or install it.
-add_library(ef_runtime_kernel_candidate STATIC
-    src/runtime/host/integration/runtime_kernel_candidate.h
-    src/runtime/host/integration/runtime_kernel_candidate.cpp
-    src/runtime/host/integration/runtime_pilot_action_codec.cpp
-    src/runtime/host/integration/runtime_pilot_action_codec.h
-    src/runtime/host/integration/runtime_kernel_candidate_facade.h
-    src/runtime/host/integration/runtime_kernel_candidate_facade.cpp
-)
-target_include_directories(ef_runtime_kernel_candidate PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_compile_features(ef_runtime_kernel_candidate PUBLIC cxx_std_20)
-target_link_libraries(ef_runtime_kernel_candidate PRIVATE
-    ef_runtime_state_owner_adapters_candidate
-    ef_runtime_run_recorder
-    ef_core
-)
-
 # P3-B authority contract owner: native consumes canonical bytes and detached
 # digests from the same schema/vector surface as Python and Cordis.  The one
 # legacy `ef_composition` edge is a read-only parser adapter for validating the
@@ -497,17 +376,6 @@ target_compile_features(ef_runtime_authority_contracts PUBLIC cxx_std_20)
 target_link_libraries(ef_runtime_authority_contracts PRIVATE
     ef_composition
     nlohmann_json::nlohmann_json
-)
-target_link_libraries(ef_runtime_run_recorder PRIVATE ef_runtime_authority_contracts)
-file(GENERATE
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_run_recorder_boundary_manifest.txt"
-    CONTENT
-"type=$<TARGET_PROPERTY:ef_runtime_run_recorder,TYPE>\n
-links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_run_recorder,LINK_LIBRARIES>,|>\n
-interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_run_recorder,INTERFACE_LINK_LIBRARIES>,|>\n
-includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_run_recorder,INCLUDE_DIRECTORIES>,|>\n
-interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_run_recorder,INTERFACE_INCLUDE_DIRECTORIES>,|>\n
-sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_run_recorder,SOURCES>,|>\n"
 )
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_authority_boundary_manifest.txt"
@@ -631,7 +499,6 @@ target_include_directories(ef_facade PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_include_directories(ef_facade PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
@@ -642,7 +509,6 @@ target_include_directories(ef_facade PRIVATE
 # every downstream consumer.
 target_link_libraries(ef_facade PUBLIC
     ef_core
-    ef_runtime_kernel_state_codec
     flecs::flecs
     spdlog::spdlog
     nlohmann_json::nlohmann_json
@@ -660,7 +526,6 @@ add_library(ef_facade_backend SHARED
 )
 target_include_directories(ef_facade_backend PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_compile_definitions(ef_facade_backend PRIVATE EF_FACADE_BACKEND_BUILD=1)
@@ -668,38 +533,11 @@ target_link_libraries(ef_facade_backend PRIVATE
     ef_composition
     ef_content
     ef_runtime_authority_contracts
-    ef_runtime_kernel_state_codec
     flecs::flecs
     spdlog::spdlog
     nlohmann_json::nlohmann_json
     Threads::Threads
 )
-if(EF_ENABLE_TRAINING_RUN_RECORDER)
-    add_library(ef_runtime_training_run_recorder STATIC
-        src/runtime/host/integration/runtime_training_run_recorder.cpp
-    )
-    set_target_properties(ef_runtime_training_run_recorder PROPERTIES
-        POSITION_INDEPENDENT_CODE ON
-    )
-    target_compile_features(ef_runtime_training_run_recorder PUBLIC cxx_std_20)
-    target_compile_definitions(ef_runtime_training_run_recorder PRIVATE
-        EF_ENABLE_TRAINING_RUN_RECORDER=1
-    )
-    target_include_directories(ef_runtime_training_run_recorder PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-    )
-    target_link_libraries(ef_runtime_training_run_recorder PRIVATE
-        ef_runtime_run_recorder
-        ef_runtime_authority_contracts
-        ef_composition
-        nlohmann_json::nlohmann_json
-    )
-    foreach(recorder_consumer ef_facade ef_facade_backend)
-        target_compile_definitions(${recorder_consumer} PRIVATE EF_ENABLE_TRAINING_RUN_RECORDER=1)
-        target_link_libraries(${recorder_consumer} PRIVATE ef_runtime_training_run_recorder)
-    endforeach()
-endif()
 install(TARGETS ef_facade_backend
     RUNTIME DESTINATION lib
     LIBRARY DESTINATION lib
@@ -837,25 +675,6 @@ else()
     target_link_libraries(ef_py PRIVATE
         ef_facade
         ef_core
-    )
-endif()
-
-# Native experiment consumers must not make ef_py reach candidate targets.
-# This source-owned extension imports ef_py only for its existing setup DTOs;
-# candidate state and lifecycle stay under the native integration owner.
-if (NOT EF_PRODUCTION_FACADE_ONLY)
-    nanobind_add_module(ef_runtime_candidate_py
-        src/runtime/host/integration/python_runtime_candidate_module.cpp
-    )
-    target_include_directories(ef_runtime_candidate_py PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-    )
-    target_link_libraries(ef_runtime_candidate_py PRIVATE
-        ef_core
-        ef_runtime_kernel_candidate
-        ef_runtime_state_owner_adapters_candidate
-        ef_runtime_run_recorder
     )
 endif()
 
@@ -1055,138 +874,8 @@ target_compile_definitions(ef_runtime_authority_contract_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-add_executable(ef_runtime_run_recorder_test
-    src/tests/test_main.cpp
-    src/tests/test_runtime_run_recorder.cpp
-)
-target_link_libraries(ef_runtime_run_recorder_test PRIVATE
-    ef_runtime_run_recorder
-    ef_runtime_authority_contracts
-    nlohmann_json::nlohmann_json
-    doctest::doctest
-)
-target_include_directories(ef_runtime_run_recorder_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
-target_compile_definitions(ef_runtime_run_recorder_test PRIVATE
-    EF_RUN_RECEIPT_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/run_receipt.v1.json"
-    EF_RELEASE_AUTHORITY_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/authority_cross_language_vector.v1.json"
-    EF_ROLLOUT_AUTHORITY_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/authority_rollout_decision.v1.json"
-    EF_RESOLVED_EXECUTION_PLAN_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/default_resolved_execution_plan.v1.json"
-    EF_RUNTIME_COMPOSITION_REQUEST_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/default_runtime_composition_request.v1.json"
-    EF_CANDIDATE_RELEASE_PACKAGE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/candidate_release_package.v1.bin"
-)
-
-# Build-tree-only, single-world current-attempt recording qualification. This
-# owns an actual maintained facade without any candidate host/publication path.
-# Neither target is installed or linked into an application/Python wheel.
-add_library(ef_runtime_facade_run_qualification STATIC
-    src/tests/runtime_facade_run_qualification.h
-    src/tests/runtime_facade_run_qualification.cpp
-)
-target_include_directories(ef_runtime_facade_run_qualification PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_compile_features(ef_runtime_facade_run_qualification PUBLIC cxx_std_20)
-target_link_libraries(ef_runtime_facade_run_qualification PRIVATE
-    ef_facade
-    ef_runtime_run_recorder
-    ef_runtime_authority_contracts
-    nlohmann_json::nlohmann_json
-)
-add_executable(ef_runtime_facade_run_qualification_test
-    src/tests/test_main.cpp
-    src/tests/test_runtime_facade_run_qualification.cpp
-)
-target_include_directories(ef_runtime_facade_run_qualification_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_link_libraries(ef_runtime_facade_run_qualification_test PRIVATE
-    ef_runtime_facade_run_qualification
-    ef_facade
-    ef_runtime_run_recorder
-    ef_runtime_authority_contracts
-    doctest::doctest
-    nlohmann_json::nlohmann_json
-)
-target_compile_definitions(ef_runtime_facade_run_qualification_test PRIVATE
-    EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
-)
-if (EF_ENABLE_TRAINING_RUN_RECORDER)
-    target_compile_definitions(ef_runtime_facade_run_qualification_test PRIVATE
-        EF_ENABLE_TRAINING_RUN_RECORDER=1
-    )
-endif()
-add_test(NAME runtime_facade_run_qualification COMMAND ef_runtime_facade_run_qualification_test)
-
 target_link_libraries(ef_runtime_contracts_compile_test PRIVATE
     ef_runtime_contracts
-)
-
-add_executable(ef_runtime_host_candidate_test
-    src/tests/test_main.cpp
-    src/tests/test_runtime_branch_contract.cpp
-    src/tests/test_runtime_host_candidate.cpp
-    src/tests/test_runtime_state_transfer_candidate.cpp
-    src/tests/test_simulation_kernel_state_owner_adapters.cpp
-)
-target_link_libraries(ef_runtime_host_candidate_test PRIVATE
-    ef_runtime_host_candidate
-    ef_runtime_state_owner_adapters_candidate
-    ef_core
-    doctest::doctest
-)
-target_include_directories(ef_runtime_host_candidate_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-)
-
-add_executable(ef_runtime_kernel_candidate_test
-    src/tests/test_main.cpp
-    src/tests/test_runtime_kernel_candidate.cpp
-)
-target_link_libraries(ef_runtime_kernel_candidate_test PRIVATE
-    ef_runtime_kernel_candidate
-    ef_runtime_state_owner_adapters_candidate
-    ef_core
-    doctest::doctest
-)
-target_include_directories(ef_runtime_kernel_candidate_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_compile_definitions(ef_runtime_kernel_candidate_test PRIVATE
-    EF_STATE_CHECKPOINT_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/authority_state_checkpoint.v1.json"
-    EF_RUN_RECEIPT_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/run_receipt.v1.json"
-    EF_RELEASE_AUTHORITY_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/authority_cross_language_vector.v1.json"
-    EF_ROLLOUT_AUTHORITY_VECTOR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/authority_rollout_decision.v1.json"
-    EF_RESOLVED_EXECUTION_PLAN_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/default_resolved_execution_plan.v1.json"
-    EF_RUNTIME_COMPOSITION_REQUEST_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/default_runtime_composition_request.v1.json"
-    EF_CANDIDATE_RELEASE_PACKAGE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/candidate_release_package.v1.bin"
-)
-
-add_executable(ef_runtime_kernel_candidate_parity_test
-    src/tests/test_main.cpp
-    src/tests/test_runtime_kernel_candidate_parity.cpp
-)
-target_link_libraries(ef_runtime_kernel_candidate_parity_test PRIVATE
-    $<$<PLATFORM_ID:Linux>:-Wl,--start-group>
-    ef_runtime_kernel_candidate
-    ef_facade
-    ef_runtime_state_owner_adapters_candidate
-    ef_gpu_experiments
-    ef_core
-    $<$<PLATFORM_ID:Linux>:-Wl,--end-group>
-    doctest::doctest
-)
-target_include_directories(ef_runtime_kernel_candidate_parity_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/host
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
 FetchContent_Declare(
@@ -1257,6 +946,7 @@ set(EF_TEST_SOURCES
     src/tests/test_air_ew_esm.cpp
     src/tests/test_air_ew_native.cpp
     src/tests/test_simulation_kernel_rng_stream.cpp
+    src/tests/test_native_world_state_codec.cpp
 )
 
 add_executable(ef_test ${EF_TEST_SOURCES})
@@ -1461,30 +1151,7 @@ add_test(NAME composition_lifecycle COMMAND ef_composition_lifecycle_test)
 add_test(NAME backend_provider_migration COMMAND ef_backend_provider_migration_test)
 add_test(NAME composition_evidence COMMAND ef_composition_evidence_test)
 add_test(NAME runtime_contracts_compile COMMAND ef_runtime_contracts_compile_test)
-add_test(NAME runtime_host_candidate COMMAND ef_runtime_host_candidate_test)
-set_tests_properties(runtime_host_candidate PROPERTIES
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-add_test(NAME runtime_kernel_candidate COMMAND ef_runtime_kernel_candidate_test)
-set_tests_properties(runtime_kernel_candidate PROPERTIES
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-add_test(NAME runtime_kernel_candidate_parity COMMAND ef_runtime_kernel_candidate_parity_test)
-set_tests_properties(runtime_kernel_candidate_parity PROPERTIES
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-add_test(
-    NAME runtime_host_candidate_boundary
-    COMMAND ${CMAKE_COMMAND}
-        -DMANIFEST=${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_host_candidate_boundary_manifest.txt
-        -DINSTALL_SCRIPT=${CMAKE_CURRENT_BINARY_DIR}/cmake_install.cmake
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/verify_runtime_host_candidate_boundary.cmake
-)
 add_test(NAME runtime_authority_contract COMMAND ef_runtime_authority_contract_test)
-add_test(NAME runtime_run_recorder COMMAND ef_runtime_run_recorder_test)
-add_test(
-    NAME runtime_run_recorder_boundary
-    COMMAND ${CMAKE_COMMAND}
-        -DMANIFEST=${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_run_recorder_boundary_manifest.txt
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/verify_runtime_run_recorder_boundary.cmake
-)
 add_test(
     NAME runtime_authority_boundary
     COMMAND ${CMAKE_COMMAND}
@@ -1541,35 +1208,18 @@ set_tests_properties(
     composition_lifecycle
     backend_provider_migration
     composition_evidence
-    runtime_host_candidate
     cordis_runtime_conformance
     PROPERTIES LABELS "qualification;native;release"
 )
 set_tests_properties(
-    runtime_kernel_candidate
-    runtime_run_recorder
-    PROPERTIES LABELS "qualification;native;release;p5b"
-)
-set_tests_properties(
-    runtime_kernel_candidate_parity
-    PROPERTIES LABELS "qualification;native;p5b"
-)
-set_tests_properties(
-    runtime_host_candidate_boundary
     runtime_authority_boundary
     runtime_contracts_boundary
     PROPERTIES LABELS "qualification;native;boundary;release"
-)
-set_tests_properties(
-    runtime_run_recorder_boundary
-    PROPERTIES LABELS "qualification;native;boundary;release;p5b"
 )
 endif()
 
 set(EF_PROJECT_WARNING_TARGETS
     ef_runtime_contracts
-    ef_runtime_host_candidate
-    ef_runtime_run_recorder
     ef_composition
     ef_core
     ef_content
@@ -1589,8 +1239,6 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_test
     ef_environment_terrain_point_test
     ef_runtime_contracts_compile_test
-    ef_runtime_host_candidate_test
-    ef_runtime_run_recorder_test
     ef_composition_lifecycle_test
     ef_backend_provider_migration_test
     ef_composition_evidence_test
@@ -1657,11 +1305,7 @@ function(ef_assert_p3a_runtime_contract_boundary)
         message(FATAL_ERROR "P3-A ef_runtime_contracts source ownership drifted")
     endif()
 
-    set(allowed_consumers ef_runtime_contracts_compile_test ef_runtime_host_candidate)
-    set(allowed_host_consumers ef_runtime_host_candidate_test
-        ef_runtime_state_owner_adapters_candidate
-        ef_runtime_kernel_candidate
-        ef_runtime_kernel_candidate_test)
+    set(allowed_consumers ef_runtime_contracts_compile_test)
     ef_collect_directory_targets("${CMAKE_CURRENT_SOURCE_DIR}" all_targets)
     foreach(candidate IN LISTS all_targets)
         if (candidate STREQUAL ef_runtime_contracts)
@@ -1674,11 +1318,6 @@ function(ef_assert_p3a_runtime_contract_boundary)
         if (NOT contract_edge EQUAL -1 AND NOT candidate IN_LIST allowed_consumers)
             message(FATAL_ERROR
                 "P3-A target ${candidate} consumes ef_runtime_contracts before its phase gate")
-        endif()
-        string(FIND "${candidate_edges}" "ef_runtime_host_candidate" host_edge)
-        if (NOT host_edge EQUAL -1 AND NOT candidate IN_LIST allowed_host_consumers)
-            message(FATAL_ERROR
-                "P4-B target ${candidate} consumes the dark/shadow host candidate before P4-C/P5-D")
         endif()
     endforeach()
 endfunction()
