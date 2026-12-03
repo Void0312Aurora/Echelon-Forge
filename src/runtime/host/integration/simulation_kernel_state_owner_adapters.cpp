@@ -1054,13 +1054,13 @@ bool vector_entity_reference_field(std::string_view field) {
            field == "missile_launch_source_ids";
 }
 
-bool encode_entity_references(nlohmann::json &value,
+bool encode_entity_references(nlohmann::json &value, const ecs_world_t *world,
                               const std::unordered_map<std::uint64_t, std::string> &entity_keys,
                               std::string_view field = {},
                               std::string *unresolved_detail = nullptr) {
-    const auto encode_scalar = [&entity_keys, unresolved_detail](nlohmann::json &candidate,
-                                                                 bool require_remap,
-                                                                 std::string_view reference_field) {
+    const auto encode_scalar = [world, &entity_keys,
+                                unresolved_detail](nlohmann::json &candidate, bool require_remap,
+                                                   std::string_view reference_field) {
         std::uint64_t raw = 0;
         if (candidate.is_string()) {
             // Flecs emits generation-bearing uint64 ids as decimal strings.
@@ -1082,6 +1082,21 @@ bool encode_entity_references(nlohmann::json &value,
         if (const auto found = entity_keys.find(raw); found != entity_keys.end()) {
             candidate = nlohmann::json{{"$entity", found->second}};
             return true;
+        }
+        // Combat and sensor memory tracks (e.g. expired decoys, detonated
+        // missiles, or destroyed targets) may legitimately retain a recently
+        // destructed entity id. Clear expired historical ids to 0 so they
+        // cannot alias live target-world entities while still failing closed on
+        // live non-SimObject escapes or out-of-range fabricated ids.
+        if (world != nullptr && !ecs_is_alive(world, raw)) {
+            const ecs_entity_t raw_index =
+                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(raw));
+            const ecs_entity_t max_index =
+                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(ecs_get_max_id(world)));
+            if (raw_index > 0 && raw_index <= max_index) {
+                candidate = std::uint64_t{0};
+                return true;
+            }
         }
         if (require_remap && unresolved_detail != nullptr && unresolved_detail->empty()) {
             // Name the offending field and raw id.  A fail-closed reference
@@ -1111,7 +1126,7 @@ bool encode_entity_references(nlohmann::json &value,
     }
     if (value.is_array()) {
         for (auto &element : value) {
-            if (!encode_entity_references(element, entity_keys, {}, unresolved_detail)) {
+            if (!encode_entity_references(element, world, entity_keys, {}, unresolved_detail)) {
                 return false;
             }
         }
@@ -1131,7 +1146,7 @@ bool encode_entity_references(nlohmann::json &value,
                 }
                 continue;
             }
-            if (!encode_entity_references(element, entity_keys, key, unresolved_detail)) {
+            if (!encode_entity_references(element, world, entity_keys, key, unresolved_detail)) {
                 return false;
             }
         }
@@ -1640,7 +1655,8 @@ std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &
             const std::uint64_t local_entity_id = raw_entries[idx].local_entity_id;
             std::string logical_name = resolve_logical_name(local_entity_id);
             if (!seen_logical_names.insert(logical_name).second) {
-                throw std::runtime_error("Flecs SimObject snapshot contains a duplicate entity name");
+                throw std::runtime_error(
+                    "Flecs SimObject snapshot contains a duplicate entity name");
             }
             entity_keys.emplace(local_entity_id, logical_name);
             result["id"] = local_entity_id;
@@ -1749,8 +1765,8 @@ std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &
                 result.at("components").erase(component_name);
             }
             std::string unresolved_detail;
-            if (!encode_entity_references(result.at("components"), entity_keys, {},
-                                          &unresolved_detail)) {
+            if (!encode_entity_references(result.at("components"), kernel.ecs.c_ptr(), entity_keys,
+                                          {}, &unresolved_detail)) {
                 throw std::runtime_error("ECS snapshot contains an unresolved entity reference (" +
                                          unresolved_detail + ") on entity '" +
                                          result.value("name", "") + "'");
