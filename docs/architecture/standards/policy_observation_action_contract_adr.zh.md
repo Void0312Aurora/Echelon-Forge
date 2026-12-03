@@ -42,8 +42,8 @@ action timing/维度及 action callbacks；artifact digest 正确也不能绕过
 维护中的 selected observation view 会先由其 owner
 准入，identity/version 会进入现有 model context。binding 还可在通用 bounds/timing 校验后、
 投影前调用 owner action-authorizer，由 owner 判断实时 mask、authority 和 expiry；通过后再交给
-显式 owner projector。生产 native action endpoint 的实际 wiring 仍待验收。此层不会自动接纳 Python
-或第三方代码；通过生产 owner 加载真实外部 checkpoint 仍待验收。
+显式 owner projector。维护中的 scripted profile 与 native action endpoint wiring 见下文栈完成后的 consumer 证明。
+此层不会自动接纳 Python 或第三方代码；第三方训练 checkpoint 的生产接纳仍待验收。
 
 ## Admission receipt 威胁模型与验证分工（#295）
 
@@ -176,7 +176,7 @@ catalogue、真实 action-space bounds、`PilotAction` 投影和 native endpoint
 
 方案比较以英文规范页的 Option comparison 为准。
 
-试点复用 mission_obs_taxonomy 的 basic 任务字段和现有 Air action 维度、边界，校验来源、frame、时序、显式可选默认值、确定性选择及 legacy kind。binding 通过现有 `DecisionRuntimeAgent` 运行，模型仍拥有 reset/decide/close；维护中的 observation view 在 binding 前准入，owner authorizer 可在 projector 前拒绝实时 mask、authority 或 expiry 不满足的 action。checkpoint digest 校验及 owner-loader 协议 seam 已覆盖；生产外部 checkpoint 加载与 native action endpoint wiring 仍待验收。
+试点复用 mission_obs_taxonomy 的 basic 任务字段和现有 Air action 维度、边界，校验来源、frame、时序、显式可选默认值、确定性选择及 legacy kind。binding 通过现有 `DecisionRuntimeAgent` 运行，模型仍拥有 reset/decide/close；维护中的 observation view 在 binding 前准入，owner authorizer 可在 projector 前拒绝实时 mask、authority 或 expiry 不满足的 action。checkpoint digest 校验及 owner-loader 协议 seam 已覆盖；第三方训练 checkpoint 的生产接纳仍待验收；维护中的 scripted profile 与 native wiring 见下文。
 
 详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
 
@@ -198,5 +198,77 @@ throttle 从 0.8 改为 0.4；跨两次决策、六次 native step 验证物理�
 负向验证包括字节 digest、checkpoint schema、字段顺序、非有限系数、关闭的 mask、过期
 action 与越界输出；拒绝后现有世界 snapshot 不变。此处 mask/expiry 来自 qualification
 harness，不证明生产授权服务。受限 checkpoint/model/DecisionRuntime/native consumer
-接缝已验证；训练 checkpoint 的质量、生产选择与 profile 准入、更广的 typed observation
+接缝已验证；训练 checkpoint 的质量、生产 release 准入、更广的 typed observation
 迁移和完整 Air matrix 执行仍待验收。
+
+## 栈完成后的可选择 consumer（2026-12-03）
+
+显式生产接入入口为
+`python.rl.runtime.air_policy.create_air_execution_policy_agent`：以
+`model_id="air.execution.phase_scripted"` 经现有 `AIR_SCRIPTED_MODEL_REGISTRY`
+选择 `maintained` 声明。完整路径为 maintained registration → owner 准入的
+`gym_envs.observation_view@1.0` → execution owner 的 42 维 instruments 与 4 维
+basic mission 字段接纳 → 固定 checkpoint metadata 与 SHA-256 → 现有 registry
+factory → `PolicyRuntimeBinding` → `DecisionRuntimeAgent.reset/step/close` →
+必须提供的 endpoint owner authorizer → Air `build_pilot_action(takeoff4)` →
+`RuntimeFacade.set_pilot_actions_batch` / `step_batch`。这是显式可选择入口，现有默认
+profile 与 Gym API 的选择行为保持兼容。结构性 ObservationViewSpec 仍不声称拥有完整
+字段 catalogue；本 consumer 单独声明其有界 execution projection。
+
+`examples/policies/air_execution_scripted.v1.json` 是维护中的 scripted controller
+配置，不是训练权重或可执行代码。owner 代码固定整个 `PolicyCheckpoint` 身份及 SHA-256：
+`8e7e8ca484f30ead39d7e6e8fc8c97675ad1fc1efa15386c30db4a52c8ebdee7`；
+`.gitattributes` 保持原始 artifact 字节。缺失 metadata、变更 owner/digest 或篡改字节
+均在构造模型前拒绝。调用方自行计算 digest 不能建立 provenance。可信代码发布是
+provenance 根；此处不提供签名服务、任意反序列化安全或第三方可执行 Policy 接纳。
+实时权限、mask 与 expiry 由可信 endpoint owner 的必需回调提供；category 与 checkpoint
+均不能授予权限。
+
+`tests/runtime/tasking/test_decision_runtime_cross_domain.py` 中的
+`test_selectable_air_policy_native_parity_overhead_and_fail_closed` 使用 seed 23 的
+两个 F-16 世界，执行 40 次 0.05 秒 native step；逐步精确比较全部 PilotAction 字段及全部
+标量 observation/instrument state，并确认状态推进与 reset/close。负向覆盖缺失字段、
+shape/unit、major version、World Truth 请求、未验证 metadata、digest 篡改、category
+越权、关闭 mask、错误 authority、expiry 和越界动作。接纳拒绝时 loader 零调用；决策
+拒绝时 projector 零调用且 native state 不变。
+
+2026-12-03 在项目 virtualenv 与 `build-project-delivery-20261123` 上实测：
+
+| 中位数指标 | ms |
+| --- | ---: |
+| 选择、接纳、digest、模型/binding/runtime 构造（25 次） | 0.2494 |
+| Policy 决策、授权及 native action 投影 | 0.2408 |
+| direct scripted 决策与相同 native action 投影 | 0.1380 |
+| 单独 owner 授权回调 | 0.0013 |
+| 实际双世界 native Air batch step | 0.1971 |
+| 增量决策开销（中位数之差） | 0.1028 |
+
+增量开销 / native batch step 比值为 **0.5216**（52.16%）。决策/step 排除 40 次中的
+前 5 次，构造排除一次 warmup。两条决策路径均计入 action 投影及 instrument 读取，
+不计 observation 读取/list 转换。native 参照是实际双世界 batch，不代表单世界延迟。
+这些是本地描述性测量，不是可移植性能保证或 CI 阈值；以
+`pytest -q -s ... -k selectable_air_policy` 重跑可获取 `RFC238_AIR_METRICS`。
+
+第二领域证明 `test_naval_policy_consumer_executes_native_station_hold_with_external_authority`
+把现有 `naval.station.screen_hold` N4 adapter 接入相同
+`PolicyDescriptor` / `admit_policy` / `PolicyRuntimeBinding` / `DecisionRuntimeAgent`
+接缝，在真实 maintained Naval scenario 上通过 `WorldBatchVecEnv` / RuntimeFacade 执行。
+现有 Naval station-action owner 继续处理 geometry、command synchronization 与 transport。
+四次 Policy step 的 native 标量状态与 direct zero-action 参考世界一致。
+开放作者元数据 `community.station_keeper`、`human`、`commander` 无需扩展 kind；
+endpoint 回调检查真实 Navy/Escort task 和外部 station authority/mask。撤回权限或请求
+weapon release 均拒绝且无 native 副作用。这只证明有界 N4 consumer，不授予通用 Naval
+combat 或 N5 武器权限。
+
+### legacy kind 字段的可逆退役条件
+
+只要清单内仍有 consumer 或序列化 v1 reader 依赖，就保留 `DECISION_MODEL_KINDS`、
+registry kind filter、带版本 v1 adapter 与 `DecisionRuntimeReport.model_kind`。
+退役必须同时满足：（1）清单内全部 caller 已具备明确的 owner-admitted Policy 路径；
+（2）Air/Gym/facade 与第二领域的 action/state/lifecycle/report parity gate 通过；
+（3）checkpoint provenance 与负向接纳/动作 gate 持续通过；（4）runtime owner 接受实测
+开销；（5）report/config reader 有版本化迁移，且不存在仅支持 v1 的 producer/consumer。
+先在保留并验证 v1 read adapter 的情况下把 legacy 字段改为 optional，再通过独立评审
+移除封闭 kind 选择。保留先前 adapter/release；若 parity、延迟或 reader 回归，可恢复 v1
+选择，不改变 Policy categories、owner grants 或 native action 语义。本节不改变 ADR 的
+proposed lifecycle，也不代替 production release 审批。

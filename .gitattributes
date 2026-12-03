@@ -1,4 +1,5 @@
 # Preserve byte-addressed Arnis artifacts exactly across platforms.
+examples/policies/air_execution_scripted.v1.json -text
 tools/environment/arnis/patches/*.patch -text
 tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/** -text
 tests/scenario/fixtures/environment_substrate/**/*.f32le binary
