@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/force_package_composition_adr.md`
 Owner: `architecture/joint-contracts`
-Last verified: `2026-11-26`
+Last verified: `2026-12-03`
 
 **Status:** proposed qualification design; existing scenario expansion and
 Joint/tasking contracts remain authoritative.
@@ -63,55 +63,154 @@ See [qualification evidence and remaining gates](../work/issues/rfc_qualified_co
 
 ## Qualification snapshot and digest ownership (Issue #294)
 
-The adapter retains the existing `CsgForcePackageQualification` fields and digest
-encodings. A frozen qualification contains scalar values and tuples of scalar
-values; the compiled scenario still contains mutable dictionaries. Freezing the
-outer dataclass does not protect those dictionaries between qualification and
-publication. Publication therefore validates the current inputs before calling
-the existing `load_compiled_scenario` exactly once. This is a synchronous
-between-phase mutation guard, not authentication of evidence supplied by a caller
-or support for concurrent mutation during validation/loading.
+### Mutable pair versus owner-issued seal
 
-| Qualification digest | Owner and covered content | Classification and publication check |
+| Boundary | Mutable pair (baseline `3fe2bddd7`) | Sealed snapshot (selected) |
 | --- | --- | --- |
-| `package_identity_digest` | Generic force-package compiler: schema, package reference, entities (including role, side, assembly and provenance), relationships, package instances (including frame/anchor/provenance), assembly/native-type bindings | Public identity evidence and TOCTOU guard. Check the independently supplied compiled package reference and identity, and recompute its complete v1 identity with `CompiledForcePackage.is_fresh()`. A stored digest alone does not prove that frozen records were not replaced or modified through their dictionaries. |
-| `entity_bindings_digest` | CSG adapter: sorted explicit scoped-ID/native-name pairs | Public binding evidence and TOCTOU guard for the qualification's binding table. Recompute once per qualification; also validate ordering, cardinality, uniqueness, projection scope and full CSG entity coverage. It does not independently prove role/type/member correctness. |
-| `scenario_digest` | Scenario compiler/CSG adapter: the complete merged scenario, including entity geometry, `csg_member` identities, inventories, metadata and environment | Public snapshot evidence and the complete scenario TOCTOU guard. Compare the current validated digest with the qualified value. After a successful `scenario.is_fresh()`, reuse its identical `semantic_digest`; if absent on legacy output, hash the merged scenario explicitly. A newly compiled changed scenario is fresh but still fails the qualified snapshot comparison. |
-| `embarked_inventory_digest` | CSG owner: the selected group's complete embarked inventory | Public domain evidence, derived from a subset already covered by `scenario_digest`. Retain and recompute once per qualification to validate this public field and preserve consumer compatibility; it is not a separate inventory authority. |
-| `geometry_digest` | CSG owner: the complete `meta.csg.geometry` projection | Public domain evidence, derived from a subset already covered by `scenario_digest`. Compute once per qualification phase and once per publication call, share with the evidence reference, and retain comparison so changing the evidence field still rejects. |
-| `compiled_relationships_digest` | Generic package relationships projected by the adapter, including package ownership | Public relationship evidence, derived from a subset of the package identity. Recompute once per qualification during publication and compare the explicit `relationship_edges` too. These are evidence and grant no command authority. |
+| Qualified scenario | Mutable `CompiledScenario` plus a frozen evidence record | One opaque `CsgScenarioSnapshot` shared by all qualified groups of the issuing compiler instance |
+| Stored payload | Compiler dictionaries remain writable | Owner holds an immutable canonical JSON string; the handle has no writable state |
+| Read/export surface | Mutable compiler dictionaries | `merged_scenario_data` decodes a deeply frozen view using `freeze_json_mapping`; `instantiate()` returns detached ordinary dictionaries/lists |
+| Evidence admission | Rebuild binding projections and re-hash subset evidence during load | Compare every public evidence field with an owner-issued immutable receipt, bound to the seal and complete package identity |
+| Publication | Load the validated mutable input | Decode the sealed payload into an ordinary `CompiledScenario`, retain the existing compiler runtime DTOs/dependencies, replace its CSG metadata from the decoded payload, then call the existing loader once |
+| Source/dependency drift | Revalidate current inputs | Still revalidate current inputs; a seal never substitutes for `CompiledScenario.is_fresh()` |
 
-`evidence_refs` repeats package, relationship, scenario and geometry identities as
-human-readable references. It is a descriptive index, not an additional digest or
-admission credential. `entity_binding_projection` and `relationship_edges` are
-explicit evidence, not digests; both retain their publication comparisons.
+The compiler itself is unchanged. Qualification and publication both call
+`is_fresh()` and check runtime CSG metadata against merged CSG metadata. The
+current whole-scenario digest must match the issuing owner's snapshot digest;
+legacy compiler output with an empty semantic digest still gets an explicit
+canonical hash. Publication requires the exact issuing compiler instance, all
+groups exactly once, and the exact independently supplied compiled-package scope.
 
-### Repeated-check audit
+The handle has no payload slots or instance dictionary: even
+`object.__setattr__` cannot replace its digest. Its nested read surface consists
+of mapping proxies and tuples; direct geometry, inventory, binding or environment
+writes raise `TypeError`. Editing an exported dictionary does not change the
+seal or source. A new handle has no owner receipt and cannot be published.
+Owner state is private, with weak handle/cache entries; immutable receipt values
+do not retain their handle, avoiding a source/snapshot retention cycle.
 
-| Check in qualification and/or publication | Classification and decision |
-| --- | --- |
-| Scenario freshness, including imported-file mtimes and OOB provenance existence | Necessary TOCTOU validation in both phases. Share validation code but execute it each time; never substitute equality with a remembered digest. |
-| Maintained CSG schema, equality of runtime CSG metadata with merged CSG metadata, valid unique group metadata | Necessary validation in both phases. Runtime metadata is a separate mutable projection and is not protected by the merged scenario digest alone. |
-| Package DAG, references, side/capabilities, scoped relationships, frame/anchor and native-type binding compilation | Qualification establishes validity. Publication verifies the independently supplied package's complete current identity; it does not re-expand an authoring graph or introduce another compiler/loader. |
-| Declared ships versus expanded CSG membership; inventory host existence and integral nonnegative counts | Qualification establishes domain validity. Publication's whole-scenario snapshot comparison protects these exact validated values; binding coverage also remains checked directly. No domain rule is removed. |
-| Explicit binding scope, uniqueness, assembly type, role and side projection | Necessary admission checks. Qualification establishes the projection; publication checks it against both the independently compiled package and the current CSG entities, retaining member-reference and native-type checks. Build the native-type lookup once per qualification. |
-| Complete group qualification and exact compiled-package scope | Publication-only admission checks, retained before loader invocation. Missing/duplicate groups and extra/missing package identities reject. |
-| Re-hash merged scenario immediately after `is_fresh()` hashed the same canonical payload | Redundant derivation for compiler output with a semantic digest; reuse only after successful freshness validation. Keep explicit hashing when the semantic digest is empty. |
-| Re-hash geometry to format its `evidence_refs` entry | Redundant derivation; reuse the already computed geometry digest. |
-| Fetch and check the same compiled package reference/identity/relationship digest twice inside one publication loop | Redundant within one synchronous validation pass; combine into one block with complete package freshness and explicit edge comparison. |
+All existing public digest encodings and evidence fields are retained; the
+`snapshot` handle is additive. Published data uses ordinary dict/list shapes,
+preserving existing native CSG consumers and `CompiledScenario.is_fresh()`.
+Receipts are process-local admission records, not portable authentication:
+persisted evidence or a recompiled replacement must be qualified again. This is
+a synchronous between-phase guard; concurrent mutation of compiler/runtime DTOs
+during validation/loading is outside this contract.
 
-The v1 package identity JSON encoding and all qualification digest values remain
-compatible. `CompiledForcePackage.as_dict()` exports detached record dictionaries
-so editing exported evidence cannot mutate compiled entities, relationships or
-package instances. The native CSG loader, geometry/geodesy, inventories, replay
-and Joint/tasking admission keep their existing owners.
+| Qualification digest | Owner and covered content | Publication check |
+| --- | --- | --- |
+| `package_identity_digest` | Generic compiler: schema, package reference, entities/roles/sides/assemblies/provenance, relationships, package instances/frame/anchor/provenance, native-type bindings | Independently supplied package reference and digest must match; recompute its complete v1 identity with `CompiledForcePackage.is_fresh()`. This independent change detection remains necessary. |
+| `entity_bindings_digest` | Adapter: sorted scoped-ID/native-name pairs | Retain the original digest and exact binding/projection values in the owner's receipt. Any altered field, including a correlated binding/projection/digest permutation, rejects. |
+| `scenario_digest` | Scenario compiler: complete merged scenario, including positions, membership, inventories, metadata and environment | Revalidate the source and compare the complete current digest with the seal and qualification. Reuse `semantic_digest` only after successful freshness validation; explicitly hash legacy output. |
+| `embarked_inventory_digest` | CSG owner: selected group's complete inventory | Retained partial domain audit evidence. Compute at qualification and compare the published field with the immutable receipt; whole-scenario freshness protects its underlying content. |
+| `geometry_digest` | CSG owner: complete `meta.csg.geometry` | Retained partial domain audit evidence. Compute once per seal, shared by groups and `evidence_refs`; receipt comparison protects the public field. |
+| `compiled_relationships_digest` | Generic package relationships, including package ownership | Retained partial relationship audit evidence. Receipt comparison protects both this digest and `relationship_edges`; complete independent package freshness protects current relationship content. |
 
-Negative fixtures cover geometry and guide coordinates, inventory count/type/host,
-role and side, entity/member/group binding and membership, package graph/frame/
-anchor/provenance/native-type drift, and scenario metadata/environment. Scenario
-mutations are exercised in place, with an empty semantic digest and coherent
-runtime CSG metadata, and as newly compiled fresh replacements. Every rejection
-must occur before a recording loader is called. Each public digest also has a
-tamper fixture, and dependency freshness is checked at both phases. Named and
-mirror S0 scenarios compare full native replay frames at two seeds; nested
-packages also compare native metadata and replay with the maintained path.
+`evidence_refs` remains a descriptive index of package, relationship, scenario
+and geometry identities. `entity_binding_projection` and `relationship_edges`
+remain explicit evidence. All are included in receipt admission; none grants
+command authority. `CompiledForcePackage.as_dict()` continues to export
+detached record dictionaries with the unchanged v1 identity encoding.
+
+### Removed recomputation and retained guards
+
+Qualification still validates the DAG, side/capability constraints, frame/anchor,
+group/ship membership, inventory hosts/counts and explicit type/role/side/member
+bindings. Publication no longer rebuilds `sorted_bindings`,
+`expected_projection`, compiled entity/type lookups, native entity lookups or
+projection membership sets, nor re-hashes binding/inventory/geometry/relationship
+subsets. Those values are already fixed by the owner receipt and sealed payload.
+Every public digest still has a negative tamper test.
+
+Whole-source freshness (including source/import mtimes and OOB existence),
+runtime CSG metadata coherence, independent complete package freshness, exact
+source ownership, complete group coverage and package scope remain mandatory.
+No domain validation or independently useful/public digest is removed.
+
+Negative fixtures reject source geometry/guide/inventory/type/host/role/side/
+member/group/environment drift, including legacy empty digests and fresh
+recompiled replacements, before a recording loader is invoked. Real temporary
+source/import mtime changes and provenance deletion also reject before loading.
+Named and mirror S0 tests use seeds 3 and 19, compare the entire scenario and CSG
+inventory metadata, all native spawn names/positions and 241 native replay frames.
+Nested packages retain native metadata/replay parity.
+
+### Measured qualification plus native load
+
+Measured locally on 2026-12-03 with the mandated Python/build directory, comparing
+baseline `3fe2bddd7` and the selected implementation in one process. Each version
+has two warmups and 60 timed samples per full scenario, alternating version order
+and seeds 3/19. Timing includes both group qualifications, fresh loader creation
+and real native load. Compilation, independent caller package construction and
+database loading are outside the interval. No recording/mock loader is timed.
+
+| Full S0 scenario | `perf_counter` median ms, pair → seal | Process CPU mean ms, pair → seal | SHA payload computations, pair → seal |
+| --- | --- | --- | --- |
+| named Ford vs Fujian | 28.726 → 29.434 | 27.604 → 28.385 | 22 → 14 |
+| Ford mirror | 26.230 → 26.531 | 25.521 → 26.042 | 22 → 14 |
+
+Per full qualification/load, adapter hashes fall from 15 to 7; complete scenario
+hashes remain 3 and package hashes remain 4. Publication alone removes all 7
+adapter subset re-hashes. Snapshot issuance adds one canonical JSON encoding,
+without another SHA computation. Existing digests retain identical bytes/values.
+
+| Allocation/code measure | Mutable pair | Seal |
+| --- | ---: | ---: |
+| named: positive net retained traced blocks | 553 | 1611 |
+| named: traced peak bytes | 65238 | 145990 |
+| mirror: positive net retained traced blocks | 546 | 1627 |
+| mirror: traced peak bytes | 66316 | 148278 |
+| publication function physical lines (AST span) | 84 | 52 |
+| complete adapter physical lines | 340 | 386 |
+
+Allocation tracing is a separate untimed native load after collection; counts are
+positive net retained Python blocks, not cumulative allocations, and exclude the
+native heap. The seal intentionally retains detached published JSON, increasing
+allocations. Publication code shrinks 38.1%, while owner/seal support grows the
+whole adapter by 46 lines. This measurement shows fewer hashes and simpler
+publication, **not a CPU or whole-module size reduction**: observed wall time is
+2.5% higher for named and 1.1% higher for mirror. CPU timing on Windows is coarse;
+these local samples are not a throughput guarantee.
+
+Reproduce with `CMO_BUILD_DIR=D:\\workshop\\Research\\Echelon-Forge\\build-project-delivery-20261123`,
+`PYTHONPATH=.` and the mandated interpreter:
+
+```powershell
+& 'D:\workshop\Research\Echelon-Forge\.venv\Scripts\python.exe' -c "from tests.scenario.test_force_package_csg_adapter import benchmark_csg_qualification; import json; print(json.dumps(benchmark_csg_qualification('3fe2bddd7', samples=60), indent=2))"
+```
+
+## Common authored ForcePackage migration and bridge retirement
+
+1. **Own the common authored contract.** Review/version the serializable
+   `ForcePackage` DAG, assembly references, scoped IDs, roles, side/capabilities,
+   provenance, relationships and frame/anchor references across Air/Naval/Ground.
+   Keep CSG station/geodesy and embarked-inventory parameters in a typed Naval
+   extension; generic membership does not infer domain tactics or task authority.
+2. **Lower common authoring through existing owners.** Introduce explicit
+   authored ForcePackage fixtures alongside legacy CSG groups. Compile generic
+   organization once, pass Naval layout references to the existing CSG geometry
+   compiler, and emit the existing scenario entities/CSG metadata. Maintain an
+   explicit legacy importer; do not recover assembly identity from naming rules.
+3. **Shadow and gate the migration.** Compare legacy and common-authored paths
+   for full named/mirror S0 and nested packages at seeds 3/19: normalized entities,
+   native types/spawn names/coordinates, inventory, geodesy and replay. Retain
+   malformed-input, sealed-write and source/package/disk-drift rejection gates.
+   Require schema/domain-owner review and existing native Joint/tasking admission.
+4. **Move consumers and snapshot ownership.** Switch callers to the common
+   authored package and a shared compiler-owned sealed-snapshot admission API.
+   Preserve independent complete scenario/package freshness and existing public
+   audit digests. Reissue process-local receipts after reload/recompile rather
+   than trusting serialized qualification records. Migrate executable command
+   relationships only through the existing Joint/tasking contract.
+5. **Retire only CSG bridge machinery.** Once all maintained callers/fixtures use
+   common authoring and the legacy importer has no remaining consumers, remove
+   CSG-derived package reconstruction, caller-maintained entity binding tables,
+   the CSG-only qualification entry points/projection checks and their local
+   receipt registry in favor of the shared admission owner. Remove legacy
+   authoring compatibility after its reviewed deprecation window. Keep the CSG
+   geometry/station/geodesy compiler, Naval inventory semantics, native loader
+   and regression fixtures throughout; this migration does not replace them.
+
+Lifecycle remains proposed. These steps define the exit gates; they do not claim
+that a common production authoring format, owner approval or bridge retirement
+has already shipped.
