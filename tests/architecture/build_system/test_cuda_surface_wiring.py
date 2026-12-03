@@ -3,12 +3,148 @@ from __future__ import annotations
 import posixpath
 import re
 from tests.architecture.helpers import REPO_ROOT
-from tests.architecture.build_system.test_cmake_target_readiness import (
-  _cmake_source,
-  _find_commands,
-  _strip_cmake_comments,
-  _tokenize,
-)
+
+
+CMAKE = REPO_ROOT / "CMakeLists.txt"
+
+
+def _cmake_source() -> str:
+  return CMAKE.read_text(encoding="utf-8")
+
+
+def _strip_cmake_comments(text: str) -> str:
+  text = re.sub(r"#\[(=*)\[.*?\]\1\]", "", text, flags=re.DOTALL)
+  out: list[str] = []
+  in_string = False
+  i = 0
+  n = len(text)
+  while i < n:
+    ch = text[i]
+    if in_string:
+      out.append(ch)
+      if ch == "\\" and i + 1 < n:
+        out.append(text[i + 1])
+        i += 2
+        continue
+      if ch == '"':
+        in_string = False
+      i += 1
+      continue
+    if ch == '"':
+      in_string = True
+      out.append(ch)
+      i += 1
+      continue
+    if ch == "#":
+      while i < n and text[i] != "\n":
+        i += 1
+      continue
+    out.append(ch)
+    i += 1
+  return "".join(out)
+
+
+def _string_span_mask(text: str) -> list[bool]:
+  mask = [False] * len(text)
+  n = len(text)
+  i = 0
+  while i < n:
+    ch = text[i]
+    if ch == '"':
+      mask[i] = True
+      i += 1
+      while i < n:
+        mask[i] = True
+        if text[i] == "\\" and i + 1 < n:
+          mask[i + 1] = True
+          i += 2
+          continue
+        closing = text[i] == '"'
+        i += 1
+        if closing:
+          break
+      continue
+    if ch == "[":
+      j = i + 1
+      while j < n and text[j] == "=":
+        j += 1
+      if j < n and text[j] == "[":
+        close = "]" + "=" * (j - i - 1) + "]"
+        end = text.find(close, j + 1)
+        stop = end + len(close) if end != -1 else n
+        for k in range(i, stop):
+          mask[k] = True
+        i = stop
+        continue
+    i += 1
+  return mask
+
+
+def _find_commands(text: str, command: str) -> list[str]:
+  results: list[str] = []
+  in_string_at = _string_span_mask(text)
+  pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(command)}\s*\(", re.IGNORECASE)
+  n = len(text)
+  for match in pattern.finditer(text):
+    if in_string_at[match.start()]:
+      continue
+    i = match.end()
+    start = i
+    depth = 1
+    in_string = False
+    while i < n and depth > 0:
+      ch = text[i]
+      if in_string:
+        if ch == "\\":
+          i += 2
+          continue
+        if ch == '"':
+          in_string = False
+        i += 1
+        continue
+      if ch == '"':
+        in_string = True
+      elif ch == "(":
+        depth += 1
+      elif ch == ")":
+        depth -= 1
+        if depth == 0:
+          break
+      i += 1
+    results.append(text[start:i])
+  return results
+
+
+def _tokenize(body: str) -> list[str]:
+  tokens: list[str] = []
+  i = 0
+  n = len(body)
+  while i < n:
+    ch = body[i]
+    if ch.isspace():
+      i += 1
+      continue
+    if ch == '"':
+      buf: list[str] = []
+      i += 1
+      while i < n:
+        if body[i] == "\\" and i + 1 < n:
+          buf.append(body[i + 1])
+          i += 2
+          continue
+        if body[i] == '"':
+          i += 1
+          break
+        buf.append(body[i])
+        i += 1
+      tokens.append("".join(buf))
+      continue
+    j = i
+    while j < n and not body[j].isspace() and body[j] not in "()":
+      j += 1
+    tokens.append(body[i:j])
+    i = j
+  return tokens
 
 
 CUDA_RESIDENT_DIR = REPO_ROOT / "src" / "runtime" / "facade" / "internal" / "cuda_resident"

@@ -68,6 +68,3 @@ EF_BUILD_DIAGNOSTICS_BINDINGS = "OFF"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
-markers = [
-  "governance_audit: governance/evidence audit gate (evidence documents, retained manifests, provenance/signoff records, documentation health); excluded from the developer regression via -m \"not governance_audit\"",
-]
