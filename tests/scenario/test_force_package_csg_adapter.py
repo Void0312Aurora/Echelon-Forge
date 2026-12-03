@@ -20,6 +20,7 @@ from python.scenario.force_package import (
     compile_force_package,
 )
 from python.scenario.force_package_csg_adapter import (
+    CsgScenarioSnapshot,
     _digest,
     load_qualified_csg_scenario,
     qualify_force_package_against_csg,
@@ -229,6 +230,8 @@ def test_full_csg_qualification_preserves_native_geometry_inventory_and_replay(s
         for entity in snapshot["entities"]
         if isinstance(entity, dict) and str(entity.get("name", "")).strip()
     }
+    assert set(loader.entities) == set(entity_config)
+    assert all(result.snapshot.instantiate() == snapshot for result in results)
     groups = {str(group["group_id"]): group for group in snapshot["meta"]["csg"]["groups"]}
     initial_positions = {}
     for qualification in results:
@@ -433,7 +436,7 @@ def test_csg_load_requires_complete_qualification_and_same_snapshot() -> None:
                 qualifications=results,
                 compiled_packages={compiled.package_ref: compiled},
             )
-    with pytest.raises(ForcePackageError, match="qualification_snapshot_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -520,7 +523,7 @@ def test_csg_qualification_keeps_non_authoritative_relationship_edges_explicit()
         package, assemblies, {"carrier": frozenset({"mobility"})}, {SHIP_TYPE: SHIP_TYPE}
     )
     loader = _RecordingLoader()
-    with pytest.raises(ForcePackageError, match="compiled_package_identity_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -537,7 +540,7 @@ def test_csg_binding_permutation_rejects_before_loader_mutation() -> None:
     pairs[0], pairs[1] = (pairs[0][0], pairs[1][1]), (pairs[1][0], pairs[0][1])
     loader = _RecordingLoader()
     qualifications[0] = replace(qualification, entity_bindings=tuple(pairs))
-    with pytest.raises(ForcePackageError, match="binding_identity_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -564,7 +567,7 @@ def test_csg_correlated_binding_tamper_rejects_against_compiled_package() -> Non
         entity_binding_projection=tuple(projection),
     )
     loader = _RecordingLoader()
-    with pytest.raises(ForcePackageError, match="compiled_package_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -613,7 +616,7 @@ def test_csg_same_role_different_type_tamper_rejects_against_compiled_package() 
             )
         qualifications.append(qualification)
     loader = _RecordingLoader()
-    with pytest.raises(ForcePackageError, match="compiled_package_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -821,6 +824,11 @@ def test_csg_snapshot_digest_compatibility_and_loader_delegation(legacy) -> None
         compiled_packages={compiled.package_ref: compiled}, seed=19,
     )
     assert loader.calls == [(scenario, 19)]
+    published, _ = loader.calls[0]
+    assert published is not scenario
+    assert published.is_fresh()
+    published.merged_scenario_data["entities"][0]["pos"][0] += 1
+    assert qualification.snapshot.instantiate() == scenario.instantiate()
 
 
 @pytest.mark.parametrize("phase", ["qualification", "publication"])
@@ -847,3 +855,193 @@ def test_csg_freshness_dependency_checks_remain_required(phase, dependency) -> N
                 compiled_packages={compiled.package_ref: compiled},
             )
     assert loader.calls == []
+
+
+@pytest.mark.parametrize(
+    "path, value",
+    [
+        (("entities", 0, "pos", 0), 999.0),
+        (("entities", 0, "csg_member", "group_id"), "other"),
+        (("meta", "csg", "geometry", "anchor", "latitude_deg"), 0.0),
+        (("meta", "csg", "groups", 0, "embarked_inventory", 0, "count"), 999),
+        (("meta", "csg", "groups", 0, "ships", 0, "entity_names", 0), "other"),
+        (("meta", "qualification_note"), "changed"),
+        (("environment", "max_steps"), 99),
+    ],
+)
+def test_issued_snapshot_rejects_direct_nested_mutation(path, value) -> None:
+    scenario, qualifications, _ = _qualified_full_scenario()
+    snapshot = qualifications[0].snapshot
+    original = scenario.instantiate()
+    target = snapshot.merged_scenario_data
+    for key in path[:-1]:
+        target = target[key]
+    with pytest.raises(TypeError):
+        target[path[-1]] = value
+    exported = snapshot.instantiate()
+    exported["entities"][0]["pos"][0] += 1
+    assert snapshot.instantiate() == original
+    assert snapshot.is_fresh() and scenario.is_fresh()
+    assert ScenarioCompiler.compile_data(snapshot.instantiate()).is_fresh()
+
+
+def test_qualification_groups_share_one_seal_and_require_owner_receipts() -> None:
+    scenario, qualifications, compiled_packages = _qualified_full_scenario()
+    snapshot = qualifications[0].snapshot
+    assert all(q.snapshot is snapshot for q in qualifications)
+    assert snapshot.is_fresh()
+    # The seal has no writable state; a new facade has no owner receipt.
+    with pytest.raises(AttributeError):
+        object.__setattr__(snapshot, "scenario_digest", "0" * 64)
+    forged = CsgScenarioSnapshot()
+    assert not forged.is_fresh()
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError, match="qualification_snapshot_mismatch"):
+        load_qualified_csg_scenario(
+            loader, scenario=scenario,
+            qualifications=[replace(q, snapshot=forged) for q in qualifications],
+            compiled_packages=compiled_packages,
+        )
+    assert loader.calls == []
+
+
+@pytest.mark.parametrize("dependency", ["source", "import", "provenance"])
+def test_issued_snapshot_rejects_real_disk_drift_before_publication(tmp_path, dependency) -> None:
+    import json
+    import os
+
+    source = tmp_path / "scenario.json"
+    source.write_text(json.dumps(_scenario()), encoding="utf-8")
+    scenario = ScenarioCompiler.compile_path(str(source))
+    tracked = tmp_path / "dependency.json"
+    tracked.write_text("{}", encoding="utf-8")
+    if dependency == "import":
+        scenario = replace(scenario, dependency_mtimes_ns=(
+            *scenario.dependency_mtimes_ns, (str(tracked), tracked.stat().st_mtime_ns),
+        ))
+    elif dependency == "provenance":
+        scenario = replace(scenario, dependency_existence_paths=(
+            *scenario.dependency_existence_paths, str(tracked),
+        ))
+    qualification = _minimal_qualification(scenario)
+    compiled = _minimal_compiled_package()
+    assert scenario.is_fresh() and qualification.snapshot.is_fresh()
+    if dependency == "provenance":
+        tracked.unlink()
+    else:
+        changed = source if dependency == "source" else tracked
+        stat = changed.stat()
+        os.utime(changed, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    assert not scenario.is_fresh()
+    assert not qualification.snapshot.is_fresh()
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError, match="csg_scenario_stale"):
+        load_qualified_csg_scenario(
+            loader, scenario=scenario, qualifications=[qualification],
+            compiled_packages={compiled.package_ref: compiled},
+        )
+    assert loader.calls == []
+
+
+def benchmark_csg_qualification(baseline_revision: str, samples: int = 30) -> dict:
+    """Manual full native benchmark, alternating revisions without timed tracing.
+
+    Counts are real SHA payload computations and positive net retained Python
+    allocation blocks (not cumulative allocations); peak bytes exclude native
+    allocations. Compilation, package fixtures and database loading are untimed.
+    """
+    import ast
+    from collections import Counter
+    import gc
+    from pathlib import Path
+    import statistics
+    import subprocess
+    import sys
+    import time
+    import tracemalloc
+    from types import ModuleType
+    from unittest.mock import patch
+
+    import python.scenario.compiler.service as service
+    import python.scenario.force_package_csg_adapter as current
+    from python.scenario.force_package import CompiledForcePackage
+
+    path = "python/scenario/force_package_csg_adapter.py"
+    before_source = subprocess.check_output(
+        ["git", "show", f"{baseline_revision}:{path}"], text=True, encoding="utf-8",
+    )
+    baseline = ModuleType("python.scenario._csg_benchmark_baseline")
+    sys.modules[baseline.__name__] = baseline
+    exec(compile(before_source, path, "exec"), baseline.__dict__)
+    report = {}
+    for stem in ("csg_s0_ford_vs_fujian_named_v1", "csg_s0_ford_mirror_v1"):
+        scenario = ScenarioCompiler.compile_path(resolve_repo_path("scenarios", "naval", "csg", f"{stem}.json"))
+        inputs, compiled_packages = [], {}
+        for group in scenario.instantiate()["meta"]["csg"]["groups"]:
+            package, assemblies, roles, bindings, types = _full_package(group)
+            compiled = _compile_package(package, assemblies, roles, types)
+            compiled_packages[compiled.package_ref] = compiled
+            inputs.append(dict(
+                package=package, packages={}, assemblies=assemblies, role_capabilities=roles,
+                scenario=scenario, group_id=group["group_id"], entity_bindings=bindings,
+                assembly_type_names=types,
+            ))
+        adapter = create_scenario_runtime_adapter(1)
+        assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
+
+        def run(bridge, seed):
+            loader = adapter.make_scenario_loader(0)
+            qualifications = [bridge.qualify_force_package_against_csg(**kw) for kw in inputs]
+            bridge.load_qualified_csg_scenario(
+                loader, scenario=scenario, qualifications=qualifications,
+                compiled_packages=compiled_packages, seed=seed,
+            )
+            return loader
+
+        versions = {"mutable_pair": baseline, "sealed_snapshot": current}
+        elapsed = {name: [] for name in versions}
+        cpu = {name: [] for name in versions}
+        for bridge in versions.values():
+            for seed in (3, 19):
+                run(bridge, seed)
+        for i in range(samples):
+            for name in tuple(versions)[::1 if i % 2 else -1]:
+                start, cpu_start = time.perf_counter(), time.process_time()
+                run(versions[name], (3, 19)[i % 2])
+                cpu[name].append(time.process_time() - cpu_start)
+                elapsed[name].append(time.perf_counter() - start)
+        report[stem] = {}
+        for name, bridge in versions.items():
+            counts = Counter()
+
+            def counted(fn, key):
+                def call(*args, **kwargs):
+                    counts[key] += 1
+                    return fn(*args, **kwargs)
+                return call
+
+            with (
+                patch.object(bridge, "_digest", counted(bridge._digest, "bridge_hash")),
+                patch.object(service, "_scenario_semantic_digest", counted(service._scenario_semantic_digest, "scenario_hash")),
+                patch.object(CompiledForcePackage, "_calculate_identity_digest", counted(CompiledForcePackage._calculate_identity_digest, "package_hash")),
+            ):
+                run(bridge, 3)
+            gc.collect()
+            tracemalloc.start()
+            before = tracemalloc.take_snapshot()
+            loaded = run(bridge, 19)
+            after = tracemalloc.take_snapshot()
+            _, peak = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+            assert loaded.entities
+            report[stem][name] = dict(
+                samples=samples, perf_counter_median_ms=statistics.median(elapsed[name]) * 1000,
+                process_cpu_mean_ms=statistics.mean(cpu[name]) * 1000, hashes=dict(counts),
+                retained_positive_blocks=sum(max(0, s.count_diff) for s in after.compare_to(before, "lineno")),
+                traced_peak_bytes=peak,
+            )
+    for name, source in (("mutable_pair", before_source), ("sealed_snapshot", Path(current.__file__).read_text(encoding="utf-8"))):
+        tree = ast.parse(source)
+        load = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "load_qualified_csg_scenario")
+        report[name] = dict(adapter_lines=len(source.splitlines()), publication_lines=load.end_lineno - load.lineno + 1)
+    return report
