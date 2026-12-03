@@ -214,3 +214,118 @@ Reproduce with `CMO_BUILD_DIR=D:\\workshop\\Research\\Echelon-Forge\\build-proje
 Lifecycle remains proposed. These steps define the exit gates; they do not claim
 that a common production authoring format, owner approval or bridge retirement
 has already shipped.
+
+## RFC #237 post-stack convergence gate (2026-12-03)
+
+The executable proof is
+`tests/scenario/test_force_package_csg_adapter.py::test_independent_authored_blueprint_package_converges_through_native_facade`.
+`_FORD_AUTHORED` is an independently authored two-tier task group/screen: seven
+fixed hull instances, organization IDs unrelated to CSG entity names, and explicit
+Naval placement bindings. It is not reconstructed from compiled CSG metadata.
+Each distinct hull uses #236 `resolve_platform_assembly` and
+`bind_native_platform_definition` against an unchanged maintained database record.
+Assembly IDs include the source definition digest; members reference those IDs,
+not native type names. This is a bounded unchanged-hull import, not evidence that
+arbitrary Naval module substitutions or typed capability mappings are admitted.
+
+The package is compiled first; explicit assembly/type and organization/placement
+bindings lower its hull content into the maintained named Ford vs Fujian S0 layout.
+`ScenarioCompiler` owns expansion and geodesy; the sealed qualification adapter
+then calls the existing scenario loader backed by native `RuntimeFacade`.
+Reversing both root and screen members preserves the entire compiled package and
+qualification identity. At seeds 3 and 19, the authored and historical inputs
+produce identical complete scenario data and semantic digests, native hull names
+and positions, CSG inventory/geometry metadata and spectator replay frames.
+The existing named/mirror tests retain full 241-frame regression coverage; the
+independent-authoring test checks setup and two native steps.
+
+Membership survives only as scoped organization evidence. `task_order`,
+`mission_command`, the scenario payload and runtime metadata remain identical to
+the maintained fixture. No organization graph or qualification snapshot is added
+to an agent observation. Replay and full scenario snapshots are privileged test
+and spectator evidence, not authorized agent truth views. Existing observation
+and Joint admission owners retain information/command rights; this proof grants
+no new rights and does not claim policy-view or executable-command migration.
+
+### Complete rejection controls
+
+`test_force_package_negative_controls_reject_before_publication` asserts the
+exact diagnostic component (stable code and path), no recording-loader calls,
+and unchanged compiler freshness. Multiple independent errors remain sorted.
+
+| Control | Stable code | Path form |
+| --- | --- | --- |
+| Duplicate scoped member ID | `force.member_id_duplicate` | `packages.<package@version>.members.<id>.member_id` |
+| Missing assembly | `force.assembly_unknown` | `members.<scoped.member>` |
+| Missing subpackage | `force.package_unknown` | `members.<scoped.member>` |
+| Membership cycle | `force.membership_cycle` | `packages.<package@version>` |
+| Conflicting side | `force.side_conflict` | `members.<scoped.member>` |
+| Incompatible child frame/anchor | `force.frame_anchor_conflict` | `members.<scoped.member>` |
+| Missing role capability | `force.role_capability_missing` | `members.<scoped.member>` |
+| Unauthorized command/authority claim | `force.command_authority_unauthorized` | `relationships.<scoped/source>-><scoped/target>` |
+
+The generic compiler may retain a `task_authority` declaration as identity-bound
+evidence. The CSG publication bridge has no Joint authorization receipt and
+rejects every such declaration before issuing a seal. Membership cannot satisfy
+that authorization. The positive membership-only native proof and negative
+explicit-authority fixture exercise the distinction. Existing stale-source,
+receipt, inventory-host/count, binding/type/role and snapshot-tamper tests remain
+required pre-publication controls.
+
+### Tracked historical entry inventory
+
+Inventory scope is all tracked files under `scenarios/`, `python/scenario/` and
+`tests/scenario/`, checked using `git ls-files` and `git grep` on 2026-12-03.
+All literal `groups` authoring/metadata touchpoints in that scope are listed below.
+There is no second historical group expander in these directories.
+
+| Tracked path(s), relative to repository root | Role and disposition |
+| --- | --- |
+| `scenarios/naval/csg/csg_s0_ford_vs_fujian_named_v1.json`, `csg_s0_ford_mirror_v1.json` | Historical static `groups` shorthand; maintained parity fixtures. |
+| `scenarios/naval/csg/csg_s1_ford_vs_fujian_named_v1.json`, `csg_s1_ford_mirror_v1.json` | Historical shorthand plus transit extension; retain existing CSG transit owner and tests. |
+| `python/scenario/compiler/group_composition.py` | Sole group validation/expansion, stations, inventory and geodesy owner. Retain. |
+| `python/scenario/compiler/service.py` | `compile_path`, `compile_data`, `_expand_scenario_groups`; consumes shorthand once, records OOB existence dependencies, publishes `meta.csg`. Retain compiler entry points. |
+| `python/scenario/compiler/validation.py` | Raw/merged/import shape gate, including `groups`. Retain. |
+| `python/scenario/force_package_csg_adapter.py` | Temporary explicit bindings, qualification and sealed publication. Retire mapping-only ownership under the criteria below. |
+| `python/scenario/runtime/csg_replay.py`, `csg_transit.py` | Existing privileged replay/inventory projection and S1 transit consumers of `meta.csg`; no organization authority. Retain domain behavior. |
+| `tests/scenario/test_csg_group_composition.py`, `test_csg_surface_transit.py`, `test_force_package_csg_adapter.py` | Historical shorthand/schema, native geodesy/inventory, transit and bridge regression coverage. Retain parity assertions through migration. |
+
+Other historical/special entry surfaces in the same tracked scope are:
+
+| Surface | Inventory and convergence disposition |
+| --- | --- |
+| Public compiler aliases | `python/scenario/__init__.py`, `compiler/__init__.py` expose the same `ScenarioCompiler`; no independent loader. |
+| Prefab imports and expanded replay input | `compiler/merge.py` consumes `imports[].file` into entities/zones; `service.py` accepts expanded input without expanding twice. Preserve explicit dependency tracking. `test_scenario_compiler.py` covers imports/cache/expanded input. |
+| Generated scenarios | `compiler/generation_request.py`, `generation_runtime.py`; `test_scenario_generation_contracts.py`. Existing versioned generation requests feed the compiler; they do not authorize package commands. |
+| Environment projection ingestion | `environment_substrate/scenario_ingestion.py`, `projection_setup.py`; `test_environment_projection_contracts.py`, `test_environment_substrate_contracts.py`, `test_environment_substrate_arnis_bundle.py`, `test_eastern_plain_infantry_fixture.py`. Retain the existing environment owner. |
+| Native materialization variants | `runtime/kernel_apply.py`, `batch_apply.py`, `world_setup.py`, `models.py`, `roster.py`, `randomization.py`, `geometry.py`, `red_scripted_agent.py` and runtime exports. Existing layout/roster/seed application serves kernel compatibility and facade paths; introduce no new package loader. Tests: `test_batch_maritime_setup.py`, `test_batch_seed_contract.py`, `test_scenario_timestep_setup.py`, `test_scenario_side_validation.py`, `test_scenario_surface_validation.py`. |
+| Ground compatibility entries | `scenarios/ground/ground_platoon_tasking_smoke_v1.json`, `ground_platoon_static_occupy_v1.json`, `ground_platoon_support_relationship_v1.json` retain G0/G1 tasking or Aircraft-shell compatibility; `ground_platoon_native_static_occupy_v1.json` is the native static schema fixture. They use explicit entities/tasking, not `groups`; do not infer recursive organization from platoon names. |
+| Air and other scenarios | Remaining tracked Air/combined/cruise/landing/takeoff/stable-flight/test/template JSONs use ordinary entities, prefab imports and existing scenario parameters. Cooperative roster/formation/tasking fields remain owned by existing contracts. `scenarios/README.md` and `.zh.md` index canonical entries; no directory-name or scenario-name dispatch becomes a package importer. |
+
+### Bounded old-format importer and mapping retirement
+
+The compatibility boundary is versioned here as
+`force.csg_legacy_import.v1`: the four enumerated historical CSG JSON fixtures,
+explicit group/member IDs, counts/branch switches, OOB references, station/guide
+parameters, embarked hosts and the existing transit extension. Its maintained
+implementation remains `ScenarioCompiler` -> `expand_group_composition`, whose
+output schema is `csg.group_composition.v2`; no new serialized importer API is
+claimed. Future serialization must carry an explicit converter version and
+reject unknown versions. Do not guess assemblies from type-name spelling,
+scenario names, OOB prose or directory layout. Explicit #236 assembly mappings
+must bind accepted unchanged definitions, or pass changed definitions through
+the existing content lowering and native admission first. Expanded `meta.csg`
+input is replay input, not authority to synthesize authored organization.
+
+Retire `_full_package`/`_nested_package` CSG-derived reconstruction and caller
+binding tables only when independently authored versioned fixtures cover all
+four CSG entries (including S1 branch/transit variants), assembly identity is
+resolved through #236, and shared compiler-owned admission replaces the local
+CSG receipt registry. Require named/mirror inventory, geodesy, spawn and replay
+parity, the complete negative matrix, dependency-drift rejection, unchanged
+observation rights, and Joint receipts for any executable authority. Remove
+old-format authoring after its reviewed deprecation window and zero maintained
+callers. Keep CSG geometry, inventory, native materialization and their regression
+coverage. The current independent proof closes the bounded post-stack test gate;
+production activation, common serialized authoring, broader importer migration
+and bridge retirement remain proposed.

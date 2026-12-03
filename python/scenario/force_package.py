@@ -77,7 +77,10 @@ class ForcePackage:
             raise ValueError(f"unsupported reference_frame: {self.reference_frame!r}")
         ids = [member.member_id for member in self.members]
         if len(ids) != len(set(ids)):
-            raise ValueError("package member IDs must be unique")
+            duplicate = min(member_id for member_id in ids if ids.count(member_id) > 1)
+            raise ForcePackageError(
+                f"force.member_id_duplicate:packages.{self.ref}.members.{duplicate}.member_id"
+            )
 
     @property
     def ref(self) -> str:
