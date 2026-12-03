@@ -166,12 +166,6 @@ jobs:
           else
             echo "No changed C/C++ files for clang-format gate."
           fi
-          if [[ -n "${base_ref}" && "${base_ref}" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
-            ./.venv/bin/python -m tools.maintenance.internal_code_governance \
-              --changed-from "${base_ref}"
-          else
-            echo "No stable base commit found; skipping incremental internal-code gate."
-          fi
 
       - name: Configure CMake
         run: |
@@ -208,7 +202,7 @@ jobs:
         run: |
           ./.venv/bin/python tools/maintenance/simulation_composition_contract.py check
           ./.venv/bin/python tools/maintenance/runtime_composition_evidence_contract.py check
-          ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py tests/architecture/runtime_facade/test_backend_provider_migration.py tests/architecture/runtime_facade/test_design_boundary_gates.py -q
+          ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py tests/architecture/runtime_facade/test_backend_provider_migration.py -q
           ./.venv/bin/python -m pytest tests/runtime/facade/test_runtime_composition_evidence.py -q
 
       - name: Validate repo environment

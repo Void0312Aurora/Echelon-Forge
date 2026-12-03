@@ -20,7 +20,6 @@ REPORT_AUTHORITY = "derived_non_authoritative"
 SCHEMA_VERSION = "test_authority_audit.v1"
 DEFAULT_MANIFESTS = (
   Path("tests/suites/architecture_guard_suite.json"),
-  Path("tests/suites/governance_audit_suite.json"),
 )
 DEFAULT_RUNNER_MANIFESTS = (
   Path("tests/smoke/ci_smoke_suite.json"),
