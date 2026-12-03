@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -119,11 +119,31 @@ def _completion_evidence_is_structurally_complete(value: Any) -> bool:
             or type(world.get("world_index")) is not int for world in worlds
         ):
             return False
-        if sorted(world["world_index"] for world in worlds) != outcome["expected_world_indices"]:
+        if tuple(sorted(world["world_index"] for world in worlds)) != tuple(outcome["expected_world_indices"]):
             return False
     except (InputLockError, KeyError, TypeError):
         return False
     return True
+
+
+def _validate_native_receipt_projection(
+    native: Mapping[str, Any], binding: Mapping[str, Any], scope: Mapping[str, Any] | None,
+) -> None:
+    """Check optional historical copies against their single joined projection."""
+    supplied = native.get("receipt_binding")
+    if supplied is not None:
+        if not isinstance(supplied, Mapping):
+            raise InputLockError("input_lock.receipt_binding_invalid")
+        if set(supplied) != set(_RECEIPT_BINDING_FIELDS):
+            raise InputLockError("input_lock.receipt_binding_fields_invalid")
+        if supplied != binding:
+            raise InputLockError("input_lock.receipt_binding_mismatch")
+    for name in _RECEIPT_BINDING_FIELDS:
+        if native.get(name) is not None and native[name] != binding[name]:
+            raise InputLockError(f"input_lock.native_receipt_binding_mismatch:{name}")
+    if scope is not None and "receipt_world_bindings" in native:
+        if native["receipt_world_bindings"] != scope["bindings"]:
+            raise InputLockError("input_lock.receipt_world_scope_identity_mismatch")
 
 
 def _validate_world_bindings(
@@ -211,6 +231,9 @@ class ResolvedInputLock:
 
     document: Mapping[str, Any]
     identity_digest: str
+    # Process-local provenance of the owner validation, never serialized. A
+    # historical projection can be read, but must be rejoined before comparison.
+    _validated_receipt_sha256: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "document", freeze_json_mapping(self.document))
@@ -386,7 +409,7 @@ def join_run_receipt(
             "incarnation_epoch": payload["incarnation_epoch"],
             "world_epoch": payload["execution_scope"]["epochs"]["world"],
             "world_ids": payload["execution_scope"]["world_ids"],
-            "bindings": thaw_json_value(world_bindings),
+            "bindings": world_bindings,
         }
         _validate_world_bindings(world_bindings, world_scope, outcome.expected_world_indices)
     receipt_binding = {
@@ -401,26 +424,20 @@ def join_run_receipt(
         ],
         "durable_ack": payload["completion"]["durable_ack"],
     }
-    supplied_binding = native_runtime.get("receipt_binding")
-    if supplied_binding is not None:
-        if not isinstance(supplied_binding, Mapping):
-            raise InputLockError("input_lock.receipt_binding_invalid")
-        if set(supplied_binding) != set(_RECEIPT_BINDING_FIELDS):
-            raise InputLockError("input_lock.receipt_binding_fields_invalid")
-        if dict(supplied_binding) != receipt_binding:
-            raise InputLockError("input_lock.receipt_binding_mismatch")
-    for field in _RECEIPT_BINDING_FIELDS:
-        supplied_value = native_runtime.get(field)
-        if supplied_value is not None and supplied_value != receipt_binding[field]:
-            raise InputLockError(f"input_lock.native_receipt_binding_mismatch:{field}")
-    data = candidate.as_dict()
+    _validate_native_receipt_projection(native_runtime, receipt_binding, world_scope)
+    data = dict(candidate.document)
     complete = (
         payload["terminal_state"] == "completed"
         and outcome.result is BatchResult.COMPLETED
         and world_scope is not None
     )
     data["status"] = "completed" if complete else "unknown"
-    data["native_runtime"] = dict(native_runtime)
+    # Receipt facts live once in completion_evidence. Accept and check legacy
+    # adapter copies on input, without perpetuating them in new projections.
+    data["native_runtime"] = {
+        name: value for name, value in native_runtime.items()
+        if name not in (*_RECEIPT_BINDING_FIELDS, "receipt_binding", "receipt_world_bindings")
+    }
     data["completion_evidence"] = {
         "receipt_id": payload["receipt_id"],
         "receipt_sha256": validated["payload_sha256"],
@@ -429,7 +446,9 @@ def join_run_receipt(
         "receipt_binding": receipt_binding,
         "world_scope": world_scope,
     }
-    return ResolvedInputLock(data, candidate.digest)
+    joined = ResolvedInputLock(data, candidate.digest)
+    object.__setattr__(joined, "_validated_receipt_sha256", validated["payload_sha256"])
+    return joined
 
 
 def join_run_receipt_path(
@@ -449,16 +468,7 @@ def join_run_receipt_path(
     bytes as well.
     """
 
-    source = Path(receipt_path)
-    try:
-        raw = source.read_bytes()
-        document = json.loads(raw.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise InputLockError(f"input_lock.receipt_unreadable:{source}") from exc
-    if not isinstance(document, Mapping):
-        raise InputLockError("input_lock.receipt_document_invalid")
-    if canonical_json_bytes(document) != raw:
-        raise InputLockError("input_lock.receipt_not_canonical")
+    document = _load_canonical_receipt(receipt_path)
     if "topology_artifact_digest" in native_runtime and native_topology_path is None:
         raise InputLockError("input_lock.receipt_topology_artifact_required")
     if "world_scope_artifact_digest" in native_runtime and native_world_scope_path is None:
@@ -494,15 +504,22 @@ def assert_run_receipt_input_lock_path(
 ) -> None:
     """Validate a canonical receipt file against an already loaded lock."""
 
-    source = Path(receipt_path)
+    assert_run_receipt_input_lock_binding(candidate, _load_canonical_receipt(receipt_path))
+
+
+def _load_canonical_receipt(path: str | Path) -> Mapping[str, Any]:
+    """Read once; all file consumers use the same canonical byte boundary."""
+    source = Path(path)
     try:
         raw = source.read_bytes()
         document = json.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise InputLockError(f"input_lock.receipt_unreadable:{source}") from exc
-    if not isinstance(document, Mapping) or canonical_json_bytes(document) != raw:
+    if not isinstance(document, Mapping):
+        raise InputLockError("input_lock.receipt_document_invalid")
+    if canonical_json_bytes(document) != raw:
         raise InputLockError("input_lock.receipt_not_canonical")
-    assert_run_receipt_input_lock_binding(candidate, document)
+    return document
 
 
 def _verify_receipt_topology_artifact(
@@ -575,13 +592,17 @@ def project_native_composition_evidence(result: Any) -> dict[str, Any]:
     """Consume RuntimeFacade's manifest and separate realized topology export."""
     if not result.available:
         raise InputLockError(f"input_lock.native_evidence_unavailable:{result.error_code}")
-    snapshots = [json.loads(value) for value in result.cpu_scheduler_topology_json]
-    if not snapshots or len(snapshots) != len(result.evidence.world_instances):
+    exports = result.cpu_scheduler_topology_json
+    if not exports or len(exports) != len(result.evidence.world_instances):
         raise InputLockError("input_lock.native_topology_scope_incomplete")
-    for snapshot in snapshots:
+    # Worlds frequently export identical topology bytes. Validate each distinct
+    # export once per call, retaining the original world coverage requirement.
+    identities = set()
+    for raw in dict.fromkeys(exports):
+        snapshot = json.loads(raw)
         if snapshot["sha256"] != _digest(snapshot["topology"]):
             raise InputLockError("input_lock.native_topology_identity_mismatch")
-    identities = {snapshot["sha256"] for snapshot in snapshots}
+        identities.add(snapshot["sha256"])
     if len(identities) != 1:
         raise InputLockError("input_lock.native_topology_worlds_differ")
     return {
@@ -625,23 +646,24 @@ def compare_resolved_input_locks(
 
     if left.status != _TERMINAL_COMPARABLE_STATE or right.status != _TERMINAL_COMPARABLE_STATE:
         return ComparisonResult(False, ("status",), "only completed runs are ordinarily comparable")
-    left_data = left.as_dict()
-    right_data = right.as_dict()
-    if not _completion_evidence_is_structurally_complete(
-        left_data.get("completion_evidence")
-    ) or not _completion_evidence_is_structurally_complete(right_data.get("completion_evidence")):
-        return ComparisonResult(
-            False,
-            ("completion_evidence",),
-            "claimed status requires a bound validated RunReceipt and complete outcome",
-        )
-    for data in (left_data, right_data):
-        if data["native_runtime"].get("receipt_world_bindings") != (
-            data["completion_evidence"]["world_scope"]["bindings"]
+    left_data = left.document
+    right_data = right.document
+    for lock in (left, right):
+        evidence = lock.document.get("completion_evidence")
+        if (
+            not _completion_evidence_is_structurally_complete(evidence)
+            or lock._validated_receipt_sha256 != evidence["receipt_sha256"]
         ):
             return ComparisonResult(
-                False, ("completion_evidence",), "native world association differs from joined receipt scope"
+                False, ("completion_evidence",),
+                "claimed status requires a bound validated RunReceipt and complete outcome",
             )
+        try:
+            _validate_native_receipt_projection(
+                lock.document["native_runtime"], evidence["receipt_binding"], evidence["world_scope"],
+            )
+        except InputLockError:
+            return ComparisonResult(False, ("completion_evidence",), "native receipt projection differs from owner evidence")
     differences: list[str] = []
     for axis in (
         "scenario",

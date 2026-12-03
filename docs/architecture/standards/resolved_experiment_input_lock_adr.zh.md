@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/resolved_experiment_input_lock_adr.md`
 Owner: `architecture/experiment-contracts`
-Last verified: `2026-10-13`
+Last verified: `2026-12-03`
 
 **状态：** 可选的静态/资格验证投影；native composition 与 RunReceipt authority 仍是权威。
 
@@ -153,6 +153,33 @@ module 漂移、预算不足和放弃运行均不能产生 completed receipt。�
 不符都会拒绝关联；清理逻辑仍会执行。结果位于 `resolved_training_run`。
 
 重复比较要求完整的原生身份与世界覆盖。显式 `policy` 比较轴只允许配置中的
-`policy`、`policy_kwargs` 差异，其余配置仍必须一致。测试覆盖有界 CPU WorldBatch
-执行、两种构建和证据拒绝。完整注册 Air 训练及 CUDA GPU 主机上具有 receipt 的重复/A-B 运行、
-生产 release 授权和外部持久可用性仍需独立执行证据。ADR 生命周期保持 proposed。
+`policy`、`policy_kwargs` 差异，其余配置仍必须一致。测试覆盖有界 CPU WorldBatch 执行、两种构建和证据拒绝。完整注册 Air 训练及 CUDA GPU 主机上
+具有 receipt 的重复/A-B 运行、生产 release 授权和外部持久可用性仍需独立执行证据。
+
+### Receipt 投影字段所有权、信任边界与开销审计（Issue #296）
+
+围绕 Issue #296 完成了字段级所有权盘点、单源收敛、信任边界分层以及开销与对抗矩阵验证，
+全程不放宽 #251 的 fail-closed 未知状态语义：
+
+- **字段级单源收敛**：`input_lock` 仅表达运行前规范输入身份；`native_runtime` 仅保留原生
+  composition/topology 摘要与观测事实，新生成的关联投影不再重复拷贝 `receipt_binding`、
+  扁平 receipt 字段或 `receipt_world_bindings`（仅在旧适配器输入存在时经
+  `_validate_native_receipt_projection` 交叉核验一致性）；全部 receipt 绑定、world 作用域与
+  #251 outcome 单源存于 `completion_evidence`。
+- **信任边界分层与防伪造**：文件读取统一经 `_load_canonical_receipt` 执行规范字节校验；
+  `ResolvedInputLock` 增加非序列化的进程内 `_validated_receipt_sha256` 来源标记，任何直接构造
+  或反序列化伪造的 `status="completed"` 对象若未经 owner `join_run_receipt` 校验，均在
+  `compare_resolved_input_locks` 被拒绝。
+- **实测存储与延迟（2026-12-03，Windows 11 / CPython 3.12，注册 Air 矩阵锁 + 5,986 字节规范 receipt）**：
+  - 规范投影体积由 **4,795 B 降至 3,975 B（减少 820 B / -17.1%）**；
+  - `join_run_receipt` 中位延迟 **1.6476 ms**（含完整 `validate_run_receipt`）；
+  - `compare_resolved_input_locks` 中位延迟 **0.0327 ms**（直接读取不可变 `document`，避免深拷贝解冻）；
+  - `project_native_composition_evidence` 通过 `dict.fromkeys` 对重复世界 topology JSON 去重校验
+    （保持完整世界数量覆盖），在 4 / 16 / 64 世界下中位耗时分别由 0.2809 / 1.1122 / 4.9074 ms
+    降至 **0.0715 / 0.0732 / 0.0893 ms（加速 3.9x / 15.2x / 55.0x）**。
+- **对抗拒绝矩阵**：`tests/experiment/test_resolved_input_lock.py` 完整覆盖伪造 `completed`、
+  篡改世界身份/顺序、篡改 topology 摘要、缺失/损坏 artifact、部分失败 batch、receipt 与锁摘要不符
+  以及陈旧 host boot/incarnation/world-epoch 代次等负例。英文完整所有权表见
+  [resolved_experiment_input_lock_adr.md](resolved_experiment_input_lock_adr.md)。
+
+ADR 生命周期保持 proposed。
