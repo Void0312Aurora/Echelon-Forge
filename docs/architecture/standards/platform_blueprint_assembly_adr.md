@@ -75,7 +75,7 @@ the existing provider/model contracts.
 | Explicit typed authoring projection to existing content | proposed bounded route; native factory still materializes entities |
 | Load research/template documents directly | rejected; draft evidence is not admitted executable content |
 
-The prototype records module parameter digests and native references, applies finite numeric bounds, and explicitly maps selections to existing UnitDefinition fields. Bounded mass, power-budget and slot-mount checks reject incompatible assemblies before publication. Explicit hardpoint contracts and loadout selections validate mount class, allowed module kind, quantity, capacity, physical metadata and native identity; these values are included in the canonical plan identity. Legacy lowering requires a declared loadout path and matching evidence, so a selected loadout cannot disappear during projection. `UnitDefinition::default_loadout` retains the legacy one-string form and also accepts an ordered string array for multiple stores on a station. Native factory admission checks each reference and missile type and rejects empty arrays, invalid station capacity, invalid store mass, and summed store mass above the hardpoint capacity. Materialization preserves deterministic order, assigns stable child names to extra stores, and resolves each released store back to its indexed weapon definition. F-16's two AIM-120C-7 stores now use 300 kg stations 2 and 8; the two AIM-9X stores remain on 150 kg wingtip rails. The authored-content census leaves Su-35 unresolved because two R-73 references do not resolve and its 190 kg R-77-1 stores exceed the 150 kg wingtip capacities. The typed bridge preserves selection quantity in the native projection and request identity, binds the full legacy definition digest into its IDs, and rejects a plan whose lowering would change that snapshot. It also uses a versioned qualification mapping from authored capability keys to the native capability-family vocabulary, records that mapping digest in the typed request identity, and rejects unknown keys before DTO publication. It compares the shared source type and capability semantics with a plan returned by the native factory; family, capability type, implementation reference, and required/supported flags must match. `WorldBatchRuntime` now exposes that factory-resolved plan through a read-only query for qualification diagnostics; the factory remains the only materialization owner. The database-backed F-16 factory plan is explicitly queried, and a partial authored mapping is rejected before typed DTO publication. Policy admission binds the maintained observation view identity/version before model context publication. F-16 and Ground infantry loader/factory observation parity is exercised at setup and after four steps. Owner-approved mapping, rollback behavior, broader native unit compatibility and production review remain open.
+The prototype records module parameter digests and native references, applies finite numeric bounds, and explicitly maps selections to existing UnitDefinition fields. Bounded mass, power-budget and slot-mount checks reject incompatible assemblies before publication. Explicit hardpoint contracts and loadout selections validate mount class, allowed module kind, quantity, capacity, physical metadata and native identity; these values are included in the canonical plan identity. Legacy lowering requires a declared loadout path and matching evidence, so a selected loadout cannot disappear during projection. `UnitDefinition::default_loadout` retains the legacy one-string form and also accepts an ordered string array for multiple stores on a station. Native factory admission checks each reference and missile type and rejects empty arrays, invalid station capacity, invalid store mass, and summed store mass above the hardpoint capacity. Materialization preserves deterministic order, assigns stable child names to extra stores, and resolves each released store back to its indexed weapon definition. F-16's two AIM-120C-7 stores now use 300 kg stations 2 and 8; the two AIM-9X stores remain on 150 kg wingtip rails. The post-stack content reconciliation adds the public Tier C R-73 record (105 kg) and moves Su-35S R-73 stores to 150 kg rails 1/10 and R-77-1 stores (190 kg) to 300 kg pylons 2/9; the existing loader/factory admits and spawns the corrected unit. The typed bridge preserves selection quantity in the native projection and request identity, binds the full legacy definition digest into its IDs, and rejects a plan whose lowering would change that snapshot. It also uses a versioned qualification mapping from authored capability keys to the native capability-family vocabulary, records that mapping digest in the typed request identity, and rejects unknown keys before DTO publication. It compares the shared source type and capability semantics with a plan returned by the native factory; family, capability type, implementation reference, and required/supported flags must match. `WorldBatchRuntime` now exposes that factory-resolved plan through a read-only query for qualification diagnostics; the factory remains the only materialization owner. The database-backed F-16 factory plan is explicitly queried, and a partial authored mapping is rejected before typed DTO publication. Policy admission binds the maintained observation view identity/version before model context publication. F-16 and Ground infantry loader/factory observation parity is exercised at setup and after four steps. The post-stack gate below adds Naval parity, explicit mapping evidence, rejection controls and a reversible rollback procedure. Owner signoff and production activation remain review decisions.
 
 See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
 
@@ -120,8 +120,8 @@ equal int/float overrides have different JSON encodings. Binding normalizes that
 case once and preserves the exact legacy-lowered definition digest and DTO IDs.
 The public platform assembly v1 identity algorithm remains unchanged.
 
-Hardpoint `quantity == 1` remains mandatory for typed admission until #236's native
-multi-store bridge. Booleans, floats and other quantities reject before DTO
+Hardpoint `quantity == 1` remains mandatory for typed admission at this #236
+post-stack gate. Booleans, floats and other quantities reject before DTO
 publication, even on a mutated plan. Legacy JSON array compatibility does not
 widen this typed admission boundary. This supersedes the earlier checkpoint's
 unqualified typed multi-store statement.
@@ -239,3 +239,143 @@ $env:BLUEPRINT_BRIDGE_BENCHMARK='1'
 Recorded result: **4 passed, 44 deselected in 52.45 s** (two three-way native parity
 cases plus two real benchmark cases). The ordinary mandatory suite leaves the
 benchmark opt-in; skipping it is not benchmark evidence.
+
+
+## RFC #236 post-stack gates (2026-12-03)
+
+### Module to native capability mapping
+
+The following is the executable qualification mapping in
+`tests/content/test_platform_blueprint_adapter.py::_database_assembly`, checked
+against `DefaultUnitFactory::build_platform_capability_bundle_template`.
+Each module key is also its native `capability_type`; the versioned capability
+key vocabulary maps the right-hand family keys to the same native families.
+Implementation references remain `platform.definition.<normalized unit name>`;
+`DefaultUnitFactory` owns materialization. Matching family alone is
+insufficient: type, implementation and required/supported flags must also match.
+
+| Platform / fixture | Module keys -> native capability families |
+| --- | --- |
+| Air / F-16C | `sensor_ref` -> sensing; `airframe`, `landing_gear` -> mobility; `default_loadout` -> launching; `data_link` -> communication; `health_and_damage_model`, `aircraft_vulnerability_synthetic_profile` -> survivability |
+| Ground / infantry | `ground_mobility_flat_deferred` -> mobility; `land_tactics` -> doctrine; `command_link` -> command; `health_and_damage_model` -> survivability |
+| Naval / DDG-51 Flight I | `sensor_ref`, `sensor_refs` -> sensing; `ship_platform_mobility` -> mobility; `ship_platform_survivability`, `naval_stores`, `health_and_damage_model` -> survivability; `naval_weapon_system` -> launching; `command_link` -> command; `data_link` -> communication; `naval_platform_doctrine` -> doctrine |
+
+These bounded mappings are compared with actual factory plans in native tests;
+Ground mobility's deferred label does not assert an implemented maneuver model.
+The import fixture stores native owner references in ignored
+`_qualification_native_owners` metadata. Removing that metadata produces the
+exact authored JSON value; module declarations do not manufacture native fields.
+Physical data remain in the bound native snapshot and are checked by ECS parity;
+no ship module mass/power decomposition is inferred from displacement.
+
+### Hardpoints, multiple stores and Su-35S reconciliation
+
+A `HardpointContract` names the station, mount class, allowed module kinds and
+optional capacity in kg. A `LoadoutSelection` names one module and a positive
+integer quantity. The resolver checks existence, kind, mount compatibility and
+`mass_kg * quantity <= capacity_kg`, plus declared assembly mass/power limits.
+Legacy lowering writes a single store as a string and repeated identical stores
+as an ordered string array. Native legacy JSON may contain heterogeneous arrays;
+a single blueprint selection cannot express a heterogeneous rack. Duplicate
+station selections reject. Native admission checks each store and total mass.
+The typed bridge rejects quantities other than integer one before publication;
+legacy array support does not establish typed multiple-store parity.
+
+All 12 Su-35S stations were inspected: capacities for 1..12 are
+`150, 300, 500, 1000, 800, 800, 1000, 500, 300, 150, 150, 150` kg.
+Stations 1/10/11/12 are rails; 2/3/4/7/8/9 are pylons; 5/6 are fuselage mounts.
+The corrected four-store default places R-73 on rails 1/10 (105 <= 150 kg)
+and R-77-1 on pylons 2/9 (190 <= 300 kg). No station capacity is relaxed.
+`test_unit_loadout.py` verifies all station capacities, Python lookup, native
+factory admission, exact unit reloading and successful materialization.
+`unit_loadout.py` is a reader; admission remains the native owner's job.
+
+`r73.json` uses only the local research leaf's Tier C public source facts:
+105 kg launch mass, about 2.90 m length, 0.17 m diameter, Mach 2.5 class,
+8.0 kg within the 7.4-8.0 kg warhead interval, IR guidance, and radar proximity
+with impact backup. Geometry and the source interval are provenance metadata;
+850 m/s is explicitly a constant-speed engineering proxy (Mach 2.5 x 340 m/s),
+not calibrated atmospheric performance. Unauthored maneuver/seeker/fuze/effects
+coefficients inherit engine defaults and are labeled uncalibrated proxies.
+Impact backup is recorded as source evidence, not a new combined native fuze
+model. No lethal radius, seeker discrimination or hit probability is invented.
+
+### Canonical Naval migration evidence and authoring size
+
+`DDG-51_Flight_I_USS_Arleigh_Burke` now joins the Air/Ground parity matrix.
+The unchanged ship resolves through `resolve_platform_assembly`, exports via
+`lower_to_legacy_unit_definition`, binds via `bind_native_platform_definition`,
+and uses the existing adapter, binding DTO constructor, loader and factory.
+Three seeded native worlds (legacy, unsealed typed, canonical bound typed)
+require identical serialized ECS state/RNG digests, all public observations
+and instrument fields at setup and after four steps. Exact `ship_platform`,
+primary/additional sensor refs, abstract stores and all four native weapon
+mounts are preserved. Burke has no aircraft `default_loadout`; its Naval mount
+inventory stays in `naval_weapon_system`, and blueprint station loadout is empty.
+Canonical bridge call guards also prove no repeated resolver/legacy lowering.
+
+`test_naval_blueprint_identity_and_authoring_measurement` reverses module-map
+insertion, blueprint-slot and selection traversal, then requires identical
+public plan content, digest and typed request. Compact UTF-8 JSON with sorted
+keys and separators `(',', ':')` measures **7,211 bytes** for the legacy ship
+and **773 bytes** for its explicit assembly selections: **10 selections,
+0 overrides, 4 preserved mounts**. The selection document is 89.3% smaller;
+this measures repeated assembly authoring only. Reusable module/blueprint
+contracts, evidence and the required native snapshot still exist. There is no
+claim of total storage reduction, editing-time reduction or standalone runtime
+loading of that selection document. Existing latency figures above remain
+measurements of their original Air/Ground fixtures, not Naval timing evidence.
+
+### Negative-case matrix before publication
+
+| Control | Rejection owner / diagnostic |
+| --- | --- |
+| Unknown required module ref | resolver / `platform.module_unknown` |
+| Ref with wrong module kind | resolver / `platform.module_kind_mismatch` |
+| 190 kg store on 150 kg boundary probe | resolver / `platform.loadout_capacity_exceeded` |
+| Two 105 kg stores on 150 kg boundary probe | resolver / `platform.loadout_capacity_exceeded` |
+| Two 105 kg stores within a 300 kg probe | typed adapter / `platform.native_loadout_quantity_unsupported` |
+| Missing required capability | resolver / `platform.required_capability_missing` |
+| Selected but unsupported required capability key | typed adapter / `platform.native_capability_key_unknown` |
+| Stale blueprint/module/evidence or changed native snapshot | seal/import checks / identity or projection mismatch (existing regressions) |
+| Native capability semantics drift | factory-plan comparison / `platform.factory_plan_capability_semantics_mismatch` |
+
+The seven Naval-specific controls run in
+`test_naval_blueprint_rejects_before_typed_publication`. Hardpoint probes are
+explicit synthetic qualification contracts; they do not add fictional rails to
+the authored Burke. Every control raises before returning a typed request.
+
+### Verification and reversible rollback
+
+With the specified CPython and native build, the required five-file suite plus
+`tests/content/test_unit_loadout.py` reports **117 passed, 3 skipped in 15.26 s**.
+The three skips are explicitly opt-in latency benchmarks (one per parity unit).
+The authoring measurement reports **1 passed, 58 deselected in 0.22 s**.
+The first run encountered seven `WinError 5` temp-directory errors; setting
+`PYTEST_ADDOPTS=--basetemp=.pytest_cache/rfc236-gates` resolved them.
+`ruff check` passes for both touched Python files. Dependency policy reports
+`transition_count=1`, `states=allowed:3165, compatibility:37, transitional:1`,
+`findings=0`. Internal governance against `origin/main` reports
+`files_checked: 5`, `lines_checked: 306`, `errors: 0`, `warnings: 0` for its governed
+code surface; this is not a count of all changed tests/content/docs.
+No architecture test is added, so suite-authority registration is unchanged.
+
+Rollback is explicit and reversible:
+
+1. For an opt-in blueprint consumer, stop publishing typed setup requests and
+   restore the existing `WorldSpawnRequest(type_name=...)` caller. Retain the
+   original unit JSON and seeded setup as the comparison baseline.
+2. Reset/recreate affected worlds through the existing facade, reload the known
+   unit snapshot with `UnitDefinitionLoader`, and replay the same seed/setup.
+   Never attempt to mutate already materialized ECS entities from Python.
+3. Require the same ECS/RNG and observation/instrument comparisons before
+   restoring traffic. The three-world parity test executes both fallback and
+   canonical routes, providing a bounded executable rollback check.
+4. Roll back this gate's tests/docs as one reviewable change if needed. Keep
+   `r73.json` and the corrected Su-35S assignments together as an independent
+   content repair; removing R-73 while retaining its references reintroduces
+   invalid content. A full content revert restores that known prior defect and
+   requires quarantining Su-35S scenarios until a valid snapshot is restored.
+5. Re-enable typed publication only after the required suite and owner review.
+   This gate introduces no production switch, schema replacement, migration of
+   stored worlds, or second factory. Lifecycle remains proposed pending signoff.

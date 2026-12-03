@@ -508,6 +508,7 @@ _DATABASE = Path(__file__).resolve().parents[2] / "examples/config/database"
 _PARITY_UNITS = [
     "aircraft/units/f16c_block50.json",
     "ground/units/ground_infantry_soldier_mvp.json",
+    "ships/units/ddg51_flight_i_uss_arleigh_burke.json",
 ]
 
 
@@ -526,6 +527,16 @@ def _database_assembly(relative_path):
             "default_loadout": "launching", "data_link": "communication",
             "health_and_damage_model": "survivability",
             "aircraft_vulnerability_synthetic_profile": "survivability",
+        }
+    elif original["type"] == "Ship":
+        capabilities = {
+            "ship_platform_mobility": "mobility",
+            "ship_platform_survivability": "survivability",
+            "sensor_ref": "sensing", "sensor_refs": "sensing",
+            "naval_stores": "survivability", "naval_weapon_system": "launching",
+            "command_link": "command", "data_link": "communication",
+            "naval_platform_doctrine": "doctrine",
+            "health_and_damage_model": "survivability",
         }
     else:
         capabilities = {
@@ -675,6 +686,11 @@ def test_database_blueprint_native_factory_state_and_loadout_parity(relative_pat
         instruments = [facade.get_instrument_states_batch([ref])[0] for facade, ref in zip(facades, refs)]
         assert snapshot(observations[0]) == snapshot(observations[1]) == snapshot(observations[2])
         assert snapshot(instruments[0]) == snapshot(instruments[1]) == snapshot(instruments[2])
+        if original["type"] == "Ship":
+            for field in ("ship_platform", "sensor_ref", "sensor_refs", "naval_stores", "naval_weapon_system"):
+                assert lowered[field] == original[field]
+            assert plan.loadout == ()  # Burke uses native naval mounts, not aircraft stations.
+            assert len(lowered["naval_weapon_system"]["mounts"]) == 4
         if original["type"] == "Aircraft":
             assert lowered["default_loadout"] == original["default_loadout"]
             assert len(plan.loadout) == len(original["default_loadout"])
@@ -899,3 +915,86 @@ def test_blueprint_bridge_latency_and_memory_benchmark(relative_path, tmp_path) 
         rows.append(dict(unit=relative_path, route=route, stage="per_spawn_bridge_and_native_factory",
                          **_measure_blueprint_operation(spawn, 50)))
     print("BLUEPRINT_BRIDGE_BENCHMARK=" + json.dumps(rows, sort_keys=True))
+
+
+_NAVAL_UNIT = "ships/units/ddg51_flight_i_uss_arleigh_burke.json"
+
+
+def test_naval_blueprint_identity_and_authoring_measurement() -> None:
+    original, blueprint, modules, plan, projection = _database_assembly(_NAVAL_UNIT)
+    reordered_blueprint = replace(blueprint, slots=tuple(reversed(blueprint.slots)))
+    reordered_modules = dict(reversed(tuple(modules.items())))
+    reordered = resolve_platform_assembly(
+        assembly_id=plan.assembly_id, blueprint=reordered_blueprint, modules=reordered_modules,
+        selections=tuple(ModuleSelection(slot, slot) for slot, _ in reordered_blueprint.slots),
+    )
+    assert reordered.as_dict() == plan.as_dict()
+    binding = bind_native_platform_definition(
+        plan=plan, blueprint=blueprint, modules=modules, projection=projection,
+    )
+    reordered_binding = bind_native_platform_definition(
+        plan=reordered, blueprint=reordered_blueprint, modules=reordered_modules, projection=projection,
+    )
+    assert _database_expand(blueprint, modules, plan, binding) == _database_expand(
+        reordered_blueprint, reordered_modules, reordered, reordered_binding,
+    )
+    assembly = {
+        "assembly_id": plan.assembly_id, "blueprint_ref": plan.blueprint_ref,
+        "modules": [{"slot": slot, "module_ref": slot} for slot, _ in blueprint.slots],
+    }
+    compact = lambda value: len(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
+    measurement = {
+        "unit": original["name"], "legacy_definition_bytes": compact(original),
+        "assembly_selection_bytes": compact(assembly), "module_selections": len(blueprint.slots),
+        "overrides": len(plan.parameter_overrides),
+        "naval_mounts_preserved": len(original["naval_weapon_system"]["mounts"]),
+    }
+    assert measurement["module_selections"] == 10
+    assert measurement["overrides"] == 0
+    print("NAVAL_AUTHORING_MEASUREMENT=" + json.dumps(measurement, sort_keys=True))
+
+
+@pytest.mark.parametrize("case,reason", [
+    ("unknown_ref", "module_unknown"),
+    ("kind_mismatch", "module_kind_mismatch"),
+    ("hardpoint_mass", "loadout_capacity_exceeded"),
+    ("multi_store_mass", "loadout_capacity_exceeded"),
+    ("multi_store_bridge", "native_loadout_quantity_unsupported"),
+    ("missing_required", "required_capability_missing"),
+    ("unsupported_required", "native_capability_key_unknown"),
+])
+def test_naval_blueprint_rejects_before_typed_publication(case, reason) -> None:
+    _, blueprint, modules, plan, projection = _database_assembly(_NAVAL_UNIT)
+    selections = [ModuleSelection(slot, slot) for slot, _ in blueprint.slots]
+    loadout = ()
+    first = selections[0].slot
+    if case == "unknown_ref":
+        selections[0] = ModuleSelection(first, "missing@1")
+    elif case == "kind_mismatch":
+        modules[first] = replace(modules[first], kind="wrong_kind")
+    elif case == "missing_required":
+        blueprint = replace(blueprint, required_capabilities=blueprint.required_capabilities | {"unsupported"})
+    elif case == "unsupported_required":
+        modules[first] = replace(modules[first], capabilities=modules[first].capabilities | {"unsupported"})
+        blueprint = replace(blueprint, required_capabilities=blueprint.required_capabilities | {"unsupported"})
+    else:
+        # Boundary probe only: do not add fictional aircraft rails to authored Burke content.
+        mass = 190.0 if case == "hardpoint_mass" else 105.0
+        modules["probe"] = ModuleRecord(
+            "qualification.naval.capacity_probe", "store",
+            native_ref="R-77-1" if case == "hardpoint_mass" else "R-73",
+            mass_kg=mass, mount_classes=frozenset({"probe_rail"}),
+            content_digest="engineering-proxy-boundary-probe",
+            evidence_refs=("qualification:synthetic-hardpoint-boundary",),
+        )
+        blueprint = replace(blueprint, hardpoints=(HardpointContract(
+            "probe", "probe_rail", capacity_kg=300.0 if case == "multi_store_bridge" else 150.0,
+            allowed_kinds=frozenset({"store"}),
+        ),))
+        loadout = (LoadoutSelection("probe", "probe", 1 if case == "hardpoint_mass" else 2),)
+    with pytest.raises(PlatformAssemblyError, match=reason):
+        rejected = resolve_platform_assembly(
+            assembly_id=plan.assembly_id, blueprint=blueprint, modules=modules,
+            selections=selections, loadout=loadout,
+        )
+        _database_expand(blueprint, modules, rejected, projection)

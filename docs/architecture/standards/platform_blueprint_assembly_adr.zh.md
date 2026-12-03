@@ -34,7 +34,7 @@ mutation 前拒绝；稳定 ID 只由逻辑 ID、版本、解析引用和类型�
 
 方案比较以英文规范页的 Option comparison 为准。
 
-原型记录模块参数 digest 和 native ref，校验有限数值及边界，并显式映射到现有 UnitDefinition 字段。新增质量、功耗预算和槽位安装类别检查，在发布前拒绝不兼容组装。显式 hardpoint contract 与 loadout selection 现在校验安装类别、允许的 module kind、数量、容量、物理元数据和 native identity，并将这些值纳入 canonical plan identity；legacy lowering 仍要求声明 loadout 写入路径及匹配证据，避免选择的 loadout 在投影时静默丢失。`UnitDefinition::default_loadout` 保留旧版单字符串格式，并接受有序字符串数组表达同一 station 的多个载荷。原生 factory 在发布前校验引用、导弹类型、非空数组、有效挂点容量、载荷质量和挂点累计质量；生成时按 station 和数组顺序创建稳定命名的载荷实体，释放时按序号还原对应 weapon 定义。F-16 的两枚 AIM-120C-7 改放在 300 kg 的 2、8 号挂点，两枚 AIM-9X 留在 150 kg 翼尖挂点。现有内容审计发现 Su-35 的两处 R-73 引用无法解析，且 190 kg 的 R-77-1 超过 150 kg 翼尖挂点容量，因此维持未准入，待内容记录和挂点分配修复。typed bridge 在 native projection 与请求身份中保留数量，并将完整 legacy 定义 digest 纳入 ID；若 lowering 改变快照则拒绝。它同时使用 authored capability key 到 native capability family 的带版本资格映射，把映射摘要纳入 typed request identity，并在 DTO 发布前拒绝未知 key。source type/capability 语义仍须与原生 factory plan 一致。`WorldBatchRuntime` 通过只读查询暴露 factory 解析计划；只有 factory 负责实例化。F-16 与地面步兵已验证初始化及四步后的公开观察一致性。owner 批准的 mapping、回滚行为、更广泛的 native 单位兼容性和生产审查仍待验收。
+原型记录模块参数 digest 和 native ref，校验有限数值及边界，并显式映射到现有 UnitDefinition 字段。新增质量、功耗预算和槽位安装类别检查，在发布前拒绝不兼容组装。显式 hardpoint contract 与 loadout selection 现在校验安装类别、允许的 module kind、数量、容量、物理元数据和 native identity，并将这些值纳入 canonical plan identity；legacy lowering 仍要求声明 loadout 写入路径及匹配证据，避免选择的 loadout 在投影时静默丢失。`UnitDefinition::default_loadout` 保留旧版单字符串格式，并接受有序字符串数组表达同一 station 的多个载荷。原生 factory 在发布前校验引用、导弹类型、非空数组、有效挂点容量、载荷质量和挂点累计质量；生成时按 station 和数组顺序创建稳定命名的载荷实体，释放时按序号还原对应 weapon 定义。F-16 的两枚 AIM-120C-7 改放在 300 kg 的 2、8 号挂点，两枚 AIM-9X 留在 150 kg 翼尖挂点。本次 post-stack 修复新增 105 kg 的公开 Tier C R-73 记录，将 Su-35S 的 R-73 放到 1/10 号 150 kg 导轨，190 kg R-77-1 放到 2/9 号 300 kg 挂架；现有 loader/factory 已验证准入与生成。typed bridge 在 native projection 与请求身份中保留数量，并将完整 legacy 定义 digest 纳入 ID；若 lowering 改变快照则拒绝。它同时使用 authored capability key 到 native capability family 的带版本资格映射，把映射摘要纳入 typed request identity，并在 DTO 发布前拒绝未知 key。source type/capability 语义仍须与原生 factory plan 一致。`WorldBatchRuntime` 通过只读查询暴露 factory 解析计划；只有 factory 负责实例化。F-16 与地面步兵已验证初始化及四步后的公开观察一致性。下文 post-stack 门槛补充 Naval parity、映射证据、负向控制和可逆回滚流程；owner 签字与生产启用仍由评审决定。
 
 详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
 
@@ -70,7 +70,7 @@ bind_native_platform_definition -> to_expanded_typed_platform_request(native_def
 显式 `projection=` 兼容路径在 int/float 数值相等但 JSON 编码不同的覆盖场景也可能完整 lowering；
 绑定步骤将其一次性规范化，保留精确 legacy-lowered 定义摘要与 DTO ID。公开 assembly v1 身份算法不变。
 
-在 #236 原生多载荷桥接完成前，typed 准入继续强制 hardpoint `quantity == 1`，拒绝布尔值、浮点值及其他数量，
+在本次 #236 post-stack 门槛，typed 准入继续强制 hardpoint `quantity == 1`，拒绝布尔值、浮点值及其他数量，
 包括原地修改过的计划。legacy JSON 数组兼容不扩大此限制；本记录取代此前检查点未限定的 typed 多载荷说法。
 
 ### 完整仓库调用清点
@@ -162,3 +162,108 @@ DTO 包含 Python 到原生绑定构造；world 包含 facade 构造、数据库
 
 实测结果为 **4 passed, 44 deselected in 52.45 s**（两项三路原生 parity、两项真实 benchmark）。
 常规强制回归中 benchmark 为显式 opt-in；跳过不能作为基准证据。
+
+
+## RFC #236 post-stack 门槛（2026-12-03）
+
+### 模块到原生能力映射
+
+以下为 `tests/content/test_platform_blueprint_adapter.py::_database_assembly` 的可执行资格映射，
+已与 `DefaultUnitFactory::build_platform_capability_bundle_template` 比较。
+模块 key 同时是原生 `capability_type`；带版本 capability key 词汇表将 family key 映射到同名原生 family。
+实现引用保留 `platform.definition.<规范化单位名>`，实例化由 `DefaultUnitFactory` 负责。
+比较同时要求 family、type、implementation、required/supported 完全匹配。
+
+| 平台 / 样例 | 模块 key -> 原生能力 family |
+| --- | --- |
+| Air / F-16C | `sensor_ref` -> sensing；`airframe`、`landing_gear` -> mobility；`default_loadout` -> launching；`data_link` -> communication；`health_and_damage_model`、`aircraft_vulnerability_synthetic_profile` -> survivability |
+| Ground / 步兵 | `ground_mobility_flat_deferred` -> mobility；`land_tactics` -> doctrine；`command_link` -> command；`health_and_damage_model` -> survivability |
+| Naval / DDG-51 Flight I | `sensor_ref`、`sensor_refs` -> sensing；`ship_platform_mobility` -> mobility；`ship_platform_survivability`、`naval_stores`、`health_and_damage_model` -> survivability；`naval_weapon_system` -> launching；`command_link` -> command；`data_link` -> communication；`naval_platform_doctrine` -> doctrine |
+
+Ground 的 deferred 标签不宣称机动模型已实现。导入样例使用原生忽略的 `_qualification_native_owners`
+元数据保存 owner 引用；去掉该元数据后与原始 JSON 值完全一致，模块声明不会虚构原生字段。
+舰船物理值仍在绑定的原生快照内，由 ECS parity 覆盖；不从排水量推断模块质量或功耗分解。
+
+### 挂点、多载荷及 Su-35S 修复
+
+`HardpointContract` 声明 station、安装类别、允许的模块 kind 和可选 kg 容量；
+`LoadoutSelection` 声明单个模块与正整数数量。解析器检查存在性、kind、安装类别及
+`mass_kg * quantity <= capacity_kg`，并执行显式组装质量/功耗预算。
+legacy lowering 将单枚载荷写为字符串，同型号多枚写为有序字符串数组。
+原生 legacy JSON 可含异型号数组；一个 blueprint selection 不能表达混合挂架，重复 station selection 拒绝。
+原生准入逐枚检查引用及累计质量。typed 桥接在发布前拒绝整数一以外的数量；
+legacy 数组支持不代表 typed 多载荷 parity 已建立。
+
+Su-35S 的全部 12 处挂点已检查，1..12 号容量依次为
+`150, 300, 500, 1000, 800, 800, 1000, 500, 300, 150, 150, 150` kg。
+1/10/11/12 为导轨；2/3/4/7/8/9 为挂架；5/6 为机身挂点。
+四枚默认载荷调整为 1/10 号 R-73（105 <= 150 kg）、2/9 号 R-77-1（190 <= 300 kg），未放宽容量。
+`test_unit_loadout.py` 验证全部容量、Python 查询、原生 factory 准入、精确定义重载和生成。
+`unit_loadout.py` 本身只是读者，准入仍由原生负责。
+
+`r73.json` 只采用本地研究叶子的公开 Tier C 事实：105 kg 发射质量、约 2.90 m 长度、0.17 m 直径、
+Mach 2.5 等级、公开 7.4-8.0 kg 区间内的 8.0 kg 连续杆战斗部、IR 制导、雷达近炸及触碰备份。
+几何及来源区间记录在 provenance 元数据中；850 m/s 明确为 Mach 2.5 x 340 m/s 的恒速工程代理，
+不是经过标定的大气性能。未编写的机动、导引头、引信和毁伤系数沿用引擎默认值并标记为未标定代理。
+触碰备份记录为来源证据，不新增组合原生引信模型；不虚构杀伤半径、抗干扰或命中概率。
+
+### Naval 规范迁移证据与编写规模
+
+`DDG-51_Flight_I_USS_Arleigh_Burke` 已加入 Air/Ground parity 矩阵：
+`resolve_platform_assembly -> lower_to_legacy_unit_definition -> bind_native_platform_definition`
+之后复用既有 adapter、原生 DTO 构造器、loader 和 factory。
+三个相同 seed 的原生 world（legacy、无 seal typed、规范绑定 typed）在初始化及四步后，
+要求序列化 ECS state/RNG digest、全部公开 observation/instrument 字段精确一致。
+`ship_platform`、主/附加 sensor refs、抽象 stores 和四个原生武器 mount 均与原内容完全一致。
+Burke 没有飞机式 `default_loadout`；Naval 弹药与武器挂载仍在 `naval_weapon_system`，蓝图 station loadout 为空。
+规范桥接调用守卫同时禁止绑定后重复 resolver/legacy lowering。
+
+`test_naval_blueprint_identity_and_authoring_measurement` 反转模块字典插入顺序、蓝图槽位及选择遍历顺序，
+要求公开计划、digest 和 typed 请求完全一致。采用 key 排序、分隔符 `(',', ':')` 的紧凑 UTF-8 JSON：
+完整 legacy 舰船为 **7,211 bytes**，显式 assembly selection 为 **773 bytes**，
+包含 **10 个选择、0 个覆盖、保留 4 个 mount**。选择文档减少 89.3%，仅衡量重复 assembly 编写规模；
+可复用模块/蓝图契约、证据及原生快照仍然必需。不宣称总体存储或编辑时间下降，也不宣称该选择文档可独立运行时加载。
+前文延迟实测仍仅对应原始 Air/Ground 样例，不是 Naval 性能证据。
+
+### 发布前负向矩阵
+
+| 控制 | 拒绝 owner / 诊断 |
+| --- | --- |
+| 未知必需模块引用 | resolver / `platform.module_unknown` |
+| 引用模块 kind 不匹配 | resolver / `platform.module_kind_mismatch` |
+| 150 kg 探针挂点上的 190 kg 载荷 | resolver / `platform.loadout_capacity_exceeded` |
+| 150 kg 探针挂点上的两枚 105 kg 载荷 | resolver / `platform.loadout_capacity_exceeded` |
+| 300 kg 探针挂点上的两枚 105 kg 载荷 | typed adapter / `platform.native_loadout_quantity_unsupported` |
+| 缺少必需能力 | resolver / `platform.required_capability_missing` |
+| 已选择但不支持的必需能力 key | typed adapter / `platform.native_capability_key_unknown` |
+| 陈旧蓝图/模块/证据或快照变更 | seal/import 的 identity 或 projection mismatch（既有回归） |
+| 原生能力语义漂移 | factory plan 比较 / `platform.factory_plan_capability_semantics_mismatch` |
+
+七项 Naval 专属控制由 `test_naval_blueprint_rejects_before_typed_publication` 执行，均在返回 typed request 前抛错。
+挂点探针是明确标注的合成资格契约，不向原始 Burke 虚构导轨。
+
+### 验证与可逆回滚
+
+指定 CPython/native build 下，必需五文件加 `tests/content/test_unit_loadout.py`：
+**117 passed, 3 skipped in 15.26 s**；三项跳过均为 opt-in 延迟 benchmark（每种 parity 单位一项）。
+编写规模测量：**1 passed, 58 deselected in 0.22 s**。
+首次执行出现七处 pytest 临时目录 `WinError 5`；设置
+`PYTEST_ADDOPTS=--basetemp=.pytest_cache/rfc236-gates` 后解决。
+两个修改的 Python 文件 `ruff check` 通过。dependency policy 输出
+`transition_count=1`、`states=allowed:3165, compatibility:37, transitional:1`、`findings=0`。
+internal governance（`--changed-from origin/main`）输出
+`files_checked: 5`、`lines_checked: 306`、`errors: 0`、`warnings: 0`；该计数仅指其治理代码表面，
+不是所有测试/内容/文档变更数。未新增 architecture 测试，无需变更 suite-authority 注册。
+
+可逆回滚步骤：
+
+1. 对 opt-in 蓝图消费者停止发布 typed setup 请求，恢复现有 `WorldSpawnRequest(type_name=...)` 调用；
+   保留原 unit JSON 及相同 seed 的 setup 基线。
+2. 通过现有 facade reset/重建受影响 world，使用 `UnitDefinitionLoader` 重载已知 unit 快照，重放相同 seed/setup；
+   不从 Python 修改已实例化的 ECS 实体。
+3. 恢复流量前要求 ECS/RNG、observation/instrument 同样一致。三 world parity 测试实际执行回退及规范路线，
+   提供有界可执行回滚检查。
+4. 如需回退本门槛，将测试/文档作为一个可评审变更撤销。`r73.json` 和 Su-35S 挂点修复保持为独立的成套内容修复；
+   只删除 R-73 会重新产生悬空引用。完全回退内容会恢复已知旧缺陷，须隔离 Su-35S scenario，直到恢复有效快照。
+5. 必需回归通过并经 owner 评审后才重新启用 typed 发布。本次不引入生产开关、schema 替换、存量 world 迁移或第二工厂；
+   Lifecycle 仍为 proposed，等待签字。
