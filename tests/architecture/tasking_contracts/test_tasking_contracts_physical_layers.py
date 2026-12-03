@@ -24,8 +24,10 @@ def test_tasking_contracts_has_explicit_common_and_domain_packages() -> None:
     assert (CONTRACT_ROOT / "joint" / "__init__.py").is_file()
 
 
-def test_tasking_contract_root_has_no_implementation_or_compatibility_shims() -> None:
-    assert _py_names(CONTRACT_ROOT) == {"__init__.py"}
+def test_tasking_contract_root_contains_only_declared_neutral_owners() -> None:
+    # Field/action admission and failure outcomes are neutral contract owners.
+    # Domain implementations and legacy import shims still belong below root.
+    assert _py_names(CONTRACT_ROOT) == {"__init__.py", "policy.py", "failure_domains.py"}
 
 
 def test_domain_packages_have_role_specific_subdirectories() -> None:

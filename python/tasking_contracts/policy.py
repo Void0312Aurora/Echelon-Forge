@@ -339,6 +339,14 @@ def _validate_action_bounds(bounds: Sequence[tuple[float, float]]) -> None:
             raise ValueError("owner action bounds must be finite and ordered")
 
 
+@dataclass(frozen=True)
+class _CheckpointModelSource:
+    """Construction data only; loading follows the single binding-input gate."""
+
+    artifact: bytes | bytearray | memoryview
+    owner_loader: Callable[[bytes], Any]
+
+
 class PolicyRuntimeBinding:
     """Bind one admitted Policy to an existing decision-model lifecycle.
 
@@ -368,14 +376,21 @@ class PolicyRuntimeBinding:
             observation_projector=observation_projector, action_values=action_values,
             action_authorizer=action_authorizer, action_projector=action_projector,
         )
-        if not all(callable(getattr(model, name, None)) for name in ("reset", "decide", "close")):
+        frozen_defaults = dict(optional_defaults or {})
+        if isinstance(model, _CheckpointModelSource):
+            if policy.checkpoint is None:
+                raise PolicyCheckpointLoadError("policy.checkpoint_required_for_artifact_binding")
+            model = load_policy_checkpoint(
+                policy.checkpoint, model.artifact, owner_loader=model.owner_loader,
+            )
+        elif not all(callable(getattr(model, name, None)) for name in ("reset", "decide", "close")):
             raise TypeError("policy runtime model must implement reset/decide/close")
         self.policy = policy
         self.admission = admission
         self.model = model
         self.bounds = frozen_bounds
         self.timing = timing
-        self.optional_defaults = dict(optional_defaults or {})
+        self.optional_defaults = frozen_defaults
         self._observation_projector = (
             (lambda values, _sources: values)
             if observation_projector is None else observation_projector
@@ -424,32 +439,18 @@ class PolicyRuntimeBinding:
     ) -> "PolicyRuntimeBinding":
         """Check binding inputs before any owner loader can observe the bytes.
 
-        Construction repeats the cheap receipt/input checks after the owner
-        callback. Neither check repeats admission's catalogue negotiation.
-        Digest verification remains an independent external-byte boundary.
+        Both constructors use one binding-input gate. The private source is
+        construction data, not a lifecycle wrapper or a validation bypass.
+        Digest and returned-model checks remain the loader's responsibility.
         """
 
-        if policy.checkpoint is None:
-            raise PolicyCheckpointLoadError("policy.checkpoint_required_for_artifact_binding")
-        frozen_bounds = tuple(tuple(pair) for pair in bounds)
-        frozen_defaults = dict(optional_defaults or {})
-        cls._validate_binding_inputs(
-            policy, admission, bounds=frozen_bounds, timing=timing,
-            observation_projector=observation_projector, action_values=action_values,
-            action_authorizer=action_authorizer, action_projector=action_projector,
-        )
-        model = load_policy_checkpoint(
-            policy.checkpoint,
-            artifact,
-            owner_loader=owner_loader,
-        )
         return cls(
             policy,
             admission,
-            model,
-            bounds=frozen_bounds,
+            _CheckpointModelSource(artifact, owner_loader),
+            bounds=bounds,
             timing=timing,
-            optional_defaults=frozen_defaults,
+            optional_defaults=optional_defaults,
             observation_projector=observation_projector,
             action_values=action_values,
             action_authorizer=action_authorizer,
@@ -595,10 +596,7 @@ def _admit_selected_observation_view(
             raise ValueError("observation view must declare a non-empty view_id")
     except Exception as exc:
         raise ValueError(f"policy.observation_view_invalid:{exc}") from exc
-    view_ref = str(getattr(admitted, "view_id", ""))
-    if not view_ref or version is None:
-        raise ValueError("policy.observation_view_identity_invalid")
-    return view_ref, schema_version, version
+    return str(admitted.view_id), schema_version, version
 
 
 def admit_policy(
@@ -657,39 +655,23 @@ def admit_policy(
     )
     if version_error:
         diagnostics.append(version_error)
-    for field in policy.observation.required:
-        available = field_catalogue.get(field.name)
-        if available is None:
-            diagnostics.append(f"policy.required_field_missing:observation.required.{field.name}")
-            continue
-        if (
-            available.schema,
-            available.shape,
-            available.unit,
-            available.source_layer,
-            available.frame,
-        ) != (field.schema, field.shape, field.unit, field.source_layer, field.frame):
-            diagnostics.append(f"policy.field_semantics_mismatch:observation.required.{field.name}")
-        if available.source_layer not in binding.allowed_source_layers:
-            diagnostics.append(
-                f"policy.field_source_unauthorized:observation.required.{field.name}"
-            )
-    for field in policy.observation.optional:
-        available = field_catalogue.get(field.name)
-        if available is None:
-            continue
-        if (
-            available.schema,
-            available.shape,
-            available.unit,
-            available.source_layer,
-            available.frame,
-        ) != (field.schema, field.shape, field.unit, field.source_layer, field.frame):
-            diagnostics.append(f"policy.field_semantics_mismatch:observation.optional.{field.name}")
-        if available.source_layer not in binding.allowed_source_layers:
-            diagnostics.append(
-                f"policy.field_source_unauthorized:observation.optional.{field.name}"
-            )
+    for group, fields in (
+        ("required", policy.observation.required), ("optional", policy.observation.optional),
+    ):
+        for field in fields:
+            path = f"observation.{group}.{field.name}"
+            available = field_catalogue.get(field.name)
+            if available is None:
+                if group == "required":
+                    diagnostics.append(f"policy.required_field_missing:{path}")
+                continue
+            if (
+                available.schema, available.shape, available.unit,
+                available.source_layer, available.frame,
+            ) != (field.schema, field.shape, field.unit, field.source_layer, field.frame):
+                diagnostics.append(f"policy.field_semantics_mismatch:{path}")
+            if available.source_layer not in binding.allowed_source_layers:
+                diagnostics.append(f"policy.field_source_unauthorized:{path}")
     action_version = action_versions.get(policy.action.interface_ref)
     if action_version is None:
         diagnostics.append(
@@ -701,7 +683,6 @@ def admit_policy(
         )
         if version_error:
             diagnostics.append(version_error)
-    if action_version is not None:
         dimension = action_dimensions.get(policy.action.interface_ref)
         if dimension is None:
             diagnostics.append(

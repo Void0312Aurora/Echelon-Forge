@@ -21,7 +21,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Protocol, runtime_checkable
 
-from ..policy import AgentBinding, PolicyAdmission, PolicyDescriptor, admit_policy
+from ..policy import (
+    AgentBinding, PolicyAdmission, PolicyDescriptor, PolicyRuntimeBinding, admit_policy,
+)
 
 # Compatibility vocabulary for legacy selection/report formats, never rights.
 DECISION_MODEL_KINDS: frozenset[str] = frozenset(
@@ -82,6 +84,62 @@ class LegacyDecisionModelAdapter:
             "model_kind": self.model_kind,
         }
 
+    def select_registration(
+        self,
+        registry: DecisionModelRegistry,
+        *,
+        statuses: frozenset[str] | None = None,
+    ) -> DecisionModelRegistration:
+        """Interpret v1 selection constraints, without granting action rights."""
+        registration = registry.get(self.model_id)
+        allowed_statuses = DECISION_MODEL_STATUSES if statuses is None else frozenset(statuses)
+        unknown_statuses = allowed_statuses - DECISION_MODEL_STATUSES
+        if unknown_statuses:
+            raise ValueError(f"unknown decision model statuses: {sorted(unknown_statuses)!r}")
+        mismatch = None
+        if registration.domain != self.domain:
+            mismatch = f"belongs to domain {registration.domain!r}, not {self.domain!r}"
+        elif self.role_id not in registration.role_ids:
+            mismatch = f"does not declare role {self.role_id!r}"
+        elif registration.model_kind != self.model_kind:
+            mismatch = f"has kind {registration.model_kind!r}, not {self.model_kind!r}"
+        elif registration.status not in allowed_statuses:
+            mismatch = (
+                f"has status {registration.status!r}, not admitted by {sorted(allowed_statuses)!r}"
+            )
+        if mismatch is not None:
+            raise ValueError(
+                f"policy.legacy_registration_mismatch: decision model {self.model_id!r} {mismatch}"
+            )
+        return registration
+
+    def validate_runtime_model(self, model: DecisionModel, *, authority_scope: str) -> None:
+        """Use owner admission for Policy bindings; interpret raw models as v1.
+
+        Raw legacy models retain their selection-tag agreement check. They do
+        not acquire a Policy receipt or command rights from this conversion.
+        Policy bindings use the issuing owner receipt, independent of model
+        tags or legacy metadata. Selection is checked when importing a format
+        through ``admit_policy``, never as a second runtime admission gate.
+        """
+        if isinstance(model, PolicyRuntimeBinding):
+            model.validate_agent_binding(role_id=self.role_id, authority_scope=authority_scope)
+            return
+        declared_kind = getattr(model, "model_kind", None)
+        if declared_kind is None:
+            declared_kind = getattr(model, "_decision_model_kind", None)
+        if declared_kind is None:
+            raise ValueError(
+                f"decision model {self.model_id!r} must declare model_kind "
+                "before direct runtime construction"
+            )
+        normalized_kind = normalize_legacy_model_kind(declared_kind)
+        if normalized_kind != self.model_kind:
+            raise ValueError(
+                f"decision model kind mismatch for {self.model_id!r}: "
+                f"spec={self.model_kind!r}, model={normalized_kind!r}"
+            )
+
     def admit_policy(
         self,
         registry: DecisionModelRegistry,
@@ -98,11 +156,8 @@ class LegacyDecisionModelAdapter:
         A mismatch fails before construction; incompatible contracts return the
         usual rejected PolicyAdmission and must never be bound or loaded.
         """
-        registration = registry.get(self.model_id)
-        matches = registry.resolve(
-            domain=self.domain, role_id=self.role_id, model_kind=self.model_kind, statuses=statuses
-        )
-        if registration not in matches or binding.role_id != self.role_id:
+        self.select_registration(registry, statuses=statuses)
+        if binding.role_id != self.role_id:
             raise ValueError("policy.legacy_registration_mismatch")
         if policy.legacy_model_kind != self.model_kind:
             raise ValueError("policy.legacy_model_kind_mismatch")
@@ -248,7 +303,7 @@ class DecisionModelRegistry:
         statuses: frozenset[str] | None = None,
         **factory_kwargs: Any,
     ) -> DecisionModel:
-        """Create the model admitted for one domain/role pair.
+        """Select through the v1 adapter, then construct the existing model.
 
         A scenario may provide ``model_id`` for deterministic selection.  The
         registry still validates that the selected declaration belongs to the
@@ -259,46 +314,27 @@ class DecisionModelRegistry:
 
         if model_id is not None and str(model_id).strip():
             registration = self.get(model_id)
-            domain_key = str(domain).strip().lower()
-            role_key = str(role_id).strip()
-            kind_key = None if model_kind is None else normalize_legacy_model_kind(model_kind)
-            allowed_statuses = DECISION_MODEL_STATUSES if statuses is None else frozenset(statuses)
-            unknown_statuses = allowed_statuses - DECISION_MODEL_STATUSES
-            if unknown_statuses:
-                raise ValueError(f"unknown decision model statuses: {sorted(unknown_statuses)!r}")
-            if registration.domain != domain_key:
-                raise ValueError(
-                    f"decision model {registration.model_id!r} belongs to domain {registration.domain!r}, "
-                    f"not {domain_key!r}"
-                )
-            if role_key not in registration.role_ids:
-                raise ValueError(
-                    f"decision model {registration.model_id!r} does not declare role {role_key!r}"
-                )
-            if kind_key is not None and registration.model_kind != kind_key:
-                raise ValueError(
-                    f"decision model {registration.model_id!r} has kind {registration.model_kind!r}, "
-                    f"not {kind_key!r}"
-                )
-            if registration.status not in allowed_statuses:
-                raise ValueError(
-                    f"decision model {registration.model_id!r} has status {registration.status!r}, "
-                    f"not admitted by {sorted(allowed_statuses)!r}"
-                )
-            return self.create(registration.model_id, **factory_kwargs)
-
-        matches = self.resolve(domain=domain, role_id=role_id, model_kind=model_kind, statuses=statuses)
-        if not matches:
-            raise LookupError(
-                f"no decision model registered for domain={str(domain).strip().lower()!r}, "
-                f"role={str(role_id).strip()!r}"
+        else:
+            matches = self.resolve(
+                domain=domain, role_id=role_id, model_kind=model_kind, statuses=statuses
             )
-        if len(matches) != 1:
-            raise ValueError(
-                f"ambiguous decision models for domain={str(domain).strip().lower()!r}, "
-                f"role={str(role_id).strip()!r}: {[entry.model_id for entry in matches]!r}"
-            )
-        return self.create(matches[0].model_id, **factory_kwargs)
+            if not matches:
+                raise LookupError(
+                    f"no decision model registered for domain={str(domain).strip().lower()!r}, "
+                    f"role={str(role_id).strip()!r}"
+                )
+            if len(matches) != 1:
+                raise ValueError(
+                    f"ambiguous decision models for domain={str(domain).strip().lower()!r}, "
+                    f"role={str(role_id).strip()!r}: {[entry.model_id for entry in matches]!r}"
+                )
+            registration = matches[0]
+        adapter = LegacyDecisionModelAdapter(
+            registration.model_id, str(domain), str(role_id),
+            registration.model_kind if model_kind is None else model_kind,
+        )
+        selected = adapter.select_registration(self, statuses=statuses)
+        return self.create(selected.model_id, **factory_kwargs)
 
     def snapshot(self) -> tuple[DecisionModelRegistration, ...]:
         """Return registrations in deterministic insertion order."""
