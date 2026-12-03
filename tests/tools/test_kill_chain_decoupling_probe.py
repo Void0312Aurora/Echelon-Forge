@@ -2,42 +2,93 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
 
 from tools.diagnostics import kill_chain_decoupling_probe as probe
 
+import pytest
 
-def test_completion_audit_is_an_explicit_opt_in_projection(tmp_path) -> None:
-  report = probe.generate_report(
-    guidance_cases=(),
-    proximity_distances_m=(),
-    include_guidance=False,
-    include_proximity=False,
+from tools.diagnostics import kill_chain_decoupling_audit as audit
+from tools.diagnostics import kill_chain_decoupling_reports as physical
+
+
+@pytest.fixture
+def mechanism_report() -> dict:
+  """Controlled stage facts for admission/presentation tests, not physical evidence."""
+  return {
+    "guidance_case_count": 1,
+    "proximity_case_count": 0,
+    "guidance_cases": [{
+      "case_id": "controlled_stage_facts",
+      "stage_abstractions": [
+        {
+          "abstraction_stage": stage,
+          "present": True,
+          "status": "observed",
+          "observed": {"fragment_energy_j": 1.0, "miss_distance_m": 3.0},
+          "coupling_flags": [],
+        }
+        for stage in probe.CALIBRATION_STAGE_IDS
+      ],
+    }],
+    "proximity_sweep": [],
+    "scalar_coupling_summary": {
+      "scalar_count": 1,
+      "calibration_ready_scalar_count": 1,
+      "coupling_flag_counts": {"component_load_named_factor_available": 1},
+    },
+    "component_load_factor_summary": {
+      "rows_with_response_fields_on_load_row": 0,
+      "row_count": 1,
+    },
+    "decoupled_facade_summary": {
+      "runtime_facade_schema_version": probe.RUNTIME_FACADE_SCHEMA_VERSION,
+      "runtime_facade_case_count": 1,
+      "authority_boundary": {"runtime_dto_authority": True},
+      "runtime_response_rows_available": True,
+      "component_response_row_count": 1,
+    },
+  }
+
+
+def _with_admission(report: dict, evidence_path=probe.DEFAULT_EXTERNAL_EVIDENCE_REPORT_PATH) -> dict:
+  report = copy.deepcopy(report)
+  report["calibration_admission"] = audit._calibration_admission_report(
+    [*report["guidance_cases"], *report["proximity_sweep"]],
+    scalar_summary=report["scalar_coupling_summary"],
+    component_load_factor_summary=report["component_load_factor_summary"],
+    decoupled_facade_summary=report["decoupled_facade_summary"],
+    external_evidence_status=audit._external_calibration_evidence_status(evidence_path),
   )
+  return report
 
-  audit = probe.kill_chain_completion_audit(report)
-  assert audit["schema_version"] == "a2.kill_chain_completion_audit.v1"
-  assert audit["total_item_count"] == 7
-  assert audit["goal_complete"] is False
-  assert set(audit["blocked_item_ids"]) <= {"P0", "P1", "P2", "P3", "P4", "P5", "P6"}
 
-  report_path = tmp_path / "report.json"
-  audit_path = tmp_path / "audit.json"
-  report_path.write_text(json.dumps(report), encoding="utf-8")
-  assert probe.main(
+# (a) Simulation observables and physical mechanism/effect response.
+
+@pytest.mark.parametrize(("module", "excluded_module"), [
+  ("kill_chain_decoupling_reports", "tools.diagnostics.kill_chain_decoupling_audit"),
+  ("kill_chain_decoupling_audit", "ef_py"),
+])
+def test_report_modules_import_without_crossing_responsibility_boundaries(
+  module, excluded_module,
+) -> None:
+  result = subprocess.run(
     [
-      "--completion-audit-report",
-      str(report_path),
-      "--output",
-      str(audit_path),
-    ]
-  ) == 0
-  audit_from_cli = json.loads(audit_path.read_text(encoding="utf-8"))
-  assert audit_from_cli["schema_version"] == audit["schema_version"]
-  assert audit_from_cli["total_item_count"] == audit["total_item_count"]
+      sys.executable,
+      "-c",
+      f"import sys; import tools.diagnostics.{module}; "
+      f"assert {excluded_module!r} not in sys.modules",
+    ],
+    capture_output=True,
+    text=True,
+    check=False,
+  )
+  assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_guidance_case_generates_decoupled_stage_abstractions() -> None:
-  report = probe.generate_report(
+  report = physical.generate_physical_report(
     guidance_cases=(
       {
         "case_id": "aim120_8km_right_30deg_smoke",
@@ -55,109 +106,7 @@ def test_guidance_case_generates_decoupled_stage_abstractions() -> None:
   assert report["authority_boundary"]["runtime_parameter_retuning"] is False
   assert report["authority_boundary"]["calibration_authority"] is False
   assert "completion_audit" not in report
-  admission = report["calibration_admission"]
-  assert admission["schema_version"] == "a2.kill_chain_calibration_admission.v1"
-  assert admission["admission_granted"] is True
-  assert admission["admission_mode"] == "engineering_proxy_single_layer_guarded"
-  assert admission["prerequisites"]["stage_report_available"] is True
-  assert admission["prerequisites"]["runtime_dto_authority"] is True
-  assert admission["prerequisites"]["component_response_rows_available"] is True
-  assert (
-    admission["prerequisites"]["legacy_fuze_quality_damage_multiplier_removed"]
-    is True
-  )
-  assert admission["prerequisites"]["load_rows_response_owner_clean"] is True
-  assert (
-    admission["prerequisites"]["external_calibration_evidence_present"]
-    is True
-  )
-  assert admission["external_evidence"]["report_available"] is True
-  assert (
-    admission["external_evidence"]["report_schema_version"]
-    == "mlf10.calibration_admission_report.v1"
-  )
-  assert admission["external_evidence"]["admitted_record_count"] == 0
-  assert admission["external_evidence"]["admitted_authority_fields"] == []
-  assert admission["external_evidence"]["engineering_proxy_evidence_present"] is True
-  assert admission["external_evidence"]["engineering_proxy_record_count"] == 2
-  assert len(admission["external_evidence"]["engineering_proxy_record_ids"]) == (
-    admission["external_evidence"]["engineering_proxy_record_count"]
-  )
-  assert all(
-    str(record_id).strip()
-    for record_id in admission["external_evidence"]["engineering_proxy_record_ids"]
-  )
-  assert set(admission["external_evidence"]["engineering_proxy_layer_ids"]) == {
-    "fuze_data",
-    "warhead_data",
-    "target_response_data",
-    "consequence_data",
-  }
-  assert admission["external_evidence"]["real_world_authority_blocked_by"] == [
-    "no_admitted_external_calibration_evidence"
-  ]
-  assert "effect_scale_authority" in admission["external_evidence"][
-    "missing_authority_fields"
-  ]
-  gap_rows = {
-    str(row["layer_id"]): row
-    for row in admission["external_evidence"]["layer_gap_summary"]
-  }
-  assert gap_rows["warhead_data"]["missing_authority_fields"] == [
-    "effect_scale_authority"
-  ]
-  assert gap_rows["warhead_data"]["blocked_evidence_ids"]
-  assert (
-    gap_rows["warhead_data"]["blocking_reason_counts"]["validation_not_passed"]
-    >= 1
-  )
-  assert admission["external_evidence"]["blocked_by"] == []
-  unblock_queue = admission["external_evidence"]["evidence_unblock_queue"]
-  assert unblock_queue
-  assert all(
-    str(row["evidence_id"]).strip()
-    and row["target_layer_ids"]
-    and row["requested_authority_fields"]
-    and row["unblock_actions"]
-    and row["admission_candidate_after_closeout"] is True
-    for row in unblock_queue
-  )
-  plan = admission["single_layer_calibration_plan"]
-  assert (
-    plan["schema_version"]
-    == "a2.kill_chain_single_layer_calibration_plan.v1"
-  )
-  assert plan["plan_available"] is True
-  assert plan["admitted_layer_count"] == 4
-  assert len(plan["plans"]) == 4
-  assert plan["blocked_by"] == []
-  assert plan["authority_boundary"]["runtime_parameter_retuning"] is False
-  assert plan["authority_boundary"]["calibration_authority"] is False
-  assert "p5_load_rows_still_carry_response_fields" not in admission["blocked_by"]
-  assert admission["blocked_by"] == []
-  assert (
-    admission["cross_layer_leakage_guard"]["single_layer_mutation_required"]
-    is True
-  )
-  assert (
-    admission["cross_layer_leakage_guard"]["blocked_if_unrelated_stage_changes"]
-    is True
-  )
-  assert {
-    str(row["layer_id"]) for row in admission["layer_admission"]
-  } == {
-    "fuze_data",
-    "warhead_data",
-    "target_response_data",
-    "consequence_data",
-  }
-  assert {
-    str(row["admission_source"]) for row in admission["layer_admission"]
-  } == {"engineering_proxy"}
-  assert all(
-    bool(row["engineering_proxy_admission_granted"])
-    for row in admission["layer_admission"]
-  )
+  assert "calibration_admission" not in report
   assert report["guidance_case_count"] == 1
   case = report["guidance_cases"][0]
   assert case["case_type"] == "aim120_offset_guidance"
@@ -394,7 +343,98 @@ def test_guidance_case_generates_decoupled_stage_abstractions() -> None:
   )
 
 
-def test_calibration_admission_consumes_external_report_by_layer(tmp_path) -> None:
+def test_proximity_sweep_reports_load_and_response_by_distance() -> None:
+  report = physical.generate_physical_report(
+    guidance_cases=(),
+    proximity_distances_m=(0.5, 10.96),
+    include_guidance=False,
+    include_proximity=True,
+  )
+
+  assert report["proximity_case_count"] == 2
+  close, far = report["proximity_sweep"]
+  assert close["case_type"] == "profiled_local_proximity"
+  assert far["case_type"] == "profiled_local_proximity"
+  assert float(close["distance_m"]) == 0.5
+  assert float(far["distance_m"]) == 10.96
+  assert close["effect"]["spatial_effect_scale"] is not None
+  assert far["effect"]["spatial_effect_scale"] is not None
+  assert (
+    float(close["effect"]["spatial_effect_scale"])
+    > float(far["effect"]["spatial_effect_scale"])
+  )
+  assert close["effect"]["component_max_failure_probability"] is not None
+  assert far["effect"]["component_max_failure_probability"] is not None
+  assert (
+    float(close["effect"]["component_max_failure_probability"])
+    > float(far["effect"]["component_max_failure_probability"])
+  )
+  assert (
+    far["decoupling_summary"]["authority_boundary"]["calibration_authority"] is False
+  )
+  assert report["scalar_coupling_summary"]["scalar_count"] >= (
+    len(close["scalar_coupling_ledger"]) + len(far["scalar_coupling_ledger"])
+  )
+  assert (
+    report["scalar_coupling_summary"]["coupling_flag_counts"][
+      "aggregate_spatial_effect_scale_crosses_stage_boundary"
+    ]
+    >= 2
+  )
+  assert (
+    report["scalar_coupling_summary"]["coupling_flag_counts"][
+      "effect_scale_decomposition_factor_available"
+    ]
+    >= 2
+  )
+  assert report["component_load_factor_summary"]["row_count"] >= (
+    len(close["component_load_factor_rows"]) + len(far["component_load_factor_rows"])
+  )
+  assert (
+    report["component_load_factor_summary"]["authority_boundary"][
+      "runtime_parameter_retuning"
+    ]
+    is False
+  )
+  assert report["component_load_factor_summary"]["rows_with_response_fields_on_load_row"] == 0
+  assert (
+    report["component_load_factor_summary"][
+      "response_field_names_present_on_load_rows"
+    ]
+    == []
+  )
+  assert (
+    report["component_load_factor_summary"][
+      "response_owner_violation_field_counts"
+    ]
+    == {}
+  )
+  assert report["decoupled_facade_summary"]["schema_version"] == (
+    "a2.kill_chain_decoupled_facade.v1"
+  )
+  assert report["decoupled_facade_summary"]["runtime_facade_schema_version"] == (
+    "a2.kill_chain_runtime_facade.v1"
+  )
+  assert report["decoupled_facade_summary"]["facade_status"] == "runtime_dto_backed"
+  assert (
+    report["decoupled_facade_summary"]["authority_boundary"][
+      "runtime_dto_authority"
+    ]
+    is True
+  )
+  assert report["decoupled_facade_summary"]["runtime_response_rows_available"] is True
+  assert report["decoupled_facade_summary"]["component_response_row_count"] >= (
+    len(close["component_load_factor_rows"]) + len(far["component_load_factor_rows"])
+  )
+  assert close["runtime_facade"]["runtime_dto_available"] is True
+  assert far["runtime_facade"]["runtime_dto_available"] is True
+  assert close["decoupled_facade"]["component_response"]["runtime_dto_authority"] is True
+  assert far["decoupled_facade"]["component_response"]["runtime_dto_authority"] is True
+
+
+# (b) Calibration admissibility, provenance checks, and fail-closed rejection.
+
+def test_calibration_admission_consumes_external_report_by_layer(tmp_path, mechanism_report) -> None:
   evidence_report = {
     "schema_version": "mlf10.calibration_admission_report.v1",
     "status": "calibration_admission_audit_complete",
@@ -433,19 +473,7 @@ def test_calibration_admission_consumes_external_report_by_layer(tmp_path) -> No
   evidence_path = tmp_path / "external_evidence_report.json"
   evidence_path.write_text(json.dumps(evidence_report), encoding="utf-8")
 
-  report = probe.generate_report(
-    guidance_cases=(
-      {
-        "case_id": "aim120_8km_right_30deg_evidence_smoke",
-        "range_m": 8000.0,
-        "bearing_deg": 30.0,
-      },
-    ),
-    proximity_distances_m=(),
-    include_guidance=True,
-    include_proximity=False,
-    external_evidence_report_path=evidence_path,
-  )
+  report = _with_admission(mechanism_report, evidence_path)
 
   admission = report["calibration_admission"]
   assert admission["admission_granted"] is True
@@ -1007,90 +1035,216 @@ def test_supplemental_evidence_contract_cli_covers_non_mlf10_layers(
   assert ready_check["records"][0]["authority_field"] == "deterministic_fuze_authority"
 
 
-def test_proximity_sweep_reports_load_and_response_by_distance() -> None:
+@pytest.mark.parametrize("classification", ["engineering_proxy", "retained_non_authoritative"])
+@pytest.mark.parametrize("gate_status", ["not_requested", "passed", ""])
+def test_engineering_proxy_never_releases_real_world_authority(
+  tmp_path, mechanism_report, classification, gate_status,
+) -> None:
+  evidence_path = tmp_path / "proxy.json"
+  evidence_path.write_text(json.dumps({
+    "schema_version": probe.MLF10_CALIBRATION_ADMISSION_REPORT_SCHEMA_VERSION,
+    "record_count": 1,
+    "decision_counts": {classification: 1, "admitted": 0},
+    "decisions": [{
+      "evidence_id": "synthetic_engineering_proxy",
+      "classification": classification,
+      "gate_status": gate_status,
+    }],
+    "admitted_authorities": [],
+  }), encoding="utf-8")
+  admission = _with_admission(mechanism_report, evidence_path)["calibration_admission"]
+  assert admission["admission_mode"] == "engineering_proxy_single_layer_guarded"
+  assert admission["external_evidence"]["admitted_record_count"] == 0
+  assert admission["external_evidence"]["admitted_authority_fields"] == []
+  assert admission["external_evidence"]["real_world_authority_blocked_by"] == [
+    "no_admitted_external_calibration_evidence"
+  ]
+  assert not any(admission["authority_boundary"].values())
+  assert all(
+    row["admitted_authority_fields"] == [] and row["admission_source"] == "engineering_proxy"
+    for row in admission["layer_admission"]
+  )
+  plan = admission["single_layer_calibration_plan"]
+  assert plan["dry_run_only"] is True
+  assert not any(plan["authority_boundary"].values())
+
+
+@pytest.mark.parametrize(("contents", "blocker"), [
+  (None, "external_calibration_evidence_report_missing"),
+  ("{", "external_calibration_evidence_report_unreadable:JSONDecodeError"),
+  ("[]", "external_calibration_evidence_report_not_object"),
+  ('{"schema_version": "unsupported"}', "external_calibration_evidence_report_schema_invalid"),
+  (json.dumps({
+    "schema_version": probe.MLF10_CALIBRATION_ADMISSION_REPORT_SCHEMA_VERSION,
+    "decision_counts": {"admitted": 1},
+  }), "admitted_external_evidence_without_authority_fields"),
+])
+def test_evidence_preflight_fails_closed_for_invalid_reports(tmp_path, contents, blocker) -> None:
+  path = tmp_path / "evidence.json"
+  if contents is not None:
+    path.write_text(contents, encoding="utf-8")
+  result = probe.external_evidence_preflight(path)
+  assert blocker in result["blocked_by"]
+  assert result["admitted_layer_count"] == 0
+  assert not any(result["authority_boundary"].values())
+
+
+# (c) Historical report shape and frozen milestone/repository presentation.
+
+def test_completion_audit_is_an_explicit_opt_in_projection(tmp_path) -> None:
   report = probe.generate_report(
     guidance_cases=(),
-    proximity_distances_m=(0.5, 10.96),
+    proximity_distances_m=(),
     include_guidance=False,
-    include_proximity=True,
+    include_proximity=False,
   )
 
-  assert report["proximity_case_count"] == 2
-  close, far = report["proximity_sweep"]
-  assert close["case_type"] == "profiled_local_proximity"
-  assert far["case_type"] == "profiled_local_proximity"
-  assert float(close["distance_m"]) == 0.5
-  assert float(far["distance_m"]) == 10.96
-  assert close["effect"]["spatial_effect_scale"] is not None
-  assert far["effect"]["spatial_effect_scale"] is not None
-  assert (
-    float(close["effect"]["spatial_effect_scale"])
-    > float(far["effect"]["spatial_effect_scale"])
-  )
-  assert close["effect"]["component_max_failure_probability"] is not None
-  assert far["effect"]["component_max_failure_probability"] is not None
-  assert (
-    float(close["effect"]["component_max_failure_probability"])
-    > float(far["effect"]["component_max_failure_probability"])
-  )
-  assert (
-    far["decoupling_summary"]["authority_boundary"]["calibration_authority"] is False
-  )
-  assert report["scalar_coupling_summary"]["scalar_count"] >= (
-    len(close["scalar_coupling_ledger"]) + len(far["scalar_coupling_ledger"])
-  )
-  assert (
-    report["scalar_coupling_summary"]["coupling_flag_counts"][
-      "aggregate_spatial_effect_scale_crosses_stage_boundary"
+  audit = probe.kill_chain_completion_audit(report)
+  assert audit["schema_version"] == "a2.kill_chain_completion_audit.v1"
+  assert audit["total_item_count"] == 7
+  assert audit["goal_complete"] is False
+  assert set(audit["blocked_item_ids"]) <= {"P0", "P1", "P2", "P3", "P4", "P5", "P6"}
+
+  report_path = tmp_path / "report.json"
+  audit_path = tmp_path / "audit.json"
+  report_path.write_text(json.dumps(report), encoding="utf-8")
+  assert probe.main(
+    [
+      "--completion-audit-report",
+      str(report_path),
+      "--output",
+      str(audit_path),
     ]
-    >= 2
-  )
+  ) == 0
+  audit_from_cli = json.loads(audit_path.read_text(encoding="utf-8"))
+  assert audit_from_cli["schema_version"] == audit["schema_version"]
+  assert audit_from_cli["total_item_count"] == audit["total_item_count"]
+
+
+def test_retained_engineering_proxy_admission_presentation(mechanism_report) -> None:
+  report = _with_admission(mechanism_report)
+  admission = report["calibration_admission"]
+  assert admission["schema_version"] == "a2.kill_chain_calibration_admission.v1"
+  assert admission["admission_granted"] is True
+  assert admission["admission_mode"] == "engineering_proxy_single_layer_guarded"
+  assert admission["prerequisites"]["stage_report_available"] is True
+  assert admission["prerequisites"]["runtime_dto_authority"] is True
+  assert admission["prerequisites"]["component_response_rows_available"] is True
   assert (
-    report["scalar_coupling_summary"]["coupling_flag_counts"][
-      "effect_scale_decomposition_factor_available"
-    ]
-    >= 2
-  )
-  assert report["component_load_factor_summary"]["row_count"] >= (
-    len(close["component_load_factor_rows"]) + len(far["component_load_factor_rows"])
-  )
-  assert (
-    report["component_load_factor_summary"]["authority_boundary"][
-      "runtime_parameter_retuning"
-    ]
-    is False
-  )
-  assert report["component_load_factor_summary"]["rows_with_response_fields_on_load_row"] == 0
-  assert (
-    report["component_load_factor_summary"][
-      "response_field_names_present_on_load_rows"
-    ]
-    == []
-  )
-  assert (
-    report["component_load_factor_summary"][
-      "response_owner_violation_field_counts"
-    ]
-    == {}
-  )
-  assert report["decoupled_facade_summary"]["schema_version"] == (
-    "a2.kill_chain_decoupled_facade.v1"
-  )
-  assert report["decoupled_facade_summary"]["runtime_facade_schema_version"] == (
-    "a2.kill_chain_runtime_facade.v1"
-  )
-  assert report["decoupled_facade_summary"]["facade_status"] == "runtime_dto_backed"
-  assert (
-    report["decoupled_facade_summary"]["authority_boundary"][
-      "runtime_dto_authority"
-    ]
+    admission["prerequisites"]["legacy_fuze_quality_damage_multiplier_removed"]
     is True
   )
-  assert report["decoupled_facade_summary"]["runtime_response_rows_available"] is True
-  assert report["decoupled_facade_summary"]["component_response_row_count"] >= (
-    len(close["component_load_factor_rows"]) + len(far["component_load_factor_rows"])
+  assert admission["prerequisites"]["load_rows_response_owner_clean"] is True
+  assert (
+    admission["prerequisites"]["external_calibration_evidence_present"]
+    is True
   )
-  assert close["runtime_facade"]["runtime_dto_available"] is True
-  assert far["runtime_facade"]["runtime_dto_available"] is True
-  assert close["decoupled_facade"]["component_response"]["runtime_dto_authority"] is True
-  assert far["decoupled_facade"]["component_response"]["runtime_dto_authority"] is True
+  assert admission["external_evidence"]["report_available"] is True
+  assert (
+    admission["external_evidence"]["report_schema_version"]
+    == "mlf10.calibration_admission_report.v1"
+  )
+  assert admission["external_evidence"]["admitted_record_count"] == 0
+  assert admission["external_evidence"]["admitted_authority_fields"] == []
+  assert admission["external_evidence"]["engineering_proxy_evidence_present"] is True
+  assert admission["external_evidence"]["engineering_proxy_record_count"] == 2
+  assert len(admission["external_evidence"]["engineering_proxy_record_ids"]) == (
+    admission["external_evidence"]["engineering_proxy_record_count"]
+  )
+  assert all(
+    str(record_id).strip()
+    for record_id in admission["external_evidence"]["engineering_proxy_record_ids"]
+  )
+  assert set(admission["external_evidence"]["engineering_proxy_layer_ids"]) == {
+    "fuze_data",
+    "warhead_data",
+    "target_response_data",
+    "consequence_data",
+  }
+  assert admission["external_evidence"]["real_world_authority_blocked_by"] == [
+    "no_admitted_external_calibration_evidence"
+  ]
+  assert "effect_scale_authority" in admission["external_evidence"][
+    "missing_authority_fields"
+  ]
+  gap_rows = {
+    str(row["layer_id"]): row
+    for row in admission["external_evidence"]["layer_gap_summary"]
+  }
+  assert gap_rows["warhead_data"]["missing_authority_fields"] == [
+    "effect_scale_authority"
+  ]
+  assert gap_rows["warhead_data"]["blocked_evidence_ids"]
+  assert (
+    gap_rows["warhead_data"]["blocking_reason_counts"]["validation_not_passed"]
+    >= 1
+  )
+  assert admission["external_evidence"]["blocked_by"] == []
+  unblock_queue = admission["external_evidence"]["evidence_unblock_queue"]
+  assert unblock_queue
+  assert all(
+    str(row["evidence_id"]).strip()
+    and row["target_layer_ids"]
+    and row["requested_authority_fields"]
+    and row["unblock_actions"]
+    and row["admission_candidate_after_closeout"] is True
+    for row in unblock_queue
+  )
+  plan = admission["single_layer_calibration_plan"]
+  assert (
+    plan["schema_version"]
+    == "a2.kill_chain_single_layer_calibration_plan.v1"
+  )
+  assert plan["plan_available"] is True
+  assert plan["admitted_layer_count"] == 4
+  assert len(plan["plans"]) == 4
+  assert plan["blocked_by"] == []
+  assert plan["authority_boundary"]["runtime_parameter_retuning"] is False
+  assert plan["authority_boundary"]["calibration_authority"] is False
+  assert "p5_load_rows_still_carry_response_fields" not in admission["blocked_by"]
+  assert admission["blocked_by"] == []
+  assert (
+    admission["cross_layer_leakage_guard"]["single_layer_mutation_required"]
+    is True
+  )
+  assert (
+    admission["cross_layer_leakage_guard"]["blocked_if_unrelated_stage_changes"]
+    is True
+  )
+  assert {
+    str(row["layer_id"]) for row in admission["layer_admission"]
+  } == {
+    "fuze_data",
+    "warhead_data",
+    "target_response_data",
+    "consequence_data",
+  }
+  assert {
+    str(row["admission_source"]) for row in admission["layer_admission"]
+  } == {"engineering_proxy"}
+  assert all(
+    bool(row["engineering_proxy_admission_granted"])
+    for row in admission["layer_admission"]
+  )
+
+
+def test_completion_milestones_use_controlled_report_facts(mechanism_report) -> None:
+  report = copy.deepcopy(mechanism_report)
+  case = report["guidance_cases"][0]
+  report["guidance_cases"] = [copy.deepcopy(case) for _ in range(4)]
+  report["proximity_sweep"] = [copy.deepcopy(case) for _ in range(7)]
+  report["guidance_case_count"] = 4
+  report["proximity_case_count"] = 7
+  report["decoupled_facade_summary"]["runtime_facade_case_count"] = 11
+  report = _with_admission(report, None)
+  result = probe.kill_chain_completion_audit(report)
+  assert result["schema_version"] == probe.COMPLETION_AUDIT_SCHEMA_VERSION
+  assert result["goal_complete"] is False
+  assert result["total_item_count"] == 7
+  assert result["closed_item_count"] == 6
+  assert result["blocked_item_ids"] == ["P6"]
+  assert [row["item_id"] for row in result["items"]] == [f"P{i}" for i in range(7)]
+  assert [row["status"] for row in result["items"]] == ["closed"] * 6 + [
+    "blocked_external_evidence"
+  ]
+  assert not any(result["authority_boundary"].values())
