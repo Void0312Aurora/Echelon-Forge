@@ -153,8 +153,37 @@ module 漂移、预算不足和放弃运行均不能产生 completed receipt。�
 不符都会拒绝关联；清理逻辑仍会执行。结果位于 `resolved_training_run`。
 
 重复比较要求完整的原生身份与世界覆盖。显式 `policy` 比较轴只允许配置中的
-`policy`、`policy_kwargs` 差异，其余配置仍必须一致。测试覆盖有界 CPU WorldBatch 执行、两种构建和证据拒绝。完整注册 Air 训练及 CUDA GPU 主机上
-具有 receipt 的重复/A-B 运行、生产 release 授权和外部持久可用性仍需独立执行证据。
+`policy`、`policy_kwargs` 差异，其余配置仍必须一致。测试覆盖有界 CPU WorldBatch
+执行、两种构建和证据拒绝；生产 release 授权与外部持久可用性仍需独立门禁。
+
+### 已注册 Air CUDA 矩阵实测、重复与策略 A/B 对比及开销度量（2026-12-03，Issue #239）
+
+为避免 Python/PyTorch/SB3 训练进程在构造 `RuntimeFacade` 之后才延迟 `dlopen` CUDA/NVML、
+Triton、NumPy FFT、TensorBoard 与标准库 C 扩展从而在结束校验触发 `training_recorder.input_drift`，
+`build_execution_world_batch_vec_env()` 仅在启用 `runtime.run_recorder.enabled` 时、且严格先于
+`RuntimeFacade` 构造调用 `warm_training_recorder_process_modules(deps)`；原生
+`RuntimeTrainingRunRecorder::prepare_finish()` 中的 `observed == admitted` 闭环校验完全保留，
+并在 RunReceipt 中如实记录实际加载的 CUDA/运行时依赖集合。
+
+在 CUDA GPU 主机（`HEI`，NVIDIA RTX 3090，PyTorch `2.5.1+cu121`，Python 3.13.5，
+`-DEF_ENABLE_TRAINING_RUN_RECORDER=ON`，基于合入 PR #344 序列化修复后的 `main`）上，通过既有
+`train.py` 入口运行已注册矩阵项 `air_combat_1v1_f16c_scripted_red_world_batch_smoke_v1`
+（512 步，seed `239`，CUDA）完成 4 组实测：
+
+- `baseline_unrecorded`（`HierarchicalMoEExecutionPolicy`，未录制）：耗时 **18.304 s**。
+- `recorded_repeat1` / `recorded_repeat2`（`HierarchicalMoEExecutionPolicy`，启用录制）：
+  均以 `terminal_state="completed"` / `joined_status="completed"` 终结，输入锁摘要一致
+  （`50cda138558d5cde...`），耗时 **122.077 s / 122.713 s**（均值 **122.395 s**），ledger 体积
+  **1,584,955 B / 1,584,987 B**（均值 **1,584,971 B**），只读 reopen+join 延迟 **114.14 / 124.89 ms**
+  （均值 **119.52 ms**）；`repeat_vs_repeat` 比较结果 `comparable=True`、`differences=[]`。
+- `recorded_policy_ab`（`SquashedMultiInputPolicy`，启用录制）：`terminal_state="completed"`，
+  输入锁摘要 `8459a1576920b699...`，耗时 **120.149 s**，ledger **1,590,066 B**，reopen+join
+  **113.13 ms**；严格对比 `comparable=False`（`["config", "policy"]`），声明
+  `intentional_axes={"policy"}` 后 `comparable=True`、`differences=[]`。
+- **开销与可逆回退**：开启逐 step 世界序列化摘要与持久日志写入后，相对 512 步未录制基线增加
+  **+104.091 s**（约 **203 ms/step**）与均值 **1.51 MiB** ledger 存储（约 **3.1 KiB/step**）；
+  功能保持默认关闭（`-DEF_ENABLE_TRAINING_RUN_RECORDER=OFF` 与 `runtime.run_recorder.enabled: false`），
+  常规训练路径零额外开销且可随时回退。
 
 ### Receipt 投影字段所有权、信任边界与开销审计（Issue #296）
 

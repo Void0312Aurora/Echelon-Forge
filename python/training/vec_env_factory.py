@@ -18,6 +18,7 @@ from .input_lock import (
     assert_training_input_lock,
     reopen_training_input_lock,
     training_run_recorder_config,
+    warm_training_recorder_process_modules,
 )
 
 
@@ -304,6 +305,7 @@ def build_execution_world_batch_vec_env(bootstrap: TrainingBootstrap):
     )
     production_evidence_kwargs = _production_evidence_kwargs(runtime_cfg)
     if recorder_config is not None:
+        warm_training_recorder_process_modules(deps)
         production_evidence_kwargs["native_run_recorder_config"] = recorder_config
         production_evidence_kwargs["native_run_recorder_reopener"] = reopen_training_input_lock
     vec_env = deps.WorldBatchVecEnv(

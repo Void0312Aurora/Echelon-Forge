@@ -110,6 +110,53 @@ def training_run_recorder_config(bootstrap: Any) -> dict[str, Any] | None:
     }
 
 
+def warm_training_recorder_process_modules(deps: Any) -> None:
+    """Pre-load lazy Python/NumPy/CUDA shared libraries before native admission.
+
+    The native training RunRecorder enforces strict admission-vs-completion
+    loaded-module parity (`observed == admitted`). In a Python/PyTorch/SB3
+    training process, first-use CUDA kernels (cuBLAS/NVML), Triton, NumPy FFT,
+    TensorBoard, and Python stdlib C extensions can lazily ``dlopen`` shared
+    libraries after ``RuntimeFacade`` construction unless initialized before
+    native provenance measurement. Executing this helper strictly before
+    constructing the recorded ``RuntimeFacade`` keeps the fail-closed drift
+    check intact while recording the true runtime dependency set.
+    """
+    import importlib
+
+    for module_name in (
+        "_lsprof",
+        "bz2",
+        "lzma",
+        "statistics",
+        "zipfile",
+        "zlib",
+        "numpy.fft",
+        "numpy.linalg",
+        "scipy",
+        "torch.utils.tensorboard",
+        "triton",
+    ):
+        try:
+            importlib.import_module(module_name)
+        except Exception:
+            continue
+
+    torch_mod = getattr(deps, "torch", None)
+    if torch_mod is None:
+        return
+    cuda = getattr(torch_mod, "cuda", None)
+    if cuda is None or not callable(getattr(cuda, "is_available", None)) or not cuda.is_available():
+        return
+    with torch_mod.no_grad():
+        probe = torch_mod.zeros((4, 4), device="cuda", dtype=torch_mod.float32)
+        _ = float((probe @ probe).sum().item())
+        nn_functional = getattr(getattr(torch_mod, "nn", None), "functional", None)
+        if nn_functional is not None:
+            _ = float(nn_functional.layer_norm(probe, (4,)).sum().item())
+        cuda.synchronize()
+
+
 def reopen_training_input_lock(config: dict[str, Any], *, native_facade_type: Any = None):
     """Reopen through the native read-only ledger, then join its owner artifacts.
 

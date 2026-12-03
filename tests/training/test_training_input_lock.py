@@ -358,3 +358,100 @@ def test_world_batch_vec_env_requires_reopener_when_recorder_configured(tmp_path
             n_envs=1,
             native_run_recorder_config={"run_id": "missing-reopener"},
         )
+
+
+def test_training_factory_warms_process_modules_only_when_recorder_enabled(tmp_path, monkeypatch):
+    from python.training import vec_env_factory
+
+    bootstrap, _, _ = _locked_training(tmp_path)
+    original_check = assert_training_input_lock
+    monkeypatch.setattr(
+        vec_env_factory,
+        "assert_training_input_lock",
+        lambda value: original_check(value, repo_root=tmp_path),
+    )
+    events: list[str] = []
+
+    class _FakeWorldBatchVecEnv:
+        def __init__(self, **_kwargs):
+            events.append("construct_vec_env")
+            self.runtime_facade = SimpleNamespace(
+                worker_threads=lambda: 1,
+                effective_worker_threads=lambda: 1,
+            )
+            self.flight_shaping_backend = "auto"
+            self.policy_observation_torch_bridge = True
+            self.observation_return_mode = "copy"
+
+        def seed(self, _seed):
+            return None
+
+        def _batch_visual_backend_mode(self):
+            return "compiled"
+
+        def _flight_shaping_backend_mode(self):
+            return "legacy"
+
+    fake_deps = SimpleNamespace(
+        get_action_wrapper_spec=lambda _cfg: (None, None),
+        MultiTimescaleActionWrapper=object,
+        WorldBatchVecEnv=_FakeWorldBatchVecEnv,
+    )
+    monkeypatch.setattr(vec_env_factory, "load_training_dependencies", lambda: fake_deps)
+    monkeypatch.setattr(
+        vec_env_factory,
+        "warm_training_recorder_process_modules",
+        lambda deps: events.append(f"warm:{deps is fake_deps}"),
+    )
+
+    # Default-OFF path must not warm recorder modules.
+    vec_env_factory.build_execution_world_batch_vec_env(bootstrap)
+    assert events == ["construct_vec_env"]
+
+    # Enabled recorder path must warm strictly before constructing WorldBatchVecEnv.
+    events.clear()
+    _enable_recorder(bootstrap, tmp_path)
+    vec_env_factory.build_execution_world_batch_vec_env(bootstrap)
+    assert events == ["warm:True", "construct_vec_env"]
+
+
+def test_warm_training_recorder_process_modules_runs_cuda_probe_when_available():
+    from contextlib import nullcontext
+    from python.training.input_lock import warm_training_recorder_process_modules
+
+    calls: list[str] = []
+
+    class _FakeTensor:
+        def __matmul__(self, _other):
+            calls.append("matmul")
+            return self
+
+        def sum(self):
+            return self
+
+        def item(self):
+            return 0.0
+
+    fake_torch = SimpleNamespace(
+        float32="float32",
+        no_grad=lambda: nullcontext(),
+        zeros=lambda shape, device, dtype: (calls.append(f"zeros:{shape}:{device}:{dtype}"), _FakeTensor())[1],
+        nn=SimpleNamespace(
+            functional=SimpleNamespace(
+                layer_norm=lambda tensor, shape: (calls.append(f"layer_norm:{shape}"), tensor)[1]
+            )
+        ),
+        cuda=SimpleNamespace(
+            is_available=lambda: True,
+            synchronize=lambda: calls.append("synchronize"),
+        ),
+    )
+    warm_training_recorder_process_modules(SimpleNamespace(torch=fake_torch))
+    assert calls == ["zeros:(4, 4):cuda:float32", "matmul", "layer_norm:(4,)", "synchronize"]
+
+    # Gracefully skips CUDA warmup when unavailable or torch absent.
+    calls.clear()
+    fake_cpu_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))
+    warm_training_recorder_process_modules(SimpleNamespace(torch=fake_cpu_torch))
+    warm_training_recorder_process_modules(SimpleNamespace())
+    assert calls == []
