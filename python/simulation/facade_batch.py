@@ -73,10 +73,27 @@ class FacadeBatchBackend:
         self._seeds = tuple((value + index) & 0xFFFFFFFF for index in range(self._world_count))
         return self._seeds
 
+    def batch_failure_status(self) -> Any:
+        """Return the native-owned failure status for the active batch generation."""
+
+        self._require_open()
+        return self.facade.batch_failure_status()
+
     def reset(self) -> FacadeBatchSnapshot:
         self._require_open()
         self._ready = False
         self._entity_keys = ()
+        failure_status = self.facade.batch_failure_status()
+        if not failure_status.healthy:
+            if failure_status.requires_host_recreate:
+                raise RuntimeError(
+                    "FacadeBatchBackend reset requires host recreation for failed native "
+                    f"batch generation {failure_status.generation}: "
+                    f"{failure_status.failure_reason}"
+                )
+            reset_request = ef_py.BatchResetRequest()
+            reset_request.seeds = [int(seed) for seed in self._seeds]
+            self.facade.reset_batch(reset_request)
         if self.setup_factory is not None:
             setup = self.setup_factory(self._seeds)
             spawns = list(getattr(setup, "spawn_requests", ()) or ())
@@ -123,7 +140,11 @@ class FacadeBatchBackend:
                     keys.append((int(world_index), entity_id))
             self._entity_keys = tuple(keys)
         self._ready = True
-        return self.snapshot()
+        try:
+            return self.snapshot()
+        except BaseException:
+            self._ready = False
+            raise
 
     def world_count(self) -> int:
         """Expose provider-neutral world cardinality to scenario materializers."""
@@ -232,9 +253,13 @@ class FacadeBatchBackend:
         missing = set(self._entity_keys).difference(actions)
         if missing:
             raise KeyError(f"facade batch step requires actions for every controlled entity: {sorted(missing)}")
-        self._submit("set_pilot_actions_batch", "WorldPilotActionAssignment", "action", actions)
-        self.facade.step_batch()
-        return self.snapshot()
+        try:
+            self._submit("set_pilot_actions_batch", "WorldPilotActionAssignment", "action", actions)
+            self.facade.step_batch()
+            return self.snapshot()
+        except BaseException:
+            self._ready = False
+            raise
 
     def submit_task_orders(self, orders: Mapping[EntityKey, Any]) -> None:
         self._submit("set_task_orders_maintained_batch", "WorldTaskOrderMaintainedAssignment", "task_order", orders, "task_order_maintained_batch_contract")

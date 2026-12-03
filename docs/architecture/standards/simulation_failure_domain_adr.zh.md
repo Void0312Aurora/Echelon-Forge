@@ -8,12 +8,12 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/simulation_failure_domain_adr.md`
 Owner: `architecture/failure-contracts`
-Last verified: `2026-10-15`
+Last verified: `2026-12-03`
 
-**状态：** 待评审的契约设计；不授权新增 host、事务引擎或生产切换。
-上游 `main` 不被视为已经执行了完整契约；其中有界的 native #210 owner 修复已通过
-PR #278 进入 `main`，并在 `main@ed9e476be4b57831001e0ef8e42d500989933e0e` 上重新验证；
-更宽的恢复和 supervisor 契约仍为 proposed，尚未准入。
+**状态：** 待评审的跨层契约设计；不授权新增 host、事务引擎或生产切换。有界的 native #210
+owner 修复及维护 CPU/facade 单一权威故障状态契约已通过 PR #278、#319、#329、#330 以及
+维护调用方收敛进入 `main`；多进程 supervisor 隔离、per-world commit 真值、回滚与跨 world
+事务语义继续明确延后，除非有实测可用性故障模型驱动。
 
 使用分层 outcome 词汇区分 admission、mechanism/stage、单 world、batch 与 host/process 故障。
 各层报告观察事实，native world/ECS truth 仍负责状态有效性；facade/Python 只能翻译，不得从
@@ -69,4 +69,45 @@ fence。全部 world 未知时结果为 `failed`，要求显式 reset/recreate�
 `batch_requires_host_recreate()` 由 Python 转译为 `terminate_generation`。
 危险控制只在独立子进程中执行；受损异常测试进程直接退役，不宣称 Flecs 析构安全。
 
-详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
+详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。
+
+## 维护写路径调用链清单（单一 native 故障权威）
+
+所有维护态 CPU/facade 写路径调用方现在统一读取由 native 发出的不可变
+`RuntimeBatchFailureStatus` 快照（`healthy`、`generation`、`requires_host_recreate`、
+`failure_reason`），Python 层只负责投影而不独立裁决恢复：
+
+- **Native / Facade / 绑定层**：`WorldBatchRuntime`、`RuntimeFacade::batch_failure_status()` 与
+  `ef_py.RuntimeFacade` 持有唯一权威状态；preflight 输入校验失败不污染 generation，受损
+  pipeline 锁存 `requires_host_recreate=true`。
+- **`RuntimeFacadeAdapter`**：在 rollout admission 撤销后仍保留 `batch_failure_status()` 只读
+  诊断能力；仅在 native `reset_batch()` 成功后清理缓存。
+- **`WorldBatchVecEnv` 与 `CooperativeWorldBatchVecEnv`**：均暴露 `batch_failure_status()` 与
+  `projection_requires_reset`，在 `step_wait()` 的 `finally` 中消费 `_actions = None`，对不完整
+  Python 发布的写后状态施加 reset 围栏；`reset()` 在 unhealthy 时拒绝 `requires_host_recreate`
+  的进程内重置，否则显式调用 `_runtime_adapter.reset_batch(...)` 后再执行场景装载。
+- **`FacadeBatchBackend`**：暴露 `batch_failure_status()`；preflight 参数错误保持就绪态，
+  `step()` 发生写/快照异常时清零 `_ready = False`；`reset()` 在 unhealthy 时拒绝
+  `requires_host_recreate`，否则先经 `facade.reset_batch(BatchResetRequest)` 恢复。
+- **`SingleWorldBatchExecutionRuntimeHandle`、`LeaderWorldBatchExecutionRuntimeGroup`、
+  `LeaderBatchedVecEnv`、`RuntimeFacadeCandidateBackend`**：统一透传 `batch_failure_status()`；
+  单 world 包装器在 unhealthy 或不完整投影状态下将 `reset()` 路由回 `WorldBatchVecEnv.reset()`。
+
+## Raw 逃逸口与候选 Host 状态模型盘点
+
+- `WorldBatchRuntime::world_raw_quarantine()`：严格保留在诊断/测试范围，生产非测试 Python
+  路径零调用由 `tests/architecture/runtime_facade/test_runtime_escape_hatches.py` 强制门禁。
+- `LegacyNativeBatchHealth`（4 个旧 getter）：仅保留给 raw `WorldBatchRuntime` 诊断测试兼容，
+  不导出到 `__all__`，生产路径零调用；主契约为 `NativeBatchHealth.batch_failure_status()`。
+- 候选态枚举（`RuntimeHostState`、`RuntimeSlotState`、`RuntimeStateOwnerImportTransactionPhase`、
+  `CudaWorldStoreState`、`WindowState`、`ReplayRunStatus`）：明确隔离于候选/实验后端，不作为
+  生产 CPU/facade 恢复保证。
+
+## 开销边界、回滚策略与延后范围
+
+- **稳态开销**：健康 `step()`/`step_wait()` 零额外 native 跨界调用；仅在 `reset()` 时读取一次
+  `batch_failure_status()` 结构并在内存检查 `_projection_failure_reason is not None`。
+- **可逆迁移/回滚**：全部封装层守卫均构建在既有 `RuntimeFacade` ABI 之上，不改变成功步观测、
+  奖励或 receipt 二进制布局，回滚仅需撤销 Python 封装层改动。
+- **明确延后项**：独立进程 supervisor、per-world commit 证明与跨 world 事务回滚在出现实测
+  可用性故障模型之前不予构建。英文规范页详见 [simulation_failure_domain_adr.md](simulation_failure_domain_adr.md)。

@@ -8,13 +8,15 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/simulation_failure_domain_adr.md`
 Owner: `architecture/failure-contracts`
-Last verified: `2026-10-15`
+Last verified: `2026-12-03`
 
 **Status:** proposed contract; no new host, transaction engine or production
-cutover is authorized. The upstream `main` line is not treated as enforcing
-this whole contract. Its bounded native #210 owner repair is integrated into
-`main` by PR #278 and re-verified at `main@ed9e476be4b57831001e0ef8e42d500989933e0e`;
-the broader recovery and supervisor contract remains proposed and unadmitted.
+cutover is authorized. The bounded native #210 owner repair is integrated into
+`main` by PR #278 and re-verified on the maintained CPU/facade stack (PRs #319,
+#329, #330, and post-stack facade-caller consolidation); multi-process
+supervisor isolation, per-world commit truth, rollback, and transactional
+semantics remain explicitly deferred unless motivated by a measured
+availability fault model.
 
 ## Decision
 
@@ -124,4 +126,38 @@ scopes reject reset and raw step, while the batch owner reports
 `terminate_generation`. Dangerous controls run only in disposable subprocesses;
 the damaged exception-test process exits without claiming safe Flecs teardown.
 
-See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
+See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md).
+
+## Maintained mutating entrypoint trace (single native failure authority)
+
+All maintained CPU/facade mutating callers now read the single native-owned
+`RuntimeBatchFailureStatus` snapshot (`healthy`, `generation`,
+`requires_host_recreate`, `failure_reason`) rather than inventing recovery
+decisions in Python:
+
+| Surface | Module / owner | Mutating entrypoints | Failure status & recovery behavior |
+| --- | --- | --- | --- |
+| Native batch owner | `src/core/engine/world_batch_runtime.cpp` | `apply_world_setup*`, `step_batch`, `reset_batch`, `resize` | Owns generation counter, unhealthy fence, and unfinished-pipeline `requires_host_recreate` latch; preflight validation errors do not poison the batch |
+| Maintained C++ facade & bindings | `src/runtime/facade/runtime_facade_config.cpp`, `src/interfaces/python/bindings_runtime_facade.cpp` | `apply_world_setup`, `apply_world_layout`, `step_batch`, `run_window`, `reset_batch` | Exposes one immutable `batch_failure_status()` snapshot; guards synchronized exports and composition evidence while unhealthy |
+| Facade adapter | `python/rl/runtime/world_batch/adapter.py` (`RuntimeFacadeAdapter`) | `apply_world_setup`, `apply_world_layout`, `step_batch`, `run_maintained_window`, `reset_batch` | Exposes `batch_failure_status()` even when rollout admission is revoked; clears cached layouts/timesteps only after native `reset_batch()` succeeds |
+| Standard RL VecEnv | `python/rl/runtime/world_batch/vec_env.py` (`WorldBatchVecEnv`) | `step_async`/`step_wait`, `reset` | Exposes `batch_failure_status()` and `projection_requires_reset`; clears `_actions` in `finally`; refuses in-process `reset()` if `requires_host_recreate`; runs `reset_batch(seeds)` before setup when unhealthy |
+| Cooperative RL VecEnv | `python/rl/runtime/cooperative_world_batch_vec_env.py` (`CooperativeWorldBatchVecEnv`) | `step_async`/`step_wait`, `reset` | Same single-authority contract: exposes `batch_failure_status()` and `projection_requires_reset`, clears `_actions` in `finally`, fences incomplete Python publication, refuses in-process `reset()` when `requires_host_recreate`, and recovers unhealthy generations via `_runtime_adapter.reset_batch(world_seeds)` |
+| Direct simulation backend | `python/simulation/facade_batch.py` (`FacadeBatchBackend`) | `reset`, `step`, `apply_world_setup`, `submit_*`, `apply_launch_requests` | Exposes `batch_failure_status()`; preflight input errors preserve healthy readiness; mutating/snapshot faults clear `_ready = False`; `reset()` refuses `requires_host_recreate` and recovers unhealthy generations via `facade.reset_batch(BatchResetRequest)` |
+| Single-world / Leader runtime wrappers | `python/rl/runtime/world_batch/runtime_access.py`, `single_world_batch_runtime.py`, `leader_world_batch_runtime.py`, `leader_batched_vec_env.py` | `reset`, `step`, `reset_indices`, `step_indices` | Expose `batch_failure_status()` delegating to `WorldBatchVecEnv`; `SingleWorldBatchExecutionRuntimeHandle.reset()` routes unhealthy/incomplete 1-world batches through `WorldBatchVecEnv.reset()` so `requires_host_recreate` and `reset_batch` are enforced |
+| Experiment runtime backend | `python/experiment/runtime_facade_backend.py` (`RuntimeFacadeCandidateBackend`) | `step`, `fork_branch`, `step_branch` | Exposes `batch_failure_status()` pass-through to the underlying maintained runtime |
+| Python outcome projector | `python/tasking_contracts/failure_domains.py` (`project_native_batch_fault`, `project_host_fault`) | Read-only translation only (no mutation/reset methods) | Prefers `batch_failure_status()`, preserves all-unknown per-world state, maps `requires_host_recreate=True` to `terminate_generation`, and rejects healthy runtimes or mismatched generation references |
+
+## Raw escape-hatch & candidate-host state-model inventory
+
+| Symbol / surface | Location | Scope | Disposition & proof |
+| --- | --- | --- | --- |
+| `WorldBatchRuntime::world_raw_quarantine()` | `src/core/engine/world_batch_runtime.h` | Diagnostic/test-only raw kernel access | **Retained strictly in diagnostic/test scope**; zero maintained non-test Python callers enforced by `tests/architecture/runtime_facade/test_runtime_escape_hatches.py` (and `python/scenario/runtime/world_setup.py` checks the attribute solely to fail-closed reject raw runtimes) |
+| `LegacyNativeBatchHealth` (`batch_healthy`, `batch_failure_reason`, `batch_generation`, `batch_requires_host_recreate`) | `python/tasking_contracts/failure_domains.py` | Raw `WorldBatchRuntime` diagnostic compatibility | **Kept narrow & unexported from `__all__`**; zero maintained production callers (only raw `WorldBatchRuntime` unit/qualification tests); `NativeBatchHealth` (`batch_failure_status()`) is the primary maintained contract |
+| `RuntimeHostState`, `RuntimeSlotState`, `RuntimeStateOwnerImportTransactionPhase` | `src/runtime/host/runtime_host_candidate.h`, `runtime_state_transfer_candidate.h` | Dark/shadow candidate host & state-transfer qualification | **Candidate-only, kept separate from production**; never equated to CPU/facade recovery guarantees |
+| `CudaWorldStoreState`, `WindowState`, `ReplayRunStatus` | `src/runtime/facade/internal/cuda_resident/`, `src/runtime/contracts/cuda_resident_replay_contract.h` | Experimental CUDA-resident candidate backend | **Candidate-only, kept separate from production**; `CudaResidentBackend::batch_failure_status()` reports only its own bounded status |
+
+## Overhead bound, rollback policy & deferred supervision scope
+
+- **Steady-state overhead:** Healthy `step()` / `step_wait()` calls add zero extra native C++ crossings; `batch_failure_status()` is a single cheap struct read performed once per `reset()` (and on caller diagnostic inspection), and `_require_complete_projection()` is an in-memory Python `None` check.
+- **Reversible migration / rollback:** All wrapper guards operate purely on top of the existing `RuntimeFacade::batch_failure_status()` and `reset_batch()` ABI without altering successful-step observation, reward, or binary receipt layouts. Rolling back a wrapper guard requires reverting only that Python adapter file while keeping native #210 fencing intact.
+- **Deferred non-goals (Post-stack gate #4):** Out-of-process supervision, per-world commit certificates, and universal cross-world transaction rollback remain intentionally unbuilt until a concrete deployment availability fault model demonstrates they are needed. Lifecycle remains `proposed` for the broader multi-process supervision scope, while the maintained CPU/facade single-authority failure contract is implemented and verified on `main`.

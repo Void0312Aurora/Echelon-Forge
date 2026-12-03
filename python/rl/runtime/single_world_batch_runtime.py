@@ -33,6 +33,7 @@ from python.rl.runtime.world_batch import (
     WorldBatchVecEnvAccess,
     build_loader_step_info,
     compute_loader_step_outcome,
+    copy_obs_batch_item,
 )
 from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
 
@@ -112,11 +113,20 @@ class SingleWorldBatchExecutionRuntimeHandle(ExecutionRuntimeAdapter, gym.Env if
     def last_runtime_window_evidence(self):
         return self.access.last_runtime_window_evidence
 
+    def batch_failure_status(self) -> Any:
+        return self.access.batch_failure_status()
+
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         _ = options
+        failure_status = self.batch_failure_status()
+        if not failure_status.healthy or self.access.projection_requires_reset:
+            self.access.seeds = [self.access.normalize_seed(seed)]
+            obs_batch = self.access.reset()
+            return copy_obs_batch_item(obs_batch, 0), dict(self.access.reset_infos[0])
         return self.access.reset_single_world(0, seed=seed)
 
     def step(self, action):
+        self.access.require_complete_projection()
         env_idx = 0
         collect_timing = bool(getattr(self.world_vec, "collect_step_timing", False))
         total_t0 = time.perf_counter() if collect_timing else 0.0
