@@ -103,3 +103,92 @@ handle 没有载荷 slot 或实例字典，连 `object.__setattr__` 也不能替
 5. **退役 CSG 专用桥接。** 维护中的调用方/固件均使用共同 authoring、旧 importer 无消费者后，以共享准入 owner 替代 CSG 反推 package、调用方维护的 entity binding 表、CSG 专用 qualification 入口/投影检查及其本地 receipt registry。经审查的弃用窗口结束后移除旧 authoring 兼容层。全过程保留 CSG geometry/station/geodesy 编译器、Naval 库存语义、native loader 与回归固件，不替换它们。
 
 Lifecycle 仍为 proposed。以上明确退出门槛，不表示共同生产 authoring 格式、owner 批准或桥接退役已经交付。
+
+## RFC #237 堆叠后的收敛门槛（2026-12-03）
+
+独立创作证据为
+`tests/scenario/test_force_package_csg_adapter.py::test_independent_authored_blueprint_package_converges_through_native_facade`。
+固定的 `_FORD_AUTHORED` 描述两级 task-group/screen、七个舰艇实例及显式位置绑定；
+组织 ID 独立于 CSG 名称，没有从编译后的 CSG 元数据反建组织。每类舰艇均通过 #236
+`resolve_platform_assembly` 和 `bind_native_platform_definition` 绑定不变的数据库定义；
+assembly ID 包含源定义摘要，package 叶子引用 assembly ID。此证据仅覆盖原样舰体导入，
+不代表任意舰艇模块替换或 typed capability 映射已经准入。
+
+先编译 package，再将其舰体内容通过显式映射交给既有 Naval layout；
+`ScenarioCompiler` 负责 CSG 展开和 geodesy，sealed qualification adapter 经既有 loader
+进入原生 `RuntimeFacade`。反转根与 screen 的成员顺序不改变完整 package/qualification
+身份。种子 3、19 下，独立路径与 Ford vs Fujian S0 fixture 的完整场景、semantic digest、
+原生舰艇名称/位置、舰载库存、geometry 及 spectator replay 一致。既有 named/mirror
+测试仍检查 241 帧；新增独立测试检查 setup 与两个 native step。
+
+成员关系仅是组织证据。场景、runtime metadata、`task_order`、`mission_command` 与
+历史 fixture 一致；不会向 agent observation 添加组织图或 qualification snapshot。
+完整快照/replay 是特权测试和 spectator 证据，不是 agent 获准的真值视图。
+信息权限与指挥准入仍归现有 observation/Joint owner；本门槛未迁移 policy view 或可执行命令。
+
+### 完整拒绝矩阵
+
+`test_force_package_negative_controls_reject_before_publication` 检查精确 code/path、
+recording loader 零调用和场景 freshness；多个独立错误保持排序。
+
+| 负对照 | 稳定 code | path 形式 |
+| --- | --- | --- |
+| 重复 scoped member ID | `force.member_id_duplicate` | `packages.<package@version>.members.<id>.member_id` |
+| 缺失 assembly | `force.assembly_unknown` | `members.<scoped.member>` |
+| 缺失 subpackage | `force.package_unknown` | `members.<scoped.member>` |
+| 成员环 | `force.membership_cycle` | `packages.<package@version>` |
+| side 冲突 | `force.side_conflict` | `members.<scoped.member>` |
+| 子包 frame/anchor 冲突 | `force.frame_anchor_conflict` | `members.<scoped.member>` |
+| 角色必需能力缺失 | `force.role_capability_missing` | `members.<scoped.member>` |
+| 未授权指挥声明 | `force.command_authority_unauthorized` | `relationships.<scoped/source>-><scoped/target>` |
+
+通用 compiler 可将 `task_authority` 保留为身份绑定的声明证据；CSG 发布桥没有 Joint
+授权 receipt，因此在签发 seal 前拒绝此类声明。成员关系不能满足授权条件。
+membership 正例与显式 authority 负例共同验证此边界。源漂移、receipt、inventory host/count、
+binding/type/role 和 snapshot 篡改的既有拒绝门槛仍保留。
+
+### 历史入口完整清单
+
+2026-12-03 用 `git ls-files`、`git grep` 检查全部 tracked `scenarios/`、
+`python/scenario/`、`tests/scenario/`。字面 `groups` shorthand/metadata 入口如下；
+完整英文清单是同一清单的规范文本。
+
+| 仓库相对路径 | 作用及处置 |
+| --- | --- |
+| `scenarios/naval/csg/csg_s0_ford_vs_fujian_named_v1.json`、`csg_s0_ford_mirror_v1.json` | 历史静态 groups；保留为 parity fixture。 |
+| `scenarios/naval/csg/csg_s1_ford_vs_fujian_named_v1.json`、`csg_s1_ford_mirror_v1.json` | 历史 groups 加 transit；保留既有 owner/回归。 |
+| `python/scenario/compiler/group_composition.py` | 唯一 group 校验、展开、station、inventory、geodesy owner。 |
+| `python/scenario/compiler/service.py`、`validation.py` | compile_path/compile_data、单次展开、OOB 依赖、meta.csg 与 raw/merged/import shape 校验。 |
+| `python/scenario/force_package_csg_adapter.py` | 临时显式映射、资格证据及 sealed 发布；满足退出条件后移除映射专用层。 |
+| `python/scenario/runtime/csg_replay.py`、`csg_transit.py` | 特权 replay/库存投影与 S1 transit；保留领域行为。 |
+| `tests/scenario/test_csg_group_composition.py`、`test_csg_surface_transit.py`、`test_force_package_csg_adapter.py` | shorthand、原生坐标/库存、transit 与 bridge 回归。 |
+
+其余历史/特殊入口（均不构成第二套 group expander）：
+
+| 入口 | 清单及收敛处置 |
+| --- | --- |
+| 公开别名 | `python/scenario/__init__.py`、`compiler/__init__.py` 暴露同一 ScenarioCompiler。 |
+| prefab 与 expanded 输入 | `compiler/merge.py` 消费 imports[].file 的 entities/zones；service.py 接受展开后的重放输入，避免二次展开；`test_scenario_compiler.py` 覆盖 import/cache。 |
+| 场景生成 | `compiler/generation_request.py`、`generation_runtime.py`、`test_scenario_generation_contracts.py`；生成请求仍交原 compiler。 |
+| 环境投影 | `environment_substrate/scenario_ingestion.py`、`projection_setup.py`；测试为 `test_environment_projection_contracts.py`、`test_environment_substrate_contracts.py`、`test_environment_substrate_arnis_bundle.py`、`test_eastern_plain_infantry_fixture.py`。 |
+| 原生应用变体 | runtime 的 `kernel_apply.py`、`batch_apply.py`、`world_setup.py`、`models.py`、`roster.py`、`randomization.py`、`geometry.py`、`red_scripted_agent.py` 及 exports；测试为 `test_batch_maritime_setup.py`、`test_batch_seed_contract.py`、`test_scenario_timestep_setup.py`、`test_scenario_side_validation.py`、`test_scenario_surface_validation.py`。 |
+| Ground 兼容场景 | ground 下 `ground_platoon_tasking_smoke_v1.json`、`ground_platoon_static_occupy_v1.json`、`ground_platoon_support_relationship_v1.json` 保留 G0/G1 tasking/Aircraft shell；`ground_platoon_native_static_occupy_v1.json` 是 native static schema 证据；均为 entities/tasking，不从 platoon 名称猜组织。 |
+| 其余场景 | tracked Air/combined/cruise/landing/takeoff/stable-flight/test/template JSON 通过普通 entities/import/参数进入原入口；cooperative roster/formation/tasking 保持原契约；`scenarios/README.md`、`.zh.md` 索引规范入口。 |
+
+### 旧格式导入范围与映射层退出
+
+本记录将兼容边界版本标记为 `force.csg_legacy_import.v1`：仅上述四个 CSG fixture 的
+显式 group/member ID、count/branch、OOB、station/guide、embarked host 与既有 transit。
+实现仍为 `ScenarioCompiler -> expand_group_composition`，输出 schema 为
+`csg.group_composition.v2`；这里没有宣称新增可序列化 importer API。
+未来序列化入口必须显式携带 converter version，拒绝未知版本；不得根据 type/scenario 名、
+目录或 OOB 文字猜测 assembly。#236 映射须绑定原样已接受的定义；改变定义先经既有 content
+lowering/native admission。展开的 meta.csg 只用于 replay，不授权反建 authored organization。
+
+当独立创作的版本化 fixture 覆盖四个 CSG 入口及 S1 branch/transit，#236 解析 assembly
+身份，共享 compiler-owned admission 替代 CSG receipt registry 后，才移除 `_full_package`、
+`_nested_package` 反建组织与调用方 binding tables。退出须通过 named/mirror 的 inventory、
+geodesy、spawn/replay parity、完整负例、依赖漂移、observation 权限保持和可执行 authority 的
+Joint receipt 门槛。旧 authoring 兼容须在审查后的弃用窗口结束、维护调用归零后删除。
+CSG 几何、库存、原生 materialization 和回归始终保留。本次完成有限的 post-stack 测试门槛；
+生产启用、通用序列化 authoring、其余 importer 迁移与 bridge 退出仍为 proposed。

@@ -232,6 +232,14 @@ def qualify_force_package_against_csg(
         role_capabilities=role_capabilities,
         assembly_type_names=assembly_type_names,
     )
+    # Organization evidence cannot authorize a Joint command. This bridge has
+    # no Joint admission receipt, so authority claims must stop before sealing.
+    for relationship in compiled.relationships:
+        if relationship.relationship_type == "task_authority":
+            raise ForcePackageError(
+                "force.command_authority_unauthorized:relationships."
+                f"{relationship.source}->{relationship.target}"
+            )
     csg_meta, groups = _validated_csg_metadata(scenario)
     group = groups.get(group_id)
     if group is None:

@@ -1045,3 +1045,202 @@ def benchmark_csg_qualification(baseline_revision: str, samples: int = 30) -> di
         load = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "load_qualified_csg_scenario")
         report[name] = dict(adapter_lines=len(source.splitlines()), publication_lines=load.end_lineno - load.lineno + 1)
     return report
+
+# Independently authored organization: no rows are read from compiled CSG data.
+_FORD_AUTHORED = (
+    ("flagship", "cvn78", "CSG_US_CVN-78_Gerald_R_Ford", "carrier"),
+    ("screen/alpha", "ddg96", "CSG_US_DDG-51_Flight_IIA", "escort_aaw"),
+    ("screen/bravo", "ddg81", "CSG_US_DDG-51_Flight_IIA", "escort_aaw"),
+    ("screen/charlie", "ddg72", "CSG_US_DDG-51_Flight_II", "escort_asw"),
+    ("screen/delta", "ddg_fill", "CSG_US_DDG-51_Flight_IIA", "escort_aaw"),
+    ("subsurface", "ssn", "CSG_US_SSN_Virginia_Block_III_IV", "ssn"),
+    ("sustainment", "tao", "CSG_US_T-AO-205_John_Lewis", "logistics"),
+)
+
+
+def _authored_ford():
+    import json
+    from pathlib import Path
+
+    from python.content.platform_blueprint import (
+        LegacyUnitProjection, ModuleRecord, ModuleSelection, PlatformBlueprint,
+        bind_native_platform_definition, resolve_platform_assembly,
+    )
+
+    from python.json_value import thaw_json_value
+
+    records = {}
+    for path in Path(resolve_repo_path("examples", "config", "database")).rglob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        rows = data.get("units", [data]) if isinstance(data, dict) else data
+        for row in rows:
+            if isinstance(row, dict) and row.get("name") in {r[2] for r in _FORD_AUTHORED}:
+                records[row["name"]] = row
+    assemblies, types, refs = {}, {}, {}
+    for name in sorted({row[2] for row in _FORD_AUTHORED}):
+        definition = records[name]
+        # Bounded unchanged-hull import. Native database/factory retain all
+        # propulsion, sensors, weapons and physical validation responsibilities.
+        module = ModuleRecord(
+            f"rfc237.{name}.hull", "hull", frozenset({"mobility"}),
+            content_digest=_digest(definition), native_ref=name,
+            evidence_refs=(f"maintained-unit:{name}",),
+        )
+        blueprint = PlatformBlueprint(
+            f"rfc237.{name}", "1", definition["type"], (("hull", "hull"),),
+            required_capabilities=frozenset({"mobility"}),
+        )
+        plan = resolve_platform_assembly(
+            assembly_id=f"rfc237.{name}@1:{_digest(definition)}",
+            blueprint=blueprint, modules={"hull": module},
+            selections=(ModuleSelection("hull", "hull"),),
+        )
+        bound = bind_native_platform_definition(
+            plan=plan, blueprint=blueprint, modules={"hull": module},
+            projection=LegacyUnitProjection(
+                plan.blueprint_ref, definition, slot_paths=(("hull", "name"),),
+            ),
+        )
+        assert thaw_json_value(bound.definition) == definition
+        refs[name] = plan.assembly_id
+        assemblies[plan.assembly_id] = AssemblyReference(
+            plan.assembly_id, "Blue", frozenset(plan.capabilities),
+        )
+        types[plan.assembly_id] = name
+    common = dict(reference_frame="geodetic", anchor_ref="BLUE_CSG12")
+    screen = ForcePackage(
+        "community.ford.screen", "1", "Blue",
+        tuple(PackageMember(path.split("/")[1], "assembly", refs[name], role)
+              for path, _, name, role in _FORD_AUTHORED if path.startswith("screen/")),
+        **common,
+    )
+    root = ForcePackage(
+        "community.ford.task_group", "1", "Blue",
+        (PackageMember("screen", "package", screen.ref, "screen"),
+         *(PackageMember(path, "assembly", refs[name], role)
+           for path, _, name, role in _FORD_AUTHORED if "/" not in path)),
+        relationships=(PackageRelationship("membership", "flagship", "screen"),),
+        **common,
+    )
+    bindings = {f"{root.package_id}/{path}": f"BLUE_CSG12__{member}"
+                for path, member, _, _ in _FORD_AUTHORED}
+    roles = {role: frozenset({"mobility"}) for *_, role in _FORD_AUTHORED}
+    roles["screen"] = frozenset({"mobility"})
+    return root, {screen.ref: screen}, assemblies, roles, bindings, types
+
+
+@pytest.mark.parametrize("seed", [3, 19])
+def test_independent_authored_blueprint_package_converges_through_native_facade(seed) -> None:
+    import json
+    from pathlib import Path
+
+    source = resolve_repo_path("scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json")
+    package, packages, assemblies, roles, bindings, types = _authored_ford()
+    inputs = dict(packages=packages, assemblies=assemblies, role_capabilities=roles,
+                  assembly_type_names=types)
+    compiled = compile_force_package(package, **inputs)
+    reordered = compile_force_package(
+        replace(package, members=tuple(reversed(package.members))),
+        **{**inputs, "packages": {ref: replace(child, members=tuple(reversed(child.members)))
+                                  for ref, child in reversed(tuple(packages.items()))}},
+    )
+    assert reordered.as_dict() == compiled.as_dict()
+    assert set(bindings) == {entity.entity_id for entity in compiled.entities}
+    # Lower authored content references into the maintained Naval layout input.
+    # The fixture supplies stations and inventory; ForcePackage supplies hulls.
+    authored = json.loads(Path(source).read_text(encoding="utf-8"))
+    by_name = {bindings[e.entity_id]: e for e in compiled.entities}
+    for row in authored["groups"][0]["members"]:
+        entity = by_name.get(f"BLUE_CSG12__{row['member_id']}")
+        if entity is not None:
+            row.update(type=types[entity.member_ref], role=entity.role)
+    scenario = ScenarioCompiler.compile_data(authored)
+    legacy = ScenarioCompiler.compile_path(source)
+    assert scenario.instantiate() == legacy.instantiate()
+    assert scenario.semantic_digest == legacy.semantic_digest
+    qualifications = [qualify_force_package_against_csg(
+        package=package, packages=packages, assemblies=assemblies, role_capabilities=roles,
+        assembly_type_names=types, entity_bindings=bindings, scenario=scenario, group_id="BLUE_CSG12",
+    )]
+    assert qualifications[0] == qualify_force_package_against_csg(
+        package=replace(package, members=tuple(reversed(package.members))),
+        packages=packages, assemblies=assemblies, role_capabilities=roles,
+        assembly_type_names=types, entity_bindings=dict(reversed(tuple(bindings.items()))),
+        scenario=scenario, group_id="BLUE_CSG12",
+    )
+    compiled_packages = {compiled.package_ref: compiled}
+    red = scenario.instantiate()["meta"]["csg"]["groups"][1]
+    p, a, r, b, t = _full_package(red)
+    red_compiled = _compile_package(p, a, r, t)
+    compiled_packages[p.ref] = red_compiled
+    qualifications.append(qualify_force_package_against_csg(
+        package=p, packages={}, assemblies=a, role_capabilities=r,
+        entity_bindings=b, assembly_type_names=t, scenario=scenario, group_id=red["group_id"],
+    ))
+    adapter = create_scenario_runtime_adapter(1)
+    assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
+    loader = adapter.make_scenario_loader(0)
+    load_qualified_csg_scenario(loader, scenario=scenario, qualifications=qualifications,
+                                compiled_packages=compiled_packages, seed=seed)
+    snapshot = scenario.instantiate()
+    assert {key: loader.scenario_data[key] for key in snapshot} == snapshot
+    assert loader._compiled_runtime_metadata.meta_config["csg"] == snapshot["meta"]["csg"]
+    for entity in snapshot["entities"]:
+        assert tuple(loader.sim.get_unit_position(int(loader.entities[entity["name"]]))) == pytest.approx(entity["pos"])
+    # This is privileged spectator evidence, never an agent observation payload.
+    reference = capture_csg_replay(source, seed=seed, max_steps=2)
+    for frame in reference["frames"]:
+        if frame["tick"]:
+            loader.sim.step()
+        assert _csg_replay_unit_frame(loader.sim, loader) == frame["units"]
+    assert qualifications[0].relationship_edges == (
+        ("membership", f"{package.package_id}/flagship", f"{package.package_id}/screen"),
+    )
+    assert snapshot.get("task_order") == legacy.instantiate().get("task_order")
+    assert snapshot.get("mission_command") == legacy.instantiate().get("mission_command")
+    assert "force_package" not in loader.scenario_data
+
+
+@pytest.mark.parametrize("case, diagnostic", [
+    ("duplicate", "force.member_id_duplicate:packages.qualification.csg@1.members.BLUE_CSG12__cvn78.member_id"),
+    ("assembly", "force.assembly_unknown:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("subpackage", "force.package_unknown:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("cycle", "force.membership_cycle:packages.qualification.csg@1"),
+    ("side", "force.side_conflict:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("frame", "force.frame_anchor_conflict:members.qualification.csg.child"),
+    ("capability", "force.role_capability_missing:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("authority", "force.command_authority_unauthorized:relationships.qualification.csg/BLUE_CSG12__cvn78->qualification.csg/BLUE_CSG12__cvn78"),
+])
+def test_force_package_negative_controls_reject_before_publication(case, diagnostic) -> None:
+    package, assemblies = _package()
+    member = package.members[0]
+    loader = _RecordingLoader()
+    scenario = _compiled_scenario()
+    packages = {}
+    with pytest.raises(ForcePackageError) as rejected:
+        if case == "duplicate":
+            package = replace(package, members=(member, member))
+        elif case in {"assembly", "subpackage", "cycle"}:
+            kind = "assembly" if case == "assembly" else "package"
+            ref = package.ref if case == "cycle" else "missing@1"
+            package = replace(package, members=(replace(member, ref_kind=kind, ref=ref),))
+        elif case == "side":
+            package = replace(package, members=(replace(member, side="Red"),))
+        elif case == "frame":
+            child = replace(package, package_id="child", reference_frame="local_enu")
+            packages[child.ref] = child
+            package = replace(package, members=(PackageMember("child", "package", child.ref, "carrier"),))
+        elif case == "capability":
+            assemblies = {SHIP_TYPE: replace(assemblies[SHIP_TYPE], capabilities=frozenset())}
+        elif case == "authority":
+            package = replace(package, relationships=(PackageRelationship("task_authority", member.member_id, member.member_id),))
+        qualification = qualify_force_package_against_csg(
+            package=package, packages=packages, assemblies=assemblies,
+            role_capabilities={"carrier": frozenset({"mobility"})}, scenario=scenario,
+            group_id="BLUE_CSG12", assembly_type_names={SHIP_TYPE: SHIP_TYPE},
+            entity_bindings={"qualification.csg/BLUE_CSG12__cvn78": "BLUE_CSG12__cvn78"},
+        )
+        loader.load_compiled_scenario(qualification.snapshot, seed=3)
+    assert diagnostic in str(rejected.value).split("; ")
+    assert loader.calls == []
+    assert scenario.is_fresh()
