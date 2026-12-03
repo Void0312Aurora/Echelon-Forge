@@ -1514,9 +1514,12 @@ set_tests_properties(
 )
 set_tests_properties(
     runtime_kernel_candidate
-    runtime_kernel_candidate_parity
     runtime_run_recorder
     PROPERTIES LABELS "qualification;native;release;p5b"
+)
+set_tests_properties(
+    runtime_kernel_candidate_parity
+    PROPERTIES LABELS "qualification;native;p5b"
 )
 set_tests_properties(
     runtime_host_candidate_boundary

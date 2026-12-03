@@ -16,23 +16,49 @@ Document kind: `task`
 Lifecycle: `maintained`
 Canonical: `docs/architecture/work/active/long_horizon_architecture_governance/long_horizon_architecture_governance_acceptance_20260825.md`
 Owner: `cross-domain architecture`
-Last verified: `2026-09-28`
+Last verified: `2026-12-03`
 
 ## Acceptance Decision
 
-Current decision: `accepted` for the bounded local scope.
+Current decision: `accepted` for the bounded local scope (historical P8 baseline recorded `2026-09-24` / `2026-09-28`).
 
-The strategic outcome below remains the long-term architecture target. The
-current acceptance decision is deliberately narrower and executable: Windows
-CPU, in-process, facade-only local package, short-cycle repeatability, local
-SQLite backup/restore, and fail-closed unsupported topology checks. External
-providers, hosted CI enforcement, representative or long-running cadence,
-production rollback-window observation, and independent P8-B review are
-post-acceptance governance items, not blockers.
+The strategic outcome below guides long-term architecture direction and may be
+amended with new measured evidence, owner review, and an explicit change record.
+The historical bounded P8 decision remains legible for its exact scope
+(Windows CPU, in-process, facade-only local package, short-cycle repeatability,
+local SQLite backup/restore, and fail-closed unsupported topology checks), and
+does **not** freeze the current roadmap or gate routine Host candidate
+iteration. External providers, hosted CI enforcement, representative or
+long-running cadence, production rollback-window observation, and independent
+review belong to explicit production deployment/release acceptance when a
+production release is requested.
 
 Planning documents, inventories, source scans, or green documentation tests
 alone cannot accept even this bounded scope; the matrix must bind each claim to
 the executed local evidence.
+
+## Candidate Integration Contract And Staged Next-Step Matrix
+
+Routine Host candidate iteration is decoupled from full production deployment
+and release governance. Each stage carries only the gates required for its
+declared boundary, while keeping all earlier P4/P5 evidence accessible:
+
+| Stage | Scope & Audience | Required Gates (Exit Criteria) | Explicitly Out of Stage (Deferred) | Rollback / Fallback |
+| --- | --- | --- | --- | --- |
+| **Stage 1: Candidate Integration** | Internal Host/kernel candidate iteration behind maintained runtime owners (`dark/shadow` or opt-in) | Supported-scene parity against maintained `RuntimeFacade`; single native state/episode authority; no stale-world or stale-generation reuse; bounded fault/reset behavior; no second execution authority; reproducible run inputs; explicit fallback to maintained `RuntimeFacade`/`WorldBatch` | Full N/N-1 mixed-version rollout orchestration, external artifact-provider backup/durability, multi-process security activation, long-cadence SLOs, production rollback-window observation | Disable opt-in candidate flag / remain on maintained `RuntimeFacade` and `WorldBatch` path |
+| **Stage 2: First Supported Production Activation** | Opt-in cutover of one declared in-process CPU execution row | All Stage 1 gates plus full maintained-caller behavioral parity on declared scenes, native state authority and fencing checks, admitted facade-only API containment (zero raw engine bypass), and verified local rollback path | Multi-process/external-host topology, remote catalog/external plugin admission, long-horizon release fleet telemetry | Revert to maintained `RuntimeFacade`/`WorldBatch` default path using retained pre-cutover baseline |
+| **Stage 3: Production Deployment / Release & Operational Validation** | Separately triggered when full production release or wider topology rollout is requested | N/N-1 mixed-version producer/native/wheel rollout, durable external artifact provider & backup/restore drills, multi-process leader fencing & security activation, long-cadence SLOs, and production rollback-window observation | Not a prerequisite for Stage 1 candidate iteration or routine PR review | Kill-switch / versioned `RolloutDecision` backout and package rollback |
+
+### Measured CI Lane Allocation And Candidate Audience
+
+Measured on `main` GitHub Actions runs (`45747652358` and `45745491811`, `2026-11-26`):
+
+| Lane / Job | Measured Total Duration | Candidate / Host Share & Audience | Disposition |
+| --- | --- | --- | --- |
+| `fast` (`ubuntu-latest`) | `248s–367s` | Builds `ef_test`, `ef_environment_terrain_point_test`, `ef_runtime_contracts_compile_test`, `ef_runtime_authority_contract_test` (fast contract/metadata feedback) | Retain as fast shared-contract feedback |
+| `qualification` (`p5b-windows-qualification`, `windows-latest`) | `494s–812s` (`Build`: `356s–640s`, `CTest -L p5b`: `23s–29s`, pytest receipt/fault gates: `15s–19s`) | Owns full candidate parity & receipt/fault qualification (`ef_runtime_run_recorder_test`, `ef_runtime_kernel_candidate_test`, `ef_runtime_kernel_candidate_parity_test`, `ef_py`, `ef_native_system_fault_probe`) | Primary owner of `runtime_kernel_candidate_parity` (`qualification;native;p5b`) |
+| `release` (`build-and-test`, `ubuntu-latest`) | `1044s–1259s` (`Build`: `402s–497s`, `C++ smoke`: `36s–42s`, `state-transfer/mirror/rollout`: `1s–2s`, `wheel`: `408s–482s`) | Production facade/wheel/composition gate. Retains `ef_runtime_host_candidate_test` (`runtime_host_candidate_boundary` contract), `ef_runtime_run_recorder_test` (opt-in RunRecorder), and `ef_runtime_kernel_candidate_test` (consumed by `test_native_receipt_input_lock_qualification.py`). | Removed duplicate `ef_runtime_kernel_candidate_parity_test` build and `release` CTest label from Linux `release` lane; parity remains gated in `qualification` (`-L p5b`) with zero loss of coverage |
+| `nightly` (`coverage-baseline`, `ubuntu-latest`) | Scheduled + broad coverage baseline | Broad native coverage & retained reports | Available for heavier stress/durability experiments without blocking routine candidate PRs |
 
 ## Strategic Outcome Contract
 
@@ -81,8 +107,10 @@ The accepted result must have all of these properties:
    leader fencing, persistent epochs, crash recovery, authentication,
    authorization, authenticity, and quotas are admitted.
 
-Mechanisms may change after evidence and review. These outcome properties may
-not be replaced by a narrower or short-term program.
+Mechanisms and strategic properties guide long-term evolution and may be
+amended when backed by measured evidence, owner review, and an explicit change
+record; historical P8 acceptance records remain distinct from next-stage
+candidate integration criteria.
 
 ## Phase Acceptance Gates
 
