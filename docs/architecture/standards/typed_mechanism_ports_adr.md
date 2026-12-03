@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
-Last verified: `2026-11-26`
+Last verified: `2026-12-03`
 
 **Status:** proposed qualification design; no production activation.
 
@@ -202,5 +202,78 @@ repository-wide packet vocabulary.
 The snapshot publication seam is diagnostic only and does not install authored
 graphs into native scheduling. Cross-domain schema selection and authored-graph
 admission remain separate gates.
+
+## Second-Domain Consumer Evaluation
+
+The executable Ground evaluation is maintained in
+`python/mechanisms/ground_effects.py` and
+`tests/architecture/mechanisms/test_ground_effects_qualification.py`. It selects
+the shared native **effects/damage to observation** boundary for a Ground
+consumer. The native Ground fixture spawns `Ground_Platoon_MVP`, applies the
+existing local effects diagnostic at body coordinates `(0.2, 0.1, 0.0)` metres,
+and verifies reduced mission/survivability capability and a native
+`EffectsEvent`/`DamageReport` pair with matching target and event ancestry.
+The diagnostic call executes native code; the authored graph remains static.
+
+### Measured owner and field mapping
+
+The specified `ef_py` build exports three maintained manifests through
+`WorldBatchRuntime.maintained_stage_node_manifests()`: `fire_control_launch.v1`,
+`effects_damage.v1` and `observation_export.v1`. The Ground graph binds two of
+these actual snapshots, with two nodes, one `DamageReport` edge and two
+external inputs. It does not synthesize native contracts from Python ports.
+
+| Consumer boundary | Native owner and measured contract | Typed authoring selection |
+| --- | --- | --- |
+| Ground effects resolution | `effects_damage.v1`, owned by `src/core/engine/simulation_kernel_damage_debug_api.cpp`; inputs `EffectsEvent`, `MunitionLifecyclePacket`; outputs include `DamageReport`; reads `engagement`, `physics`, `damage`; writes `damage` | External `event` (effect) and `munition` (truth) ports; `report` effect output. The shared native effects router handles the Ground target. |
+| Damage observation | `observation_export.v1`, owned by `src/runtime/facade/runtime_facade.cpp`; inputs include `DamageReport`; outputs include `ObservationBatchPacket`; reads `engagement`, `damage`, `observation`; writes `observation` | `damage` effect input connected to `report`; `packet` agent-observation output. Other native packet inputs/outputs remain outside this bounded authored selection. |
+| Publication policies | Effects: `committed`, `window_commit`, `event_driven_effects_resolution`, barrier `window_commit`. Observation: `committed`, `export_only`, `window_export`, barriers `window_commit`, `export` | Authored `window` clock denotes publication. Complete native policies, latency, synchronization, event families and trace obligations remain verbatim in the detached projection. |
+| Compound packet semantics | Native packet owners retain field units, frames, target identity, damage deltas and event ancestry | Existing native packet names are vocabulary labels. Whole packets have no single unit/frame; this evaluation supplies no new field-level conversion, freshness guarantee or numerical calibration. |
+
+The four Ground vocabulary entries retain the shared native owners' packet
+names and source references. Merging them with the existing six Air perception
+entries produces a ten-schema registry. Tests compile both domains together,
+check identical registry/graph identities under reordered inputs, bind vocabulary
+revision changes into graph identity, and reject conflicting ownership in either
+direction before compilation. Native projection additionally checks the measured
+owner modules and port-to-packet membership. Tests pin Ground graph/registry/
+manifest/projection digests and reject changed native policy under the same node
+ID using `expected_manifest_registry_digest`. Existing Air fixtures, native
+elapsed-time/fault proof, vocabulary versions and pinned graph/composite hashes
+remain unchanged; no existing schema or canonicalization version is bumped.
+
+### Gaps and disposition
+
+Native composition evidence confirms installed `GroundDamageStateUpdate` and
+`GroundInfantryMovement` contributions. Their maintained sources are
+`src/systems/domains/ground/damage_system_ground.h` and
+`src/systems/domains/ground/movement_system.h`. The former updates `Health`,
+`PlatformDamageState` and `GroundPlatformDamageState`; the latter owns
+`Transform`/`Velocity` and reads `KeyEntity`, `MissionCommand` and
+`GroundInfantryCapability`, plus environment queries. Movement does not consume
+the damage capability, so registration order cannot justify a damage-to-movement
+port edge. Neither dedicated Ground stage has a `StageNodeManifest` entry.
+The inspected Naval motion, damage and logistics contributions also lack
+dedicated entries. The successful Ground projection therefore covers the shared
+effects/observation owners; it grants no qualification to those dedicated ticks.
+
+The selected Ground bootstrap route is bounded and uncalibrated. A successful
+hit/report does not establish Ground warhead mechanism-load admission, mobility
+degradation or general damage realism. Projection does not establish complete
+native packet closure, realized Flecs order for source-module bindings, clock
+enforcement, rollback, or execution of the authored graph.
+Raw diagnostic events/reports currently leave `producer_node_id` empty; the
+facade packet export normalizer supplies `effects_damage.v1`. The Ground
+diagnostic test verifies native types, target identity and event ancestry; it
+does not demonstrate delivery of that diagnostic report through the facade or
+an end-to-end executed authored edge.
+
+**Disposition: broader production admission is not justified.** Retain the graph
+frontend as a static qualification/authoring seam. The second-domain evaluation
+demonstrates vocabulary composition and shared native contract projection;
+dedicated stage manifests and owner-reviewed runtime graph lowering, scheduler,
+clock/barrier and failure evidence remain prerequisites for broader admission.
+Lifecycle stays `proposed`; projections remain `qualification_only=true` and
+`executable=false`.
 
 See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.

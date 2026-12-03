@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
-Last verified: `2026-11-26`
+Last verified: `2026-12-03`
 
 **状态：** 待评审的资格验证设计；不启用生产路径。
 
@@ -100,5 +100,59 @@ manifest machinery 产出的 artifact 不会自动变成可执行机制。
 该证据不证明回滚。当前 Air 资格路径在编译时强制六个 schema 的显式 vocabulary，这是针对三个
 既有 native 实现的受限 owner 映射，且 vocabulary 摘要会绑定到图身份；它不是全仓库 packet vocabulary。snapshot 发布 seam 仅用于诊断，
 不会把用户编写的图安装进 native 调度；跨域 schema 选择和 authored graph 接纳仍是独立 gate。
+
+## 第二领域消费者评估（Second-Domain Consumer Evaluation）
+
+可执行评估位于 `python/mechanisms/ground_effects.py` 和
+`tests/architecture/mechanisms/test_ground_effects_qualification.py`。本次选择 Ground
+消费者的共享 native effects/damage → observation 边界。native fixture 生成
+`Ground_Platoon_MVP`，在机体局部坐标 `(0.2, 0.1, 0.0)` 米处调用既有 effects 诊断接口，
+验证 mission/survivability capability 下降，以及 target 和事件祖先一致的 native
+`EffectsEvent`、`DamageReport`。执行的是 native 诊断调用；authored graph 仍是静态描述。
+
+### 实测 owner 与字段映射
+
+指定 `ef_py` 构建通过 `WorldBatchRuntime.maintained_stage_node_manifests()` 实际导出三个
+维护中的 manifest：`fire_control_launch.v1`、`effects_damage.v1`、
+`observation_export.v1`。Ground 图绑定后两个真实快照，共两个节点、一条 `DamageReport`
+边、两个 external input，不从 Python ports 推导 native 契约。
+
+| 消费者边界 | native owner 与实测契约 | typed authoring 选择 |
+| --- | --- | --- |
+| Ground effects 解析 | `effects_damage.v1`，owner 为 `src/core/engine/simulation_kernel_damage_debug_api.cpp`；输入 `EffectsEvent`、`MunitionLifecyclePacket`，输出含 `DamageReport`；读取 `engagement`、`physics`、`damage`，写入 `damage` | 外部 `event`（effect）、`munition`（truth）端口；`report` effect 输出。共享 native effects router 处理 Ground target。 |
+| 损伤观察 | `observation_export.v1`，owner 为 `src/runtime/facade/runtime_facade.cpp`；输入含 `DamageReport`，输出含 `ObservationBatchPacket`；读取 `engagement`、`damage`、`observation`，写入 `observation` | `damage` effect 输入连接 `report`，`packet` 为 agent-observation 输出；其余 native packet 输入/输出不在本次受限 authored selection 内。 |
+| 发布策略 | Effects 为 `committed`、`window_commit`、`event_driven_effects_resolution`，barrier 为 `window_commit`；observation 为 `committed`、`export_only`、`window_export`，barrier 为 `window_commit`、`export` | authored `window` 时钟表示发布；完整 native 策略、延迟、同步、事件族、trace 义务均原样保留在分离的 projection 中。 |
+| 复合 packet 语义 | 字段单位、坐标系、target 身份、damage delta、事件祖先仍由 native packet owner 维护 | vocabulary 复用既有 native packet 名称；完整 packet 没有单一单位/坐标系。本评估不增加字段转换、新鲜度保证或数值标定。 |
+
+Ground 的四个 vocabulary 条目保留共享 native owner 的 packet 名称与源引用，与 Air perception
+既有六个条目合并为十 schema registry。测试共同编译两个领域，验证输入顺序改变时 registry/graph
+身份确定、vocabulary revision 参与图身份，以及任一方向的跨域 owner 冲突均在编译前拒绝。
+native projection 另行核对 owner module 与 port-to-packet 成员对应关系。测试固定 Ground
+graph/registry/manifest/projection 摘要，并通过 `expected_manifest_registry_digest` 拒绝同一
+node ID 下的 native policy 变化。既有 Air fixture、native elapsed-time/fault 证明、vocabulary
+版本及 graph/composite 摘要保持不变；不提升既有 schema 或 canonicalization 版本。
+
+### 发现的缺口与处置
+
+native composition evidence 确认已安装 `GroundDamageStateUpdate`、`GroundInfantryMovement`，
+维护源分别为 `src/systems/domains/ground/damage_system_ground.h`、
+`src/systems/domains/ground/movement_system.h`。前者更新 `Health`、`PlatformDamageState`、
+`GroundPlatformDamageState`；后者负责 `Transform`/`Velocity`，读取 `KeyEntity`、
+`MissionCommand`、`GroundInfantryCapability` 并查询 environment。movement 不消费 damage
+capability，不能仅凭注册顺序建立 damage → movement port edge。这两个独立 Ground stage 均无
+`StageNodeManifest` 条目；检查过的 Naval motion、damage、logistics contribution 也无独立条目。
+因此成功 projection 覆盖共享 effects/observation owner，不赋予这些独立 tick 资格。
+
+选中的 Ground bootstrap 路径范围受限且未经标定；命中/report 不证明 Ground warhead
+mechanism-load 已准入、mobility 下降或一般损伤真实性。projection 不证明完整 native packet
+闭包、源 module 绑定的 realized Flecs 顺序、时钟执行、rollback 或 authored graph 的运行。
+原始诊断 event/report 当前未填写 `producer_node_id`，由 facade packet export normalizer 补入
+`effects_damage.v1`。Ground 诊断测试验证 native 类型、target 身份与事件祖先，不证明该诊断
+report 已经通过 facade 交付，也不证明 authored edge 已端到端执行。
+
+**处置：本次证据不足以支持扩大生产准入。** frontend 继续保留为静态 qualification/authoring
+seam。第二领域评估证明了 vocabulary 组合与共享 native contract projection；扩大准入仍需独立
+stage manifest、owner 评审的 runtime graph lowering，以及 scheduler、clock/barrier 和 failure
+证据。Lifecycle 保持 `proposed`；projection 保持 `qualification_only=true`、`executable=false`。
 
 延迟边必须声明正的延迟窗口，并将边的源节点声明为状态拥有者，且源节点的状态窗口必须覆盖该边；组合机制保留节点/边声明的最大延迟窗口。详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
