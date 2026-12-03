@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import replace
+import json
+from pathlib import Path
+from statistics import median
+from time import perf_counter_ns
+
 import numpy as np
 import pytest
 
@@ -28,6 +34,282 @@ from python.tasking_contracts.policy import (
     ActionContract, AgentBinding, FieldSpec, ObservationContract,
     PolicyDescriptor, PolicyRuntimeBinding,
 )
+
+
+def _native_policy_worlds():
+    import ef_py
+
+    facade = ef_py.RuntimeFacade(2)
+    root = Path(__file__).resolve().parents[3]
+    assert facade.load_database(str(root / "examples/config/database"))
+    setup = ef_py.BatchWorldSetupRequest()
+    setup.seeds, setup.time_steps = [23, 23], [0.05, 0.05]
+    spawns = []
+    for index in range(2):
+        spawn = ef_py.WorldSpawnRequest()
+        spawn.world_index, spawn.type_name, spawn.entity_name = index, "F-16C_Block50", "Pilot"
+        spawn.side, spawn.z, spawn.vy = ef_py.Side.Blue, 1200, 220
+        spawns.append(spawn)
+    setup.spawn_requests = spawns
+    ids = facade.apply_world_setup(setup).entity_ids
+    refs = []
+    for index, entity_id in enumerate(ids):
+        ref = ef_py.WorldEntityRef()
+        ref.world_index, ref.entity_id = index, entity_id
+        refs.append(ref)
+    assert len(refs) == 2
+    return facade, refs
+
+
+def _native_policy_state(facade, ref):
+    # Compare every scalar native observation/instrument field, including time,
+    # pose, velocity, fuel, actuator positions and sensor flags, without tolerance.
+    result = []
+    for packet in (facade.get_agent_observations_batch([ref])[0],
+                   facade.get_instrument_states_batch([ref])[0]):
+        result.append({name: getattr(packet, name) for name in dir(packet)
+                       if not name.startswith("_")
+                       and isinstance(getattr(packet, name), (int, float, bool, str))})
+    return result
+
+
+def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatch):
+    import ef_py
+    from python.rl.runtime.air_policy import (
+        AIR_EXECUTION_ARTIFACT, AIR_EXECUTION_CHECKPOINT,
+        admit_air_execution_policy, air_execution_policy_descriptor,
+        create_air_execution_policy_agent,
+    )
+    from python.simulation.air.action import build_pilot_action
+    from python.simulation.air.observation import build_air_scripted_observation
+    from python.tasking_contracts.policy import PolicyCheckpointLoadError
+
+    facade, refs = _native_policy_worlds()
+    payload = AIR_EXECUTION_ARTIFACT.read_bytes()
+    grants = {"open": True, "scope": "platform_control", "expires": 100.0}
+    authorization_ns, projection_calls = [], []
+
+    def authorize(_action, context, _dt):
+        started = perf_counter_ns()
+        allowed = (grants["open"] and grants["scope"] == context["authority_scope"]
+                   and context["clock_s"] <= grants["expires"])
+        authorization_ns.append(perf_counter_ns() - started)
+        return True if allowed else "air.owner.action_forbidden"
+
+    def instruments():
+        projection_calls.append(True)
+        return facade.get_instrument_states_batch([refs[0]])[0]
+
+    def create(**overrides):
+        kwargs = dict(model_id=AIR_SCRIPTED_EXECUTION_MODEL_ID, artifact=payload,
+                      action_authorizer=authorize, instrument_state=instruments)
+        kwargs.update(overrides)
+        return create_air_execution_policy_agent(**kwargs)
+
+    initial = [_native_policy_state(facade, ref) for ref in refs]
+    # Provenance is checked against owner-pinned metadata, independently of bytes.
+    for checkpoint in (None, replace(AIR_EXECUTION_CHECKPOINT, owner_ref="untrusted"),
+                       replace(AIR_EXECUTION_CHECKPOINT, artifact_sha256="a" * 64)):
+        with pytest.raises(ValueError, match="provenance_unverified"):
+            create(checkpoint=checkpoint)
+    with pytest.raises(PolicyCheckpointLoadError, match="digest_mismatch"):
+        create(artifact=payload + b"tampered")
+    with pytest.raises(ValueError):
+        create(model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID)
+
+    policy = air_execution_policy_descriptor()
+    field = policy.observation.required[0]
+    bad_fields = (
+        replace(field, name="missing.required"), replace(field, shape=(41,)),
+        replace(field, unit="wrong_unit"), replace(field, source_layer="world_truth"),
+    )
+    rejected = [replace(policy, observation=replace(policy.observation, required=(bad,)))
+                for bad in bad_fields]
+    rejected += [replace(policy, observation=replace(policy.observation, major=2),
+                         checkpoint=replace(AIR_EXECUTION_CHECKPOINT, observation_major=2)),
+                 replace(policy, categories=("human", "commander", "community.new"),
+                         action=replace(policy.action, authority_scope="mission_command"))]
+    codes = ("required_field_missing", "field_semantics_mismatch", "field_semantics_mismatch",
+             "field_semantics_mismatch", "version_major_mismatch", "authority_scope_unauthorized")
+    for descriptor, code in zip(rejected, codes):
+        admission = admit_air_execution_policy(
+            descriptor, checkpoint=AIR_EXECUTION_CHECKPOINT,
+        )
+        assert not admission.admitted
+        assert any(code in item for item in admission.diagnostics)
+        loaded = []
+        with pytest.raises(ValueError, match="runtime_binding_not_admitted"):
+            PolicyRuntimeBinding.from_checkpoint_artifact(
+                descriptor, admission, payload, owner_loader=lambda data: loaded.append(data),
+                bounds=((-1, 1),) * 4, timing="window",
+            )
+        assert not loaded
+    assert not projection_calls
+    assert [_native_policy_state(facade, ref) for ref in refs] == initial
+
+    admission_ns = []
+    for _ in range(26):
+        started = perf_counter_ns()
+        candidate = create()
+        admission_ns.append(perf_counter_ns() - started)
+        candidate.close()
+    runtime = create()
+    baseline = DecisionRuntimeAgent(runtime.spec, AIR_SCRIPTED_MODEL_REGISTRY.create_for(
+        domain="air", role_id="autopilot_controller", model_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
+        action_dim=4, dt=0.05,
+    ))
+
+    def observe(index):
+        return build_air_scripted_observation(
+            facade.get_agent_observations_batch([refs[index]])[0],
+            facade.get_instrument_states_batch([refs[index]])[0],
+        )
+
+    for agent in (runtime, baseline):
+        agent.reset(context={"observation": observe(0), "phase_name": "stable_flight"}, episode_seed=23)
+    policy_ns, baseline_ns, native_ns = [], [], []
+    try:
+        for index in range(40):
+            clock = index * 0.05
+            obs = observe(0)
+            visible = {name: obs[name].tolist() for name in ("instruments", "mission")}
+            start = perf_counter_ns()
+            actual = runtime.step(observation=visible, clock_s=clock,
+                                  context={"phase_name": "stable_flight"}).action
+            policy_ns.append(perf_counter_ns() - start)
+            direct_obs = observe(1)
+            start = perf_counter_ns()
+            expected = baseline.step(observation=direct_obs, clock_s=clock,
+                                     context={"phase_name": "stable_flight"}).action
+            expected = build_pilot_action(expected, action_mode="takeoff4", instrument_state=(
+                facade.get_instrument_states_batch([refs[1]])[0]))
+            baseline_ns.append(perf_counter_ns() - start)
+            assert {name: getattr(actual, name) for name in dir(actual) if not name.startswith("_")
+                    and not callable(getattr(actual, name))} == {
+                name: getattr(expected, name) for name in dir(expected) if not name.startswith("_")
+                and not callable(getattr(expected, name))}
+            assignments = []
+            for ref, action in zip(refs, (actual, expected)):
+                assignment = ef_py.WorldPilotActionAssignment()
+                assignment.world_index, assignment.entity_id = ref.world_index, ref.entity_id
+                assignment.action = action
+                assignments.append(assignment)
+            facade.set_pilot_actions_batch(assignments)
+            start = perf_counter_ns()
+            facade.step_batch()
+            native_ns.append(perf_counter_ns() - start)
+            assert _native_policy_state(facade, refs[0]) == _native_policy_state(facade, refs[1])
+        assert _native_policy_state(facade, refs[0]) != initial[0]
+        state = [_native_policy_state(facade, ref) for ref in refs]
+        projections = len(projection_calls)
+        visible = {name: observe(0)[name].tolist() for name in ("instruments", "mission")}
+        for invalid in ({"mission": visible["mission"]}, {**visible, "instruments": [0.0]}):
+            with pytest.raises(ValueError, match="field_(value_missing|shape_mismatch)"):
+                runtime.step(observation=invalid, clock_s=2)
+        for key, value in (("open", False), ("scope", "mission_command"), ("expires", -1)):
+            original = grants[key]
+            grants[key] = value
+            with pytest.raises(ValueError, match="action_forbidden"):
+                runtime.step(observation=visible, clock_s=2)
+            grants[key] = original
+        monkeypatch.setattr(runtime.model.model, "decide", lambda **_kwargs: np.asarray([2, 0, 0, 1]))
+        with pytest.raises(ValueError, match="action_out_of_bounds"):
+            runtime.step(observation=visible, clock_s=2)
+        assert len(projection_calls) == projections
+        assert [_native_policy_state(facade, ref) for ref in refs] == state
+        # Warmup excluded; descriptive local timings, never a noisy CI threshold.
+        measured = {"admission_median_ms": median(admission_ns[1:]) / 1e6,
+                    "decision_authorization_projection_median_ms": median(policy_ns[5:]) / 1e6,
+                    "direct_decision_projection_median_ms": median(baseline_ns[5:]) / 1e6,
+                    "authorization_median_ms": median(authorization_ns[5:40]) / 1e6,
+                    "native_two_world_step_median_ms": median(native_ns[5:]) / 1e6}
+        overhead = (median(policy_ns[5:]) - median(baseline_ns[5:])) / 1e6
+        measured.update(overhead_median_ms=overhead,
+                        overhead_ratio=overhead / measured["native_two_world_step_median_ms"])
+        print("RFC238_AIR_METRICS=" + json.dumps(measured, sort_keys=True))
+    finally:
+        runtime.close()
+        baseline.close()
+    assert runtime.model.model._closed
+
+
+def test_naval_policy_consumer_executes_native_station_hold_with_external_authority():
+    from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+    from python.tasking_contracts.policy import admit_policy
+
+    root = Path(__file__).resolve().parents[3]
+    env = WorldBatchVecEnv(
+        scenario_path=str(root / "scenarios/naval/ddg51_take1_screen_contact_report_v1.json"),
+        n_envs=2, action_mode="naval_station3", mission_obs_mode="basic", include_visual=False,
+    )
+    role, scope, interface = "naval_warfare_commander", "naval_station_command", "naval_station3"
+    policy = PolicyDescriptor(
+        NAVAL_STATION_HOLD_MODEL_ID, "1", ("community.station_keeper", "human", "commander"),
+        ObservationContract("naval.station_hold", 1, 0),
+        ActionContract(interface, 1, 0, 3, scope),
+    )
+    owner = AgentBinding(role, frozenset({"agent_observation"}), frozenset({interface}), frozenset({scope}))
+
+    def admit(descriptor, grants=owner):
+        return admit_policy(descriptor, grants, field_catalogue={}, observation_version=(1, 0),
+                            action_versions={interface: (1, 0)}, action_dimensions={interface: 3})
+
+    admission = admit(policy)
+    assert admission.admitted
+    assert not admit(policy, replace(owner, allowed_authority_scopes=frozenset())).admitted
+    assert not admit(replace(policy, action=replace(policy.action, authority_scope="weapon_release"))).admitted
+    open_mask = [True]
+
+    def authorize(_action, context, _dt):
+        # Existing Naval domain endpoint keeps station geometry, normalization,
+        # command synchronization and native execution. Only its owner grants
+        # this bounded N4 station surface; categories are never consulted.
+        import ef_py
+
+        task = env._handles[0].loader.task_order
+        return (open_mask[0] and context["authority_scope"] == scope
+                and task.service_profile == ef_py.ServiceProfile.Navy
+                and task.task_family == ef_py.TaskFamily.Escort)
+
+    model = NAVAL_SCRIPTED_MODEL_REGISTRY.create_for(
+        domain="naval", role_id=role, model_id=NAVAL_STATION_HOLD_MODEL_ID, action_dim=3,
+    )
+    binding = PolicyRuntimeBinding(
+        policy, admission, model, bounds=((-1, 1),) * 3, timing="window",
+        action_values=lambda values: values.tolist(), action_authorizer=authorize,
+    )
+    runtime = DecisionRuntimeAgent(DecisionRuntimeAgentSpec(
+        "naval:screen", policy.policy_id, "naval", role, authority_scope=scope,
+    ), binding)
+    try:
+        env.seed(23)
+        env.reset()
+        facade = env._runtime_adapter.facade
+        import ef_py
+
+        refs = []
+        for index, handle in enumerate(env._handles):
+            ref = ef_py.WorldEntityRef()
+            ref.world_index, ref.entity_id = index, handle.agent_id
+            refs.append(ref)
+        initial = _native_policy_state(facade, refs[0])
+        runtime.reset(episode_seed=23)
+        # Real maintained Gym/facade path consumes the authorized policy action.
+        for index in range(4):
+            action = runtime.step(observation={}, clock_s=float(index)).action
+            np.testing.assert_array_equal(action, np.zeros(3, dtype=np.float32))
+            env.step(np.asarray([action, np.zeros(3, dtype=np.float32)], dtype=np.float32))
+            assert _native_policy_state(facade, refs[0]) == _native_policy_state(facade, refs[1])
+        assert _native_policy_state(facade, refs[0]) != initial
+        before = [_native_policy_state(facade, ref) for ref in refs]
+        open_mask[0] = False
+        with pytest.raises(ValueError, match="action_owner_rejected"):
+            runtime.step(observation={}, clock_s=4)
+        assert [_native_policy_state(facade, ref) for ref in refs] == before
+    finally:
+        runtime.close()
+        env.close()
+    assert model._closed
 
 
 def _air_observation() -> dict[str, np.ndarray]:
