@@ -146,3 +146,13 @@ def test_bounded_acceptance_does_not_require_independent_review() -> None:
   assert isinstance(review.get("required"), bool)
   assert review["status"] in {"required", "not-required", "completed", "waived"}
   assert isinstance(review.get("reason"), str) and review["reason"].strip()
+
+
+def test_candidate_integration_is_decoupled_from_production_release_governance() -> None:
+  text = AUTHORITY_PATH.read_text(encoding="utf-8")
+  assert "## Candidate Integration Contract And Staged Next-Step Matrix" in text
+  assert "Stage 1: Candidate Integration" in text
+  assert "Stage 2: First Supported Production Activation" in text
+  assert "Stage 3: Production Deployment / Release & Operational Validation" in text
+  assert "freeze the current roadmap" in text
+  assert "may not be replaced by a narrower or short-term program" not in text

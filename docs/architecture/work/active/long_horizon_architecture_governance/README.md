@@ -166,9 +166,13 @@ The target direction is:
    closed review packets, dispatch records, and acceptance evidence move to an
    admitted review, git-ledger, release, or CI artifact retention surface.
 
-Phasing may change implementation order, but it must preserve these outcomes.
-An independent review may replace a mechanism only when the replacement reaches
-the same long-term authority, compatibility, and lifecycle result.
+Phasing and strategic mechanisms guide long-term evolution and may be amended
+with measured evidence and owner review. Routine Host candidate iteration is
+governed by the short **Candidate Integration Contract** (Stage 1) rather than
+full Stage 3 production deployment/release gates; see the
+[Staged Next-Step Matrix](long_horizon_architecture_governance_acceptance_20260825.md#candidate-integration-contract-and-staged-next-step-matrix).
+Historical bounded P8 acceptance (`2026-09-24` / `2026-09-28`) remains legible
+for its declared scope without freezing the active roadmap.
 
 ## Phase Plan
 

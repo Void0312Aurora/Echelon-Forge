@@ -162,8 +162,11 @@ facade contract；治理控制必须退役或续期，而不是在每次迁移�
    packet、dispatch record 与 acceptance evidence 迁入已准入的 review、git ledger、
    release 或 CI artifact retention surface。
 
-阶段可以调整实现顺序，但必须保留这些结果。独立审查只有在替代机制达到相同的
-长期 authority、compatibility 与 lifecycle 结果时，才能替换既定机制。
+阶段安排与战略机制作为长期演进指引，可在实测证据与维护者评审支撑下修订。
+常规 Host candidate 迭代遵循精简的 **Candidate Integration Contract**（Stage 1），
+与按需触发的完整生产发布/运维验收（Stage 3）解耦；三阶段晋升与回退矩阵见
+[验收合同中的分阶段下一步矩阵](long_horizon_architecture_governance_acceptance_20260825.md#candidate-integration-contract-and-staged-next-step-matrix)。
+历史有界 P8 验收记录（`2026-09-24` / `2026-09-28`）在其声明范围内独立保留，不冻结当前路线图。
 
 ## Phase Plan
 
