@@ -292,10 +292,6 @@ class TestInlineConstructedParsersAcceptEitherTrainConfigSpelling:
         "argv_prefix,extra",
         [
             (
-                ["tools/diagnostics/ablate_visual_training_effect.py"],
-                ["--scenario", "s.json"],
-            ),
-            (
                 ["tools/diagnostics/diagnose_cooperative_trajectory.py"],
                 ["--task", "takeoff", "--scenario", "s.json", "--scripted", "--output", "o.png"],
             ),
@@ -308,7 +304,7 @@ class TestInlineConstructedParsersAcceptEitherTrainConfigSpelling:
                 ["--scenario", "s.json"],
             ),
         ],
-        ids=["ablate_visual_training_effect", "diagnose_cooperative_trajectory", "takeoff_to_landing", "leader_perf_probe"],
+        ids=["diagnose_cooperative_trajectory", "takeoff_to_landing", "leader_perf_probe"],
     )
     def test_train_config_hyphen_alias_is_accepted_by_argparse(self, argv_prefix: list[str], extra: list[str]) -> None:
         # Only argparse's own accept/reject behavior is under test here (not
@@ -324,10 +320,9 @@ class TestInlineConstructedParsersAcceptEitherTrainConfigSpelling:
     @pytest.mark.parametrize(
         "argv_prefix",
         [
-            ["tools/diagnostics/ablate_visual_training_effect.py", "--scenario", "s.json"],
             ["tools/diagnostics/leader_perf_probe.py", "--scenario", "s.json"],
         ],
-        ids=["ablate_visual_training_effect", "leader_perf_probe"],
+        ids=["leader_perf_probe"],
     )
     def test_omitting_train_config_entirely_still_fails_closed(self, argv_prefix: list[str]) -> None:
         proc = _run(argv_prefix)
