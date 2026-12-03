@@ -293,6 +293,9 @@ class LeaderWorldBatchExecutionRuntimeGroup:
     def _step_runtime_worlds(self, world_indices: Sequence[int]) -> None:
         self.access.step_worlds(world_indices)
 
+    def batch_failure_status(self) -> Any:
+        return self.access.batch_failure_status()
+
     def reset_index(self, env_idx: int, *, seed: int | None = None):
         return self.access.reset_single_world(int(env_idx), seed=seed)
 

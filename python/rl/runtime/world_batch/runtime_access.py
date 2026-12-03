@@ -111,6 +111,18 @@ class WorldBatchVecEnvAccess:
     def reset(self):
         return self._world_vec.reset()
 
+    def batch_failure_status(self) -> Any:
+        return self._world_vec.batch_failure_status()
+
+    @property
+    def projection_requires_reset(self) -> bool:
+        return bool(getattr(self._world_vec, "projection_requires_reset", False))
+
+    def require_complete_projection(self) -> None:
+        checker = getattr(self._world_vec, "_require_complete_projection", None)
+        if callable(checker):
+            checker()
+
     @property
     def last_runtime_window_evidence(self):
         return getattr(self._world_vec._runtime_adapter, "last_window_evidence", None)

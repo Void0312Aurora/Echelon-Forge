@@ -271,6 +271,14 @@ class RuntimeFacadeCandidateBackend:
     def current_snapshot(self) -> RuntimeSnapshotFacts:
         return self._read_facts()
 
+    def batch_failure_status(self) -> object:
+        reader = getattr(self._runtime, "batch_failure_status", None)
+        if not callable(reader):
+            raise RuntimeCandidateError(
+                "RuntimeFacade backend runtime does not expose batch_failure_status()"
+            )
+        return reader()
+
     def branch_snapshot(self, handle: object) -> RuntimeSnapshotFacts:
         return self._branch_facts(handle)
 
