@@ -299,3 +299,62 @@ def test_train_entrypoint_marks_failed_and_closes_on_interrupt(monkeypatch, tmp_
         "vec_env.close",
         "exp_lock.close",
     ]
+
+
+def test_training_factory_injects_recorder_reopener(tmp_path, monkeypatch):
+    from python.training import vec_env_factory
+    from python.training.input_lock import reopen_training_input_lock
+
+    bootstrap, candidate, _ = _locked_training(tmp_path)
+    _enable_recorder(bootstrap, tmp_path)
+    original_check = assert_training_input_lock
+    monkeypatch.setattr(
+        vec_env_factory,
+        "assert_training_input_lock",
+        lambda value: original_check(value, repo_root=tmp_path),
+    )
+    captured: dict[str, object] = {}
+
+    class _FakeWorldBatchVecEnv:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            self.runtime_facade = SimpleNamespace(
+                worker_threads=lambda: 1,
+                effective_worker_threads=lambda: 1,
+            )
+            self.flight_shaping_backend = "auto"
+            self.policy_observation_torch_bridge = True
+            self.observation_return_mode = "copy"
+
+        def seed(self, _seed):
+            return None
+
+        def _batch_visual_backend_mode(self):
+            return "compiled"
+
+        def _flight_shaping_backend_mode(self):
+            return "legacy"
+
+    fake_deps = SimpleNamespace(
+        get_action_wrapper_spec=lambda _cfg: (None, None),
+        MultiTimescaleActionWrapper=object,
+        WorldBatchVecEnv=_FakeWorldBatchVecEnv,
+    )
+    monkeypatch.setattr(vec_env_factory, "load_training_dependencies", lambda: fake_deps)
+    vec_env_factory.build_execution_world_batch_vec_env(bootstrap)
+    assert captured["native_run_recorder_config"]["input_lock_digest"] == candidate.digest
+    assert captured["native_run_recorder_reopener"] is reopen_training_input_lock
+
+
+def test_world_batch_vec_env_requires_reopener_when_recorder_configured(tmp_path):
+    pytest.importorskip("gymnasium")
+    from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+
+    scenario = tmp_path / "scenario.json"
+    scenario.write_text(json.dumps({"entities": []}))
+    with pytest.raises(ValueError, match="native_run_recorder_reopener"):
+        WorldBatchVecEnv(
+            scenario_path=str(scenario),
+            n_envs=1,
+            native_run_recorder_config={"run_id": "missing-reopener"},
+        )

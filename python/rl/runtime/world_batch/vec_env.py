@@ -160,6 +160,7 @@ class WorldBatchVecEnv(
         production_wheel_digest: str | None = None,
         require_production_evidence_binding: bool = False,
         native_run_recorder_config: dict[str, Any] | None = None,
+        native_run_recorder_reopener: Callable[[dict[str, Any]], Any] | None = None,
         action_wrapper_kwargs: dict[str, Any] | None = None,
         air_combat_post_launch_assessment_enabled: bool = False,
         air_combat_post_launch_assessment_stages: Sequence[str] | str | None = None,
@@ -251,7 +252,10 @@ class WorldBatchVecEnv(
             )
         )
         self._compiled_scenario = ScenarioCompiler.compile_path(self.scenario_path)
+        if native_run_recorder_config is not None and native_run_recorder_reopener is None:
+            raise ValueError("native_run_recorder_config requires native_run_recorder_reopener")
         self._native_run_recorder_config = native_run_recorder_config
+        self._native_run_recorder_reopener = native_run_recorder_reopener
         self.resolved_training_run = None
         self._runtime_adapter = _RuntimeFacadeAdapter(
             self.n_envs,
@@ -1085,14 +1089,13 @@ class WorldBatchVecEnv(
             return
         try:
             if getattr(self, "_native_run_recorder_config", None) is not None:
-                from python.training.input_lock import reopen_training_input_lock
-
                 if self._projection_failure_reason is not None:
                     self._runtime_adapter.facade.fail_recorded_run(self._projection_failure_reason)
                 self._runtime_adapter.facade.finish_recorded_run()
-                self.resolved_training_run = reopen_training_input_lock(
-                    self._native_run_recorder_config
-                )
+                reopener = getattr(self, "_native_run_recorder_reopener", None)
+                if reopener is None:
+                    raise RuntimeError("native_run_recorder_reopener_missing")
+                self.resolved_training_run = reopener(self._native_run_recorder_config)
         finally:
             self._clear_policy_observation_device_cache()
             self._actions = None

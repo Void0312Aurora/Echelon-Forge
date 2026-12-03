@@ -14,7 +14,11 @@ from typing import Any
 
 from .bootstrap import TrainingBootstrap
 from .deps import load_training_dependencies
-from .input_lock import assert_training_input_lock, training_run_recorder_config
+from .input_lock import (
+    assert_training_input_lock,
+    reopen_training_input_lock,
+    training_run_recorder_config,
+)
 
 
 _PRODUCTION_EVIDENCE_FIELDS = frozenset(
@@ -301,6 +305,7 @@ def build_execution_world_batch_vec_env(bootstrap: TrainingBootstrap):
     production_evidence_kwargs = _production_evidence_kwargs(runtime_cfg)
     if recorder_config is not None:
         production_evidence_kwargs["native_run_recorder_config"] = recorder_config
+        production_evidence_kwargs["native_run_recorder_reopener"] = reopen_training_input_lock
     vec_env = deps.WorldBatchVecEnv(
         scenario_path=bootstrap.scenario_path,
         n_envs=bootstrap.n_envs,

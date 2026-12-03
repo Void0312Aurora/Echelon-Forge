@@ -120,7 +120,10 @@ def reopen_training_input_lock(config: dict[str, Any], *, native_facade_type: An
     import os
     import tempfile
     from python.experiment.resolved_input_lock import (
-        InputLockError, join_run_receipt_path, load_resolved_input_lock_path,
+        InputLockError,
+        join_run_receipt_path,
+        load_resolved_input_lock_path,
+        validate_run_receipt_document,
     )
     from python.tasking_contracts.failure_domains import (
         BatchOperationOutcome, BatchResult, FailureDomain, RecoveryAdmission,
@@ -132,9 +135,7 @@ def reopen_training_input_lock(config: dict[str, Any], *, native_facade_type: An
     try:
         receipt_bytes = native_facade_type.reopen_recorded_run(config["ledger_root"], config["run_id"])
         receipt = json.loads(receipt_bytes)
-        from tools.maintenance.runtime_run_receipt import validate_run_receipt
-
-        validate_run_receipt(receipt)
+        validate_run_receipt_document(receipt)
         if receipt["payload"]["run_id"] != config["run_id"]:
             raise InputLockError("input_lock.training_run_identity_mismatch")
         if receipt["payload"]["terminal_state"] != "completed":

@@ -53,10 +53,13 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
 
-def _validate_run_receipt_document(receipt: Mapping[str, Any]) -> dict[str, Any]:
+def validate_run_receipt_document(receipt: Mapping[str, Any]) -> dict[str, Any]:
     from tools.maintenance.runtime_run_receipt import validate_run_receipt
 
     return validate_run_receipt(thaw_json_value(receipt))
+
+
+_validate_run_receipt_document = validate_run_receipt_document
 
 
 def _completion_evidence_is_structurally_complete(value: Any) -> bool:
