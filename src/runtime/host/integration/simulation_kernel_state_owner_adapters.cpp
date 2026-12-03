@@ -22,12 +22,14 @@
 #include <charconv>
 #include <cctype>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1052,13 +1054,13 @@ bool vector_entity_reference_field(std::string_view field) {
            field == "missile_launch_source_ids";
 }
 
-bool encode_entity_references(nlohmann::json &value,
+bool encode_entity_references(nlohmann::json &value, const ecs_world_t *world,
                               const std::unordered_map<std::uint64_t, std::string> &entity_keys,
                               std::string_view field = {},
                               std::string *unresolved_detail = nullptr) {
-    const auto encode_scalar = [&entity_keys, unresolved_detail](nlohmann::json &candidate,
-                                                                 bool require_remap,
-                                                                 std::string_view reference_field) {
+    const auto encode_scalar = [world, &entity_keys,
+                                unresolved_detail](nlohmann::json &candidate, bool require_remap,
+                                                   std::string_view reference_field) {
         std::uint64_t raw = 0;
         if (candidate.is_string()) {
             // Flecs emits generation-bearing uint64 ids as decimal strings.
@@ -1080,6 +1082,21 @@ bool encode_entity_references(nlohmann::json &value,
         if (const auto found = entity_keys.find(raw); found != entity_keys.end()) {
             candidate = nlohmann::json{{"$entity", found->second}};
             return true;
+        }
+        // Combat and sensor memory tracks (e.g. expired decoys, detonated
+        // missiles, or destroyed targets) may legitimately retain a recently
+        // destructed entity id. Clear expired historical ids to 0 so they
+        // cannot alias live target-world entities while still failing closed on
+        // live non-SimObject escapes or out-of-range fabricated ids.
+        if (world != nullptr && !ecs_is_alive(world, raw)) {
+            const ecs_entity_t raw_index =
+                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(raw));
+            const ecs_entity_t max_index =
+                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(ecs_get_max_id(world)));
+            if (raw_index > 0 && raw_index <= max_index) {
+                candidate = std::uint64_t{0};
+                return true;
+            }
         }
         if (require_remap && unresolved_detail != nullptr && unresolved_detail->empty()) {
             // Name the offending field and raw id.  A fail-closed reference
@@ -1109,7 +1126,7 @@ bool encode_entity_references(nlohmann::json &value,
     }
     if (value.is_array()) {
         for (auto &element : value) {
-            if (!encode_entity_references(element, entity_keys, {}, unresolved_detail)) {
+            if (!encode_entity_references(element, world, entity_keys, {}, unresolved_detail)) {
                 return false;
             }
         }
@@ -1129,7 +1146,7 @@ bool encode_entity_references(nlohmann::json &value,
                 }
                 continue;
             }
-            if (!encode_entity_references(element, entity_keys, key, unresolved_detail)) {
+            if (!encode_entity_references(element, world, entity_keys, key, unresolved_detail)) {
                 return false;
             }
         }
@@ -1490,23 +1507,52 @@ std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &
     // expressions that are not valid JSON.  Detach mutable hierarchy edges
     // while serializing, then restore them before returning; the transfer ABI
     // carries the validated logical edges in `child_of` below.
-    std::vector<std::pair<ecs_entity_t, ecs_entity_t>> detached_child_of;
+    struct DetachedChildOf {
+        ecs_entity_t child = 0;
+        ecs_entity_t parent = 0;
+        std::string original_name;
+        bool had_name = false;
+    };
+    std::vector<DetachedChildOf> detached_child_of;
+    std::unordered_map<ecs_entity_t, std::size_t> detached_index_by_child;
     kernel.ecs.query<SimObject>().each([&](flecs::entity entity, const SimObject &) {
         const ecs_entity_t parent = ecs_get_target(kernel.ecs.c_ptr(), entity.id(), EcsChildOf, 0);
         if (parent != 0) {
-            detached_child_of.emplace_back(entity.id(), parent);
+            const char *existing_name = ecs_get_name(kernel.ecs.c_ptr(), entity.id());
+            const bool had_name = existing_name != nullptr && *existing_name != '\0';
+            detached_index_by_child.emplace(entity.id(), detached_child_of.size());
+            detached_child_of.push_back(DetachedChildOf{
+                .child = entity.id(),
+                .parent = parent,
+                .original_name = had_name ? std::string(existing_name) : std::string{},
+                .had_name = had_name,
+            });
         }
     });
     // Query callbacks execute with table storage locked. Apply the temporary
-    // relation changes only after enumeration has completed.
-    for (const auto &[child, parent] : detached_child_of) {
-        ecs_remove_id(kernel.ecs.c_ptr(), child, ecs_pair(EcsChildOf, parent));
+    // relation changes only after enumeration has completed. Assign a unique
+    // temporary name before moving named children into the root scope so
+    // identically-named children under distinct parents (for example station
+    // munitions across multiple identical aircraft) cannot collide in Flecs'
+    // root name index.
+    for (const auto &entry : detached_child_of) {
+        if (entry.had_name) {
+            const std::string temp_name =
+                "__ef_detach_" + std::to_string(static_cast<std::uint64_t>(entry.child));
+            ecs_set_name(kernel.ecs.c_ptr(), entry.child, temp_name.c_str());
+        }
+        ecs_remove_id(kernel.ecs.c_ptr(), entry.child, ecs_pair(EcsChildOf, entry.parent));
     }
     const auto restore_detached_child_of = [&]() {
-        for (const auto &[child, parent] : detached_child_of) {
-            if (ecs_is_alive(kernel.ecs.c_ptr(), child) &&
-                ecs_is_alive(kernel.ecs.c_ptr(), parent)) {
-                ecs_add_id(kernel.ecs.c_ptr(), child, ecs_pair(EcsChildOf, parent));
+        for (const auto &entry : detached_child_of) {
+            if (ecs_is_alive(kernel.ecs.c_ptr(), entry.child) &&
+                ecs_is_alive(kernel.ecs.c_ptr(), entry.parent)) {
+                ecs_add_id(kernel.ecs.c_ptr(), entry.child, ecs_pair(EcsChildOf, entry.parent));
+            }
+        }
+        for (const auto &entry : detached_child_of) {
+            if (entry.had_name && ecs_is_alive(kernel.ecs.c_ptr(), entry.child)) {
+                ecs_set_name(kernel.ecs.c_ptr(), entry.child, entry.original_name.c_str());
             }
         }
     };
@@ -1537,6 +1583,17 @@ std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &
         std::unordered_map<std::uint64_t, std::string> entity_keys;
         entity_keys.reserve(results.size());
         nlohmann::json child_of = nlohmann::json::array();
+        struct RawEntityEntry {
+            std::uint64_t local_entity_id = 0;
+            std::string base_name;
+            std::uint64_t parent_id = 0;
+        };
+        std::vector<RawEntityEntry> raw_entries;
+        raw_entries.reserve(results.size());
+        std::unordered_map<std::uint64_t, std::size_t> raw_index_by_id;
+        raw_index_by_id.reserve(results.size());
+        std::unordered_map<std::string, std::size_t> base_name_counts;
+        base_name_counts.reserve(results.size());
         for (auto &result : results) {
             // Flecs JSON emits the entity index, not its generation. Resolve
             // the live generation before querying components/relations or
@@ -1546,13 +1603,62 @@ std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &
             if (local_entity_id == 0) {
                 throw std::runtime_error("Flecs SimObject snapshot has no stable identity seed");
             }
-            std::string logical_name = result.value("name", "");
-            if (logical_name.empty() || logical_name.starts_with('#')) {
-                logical_name = "p4b-simobject-" + std::to_string(local_entity_id);
+            std::string local_name = result.value("name", "");
+            std::uint64_t parent_id = 0;
+            if (const auto detached_it = detached_index_by_child.find(local_entity_id);
+                detached_it != detached_index_by_child.end()) {
+                const auto &detached = detached_child_of[detached_it->second];
+                local_name = detached.had_name ? detached.original_name : std::string{};
+                parent_id = detached.parent;
             }
-            if (!entity_keys.emplace(local_entity_id, logical_name).second) {
+            if (local_name.empty() || local_name.starts_with('#')) {
+                local_name = "p4b-simobject-" + std::to_string(local_entity_id);
+            }
+            if (!raw_index_by_id.emplace(local_entity_id, raw_entries.size()).second) {
                 throw std::runtime_error("Flecs SimObject snapshot contains a duplicate entity id");
             }
+            ++base_name_counts[local_name];
+            raw_entries.push_back(RawEntityEntry{
+                .local_entity_id = local_entity_id,
+                .base_name = std::move(local_name),
+                .parent_id = parent_id,
+            });
+        }
+        std::unordered_map<std::uint64_t, std::string> resolved_names;
+        resolved_names.reserve(raw_entries.size());
+        std::unordered_set<std::uint64_t> visiting_ids;
+        std::function<std::string(std::uint64_t)> resolve_logical_name =
+            [&](std::uint64_t id) -> std::string {
+            if (const auto found = resolved_names.find(id); found != resolved_names.end()) {
+                return found->second;
+            }
+            if (!visiting_ids.insert(id).second) {
+                throw std::runtime_error("ECS snapshot contains cyclic ChildOf hierarchy");
+            }
+            const auto idx_it = raw_index_by_id.find(id);
+            if (idx_it == raw_index_by_id.end()) {
+                throw std::runtime_error("ECS snapshot ChildOf parent is outside transfer closure");
+            }
+            const auto &entry = raw_entries[idx_it->second];
+            std::string logical_name = entry.base_name;
+            if (base_name_counts[entry.base_name] > 1 && entry.parent_id != 0) {
+                logical_name = resolve_logical_name(entry.parent_id) + "::" + entry.base_name;
+            }
+            visiting_ids.erase(id);
+            resolved_names.emplace(id, logical_name);
+            return logical_name;
+        };
+        std::unordered_set<std::string> seen_logical_names;
+        seen_logical_names.reserve(results.size());
+        for (std::size_t idx = 0; idx < results.size(); ++idx) {
+            auto &result = results[idx];
+            const std::uint64_t local_entity_id = raw_entries[idx].local_entity_id;
+            std::string logical_name = resolve_logical_name(local_entity_id);
+            if (!seen_logical_names.insert(logical_name).second) {
+                throw std::runtime_error(
+                    "Flecs SimObject snapshot contains a duplicate entity name");
+            }
+            entity_keys.emplace(local_entity_id, logical_name);
             result["id"] = local_entity_id;
             result["name"] = std::move(logical_name);
         }
@@ -1659,8 +1765,8 @@ std::string SimulationKernelStateOwnerBridge::serialize_world(SimulationKernel &
                 result.at("components").erase(component_name);
             }
             std::string unresolved_detail;
-            if (!encode_entity_references(result.at("components"), entity_keys, {},
-                                          &unresolved_detail)) {
+            if (!encode_entity_references(result.at("components"), kernel.ecs.c_ptr(), entity_keys,
+                                          {}, &unresolved_detail)) {
                 throw std::runtime_error("ECS snapshot contains an unresolved entity reference (" +
                                          unresolved_detail + ") on entity '" +
                                          result.value("name", "") + "'");
@@ -2121,7 +2227,8 @@ bool SimulationKernelStateOwnerBridge::restore_world(SimulationKernel &kernel,
                 return false;
             }
             const auto &name = result.at("name").get_ref<const std::string &>();
-            auto entity = kernel.ecs.entity(name.c_str());
+            auto entity = kernel.ecs.entity();
+            ecs_set_name(kernel.ecs.c_ptr(), entity.id(), name.c_str());
             if (!target_entities.emplace(name, entity.id()).second) {
                 return false;
             }
@@ -2228,12 +2335,20 @@ bool SimulationKernelStateOwnerBridge::restore_world(SimulationKernel &kernel,
             }
         }
         if (document.contains("child_of")) {
+            std::vector<std::pair<flecs::entity, std::string>> scoped_local_names;
             for (const auto &relation : document.at("child_of")) {
-                const auto child =
-                    entities.at(logical_entities.at(relation.at("child").get<std::string>()) - 1);
-                const auto parent =
-                    entities.at(logical_entities.at(relation.at("parent").get<std::string>()) - 1);
+                const auto child_key = relation.at("child").get<std::string>();
+                const auto parent_key = relation.at("parent").get<std::string>();
+                const auto child = entities.at(logical_entities.at(child_key) - 1);
+                const auto parent = entities.at(logical_entities.at(parent_key) - 1);
                 child.child_of(parent);
+                const std::string prefix = parent_key + "::";
+                if (child_key.starts_with(prefix) && child_key.size() > prefix.size()) {
+                    scoped_local_names.emplace_back(child, child_key.substr(prefix.size()));
+                }
+            }
+            for (const auto &[child, local_name] : scoped_local_names) {
+                ecs_set_name(kernel.ecs.c_ptr(), child.id(), local_name.c_str());
             }
         }
         kernel.ecs.set<StableIdentityState>(restored_identity);

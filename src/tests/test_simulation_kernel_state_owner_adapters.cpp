@@ -3574,4 +3574,113 @@ TEST_SUITE("simulation_kernel_state_owner_adapters") {
         CHECK(json::parse(Bridge::serialize_world(kernel)) == current);
     }
 
+    TEST_CASE("world serialization preserves identically named ChildOf station children across "
+              "multiple aircraft without Flecs name collisions") {
+        using Bridge = runtime::host::integration::SimulationKernelStateOwnerBridge;
+        using json = nlohmann::json;
+        const std::string db_path = "examples/config/database";
+        SimulationKernel source;
+        REQUIRE(source.load_database(db_path));
+        source.reset(239);
+        const auto blue = source.spawn_unit(Side::Blue, "F-16C_Block50", 0.0, 0.0, 1200.0, 0.0, 0.0,
+                                            0.0, 0.0, 180.0, 0.0);
+        const auto red = source.spawn_unit(Side::Red, "F-16C_Block50", 0.0, 8000.0, 1200.0, 180.0,
+                                           0.0, 0.0, 0.0, -180.0, 0.0);
+        REQUIRE(blue.is_valid());
+        REQUIRE(red.is_valid());
+
+        const std::string serialized = Bridge::serialize_world(source);
+        const auto parsed = json::parse(serialized);
+        REQUIRE(parsed.contains("child_of"));
+        CHECK(parsed.at("child_of").size() >= 4);
+
+        // Live source aircraft retain their original relative station child names.
+        std::size_t blue_station_children = 0;
+        std::size_t red_station_children = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity(blue.id()).children([&](flecs::entity child) {
+                const char *cname = ecs_get_name(lease.world().c_ptr(), child.id());
+                if (cname != nullptr && std::string(cname).find("F-16C_Block50_Stn_") == 0) {
+                    ++blue_station_children;
+                }
+            });
+            lease.world().entity(red.id()).children([&](flecs::entity child) {
+                const char *cname = ecs_get_name(lease.world().c_ptr(), child.id());
+                if (cname != nullptr && std::string(cname).find("F-16C_Block50_Stn_") == 0) {
+                    ++red_station_children;
+                }
+            });
+        }
+        CHECK(blue_station_children >= 2);
+        CHECK(red_station_children == blue_station_children);
+
+        SimulationKernel target;
+        REQUIRE(target.load_database(db_path));
+        target.reset(999);
+        const std::vector<std::uint8_t> payload(serialized.begin(), serialized.end());
+        REQUIRE(Bridge::restore_world(target, payload));
+        CHECK(json::parse(Bridge::serialize_world(target)) == parsed);
+
+        // Restored target children regain their exact relative station names under each parent.
+        std::size_t restored_station_children = 0;
+        {
+            auto lease = target.acquire_world_lease();
+            lease.world().query<SimObject, Munition>().each(
+                [&](flecs::entity child, const SimObject &, const Munition &) {
+                    const char *cname = ecs_get_name(lease.world().c_ptr(), child.id());
+                    if (cname != nullptr && std::string(cname).find("F-16C_Block50_Stn_") == 0 &&
+                        ecs_get_target(lease.world().c_ptr(), child.id(), EcsChildOf, 0) != 0) {
+                        ++restored_station_children;
+                    }
+                });
+        }
+        CHECK(restored_station_children == blue_station_children + red_station_children);
+    }
+
+    TEST_CASE("world serialization clears destroyed entity track references while rejecting live "
+              "non-SimObject escapes and fabricated ids") {
+        using Bridge = runtime::host::integration::SimulationKernelStateOwnerBridge;
+        using json = nlohmann::json;
+        SimulationKernel source;
+        source.reset(239);
+        const auto blue = source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 1200.0, 0.0, 0.0, 0.0,
+                                            0.0, 180.0, 0.0);
+        const auto ephemeral = source.spawn_unit(Side::Red, "Aircraft", 0.0, 5000.0, 1200.0, 180.0,
+                                                 0.0, 0.0, 0.0, -180.0, 0.0);
+        REQUIRE(blue.is_valid());
+        REQUIRE(ephemeral.is_valid());
+        Detection track{};
+        track.target_id = ephemeral.id();
+        track.range = 5000.0;
+        track.signal_strength = 1.0;
+        source.set_contact_list(blue.id(), {track});
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity(ephemeral.id()).destruct();
+        }
+
+        const std::string serialized = Bridge::serialize_world(source);
+        SimulationKernel target;
+        target.reset(999);
+        const std::vector<std::uint8_t> payload(serialized.begin(), serialized.end());
+        REQUIRE(Bridge::restore_world(target, payload));
+        CHECK(json::parse(Bridge::serialize_world(target)) == json::parse(serialized));
+
+        // A live entity outside SimObject transfer closure must still fail closed.
+        std::uint64_t non_sim_id = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            non_sim_id = lease.world().entity().id();
+        }
+        track.target_id = non_sim_id;
+        source.set_contact_list(blue.id(), {track});
+        CHECK_THROWS_AS((void)Bridge::serialize_world(source), std::runtime_error);
+
+        // An out-of-range fabricated entity id must still fail closed.
+        track.target_id = 999999999ULL;
+        source.set_contact_list(blue.id(), {track});
+        CHECK_THROWS_AS((void)Bridge::serialize_world(source), std::runtime_error);
+    }
+
 } // TEST_SUITE
