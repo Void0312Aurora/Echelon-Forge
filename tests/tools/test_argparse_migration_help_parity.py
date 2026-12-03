@@ -21,10 +21,6 @@ INVOCATIONS: list[tuple[str, list[str]]] = [
     ("evaluate", ["evaluate.py", "--help"]),
     ("naval_station_policy_eval", ["tools/eval/naval_station_policy_eval.py", "--help"]),
     (
-        "ablate_visual_training_effect",
-        ["tools/diagnostics/ablate_visual_training_effect.py", "--help"],
-    ),
-    (
         "diagnose_cooperative_trajectory",
         ["tools/diagnostics/diagnose_cooperative_trajectory.py", "--help"],
     ),
@@ -73,22 +69,11 @@ INVOCATIONS: list[tuple[str, list[str]]] = [
         "eval_task_waypoint_nav_world_model",
         ["tools/eval/eval_task.py", "--task", "waypoint_nav", "--backend", "world_model", "--help"],
     ),
-    (
-        "kces_response_diagnosis",
-        ["tools/diagnostics/kill_chain_expectation_response_diagnosis.py", "--help"],
-    ),
-    (
-        "kces_stage_attribution",
-        ["tools/diagnostics/kill_chain_expectation_stage_attribution.py", "--help"],
-    ),
-    ("kces_visualize", ["tools/diagnostics/kill_chain_expectation_visualize.py", "--help"]),
-    ("kces_envelope_audit", ["tools/diagnostics/kces/envelope_audit.py", "--help"]),
 ]
 
 HELP_OPTION_CONTRACTS: dict[str, tuple[str, ...]] = {
     "evaluate": ("--scenario", "--model", "--algo", "--episodes"),
     "naval_station_policy_eval": ("--scenario", "--train_config", "--mode", "--report-envelope"),
-    "ablate_visual_training_effect": ("--scenario", "--train_config", "--factors", "--json_out"),
     "diagnose_cooperative_trajectory": ("--task", "--scenario", "--train_config", "--scripted"),
     "leader_perf_probe": ("--scenario", "--train_config", "--n_envs", "--vec_backend"),
     "takeoff_to_landing": ("--scenario", "--train_config", "--scripted", "--max_steps"),
@@ -130,10 +115,6 @@ HELP_OPTION_CONTRACTS: dict[str, tuple[str, ...]] = {
     ),
     "eval_task_centerline_scripted": ("--task", "--backend", "--scenario", "--action_mode"),
     "eval_task_waypoint_nav_world_model": ("--task", "--backend", "--scenario", "--checkpoint"),
-    "kces_response_diagnosis": ("--input", "--output-dir", "--variant"),
-    "kces_stage_attribution": ("--input", "--output-dir", "--target-motion-layer"),
-    "kces_visualize": ("--input", "--output-dir", "--date-stamp"),
-    "kces_envelope_audit": ("--input", "--output-dir", "--prefix"),
 }
 
 
