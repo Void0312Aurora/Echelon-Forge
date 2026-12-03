@@ -10,11 +10,13 @@ import pytest
 from python.content.platform_blueprint import (
     HardpointContract,
     LegacyUnitProjection,
+    LEGACY_UNIT_PROJECTION_VERSION,
     LoadoutSelection,
     ModuleRecord,
     ModuleSelection,
     PlatformAssemblyError,
     PlatformBlueprint,
+    bind_native_platform_definition,
     resolve_platform_assembly,
     lower_to_legacy_unit_definition,
     validate_legacy_unit_projection,
@@ -453,3 +455,20 @@ def test_projection_snapshot_is_frozen_and_digest_matches_legacy_json(blueprint,
     object.__setattr__(projection, "definition", {**lowered, "type": "Ground"})
     with pytest.raises(PlatformAssemblyError, match="native_definition_projection_mismatch"):
         validate_legacy_unit_projection(plan, projection, modules=native_modules)
+
+
+def test_legacy_json_converter_explicit_version_is_enforced_on_import_and_export() -> None:
+    blueprint = PlatformBlueprint("legacy.ground", "1", "Ground", slots=())
+    plan = resolve_platform_assembly(assembly_id="legacy.import.v1", blueprint=blueprint, modules={}, selections=())
+    definition = {"name": "LegacyGround", "type": "Ground", "default_loadout": {"1": ["A", "B"]}}
+    projection = LegacyUnitProjection(plan.blueprint_ref, definition, schema_version=LEGACY_UNIT_PROJECTION_VERSION)
+    assert lower_to_legacy_unit_definition(plan, projection, modules={}) == definition
+    bound = bind_native_platform_definition(plan=plan, blueprint=blueprint, modules={}, projection=projection)
+    assert bound.definition["default_loadout"]["1"] == ("A", "B")
+    with pytest.raises(PlatformAssemblyError, match="legacy_projection_version_unsupported"):
+        replace(projection, schema_version="echelon_forge.legacy_unit_projection.v2")
+    object.__setattr__(projection, "schema_version", "unsupported")
+    with pytest.raises(PlatformAssemblyError, match="legacy_projection_version_unsupported"):
+        lower_to_legacy_unit_definition(plan, projection, modules={})
+    with pytest.raises(PlatformAssemblyError, match="legacy_projection_version_unsupported"):
+        bind_native_platform_definition(plan=plan, blueprint=blueprint, modules={}, projection=projection)

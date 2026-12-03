@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/platform_blueprint_assembly_adr.md`
 Owner: `architecture/content-contracts`
-Last verified: `2026-11-26`
+Last verified: `2026-12-03`
 
 **状态：** 待评审的资格验证设计；旧 unit JSON 和 native materialization 仍是权威。
 
@@ -38,16 +38,127 @@ mutation 前拒绝；稳定 ID 只由逻辑 ID、版本、解析引用和类型�
 
 详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
 
-## Issue #293：消费者、所有权与冗余桥接收敛
+## Issue #293：桥接退役、兼容边界与实测成本
 
-F-16 与地面单位共享同一条所有权链路：
-1. 原始 `PlatformBlueprint`、模块记录、选择与覆盖经 `platform_blueprint.resolve_platform_assembly` 校验结构、能力、物理与覆盖契约，并生成带私有解析密封摘要（resolver seal）的规范化 `ResolvedPlatformSpawnPlan`；
-2. `LegacyUnitProjection` 将显式路径绑定至递归冻结的不可变源快照；`lower_to_legacy_unit_definition` 保留为修改后组装导出及旧版 JSON 导入的兼容路径，`UnitDefinitionLoader` 仍是加载入口；
-3. `platform_blueprint_adapter.to_expanded_typed_platform_request` 绑定计划、快照与能力词汇表并生成 `ExpandedTypedPlatformRequest`；
-4. `capability_bundles.bindings_adapter` 构造原生 DTO，`RuntimeFacade.apply_world_setup` 与既有的 `DefaultUnitFactory` 仍是唯一的实例化与准入权威。
+### 所有权与退役记录
 
-### 冗余收敛与边界保留
+规范链路为 `authored assembly -> resolve_platform_assembly ->
+bind_native_platform_definition -> to_expanded_typed_platform_request(native_definition=...)
+-> bindings_adapter -> RuntimeFacade.apply_world_setup -> DefaultUnitFactory`。
+`UnitDefinitionLoader` 必须为每个 world 加载精确绑定的定义；ECS 实体仍只能由原生工厂实例化。
 
-- **已消除冗余**：对于携带有效 resolver seal 的规范化计划，桥接层改为基于当前蓝图/所选模块重算印章一致性校验，不再二次调用 `resolve_platform_assembly`；对于未变的冻结 `LegacyUnitProjection` 快照，通过共享映射字段检查及构建期规范 JSON 摘要确认等价性，不再重复生成、解冻并序列化整份 `UnitDefinition` 副本。外部直接构造或 `dataclasses.replace` 生成的无印章计划仍回退走完整重解析与全量公开字段比对，确保安全边界不退化。
-- **保留边界**：外部输入约束、单挂点 `quantity == 1` 限制（拒绝非 1 与布尔值）、模块证据/物理/原生身份校验、工厂 `validate_factory_resolved_capability_plan` 对等校验，以及旧版 JSON（单字符串与有序载荷数组）导入兼容性全部完整保留。
-- **测试覆盖**：以 `f16c_block50.json` 与 `ground_infantry_soldier_mvp.json` 验证规范桥接不触发重复解析/降级/解冻、与完整重校验副本完全等价，并在具备本地 `ef_py` 构建的环境中验证初始化及连续 4 步后的 `AgentObservation` / `InstrumentState` 及 F-16 `default_loadout` 与传统生成路径一致；负向样例覆盖陈旧蓝图、模块物理/证据/能力漂移、直接修改计划与外部无印章计划错误。无本地 `ef_py` 构建时仅运行纯内容测试不能单独证明原生执行等价性。
+`LegacyUnitProjection` 明确保留为版本化 legacy JSON 导入/导出转换器，版本为
+`echelon_forge.legacy_unit_projection.v1`。该版本描述转换器契约，不修改已发布 unit JSON 的格式。
+导入时一次性检查 slot/override/loadout 显式路径、模块证据、物理参数、native identity 和源名称/类型；
+`bind_native_platform_definition` 生成绑定到完整解析计划的递归冻结 `NativePlatformDefinition`。
+维护中的数据库 parity 与原生绑定调用复用该对象，规范 typed 输入不再携带旧字段路径。
+改变模块或覆盖值的组装仍须显式调用 `lower_to_legacy_unit_definition` 导出，并经既有 loader 准入。
+
+| 工作/边界 | 处置 |
+| --- | --- |
+| 规范桥接每次完整 lowering、解冻/相等比较及整份 JSON 哈希 | 已退役；复用导入时的完整定义 digest 和绑定 seal。 |
+| 规范桥接每次遍历 legacy slot/override/loadout 字段 | 已在 F-16C/Ground parity 后退役；仅保留在显式转换器、导入边界和兼容回归路径。 |
+| resolver 自有计划的第二次完整解析 | 已退役；每次桥接仍以当前全部公开计划字段、完整蓝图和所选模块（含物理、能力、证据）重算 seal。 |
+| adapter 重复检查 module kind/digest/native ref、hardpoint kind/mount、聚合能力 | 已退役，由解析器与当前 seal 承担；原生证据存在性、词汇表/ID、源绑定和原生准入保留。 |
+| 外部、复制、无 seal 计划 | 保留完整重解析、公开计划比较与精确序列化 seal 比较；拒绝 Python 相等但 JSON 类型不同的布尔物理元数据。 |
+| 无 seal/复制/替换定义、陈旧计划/蓝图/模块 | fail closed；直接构造或 `dataclasses.replace` 不携带绑定，替换冻结源对象拒绝旧身份。 |
+| legacy JSON 兼容转换 | 显式保留 v1、单字符串和有序 store 数组；构造与使用时均拒绝不支持版本。 |
+| 原生实例化 | `UnitDefinitionLoader` / `DefaultUnitFactory` / `RuntimeFacade` 权威不变，没有第二个原生工厂或新的生产内容入口。 |
+
+此前无条件“永不解冻”的说法限定为：验证通过的规范 `native_definition` 桥接调用不解冻、不 lowering、
+不序列化整份源，也不遍历 legacy 字段。初次导入/导出和每个 world 的 loader 序列化仍可执行这些操作。
+显式 `projection=` 兼容路径在 int/float 数值相等但 JSON 编码不同的覆盖场景也可能完整 lowering；
+绑定步骤将其一次性规范化，保留精确 legacy-lowered 定义摘要与 DTO ID。公开 assembly v1 身份算法不变。
+
+在 #236 原生多载荷桥接完成前，typed 准入继续强制 hardpoint `quantity == 1`，拒绝布尔值、浮点值及其他数量，
+包括原地修改过的计划。legacy JSON 数组兼容不扩大此限制；本记录取代此前检查点未限定的 typed 多载荷说法。
+
+### 完整仓库调用清点
+
+对全部 tracked 文件重新执行：
+
+```text
+git grep -n -E 'LegacyUnitProjection|lower_to_legacy_unit_definition|ExpandedCapabilityBundle|ExpandedResolvedSpawnPlan|to_expanded_typed_platform_request'
+```
+
+共匹配以下 12 个文件。`Legacy` 表示投影/转换两个符号，`Expanded` 表示 bundle/plan 两种 DTO；区分定义、
+重导出、类型注解、实际调用和文档引用。
+
+| 文件 | 符号、调用与处置 |
+| --- | --- |
+| `python/content/platform_blueprint.py` | `Legacy` 定义、lowering、validate、导入绑定及共享字段投影；仅在显式兼容/导入边界保留。 |
+| `python/content/platform_blueprint_adapter.py` | `Legacy`、`Expanded`、typed 桥接与 factory 比较；维护路径改用 `native_definition=`，`projection=` 保留为显式兼容输入。 |
+| `python/content/capability_bundles/registry.py` | `ExpandedCapabilityBundle` / `ExpandedResolvedSpawnPlan` 定义及 request 字段注解；保留规范内容 DTO 所有权。 |
+| `python/content/capability_bundles/__init__.py` | 两种 `Expanded` 的公共重导出，保留。 |
+| `python/content/capability_bundles/bindings_adapter.py` | `_to_capability_bundle` / `_to_resolved_spawn_plan` 消费 DTO，保留唯一原生 DTO 构造职责。 |
+| `python/content/capability_bundles/submarine.py` | 构造两种 `Expanded` 的潜艇 typed authoring；无 legacy 蓝图字段耦合，保留。 |
+| `tests/content/test_platform_blueprint.py` | `Legacy` 转换/物理/载荷/冻结快照/版本回归，保留兼容覆盖。 |
+| `tests/content/test_platform_blueprint_adapter.py` | `_expand` / `_database_expand`、Legacy 兼容与负向样例；数据库规范/parity/benchmark 使用绑定；无 seal/full lowering 保留为可执行对照。 |
+| `tests/runtime/bindings/test_typed_platform_spawn_bindings.py` | Legacy 仅在初次导入使用；实际原生 factory 比较测试的 typed 调用已改用绑定。 |
+| `tests/architecture/composition/test_rfc_qualified_composition.py` | `_legacy_projection`、`_f16_native_expanded_request` 和 loader/hardpoint/override parity 与拒绝测试；保留显式 legacy 资格回归，该文件不在授权写入范围。 |
+| `docs/architecture/standards/platform_blueprint_assembly_adr.md` | 文档及调用清点，无执行调用。 |
+| `docs/architecture/standards/platform_blueprint_assembly_adr.zh.md` | 中文清点与兼容记录，无执行调用。 |
+
+未发现生产 blueprint spawn 调用；`python/content/unit_loadout.py` 是相关 authored JSON 读者，但不引用上述五个符号。
+共享 `Expanded` DTO 与潜艇消费者不是重复桥接实现，无需退役。
+
+### 精确原生 parity 门槛
+
+使用 F-16C `f16c_block50.json` 与 Ground `ground_infantry_soldier_mvp.json`，比较三个真实原生 world：
+传统 `WorldSpawnRequest`、无 seal 的 legacy-lowered typed setup、规范绑定 typed setup。
+每个 world 加载数据库，typed world 通过现有 loader 加载各自精确快照，并与实际 factory-resolved plan 比较完整能力语义。
+初始化及其后四步均要求全部公开 `AgentObservation` / `InstrumentState` 字段和原生 snapshot facts 精确相等：
+序列化 ECS world 的 `state_digest`、RNG digest、step、cursor、seed；同时验证精确挂点载荷与导弹数量。
+忽略的资格 owner 元数据不改变 authored 定义，移除该元数据后内容值完全相同。
+该门槛证明有界原生等价性，不代表所有 mapping 的 owner 批准或生产准入。
+
+负向测试覆盖陈旧蓝图/模块/证据/物理/能力、突变与无 seal 错误计划、无 seal/复制/替换绑定、未知模块、
+不支持转换版本、数量限制以及 int/float 精确定义摘要。规范调用守卫禁止绑定后的重复解析、lowering、解冻和旧字段检查。
+
+### 真实延迟与内存基准（2026-12-03）
+
+环境：Windows 11 build 26200、CPython 3.12.4、16 逻辑 CPU、单 world 原生 facade，
+`build-project-delivery-20261123/ef_py.cp312-win_amd64.pyd`。
+`test_blueprint_bridge_latency_and_memory_benchmark` 用 `perf_counter` 测无 tracing 的真实延迟，
+再独立使用 `tracemalloc` 测结果仍存活时的 retained/peak。每阶段预热 3 次；延迟样本数依次为
+startup 25、DTO 100、world 15、spawn 50；内存每行独立 tracing 5 次，均报告中位数。
+
+U 为可执行无 seal/full legacy 对照：每次桥接完整重解析、lowering、解冻/相等比较和整份 JSON 哈希；
+S 一次导入绑定后复用规范 typed 路径。启动包含读取 authored JSON、模块/蓝图/选择构造和计划解析，S 另含绑定；
+DTO 包含 Python 到原生绑定构造；world 包含 facade 构造、数据库及精确 unit 快照加载；spawn 包含 DTO 转换和
+预加载 world 中带 seed reset 的 `apply_world_setup`/factory 实例化，不含仿真步。快照文件写入、进程/模块启动、
+冷 OS 缓存成本不在计时内。spawn 已包含 DTO，阶段不可直接相加。
+
+| 单位 | 路径 | 阶段 | 中位 ms | Retained KiB | Peak KiB |
+| --- | --- | --- | ---: | ---: | ---: |
+| F-16C | U | 启动 author/resolve | 8.9097 | 107.58 | 169.16 |
+| F-16C | S | 启动 author/resolve/bind | 11.0261 | 116.57 | 169.16 |
+| F-16C | U | 桥接至原生 DTO | 7.6107 | 33.30 | 98.46 |
+| F-16C | S | 桥接至原生 DTO | 1.1106 | 11.72 | 37.38 |
+| F-16C | U | 每 world factory 加载 | 421.3740 | 0.09 | 0.15 |
+| F-16C | S | 每 world factory 加载 | 410.7137 | 0.09 | 0.15 |
+| F-16C | U | 每 spawn 桥接 + factory | 8.3876 | 33.38 | 98.46 |
+| F-16C | S | 每 spawn 桥接 + factory | 3.0983 | 11.79 | 37.38 |
+| Ground | U | 启动 author/resolve | 1.8404 | 18.87 | 31.97 |
+| Ground | S | 启动 author/resolve/bind | 2.3401 | 21.13 | 33.81 |
+| Ground | U | 桥接至原生 DTO | 1.4967 | 14.54 | 25.94 |
+| Ground | S | 桥接至原生 DTO | 0.5108 | 8.37 | 18.18 |
+| Ground | U | 每 world factory 加载 | 383.0993 | 0.09 | 0.15 |
+| Ground | S | 每 world factory 加载 | 407.7525 | 0.09 | 0.15 |
+| Ground | U | 每 spawn 桥接 + factory | 1.7102 | 14.61 | 25.94 |
+| Ground | S | 每 spawn 桥接 + factory | 1.1057 | 8.44 | 18.18 |
+
+内存只包括 Python tracing；未测 native C++ 堆/RSS。world 加载的 0.15 KiB 只是 Python wrapper 分配，
+不是原生 world 内存。S 增加一次性绑定耗时和 retained Python 内存，减少重复桥接/spawn 成本。
+每 world 的数据库加载代码不变且占主要延迟，表中波动不归因为优化。此单次实测不设置性能断言或宣称普适提速。
+
+复现命令与英文页一致：设定指定 `CMO_BUILD_DIR`、`PYTHONPATH=.`、
+`PYTEST_ADDOPTS=--basetemp=.pytest_cache/issue293-benchmark` 和 `BLUEPRINT_BRIDGE_BENCHMARK=1`，
+使用指定 `.venv/Scripts/python.exe` 执行：
+
+```text
+-m pytest -q -s tests/content/test_platform_blueprint_adapter.py -k 'latency_and_memory_benchmark or native_factory_state_and_loadout_parity'
+```
+
+实测结果为 **4 passed, 44 deselected in 52.45 s**（两项三路原生 parity、两项真实 benchmark）。
+常规强制回归中 benchmark 为显式 opt-in；跳过不能作为基准证据。

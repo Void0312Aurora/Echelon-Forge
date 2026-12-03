@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import gc
+import os
+import statistics
+import tracemalloc
 from dataclasses import fields, replace
 from pathlib import Path
+from time import perf_counter
 from unittest.mock import patch
 
 import pytest
@@ -19,10 +24,12 @@ from python.content.platform_blueprint import (
     HardpointContract,
     LoadoutSelection,
     LegacyUnitProjection,
+    NativePlatformDefinition,
     ModuleRecord,
     ModuleSelection,
     PlatformAssemblyError,
     PlatformBlueprint,
+    bind_native_platform_definition,
     lower_to_legacy_unit_definition,
     resolve_platform_assembly,
 )
@@ -30,6 +37,7 @@ from python.content.platform_blueprint_adapter import (
     to_expanded_typed_platform_request,
     validate_factory_resolved_capability_plan,
 )
+from python.json_value import thaw_json_value
 
 
 def _fixture():
@@ -134,7 +142,7 @@ def test_native_typed_projection_rejects_changed_module_digest_before_publicatio
     changed = dict(modules)
     changed["engine"] = replace(changed["engine"], content_digest="changed-digest")
 
-    with pytest.raises(PlatformAssemblyError, match="native_module_digest_mismatch"):
+    with pytest.raises(PlatformAssemblyError, match="native_plan_identity_mismatch"):
         _expand(blueprint, changed, plan)
 
 
@@ -567,10 +575,11 @@ def _database_assembly(relative_path):
     return original, blueprint, modules, plan, projection
 
 
-def _database_expand(blueprint, modules, plan, projection, *, factory_plan=None):
+def _database_expand(blueprint, modules, plan, source, *, factory_plan=None):
+    source_argument = {"native_definition": source} if isinstance(source, NativePlatformDefinition) else {"projection": source}
     return to_expanded_typed_platform_request(
-        plan=plan, blueprint=blueprint, modules=modules, projection=projection,
-        source_type_name=projection.definition["name"], request_id="qualification:parity",
+        plan=plan, blueprint=blueprint, modules=modules, **source_argument,
+        source_type_name=source.definition["name"], request_id="qualification:parity",
         placement=SpawnPlacement(
             entity_name="ParityUnit", x=100000.0, y=100000.0,
             z=1200.0 if blueprint.platform_family == "Aircraft" else 0.0,
@@ -586,13 +595,15 @@ def test_database_canonical_bridge_retires_repeated_resolution_and_projection(re
     assert {key: value for key, value in lowered.items() if key != "_qualification_native_owners"} == original
     # Full validation of an unsealed copy is the compatibility reference.
     reference = _database_expand(blueprint, modules, replace(plan), projection)
+    binding = bind_native_platform_definition(plan=plan, blueprint=blueprint, modules=modules, projection=projection)
     with (
         patch.object(blueprint_owner, "resolve_platform_assembly", side_effect=AssertionError("second resolution")),
         patch.object(blueprint_owner, "lower_to_legacy_unit_definition", side_effect=AssertionError("second projection")),
         patch.object(blueprint_owner, "thaw_json_value", side_effect=AssertionError("snapshot roundtrip")),
+        patch.object(blueprint_owner, "_project_legacy_unit_definition", side_effect=AssertionError("legacy field coupling")),
     ):
-        assert _database_expand(blueprint, modules, plan, projection) == reference
-        assert _database_expand(blueprint, modules, plan, projection) == reference
+        assert _database_expand(blueprint, modules, plan, binding) == reference
+        assert _database_expand(blueprint, modules, plan, binding) == reference
     definition_digest = hashlib.sha256(json.dumps(
         lowered, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
     ).encode()).hexdigest()
@@ -606,20 +617,29 @@ def test_database_blueprint_native_factory_state_and_loadout_parity(relative_pat
 
     original, blueprint, modules, plan, projection = _database_assembly(relative_path)
     lowered = lower_to_legacy_unit_definition(plan, projection, modules=modules)
+    binding = bind_native_platform_definition(plan=plan, blueprint=blueprint, modules=modules, projection=projection)
     path = tmp_path / "resolved-unit.json"
+    assert thaw_json_value(binding.definition) == lowered
+    assert lowered.get("default_loadout", {}) == original.get("default_loadout", {})
     path.write_text(json.dumps({"units": [lowered]}), encoding="utf-8")
+    canonical_path = tmp_path / "bound-unit.json"
+    canonical_path.write_text(json.dumps({"units": [thaw_json_value(binding.definition)]}), encoding="utf-8")
     runtime = ef_py.WorldBatchRuntime(1)
     assert runtime.load_database(str(_DATABASE))
     factory_plan = runtime.resolve_factory_platform_spawn_plan(0, original["name"])
     assert factory_plan.admitted
-    facades = [ef_py.RuntimeFacade(1), ef_py.RuntimeFacade(1)]
+    reference = _database_expand(blueprint, modules, replace(plan), projection, factory_plan=factory_plan)
+    facades = [ef_py.RuntimeFacade(1) for _ in range(3)]
     assert all(facade.load_database(str(_DATABASE)) for facade in facades)
     assert facades[1].load_unit_definitions(str(path))
+    assert facades[2].load_unit_definitions(str(canonical_path))
     def redundant(*args, **kwargs):
         pytest.fail("canonical bridge repeated resolution or legacy projection")
     monkeypatch.setattr(blueprint_owner, "resolve_platform_assembly", redundant)
     monkeypatch.setattr(blueprint_owner, "lower_to_legacy_unit_definition", redundant)
-    expanded = _database_expand(blueprint, modules, plan, projection, factory_plan=factory_plan)
+    monkeypatch.setattr(blueprint_owner, "_project_legacy_unit_definition", redundant)
+    expanded = _database_expand(blueprint, modules, plan, binding, factory_plan=factory_plan)
+    assert expanded == reference
     refs = []
     for index, facade in enumerate(facades):
         setup = ef_py.BatchWorldSetupRequest()
@@ -634,7 +654,7 @@ def test_database_blueprint_native_factory_state_and_loadout_parity(relative_pat
             assert len(result.entity_ids) == 1
             entity_id = result.entity_ids[0]
         else:
-            setup.typed_platform_spawn_requests = [to_typed_platform_spawn_request(ef_py, expanded)]
+            setup.typed_platform_spawn_requests = [to_typed_platform_spawn_request(ef_py, reference if index == 1 else expanded)]
             result = facade.apply_world_setup(setup).typed_platform_spawn_results[0]
             assert result.admitted and result.materialized and not result.fail_closed
             assert result.setup_surface == "maintained_typed_setup"
@@ -647,10 +667,14 @@ def test_database_blueprint_native_factory_state_and_loadout_parity(relative_pat
         return {name: repr(getattr(observation, name)) for name in dir(observation)
                 if not name.startswith("_") and not callable(getattr(observation, name))}
     for step in range(5):
+        # The native owner hashes the serialized ECS world and RNG, including
+        # stores and component state beyond the public observation projection.
+        facts = [snapshot(facade.native_snapshot_facts()) for facade in facades]
+        assert facts[0] == facts[1] == facts[2]
         observations = [facade.get_agent_observations_batch([ref])[0] for facade, ref in zip(facades, refs)]
         instruments = [facade.get_instrument_states_batch([ref])[0] for facade, ref in zip(facades, refs)]
-        assert snapshot(observations[0]) == snapshot(observations[1])
-        assert snapshot(instruments[0]) == snapshot(instruments[1])
+        assert snapshot(observations[0]) == snapshot(observations[1]) == snapshot(observations[2])
+        assert snapshot(instruments[0]) == snapshot(instruments[1]) == snapshot(instruments[2])
         if original["type"] == "Aircraft":
             assert lowered["default_loadout"] == original["default_loadout"]
             assert len(plan.loadout) == len(original["default_loadout"])
@@ -690,6 +714,9 @@ def test_canonical_bridge_preserves_lowered_digest_for_equal_value_int_float_ove
         loadout_paths=tuple((hp.hardpoint_id, f"default_loadout.{hp.hardpoint_id}") for hp in blueprint_with_override.hardpoints),
     )
     canonical = _database_expand(blueprint_with_override, modules, plan, projection)
+    binding = bind_native_platform_definition(plan=plan, blueprint=blueprint_with_override, modules=modules, projection=projection)
+    assert isinstance(binding.definition["flight_model"]["max_speed"], int)
+    assert _database_expand(blueprint_with_override, modules, plan, binding) == canonical
     unsealed = _database_expand(blueprint_with_override, modules, replace(plan), projection)
     assert canonical == unsealed
     lowered = lower_to_legacy_unit_definition(plan, projection, modules=modules)
@@ -709,3 +736,166 @@ def test_canonical_bridge_accepts_reordered_blueprint_slots_and_hardpoints() -> 
     canonical = _database_expand(reordered, modules, plan, projection)
     unsealed = _database_expand(reordered, modules, replace(plan), projection)
     assert canonical == unsealed
+
+
+@pytest.mark.parametrize("change", [
+    "unsealed_binding", "copied_binding", "snapshot", "new_plan", "mutated_plan",
+    "blueprint", "module", "unsealed_plan", "unknown_module", "boolean_quantity",
+])
+def test_native_definition_binding_rejects_stale_or_unsealed_inputs(change) -> None:
+    _, blueprint, modules, plan, projection = _database_assembly(_PARITY_UNITS[0])
+    binding = bind_native_platform_definition(plan=plan, blueprint=blueprint, modules=modules, projection=projection)
+    if change == "unsealed_binding":
+        binding = NativePlatformDefinition(projection.definition)
+    elif change == "copied_binding":
+        binding = replace(binding)
+    elif change == "snapshot":
+        object.__setattr__(binding, "definition", {**binding.definition, "type": "Ground"})
+    elif change == "new_plan":
+        plan = resolve_platform_assembly(
+            assembly_id="different.assembly", blueprint=blueprint, modules=modules,
+            selections=tuple(ModuleSelection(slot, slot) for slot, _ in blueprint.slots),
+            loadout=tuple(LoadoutSelection(hp, f"station_{hp}") for hp, _, _ in plan.loadout),
+        )
+    elif change == "mutated_plan":
+        object.__setattr__(plan, "identity_digest", "0" * 64)
+    elif change == "blueprint":
+        blueprint = replace(blueprint, mass_limit_kg=1.0)
+    elif change == "module":
+        key = next(iter(modules))
+        modules[key] = replace(modules[key], evidence_refs=("stale:owner",))
+    elif change == "unsealed_plan":
+        plan = replace(plan, module_physical_parameters=())
+    elif change == "unknown_module":
+        object.__setattr__(plan, "modules", ((plan.modules[0][0], "missing@1"),) + plan.modules[1:])
+    else:
+        hp, ref, _ = plan.loadout[0]
+        object.__setattr__(plan, "loadout", ((hp, ref, True),) + plan.loadout[1:])
+    with pytest.raises(PlatformAssemblyError):
+        _database_expand(blueprint, modules, plan, binding)
+
+
+def test_bound_definition_freezes_source_and_fully_checks_valid_unsealed_plan() -> None:
+    blueprint, modules, plan = _fixture()
+    projection = _projection(plan)
+    binding = bind_native_platform_definition(plan=plan, blueprint=blueprint, modules=modules, projection=projection)
+    # Retired converter paths cannot affect an already imported binding.
+    object.__setattr__(projection, "slot_paths", ())
+    with pytest.raises(TypeError):
+        binding.definition["max_speed_mps"] = 400
+    kwargs = dict(plan=plan, blueprint=blueprint, modules=modules, native_definition=binding,
+                  source_type_name="FixturePlatform", request_id="bound", placement=SpawnPlacement())
+    reference = to_expanded_typed_platform_request(**kwargs)
+    with patch.object(blueprint_owner, "resolve_platform_assembly", wraps=resolve_platform_assembly) as resolve:
+        assert to_expanded_typed_platform_request(**{**kwargs, "plan": replace(plan)}) == reference
+        assert resolve.call_count == 1
+
+
+def test_unsealed_plan_rejects_equal_value_different_json_physical_metadata() -> None:
+    blueprint, modules, _ = _fixture()
+    modules["engine"] = replace(modules["engine"], mass_kg=1.0)
+    plan = resolve_platform_assembly(
+        assembly_id="typed.physical", blueprint=blueprint, modules=modules,
+        selections=(ModuleSelection("propulsion", "engine"), ModuleSelection("primary_sensor", "sensor")),
+    )
+    broken = replace(plan, module_physical_parameters=tuple(
+        (slot, True if slot == "propulsion" else mass, power, mounts)
+        for slot, mass, power, mounts in plan.module_physical_parameters
+    ))
+    with pytest.raises(PlatformAssemblyError, match="native_plan_identity_mismatch"):
+        _expand(blueprint, modules, broken)
+
+
+def _measure_blueprint_operation(operation, samples):
+    """Latency without tracing; separate median single-operation Python memory.
+
+    Keep the returned object alive when reading current/peak traced bytes.
+    Native C++ heap, RSS, imports and process launch are outside tracemalloc.
+    """
+    for _ in range(3):
+        operation()
+    elapsed = []
+    for _ in range(samples):
+        start = perf_counter()
+        result = operation()
+        elapsed.append((perf_counter() - start) * 1000)
+        del result
+    memory = []
+    for _ in range(5):
+        gc.collect()
+        tracemalloc.start()
+        try:
+            result = operation()
+            memory.append(tracemalloc.get_traced_memory())
+        finally:
+            tracemalloc.stop()
+        del result
+    return {
+        "median_ms": round(statistics.median(elapsed), 4),
+        "retained_kib": round(statistics.median(current for current, _ in memory) / 1024, 2),
+        "peak_kib": round(statistics.median(peak for _, peak in memory) / 1024, 2),
+        "latency_samples": samples, "memory_samples": 5,
+    }
+
+
+@pytest.mark.skipif(os.environ.get("BLUEPRINT_BRIDGE_BENCHMARK") != "1", reason="opt-in real native benchmark")
+@pytest.mark.parametrize("relative_path", _PARITY_UNITS)
+def test_blueprint_bridge_latency_and_memory_benchmark(relative_path, tmp_path) -> None:
+    """Reproduce the ADR measurements with -s and BLUEPRINT_BRIDGE_BENCHMARK=1."""
+    ef_py = pytest.importorskip("ef_py")
+    from python.content.capability_bundles.bindings_adapter import to_typed_platform_spawn_request
+
+    def author(route):
+        _, blueprint, modules, plan, projection = _database_assembly(relative_path)
+        if route == "sealed":
+            source = bind_native_platform_definition(plan=plan, blueprint=blueprint, modules=modules, projection=projection)
+        else:
+            plan, source = replace(plan), projection
+        return blueprint, modules, plan, source
+
+    def bridge(authored, route):
+        blueprint, modules, plan, source = authored
+        if route == "unsealed_full_legacy":
+            # Executable pre-retirement reference: full lowering, thaw/equality,
+            # full JSON digest and full unsealed resolver validation every spawn.
+            lowered = lower_to_legacy_unit_definition(plan, source, modules=modules)
+            assert lowered == thaw_json_value(source.definition)
+            digest = blueprint_owner._json_digest(lowered)
+        expanded = _database_expand(blueprint, modules, plan, source)
+        if route == "unsealed_full_legacy":
+            assert expanded.resolved_spawn_plan.resolved_platform_definition_ref.endswith(f"#{digest}")
+        return to_typed_platform_spawn_request(ef_py, expanded)
+
+    rows = []
+    for route in ("unsealed_full_legacy", "sealed"):
+        rows.append(dict(unit=relative_path, route=route, stage="startup_author_resolve_bind",
+                         **_measure_blueprint_operation(lambda: author(route), 25)))
+        authored = author(route)
+        rows.append(dict(unit=relative_path, route=route, stage="bridge_to_native_DTO",
+                         **_measure_blueprint_operation(lambda: bridge(authored, route), 100)))
+        path = tmp_path / f"{route}.json"
+        path.write_text(json.dumps({"units": [thaw_json_value(authored[3].definition)]}), encoding="utf-8")
+
+        def world():
+            facade = ef_py.RuntimeFacade(1)
+            assert facade.load_database(str(_DATABASE))
+            assert facade.load_unit_definitions(str(path))
+            return facade
+
+        rows.append(dict(unit=relative_path, route=route, stage="per_world_factory_load",
+                         **_measure_blueprint_operation(world, 15)))
+        facade = world()
+
+        def spawn():
+            native = bridge(authored, route)
+            setup = ef_py.BatchWorldSetupRequest()
+            setup.seeds, setup.time_steps = [123], [0.05]
+            setup.typed_platform_spawn_requests = [native]
+            result = facade.apply_world_setup(setup)
+            outcome = result.typed_platform_spawn_results[0]
+            assert outcome.admitted and outcome.materialized and not outcome.fail_closed
+            return native, result
+
+        rows.append(dict(unit=relative_path, route=route, stage="per_spawn_bridge_and_native_factory",
+                         **_measure_blueprint_operation(spawn, 50)))
+    print("BLUEPRINT_BRIDGE_BENCHMARK=" + json.dumps(rows, sort_keys=True))

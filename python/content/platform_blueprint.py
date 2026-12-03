@@ -16,6 +16,7 @@ from typing import Any, Mapping, Sequence
 from python.json_value import freeze_json_mapping, freeze_json_value, thaw_json_value
 
 SCHEMA_VERSION = "echelon_forge.platform_assembly.v1"
+LEGACY_UNIT_PROJECTION_VERSION = "echelon_forge.legacy_unit_projection.v1"
 
 
 class PlatformAssemblyError(ValueError):
@@ -569,17 +570,22 @@ def revalidate_resolved_platform_plan(
     plan: ResolvedPlatformSpawnPlan,
     blueprint: PlatformBlueprint,
     indexed_modules: Mapping[str, ModuleRecord],
-) -> None:
+) -> str:
     """Verify resolver ownership, or fully validate an external/copy plan.
 
     A frozen dataclass alone is not provenance. Recompute the private seal over
     current values so stale owners and even object.__setattr__ mutation fail.
     The versioned public plan fields and identity digest remain unchanged.
     """
+    if any(ref not in indexed_modules for _, ref in plan.modules) or any(
+        ref not in indexed_modules for _, ref, _ in plan.loadout
+    ):
+        raise PlatformAssemblyError("platform.native_module_unknown")
     if plan._resolution_digest:
-        if plan._resolution_digest != _resolution_digest(plan, blueprint, indexed_modules):
+        current = _resolution_digest(plan, blueprint, indexed_modules)
+        if plan._resolution_digest != current:
             raise PlatformAssemblyError("platform.native_plan_identity_mismatch")
-        return
+        return current
     canonical = resolve_platform_assembly(
         assembly_id=plan.assembly_id,
         blueprint=blueprint,
@@ -588,22 +594,26 @@ def revalidate_resolved_platform_plan(
         parameter_overrides=dict(plan.parameter_overrides),
         loadout=tuple(LoadoutSelection(hp, ref, qty) for hp, ref, qty in plan.loadout),
     )
-    if canonical != plan:
+    if canonical != plan or canonical._resolution_digest != _resolution_digest(plan, blueprint, indexed_modules):
         raise PlatformAssemblyError("platform.native_plan_identity_mismatch")
+    return canonical._resolution_digest
 
 
 @dataclass(frozen=True)
 class LegacyUnitProjection:
-    """Explicit adapter to one existing native UnitDefinition shape; no inheritance."""
+    """Versioned legacy JSON import/export converter; paths stay at this boundary."""
 
     blueprint_ref: str
     definition: Mapping[str, Any]
     slot_paths: tuple[tuple[str, str], ...] = ()
     override_paths: tuple[tuple[str, str], ...] = ()
     loadout_paths: tuple[tuple[str, str], ...] = ()
+    schema_version: str = LEGACY_UNIT_PROJECTION_VERSION
     _snapshot_identity: tuple[Mapping[str, Any], str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if self.schema_version != LEGACY_UNIT_PROJECTION_VERSION:
+            raise PlatformAssemblyError("platform.legacy_projection_version_unsupported")
         object.__setattr__(self, "definition", freeze_json_mapping(self.definition))
         for name in ("slot_paths", "override_paths", "loadout_paths"):
             paths = tuple(tuple(pair) for pair in getattr(self, name))
@@ -611,6 +621,61 @@ class LegacyUnitProjection:
             if len(dict(paths)) != len(paths) or len({path for _, path in paths}) != len(paths):
                 raise ValueError("projection paths must be unique")
         object.__setattr__(self, "_snapshot_identity", (self.definition, _json_digest(self.definition)))
+
+
+@dataclass(frozen=True)
+class NativePlatformDefinition:
+    """Exact loader snapshot bound once to a fully checked assembly.
+
+    Direct construction and dataclasses.replace do not carry a binding seal.
+    No legacy field paths survive in the maintained typed bridge input.
+    """
+
+    definition: Mapping[str, Any]
+    _binding: tuple[Mapping[str, Any], str, str] | None = field(
+        default=None, init=False, repr=False, compare=False,
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "definition", freeze_json_mapping(self.definition))
+
+
+def bind_native_platform_definition(
+    *,
+    plan: ResolvedPlatformSpawnPlan,
+    blueprint: PlatformBlueprint,
+    modules: Mapping[str, ModuleRecord],
+    projection: LegacyUnitProjection,
+) -> NativePlatformDefinition:
+    """Import an unchanged v1 legacy snapshot once, before per-world setup.
+
+    Changed assemblies must explicitly export and load their new definition
+    first. Equal int/float values with different JSON encodings use the exact
+    lowered snapshot, preserving the compatibility converter's digest.
+    """
+    indexed = {f"{module.module_id}@{module.version}": module for module in modules.values()}
+    if any(indexed[f"{module.module_id}@{module.version}"] != module for module in modules.values()):
+        raise PlatformAssemblyError("platform.native_module_reference_ambiguous")
+    seal = revalidate_resolved_platform_plan(plan, blueprint, indexed)
+    digest = validate_legacy_unit_projection(plan, projection, modules=modules)
+    snapshot = projection.definition
+    if digest != projection._snapshot_identity[1]:
+        snapshot = lower_to_legacy_unit_definition(plan, projection, modules=modules)
+    bound = NativePlatformDefinition(snapshot)
+    object.__setattr__(bound, "_binding", (bound.definition, digest, seal))
+    return bound
+
+
+def validate_native_platform_definition(binding: NativePlatformDefinition, resolution_digest: str) -> str:
+    """Check the frozen loader snapshot and its current resolver ownership."""
+    if binding._binding is None:
+        raise PlatformAssemblyError("platform.native_definition_unsealed")
+    snapshot, digest, seal = binding._binding
+    if binding.definition is not snapshot:
+        raise PlatformAssemblyError("platform.native_definition_projection_mismatch")
+    if seal != resolution_digest:
+        raise PlatformAssemblyError("platform.native_definition_plan_mismatch")
+    return digest
 
 
 def lower_to_legacy_unit_definition(
@@ -652,6 +717,8 @@ def _project_legacy_unit_definition(
     *,
     check_only: bool,
 ) -> bool:
+    if projection.schema_version != LEGACY_UNIT_PROJECTION_VERSION:
+        raise PlatformAssemblyError("platform.legacy_projection_version_unsupported")
     if projection.blueprint_ref != plan.blueprint_ref:
         raise PlatformAssemblyError("platform.blueprint_version_mismatch")
     slots = dict(projection.slot_paths)
@@ -756,13 +823,17 @@ __all__ = [
     "LoadoutSelection",
     "ModuleRecord",
     "LegacyUnitProjection",
+    "LEGACY_UNIT_PROJECTION_VERSION",
+    "NativePlatformDefinition",
     "ModuleSelection",
     "PlatformAssemblyError",
     "PlatformBlueprint",
     "ResolvedPlatformSpawnPlan",
     "SCHEMA_VERSION",
     "resolve_platform_assembly",
+    "bind_native_platform_definition",
     "lower_to_legacy_unit_definition",
     "revalidate_resolved_platform_plan",
     "validate_legacy_unit_projection",
+    "validate_native_platform_definition",
 ]
