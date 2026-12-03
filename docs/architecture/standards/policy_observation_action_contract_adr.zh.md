@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/policy_observation_action_contract_adr.md`
 Owner: `architecture/agent-contracts`
-Last verified: `2026-11-26`
+Last verified: `2026-12-03`
 
 **状态：** 待评审的资格验证设计；现有 `DecisionModel`、Gym space 和领域 packet owner 不变。
 
@@ -29,9 +29,10 @@ truth、未支持动作族和时序冲突必须在 policy binding 或 runtime si
 在 Policy 产生后校验，不能提前声称已验证。
 
 未知 category 只保留为元数据，不授予能力；minor/optional projection 需显式默认策略并保持
-tensor 顺序和 provenance。legacy `model_kind` 通过分阶段显式 bridge 迁移，确定性的 `policy_id`
-选择和 category 匹配属于可选 descriptor；现有 registry kind 检查及 report 字段在单独迁移决策
-前仍是权威。新增的 `PolicyRuntimeBinding` 包裹现有 `DecisionModel` 的 reset/decide/close
+tensor 顺序和 provenance。legacy `model_kind` 经带版本的 v1 adapter 处理选择兼容性；
+registry 查询保留 kind 过滤，report 保留原有字段。已绑定 Policy 通过 owner 签发的 receipt
+进入 runtime，不依赖底层模型的 legacy tag；选择和报告元数据均不授予动作权限。
+`PolicyRuntimeBinding` 包裹现有 `DecisionModel` 的 reset/decide/close
 生命周期，保留 observation provenance，并在动作返回现有 runtime 前校验。owner 签发的
 `PolicyCheckpoint` 元数据契约现在可以在 binding 前绑定 artifact digest 以及 policy、observation、
 action 身份。新增的 checkpoint seam 会先校验不可变 artifact bytes，再交给 owner 提供的 loader；
@@ -63,9 +64,11 @@ owner 状态已经变化。
 
 验证分三层：`admit_policy` 使用 owner 证据检查字段语义和来源、观测与动作 major/minor
 version、动作接口/维度/时序、Agent 权限和 checkpoint metadata 一致性；binding 构造函数检查
-receipt 与参数；artifact factory 复用同一 gate，在任何 loader 前检查有限有序 bounds 和全部
-可选 callback，并冻结 bounds/defaults。owner callback 后的构造保留一次轻量 gate，不重新
-运行 catalogue 接纳；digest 与返回模型的生命周期协议检查继续独立存在。
+receipt 与参数；artifact factory 将私有 `_CheckpointModelSource` 构造数据交给该构造函数，
+统一在任何 loader 前执行一次 gate，检查有限有序 bounds 和全部可选 callback，并在 owner
+代码运行前冻结 bounds/defaults。loader 独立检查外部 digest 和返回模型的生命周期协议，
+各一次；可信 owner callback 后不再重复相同输入的 gate，也不重新协商 catalogue。
+source 对象仅承载构造数据，不转发 reset/decide/close。
 
 每次 `decide` 继续校验 observation 值与 provenance、动作维度/bounds/timing，再由配置的 owner
 authorizer 检查当前 mask、权限和 expiry，通过后才能投影。receipt 不缓存动态授权；held output
@@ -76,19 +79,98 @@ authorizer 检查当前 mask、权限和 expiry，通过后才能投影。receip
 `LegacyDecisionModelAdapter` 使用显式 `echelon_forge.legacy_decision_model.v1` 格式，字段为
 `schema_version`、`model_id`、`domain`、`role_id`、`model_kind`。缺失或未知版本、多余字段
 均拒绝。现有未带版本的 Python consumer 可显式构造 adapter；
-`DecisionRuntimeAgentSpec.legacy_adapter` 提供该转换。registration、registry selection 和
-runtime 共用 `normalize_legacy_model_kind`；`DECISION_MODEL_KINDS` 仅为 v1 兼容词表，
-不是开放 `PolicyDescriptor.categories` 的词表，更不授予权限。
+`DecisionRuntimeAgentSpec.legacy_adapter` 提供该转换。registration 和查询过滤使用
+`normalize_legacy_model_kind` 解释 v1 格式；`DECISION_MODEL_KINDS` 仅为其兼容词表，
+开放 `PolicyDescriptor.categories` 独立作为元数据。
 
 迁移顺序：取得 adapter，向其 `admit_policy` 传入现有 registry、descriptor、Agent binding
 和 owner catalogue/version 证据；确认通过后由现有 `registry.create_for` 构造模型，再用
-`PolicyRuntimeBinding` 包裹并交给 `DecisionRuntimeAgent`。adapter 在普通 Policy 接纳前核对
-model ID/domain/role/kind/status 与显式 `legacy_model_kind`；自身不调用 factory，不新增
+`PolicyRuntimeBinding` 包裹并交给 `DecisionRuntimeAgent`。`DecisionModelRegistry.create_for`
+和 adapter 的 `admit_policy` 共用 `select_registration` 核对 model ID/domain/role/kind/status。
+导入 legacy 格式时，还会在普通 Policy 接纳前核对 descriptor 的显式 `legacy_model_kind`。
+adapter 自身不调用 factory，不新增
 reset/decide/close dispatcher，也不把 `human`、`commander` 或未知 category 转成 kind 或权限。
+
+`DecisionRuntimeAgentSpec` 通过 `legacy_adapter` 归一化兼容字段；
+`DecisionRuntimeAgent.__init__` 调用其 `validate_runtime_model`：`PolicyRuntimeBinding`
+使用 owner receipt 与 role/scope 校验，原始 legacy 模型使用 v1 tag 一致性校验。直接接纳的
+Policy 不需要底层模型 tag，也不再经过第二套 kind runtime gate。原始 legacy caller 保留
+不透明的 observation/action DTO 与生命周期；格式转换不会凭空生成 Policy receipt 或 owner
+catalogue 证据。`DecisionRuntimeRoster.from_registry`、Air scenario 与 Joint consumer 均
+进入这条公共路径；reset/step context 和 `DecisionRuntimeReport.model_kind` 保留原有 v1 值。
 
 测试覆盖四种 v1 kind 的 runtime 动作一致性、迁移不匹配与未授权拒绝，以及不合格 binding 下
 checkpoint seam 和 owner loader 的零调用。Air 资格测试使用现有 mission field catalogue、
 维护中的 `takeoff4` bounds 与 `build_pilot_action`，对比直接 legacy 动作和迁移后的路径。
+
+### 完整 consumer 清单与迁移调用点
+
+清点命令：`git grep -n -e DECISION_MODEL_KINDS -e model_kind -- '*.py'`。
+下表路径相对于 `python/tasking_contracts/`。
+
+| Consumer | 职责与迁移 |
+| --- | --- |
+| `common/decision_registry.py` | 唯一的 `DECISION_MODEL_KINDS` 成员检查位于 v1 normalizer。registration 校验格式，`resolve` 过滤查询元数据，`create` 保留生命周期检查和报告 tag。`create_for` 改用 `LegacyDecisionModelAdapter.select_registration`，与 legacy 到 Policy 接纳共用选择逻辑。 |
+| `common/decision_runtime.py` | spec 转换和直接 runtime 构造均进入 v1 adapter；已接纳 Policy 使用 owner receipt/role/scope。roster 继承 registry 迁移；reset/step context 和 report 字段只保留兼容证据。 |
+| `policy.py` | `PolicyDescriptor.legacy_model_kind` 与 `select_policy` 限定显式元数据选择；`PolicyRuntimeBinding.model_kind` 保留兼容读取接口。均不授予权限，不选择实现 dispatcher。 |
+| `air/registry.py` | 五条 scripted 声明：execution 为 maintained；engagement、EW、EW action、combat-EW 为 adapter。选择继承公共 registry adapter，status 不变。 |
+| `air/execution/model.py`、`air/engagement/model.py`、`air/ew/model.py`、`air/combat_ew/model.py` | 仅声明 scripted tag，其中 EW 有两个实现；现有 reset/decide/close 实现不变。 |
+| `naval/execution.py` | station-hold scripted tag 与受限 adapter 注册；构造继承公共 registry adapter。 |
+| Ground | 当前树不存在 `python/tasking_contracts/ground/` 包、registry 或 `model_kind` consumer。 |
+| `joint/coordination.py` | scripted coordination 模型 tag 和注册声明；选择继承公共 adapter。 |
+| `joint/runtime.py` | 向 `create_for` 与 `DecisionRuntimeAgentSpec` 传入固定 scripted 值；二者均经公共 v1 adapter。 |
+| `common/agent_contracts.py` | 将 `decision_model_kind` 传入 native `decision_model_ref.kind`，默认 `external_policy` 属于另一种 native reference 格式，不是四种 registry kind；本地不做权限决策。 |
+
+| 其他 tracked consumer | 职责与迁移 |
+| --- | --- |
+| `python/simulation/air/runtime.py` | scripted 模型 tag；直接公共 runtime 构造进入 adapter。 |
+| `python/simulation/air/scenario_runtime.py` | 固定 scripted spec 元数据；继承公共 registry/runtime 迁移。 |
+| `python/rl/runtime/world_batch/adapter.py` | 将 `decision_model_kind` 传入 native role reference，默认 `policy`；该独立字段不受 `DECISION_MODEL_KINDS` 限制，权限仍由 native role/action owner 掌握。 |
+| `examples/policies/air_basic_mission_linear.py` | 可选外部 checkpoint 示例的 scripted 兼容 tag；已接纳 binding 通过 receipt 进入公共 runtime。 |
+
+tracked 测试 consumer 为
+`tests/architecture/tasking_contracts/test_decision_registry.py`、
+`tests/architecture/tasking_contracts/test_policy_contract.py`、
+`tests/architecture/composition/test_rfc_qualified_composition.py`、
+`tests/runtime/tasking/test_decision_runtime.py`、
+`tests/runtime/tasking/test_decision_runtime_cross_domain.py`、
+`tests/runtime/air/test_air_scripted_combat_ew.py`、
+`tests/runtime/simulation/test_air_runtime_adapter.py` 和
+`tests/runtime/test_agent_contracts.py`。领域声明和 native reference 格式均未扩展为
+接受 category 授权。
+
+### 实测重复量变化与 parity 证明
+
+相对任务起始 commit `3fe2bddd7fd958ffb317576c864ed171e33029a8`，上述三个生产模块的
+实测如下。AST 分支点计入 `if`、条件表达式、`for`、`while`、`except`，以及 `and`/`or`
+中首项以外的操作数；模块总量包含新增 adapter helper。
+
+| 指标 | 修改前 | 修改后 |
+| --- | ---: | ---: |
+| 三个生产模块源码行数 | 1576 | 1576 |
+| 三个生产模块 AST 分支点 | 251 | 245 |
+| `admit_policy` 源码行数 / 分支点 | 144 / 27 | 127 / 24 |
+| `DecisionModelRegistry.create_for` 分支点 | 12 | 5 |
+| `DecisionRuntimeAgent.__init__` 分支点 | 6 | 2 |
+| 每次 checkpoint 构造的完整 binding-input gate | 2 | 1 |
+| 每次 checkpoint 构造的返回模型协议检查 | 2 | 1 |
+| 静态字段语义/来源校验实现份数 | 2 | 1 |
+
+required/optional 字段共用语义和来源校验，保留各自缺失行为与 diagnostic 路径。
+observation-view 接纳移除了不可达的第二次 identity/version 检查。外部 checkpoint
+schema/digest、完整 receipt 一致性、stale-owner 拒绝与实时动作授权仍分别校验。
+
+`test_checkpoint_construction_checks_binding_once_before_loading` 记录一次 gate 后的一次
+loader 调用；19 种不合格 binding case 断言两层 loader 均零调用。
+`test_policy_admission_replaces_raw_model_kind_gate` 覆盖无 tag、未知 tag 和不同 tag 的实现。
+显式 legacy 导入不匹配仍在 factory 前拒绝；category 不能赋予未授权动作 scope。
+
+`test_maintained_models_preserve_policy_migration_parity_and_live_authorization` 使用真实 Air
+execution 和 Naval station-hold 模型，对比 legacy 与 adapter/admission/Policy binding 路径。
+时钟 0、0.1（held）、1 的动作及完整 report 相等，reset seed 与 close 生命周期保持一致。
+每次决策均调用授权，时钟 2 的 mask 拒绝阻止投影。已有 Air `takeoff4` 资格验证还覆盖 owner
+catalogue、真实 action-space bounds、`PilotAction` 投影和 native endpoint parity。
+这些证明限于声明的 owner；生产 profile 接纳继续遵守下文既有门槛。
 
 ## 方案比较与实现检查点
 

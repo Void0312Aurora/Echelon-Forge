@@ -459,6 +459,72 @@ def test_checkpoint_binding_freezes_owner_inputs_before_loading() -> None:
     assert binding.bounds == ((-1, 1),) * 4
 
 
+def test_checkpoint_construction_checks_binding_once_before_loading(monkeypatch) -> None:
+    payload = b"owner-checkpoint-bytes"
+    base = _policy()
+    checkpoint = replace(_checkpoint(base), artifact_sha256=hashlib.sha256(payload).hexdigest())
+    policy = replace(base, checkpoint=checkpoint)
+    events = []
+    validate_inputs = PolicyRuntimeBinding._validate_binding_inputs
+
+    def validate(*args, **kwargs):
+        events.append("binding")
+        return validate_inputs(*args, **kwargs)
+
+    def load_owner(value):
+        assert value == payload
+        assert events == ["binding"]
+        events.append("loader")
+        return _BoundModel()
+
+    monkeypatch.setattr(PolicyRuntimeBinding, "_validate_binding_inputs", staticmethod(validate))
+    runtime = PolicyRuntimeBinding.from_checkpoint_artifact(
+        policy, _admit(policy), payload, owner_loader=load_owner,
+        bounds=((-1, 1),) * 4, timing="window",
+    )
+    assert events == ["binding", "loader"]
+    runtime.reset(context={})
+    assert runtime.decide(observation={"ownship.velocity": [1, 2, 3]}, context={}, dt=0) == (
+        0, 0.5, 0, -0.5
+    )
+    runtime.close()
+
+
+@pytest.mark.parametrize("tag", [None, "community.new_implementation", "learned"])
+def test_policy_admission_replaces_raw_model_kind_gate(tag) -> None:
+    policy = replace(_policy(), categories=("human", "commander", "new.tag"), legacy_model_kind=None)
+    model = _BoundModel()
+    model.model_kind = tag
+    binding = PolicyRuntimeBinding(
+        policy, _admit(policy), model, bounds=((-1, 1),) * 4, timing="window",
+    )
+    runtime = DecisionRuntimeAgent(
+        DecisionRuntimeAgentSpec("a", policy.policy_id, "air", "autopilot"), binding,
+    )
+    runtime.reset()
+    result = runtime.step(observation={"ownship.velocity": [1, 2, 3]}, clock_s=0)
+    assert result.action == model.action
+    assert result.report.model_kind == "scripted"  # v1 report field, not an authority claim
+    runtime.close()
+    assert model.closed
+
+
+@pytest.mark.parametrize("legacy_kind", ["learned", "novel.owner.category"])
+def test_direct_policy_runtime_uses_owner_receipt_for_legacy_metadata(legacy_kind) -> None:
+    policy = replace(_policy(), legacy_model_kind=legacy_kind)
+    binding = PolicyRuntimeBinding(
+        policy, _admit(policy), _BoundModel(), bounds=((-1, 1),) * 4, timing="window",
+    )
+    runtime = DecisionRuntimeAgent(
+        DecisionRuntimeAgentSpec("a", policy.policy_id, "air", "autopilot"), binding,
+    )
+    runtime.reset()
+    assert runtime.step(observation={"ownship.velocity": [1, 2, 3]}, clock_s=0).action == (
+        0, 0.5, 0, -0.5
+    )
+    runtime.close()
+
+
 @pytest.mark.parametrize("change", ["version", "observation", "action", "legacy_kind"])
 def test_admission_cannot_be_reused_for_a_changed_descriptor(change) -> None:
     policy = _policy()

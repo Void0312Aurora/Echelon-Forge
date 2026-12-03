@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
@@ -23,6 +24,10 @@ from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgentSpec,
     DecisionRuntimeRoster,
 )
+from python.tasking_contracts.policy import (
+    ActionContract, AgentBinding, FieldSpec, ObservationContract,
+    PolicyDescriptor, PolicyRuntimeBinding,
+)
 
 
 def _air_observation() -> dict[str, np.ndarray]:
@@ -36,6 +41,83 @@ def _air_observation() -> dict[str, np.ndarray]:
         "instruments": instruments,
         "mission": np.asarray([1.0, 90.0, 1000.0, 120.0], dtype=np.float32),
     }
+
+
+@pytest.mark.parametrize("domain", ["air", "naval"])
+def test_maintained_models_preserve_policy_migration_parity_and_live_authorization(domain) -> None:
+    if domain == "air":
+        registry = AIR_SCRIPTED_MODEL_REGISTRY
+        model_id, role, scope = AIR_SCRIPTED_EXECUTION_MODEL_ID, "autopilot_controller", "platform_control"
+        dimension = 4
+        fields = (
+            FieldSpec("instruments", "Float32", (31,)), FieldSpec("mission", "Float32", (4,)),
+        )
+        owner_observation = _air_observation()
+        visible = {name: value.tolist() for name, value in owner_observation.items()}
+        reset_context = {"observation": owner_observation, "phase_name": "scramble"}
+    else:
+        registry = NAVAL_SCRIPTED_MODEL_REGISTRY
+        model_id, role, scope = NAVAL_STATION_HOLD_MODEL_ID, "naval_warfare_commander", "naval_station_command"
+        dimension, fields = 3, ()
+        owner_observation, visible, reset_context = None, {}, {"scenario": "n4"}
+    spec = DecisionRuntimeAgentSpec(
+        "agent", model_id, domain, role, decision_period_s=1, authority_scope=scope,
+    )
+    policy = PolicyDescriptor(
+        f"qualification.{domain}", "1", ("community.unknown", "commander"),
+        ObservationContract(f"{domain}.qualification", 1, 0, required=fields),
+        ActionContract(f"{domain}.qualification.action", 1, 0, dimension, scope),
+        legacy_model_kind="scripted",
+    )
+    admission = spec.legacy_adapter.admit_policy(
+        registry, policy,
+        AgentBinding(role, frozenset({"agent_observation"}),
+                     frozenset({policy.action.interface_ref}), frozenset({scope})),
+        field_catalogue={field.name: field for field in fields}, observation_version=(1, 0),
+        action_versions={policy.action.interface_ref: (1, 0)},
+        action_dimensions={policy.action.interface_ref: dimension},
+        action_timings={policy.action.interface_ref: "window"},
+    )
+    assert admission.admitted
+    raw_models = [registry.create_for(
+        domain=domain, role_id=role, model_id=model_id, model_kind="scripted", action_dim=dimension,
+    ) for _ in range(2)]
+    authorized, projected = [], []
+
+    def authorize(_action, context, _dt):
+        authorized.append(context["clock_s"])
+        return True if context.get("allowed") else "policy.action_mask_closed"
+
+    def project_observation(values, _sources):
+        return {field.name: np.asarray(value, dtype=np.float32) for field, value in zip(fields, values)}
+
+    def project_action(action):
+        projected.append(action)
+        return action
+
+    bound = PolicyRuntimeBinding(
+        policy, admission, raw_models[1], bounds=((-1, 1),) * dimension, timing="window",
+        observation_projector=project_observation, action_values=lambda action: action.tolist(),
+        action_authorizer=authorize, action_projector=project_action,
+    )
+    direct, migrated = [DecisionRuntimeAgent(spec, model) for model in (raw_models[0], bound)]
+    try:
+        for runtime in (direct, migrated):
+            runtime.reset(context=reset_context, episode_seed=23)
+        for clock in (0, 0.1, 1):
+            expected = direct.step(observation=owner_observation, clock_s=clock)
+            actual = migrated.step(observation=visible, clock_s=clock, context={"allowed": True})
+            np.testing.assert_array_equal(actual.action, expected.action)
+            assert actual.report == expected.report
+        assert authorized == [0, 1]
+        with pytest.raises(ValueError, match="policy.action_mask_closed"):
+            migrated.step(observation=visible, clock_s=2, context={"allowed": False})
+        assert authorized == [0, 1, 2]
+        assert len(projected) == 2
+    finally:
+        direct.close()
+        migrated.close()
+    assert all(model._closed for model in raw_models)
 
 
 def test_scripted_runtime_spec_constructor_covers_all_maintained_domains() -> None:

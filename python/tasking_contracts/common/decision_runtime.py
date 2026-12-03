@@ -13,12 +13,10 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any, Mapping, Sequence
 
-from ..policy import PolicyRuntimeBinding
 from .decision_registry import (
     DecisionModel,
     DecisionModelRegistry,
     LegacyDecisionModelAdapter,
-    normalize_legacy_model_kind,
 )
 
 
@@ -70,8 +68,7 @@ class DecisionRuntimeAgentSpec:
         object.__setattr__(self, "model_id", str(self.model_id).strip())
         object.__setattr__(self, "domain", str(self.domain).strip().lower())
         object.__setattr__(self, "role_id", str(self.role_id).strip())
-        model_kind = normalize_legacy_model_kind(self.model_kind)
-        object.__setattr__(self, "model_kind", model_kind)
+        object.__setattr__(self, "model_kind", self.legacy_adapter.model_kind)
         object.__setattr__(self, "communication_state", str(self.communication_state).strip())
         object.__setattr__(self, "authority_scope", str(self.authority_scope).strip())
         object.__setattr__(
@@ -122,21 +119,7 @@ class DecisionRuntimeAgent:
             raise TypeError("decision runtime agent requires DecisionRuntimeAgentSpec")
         if not isinstance(model, DecisionModel):
             raise TypeError("decision runtime agent model must implement reset/decide/close")
-        declared_kind = getattr(model, "model_kind", None)
-        if declared_kind is None:
-            declared_kind = getattr(model, "_decision_model_kind", None)
-        if declared_kind is None:
-            raise ValueError(
-                f"decision model {spec.model_id!r} must declare model_kind before direct runtime construction"
-            )
-        normalized_kind = normalize_legacy_model_kind(declared_kind)
-        if normalized_kind != spec.model_kind:
-            raise ValueError(
-                f"decision model kind mismatch for {spec.model_id!r}: "
-                f"spec={spec.model_kind!r}, model={normalized_kind!r}"
-            )
-        if isinstance(model, PolicyRuntimeBinding):
-            model.validate_agent_binding(role_id=spec.role_id, authority_scope=spec.authority_scope)
+        spec.legacy_adapter.validate_runtime_model(model, authority_scope=spec.authority_scope)
         self.spec = spec
         self.model = model
         self.status = DECISION_RUNTIME_STATUS_READY
