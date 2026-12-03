@@ -4,7 +4,7 @@ Document kind: `work`
 Lifecycle: `active`
 Canonical: `docs/architecture/work/issues/rfc_qualified_composition_implementation.md`
 Owner: `cross-domain architecture`
-Last verified: `2026-10-29`
+Last verified: `2026-12-03`
 
 ## Scope and source
 
@@ -713,3 +713,52 @@ boundary while keeping the three existing HEI runs as pre-binding evidence.
 The remaining gate is a real host-produced receipt-bound run, durable reopen,
 two comparable repeats plus the policy-only control, measured overhead, and a
 reversible rollout.
+
+## 2026-12-03 native receipt-bound Air CUDA matrix execution (#239)
+
+Following PR #341 (opt-in native `RuntimeTrainingRunRecorder` behind
+`-DEF_ENABLE_TRAINING_RUN_RECORDER=ON`, default `OFF`) and PR #344 (fixing
+Flecs `ChildOf` station-munition root name collisions and expired combat entity
+references in `SimulationKernelStateOwnerBridge::serialize_world()`), the
+maintained `train.py` path was executed end-to-end on the CUDA GPU host (`HEI`,
+NVIDIA RTX 3090, PyTorch `2.5.1+cu121`, Python 3.13.5) for the registered
+`air_combat_1v1_f16c_scripted_red_world_batch_smoke_v1` matrix entry (512 steps,
+seed `239`, CUDA).
+
+Before constructing the recorded `RuntimeFacade`, `build_execution_world_batch_vec_env()`
+now invokes `warm_training_recorder_process_modules(deps)` strictly on the opt-in
+recorded path so PyTorch CUDA/NVML, Triton, NumPy FFT, TensorBoard, and stdlib
+C extensions are mapped before native admission rather than lazily loaded during
+`learn()`, keeping the native `observed == admitted` provenance drift check
+fail-closed and recording the true runtime shared-library set.
+
+Observed 4-run HEI RTX 3090 matrix results:
+
+- **Unrecorded baseline** (`HierarchicalMoEExecutionPolicy`, seed `239`):
+  `18.304 s` wall time.
+- **Recorded Repeat 1** (`HierarchicalMoEExecutionPolicy`, seed `239`):
+  `122.077 s`, `terminal_state="completed"`, `joined_status="completed"`,
+  `input_lock_digest=50cda138558d5cdee043781c0412ab1e072f35311474e1a35f5c194414be6bd6`,
+  ledger `1,584,955 B`, exported canonical receipt `42,293 B`, read-only
+  `ReadOnlyAuditor` reopen+join `114.14 ms`, all four native output artifacts
+  present (`runtime-cpu-scheduler-topology`, `runtime-world-scope-binding`,
+  `runtime-training-observation`, `runtime-training-validation`).
+- **Recorded Repeat 2** (`HierarchicalMoEExecutionPolicy`, seed `239`):
+  `122.713 s`, `terminal_state="completed"`, `joined_status="completed"`,
+  matching `input_lock_digest`, ledger `1,584,987 B`, exported receipt
+  `42,294 B`, reopen+join `124.89 ms`.
+- **Recorded Policy-only A/B** (`SquashedMultiInputPolicy`, seed `239`):
+  `120.149 s`, `terminal_state="completed"`, `joined_status="completed"`,
+  `input_lock_digest=8459a1576920b699ceb9a841bc9511e867a99a21e2be28f37fe0a5f05a14b1d3`,
+  ledger `1,590,066 B`, exported receipt `42,302 B`, reopen+join `113.13 ms`.
+- **Comparability verification**:
+  - `repeat1` vs `repeat2`: `comparable=True`, `differences=[]`.
+  - `repeat1` vs `policy_ab` (strict): `comparable=False`, `differences=["config", "policy"]`.
+  - `repeat1` vs `policy_ab` (`intentional_axes={"policy"}`): `comparable=True`, `differences=[]`.
+- **Measured overhead and reversibility**:
+  recorded mean wall time `122.395 s` (`+104.091 s` delta / `~203 ms/step` over
+  the `18.304 s` unrecorded baseline), `1,584,971 B` mean ledger size
+  (`~3.1 KiB/step`), and `119.52 ms` mean reopen+join latency; rollout stays
+  strictly opt-in (`EF_ENABLE_TRAINING_RUN_RECORDER=OFF` default and
+  `runtime.run_recorder.enabled: false`), preserving zero default-path overhead
+  and RunReceipt as the sole completion ledger.

@@ -245,9 +245,45 @@ An intentional `policy` axis permits the embedded configuration's `policy` and
 `policy_kwargs` keys to differ; all other configuration fields remain checked.
 This does not permit arbitrary configuration changes under a policy label.
 Tests cover bounded CPU WorldBatch execution and owner contract failures under
-both feature builds. Full registered Air training, receipt-bound repeat and
-policy A/B on a CUDA-capable GPU host, production release authorization, and external durable
-availability require their own execution evidence.
+both feature builds. Production release authorization and external durable
+availability remain separately gated.
+
+### Registered Air CUDA matrix execution, repeat/A-B proof, and measured overhead (2026-12-03, Issue #239)
+
+To avoid false-positive `training_recorder.input_drift` rejections caused by
+lazy `dlopen` of PyTorch CUDA/NVML, Triton, NumPy FFT, TensorBoard, and Python
+stdlib C extensions after `RuntimeFacade` construction,
+`build_execution_world_batch_vec_env()` invokes
+`warm_training_recorder_process_modules(deps)` strictly before constructing the
+recorded `RuntimeFacade` (and only when `runtime.run_recorder.enabled` is true).
+The native `observed == admitted` provenance check in
+`RuntimeTrainingRunRecorder::prepare_finish()` stays completely intact and
+records the real loaded CUDA/runtime dependency set in the receipt.
+
+Executed on the CUDA-capable Linux GPU host (`HEI`, NVIDIA RTX 3090, PyTorch
+`2.5.1+cu121`, Python 3.13.5, `-DEF_ENABLE_TRAINING_RUN_RECORDER=ON`, with PR
+#344 state-transfer serialization fixes on `main`) through the maintained
+`train.py` entrypoint on registered matrix entry
+`air_combat_1v1_f16c_scripted_red_world_batch_smoke_v1`
+(`scenarios/air_combat/air_combat_1v1_headon_sensor_smoke_v1.json`, 512 steps,
+seed `239`, CUDA):
+
+| Run | Policy | Recorded | Wall time (s) | Input-lock digest | Terminal / joined status | Ledger bytes | Exported receipt (B) | Reopen + join (ms) |
+| --- | --- | --- | ---: | --- | --- | ---: | ---: | ---: |
+| `baseline_unrecorded` | `HierarchicalMoEExecutionPolicy` | No | `18.304` | — | — | — | — | — |
+| `recorded_repeat1` | `HierarchicalMoEExecutionPolicy` | Yes | `122.077` | `50cda138558d5cde...` | `completed` / `completed` | `1,584,955` | `42,293` | `114.14` |
+| `recorded_repeat2` | `HierarchicalMoEExecutionPolicy` | Yes | `122.713` | `50cda138558d5cde...` | `completed` / `completed` | `1,584,987` | `42,294` | `124.89` |
+| `recorded_policy_ab` | `SquashedMultiInputPolicy` | Yes | `120.149` | `8459a1576920b699...` | `completed` / `completed` | `1,590,066` | `42,302` | `113.13` |
+
+Every recorded run persisted all four receipt-bound native output artifacts
+(`runtime-cpu-scheduler-topology`, `runtime-world-scope-binding`,
+`runtime-training-observation`, `runtime-training-validation`) and reopened
+cleanly through `ReadOnlyAuditor` + `reopen_training_input_lock()`:
+
+- `compare_resolved_input_locks(repeat1, repeat2)`: `comparable=True`, `differences=[]` (`"same resolved inputs and complete realized native identity"`).
+- `compare_resolved_input_locks(repeat1, policy_ab)` (strict): `comparable=False`, `differences=["config", "policy"]`.
+- `compare_resolved_input_locks(repeat1, policy_ab, intentional_axes={"policy"})`: `comparable=True`, `differences=[]`.
+- **Measured overhead & rollback**: per-step native world-serialization digests and durable journal appends add `+104.091 s` wall time over the 512-step unrecorded baseline (`18.304 s -> 122.395 s` mean, `~203 ms/step`), `1,584,971 B` mean ledger storage (`~3.1 KiB/step`), and `119.52 ms` mean read-only reopen+join latency. Rollout remains strictly opt-in and reversible via CMake `-DEF_ENABLE_TRAINING_RUN_RECORDER=OFF` (default) and `runtime.run_recorder.enabled: false`, imposing zero overhead on ordinary training runs.
 
 ### Receipt projection field ownership, trust boundaries, and overhead audit (Issue #296)
 
