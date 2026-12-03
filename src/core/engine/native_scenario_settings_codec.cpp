@@ -7,7 +7,7 @@
 // The field tables must list every member of their struct; the state transfer
 // contract test compares them, and pins this file's codec digest.
 
-#include "simulation_kernel_state_owner_adapters.h"
+#include "core/engine/native_world_state_codec.h"
 
 #include "core/engine/simulation_kernel.h"
 #include "core/engine/simulation_kernel_missile_tuning.h"
@@ -90,7 +90,7 @@ constexpr std::size_t kMissileTuningKeyCount =
 #undef EF_COUNT
 // clang-format on
 
-namespace runtime::host::integration {
+namespace runtime::contracts {
 
 namespace {
 
@@ -383,8 +383,7 @@ bool decode_scenario_settings(const std::vector<std::uint8_t> &payload,
 
 } // namespace
 
-std::string
-SimulationKernelStateOwnerBridge::serialize_scenario_settings(SimulationKernel &kernel) {
+std::string NativeWorldStateCodec::serialize_scenario_settings(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_scenario_settings");
     const auto *factory = kernel.unit_factory();
@@ -406,15 +405,8 @@ SimulationKernelStateOwnerBridge::serialize_scenario_settings(SimulationKernel &
     return document.dump();
 }
 
-bool SimulationKernelStateOwnerBridge::scenario_settings_well_formed(
-    const std::vector<std::uint8_t> &payload) noexcept {
-    IEnvironmentModel::Settings settings;
-    MissileTuning tuning;
-    return decode_scenario_settings(payload, &settings, &tuning);
-}
-
-bool SimulationKernelStateOwnerBridge::restore_scenario_settings(
-    SimulationKernel &kernel, const std::vector<std::uint8_t> &payload) {
+bool NativeWorldStateCodec::restore_scenario_settings(SimulationKernel &kernel,
+                                                      const std::vector<std::uint8_t> &payload) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_scenario_settings");
     IEnvironmentModel *environment = kernel.environment_model();
@@ -444,4 +436,4 @@ bool SimulationKernelStateOwnerBridge::restore_scenario_settings(
     return true;
 }
 
-} // namespace runtime::host::integration
+} // namespace runtime::contracts

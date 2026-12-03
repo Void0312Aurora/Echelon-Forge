@@ -25,7 +25,7 @@
     {
       "id": "qualification",
       "owner": "release-engineering",
-      "failure_audience": "supported Windows native runtime qualification and receipt/recovery evidence",
+      "failure_audience": "supported Windows native runtime qualification and failure-fencing evidence",
       "workflow": ".github/workflows/ci-smoke.yml",
       "jobs": ["p5b-windows-qualification"],
       "trigger_events": ["push", "pull_request", "workflow_dispatch"],
@@ -33,10 +33,9 @@
       "timeout_minutes": 30,
       "build_parallelism": 2,
       "test_parallelism": 1,
-      "ctest_labels": ["qualification", "p5b"],
-      "selected_ctest_labels": ["p5b"],
+      "ctest_labels": ["qualification"],
+      "selected_ctest_labels": ["qualification"],
       "pytest_entries": [
-        "tests/architecture/composition/test_runtime_run_receipt.py",
         "tests/architecture/composition/test_native_failure_qualification.py"
       ],
       "contract_suites": [],

@@ -28,7 +28,7 @@ def test_ci_lane_manifest_covers_all_primary_lanes() -> None:
     for row in report["lanes"]
   } == {
     "fast": ["fast"],
-    "qualification": ["p5b"],
+    "qualification": ["qualification"],
     "nightly": ["nightly"],
     "release": ["release"],
     "research": [],
@@ -58,7 +58,8 @@ def test_ci_lane_audit_rejects_a_stale_workflow_job(tmp_path: Path) -> None:
 
 def test_ci_lane_audit_rejects_a_selector_not_used_by_the_workflow(tmp_path: Path) -> None:
   payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
-  payload["lanes"][1]["selected_ctest_labels"] = ["qualification"]
+  payload["lanes"][1]["ctest_labels"] = ["qualification", "fast"]
+  payload["lanes"][1]["selected_ctest_labels"] = ["fast"]
   manifest = tmp_path / "ci_lane_manifest.json"
   manifest.write_text(json.dumps(payload), encoding="utf-8")
 
@@ -68,7 +69,8 @@ def test_ci_lane_audit_rejects_a_selector_not_used_by_the_workflow(tmp_path: Pat
 
 def test_ci_lane_audit_rejects_a_partially_used_selector_set(tmp_path: Path) -> None:
   payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
-  payload["lanes"][1]["selected_ctest_labels"] = ["p5b", "qualification"]
+  payload["lanes"][1]["ctest_labels"] = ["qualification", "fast"]
+  payload["lanes"][1]["selected_ctest_labels"] = ["qualification", "fast"]
   manifest = tmp_path / "ci_lane_manifest.json"
   manifest.write_text(json.dumps(payload), encoding="utf-8")
 
