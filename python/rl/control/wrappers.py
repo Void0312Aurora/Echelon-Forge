@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from inspect import signature
 from typing import Iterable, Optional
 
 import numpy as np
@@ -562,8 +563,18 @@ class MultiTimescaleActionController:
 class MultiTimescaleActionWrapper(gym.Wrapper):
     """Thin Gym adapter over the shared multi-timescale action controller."""
 
-    def __init__(self, env: gym.Env, **controller_options):
+    def __init__(self, env: gym.Env, *args, **controller_options):
         super().__init__(env)
+        if args:
+            option_names = tuple(signature(MultiTimescaleActionController.__init__).parameters)[2:]
+            if len(args) > len(option_names):
+                raise TypeError("too many positional action-controller options")
+            positional = dict(zip(option_names, args))
+            overlap = positional.keys() & controller_options.keys()
+            if overlap:
+                names = ", ".join(sorted(overlap))
+                raise TypeError(f"multiple values for action-controller options: {names}")
+            controller_options = {**positional, **controller_options}
         self.controller = MultiTimescaleActionController(
             action_space=self.action_space,
             loader_getter=self._get_loader,
