@@ -887,6 +887,7 @@ class VizSession:
         self.episode_return = 0.0
         self.map_data = None
         self.nav_data = None
+        self.last_state_frame = None
         self.sim_speed = 1.0
         self.last_error = ""
 
@@ -925,6 +926,8 @@ class VizSession:
         if self.nav_data:
             self.socketio.emit("nav_setup", self.nav_data)
         self.socketio.emit("speed_update", {"value": float(self.sim_speed)})
+        if self.last_state_frame is not None:
+            self.socketio.emit("state_update", self.last_state_frame)
         self._notify_status()
 
     def _notify_status(self) -> None:
@@ -1050,12 +1053,31 @@ class VizSession:
             "geodetic_frame": resolve_scenario_geodetic_frame(scenario_data, sim=None),
         }
         self.nav_data = None
+        self.last_state_frame = None
         self.socketio.emit("map_setup", self.map_data)
         self.socketio.emit("speed_update", {"value": float(self.sim_speed)})
         self.ready = True
         self._notify_status()
 
-        frame = None
+        def _emit_spectator_frame(raw_frame: dict) -> None:
+            units = list(raw_frame.get("units", []))
+            payload = {
+                "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                "tick": float(raw_frame.get("sim_time_s", raw_frame.get("tick", 0.0))),
+                "units": units,
+                "mission_status": None,
+                "tactical": self._csg_tactical_overlays(units),
+                "spectator": {"native": True, "agent_free": True},
+            }
+            self.last_state_frame = payload
+            self.socketio.emit("state_update", payload)
+
+        # Emit initial frame 0 once so clients immediately see the loaded
+        # formation before pressing START without duplicating frame count.
+        first_frame = next(frames, None)
+        if first_frame is not None and not self.stop_requested:
+            _emit_spectator_frame(first_frame)
+
         while not self.stop_requested:
             if not self.simulation_running or self.simulation_paused:
                 self.socketio.sleep(0.05)
@@ -1066,18 +1088,7 @@ class VizSession:
                 self.simulation_paused = True
                 self._notify_status()
                 continue
-            units = list(frame.get("units", []))
-            self.socketio.emit(
-                "state_update",
-                {
-                    "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
-                    "tick": float(frame.get("sim_time_s", frame.get("tick", 0.0))),
-                    "units": units,
-                    "mission_status": None,
-                    "tactical": self._csg_tactical_overlays(units),
-                    "spectator": {"native": True, "agent_free": True},
-                },
-            )
+            _emit_spectator_frame(frame)
             speed = max(0.05, float(self.sim_speed))
             self.socketio.sleep(max(0.01, float(scenario_data.get("environment", {}).get("time_step", 0.5))) / speed)
 
@@ -1128,32 +1139,51 @@ class VizSession:
             "geodetic_frame": resolve_scenario_geodetic_frame(scenario_data, sim=None),
         }
         self.nav_data = None
+        self.last_state_frame = None
         self.socketio.emit("map_setup", self.map_data)
         self.socketio.emit("speed_update", {"value": float(self.sim_speed)})
         self.ready = True
         self._notify_status()
 
-        frame_index = 0
-        while not self.stop_requested:
-            if not self.simulation_running or self.simulation_paused:
-                self.socketio.sleep(0.05)
-                continue
-
-            frame = frames[frame_index]
-            units = list(frame.get("units", [])) if isinstance(frame, dict) else []
-            state = {
+        def _build_replay_state(idx: int) -> dict:
+            raw = frames[idx]
+            units = list(raw.get("units", [])) if isinstance(raw, dict) else []
+            return {
                 "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
-                "tick": float(frame.get("sim_time_s", frame.get("tick", frame_index))),
+                "tick": float(raw.get("sim_time_s", raw.get("tick", idx))),
                 "units": units,
                 "mission_status": None,
                 "tactical": self._csg_tactical_overlays(units),
                 "replay": {
                     "schema": str(artifact.get("schema")),
-                    "frame": int(frame_index),
+                    "frame": int(idx),
                     "frame_count": len(frames),
                     "scenario": str(artifact.get("scenario", self.scenario)),
                 },
             }
+
+        # Emit frame 0 immediately so the UI renders the loaded formation right
+        # away instead of a blank screen prior to START.
+        if not self.stop_requested:
+            initial_state = _build_replay_state(0)
+            self.last_state_frame = initial_state
+            self.socketio.emit("state_update", initial_state)
+        frame_index = 1 if len(frames) > 1 else 0
+
+        while not self.stop_requested:
+            if not self.simulation_running or self.simulation_paused:
+                self.socketio.sleep(0.05)
+                continue
+
+            if len(frames) == 1:
+                self.simulation_running = False
+                self.simulation_paused = True
+                self._notify_status()
+                continue
+
+            frame = frames[frame_index]
+            state = _build_replay_state(frame_index)
+            self.last_state_frame = state
             self.socketio.emit("state_update", state)
 
             if frame_index >= len(frames) - 1:

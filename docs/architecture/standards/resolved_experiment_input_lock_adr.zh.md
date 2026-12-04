@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/resolved_experiment_input_lock_adr.md`
 Owner: `architecture/experiment-contracts`
-Last verified: `2026-10-13`
+Last verified: `2026-12-03`
 
 **状态：** 可选的静态/资格验证投影；native composition 与 RunReceipt authority 仍是权威。
 
@@ -67,10 +67,21 @@ file-bound evidence join 在声明 topology artifact 时要求提供对应文件
 digest、size、media、retention 及 native topology identity。这证明该单世界探针的同次
 运行证据。完整 Air 执行准入、生产 wiring 和外部持久可用性仍待验收。
 
-第一个 Air matrix smoke 要求 CUDA；当前本机为 PyTorch `2.2.0+cpu`，没有 CUDA build，
-`torch.cuda.is_available()==False`。内部 candidate 也尚未具备这项训练所需的现有 Air
-world-setup、observation 和 action 接口。改为 CPU 或 scripted 配置会产生另一个实验，
-不能作为原输入锁已执行的证明。
+第一个 Air matrix smoke 要求 CUDA；Windows 开发环境仍为无 CUDA build，但维护中的
+HEI checkout 有 RTX 3090 和声明配置所需的 PyTorch CUDA runtime。2026-10-22，HEI
+通过现有 Python `WorldBatchVecEnv`/`RuntimeFacade` 路径，完整执行了注册的
+`air_combat_1v1_f16c_scripted_red_world_batch_smoke_v1` 512-step smoke 配置。这是实际
+Air 训练执行证据，但该运行尚未在现有 native RunReceipt 边界绑定 resolved input-lock
+digest，也尚未重新打开该训练运行的 durable RunReceipt。因此它只能证明执行链可运行，
+不能满足 #239 可比性门槛。dark candidate 仍是独立的 receipt-reference 探针，不能替代
+维护中的训练路径。
+
+同一 HEI 环境也补充了 #239 要求的首轮 repeat/A-B 证据：使用 seed `239` 再次执行同一
+注册配置并完成 512 steps；随后只替换 policy 为现有的
+`SquashedMultiInputPolicy`，完成同样的 512-step 预算。两次运行都生成了正常训练
+checkpoint 和 final model，但都没有在 native RunReceipt 上绑定，也没有重新打开 durable
+receipt。因此它们证明了执行可重复性和可执行的 policy-only 对照面，仍不能证明可比性或
+生产验收。
 
 ### 世界身份关联
 
@@ -90,3 +101,114 @@ blob 丢失/篡改；双世界映射测试仍是合成 owner 契约夹具。这�
 生产信任或生产多世界准入。
 
 详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
+
+
+### 显式启用的原生训练 RunRecorder
+
+`EF_ENABLE_TRAINING_RUN_RECORDER` 默认 `OFF`。静态 `ef_facade` 和共享
+`ef_facade_backend` 使用相同的 facade 钩子，仅 `ON` 链接现有原生
+RunRecorder。默认构造、RunReceipt v1 字段、规范化与普通执行行为保持原有契约。
+`RuntimeFacade.training_run_recorder_enabled()` 返回构建能力；关闭构建中显式
+构造或重开 recorder 会抛出 `training_recorder.disabled`。
+
+启用构建下，执行型 WorldBatch 训练工厂通过
+`runtime.run_recorder.enabled=true` 选择原生录制。配置提供 `run_id`、
+`writer_id`、`ledger_root`、`header_path`、`receipt_template_path`、
+`resolved_input_lock_path`、`run_receipt_path` 与 `execution_sources`。
+投影路径保存完整的预运行实验文档；
+`execution_sources.resolved_input_lock_path` 保存独立的规范 input-lock payload，
+其原始字节 SHA-256 等于锁身份。两种路径必须不同。其余 execution sources
+沿用现有 plan、request、package、wheel 与 build/ABI owner facts。
+模板提供 authority 绑定，当前进程测量、生命周期、结果和终态由原生 owner 填写；
+测试 authority fixture 不构成生产信任。
+
+Python 在构造运行时前验证有效配置、依赖闭包、环境、世界数量、种子与两种锁文件。
+`run_recorder` 和 `production_evidence` 是不参与执行配置比较的传输设置。
+原生构造再次检查摘要、配置、种子、世界数量与正数 `total_timesteps`，使用现有
+PlanCompiler ledger 角色持久化输入，并在创建世界前准入 journal。
+各世界种子为所选种子加索引，拒绝 uint32 溢出。原生观测保存真实 episode seed、
+世界/episode generation、state/RNG 摘要与 batch generation。
+步数预算为 `ceil(total_timesteps / n_envs)`；算法 rollout 取整或现有评估步骤造成的
+额外已提交步骤也会记录。这不表示优化器收敛。
+
+facade 负责进程 boot 身份、唯一 incarnation 以及世界索引到 receipt 世界的显式关联。
+composition instance ID 仍属于 composition 证据。`bind_runtime_scope` 要求有序、
+唯一、非空的 world/episode/request 身份，允许空 entity 集，只接受身份单调增加和
+十进制 epoch 不回退。owner 改变、身份丢失、generation 缺失以及 shrink/regrow ABA
+替换均会阻止完成。现有单世界绑定方法保留原有契约。
+
+每次 step 前后检查完整健康的世界覆盖、composition、实际 CPU topology 和 episode
+generation。完成前重测输入与进程来源，核对已提交预算，持久化
+`runtime-cpu-scheduler-topology`、`runtime-world-scope-binding`、
+`runtime-training-observation` 与 `runtime-training-validation`，随后记录原生结果、
+drain、shutdown、reclamation 及既有 durable RunReceipt。executable graph 和
+system-contribution 摘要分别保留各自含义。reset/setup、投影、generation、输入或
+module 漂移、预算不足和放弃运行均不能产生 completed receipt。成功终结后的 finish
+幂等；不确定的终结写入不能宣称成功。
+
+`WorldBatchVecEnv.close()` 原生终结后使用 `ReadOnlyAuditor` 重开 ledger，将原生
+规范 receipt 的原字节原子导出到 `run_receipt_path`，再验证 observation，并经
+`join_run_receipt_path` 关联实际 topology 与 scope artifact。Python 不生成 receipt
+或完成事实。receipt/input/artifact 缺失或损坏、失败终态、run/lock 身份和 topology
+不符都会拒绝关联；清理逻辑仍会执行。结果位于 `resolved_training_run`。
+
+重复比较要求完整的原生身份与世界覆盖。显式 `policy` 比较轴只允许配置中的
+`policy`、`policy_kwargs` 差异，其余配置仍必须一致。测试覆盖有界 CPU WorldBatch
+执行、两种构建和证据拒绝；生产 release 授权与外部持久可用性仍需独立门禁。
+
+### 已注册 Air CUDA 矩阵实测、重复与策略 A/B 对比及开销度量（2026-12-03，Issue #239）
+
+为避免 Python/PyTorch/SB3 训练进程在构造 `RuntimeFacade` 之后才延迟 `dlopen` CUDA/NVML、
+Triton、NumPy FFT、TensorBoard 与标准库 C 扩展从而在结束校验触发 `training_recorder.input_drift`，
+`build_execution_world_batch_vec_env()` 仅在启用 `runtime.run_recorder.enabled` 时、且严格先于
+`RuntimeFacade` 构造调用 `warm_training_recorder_process_modules(deps)`；原生
+`RuntimeTrainingRunRecorder::prepare_finish()` 中的 `observed == admitted` 闭环校验完全保留，
+并在 RunReceipt 中如实记录实际加载的 CUDA/运行时依赖集合。
+
+在 CUDA GPU 主机（`HEI`，NVIDIA RTX 3090，PyTorch `2.5.1+cu121`，Python 3.13.5，
+`-DEF_ENABLE_TRAINING_RUN_RECORDER=ON`，基于合入 PR #344 序列化修复后的 `main`）上，通过既有
+`train.py` 入口运行已注册矩阵项 `air_combat_1v1_f16c_scripted_red_world_batch_smoke_v1`
+（512 步，seed `239`，CUDA）完成 4 组实测：
+
+- `baseline_unrecorded`（`HierarchicalMoEExecutionPolicy`，未录制）：耗时 **18.304 s**。
+- `recorded_repeat1` / `recorded_repeat2`（`HierarchicalMoEExecutionPolicy`，启用录制）：
+  均以 `terminal_state="completed"` / `joined_status="completed"` 终结，输入锁摘要一致
+  （`50cda138558d5cde...`），耗时 **122.077 s / 122.713 s**（均值 **122.395 s**），ledger 体积
+  **1,584,955 B / 1,584,987 B**（均值 **1,584,971 B**），只读 reopen+join 延迟 **114.14 / 124.89 ms**
+  （均值 **119.52 ms**）；`repeat_vs_repeat` 比较结果 `comparable=True`、`differences=[]`。
+- `recorded_policy_ab`（`SquashedMultiInputPolicy`，启用录制）：`terminal_state="completed"`，
+  输入锁摘要 `8459a1576920b699...`，耗时 **120.149 s**，ledger **1,590,066 B**，reopen+join
+  **113.13 ms**；严格对比 `comparable=False`（`["config", "policy"]`），声明
+  `intentional_axes={"policy"}` 后 `comparable=True`、`differences=[]`。
+- **开销与可逆回退**：开启逐 step 世界序列化摘要与持久日志写入后，相对 512 步未录制基线增加
+  **+104.091 s**（约 **203 ms/step**）与均值 **1.51 MiB** ledger 存储（约 **3.1 KiB/step**）；
+  功能保持默认关闭（`-DEF_ENABLE_TRAINING_RUN_RECORDER=OFF` 与 `runtime.run_recorder.enabled: false`），
+  常规训练路径零额外开销且可随时回退。
+
+### Receipt 投影字段所有权、信任边界与开销审计（Issue #296）
+
+围绕 Issue #296 完成了字段级所有权盘点、单源收敛、信任边界分层以及开销与对抗矩阵验证，
+全程不放宽 #251 的 fail-closed 未知状态语义：
+
+- **字段级单源收敛**：`input_lock` 仅表达运行前规范输入身份；`native_runtime` 仅保留原生
+  composition/topology 摘要与观测事实，新生成的关联投影不再重复拷贝 `receipt_binding`、
+  扁平 receipt 字段或 `receipt_world_bindings`（仅在旧适配器输入存在时经
+  `_validate_native_receipt_projection` 交叉核验一致性）；全部 receipt 绑定、world 作用域与
+  #251 outcome 单源存于 `completion_evidence`。
+- **信任边界分层与防伪造**：文件读取统一经 `_load_canonical_receipt` 执行规范字节校验；
+  `ResolvedInputLock` 增加非序列化的进程内 `_validated_receipt_sha256` 来源标记，任何直接构造
+  或反序列化伪造的 `status="completed"` 对象若未经 owner `join_run_receipt` 校验，均在
+  `compare_resolved_input_locks` 被拒绝。
+- **实测存储与延迟（2026-12-03，Windows 11 / CPython 3.12，注册 Air 矩阵锁 + 5,986 字节规范 receipt）**：
+  - 规范投影体积由 **4,795 B 降至 3,975 B（减少 820 B / -17.1%）**；
+  - `join_run_receipt` 中位延迟 **1.6476 ms**（含完整 `validate_run_receipt`）；
+  - `compare_resolved_input_locks` 中位延迟 **0.0327 ms**（直接读取不可变 `document`，避免深拷贝解冻）；
+  - `project_native_composition_evidence` 通过 `dict.fromkeys` 对重复世界 topology JSON 去重校验
+    （保持完整世界数量覆盖），在 4 / 16 / 64 世界下中位耗时分别由 0.2809 / 1.1122 / 4.9074 ms
+    降至 **0.0715 / 0.0732 / 0.0893 ms（加速 3.9x / 15.2x / 55.0x）**。
+- **对抗拒绝矩阵**：`tests/experiment/test_resolved_input_lock.py` 完整覆盖伪造 `completed`、
+  篡改世界身份/顺序、篡改 topology 摘要、缺失/损坏 artifact、部分失败 batch、receipt 与锁摘要不符
+  以及陈旧 host boot/incarnation/world-epoch 代次等负例。英文完整所有权表见
+  [resolved_experiment_input_lock_adr.md](resolved_experiment_input_lock_adr.md)。
+
+ADR 生命周期保持 proposed。

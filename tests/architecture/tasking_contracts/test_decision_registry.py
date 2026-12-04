@@ -189,3 +189,24 @@ def test_registry_selects_one_model_kind_without_importing_its_implementation_st
         _registration("air.execution.unknown", model_kind="unknown")
     with pytest.raises(ValueError, match="unknown decision model kind"):
         registry.resolve(domain="air", model_kind="unknown")
+
+
+@pytest.mark.parametrize("case", ["domain", "role", "kind", "status"])
+def test_legacy_create_for_rejects_mismatch_before_factory_calls(case) -> None:
+    created = []
+    registry = DecisionModelRegistry((DecisionModelRegistration(
+        "legacy", "air", ("pilot",), lambda: created.append(True) or _StubScriptedModel(),
+        "scripted", status="demo",
+    ),))
+    selection = dict(domain="air", role_id="pilot", model_id="legacy", model_kind="scripted")
+    if case == "domain":
+        selection["domain"] = "naval"
+    elif case == "role":
+        selection["role_id"] = "commander"
+    elif case == "kind":
+        selection["model_kind"] = "human"
+    else:
+        selection["statuses"] = frozenset({"maintained"})
+    with pytest.raises(ValueError, match="policy.legacy_registration_mismatch"):
+        registry.create_for(**selection)
+    assert created == []

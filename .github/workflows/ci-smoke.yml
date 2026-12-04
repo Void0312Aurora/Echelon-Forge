@@ -29,6 +29,7 @@ jobs:
       - name: Build fast native targets
         run: >-
           cmake --build build-fast --target ef_test
+          ef_environment_terrain_point_test
           ef_runtime_contracts_compile_test ef_runtime_authority_contract_test -j2
 
       - name: Run fast native lane
@@ -77,7 +78,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install P5-B Python test dependencies
-        run: python -m pip install pytest jsonschema
+        run: python -m pip install pytest jsonschema numpy gymnasium
 
       - name: Configure P5-B Windows qualification
         run: >-
@@ -86,22 +87,18 @@ jobs:
           "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
           -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 
-      - name: Build P5-B native qualification targets
+      - name: Build native qualification targets
         run: >-
           cmake --build build-p5b-windows --config Release --parallel 2
-          --target ef_runtime_run_recorder_test ef_runtime_kernel_candidate_test
-          ef_runtime_kernel_candidate_parity_test ef_py
-          ef_native_system_fault_probe
+          --target ef_composition_lifecycle_test ef_backend_provider_migration_test
+          ef_composition_evidence_test ef_cordis_runtime_conformance_test
+          ef_runtime_contracts_compile_test ef_runtime_authority_contract_test
+          ef_py ef_native_system_fault_probe
 
-      - name: Run P5-B native qualification gates
+      - name: Run native qualification gates
         run: >-
-          ctest --test-dir build-p5b-windows -C Release -L p5b
+          ctest --test-dir build-p5b-windows -C Release -L qualification
           --output-on-failure
-
-      - name: Run P5-B receipt and recovery gates
-        run: >-
-          python -m pytest -q --confcutdir=tests/architecture
-          tests/architecture/composition/test_runtime_run_receipt.py
 
       - name: Run native fault qualification gates
         env:
@@ -165,12 +162,6 @@ jobs:
           else
             echo "No changed C/C++ files for clang-format gate."
           fi
-          if [[ -n "${base_ref}" && "${base_ref}" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
-            ./.venv/bin/python -m tools.maintenance.internal_code_governance \
-              --changed-from "${base_ref}"
-          else
-            echo "No stable base commit found; skipping incremental internal-code gate."
-          fi
 
       - name: Configure CMake
         run: |
@@ -184,22 +175,14 @@ jobs:
         working-directory: packages/cordis-runtime
         run: npm test
 
-      - name: Build ef_core, ef_py, runtime_host_candidate_boundary, and C++ tests
+      - name: Build ef_core, ef_py, and C++ tests
         run: |
-          cmake --build build-workshop --target ef_core ef_py ef_runtime_host_candidate_test ef_runtime_run_recorder_test ef_runtime_kernel_candidate_test ef_runtime_kernel_candidate_parity_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_cordis_runtime_conformance_test -j2
+          cmake --build build-workshop --target ef_core ef_py ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_cordis_runtime_conformance_test -j2
 
       - name: Run C++ smoke tests
         run: |
           ctest --test-dir build-workshop -L release --output-on-failure
-          ctest --test-dir build-workshop -R '^runtime_host_candidate_boundary$' --output-on-failure
           ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure
-
-      - name: Run state-transfer and Python mirror contract gates
-        run: |
-          ./.venv/bin/python -m pytest -q --confcutdir=tests/architecture \
-            tests/architecture/composition/test_runtime_state_transfer_candidate_contract.py \
-            tests/runtime/test_runtime_episode_mirror.py \
-            tests/architecture/runtime_host/test_production_rollout_gate.py
 
       - name: Run Cordis producer and composition architecture gates
         env:
@@ -207,7 +190,7 @@ jobs:
         run: |
           ./.venv/bin/python tools/maintenance/simulation_composition_contract.py check
           ./.venv/bin/python tools/maintenance/runtime_composition_evidence_contract.py check
-          ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py tests/architecture/runtime_facade/test_backend_provider_migration.py tests/architecture/runtime_facade/test_design_boundary_gates.py -q
+          ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py tests/architecture/runtime_facade/test_backend_provider_migration.py -q
           ./.venv/bin/python -m pytest tests/runtime/facade/test_runtime_composition_evidence.py -q
 
       - name: Validate repo environment

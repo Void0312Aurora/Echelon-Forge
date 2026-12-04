@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/policy_observation_action_contract_adr.md`
 Owner: `architecture/agent-contracts`
-Last verified: `2026-10-12`
+Last verified: `2026-12-03`
 
 **Status:** proposed qualification design; current `DecisionModel`, Gym spaces
 and domain packet owners remain unchanged.
@@ -43,10 +43,167 @@ produces it.
 Author-declared policy categories are open metadata. Unknown categories neither
 grant capability nor bypass owner checks. A minor revision or optional field is
 admitted only through a declared projection/default policy that preserves tensor
-ordering and provenance. Legacy `model_kind` callers use a staged explicit
-bridge: deterministic `policy_id` selection and category matching happen in
-this opt-in descriptor, while existing registry kind checks and report fields
-remain authoritative until a separate migration decision replaces them.
+ordering and provenance. Legacy `model_kind` callers enter the versioned v1
+adapter for selection compatibility. Registry lookups retain kind filters and
+reports retain their existing fields. A bound Policy enters the runtime through
+its owner-issued admission receipt, independently of the model's legacy tag.
+Neither legacy selection nor report metadata establishes action authority.
+
+## Admission receipt threat model and validation ownership (#295)
+
+`_AdmissionValidationToken` and `PolicyAdmission._validation_marker` are private,
+in-process consistency receipts. They are intentionally not cryptographic tokens,
+secrets, signatures or a sandbox. The receipt snapshots the complete
+`PolicyDescriptor`, the issuing `AgentBinding`, the admission schema version and
+all public admission fields. `as_dict()` exports evidence without the marker;
+reconstructing an admission from serialized evidence cannot restore admission.
+
+| Input / actor | Boundary and guarantee |
+| --- | --- |
+| Accidental caller bugs | Reject a hand-built `admitted=True`, altered admission fields, a resealed rejection, or reuse with a changed descriptor/version/checkpoint owner. A changed Agent binding requires fresh admission; an existing receipt is rejected when compared with the new binding. The runtime also rejects a different role or an explicit incompatible authority scope. |
+| External checkpoint bytes | Bytes cannot supply a receipt or grants. Binding gates run before either checkpoint loader seam or owner loader; SHA-256 is checked on an immutable byte copy before owner loading. Digest identity does not prove publisher trust or make executable deserialization safe; the trusted owner controls metadata provenance, loader selection and model protocol. |
+| Same-process Python code | Trusted and outside the isolation threat model. Such code can import the private token type, construct a matching receipt, mutate frozen objects deliberately or replace validators. Neither an underscore nor a frozen dataclass prevents this. Hostile executable policies require a separate process/isolation design, which this pilot does not provide. |
+
+The common `validate_policy_admission` helper checks receipt consistency. It
+does not repeat owner catalogue negotiation or contact a revocation service.
+Owners must re-admit when static descriptors, catalogues or grants change;
+the stored receipt cannot discover a later external owner change by itself.
+
+Validation has three distinct responsibilities:
+
+1. `admit_policy` negotiates static field semantics/source visibility,
+   observation/action major and minor versions, action interface/dimension/timing,
+   Agent grants and checkpoint metadata agreement once using owner evidence.
+2. `PolicyRuntimeBinding.__init__` checks the receipt and binding inputs.
+   `from_checkpoint_artifact()` supplies private `_CheckpointModelSource`
+   construction data to that constructor. The single gate runs **before**
+   loading, including finite ordered bounds and all optional callbacks, and
+   freezes caller bounds and defaults before owner code runs. The loader checks
+   the external digest and returned model protocol once. There is no second
+   unchanged-input gate after the trusted owner callback and no second
+   catalogue negotiation. The source object never dispatches lifecycle calls.
+3. Every `decide` checks observation values/provenance and produced action
+   dimension/bounds/timing, then invokes the configured owner action authorizer
+   for current mask, authority and expiry before projection. A receipt never
+   caches dynamic authorization. Held-output validity stays with the existing
+   action-hold/endpoint owner.
+
+## Versioned legacy migration adapter (#295)
+
+`LegacyDecisionModelAdapter` consumes the explicit
+`echelon_forge.legacy_decision_model.v1` format: `schema_version`, `model_id`,
+`domain`, `role_id`, `model_kind`. Missing/unknown versions and extra fields
+fail closed. Existing unversioned Python consumers can construct the adapter
+explicitly; `DecisionRuntimeAgentSpec.legacy_adapter` provides this conversion.
+Registration and lookup filters use `normalize_legacy_model_kind` to interpret
+the v1 format. `DECISION_MODEL_KINDS` remains its compatibility vocabulary;
+open `PolicyDescriptor.categories` are independent metadata.
+
+The migration sequence is explicit: obtain the adapter, call its `admit_policy`
+with the existing registry, descriptor, Agent binding and owner catalogue/version
+evidence, require a positive admission, create through existing `registry.create_for`,
+then wrap in `PolicyRuntimeBinding` and pass it to `DecisionRuntimeAgent`.
+The adapter's shared `select_registration` verifies model ID/domain/role/kind/status
+for both `DecisionModelRegistry.create_for` and adapter `admit_policy`. Importing
+legacy selection also checks the descriptor's explicit `legacy_model_kind`
+before ordinary Policy admission. The adapter invokes no factory and has no
+reset/decide/close dispatcher. Categories are never translated to kinds or
+grants, including `human`, `commander` or unknown author tags.
+
+`DecisionRuntimeAgentSpec` normalizes its compatibility fields through
+`legacy_adapter`. `DecisionRuntimeAgent.__init__` calls that adapter's
+`validate_runtime_model`: a `PolicyRuntimeBinding` uses its owner receipt and
+role/scope checks; a raw legacy model uses the v1 tag-agreement check. Directly
+admitted Policies require no model tag and receive no second kind-based runtime
+gate. Raw legacy callers retain their existing opaque observation/action DTOs
+and lifecycle; conversion alone does not manufacture a Policy receipt or owner
+catalogue evidence. `DecisionRuntimeRoster.from_registry`, the Air scenario
+consumer and Joint consumer all reach this shared path. Existing contexts and
+`DecisionRuntimeReport.model_kind` preserve their v1 values for callers/reports.
+
+Tests compare all four v1 kinds through the existing runtime, reject mismatched
+or unauthorized migration, and assert zero checkpoint-loader and owner-loader
+calls for inadmissible inputs. The Air qualification compares direct legacy
+actions with the adapter/admission/runtime path using the existing mission field
+catalogue, maintained `takeoff4` bounds and `build_pilot_action` projection.
+
+### Complete consumer inventory and migrated call sites
+
+Inventory command: `git grep -n -e DECISION_MODEL_KINDS -e model_kind -- '*.py'`.
+Paths in the first table are relative to `python/tasking_contracts/`.
+
+| Consumer | Responsibility and migration |
+| --- | --- |
+| `common/decision_registry.py` | The only `DECISION_MODEL_KINDS` membership check is in the v1 normalizer. Registration validates format; `resolve` filters lookup metadata; `create` preserves lifecycle validation and report tags. `create_for` now selects through `LegacyDecisionModelAdapter.select_registration`, shared with legacy-to-Policy admission. |
+| `common/decision_runtime.py` | Spec conversion and direct runtime construction now consume the v1 adapter; admitted Policies use owner receipt/role/scope checks. Roster construction inherits registry migration. Reset/step context and report fields remain compatibility evidence. |
+| `policy.py` | `PolicyDescriptor.legacy_model_kind` and `select_policy` constrain explicit metadata selection. `PolicyRuntimeBinding.model_kind` remains a compatibility accessor. None grants authority or dispatches a model implementation. |
+| `air/registry.py` | Five scripted declarations (execution maintained; engagement/EW/EW action/combat-EW adapters). Selection inherits the common registry adapter; statuses remain unchanged. |
+| `air/execution/model.py`, `air/engagement/model.py`, `air/ew/model.py`, `air/combat_ew/model.py` | Scripted model tags only; EW declares two implementations. Existing reset/decide/close implementations are unchanged. |
+| `naval/execution.py` | Station-hold scripted tag and scoped adapter registration; construction inherits the common registry adapter. |
+| Ground | No `python/tasking_contracts/ground/` package, registry or `model_kind` consumer exists in this tree. |
+| `joint/coordination.py` | Scripted coordination model tag and registry declaration; selection inherits the common adapter. |
+| `joint/runtime.py` | Fixed scripted inputs to `create_for` and `DecisionRuntimeAgentSpec`; both now reach the common v1 adapter. |
+| `common/agent_contracts.py` | `decision_model_kind` is passed to native `decision_model_ref.kind`; default `external_policy` belongs to that separate native reference format, not the four-kind registry format. No local permission decision. |
+
+| Other tracked consumer | Responsibility and migration |
+| --- | --- |
+| `python/simulation/air/runtime.py` | Scripted model tag; direct common runtime construction reaches the adapter. |
+| `python/simulation/air/scenario_runtime.py` | Fixed scripted spec metadata; common registry/runtime migration is inherited. |
+| `python/rl/runtime/world_batch/adapter.py` | Passes `decision_model_kind` to the native role reference, with `policy` default. This separate native-reference field is not constrained by `DECISION_MODEL_KINDS`; native role/action owners retain authority. |
+| `examples/policies/air_basic_mission_linear.py` | Scripted compatibility tag on the opt-in external checkpoint example; admitted binding enters the common runtime through its receipt. |
+
+The tracked test consumers are
+`tests/architecture/tasking_contracts/test_decision_registry.py`,
+`tests/architecture/tasking_contracts/test_policy_contract.py`,
+`tests/architecture/composition/test_rfc_qualified_composition.py`,
+`tests/runtime/tasking/test_decision_runtime.py`,
+`tests/runtime/tasking/test_decision_runtime_cross_domain.py`,
+`tests/runtime/air/test_air_scripted_combat_ew.py`,
+`tests/runtime/simulation/test_air_runtime_adapter.py` and
+`tests/runtime/test_agent_contracts.py`. No domain declaration or native
+reference format was widened to accept categories as rights.
+
+### Measured duplication delta and parity proof
+
+Compared with starting commit `3fe2bddd7fd958ffb317576c864ed171e33029a8`,
+the three production modules above have the following measured changes.
+AST decision points count `if`, conditional expressions, `for`, `while`,
+`except`, and each additional operand in `and`/`or`; new adapter helpers are
+included in the module total.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Production source lines, three modules | 1576 | 1576 |
+| AST decision points, three modules | 251 | 245 |
+| `admit_policy` source lines / decision points | 144 / 27 | 127 / 24 |
+| `DecisionModelRegistry.create_for` decision points | 12 | 5 |
+| `DecisionRuntimeAgent.__init__` decision points | 6 | 2 |
+| Full binding-input gates per checkpoint construction | 2 | 1 |
+| Returned-model protocol checks per checkpoint construction | 2 | 1 |
+| Static field semantics/source validation implementations | 2 | 1 |
+
+Required/optional fields share one semantics/source check while retaining
+distinct missing-field behavior and diagnostic paths. Observation-view admission
+also removes an unreachable second identity/version check. External checkpoint
+schema/digest, complete receipt consistency, stale-owner rejection and live
+action authorization remain independent checks.
+
+`test_checkpoint_construction_checks_binding_once_before_loading` measures one
+gate before one loader call; the 19 invalid-binding cases assert zero calls to
+both loader seams. `test_policy_admission_replaces_raw_model_kind_gate` covers
+untagged, unknown-tagged and differently tagged implementations. Explicit legacy
+import mismatches still fail before factory calls, and categories cannot grant
+an unauthorized action scope.
+
+`test_maintained_models_preserve_policy_migration_parity_and_live_authorization`
+runs the real Air execution and Naval station-hold models through legacy and
+adapter/admission/Policy binding paths. Actions and full reports match at clocks
+0, 0.1 (held) and 1; reset seed and close lifecycle are preserved. Authorization
+runs at each decision, and a mask denial at clock 2 prevents projection. The
+existing Air `takeoff4` qualification additionally proves owner catalogue,
+actual action-space bounds, `PilotAction` projection and native endpoint parity.
+These are qualification proofs under the declared owners; production profile
+admission remains subject to the existing gates below.
 
 ## Proof and boundaries
 
@@ -70,10 +227,10 @@ into the existing model context. The binding can run an owner action-authorizer
 callback after generic bounds/timing checks and before projection, so live mask,
 authority and expiry decisions remain owner-controlled. The current maintained
 outputs remain authoritative; Python or third-party code is not auto-admitted by
-a descriptor, and loading a real external checkpoint through its production
+a descriptor, and third-party trained checkpoint admission through its production
 owner remains open. The binding can hand an authorized action to an explicit
-owner projector after contract checks; wiring that projector to the production
-native action endpoint remains open. The explicit qualification consumer below
+owner projector after contract checks; the selectable maintained scripted profile wiring is recorded in the
+post-stack consumer section below. The explicit qualification consumer below
 now exercises the existing native facade endpoint without enabling a default
 Policy profile.
 
@@ -89,7 +246,7 @@ agent-facing compatibility layer.
 | Non-authoritative Policy descriptor consuming owner catalogues | proposed pilot route with unchanged DecisionModel lifecycle |
 | Use a closed category enum as compatibility/permission | rejected; category metadata cannot prove contract compatibility or rights |
 
-The pilot consumes the basic mission field catalogue from mission_obs_taxonomy and actual Air action dimensions/bounds. It checks source/frame, action timing/bounds, explicit optional defaults, deterministic selection and legacy-kind mismatch. The binding is exercised through the existing `DecisionRuntimeAgent`; the wrapped model still owns reset/decide/close. The maintained observation view is admitted before binding, and an owner authorizer can reject an actual action for current mask, authority or expiry before the owner projector creates the domain DTO. Checkpoint digest verification and the owner-loader protocol seam are covered; production external checkpoint loading and native action endpoint wiring remain open.
+The pilot consumes the basic mission field catalogue from mission_obs_taxonomy and actual Air action dimensions/bounds. It checks source/frame, action timing/bounds, explicit optional defaults, deterministic selection and legacy-kind mismatch. The binding is exercised through the existing `DecisionRuntimeAgent`; the wrapped model still owns reset/decide/close. The maintained observation view is admitted before binding, and an owner authorizer can reject an actual action for current mask, authority or expiry before the owner projector creates the domain DTO. Checkpoint digest verification and the owner-loader protocol seam are covered; third-party trained checkpoint admission remains open; the post-stack section records the maintained scripted profile and native wiring.
 
 See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
 
@@ -118,5 +275,97 @@ nonfinite coefficients, closed mask, expired action and out-of-bounds output;
 rejection leaves existing world snapshots unchanged. The mask/expiry provider
 here is a qualification harness, not a production authorization service. This
 proves the scoped checkpoint/model/DecisionRuntime/native consumer seam;
-trained checkpoint quality, production selection/profile admission, broader
+trained checkpoint quality, production release admission, broader
 typed observation migration and complete Air matrix execution remain open.
+
+## Post-stack selectable consumers (2026-12-03)
+
+The opt-in production-facing selection entry is
+`python.rl.runtime.air_policy.create_air_execution_policy_agent`. The maintained
+Air profile is selected by `model_id="air.execution.phase_scripted"` through
+`AIR_SCRIPTED_MODEL_REGISTRY` with `statuses={"maintained"}`. Selection follows
+this trace: maintained registration -> owner-admitted
+`gym_envs.observation_view@1.0` -> `admit_policy` with the execution owner's
+42-element instrument and four-element basic mission fields -> pinned checkpoint
+metadata and SHA-256 -> existing registry factory -> `PolicyRuntimeBinding` ->
+`DecisionRuntimeAgent.reset/step/close` -> mandatory endpoint-owner authorizer ->
+Air `build_pilot_action(takeoff4)` -> `RuntimeFacade.set_pilot_actions_batch` and
+`step_batch`. This is an explicit selectable entry; existing default profiles
+and Gym APIs retain their selection behavior. The structural ObservationViewSpec
+still does not claim a complete field catalogue; this consumer declares its
+bounded execution projection separately.
+
+The checkpoint `examples/policies/air_execution_scripted.v1.json` contains the
+maintained scripted controller's configuration, not trained weights or executable
+code. The owner pins SHA-256
+`8e7e8ca484f30ead39d7e6e8fc8c97675ad1fc1efa15386c30db4a52c8ebdee7`
+and the entire `PolicyCheckpoint` identity in code; `.gitattributes` preserves
+these exact artifact bytes. Missing metadata, a different owner/digest, or changed
+bytes fail before registry construction. Computing a new digest from arbitrary
+caller bytes does not establish provenance. The trusted code release is the
+provenance root; this is not a signature service, safe arbitrary deserializer,
+or approval of third-party executable policies. The injected trusted endpoint
+owner remains responsible for live rights, masks and expiry; categories and the
+checkpoint never supply grants.
+
+`test_selectable_air_policy_native_parity_overhead_and_fail_closed` in
+`tests/runtime/tasking/test_decision_runtime_cross_domain.py` compares all native
+PilotAction fields and every scalar observation/instrument state against the
+current registered scripted/direct-action baseline after each of 40 native
+0.05-second steps (seed 23, two F-16 worlds). It checks actual state advancement,
+reset/close, missing field, shape/unit mismatch, major mismatch, World Truth
+requests, unverified metadata, digest tampering, category escalation, closed
+mask, wrong authority, expiry, and out-of-bounds action. Rejected admission never
+calls the loader; rejected decisions never call the projector or change native
+state.
+
+Local measurement on 2026-12-03, using
+`build-project-delivery-20261123` and the project virtualenv:
+
+| Median metric | ms |
+| --- | ---: |
+| Selection + admission + digest verification + model/binding/runtime construction (25 samples) | 0.2494 |
+| Policy decision + authorization + native action projection | 0.2408 |
+| Direct scripted decision + same native action projection | 0.1380 |
+| Owner authorization callback alone | 0.0013 |
+| Actual native two-world Air batch step | 0.1971 |
+| Incremental decision overhead (difference of medians) | 0.1028 |
+
+The incremental overhead / native batch step ratio is **0.5216** (52.16%).
+Decision and step medians exclude the first five of 40 samples; admission excludes
+one warmup construction. Decision timing includes projection and its instrument
+read on both paths, and excludes observation reads/list conversion. The reference
+native timing is the actual two-world batch, not a claimed single-world latency.
+These are descriptive local measurements, not a portable latency guarantee or CI
+threshold; rerun with `pytest -q -s ... -k selectable_air_policy` to obtain the
+`RFC238_AIR_METRICS` record.
+
+The second consumer,
+`test_naval_policy_consumer_executes_native_station_hold_with_external_authority`,
+binds the existing `naval.station.screen_hold` N4 adapter through the same
+`PolicyDescriptor` / `admit_policy` / `PolicyRuntimeBinding` /
+`DecisionRuntimeAgent` seam. The real maintained Naval scenario executes through
+`WorldBatchVecEnv` and its RuntimeFacade; the existing station-action owner
+handles geometry, command synchronization and transport. Four policy steps match
+a direct zero-action reference world's native scalar state. Open author metadata
+`community.station_keeper`, `human`, and `commander` is admitted without a kind
+extension. The endpoint callback checks the actual Navy/Escort task and external
+station authority/mask; withdrawing authority or claiming weapon release rejects
+without native side effects. This proves the bounded N4 consumer, not general
+Naval combat or N5 weapon authority.
+
+### Reversible retirement criteria for legacy kind fields
+
+Keep `DECISION_MODEL_KINDS`, registry kind filters, the versioned v1 adapter and
+`DecisionRuntimeReport.model_kind` while any inventoried consumer or serialized
+v1 reader needs them. Retire them only after (1) every inventoried caller has an
+explicit owner-admitted Policy path, (2) Air/Gym/facade and second-domain action,
+state, lifecycle and report parity gates pass, (3) checkpoint provenance and
+negative admission/action gates remain green, (4) measured runtime overhead is
+accepted by the runtime owner, and (5) report/config readers have a versioned
+migration and no remaining v1-only producer/consumer. First make legacy fields
+optional with a tested v1 read adapter; remove closed kind selection only in a
+separate reviewed change. Keep the previous adapter/release available so a parity,
+latency or reader regression can restore v1 selection without changing Policy
+categories, owner grants, or native action semantics. These criteria do not
+change this ADR's proposed lifecycle or approve a production release.

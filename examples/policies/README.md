@@ -44,3 +44,12 @@ The proof does not establish a production authorization provider, trained
 checkpoint quality, rich ObservationView migration or execution of the Air
 training matrix. Existing registries, default profiles and native factory/runtime
 authority remain unchanged.
+
+## Maintained scripted execution artifact
+
+`air_execution_scripted.v1.json` configures the existing maintained Air execution
+model. The opt-in `python.rl.runtime.air_policy.create_air_execution_policy_agent`
+selects the maintained registry entry, verifies owner-pinned checkpoint identity
+and bytes, and requires a live endpoint-owner authorizer before native action
+projection. This artifact contains controller configuration, not trained weights.
+See the Policy ADR's post-stack consumer section for native parity and timings.

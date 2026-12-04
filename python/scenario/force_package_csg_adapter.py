@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from typing import Any, Mapping, Protocol, Sequence
+from weakref import WeakKeyDictionary, WeakValueDictionary
 
+from python.json_value import freeze_json_mapping
 from python.scenario.compiler import CompiledScenario
 
 from .force_package import (
@@ -23,8 +25,41 @@ from .force_package import (
 )
 
 
+class CsgScenarioSnapshot:
+    """Sealed JSON surface; only the issuing owner can admit it to the loader.
+
+    Compiler runtime DTOs stay behind the owner boundary. Instantiation exports
+    detached, ordinary dictionaries/lists for the existing CSG consumers.
+    """
+
+    __slots__ = ("__weakref__",)
+
+    @property
+    def scenario_digest(self) -> str:
+        return _SNAPSHOT_OWNERS[self].scenario_digest
+
+    @property
+    def merged_scenario_data(self) -> Mapping[str, Any]:
+        return freeze_json_mapping(self.instantiate())
+
+    def instantiate(self) -> dict[str, Any]:
+        return json.loads(_SNAPSHOT_OWNERS[self].scenario_json)
+
+    def is_fresh(self) -> bool:
+        owner = _SNAPSHOT_OWNERS.get(self)
+        if owner is None:
+            return False
+        try:
+            _validated_csg_metadata(owner.source)
+            return _fresh_scenario_digest(owner.source) == self.scenario_digest
+        except ForcePackageError:
+            return False
+
+
 @dataclass(frozen=True)
 class CsgForcePackageQualification:
+    """Public evidence and between-phase guards; digest ownership is in the ADR."""
+
     package_ref: str
     package_identity_digest: str
     csg_schema: str
@@ -38,6 +73,45 @@ class CsgForcePackageQualification:
     compiled_relationships_digest: str
     relationship_edges: tuple[tuple[str, str, str], ...]
     evidence_refs: tuple[str, ...]
+    snapshot: CsgScenarioSnapshot
+
+
+@dataclass(frozen=True)
+class _SnapshotOwner:
+    source: CompiledScenario
+    scenario_json: str
+    scenario_digest: str
+    geometry_digest: str
+    receipts: set[tuple[Any, ...]]
+
+
+# Weak ownership lasts exactly as long as callers retain the issued snapshot.
+# Receipts contain only immutable evidence, never a reference back to the key.
+_SNAPSHOT_OWNERS: WeakKeyDictionary[CsgScenarioSnapshot, _SnapshotOwner] = WeakKeyDictionary()
+_SCENARIO_SNAPSHOTS: WeakValueDictionary[int, CsgScenarioSnapshot] = WeakValueDictionary()
+
+
+def _qualification_evidence(qualification: CsgForcePackageQualification) -> tuple[Any, ...]:
+    return tuple(
+        getattr(qualification, field.name)
+        for field in fields(qualification)
+        if field.name != "snapshot"
+    )
+
+
+def _issue_snapshot(scenario: CompiledScenario, csg_meta: Mapping[str, Any]) -> CsgScenarioSnapshot:
+    digest = _fresh_scenario_digest(scenario)
+    snapshot = _SCENARIO_SNAPSHOTS.get(id(scenario))
+    if snapshot is None:
+        snapshot = CsgScenarioSnapshot()
+        _SNAPSHOT_OWNERS[snapshot] = _SnapshotOwner(
+            scenario, _encode_json(scenario.merged_scenario_data), digest,
+            _digest(csg_meta.get("geometry", {})), set(),
+        )
+        _SCENARIO_SNAPSHOTS[id(scenario)] = snapshot
+    elif snapshot.scenario_digest != digest:
+        raise ForcePackageError("force.csg_qualification_snapshot_mismatch")
+    return snapshot
 
 
 class _CompiledScenarioLoader(Protocol):
@@ -45,9 +119,11 @@ class _CompiledScenarioLoader(Protocol):
 
 
 def _digest(value: Any) -> str:
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
-    ).hexdigest()
+    return hashlib.sha256(_encode_json(value).encode()).hexdigest()
+
+
+def _encode_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
 def _csg_entities(compiled_scenario: CompiledScenario, group_id: str) -> dict[str, dict[str, Any]]:
@@ -80,6 +156,28 @@ def _csg_groups(csg_meta: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
             raise ForcePackageError("force.csg_group_unknown_or_duplicate:groups")
         result[group_id] = group
     return result
+
+
+def _validated_csg_metadata(
+    scenario: CompiledScenario,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    # These checks must run in both phases: compiler freshness also covers
+    # dependencies, while runtime metadata is separate mutable compiler output.
+    if not scenario.is_fresh():
+        raise ForcePackageError("force.csg_scenario_stale")
+    meta = scenario.merged_scenario_data.get("meta", {})
+    csg_meta = meta.get("csg", {}) if isinstance(meta, dict) else {}
+    if not isinstance(csg_meta, dict) or csg_meta.get("schema") != "csg.group_composition.v2":
+        raise ForcePackageError("force.csg_schema_not_maintained")
+    if scenario.runtime_metadata.meta_config.get("csg") != csg_meta:
+        raise ForcePackageError("force.csg_runtime_metadata_mismatch")
+    return csg_meta, _csg_groups(csg_meta)
+
+
+def _fresh_scenario_digest(scenario: CompiledScenario) -> str:
+    # Only use after _validated_csg_metadata: is_fresh() has recomputed the
+    # compiler's identical canonical digest. Legacy snapshots may omit it.
+    return scenario.semantic_digest or _digest(scenario.merged_scenario_data)
 
 
 def _csg_guide_frame(guide: Mapping[str, Any]) -> str:
@@ -134,15 +232,15 @@ def qualify_force_package_against_csg(
         role_capabilities=role_capabilities,
         assembly_type_names=assembly_type_names,
     )
-    if not scenario.is_fresh():
-        raise ForcePackageError("force.csg_scenario_stale")
-    meta = scenario.merged_scenario_data.get("meta", {})
-    csg_meta = meta.get("csg", {}) if isinstance(meta, dict) else {}
-    if not isinstance(csg_meta, dict) or csg_meta.get("schema") != "csg.group_composition.v2":
-        raise ForcePackageError("force.csg_schema_not_maintained")
-    if scenario.runtime_metadata.meta_config.get("csg") != csg_meta:
-        raise ForcePackageError("force.csg_runtime_metadata_mismatch")
-    groups = _csg_groups(csg_meta)
+    # Organization evidence cannot authorize a Joint command. This bridge has
+    # no Joint admission receipt, so authority claims must stop before sealing.
+    for relationship in compiled.relationships:
+        if relationship.relationship_type == "task_authority":
+            raise ForcePackageError(
+                "force.command_authority_unauthorized:relationships."
+                f"{relationship.source}->{relationship.target}"
+            )
+    csg_meta, groups = _validated_csg_metadata(scenario)
     group = groups.get(group_id)
     if group is None:
         raise ForcePackageError(f"force.csg_group_unknown_or_duplicate:groups.{group_id}")
@@ -205,12 +303,14 @@ def qualify_force_package_against_csg(
             )
         )
 
-    geometry = csg_meta.get("geometry", {})
-    scenario_digest = _digest(scenario.merged_scenario_data)
+    snapshot = _issue_snapshot(scenario, csg_meta)
+    owner = _SNAPSHOT_OWNERS[snapshot]
+    scenario_digest = snapshot.scenario_digest
+    geometry_digest = owner.geometry_digest
     relationships_digest = _compiled_relationships_digest(compiled)
     relationship_edges = _compiled_relationship_edges(compiled)
     sorted_bindings = tuple(sorted(entity_bindings.items()))
-    return CsgForcePackageQualification(
+    qualification = CsgForcePackageQualification(
         package_ref=compiled.package_ref,
         package_identity_digest=compiled.identity_digest,
         csg_schema=csg_meta["schema"],
@@ -220,7 +320,7 @@ def qualify_force_package_against_csg(
         entity_binding_projection=tuple(sorted(entity_binding_projection)),
         scenario_digest=scenario_digest,
         embarked_inventory_digest=_digest(group.get("embarked_inventory", [])),
-        geometry_digest=_digest(geometry),
+        geometry_digest=geometry_digest,
         compiled_relationships_digest=relationships_digest,
         relationship_edges=relationship_edges,
         evidence_refs=(
@@ -229,9 +329,12 @@ def qualify_force_package_against_csg(
             f"force.relationships:{relationships_digest}",
             "scenario.csg.group_composition.v2",
             f"scenario.identity:{scenario_digest}",
-            f"scenario.csg.geometry:{_digest(geometry)}",
+            f"scenario.csg.geometry:{geometry_digest}",
         ),
+        snapshot=snapshot,
     )
+    owner.receipts.add(_qualification_evidence(qualification))
+    return qualification
 
 
 def load_qualified_csg_scenario(
@@ -248,17 +351,7 @@ def load_qualified_csg_scenario(
     compiled package identity supplied by the caller. No positions, entities,
     inventories or relationship authority are synthesized by this bridge.
     """
-    if not scenario.is_fresh():
-        raise ForcePackageError("force.csg_scenario_stale")
-    meta = scenario.merged_scenario_data.get("meta", {})
-    csg_meta = meta.get("csg", {}) if isinstance(meta, dict) else {}
-    if not isinstance(csg_meta, dict):
-        raise ForcePackageError("force.csg_schema_not_maintained")
-    if csg_meta.get("schema") != "csg.group_composition.v2":
-        raise ForcePackageError("force.csg_schema_not_maintained")
-    if scenario.runtime_metadata.meta_config.get("csg") != csg_meta:
-        raise ForcePackageError("force.csg_runtime_metadata_mismatch")
-    groups = _csg_groups(csg_meta)
+    _, groups = _validated_csg_metadata(scenario)
     qualified_ids = [qualification.group_id for qualification in qualifications]
     if not qualified_ids or len(set(qualified_ids)) != len(qualified_ids) or set(qualified_ids) != set(groups):
         raise ForcePackageError("force.csg_qualification_scope_mismatch")
@@ -267,73 +360,35 @@ def load_qualified_csg_scenario(
     package_refs = {qualification.package_ref for qualification in qualifications}
     if set(compiled_packages) != package_refs:
         raise ForcePackageError("force.csg_compiled_package_scope_mismatch")
-    scenario_digest = _digest(scenario.merged_scenario_data)
-    geometry_digest = _digest(csg_meta["geometry"])
+    scenario_digest = _fresh_scenario_digest(scenario)
+    snapshot = qualifications[0].snapshot
+    owner = _SNAPSHOT_OWNERS.get(snapshot)
+    if owner is None or owner.source is not scenario or snapshot.scenario_digest != scenario_digest:
+        raise ForcePackageError("force.csg_qualification_snapshot_mismatch")
     for qualification in qualifications:
-        sorted_bindings = tuple(sorted(qualification.entity_bindings))
-        expected_projection = tuple(sorted(qualification.entity_binding_projection))
         compiled = compiled_packages.get(qualification.package_ref)
         if (
             not isinstance(compiled, CompiledForcePackage)
             or compiled.package_ref != qualification.package_ref
             or compiled.identity_digest != qualification.package_identity_digest
-            or _compiled_relationships_digest(compiled)
-            != qualification.compiled_relationships_digest
+            or not compiled.is_fresh()
         ):
             raise ForcePackageError("force.csg_compiled_package_identity_mismatch")
-        compiled_entities = {entity.entity_id: entity for entity in compiled.entities}
-        if len(compiled_entities) != len(compiled.entities):
-            raise ForcePackageError("force.csg_compiled_package_identity_mismatch")
-        projection_entities = {row[0] for row in expected_projection}
-        csg_entities = _csg_entities(scenario, qualification.group_id)
         if (
-            qualification.entity_bindings != sorted_bindings
-            or qualification.entity_bindings_digest != _digest(sorted_bindings)
-            or len(expected_projection) != len(sorted_bindings)
-            or {(row[0], row[1]) for row in expected_projection} != set(sorted_bindings)
-            or len(projection_entities) != len(expected_projection)
-            or projection_entities != set(compiled_entities)
-        ):
-            raise ForcePackageError("force.csg_qualification_binding_identity_mismatch")
-        for generic_id, native_name, expected_type, expected_role, expected_side, expected_member_ref in expected_projection:
-            compiled_entity = compiled_entities.get(generic_id)
-            compiled_native_type = dict(compiled.assembly_type_bindings).get(expected_member_ref)
-            if (
-                compiled_entity is None
-                or compiled_entity.member_ref != expected_member_ref
-                or compiled_entity.role != expected_role
-                or compiled_entity.side != expected_side
-                or compiled_native_type != expected_type
-            ):
-                raise ForcePackageError("force.csg_qualification_binding_compiled_package_mismatch")
-            csg_entity = csg_entities.get(native_name)
-            member = csg_entity.get("csg_member") if csg_entity else None
-            if (
-                not isinstance(member, dict)
-                or csg_entity.get("type") != expected_type
-                or member.get("role") != expected_role
-                or csg_entity.get("side") != expected_side
-            ):
-                raise ForcePackageError("force.csg_qualification_binding_projection_mismatch")
-        compiled = compiled_packages.get(qualification.package_ref)
-        if (
-            not isinstance(compiled, CompiledForcePackage)
-            or compiled.package_ref != qualification.package_ref
-            or compiled.identity_digest != qualification.package_identity_digest
-            or _compiled_relationships_digest(compiled) != qualification.compiled_relationships_digest
-            or _compiled_relationship_edges(compiled) != qualification.relationship_edges
-        ):
-            raise ForcePackageError("force.csg_compiled_package_identity_mismatch")
-        group = groups[qualification.group_id]
-        if (
-            qualification.csg_schema != csg_meta["schema"]
+            qualification.snapshot is not snapshot
             or qualification.scenario_digest != scenario_digest
-            or qualification.geometry_digest != geometry_digest
-            or qualification.embarked_inventory_digest != _digest(group["embarked_inventory"])
-            or {name for _, name in sorted_bindings} != set(csg_entities)
+            or _qualification_evidence(qualification) not in owner.receipts
         ):
-            raise ForcePackageError("force.csg_qualification_snapshot_mismatch")
-    return loader.load_compiled_scenario(scenario, seed=seed)
+            raise ForcePackageError("force.csg_qualification_receipt_mismatch")
+    # Publish detached JSON from the seal, preserving the compiler's runtime
+    # DTOs and dependency contract. No domain compilation is repeated here.
+    data = snapshot.instantiate()
+    published = replace(
+        scenario,
+        merged_scenario_data=data,
+        runtime_metadata=replace(scenario.runtime_metadata, meta_config=data.get("meta", {})),
+    )
+    return loader.load_compiled_scenario(published, seed=seed)
 
 
-__all__ = ["CsgForcePackageQualification", "qualify_force_package_against_csg", "load_qualified_csg_scenario"]
+__all__ = ["CsgScenarioSnapshot", "CsgForcePackageQualification", "qualify_force_package_against_csg", "load_qualified_csg_scenario"]

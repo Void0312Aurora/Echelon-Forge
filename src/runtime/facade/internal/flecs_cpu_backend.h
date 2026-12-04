@@ -6,6 +6,11 @@
 #include "runtime/facade/internal/world_batch_compatibility_port.h"
 #include "runtime/facade/runtime_facade_internal.h"
 
+// Defined with the native branch owner; the engine type comes from the seam.
+std::unique_ptr<RuntimeFacadeNativeBranch>
+make_runtime_facade_native_branch(SimulationKernel &source, std::uint64_t step,
+                                  std::string intervention_digest, std::uint64_t horizon);
+
 // CPU reference adapter. Composition preserves WorldBatchRuntime's existing
 // layout/compatibility ABI and makes all translation into the semantic backend
 // contract explicit at one internal boundary.
@@ -14,6 +19,7 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     explicit FlecsCpuBackend(std::size_t world_count = 0);
 
     runtime::backend::Configuration configuration() const noexcept override;
+    runtime::backend::BatchFailureStatus failure_status() const override;
     void configure(const runtime::backend::ConfigureRequest &request) override;
     runtime::backend::ContentResult
     load_content(const runtime::backend::ContentRequest &request) override;
@@ -27,6 +33,10 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     runtime::backend::ExportResult
     export_state(const runtime::backend::ExportRequest &request) const override;
     runtime::backend::Diagnostics diagnostics() const override;
+    RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
+    std::unique_ptr<RuntimeFacadeNativeBranch> fork_native_branch(std::size_t world_index,
+                                                                  std::string intervention_digest,
+                                                                  std::uint64_t horizon) override;
 
     const IWorldBatchCompatibilityPort *compatibility_port() const noexcept override {
         return this;
@@ -47,5 +57,10 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
         const std::vector<std::vector<std::uint64_t>> &candidate_ids_batch) const override;
 
   private:
+    friend class runtime::facade::testing::RuntimeFacadeTestAccess;
+    // Native identity and branch forks read raw world state, which bypasses
+    // WorldBatchRuntime's own failure fence; apply the same fence here.
+    void ensure_native_branch_source_healthy() const;
     WorldBatchRuntime runtime_;
+    std::vector<std::uint64_t> native_step_sequences_;
 };

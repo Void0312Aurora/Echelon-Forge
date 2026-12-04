@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <array>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
@@ -40,6 +41,17 @@ struct Configuration {
     std::size_t world_count = 0;
     std::size_t worker_threads = 1;
     std::size_t effective_worker_threads = 1;
+};
+
+// Backend-owned failure truth.  Maintained facade callers may project this
+// record, but they must not infer recovery from an exception alone.  A
+// generation remains unusable until the backend reports a successful reset;
+// host recreation is terminal when the native owner cannot safely reset.
+struct BatchFailureStatus {
+    bool healthy = true;
+    std::uint64_t generation = 0;
+    bool requires_host_recreate = false;
+    std::string failure_reason;
 };
 
 struct ConfigureRequest {
@@ -225,6 +237,7 @@ class IWorldBatchBackend {
     virtual ~IWorldBatchBackend() = default;
 
     virtual runtime::backend::Configuration configuration() const noexcept = 0;
+    virtual runtime::backend::BatchFailureStatus failure_status() const = 0;
     virtual void configure(const runtime::backend::ConfigureRequest &request) = 0;
     virtual runtime::backend::ContentResult
     load_content(const runtime::backend::ContentRequest &request) = 0;
@@ -238,6 +251,18 @@ class IWorldBatchBackend {
     virtual runtime::backend::ExportResult
     export_state(const runtime::backend::ExportRequest &request) const = 0;
     virtual runtime::backend::Diagnostics diagnostics() const = 0;
+
+    // Native identity/branch seam.  Implementations must bind these facts to
+    // their own engine state and return a child owner with an independent
+    // state-transfer resource; a missing implementation fails closed at the
+    // facade boundary.
+    virtual RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t) const {
+        throw std::logic_error("selected backend does not expose native identity facts");
+    }
+    virtual std::unique_ptr<RuntimeFacadeNativeBranch> fork_native_branch(std::size_t, std::string,
+                                                                          std::uint64_t) {
+        throw std::logic_error("selected backend does not expose native child branches");
+    }
 
     // Quarantined adapter for legacy CPU/GPU-helper compatibility APIs. It is
     // optional and is not part of the semantic contract a resident backend

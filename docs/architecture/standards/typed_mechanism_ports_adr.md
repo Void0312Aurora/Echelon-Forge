@@ -8,7 +8,7 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
-Last verified: `2026-10-12`
+Last verified: `2026-12-03`
 
 **Status:** proposed qualification design; no production activation.
 
@@ -51,7 +51,8 @@ The minimum semantic table is: physical unit and frame are checked at the port
 edge; per-second values are integrated by the owning stateful model while
 per-tick values are explicitly marked; sampling/freshness is part of the port
 contract; state writes become visible only at the owning publication/commit
-barrier; delayed feedback names its delay window and state owner. These checks
+barrier; a delayed edge names a positive delay window and its source node as
+the state owner, whose declared state window covers that edge. These checks
 do not prove numerical calibration or timestep invariance.
 
 ## Compatibility and recursion
@@ -63,7 +64,8 @@ qualification artifact: each schema entry names its owner reference, and the
 vocabulary digest participates in the graph identity. Explicit conversion or
 estimation nodes are required when a connection would otherwise fabricate
 information. Instantaneous same-window cycles are rejected; delayed/stateful
-feedback must declare its delay and state owner. A composite exports a typed
+feedback must declare its positive edge delay and source-owned state boundary.
+A composite preserves the maximum declared node/edge delay window and exports a typed
 public port set and state/effect contract, so it can be validated as a node in
 a parent graph.
 
@@ -121,6 +123,67 @@ owner; conflicting ownership fails closed. The registry is a composition seam
 for explicit owner evidence, not the repository-wide canonical packet
 vocabulary or an executable dispatcher.
 
+## Ownership and retention audit (#292)
+
+The Cordis admitted catalog lock owns descriptor admission: `descriptor_id`,
+`owner_id`, category authorities, capabilities, implementation/version,
+provenance and trust decision. Its `lock_id`, `lock_version`, contract/schema
+versions, request/authority bindings, canonical bytes and `lock_sha256` remain
+owned by the existing native composition contracts. The lock does not define
+the Air pilot's port schema labels or their units, frames and sampling semantics.
+Native `StageNodeManifest` owns stage packet names, shards and publication
+policies; packet names alone do not define typed port compatibility. Neither
+the vocabulary nor the qualification projection replaces either native owner.
+
+| Qualification type and every field | Semantic owner and retention decision |
+| --- | --- |
+| `MechanismSchemaVocabulary.vocabulary_id`, `version` | Owner-supplied compiler namespace/revision; retain because these identify port evidence independently of catalog lock and implementation versions. |
+| `MechanismSchemaVocabulary.entries` (`schema`, `owner_ref`) | Explicit owner declarations for port labels and implementation references; retain. `owner_ref` is not a Cordis admission or trust decision. `schema_names` is a derived membership view. |
+| `MechanismSchemaVocabulary.identity_digest` | Derived frontend qualification evidence; retain its existing payload and bytes, without applying it to native canonicalization. |
+| `MechanismSchemaVocabularyRegistry.registry_id`, `version`, `vocabularies` | Compiler input view selecting explicit owner vocabularies, **not a separately persisted artifact or catalog lock**. Retain source identities/revisions, sorted by vocabulary ID. `vocabulary_id` is a compiler interface alias for `registry_id`. |
+| `MechanismSchemaVocabularyRegistry.entries`, `schema_names`, `identity_digest` | Derive the merged membership from source vocabularies, without a stored shadow entry tuple. Shared schema names require identical owners; conflicting owners fail at construction. Preserve the existing serialized `entries` view and digest for compatibility. |
+| `NativeStageContractProjection.node_id`, `authored_node` | Frontend binding and typed authoring evidence: mechanism/version, ports, statefulness, clock/delay, implementation, capabilities, backend and clock policy. Retain separately from the native owner contract. Parameters remain bound by `graph_identity_digest`. |
+| `NativeStageContractProjection.owner_contract` | Detached, frozen native snapshot; retain all selected manifest values verbatim. Never synthesize an owner manifest from authored ports. |
+| `NativeStageContractProjection.stage_node_id`, `owner_module` | Derive from `owner_contract.node_id` and `.owner_module`; remove independent storage. Retain the serialized aliases to avoid changing existing qualification hashes. |
+| `NativeStageContractProjection.identity_digest` | Derive from the existing serialized binding payload; remove independent storage so it cannot disagree with its frozen owner contract. |
+| `StageManifestQualificationProjection.graph_identity_digest` | Retain the authored graph identity, including parameters, port semantics, vocabulary revisions and edges. It is distinct from the owner snapshot identity. |
+| `StageManifestQualificationProjection.manifest_registry_digest` | Retain the existing digest of **bound** snapshots in graph-node order, including their versioned node IDs. This is not a hash of the entire runtime registry or a catalog lock. |
+| `StageManifestQualificationProjection.node_contracts`, `edge_bindings` | Retain node-to-owner evidence and authored edges, including delayed edge windows/state owners. A native manifest does not own authored graph connectivity. |
+| `StageManifestQualificationProjection.identity_digest` | Retain the existing combined qualification identity; no replacement for requested/resolved composition hashes. |
+| `StageManifestQualificationProjection.qualification_only`, `executable` | Retain explicit `true`/`false` evidence markers; they grant no scheduler admission. |
+
+The frozen owner contract retains `node_id`, `semantic_stage`, `owner_module`,
+`input_packets`, `output_packets`, `read_state_shards`, `write_state_shards`,
+`read_snapshot_policy`, `write_commit_policy`, `clock_domain`, `latency_policy`,
+`sync_policy`, `allowed_same_window_edges`, `required_barriers`,
+`event_families_emitted`, `diagnostic_trace_obligations`, `facade_visibility`
+and `adapter_projection_allowed`. Optional legacy `native_system` remains
+supplemental realized-order evidence; native manifests do not declare it.
+Snapshot validation and hashing consume the same detached values. Strict
+field/shape, publish-barrier and event checks remain necessary for caller-supplied
+mapping fixtures: the Python binding does not expose the native validator.
+Binding coverage, versioned node identity, writer conflicts and realized order
+checks validate the authored selection, which the catalog lock does not cover.
+
+Port freshness/visibility and authored numerical/publication clocks remain
+distinct from manifest read/commit, latency and facade visibility policies.
+None can be inferred from another or removed as a duplicate. The native
+manifest has no separate version counter: its versioned `node_id` and complete
+snapshot content must both remain in qualification digests. Callers reusing
+qualification evidence can supply `expected_manifest_registry_digest` from
+their expected snapshot; a different snapshot fails with
+`mechanism.native_stage_manifest_stale`, including policy changes under an
+unchanged node ID. Without an expected digest, projection qualifies only the
+supplied snapshot and makes no claim that it is the current runtime registry.
+
+Regression tests pin pre-change vocabulary, graph, node, manifest and projection
+digests, plus the existing Air seeker fixture and recursive composite identity.
+The native integration test binds an Air launch-to-observation graph to real
+`fire_control_launch.v1` and `observation_export.v1` runtime snapshots. The
+three seeker helper functions remain a bounded typed composition proof; the
+native registry does not publish individual scheduler manifests for them.
+No schema, implementation, manifest or canonicalization version is bumped.
+
 This remains a static mechanism-graph contract pilot. Qualification/shadow
 compilation and production admission are separate gates; an artifact emitted
 through the existing manifest machinery is not automatically executable.
@@ -139,5 +202,78 @@ repository-wide packet vocabulary.
 The snapshot publication seam is diagnostic only and does not install authored
 graphs into native scheduling. Cross-domain schema selection and authored-graph
 admission remain separate gates.
+
+## Second-Domain Consumer Evaluation
+
+The executable Ground evaluation is maintained in
+`python/mechanisms/ground_effects.py` and
+`tests/architecture/mechanisms/test_ground_effects_qualification.py`. It selects
+the shared native **effects/damage to observation** boundary for a Ground
+consumer. The native Ground fixture spawns `Ground_Platoon_MVP`, applies the
+existing local effects diagnostic at body coordinates `(0.2, 0.1, 0.0)` metres,
+and verifies reduced mission/survivability capability and a native
+`EffectsEvent`/`DamageReport` pair with matching target and event ancestry.
+The diagnostic call executes native code; the authored graph remains static.
+
+### Measured owner and field mapping
+
+The specified `ef_py` build exports three maintained manifests through
+`WorldBatchRuntime.maintained_stage_node_manifests()`: `fire_control_launch.v1`,
+`effects_damage.v1` and `observation_export.v1`. The Ground graph binds two of
+these actual snapshots, with two nodes, one `DamageReport` edge and two
+external inputs. It does not synthesize native contracts from Python ports.
+
+| Consumer boundary | Native owner and measured contract | Typed authoring selection |
+| --- | --- | --- |
+| Ground effects resolution | `effects_damage.v1`, owned by `src/core/engine/simulation_kernel_damage_debug_api.cpp`; inputs `EffectsEvent`, `MunitionLifecyclePacket`; outputs include `DamageReport`; reads `engagement`, `physics`, `damage`; writes `damage` | External `event` (effect) and `munition` (truth) ports; `report` effect output. The shared native effects router handles the Ground target. |
+| Damage observation | `observation_export.v1`, owned by `src/runtime/facade/runtime_facade.cpp`; inputs include `DamageReport`; outputs include `ObservationBatchPacket`; reads `engagement`, `damage`, `observation`; writes `observation` | `damage` effect input connected to `report`; `packet` agent-observation output. Other native packet inputs/outputs remain outside this bounded authored selection. |
+| Publication policies | Effects: `committed`, `window_commit`, `event_driven_effects_resolution`, barrier `window_commit`. Observation: `committed`, `export_only`, `window_export`, barriers `window_commit`, `export` | Authored `window` clock denotes publication. Complete native policies, latency, synchronization, event families and trace obligations remain verbatim in the detached projection. |
+| Compound packet semantics | Native packet owners retain field units, frames, target identity, damage deltas and event ancestry | Existing native packet names are vocabulary labels. Whole packets have no single unit/frame; this evaluation supplies no new field-level conversion, freshness guarantee or numerical calibration. |
+
+The four Ground vocabulary entries retain the shared native owners' packet
+names and source references. Merging them with the existing six Air perception
+entries produces a ten-schema registry. Tests compile both domains together,
+check identical registry/graph identities under reordered inputs, bind vocabulary
+revision changes into graph identity, and reject conflicting ownership in either
+direction before compilation. Native projection additionally checks the measured
+owner modules and port-to-packet membership. Tests pin Ground graph/registry/
+manifest/projection digests and reject changed native policy under the same node
+ID using `expected_manifest_registry_digest`. Existing Air fixtures, native
+elapsed-time/fault proof, vocabulary versions and pinned graph/composite hashes
+remain unchanged; no existing schema or canonicalization version is bumped.
+
+### Gaps and disposition
+
+Native composition evidence confirms installed `GroundDamageStateUpdate` and
+`GroundInfantryMovement` contributions. Their maintained sources are
+`src/systems/domains/ground/damage_system_ground.h` and
+`src/systems/domains/ground/movement_system.h`. The former updates `Health`,
+`PlatformDamageState` and `GroundPlatformDamageState`; the latter owns
+`Transform`/`Velocity` and reads `KeyEntity`, `MissionCommand` and
+`GroundInfantryCapability`, plus environment queries. Movement does not consume
+the damage capability, so registration order cannot justify a damage-to-movement
+port edge. Neither dedicated Ground stage has a `StageNodeManifest` entry.
+The inspected Naval motion, damage and logistics contributions also lack
+dedicated entries. The successful Ground projection therefore covers the shared
+effects/observation owners; it grants no qualification to those dedicated ticks.
+
+The selected Ground bootstrap route is bounded and uncalibrated. A successful
+hit/report does not establish Ground warhead mechanism-load admission, mobility
+degradation or general damage realism. Projection does not establish complete
+native packet closure, realized Flecs order for source-module bindings, clock
+enforcement, rollback, or execution of the authored graph.
+Raw diagnostic events/reports currently leave `producer_node_id` empty; the
+facade packet export normalizer supplies `effects_damage.v1`. The Ground
+diagnostic test verifies native types, target identity and event ancestry; it
+does not demonstrate delivery of that diagnostic report through the facade or
+an end-to-end executed authored edge.
+
+**Disposition: broader production admission is not justified.** Retain the graph
+frontend as a static qualification/authoring seam. The second-domain evaluation
+demonstrates vocabulary composition and shared native contract projection;
+dedicated stage manifests and owner-reviewed runtime graph lowering, scheduler,
+clock/barrier and failure evidence remain prerequisites for broader admission.
+Lifecycle stays `proposed`; projections remain `qualification_only=true` and
+`executable=false`.
 
 See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.

@@ -253,6 +253,11 @@ class LeaderBatchedVecEnv(DummyVecEnv):
         self._reset_options()
         return self._obs_from_buf()
 
+    def batch_failure_status(self) -> Any:
+        if self._shared_execution_group is None:
+            raise RuntimeError("LeaderBatchedVecEnv has no shared native batch runtime")
+        return self._shared_execution_group.batch_failure_status()
+
     def close(self):
         try:
             if self._shared_execution_group is not None:

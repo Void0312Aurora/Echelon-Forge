@@ -27,6 +27,7 @@ import {
     clearMapGroup,
     clearNavGroup,
     clearUnitVisuals,
+    frameFocusedUnitIn3D,
     getOrSpawnUnit,
     removeUnitVisual,
     updateUnit,
@@ -35,6 +36,7 @@ import { ensureSceneGeometry } from './scene-geometry.js';
 import { applyIllumination } from './illumination.js';
 import {
     clearErrorBanner,
+    isStowedInventoryUnit,
     renderAssetRegistryOptions,
     renderMissionStatus,
     renderProfileOptions,
@@ -343,6 +345,7 @@ export function initSession() {
         renderMissionStatus(state.mission_status);
         updateTacticalTrailHistory(state.units);
 
+        const hadUnitsBefore = vizState.units.size > 0;
         const activeIds = new Set();
 
         state.units.forEach(uData => {
@@ -363,8 +366,24 @@ export function initSession() {
                 removeUnitVisual(id);
             }
         });
-        if (vizState.focusedId === null && vizState.units.size > 0) {
-            vizState.focusedId = Array.from(vizState.units.keys())[0];
+        const preferredFocusName = String(vizState.currentProfileUiDefaults?.focus_unit || '').trim().toLowerCase();
+        if ((!hadUnitsBefore || vizState.focusedId === null) && vizState.units.size > 0) {
+            const allUnits = Array.from(vizState.units.values());
+            const preferred = preferredFocusName
+                ? allUnits.find((u) => String(u?.data?.name || '').trim().toLowerCase() === preferredFocusName)
+                : null;
+            const firstActive = allUnits.find((u) => !isStowedInventoryUnit(u?.data));
+            const chosen = preferred || (vizState.focusedId !== null ? vizState.units.get(vizState.focusedId) : null) || firstActive || allUnits[0];
+            if (chosen) {
+                if (vizState.focusedId !== chosen.id) {
+                    vizState.focusedId = chosen.id;
+                    vizState.chaseTargetPrev = null;
+                }
+                updateFocusedTelemetry(chosen.data);
+                if (vizState.presentationMode === '3D') {
+                    frameFocusedUnitIn3D();
+                }
+            }
         }
         renderUnitList();
     });

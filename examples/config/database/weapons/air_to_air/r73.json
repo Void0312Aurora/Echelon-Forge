@@ -1,0 +1,43 @@
+{
+    "name": "R-73",
+    "type": "Missile",
+    "mass_kg": 105.0,
+    "flight_model": {
+        "max_speed": 850.0
+    },
+    "guidance": {
+        "type": "IR"
+    },
+    "warhead": {
+        "type": "ContinuousRod",
+        "synthetic": true,
+        "provenance": "Tier C public warhead type/mass; uncalibrated engineering-proxy effects",
+        "mass_kg": 8.0
+    },
+    "fuze": {
+        "type": "radar_proximity",
+        "synthetic": true,
+        "provenance": "Tier C baseline R-73 radar proximity with impact backup; runtime trigger geometry, delay and reliability use uncalibrated engine defaults (engineering proxies)"
+    },
+    "_provenance": {
+        "tier": "C",
+        "sources": [
+            "database/research/equipment/catalog/weapon/air-to-air/r-73/r-73/README.md",
+            "p5-ru-weapon-r73-roe",
+            "p5-ru-weapon-r73-globalsecurity"
+        ],
+        "parameters": {
+            "mass_kg": {"tier": "C", "value_basis": "public_sourced", "note": "105 kg launch mass; rail excluded"},
+            "length_m": {"tier": "C", "value": 2.90, "value_basis": "public_sourced", "note": "Public range 2.90-2.93 m; metadata only"},
+            "diameter_m": {"tier": "C", "value": 0.17, "value_basis": "public_sourced", "note": "170 mm simulation envelope; metadata only"},
+            "flight_model.max_speed": {"tier": "C", "value_basis": "engineering_proxy", "note": "Mach 2.5 class converted using reference sound speed 340 m/s; 850 m/s is a constant-speed proxy, not an atmosphere-dependent performance model"},
+            "warhead": {"tier": "C", "value_basis": "public_sourced", "note": "Continuous-rod HE fragmentation; 8.0 kg is the upper public bound of 7.4-8.0 kg; effects use uncalibrated engine defaults"},
+            "guidance.type": {"tier": "C", "value_basis": "public_sourced", "note": "Passive infrared; detailed seeker/IRCCM and maneuver parameters are not authored"},
+            "fuze.type": {"tier": "C", "value_basis": "public_sourced", "note": "Radar proximity plus impact backup; excludes R-73EL laser variant"}
+        },
+        "modeling_notes": [
+            "Tier C public-source content scaffold, not calibrated engagement or kill-probability authority.",
+            "Unauthored flight, seeker, warhead and fuze coefficients retain engine defaults as engineering proxies; no unsupported numerical estimates are supplied."
+        ]
+    }
+}

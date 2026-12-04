@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import math
+import hashlib
+import json
 from dataclasses import replace
 
 import pytest
@@ -8,13 +10,16 @@ import pytest
 from python.content.platform_blueprint import (
     HardpointContract,
     LegacyUnitProjection,
+    LEGACY_UNIT_PROJECTION_VERSION,
     LoadoutSelection,
     ModuleRecord,
     ModuleSelection,
     PlatformAssemblyError,
     PlatformBlueprint,
+    bind_native_platform_definition,
     resolve_platform_assembly,
     lower_to_legacy_unit_definition,
+    validate_legacy_unit_projection,
 )
 
 
@@ -374,7 +379,7 @@ def test_legacy_projection_requires_explicit_loadout_path(blueprint, modules) ->
     assert lowered["default_loadout"]["1"] == "Aim120"
 
 
-def test_legacy_projection_rejects_multi_store_quantity_until_native_contract_exists(
+def test_legacy_projection_preserves_multi_store_quantity(
     blueprint, modules
 ) -> None:
     loadout_blueprint = replace(
@@ -419,5 +424,51 @@ def test_legacy_projection_rejects_multi_store_quantity_until_native_contract_ex
         slot_paths=(("propulsion", "propulsion"), ("primary_sensor", "sensor")),
         loadout_paths=(("station_1", "default_loadout.1"),),
     )
-    with pytest.raises(PlatformAssemblyError, match="native_loadout_quantity_unsupported"):
-        lower_to_legacy_unit_definition(plan, projection, modules=loadout_modules)
+    lowered = lower_to_legacy_unit_definition(plan, projection, modules=loadout_modules)
+    assert lowered["default_loadout"]["1"] == ["Aim120", "Aim120"]
+
+
+def test_projection_snapshot_is_frozen_and_digest_matches_legacy_json(blueprint, modules) -> None:
+    native_modules = {
+        key: replace(module, native_ref=key, content_digest=f"digest:{key}")
+        for key, module in modules.items()
+    }
+    plan = resolve_platform_assembly(
+        assembly_id="snapshot.v1", blueprint=blueprint, selections=_selections(), modules=native_modules,
+    )
+    definition = {"name": "Snapshot", "type": "Aircraft", "bindings": {
+        selection.slot: selection.module_ref for selection in _selections()
+    }, "nested": {"array": [1, {"value": 2}]}}
+    paths = [[selection.slot, f"bindings.{selection.slot}"] for selection in _selections()]
+    projection = LegacyUnitProjection(plan.blueprint_ref, definition, slot_paths=paths)
+    lowered = lower_to_legacy_unit_definition(plan, projection, modules=native_modules)
+    assert lowered == definition
+    expected = hashlib.sha256(json.dumps(
+        lowered, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+    ).encode()).hexdigest()
+    definition["nested"]["array"][1]["value"] = 99
+    paths[0][1] = "unknown"
+    assert validate_legacy_unit_projection(plan, projection, modules=native_modules) == expected
+    with pytest.raises(TypeError):
+        projection.definition["nested"]["array"][1]["value"] = 99
+    # Replacing even an unmapped field must not reuse the previous digest.
+    object.__setattr__(projection, "definition", {**lowered, "type": "Ground"})
+    with pytest.raises(PlatformAssemblyError, match="native_definition_projection_mismatch"):
+        validate_legacy_unit_projection(plan, projection, modules=native_modules)
+
+
+def test_legacy_json_converter_explicit_version_is_enforced_on_import_and_export() -> None:
+    blueprint = PlatformBlueprint("legacy.ground", "1", "Ground", slots=())
+    plan = resolve_platform_assembly(assembly_id="legacy.import.v1", blueprint=blueprint, modules={}, selections=())
+    definition = {"name": "LegacyGround", "type": "Ground", "default_loadout": {"1": ["A", "B"]}}
+    projection = LegacyUnitProjection(plan.blueprint_ref, definition, schema_version=LEGACY_UNIT_PROJECTION_VERSION)
+    assert lower_to_legacy_unit_definition(plan, projection, modules={}) == definition
+    bound = bind_native_platform_definition(plan=plan, blueprint=blueprint, modules={}, projection=projection)
+    assert bound.definition["default_loadout"]["1"] == ("A", "B")
+    with pytest.raises(PlatformAssemblyError, match="legacy_projection_version_unsupported"):
+        replace(projection, schema_version="echelon_forge.legacy_unit_projection.v2")
+    object.__setattr__(projection, "schema_version", "unsupported")
+    with pytest.raises(PlatformAssemblyError, match="legacy_projection_version_unsupported"):
+        lower_to_legacy_unit_definition(plan, projection, modules={})
+    with pytest.raises(PlatformAssemblyError, match="legacy_projection_version_unsupported"):
+        bind_native_platform_definition(plan=plan, blueprint=blueprint, modules={}, projection=projection)

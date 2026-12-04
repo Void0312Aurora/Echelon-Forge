@@ -22,6 +22,9 @@ from python.experiment.resolved_input_lock import (
     join_run_receipt,
     join_run_receipt_path,
     project_compiled_scenario_dependencies,
+    project_native_composition_evidence,
+    canonical_json_bytes,
+    _completion_evidence_is_structurally_complete,
 )
 from python.scenario.compiler import ScenarioCompiler
 from python.tasking_contracts.failure_domains import (
@@ -172,6 +175,7 @@ def test_comparison_rechecks_joined_world_scope_and_coverage(changed):
     if changed == "scope":
         document["completion_evidence"]["world_scope"]["bindings"][0]["world_id"] = "other-world"
     elif changed == "native":
+        document["native_runtime"]["receipt_world_bindings"] = _native()["receipt_world_bindings"]
         document["native_runtime"]["receipt_world_bindings"][0]["world_id"] = "other-world"
     else:
         document["completion_evidence"]["outcome"]["worlds"].pop()
@@ -508,3 +512,381 @@ def test_host_published_receipt_path_requires_canonical_owner_bytes(tmp_path) ->
             native_runtime=_native(),
             outcome=outcome,
         )
+
+
+def test_policy_axis_only_permits_policy_keys_in_training_configuration():
+    registry = _registry()
+    left = _completed_lock(_experiment(), registry, policy={"id": "a"})
+    from dataclasses import replace
+
+    right_experiment = replace(_experiment(), config=ConfigComposition(
+        "air_base_v1", {"n_envs": 2, "policy": "b", "policy_kwargs": {"net_arch": [16]}}))
+    right = _completed_lock(right_experiment, registry, policy={"id": "b"})
+    assert compare_resolved_input_locks(left, right, intentional_axes=frozenset({"policy"})).comparable
+    changed_budget = replace(_experiment(), config=ConfigComposition(
+        "air_base_v1", {"n_envs": 2, "policy": "b", "total_timesteps": 999}))
+    changed = _completed_lock(changed_budget, registry, policy={"id": "b"})
+    result = compare_resolved_input_locks(left, changed, intentional_axes=frozenset({"policy"}))
+    assert not result.comparable
+    assert "config" in result.differences
+
+
+def test_policy_axis_permits_nested_hyperparameters_policy_kwargs_only():
+    from dataclasses import replace
+
+    registry = _registry()
+    left = _completed_lock(
+        replace(
+            _experiment(),
+            config=ConfigComposition(
+                "air_base_v1",
+                {
+                    "n_envs": 2,
+                    "policy": "MultiInputPolicy",
+                    "hyperparameters": {
+                        "learning_rate": 3e-4,
+                        "policy_kwargs": {"net_arch": [64, 64]},
+                    },
+                },
+            ),
+        ),
+        registry,
+        policy={"id": "a"},
+    )
+    right = _completed_lock(
+        replace(
+            _experiment(),
+            config=ConfigComposition(
+                "air_base_v1",
+                {
+                    "n_envs": 2,
+                    "policy": "SquashedMultiInputPolicy",
+                    "hyperparameters": {
+                        "learning_rate": 3e-4,
+                        "policy_kwargs": {"net_arch": [128, 128]},
+                    },
+                },
+            ),
+        ),
+        registry,
+        policy={"id": "b"},
+    )
+    assert compare_resolved_input_locks(left, right, intentional_axes=frozenset({"policy"})).comparable
+
+    changed_lr = _completed_lock(
+        replace(
+            _experiment(),
+            config=ConfigComposition(
+                "air_base_v1",
+                {
+                    "n_envs": 2,
+                    "policy": "SquashedMultiInputPolicy",
+                    "hyperparameters": {
+                        "learning_rate": 1e-4,
+                        "policy_kwargs": {"net_arch": [128, 128]},
+                    },
+                },
+            ),
+        ),
+        registry,
+        policy={"id": "b"},
+    )
+    result = compare_resolved_input_locks(left, changed_lr, intentional_axes=frozenset({"policy"}))
+    assert not result.comparable
+    assert "config" in result.differences
+
+def _complete_outcome():
+    return build_batch_outcome(
+        batch_generation_ref="g1", operation_ref="op1", operation="step",
+        worlds=(WorldOutcome(0, WorldState.COMPLETED, True),
+                WorldOutcome(1, WorldState.COMPLETED, True)),
+        expected_world_indices=frozenset({0, 1}),
+    )
+
+
+def _receipt_case(tmp_path):
+    """Synthetic owner-contract bytes exercise the file trust boundary."""
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    native = _native()
+    topology = {"contract": "echelon_forge.cpu_scheduler_topology.v1", "nodes": ["fixture"]}
+    native["realized_topology_digest"] = hashlib.sha256(canonical_json_bytes(topology)).hexdigest()
+    documents = {
+        "topology": {"sha256": native["realized_topology_digest"], "topology": topology},
+        "world_scope": {"schema_version": "echelon_forge.runtime_world_scope_binding.v1",
+                        "world_bindings": native["receipt_world_bindings"]},
+    }
+    payload = _receipt(candidate)["payload"]
+    refs = []
+    paths = {}
+    for kind, name, media in (
+        ("topology", "runtime-cpu-scheduler-topology", "runtime-cpu-scheduler-topology"),
+        ("world_scope", "runtime-world-scope-binding", "runtime-world-scope-binding"),
+    ):
+        raw = canonical_json_bytes(documents[kind])
+        digest = hashlib.sha256(raw).hexdigest()
+        path = tmp_path / (kind + ".json")
+        path.write_bytes(raw)
+        paths[kind] = path
+        native[kind + "_artifact_digest"] = digest
+        refs.append({"name": name, "digest": digest, "size": len(raw),
+                     "media_type": "application/vnd.echelon-forge." + media + ".v1+json",
+                     "availability": "durable", "retention_class": "run-retained",
+                     "retrieval_location": "ledger://blob-" + digest})
+    payload["results"]["output_artifacts"] = sorted(refs, key=lambda item: item["name"])
+    receipt = build_run_receipt(**payload)
+    paths["receipt"] = tmp_path / "receipt.json"
+    paths["receipt"].write_bytes(canonical_json_bytes(receipt))
+    return candidate, native, receipt, paths
+
+
+def _join_case(case):
+    candidate, native, _, paths = case
+    return join_run_receipt_path(
+        candidate, receipt_path=paths["receipt"], native_runtime=native, outcome=_complete_outcome(),
+        native_topology_path=paths["topology"], native_world_scope_path=paths["world_scope"],
+    )
+
+
+def test_new_projection_checks_then_removes_receipt_copies_and_reads_historical_schema():
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    completed = _completed_lock(_experiment(), _registry())
+    document = completed.as_dict()
+    binding = document["completion_evidence"]["receipt_binding"]
+    legacy_native = document["native_runtime"]
+    legacy_native.update(binding)
+    legacy_native["receipt_binding"] = dict(binding)
+    legacy_native["receipt_world_bindings"] = document["completion_evidence"]["world_scope"]["bindings"]
+    historical = ResolvedInputLock(document, candidate.digest)
+    assert historical.as_dict() == document  # Old v1 fields remain readable.
+    # A serialized projection cannot carry proof of an owner validator call.
+    assert not compare_resolved_input_locks(historical, historical).comparable
+    joined = join_run_receipt(
+        historical, receipt=_receipt(candidate), native_runtime=legacy_native, outcome=_complete_outcome())
+    projected = joined.as_dict()["native_runtime"]
+    assert not (set(binding) | {"receipt_binding", "receipt_world_bindings"}) & set(projected)
+    assert joined.digest == candidate.digest
+    assert compare_resolved_input_locks(joined, joined).comparable
+    assert legacy_native["receipt_binding"] == binding  # Caller is detached, not mutated.
+
+
+def test_fully_shaped_synthetic_completion_claim_requires_owner_rejoin():
+    completed = _completed_lock(_experiment(), _registry())
+    forged = ResolvedInputLock(completed.as_dict(), completed.digest)
+    assert _completion_evidence_is_structurally_complete(forged.document["completion_evidence"])
+    assert compare_resolved_input_locks(forged, forged).differences == ("completion_evidence",)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("host_boot_id", "other-boot"), ("incarnation_epoch", "99"), ("world_epoch", "99"),
+    ("world_ids", ["world-1", "other-world"]), ("bindings", []),
+])
+def test_completion_structure_rejects_changed_world_identities(field, value):
+    document = _completed_lock(_experiment(), _registry()).as_dict()
+    document["completion_evidence"]["world_scope"][field] = value
+    assert not _completion_evidence_is_structurally_complete(document["completion_evidence"])
+
+
+@pytest.mark.parametrize("field,value", [
+    ("host_boot_id", "other-boot"), ("incarnation_epoch", "99"), ("world_epoch", "99"),
+    ("world_ids", ["world-1", "other-world"]),
+])
+def test_rehashed_receipt_cannot_change_native_world_identity(field, value):
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    payload = _receipt(candidate)["payload"]
+    if field in {"host_boot_id", "incarnation_epoch"}:
+        payload[field] = value
+    elif field == "world_epoch":
+        payload["execution_scope"]["epochs"]["world"] = value
+    else:
+        payload["execution_scope"]["world_ids"] = sorted(value)
+    with pytest.raises(InputLockError, match="world_.*mismatch"):
+        join_run_receipt(candidate, receipt=build_run_receipt(**payload),
+                         native_runtime=_native(), outcome=_complete_outcome())
+
+
+@pytest.mark.parametrize("kind", ["receipt", "topology", "world_scope"])
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_file_join_rejects_missing_or_corrupt_owner_artifacts(tmp_path, kind, damage):
+    case = _receipt_case(tmp_path)
+    path = case[3][kind]
+    if damage == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(b"corrupt")
+    with pytest.raises(InputLockError, match="(unreadable|artifact_mismatch)"):
+        _join_case(case)
+
+
+@pytest.mark.parametrize("kind", ["topology", "world_scope"])
+def test_file_join_requires_claimed_artifact_paths(tmp_path, kind):
+    candidate, native, _, paths = _receipt_case(tmp_path)
+    kwargs = {"native_topology_path": paths["topology"],
+              "native_world_scope_path": paths["world_scope"]}
+    kwargs.pop("native_" + kind + "_path")
+    with pytest.raises(InputLockError, match=kind + "_artifact_required"):
+        join_run_receipt_path(candidate, receipt_path=paths["receipt"], native_runtime=native,
+                              outcome=_complete_outcome(), **kwargs)
+
+
+@pytest.mark.parametrize("field", ["realized_topology_digest", "topology_artifact_digest",
+                                   "world_scope_artifact_digest"])
+def test_file_join_rejects_changed_topology_or_scope_digest(tmp_path, field):
+    case = _receipt_case(tmp_path)
+    case[1][field] = "f" * 64
+    with pytest.raises(InputLockError, match="(topology|world_scope)_.*mismatch"):
+        _join_case(case)
+
+
+@pytest.mark.parametrize("kind", ["topology", "world_scope"])
+@pytest.mark.parametrize("field,value", [("media_type", "wrong"), ("retention_class", "evidence-short"),
+                                       ("availability", "missing"), ("size", 1)])
+def test_file_join_rejects_changed_artifact_metadata(tmp_path, kind, field, value):
+    candidate, native, receipt, paths = case = _receipt_case(tmp_path)
+    name = "runtime-cpu-scheduler-topology" if kind == "topology" else "runtime-world-scope-binding"
+    artifact = next(a for a in receipt["payload"]["results"]["output_artifacts"] if a["name"] == name)
+    artifact[field] = value
+    paths["receipt"].write_bytes(canonical_json_bytes(build_run_receipt(**receipt["payload"])))
+    with pytest.raises(InputLockError, match=kind + "_(binding|artifact)_mismatch"):
+        _join_case(case)
+
+
+@pytest.mark.parametrize("kind", ["topology", "world_scope"])
+def test_rehashed_artifact_still_requires_native_identity(tmp_path, kind):
+    _, native, receipt, paths = case = _receipt_case(tmp_path)
+    document = json.loads(paths[kind].read_bytes())
+    if kind == "topology":
+        document["sha256"] = "f" * 64
+    else:
+        document["world_bindings"][0]["world_id"] = "other-world"
+    raw = canonical_json_bytes(document)
+    paths[kind].write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    native[kind + "_artifact_digest"] = digest
+    name = "runtime-cpu-scheduler-topology" if kind == "topology" else "runtime-world-scope-binding"
+    artifact = next(a for a in receipt["payload"]["results"]["output_artifacts"] if a["name"] == name)
+    artifact.update(digest=digest, size=len(raw))
+    paths["receipt"].write_bytes(canonical_json_bytes(build_run_receipt(**receipt["payload"])))
+    with pytest.raises(InputLockError, match=kind + "_identity_mismatch"):
+        _join_case(case)
+
+
+@pytest.mark.parametrize("state", ["partial", "unknown", "failed_receipt"])
+def test_partial_or_unknown_evidence_never_promotes_to_completed(state):
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    worlds = (WorldOutcome(0, WorldState.COMPLETED, True),)
+    if state == "unknown":
+        worlds += (WorldOutcome(1, WorldState.UNKNOWN_AFTER_FAULT, None, "fault"),)
+    if state == "failed_receipt":
+        outcome = _complete_outcome()
+    else:
+        outcome = build_batch_outcome(
+            batch_generation_ref="g1", operation_ref="op1", operation="step",
+            worlds=worlds, expected_world_indices=frozenset({0, 1}))
+    receipt = _receipt(candidate)
+    if state == "failed_receipt":
+        receipt["payload"]["terminal_state"] = "failed"
+        receipt = build_run_receipt(**receipt["payload"])
+    joined = join_run_receipt(candidate, receipt=receipt, native_runtime=_native(), outcome=outcome)
+    assert joined.status == "unknown"
+    evidence = joined.as_dict()["completion_evidence"]
+    assert not _completion_evidence_is_structurally_complete(evidence)
+    assert not compare_resolved_input_locks(joined, joined).comparable
+
+
+@pytest.mark.parametrize("change", ["receipt_digest", "input_digest"])
+@pytest.mark.parametrize("file_bound", [False, True])
+def test_join_rejects_receipt_and_input_digest_mismatch(tmp_path, change, file_bound):
+    candidate, native, receipt, paths = _receipt_case(tmp_path)
+    if change == "receipt_digest":
+        receipt["payload_sha256"] = "f" * 64
+    else:
+        receipt["payload"]["inputs"]["artifacts"]["resolved_input_lock"] = "f" * 64
+        receipt = build_run_receipt(**receipt["payload"])
+    paths["receipt"].write_bytes(canonical_json_bytes(receipt))
+    with pytest.raises(ValueError, match="(digest mismatch|receipt_input_binding_mismatch)"):
+        if file_bound:
+            _join_case((candidate, native, receipt, paths))
+        else:
+            join_run_receipt(candidate, receipt=receipt, native_runtime=native, outcome=_complete_outcome())
+
+
+@pytest.mark.parametrize("location", ["top_level", "binding"])
+@pytest.mark.parametrize("generation", ["0", "99"])
+def test_stale_writer_generation_is_rejected(location, generation):
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    receipt = _receipt(candidate)
+    native = _native()
+    if location == "binding":
+        native["receipt_binding"] = _completed_lock(
+            _experiment(), _registry()).as_dict()["completion_evidence"]["receipt_binding"]
+        native["receipt_binding"]["writer_generation"] = generation
+    else:
+        native["writer_generation"] = generation
+    with pytest.raises(InputLockError, match="receipt_binding_mismatch"):
+        join_run_receipt(candidate, receipt=receipt, native_runtime=native, outcome=_complete_outcome())
+
+
+def test_stale_generation_drift_requires_fresh_owner_receipt_binding():
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    receipt = _receipt(candidate)
+    native = _native()
+    native["writer_generation"] = receipt["payload"]["writer_generation"]
+    receipt["payload"]["writer_generation"] = str(int(native["writer_generation"]) + 1)
+    receipt = build_run_receipt(**receipt["payload"])
+    with pytest.raises(InputLockError, match="native_receipt_binding_mismatch:writer_generation"):
+        join_run_receipt(candidate, receipt=receipt, native_runtime=native, outcome=_complete_outcome())
+    native["writer_generation"] = receipt["payload"]["writer_generation"]
+    assert join_run_receipt(candidate, receipt=receipt, native_runtime=native,
+                            outcome=_complete_outcome()).status == "completed"
+
+
+def test_mapping_and_file_join_each_validate_owner_receipt_once(tmp_path, monkeypatch):
+    import python.experiment.resolved_input_lock as module
+
+    candidate, native, receipt, _ = case = _receipt_case(tmp_path)
+    calls = []
+    original = module._validate_run_receipt_document
+
+    def counted(value):
+        calls.append(value)
+        return original(value)
+
+    monkeypatch.setattr(module, "_validate_run_receipt_document", counted)
+    direct = join_run_receipt(candidate, receipt=receipt, native_runtime=native, outcome=_complete_outcome())
+    assert len(calls) == 1
+    file_bound = _join_case(case)
+    assert len(calls) == 2
+    assert file_bound.as_dict() == direct.as_dict()
+    assert compare_resolved_input_locks(file_bound, direct).comparable
+    assert len(calls) == 2  # Comparison never reinterprets the receipt schema.
+
+
+def test_native_topology_deduplicates_bytes_without_caching_across_calls(monkeypatch):
+    from types import SimpleNamespace
+    import python.experiment.resolved_input_lock as module
+
+    topology = {"contract": "echelon_forge.cpu_scheduler_topology.v1", "nodes": ["fixture"]}
+    raw = canonical_json_bytes({"topology": topology,
+                                "sha256": hashlib.sha256(canonical_json_bytes(topology)).hexdigest()}).decode()
+    result = SimpleNamespace(
+        available=True, cpu_scheduler_topology_json=[raw, raw],
+        evidence=SimpleNamespace(world_instances=[0, 1], resolved_manifest_sha256="1" * 64,
+                                 executable_graph_sha256="2" * 64, evidence_sha256="3" * 64,
+                                 host_mode="native_cpp"))
+    original = module.json.loads
+    calls = []
+
+    def counted(value, *args, **kwargs):
+        calls.append(value)
+        return original(value, *args, **kwargs)
+
+    monkeypatch.setattr(module.json, "loads", counted)
+    assert project_native_composition_evidence(result)["realized_topology_digest"]
+    assert len(calls) == 1
+    result.cpu_scheduler_topology_json[1] = raw.replace('"sha256":"', '"sha256":"f')
+    with pytest.raises(InputLockError, match="native_topology_identity_mismatch"):
+        project_native_composition_evidence(result)
+    result.cpu_scheduler_topology_json = [raw]
+    with pytest.raises(InputLockError, match="native_topology_scope_incomplete"):
+        project_native_composition_evidence(result)
+

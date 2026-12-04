@@ -15,6 +15,7 @@ from python.content.platform_blueprint import (  # noqa: E402
   ModuleRecord,
   ModuleSelection,
   PlatformBlueprint,
+  bind_native_platform_definition,
   resolve_platform_assembly,
 )
 from python.content.platform_blueprint_adapter import (  # noqa: E402
@@ -317,11 +318,14 @@ def test_platform_adapter_compares_against_actual_native_factory_plan() -> None:
     slot_paths=tuple((slot, slot) for slot in ("airframe", "sensor", "command", "data", "health")),
   )
   factory_plan = ef_py.WorldBatchRuntime(1).resolve_factory_platform_spawn_plan(0, "Aircraft")
+  native_definition = bind_native_platform_definition(
+    plan=plan, blueprint=blueprint, modules=modules, projection=projection,
+  )
   expanded = to_expanded_typed_platform_request(
     plan=plan,
     blueprint=blueprint,
     modules=modules,
-    projection=projection,
+    native_definition=native_definition,
     source_type_name="Aircraft",
     request_id="fixture:native-aircraft",
     placement=SpawnPlacement(entity_name="Aircraft"),

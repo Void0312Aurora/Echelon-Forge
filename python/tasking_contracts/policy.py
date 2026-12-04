@@ -187,8 +187,17 @@ def load_policy_checkpoint(
 
 @dataclass(frozen=True)
 class _AdmissionValidationToken:
-    """Private snapshot binding an admission marker to its validated fields."""
+    """In-process bug-detection receipt, not a secret or a security capability.
 
+    Bind the complete descriptor and owner binding to the admission snapshot.
+    This catches accidental construction, dataclass replacement and stale reuse.
+    External bytes never supply this token; same-process code can manufacture
+    it or mutate Python objects and is trusted. See the Policy ADR threat model.
+    """
+
+    policy: PolicyDescriptor
+    binding: AgentBinding
+    schema_version: str
     admitted: bool
     policy_id: str
     diagnostics: tuple[str, ...]
@@ -261,6 +270,7 @@ class PolicyAdmission:
     )
 
     def as_dict(self) -> dict[str, object]:
+        # Evidence only: serialized admission is never a transferable receipt.
         return {
             "schema_version": self.schema_version,
             "admitted": self.admitted,
@@ -270,6 +280,71 @@ class PolicyAdmission:
             "observation_view_ref": self.observation_view_ref,
             "observation_view_schema_version": self.observation_view_schema_version,
         }
+
+
+def validate_policy_admission(
+    policy: PolicyDescriptor,
+    admission: PolicyAdmission,
+    *,
+    binding: AgentBinding | None = None,
+) -> AgentBinding:
+    """Check receipt consistency, without repeating owner catalogue negotiation.
+
+    A changed descriptor or owner binding needs a fresh ``admit_policy`` call.
+    This receipt has no revocation service: live rights remain the action
+    owner's per-decision responsibility. It does not authenticate Python code.
+    """
+    if not isinstance(policy, PolicyDescriptor) or not isinstance(admission, PolicyAdmission):
+        raise TypeError("policy admission requires PolicyDescriptor and PolicyAdmission")
+    if not admission.admitted or admission.policy_id != policy.policy_id:
+        raise ValueError("policy.runtime_binding_not_admitted")
+    marker = admission._validation_marker
+    if not isinstance(marker, _AdmissionValidationToken):
+        raise ValueError("policy.runtime_binding_admission_not_owner_validated")
+    expected = _AdmissionValidationToken(
+        policy=marker.policy,
+        binding=marker.binding,
+        schema_version=admission.schema_version,
+        admitted=admission.admitted,
+        policy_id=admission.policy_id,
+        diagnostics=admission.diagnostics,
+        checkpoint=admission.checkpoint,
+        observation_view_ref=admission.observation_view_ref,
+        observation_view_schema_version=admission.observation_view_schema_version,
+    )
+    if admission.schema_version != SCHEMA_VERSION or marker != expected:
+        raise ValueError("policy.runtime_binding_admission_not_owner_validated")
+    if admission.checkpoint != policy.checkpoint:
+        raise ValueError("policy.runtime_binding_checkpoint_mismatch")
+    if marker.policy != policy:
+        raise ValueError("policy.runtime_binding_policy_mismatch")
+    if binding is not None and marker.binding != binding:
+        raise ValueError("policy.runtime_binding_owner_binding_mismatch")
+    return marker.binding
+
+
+def _validate_action_bounds(bounds: Sequence[tuple[float, float]]) -> None:
+    for pair in bounds:
+        if len(pair) != 2:
+            raise ValueError("owner action bounds must be finite and ordered")
+        low, high = pair
+        try:
+            invalid = (
+                isinstance(low, bool) or isinstance(high, bool)
+                or not math.isfinite(low) or not math.isfinite(high) or low > high
+            )
+        except (TypeError, ValueError):
+            invalid = True
+        if invalid:
+            raise ValueError("owner action bounds must be finite and ordered")
+
+
+@dataclass(frozen=True)
+class _CheckpointModelSource:
+    """Construction data only; loading follows the single binding-input gate."""
+
+    artifact: bytes | bytearray | memoryview
+    owner_loader: Callable[[bytes], Any]
 
 
 class PolicyRuntimeBinding:
@@ -295,52 +370,55 @@ class PolicyRuntimeBinding:
         | None = None,
         action_projector: Callable[[Any], Any] | None = None,
     ) -> None:
+        frozen_bounds = tuple(tuple(pair) for pair in bounds)
         self._validate_binding_inputs(
-            policy, admission, bounds=bounds, timing=timing,
+            policy, admission, bounds=frozen_bounds, timing=timing,
+            observation_projector=observation_projector, action_values=action_values,
             action_authorizer=action_authorizer, action_projector=action_projector,
         )
-        if not all(callable(getattr(model, name, None)) for name in ("reset", "decide", "close")):
+        frozen_defaults = dict(optional_defaults or {})
+        if isinstance(model, _CheckpointModelSource):
+            if policy.checkpoint is None:
+                raise PolicyCheckpointLoadError("policy.checkpoint_required_for_artifact_binding")
+            model = load_policy_checkpoint(
+                policy.checkpoint, model.artifact, owner_loader=model.owner_loader,
+            )
+        elif not all(callable(getattr(model, name, None)) for name in ("reset", "decide", "close")):
             raise TypeError("policy runtime model must implement reset/decide/close")
         self.policy = policy
         self.admission = admission
         self.model = model
-        self.bounds = tuple(bounds)
+        self.bounds = frozen_bounds
         self.timing = timing
-        self.optional_defaults = dict(optional_defaults or {})
-        self._observation_projector = observation_projector or (lambda values, _sources: values)
-        self._action_values = action_values or self._default_action_values
+        self.optional_defaults = frozen_defaults
+        self._observation_projector = (
+            (lambda values, _sources: values)
+            if observation_projector is None else observation_projector
+        )
+        self._action_values = self._default_action_values if action_values is None else action_values
         self._action_authorizer = action_authorizer
-        self._action_projector = action_projector or (lambda value: value)
+        self._action_projector = (lambda value: value) if action_projector is None else action_projector
 
     @staticmethod
     def _validate_binding_inputs(
         policy: PolicyDescriptor, admission: PolicyAdmission, *,
         bounds: Sequence[tuple[float, float]], timing: str,
+        observation_projector: Any, action_values: Any,
         action_authorizer: Any, action_projector: Any,
     ) -> None:
         """Shared admission checks that must precede external model loading."""
-        if not admission.admitted or admission.policy_id != policy.policy_id:
-            raise ValueError("policy.runtime_binding_not_admitted")
-        expected_validation_token = _AdmissionValidationToken(
-            admitted=admission.admitted,
-            policy_id=admission.policy_id,
-            diagnostics=admission.diagnostics,
-            checkpoint=admission.checkpoint,
-            observation_view_ref=admission.observation_view_ref,
-            observation_view_schema_version=admission.observation_view_schema_version,
-        )
-        if admission._validation_marker != expected_validation_token:
-            raise ValueError("policy.runtime_binding_admission_not_owner_validated")
-        if admission.checkpoint != policy.checkpoint:
-            raise ValueError("policy.runtime_binding_checkpoint_mismatch")
+        validate_policy_admission(policy, admission)
         if timing != policy.action.timing:
             raise ValueError("policy.action_timing_mismatch:action.timing")
         if len(bounds) != policy.action.dimension:
             raise ValueError("policy.action_dimension_mismatch:action.bounds")
-        if action_authorizer is not None and not callable(action_authorizer):
-            raise TypeError("policy action_authorizer must be callable")
-        if action_projector and not callable(action_projector):
-            raise TypeError("policy action_projector must be callable")
+        _validate_action_bounds(bounds)
+        for name, callback in (
+            ("observation_projector", observation_projector), ("action_values", action_values),
+            ("action_authorizer", action_authorizer), ("action_projector", action_projector),
+        ):
+            if callback is not None and not callable(callback):
+                raise TypeError(f"policy {name} must be callable")
 
     @classmethod
     def from_checkpoint_artifact(
@@ -359,28 +437,20 @@ class PolicyRuntimeBinding:
         | None = None,
         action_projector: Callable[[Any], Any] | None = None,
     ) -> "PolicyRuntimeBinding":
-        """Validate admission before loading verified bytes through the owner."""
+        """Check binding inputs before any owner loader can observe the bytes.
 
-        if policy.checkpoint is None:
-            raise PolicyCheckpointLoadError("policy.checkpoint_required_for_artifact_binding")
-        frozen_bounds = tuple(bounds)
-        frozen_defaults = dict(optional_defaults or {})
-        cls._validate_binding_inputs(
-            policy, admission, bounds=frozen_bounds, timing=timing,
-            action_authorizer=action_authorizer, action_projector=action_projector,
-        )
-        model = load_policy_checkpoint(
-            policy.checkpoint,
-            artifact,
-            owner_loader=owner_loader,
-        )
+        Both constructors use one binding-input gate. The private source is
+        construction data, not a lifecycle wrapper or a validation bypass.
+        Digest and returned-model checks remain the loader's responsibility.
+        """
+
         return cls(
             policy,
             admission,
-            model,
-            bounds=frozen_bounds,
+            _CheckpointModelSource(artifact, owner_loader),
+            bounds=bounds,
             timing=timing,
-            optional_defaults=frozen_defaults,
+            optional_defaults=optional_defaults,
             observation_projector=observation_projector,
             action_values=action_values,
             action_authorizer=action_authorizer,
@@ -391,6 +461,14 @@ class PolicyRuntimeBinding:
     def model_kind(self) -> str | None:
         value = getattr(self.model, "model_kind", getattr(self.model, "_decision_model_kind", None))
         return None if value is None else str(value)
+
+    def validate_agent_binding(self, *, role_id: str, authority_scope: str) -> None:
+        """Reject reuse under a runtime role/scope other than the admitted owner."""
+        owner = validate_policy_admission(self.policy, self.admission)
+        if owner.role_id != role_id:
+            raise ValueError("policy.runtime_binding_owner_role_mismatch")
+        if authority_scope != "unspecified" and authority_scope != self.policy.action.authority_scope:
+            raise ValueError("policy.runtime_binding_owner_authority_mismatch")
 
     @staticmethod
     def _default_action_values(action: Any) -> Sequence[float]:
@@ -518,10 +596,7 @@ def _admit_selected_observation_view(
             raise ValueError("observation view must declare a non-empty view_id")
     except Exception as exc:
         raise ValueError(f"policy.observation_view_invalid:{exc}") from exc
-    view_ref = str(getattr(admitted, "view_id", ""))
-    if not view_ref or version is None:
-        raise ValueError("policy.observation_view_identity_invalid")
-    return view_ref, schema_version, version
+    return str(admitted.view_id), schema_version, version
 
 
 def admit_policy(
@@ -580,39 +655,23 @@ def admit_policy(
     )
     if version_error:
         diagnostics.append(version_error)
-    for field in policy.observation.required:
-        available = field_catalogue.get(field.name)
-        if available is None:
-            diagnostics.append(f"policy.required_field_missing:observation.required.{field.name}")
-            continue
-        if (
-            available.schema,
-            available.shape,
-            available.unit,
-            available.source_layer,
-            available.frame,
-        ) != (field.schema, field.shape, field.unit, field.source_layer, field.frame):
-            diagnostics.append(f"policy.field_semantics_mismatch:observation.required.{field.name}")
-        if available.source_layer not in binding.allowed_source_layers:
-            diagnostics.append(
-                f"policy.field_source_unauthorized:observation.required.{field.name}"
-            )
-    for field in policy.observation.optional:
-        available = field_catalogue.get(field.name)
-        if available is None:
-            continue
-        if (
-            available.schema,
-            available.shape,
-            available.unit,
-            available.source_layer,
-            available.frame,
-        ) != (field.schema, field.shape, field.unit, field.source_layer, field.frame):
-            diagnostics.append(f"policy.field_semantics_mismatch:observation.optional.{field.name}")
-        if available.source_layer not in binding.allowed_source_layers:
-            diagnostics.append(
-                f"policy.field_source_unauthorized:observation.optional.{field.name}"
-            )
+    for group, fields in (
+        ("required", policy.observation.required), ("optional", policy.observation.optional),
+    ):
+        for field in fields:
+            path = f"observation.{group}.{field.name}"
+            available = field_catalogue.get(field.name)
+            if available is None:
+                if group == "required":
+                    diagnostics.append(f"policy.required_field_missing:{path}")
+                continue
+            if (
+                available.schema, available.shape, available.unit,
+                available.source_layer, available.frame,
+            ) != (field.schema, field.shape, field.unit, field.source_layer, field.frame):
+                diagnostics.append(f"policy.field_semantics_mismatch:{path}")
+            if available.source_layer not in binding.allowed_source_layers:
+                diagnostics.append(f"policy.field_source_unauthorized:{path}")
     action_version = action_versions.get(policy.action.interface_ref)
     if action_version is None:
         diagnostics.append(
@@ -624,7 +683,6 @@ def admit_policy(
         )
         if version_error:
             diagnostics.append(version_error)
-    if action_version is not None:
         dimension = action_dimensions.get(policy.action.interface_ref)
         if dimension is None:
             diagnostics.append(
@@ -657,6 +715,9 @@ def admit_policy(
         observation_view_ref=admitted_view_ref,
         observation_view_schema_version=admitted_view_schema_version,
         _validation_marker=_AdmissionValidationToken(
+            policy=policy,
+            binding=binding,
+            schema_version=SCHEMA_VERSION,
             admitted=admitted,
             policy_id=policy.policy_id,
             diagnostics=tuple(diagnostics),
@@ -680,9 +741,8 @@ def validate_policy_action(
         errors.append("policy.action_timing_mismatch:action.timing")
     if len(values) != policy.action.dimension or len(bounds) != policy.action.dimension:
         return tuple(errors + ["policy.action_dimension_mismatch:action.values"])
+    _validate_action_bounds(bounds)
     for index, (value, (low, high)) in enumerate(zip(values, bounds)):
-        if not math.isfinite(low) or not math.isfinite(high) or low > high:
-            raise ValueError("owner action bounds must be finite and ordered")
         if (
             isinstance(value, bool)
             or not isinstance(value, (int, float))
@@ -729,8 +789,7 @@ def project_policy_observation(
     This bounded numeric projection follows admission; domain owners still own
     normalization/tensor encoding. Absent optional values are never invented.
     """
-    if not admission.admitted or admission.policy_id != policy.policy_id:
-        raise ValueError("policy.projection_not_admitted")
+    validate_policy_admission(policy, admission)
 
     def checked(value: Any, shape: tuple[int, ...], name: str) -> Any:
         if not shape:
@@ -777,5 +836,6 @@ __all__ = [
     "load_policy_checkpoint",
     "select_policy",
     "validate_policy_action",
+    "validate_policy_admission",
     "project_policy_observation",
 ]

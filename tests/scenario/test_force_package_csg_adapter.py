@@ -20,6 +20,7 @@ from python.scenario.force_package import (
     compile_force_package,
 )
 from python.scenario.force_package_csg_adapter import (
+    CsgScenarioSnapshot,
     _digest,
     load_qualified_csg_scenario,
     qualify_force_package_against_csg,
@@ -189,7 +190,8 @@ def test_force_package_projection_matches_existing_csg_entity_identity_and_geome
 
 
 @pytest.mark.parametrize("stem", ["csg_s0_ford_vs_fujian_named_v1", "csg_s0_ford_mirror_v1"])
-def test_full_csg_qualification_preserves_native_geometry_inventory_and_replay(stem) -> None:
+@pytest.mark.parametrize("seed", [3, 19])
+def test_full_csg_qualification_preserves_native_geometry_inventory_and_replay(stem, seed) -> None:
     scenario_path = resolve_repo_path("scenarios", "naval", "csg", f"{stem}.json")
     scenario = ScenarioCompiler.compile_path(scenario_path)
     snapshot = scenario.instantiate()
@@ -205,7 +207,7 @@ def test_full_csg_qualification_preserves_native_geometry_inventory_and_replay(s
             assembly_type_names=type_names,
         ))
         assert len(results[-1].entity_bindings) == 7
-    reference = capture_csg_replay(scenario_path, seed=3)
+    reference = capture_csg_replay(scenario_path, seed=seed)
     adapter = create_scenario_runtime_adapter(1)
     assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
     loader = adapter.make_scenario_loader(0)
@@ -214,7 +216,7 @@ def test_full_csg_qualification_preserves_native_geometry_inventory_and_replay(s
         scenario=scenario,
         qualifications=results,
         compiled_packages=compiled_packages,
-        seed=3,
+        seed=seed,
     ) is None
     assert {key: loader.scenario_data[key] for key in snapshot} == snapshot
     assert loader._compiled_runtime_metadata.meta_config["csg"] == snapshot["meta"]["csg"]
@@ -228,6 +230,8 @@ def test_full_csg_qualification_preserves_native_geometry_inventory_and_replay(s
         for entity in snapshot["entities"]
         if isinstance(entity, dict) and str(entity.get("name", "")).strip()
     }
+    assert set(loader.entities) == set(entity_config)
+    assert all(result.snapshot.instantiate() == snapshot for result in results)
     groups = {str(group["group_id"]): group for group in snapshot["meta"]["csg"]["groups"]}
     initial_positions = {}
     for qualification in results:
@@ -336,6 +340,13 @@ def test_nested_force_package_qualification_reaches_existing_csg_loader(stem) ->
     ) is None
     assert {key: loader.scenario_data[key] for key in snapshot} == snapshot
 
+    assert loader._compiled_runtime_metadata.meta_config["csg"] == snapshot["meta"]["csg"]
+    reference = capture_csg_replay(scenario_path, seed=3, max_steps=2)
+    for frame in reference["frames"]:
+        if frame["tick"]:
+            loader.sim.step()
+        assert _csg_replay_unit_frame(loader.sim, loader) == frame["units"]
+
 
 @pytest.mark.parametrize(
     "mutator, expected",
@@ -425,7 +436,7 @@ def test_csg_load_requires_complete_qualification_and_same_snapshot() -> None:
                 qualifications=results,
                 compiled_packages={compiled.package_ref: compiled},
             )
-    with pytest.raises(ForcePackageError, match="qualification_snapshot_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -512,7 +523,7 @@ def test_csg_qualification_keeps_non_authoritative_relationship_edges_explicit()
         package, assemblies, {"carrier": frozenset({"mobility"})}, {SHIP_TYPE: SHIP_TYPE}
     )
     loader = _RecordingLoader()
-    with pytest.raises(ForcePackageError, match="compiled_package_identity_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -523,70 +534,45 @@ def test_csg_qualification_keeps_non_authoritative_relationship_edges_explicit()
 
 
 def test_csg_binding_permutation_rejects_before_loader_mutation() -> None:
-    scenario_path = resolve_repo_path("scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json")
-    scenario = ScenarioCompiler.compile_path(scenario_path)
-    group = scenario.instantiate()["meta"]["csg"]["groups"][0]
-    package, assemblies, role_capabilities, bindings, type_names = _full_package(group)
-    qualification = qualify_force_package_against_csg(
-        package=package,
-        packages={},
-        assemblies=assemblies,
-        role_capabilities=role_capabilities,
-        scenario=scenario,
-        group_id=group["group_id"],
-        entity_bindings=bindings,
-        assembly_type_names=type_names,
-    )
+    scenario, qualifications, compiled_packages = _qualified_full_scenario()
+    qualification = qualifications[0]
     pairs = list(qualification.entity_bindings)
     pairs[0], pairs[1] = (pairs[0][0], pairs[1][1]), (pairs[1][0], pairs[0][1])
     loader = _RecordingLoader()
-    compiled = _compile_package(package, assemblies, role_capabilities, type_names)
-    with pytest.raises(ForcePackageError, match="binding_identity_mismatch"):
+    qualifications[0] = replace(qualification, entity_bindings=tuple(pairs))
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
-            qualifications=[replace(qualification, entity_bindings=tuple(pairs))],
-            compiled_packages={compiled.package_ref: compiled},
+            qualifications=qualifications,
+            compiled_packages=compiled_packages,
             seed=3,
         )
     assert loader.calls == []
 
 
 def test_csg_correlated_binding_tamper_rejects_against_compiled_package() -> None:
-    scenario_path = resolve_repo_path("scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json")
-    scenario = ScenarioCompiler.compile_path(scenario_path)
-    group = scenario.instantiate()["meta"]["csg"]["groups"][0]
-    package, assemblies, role_capabilities, bindings, type_names = _full_package(group)
-    qualification = qualify_force_package_against_csg(
-        package=package,
-        packages={},
-        assemblies=assemblies,
-        role_capabilities=role_capabilities,
-        scenario=scenario,
-        group_id=group["group_id"],
-        entity_bindings=bindings,
-        assembly_type_names=type_names,
-    )
-    compiled = _compile_package(package, assemblies, role_capabilities, type_names)
+    scenario, qualifications, compiled_packages = _qualified_full_scenario()
+    qualification = qualifications[0]
     pairs = list(qualification.entity_bindings)
     projection = list(qualification.entity_binding_projection)
     first, second = projection[0], projection[1]
     pairs[0], pairs[1] = (pairs[0][0], pairs[1][1]), (pairs[1][0], pairs[0][1])
     projection[0] = (first[0], second[1], second[2], second[3], second[4], first[5])
     projection[1] = (second[0], first[1], first[2], first[3], first[4], second[5])
-    tampered = replace(
+    qualifications[0] = replace(
         qualification,
         entity_bindings=tuple(pairs),
         entity_bindings_digest=_digest(tuple(pairs)),
         entity_binding_projection=tuple(projection),
     )
     loader = _RecordingLoader()
-    with pytest.raises(ForcePackageError, match="compiled_package_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
-            qualifications=[tampered],
-            compiled_packages={compiled.package_ref: compiled},
+            qualifications=qualifications,
+            compiled_packages=compiled_packages,
             seed=3,
         )
     assert loader.calls == []
@@ -630,7 +616,7 @@ def test_csg_same_role_different_type_tamper_rejects_against_compiled_package() 
             )
         qualifications.append(qualification)
     loader = _RecordingLoader()
-    with pytest.raises(ForcePackageError, match="compiled_package_mismatch"):
+    with pytest.raises(ForcePackageError, match="qualification_receipt_mismatch"):
         load_qualified_csg_scenario(
             loader,
             scenario=scenario,
@@ -688,3 +674,573 @@ def test_csg_loader_rejects_malformed_group_metadata_before_loader_mutation() ->
             compiled_packages={compiled.package_ref: compiled},
         )
     assert loader.calls == []
+
+
+def _qualified_full_scenario():
+    source = ScenarioCompiler.compile_path(resolve_repo_path(
+        "scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json"
+    ))
+    # Do not mutate the compiler's cached path result in negative fixtures.
+    scenario = ScenarioCompiler.compile_data(source.instantiate())
+    qualifications = []
+    compiled_packages = {}
+    for group in scenario.instantiate()["meta"]["csg"]["groups"]:
+        package, assemblies, roles, bindings, type_names = _full_package(group)
+        compiled = _compile_package(package, assemblies, roles, type_names)
+        compiled_packages[compiled.package_ref] = compiled
+        qualifications.append(qualify_force_package_against_csg(
+            package=package, packages={}, assemblies=assemblies, role_capabilities=roles,
+            scenario=scenario, group_id=group["group_id"], entity_bindings=bindings,
+            assembly_type_names=type_names,
+        ))
+    return scenario, qualifications, compiled_packages
+
+
+@pytest.mark.parametrize("snapshot_mode", ["in_place", "without_semantic_digest", "recompiled"])
+@pytest.mark.parametrize(
+    "path, value",
+    [
+        (("entities", 0, "pos", 0), 999.0),
+        (("meta", "csg", "geometry", "anchor", "latitude_deg"), 0.0),
+        (("meta", "csg", "groups", 0, "guide", "axis_deg"), 45.0),
+        (("meta", "csg", "groups", 0, "embarked_inventory", 0, "count"), 999),
+        (("meta", "csg", "groups", 0, "embarked_inventory", 0, "embarked_on"), "missing"),
+        (("meta", "csg", "groups", 0, "embarked_inventory", 0, "type"), "OtherAircraft"),
+        (("entities", 0, "csg_member", "role"), "other_role"),
+        (("entities", 0, "side"), "Red"),
+        (("entities", 0, "csg_member", "member_id"), "other_member"),
+        (("entities", 0, "csg_member", "group_id"), "other_group"),
+        (("meta", "csg", "groups", 0, "ships", 0, "entity_names"), []),
+        (("meta", "csg", "groups", 0, "side"), "Red"),
+        (("meta", "qualification_note"), "changed after qualification"),
+        (("environment", "max_steps"), 99),
+    ],
+    ids=[
+        "position", "geometry", "guide", "inventory_count", "inventory_host", "inventory_type",
+        "role", "side", "member_binding", "group_binding", "membership", "group_side",
+        "scenario_metadata", "environment",
+    ],
+)
+def test_between_phase_scenario_mutations_reject_even_with_fresh_replacement(
+    snapshot_mode, path, value,
+) -> None:
+    scenario, qualifications, compiled_packages = _qualified_full_scenario()
+    target = scenario.merged_scenario_data
+    for key in path[:-1]:
+        target = target[key]
+    original = target.get(path[-1]) if isinstance(target, dict) else target[path[-1]]
+    assert original != value
+    target[path[-1]] = value
+    if snapshot_mode == "without_semantic_digest":
+        # Keep the duplicate CSG metadata coherent so the qualification snapshot
+        # guard itself must detect drift, even on legacy compiler output.
+        scenario.runtime_metadata.meta_config["csg"] = deepcopy(scenario.merged_scenario_data["meta"]["csg"])
+        scenario = replace(scenario, semantic_digest="")
+        assert scenario.is_fresh()
+    elif snapshot_mode == "recompiled":
+        scenario = ScenarioCompiler.compile_data(scenario.instantiate())
+        assert scenario.is_fresh()
+    else:
+        assert not scenario.is_fresh()
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError):
+        load_qualified_csg_scenario(
+            loader, scenario=scenario, qualifications=qualifications,
+            compiled_packages=compiled_packages,
+        )
+    assert loader.calls == []
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        lambda c: replace(c, schema_version="other.schema"),
+        lambda c: replace(c, entities=c.entities[:-1]),
+        lambda c: replace(c, entities=(replace(c.entities[0], member_ref="other.assembly"), *c.entities[1:])),
+        lambda c: replace(c, entities=(replace(c.entities[0], role="other_role"), *c.entities[1:])),
+        lambda c: replace(c, entities=(replace(c.entities[0], side="Red"), *c.entities[1:])),
+        lambda c: replace(c, entities=(replace(c.entities[0], provenance=("changed",)), *c.entities[1:])),
+        lambda c: replace(c, entities=(replace(c.entities[0], package_ref="other@1"), *c.entities[1:])),
+        lambda c: replace(c, package_instances=()),
+        lambda c: replace(c, package_instances=(replace(c.package_instances[0], anchor_ref="other"),)),
+        lambda c: replace(c, package_instances=(replace(c.package_instances[0], reference_frame="local_enu"),)),
+        lambda c: replace(c, package_instances=(replace(c.package_instances[0], provenance_ref="changed"),)),
+        lambda c: replace(c, assembly_type_bindings=()),
+        lambda c: replace(c, relationships=(CompiledRelationship("communication", "a", "b", c.package_ref),)),
+    ],
+    ids=[
+        "schema", "membership", "member_binding", "role", "side", "provenance", "package_owner",
+        "package_graph", "anchor", "frame", "package_provenance", "native_type", "relationship",
+    ],
+)
+def test_between_phase_package_mutations_reject_with_unchanged_identity(mutator) -> None:
+    scenario, qualifications, compiled_packages = _qualified_full_scenario()
+    compiled = compiled_packages[qualifications[0].package_ref]
+    compiled_packages[compiled.package_ref] = mutator(compiled)
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError, match="compiled_package_identity_mismatch"):
+        load_qualified_csg_scenario(
+            loader, scenario=scenario, qualifications=qualifications,
+            compiled_packages=compiled_packages,
+        )
+    assert loader.calls == []
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "package_identity_digest", "entity_bindings_digest", "scenario_digest",
+        "embarked_inventory_digest", "geometry_digest", "compiled_relationships_digest",
+    ],
+)
+def test_each_public_qualification_digest_remains_checked(field) -> None:
+    scenario = _compiled_scenario()
+    qualification = replace(_minimal_qualification(scenario), **{field: "0" * 64})
+    compiled = _minimal_compiled_package()
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError):
+        load_qualified_csg_scenario(
+            loader, scenario=scenario, qualifications=[qualification],
+            compiled_packages={compiled.package_ref: compiled},
+        )
+    assert loader.calls == []
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_csg_snapshot_digest_compatibility_and_loader_delegation(legacy) -> None:
+    data = _scenario()
+    data["meta"] = {"label": "海军资格"}
+    scenario = ScenarioCompiler.compile_data(data)
+    if legacy:
+        scenario = replace(scenario, semantic_digest="")
+    qualification = _minimal_qualification(scenario)
+    assert qualification.scenario_digest == _digest(scenario.merged_scenario_data)
+    assert qualification.entity_bindings_digest == _digest(qualification.entity_bindings)
+    assert f"scenario.csg.geometry:{qualification.geometry_digest}" in qualification.evidence_refs
+    compiled = _minimal_compiled_package()
+    loader = _RecordingLoader()
+    load_qualified_csg_scenario(
+        loader, scenario=scenario, qualifications=[qualification],
+        compiled_packages={compiled.package_ref: compiled}, seed=19,
+    )
+    assert loader.calls == [(scenario, 19)]
+    published, _ = loader.calls[0]
+    assert published is not scenario
+    assert published.is_fresh()
+    published.merged_scenario_data["entities"][0]["pos"][0] += 1
+    assert qualification.snapshot.instantiate() == scenario.instantiate()
+
+
+@pytest.mark.parametrize("phase", ["qualification", "publication"])
+@pytest.mark.parametrize("dependency", ["mtime", "existence"])
+def test_csg_freshness_dependency_checks_remain_required(phase, dependency) -> None:
+    scenario = _compiled_scenario()
+    qualification = _minimal_qualification(scenario)
+    compiled = _minimal_compiled_package()
+    if dependency == "mtime":
+        scenario = replace(scenario, dependency_mtimes_ns=((resolve_repo_path(
+            "scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json"
+        ), -1),))
+    else:
+        scenario = replace(scenario, dependency_existence_paths=(resolve_repo_path(
+            "scenarios", "naval", "csg", "missing_oob_provenance.md"
+        ),))
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError, match="csg_scenario_stale"):
+        if phase == "qualification":
+            _minimal_qualification(scenario)
+        else:
+            load_qualified_csg_scenario(
+                loader, scenario=scenario, qualifications=[qualification],
+                compiled_packages={compiled.package_ref: compiled},
+            )
+    assert loader.calls == []
+
+
+@pytest.mark.parametrize(
+    "path, value",
+    [
+        (("entities", 0, "pos", 0), 999.0),
+        (("entities", 0, "csg_member", "group_id"), "other"),
+        (("meta", "csg", "geometry", "anchor", "latitude_deg"), 0.0),
+        (("meta", "csg", "groups", 0, "embarked_inventory", 0, "count"), 999),
+        (("meta", "csg", "groups", 0, "ships", 0, "entity_names", 0), "other"),
+        (("meta", "qualification_note"), "changed"),
+        (("environment", "max_steps"), 99),
+    ],
+)
+def test_issued_snapshot_rejects_direct_nested_mutation(path, value) -> None:
+    scenario, qualifications, _ = _qualified_full_scenario()
+    snapshot = qualifications[0].snapshot
+    original = scenario.instantiate()
+    target = snapshot.merged_scenario_data
+    for key in path[:-1]:
+        target = target[key]
+    with pytest.raises(TypeError):
+        target[path[-1]] = value
+    exported = snapshot.instantiate()
+    exported["entities"][0]["pos"][0] += 1
+    assert snapshot.instantiate() == original
+    assert snapshot.is_fresh() and scenario.is_fresh()
+    assert ScenarioCompiler.compile_data(snapshot.instantiate()).is_fresh()
+
+
+def test_qualification_groups_share_one_seal_and_require_owner_receipts() -> None:
+    scenario, qualifications, compiled_packages = _qualified_full_scenario()
+    snapshot = qualifications[0].snapshot
+    assert all(q.snapshot is snapshot for q in qualifications)
+    assert snapshot.is_fresh()
+    # The seal has no writable state; a new facade has no owner receipt.
+    with pytest.raises(AttributeError):
+        object.__setattr__(snapshot, "scenario_digest", "0" * 64)
+    forged = CsgScenarioSnapshot()
+    assert not forged.is_fresh()
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError, match="qualification_snapshot_mismatch"):
+        load_qualified_csg_scenario(
+            loader, scenario=scenario,
+            qualifications=[replace(q, snapshot=forged) for q in qualifications],
+            compiled_packages=compiled_packages,
+        )
+    assert loader.calls == []
+
+
+@pytest.mark.parametrize("dependency", ["source", "import", "provenance"])
+def test_issued_snapshot_rejects_real_disk_drift_before_publication(tmp_path, dependency) -> None:
+    import json
+    import os
+
+    source = tmp_path / "scenario.json"
+    source.write_text(json.dumps(_scenario()), encoding="utf-8")
+    scenario = ScenarioCompiler.compile_path(str(source))
+    tracked = tmp_path / "dependency.json"
+    tracked.write_text("{}", encoding="utf-8")
+    if dependency == "import":
+        scenario = replace(scenario, dependency_mtimes_ns=(
+            *scenario.dependency_mtimes_ns, (str(tracked), tracked.stat().st_mtime_ns),
+        ))
+    elif dependency == "provenance":
+        scenario = replace(scenario, dependency_existence_paths=(
+            *scenario.dependency_existence_paths, str(tracked),
+        ))
+    qualification = _minimal_qualification(scenario)
+    compiled = _minimal_compiled_package()
+    assert scenario.is_fresh() and qualification.snapshot.is_fresh()
+    if dependency == "provenance":
+        tracked.unlink()
+    else:
+        changed = source if dependency == "source" else tracked
+        stat = changed.stat()
+        os.utime(changed, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    assert not scenario.is_fresh()
+    assert not qualification.snapshot.is_fresh()
+    loader = _RecordingLoader()
+    with pytest.raises(ForcePackageError, match="csg_scenario_stale"):
+        load_qualified_csg_scenario(
+            loader, scenario=scenario, qualifications=[qualification],
+            compiled_packages={compiled.package_ref: compiled},
+        )
+    assert loader.calls == []
+
+
+def benchmark_csg_qualification(baseline_revision: str, samples: int = 30) -> dict:
+    """Manual full native benchmark, alternating revisions without timed tracing.
+
+    Counts are real SHA payload computations and positive net retained Python
+    allocation blocks (not cumulative allocations); peak bytes exclude native
+    allocations. Compilation, package fixtures and database loading are untimed.
+    """
+    import ast
+    from collections import Counter
+    import gc
+    from pathlib import Path
+    import statistics
+    import subprocess
+    import sys
+    import time
+    import tracemalloc
+    from types import ModuleType
+    from unittest.mock import patch
+
+    import python.scenario.compiler.service as service
+    import python.scenario.force_package_csg_adapter as current
+    from python.scenario.force_package import CompiledForcePackage
+
+    path = "python/scenario/force_package_csg_adapter.py"
+    before_source = subprocess.check_output(
+        ["git", "show", f"{baseline_revision}:{path}"], text=True, encoding="utf-8",
+    )
+    baseline = ModuleType("python.scenario._csg_benchmark_baseline")
+    sys.modules[baseline.__name__] = baseline
+    exec(compile(before_source, path, "exec"), baseline.__dict__)
+    report = {}
+    for stem in ("csg_s0_ford_vs_fujian_named_v1", "csg_s0_ford_mirror_v1"):
+        scenario = ScenarioCompiler.compile_path(resolve_repo_path("scenarios", "naval", "csg", f"{stem}.json"))
+        inputs, compiled_packages = [], {}
+        for group in scenario.instantiate()["meta"]["csg"]["groups"]:
+            package, assemblies, roles, bindings, types = _full_package(group)
+            compiled = _compile_package(package, assemblies, roles, types)
+            compiled_packages[compiled.package_ref] = compiled
+            inputs.append(dict(
+                package=package, packages={}, assemblies=assemblies, role_capabilities=roles,
+                scenario=scenario, group_id=group["group_id"], entity_bindings=bindings,
+                assembly_type_names=types,
+            ))
+        adapter = create_scenario_runtime_adapter(1)
+        assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
+
+        def run(bridge, seed):
+            loader = adapter.make_scenario_loader(0)
+            qualifications = [bridge.qualify_force_package_against_csg(**kw) for kw in inputs]
+            bridge.load_qualified_csg_scenario(
+                loader, scenario=scenario, qualifications=qualifications,
+                compiled_packages=compiled_packages, seed=seed,
+            )
+            return loader
+
+        versions = {"mutable_pair": baseline, "sealed_snapshot": current}
+        elapsed = {name: [] for name in versions}
+        cpu = {name: [] for name in versions}
+        for bridge in versions.values():
+            for seed in (3, 19):
+                run(bridge, seed)
+        for i in range(samples):
+            for name in tuple(versions)[::1 if i % 2 else -1]:
+                start, cpu_start = time.perf_counter(), time.process_time()
+                run(versions[name], (3, 19)[i % 2])
+                cpu[name].append(time.process_time() - cpu_start)
+                elapsed[name].append(time.perf_counter() - start)
+        report[stem] = {}
+        for name, bridge in versions.items():
+            counts = Counter()
+
+            def counted(fn, key):
+                def call(*args, **kwargs):
+                    counts[key] += 1
+                    return fn(*args, **kwargs)
+                return call
+
+            with (
+                patch.object(bridge, "_digest", counted(bridge._digest, "bridge_hash")),
+                patch.object(service, "_scenario_semantic_digest", counted(service._scenario_semantic_digest, "scenario_hash")),
+                patch.object(CompiledForcePackage, "_calculate_identity_digest", counted(CompiledForcePackage._calculate_identity_digest, "package_hash")),
+            ):
+                run(bridge, 3)
+            gc.collect()
+            tracemalloc.start()
+            before = tracemalloc.take_snapshot()
+            loaded = run(bridge, 19)
+            after = tracemalloc.take_snapshot()
+            _, peak = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+            assert loaded.entities
+            report[stem][name] = dict(
+                samples=samples, perf_counter_median_ms=statistics.median(elapsed[name]) * 1000,
+                process_cpu_mean_ms=statistics.mean(cpu[name]) * 1000, hashes=dict(counts),
+                retained_positive_blocks=sum(max(0, s.count_diff) for s in after.compare_to(before, "lineno")),
+                traced_peak_bytes=peak,
+            )
+    for name, source in (("mutable_pair", before_source), ("sealed_snapshot", Path(current.__file__).read_text(encoding="utf-8"))):
+        tree = ast.parse(source)
+        load = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "load_qualified_csg_scenario")
+        report[name] = dict(adapter_lines=len(source.splitlines()), publication_lines=load.end_lineno - load.lineno + 1)
+    return report
+
+# Independently authored organization: no rows are read from compiled CSG data.
+_FORD_AUTHORED = (
+    ("flagship", "cvn78", "CSG_US_CVN-78_Gerald_R_Ford", "carrier"),
+    ("screen/alpha", "ddg96", "CSG_US_DDG-51_Flight_IIA", "escort_aaw"),
+    ("screen/bravo", "ddg81", "CSG_US_DDG-51_Flight_IIA", "escort_aaw"),
+    ("screen/charlie", "ddg72", "CSG_US_DDG-51_Flight_II", "escort_asw"),
+    ("screen/delta", "ddg_fill", "CSG_US_DDG-51_Flight_IIA", "escort_aaw"),
+    ("subsurface", "ssn", "CSG_US_SSN_Virginia_Block_III_IV", "ssn"),
+    ("sustainment", "tao", "CSG_US_T-AO-205_John_Lewis", "logistics"),
+)
+
+
+def _authored_ford():
+    import json
+    from pathlib import Path
+
+    from python.content.platform_blueprint import (
+        LegacyUnitProjection, ModuleRecord, ModuleSelection, PlatformBlueprint,
+        bind_native_platform_definition, resolve_platform_assembly,
+    )
+
+    from python.json_value import thaw_json_value
+
+    records = {}
+    for path in Path(resolve_repo_path("examples", "config", "database")).rglob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        rows = data.get("units", [data]) if isinstance(data, dict) else data
+        for row in rows:
+            if isinstance(row, dict) and row.get("name") in {r[2] for r in _FORD_AUTHORED}:
+                records[row["name"]] = row
+    assemblies, types, refs = {}, {}, {}
+    for name in sorted({row[2] for row in _FORD_AUTHORED}):
+        definition = records[name]
+        # Bounded unchanged-hull import. Native database/factory retain all
+        # propulsion, sensors, weapons and physical validation responsibilities.
+        module = ModuleRecord(
+            f"rfc237.{name}.hull", "hull", frozenset({"mobility"}),
+            content_digest=_digest(definition), native_ref=name,
+            evidence_refs=(f"maintained-unit:{name}",),
+        )
+        blueprint = PlatformBlueprint(
+            f"rfc237.{name}", "1", definition["type"], (("hull", "hull"),),
+            required_capabilities=frozenset({"mobility"}),
+        )
+        plan = resolve_platform_assembly(
+            assembly_id=f"rfc237.{name}@1:{_digest(definition)}",
+            blueprint=blueprint, modules={"hull": module},
+            selections=(ModuleSelection("hull", "hull"),),
+        )
+        bound = bind_native_platform_definition(
+            plan=plan, blueprint=blueprint, modules={"hull": module},
+            projection=LegacyUnitProjection(
+                plan.blueprint_ref, definition, slot_paths=(("hull", "name"),),
+            ),
+        )
+        assert thaw_json_value(bound.definition) == definition
+        refs[name] = plan.assembly_id
+        assemblies[plan.assembly_id] = AssemblyReference(
+            plan.assembly_id, "Blue", frozenset(plan.capabilities),
+        )
+        types[plan.assembly_id] = name
+    common = dict(reference_frame="geodetic", anchor_ref="BLUE_CSG12")
+    screen = ForcePackage(
+        "community.ford.screen", "1", "Blue",
+        tuple(PackageMember(path.split("/")[1], "assembly", refs[name], role)
+              for path, _, name, role in _FORD_AUTHORED if path.startswith("screen/")),
+        **common,
+    )
+    root = ForcePackage(
+        "community.ford.task_group", "1", "Blue",
+        (PackageMember("screen", "package", screen.ref, "screen"),
+         *(PackageMember(path, "assembly", refs[name], role)
+           for path, _, name, role in _FORD_AUTHORED if "/" not in path)),
+        relationships=(PackageRelationship("membership", "flagship", "screen"),),
+        **common,
+    )
+    bindings = {f"{root.package_id}/{path}": f"BLUE_CSG12__{member}"
+                for path, member, _, _ in _FORD_AUTHORED}
+    roles = {role: frozenset({"mobility"}) for *_, role in _FORD_AUTHORED}
+    roles["screen"] = frozenset({"mobility"})
+    return root, {screen.ref: screen}, assemblies, roles, bindings, types
+
+
+@pytest.mark.parametrize("seed", [3, 19])
+def test_independent_authored_blueprint_package_converges_through_native_facade(seed) -> None:
+    import json
+    from pathlib import Path
+
+    source = resolve_repo_path("scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json")
+    package, packages, assemblies, roles, bindings, types = _authored_ford()
+    inputs = dict(packages=packages, assemblies=assemblies, role_capabilities=roles,
+                  assembly_type_names=types)
+    compiled = compile_force_package(package, **inputs)
+    reordered = compile_force_package(
+        replace(package, members=tuple(reversed(package.members))),
+        **{**inputs, "packages": {ref: replace(child, members=tuple(reversed(child.members)))
+                                  for ref, child in reversed(tuple(packages.items()))}},
+    )
+    assert reordered.as_dict() == compiled.as_dict()
+    assert set(bindings) == {entity.entity_id for entity in compiled.entities}
+    # Lower authored content references into the maintained Naval layout input.
+    # The fixture supplies stations and inventory; ForcePackage supplies hulls.
+    authored = json.loads(Path(source).read_text(encoding="utf-8"))
+    by_name = {bindings[e.entity_id]: e for e in compiled.entities}
+    for row in authored["groups"][0]["members"]:
+        entity = by_name.get(f"BLUE_CSG12__{row['member_id']}")
+        if entity is not None:
+            row.update(type=types[entity.member_ref], role=entity.role)
+    scenario = ScenarioCompiler.compile_data(authored)
+    legacy = ScenarioCompiler.compile_path(source)
+    assert scenario.instantiate() == legacy.instantiate()
+    assert scenario.semantic_digest == legacy.semantic_digest
+    qualifications = [qualify_force_package_against_csg(
+        package=package, packages=packages, assemblies=assemblies, role_capabilities=roles,
+        assembly_type_names=types, entity_bindings=bindings, scenario=scenario, group_id="BLUE_CSG12",
+    )]
+    assert qualifications[0] == qualify_force_package_against_csg(
+        package=replace(package, members=tuple(reversed(package.members))),
+        packages=packages, assemblies=assemblies, role_capabilities=roles,
+        assembly_type_names=types, entity_bindings=dict(reversed(tuple(bindings.items()))),
+        scenario=scenario, group_id="BLUE_CSG12",
+    )
+    compiled_packages = {compiled.package_ref: compiled}
+    red = scenario.instantiate()["meta"]["csg"]["groups"][1]
+    p, a, r, b, t = _full_package(red)
+    red_compiled = _compile_package(p, a, r, t)
+    compiled_packages[p.ref] = red_compiled
+    qualifications.append(qualify_force_package_against_csg(
+        package=p, packages={}, assemblies=a, role_capabilities=r,
+        entity_bindings=b, assembly_type_names=t, scenario=scenario, group_id=red["group_id"],
+    ))
+    adapter = create_scenario_runtime_adapter(1)
+    assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
+    loader = adapter.make_scenario_loader(0)
+    load_qualified_csg_scenario(loader, scenario=scenario, qualifications=qualifications,
+                                compiled_packages=compiled_packages, seed=seed)
+    snapshot = scenario.instantiate()
+    assert {key: loader.scenario_data[key] for key in snapshot} == snapshot
+    assert loader._compiled_runtime_metadata.meta_config["csg"] == snapshot["meta"]["csg"]
+    for entity in snapshot["entities"]:
+        assert tuple(loader.sim.get_unit_position(int(loader.entities[entity["name"]]))) == pytest.approx(entity["pos"])
+    # This is privileged spectator evidence, never an agent observation payload.
+    reference = capture_csg_replay(source, seed=seed, max_steps=2)
+    for frame in reference["frames"]:
+        if frame["tick"]:
+            loader.sim.step()
+        assert _csg_replay_unit_frame(loader.sim, loader) == frame["units"]
+    assert qualifications[0].relationship_edges == (
+        ("membership", f"{package.package_id}/flagship", f"{package.package_id}/screen"),
+    )
+    assert snapshot.get("task_order") == legacy.instantiate().get("task_order")
+    assert snapshot.get("mission_command") == legacy.instantiate().get("mission_command")
+    assert "force_package" not in loader.scenario_data
+
+
+@pytest.mark.parametrize("case, diagnostic", [
+    ("duplicate", "force.member_id_duplicate:packages.qualification.csg@1.members.BLUE_CSG12__cvn78.member_id"),
+    ("assembly", "force.assembly_unknown:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("subpackage", "force.package_unknown:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("cycle", "force.membership_cycle:packages.qualification.csg@1"),
+    ("side", "force.side_conflict:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("frame", "force.frame_anchor_conflict:members.qualification.csg.child"),
+    ("capability", "force.role_capability_missing:members.qualification.csg.BLUE_CSG12__cvn78"),
+    ("authority", "force.command_authority_unauthorized:relationships.qualification.csg/BLUE_CSG12__cvn78->qualification.csg/BLUE_CSG12__cvn78"),
+])
+def test_force_package_negative_controls_reject_before_publication(case, diagnostic) -> None:
+    package, assemblies = _package()
+    member = package.members[0]
+    loader = _RecordingLoader()
+    scenario = _compiled_scenario()
+    packages = {}
+    with pytest.raises(ForcePackageError) as rejected:
+        if case == "duplicate":
+            package = replace(package, members=(member, member))
+        elif case in {"assembly", "subpackage", "cycle"}:
+            kind = "assembly" if case == "assembly" else "package"
+            ref = package.ref if case == "cycle" else "missing@1"
+            package = replace(package, members=(replace(member, ref_kind=kind, ref=ref),))
+        elif case == "side":
+            package = replace(package, members=(replace(member, side="Red"),))
+        elif case == "frame":
+            child = replace(package, package_id="child", reference_frame="local_enu")
+            packages[child.ref] = child
+            package = replace(package, members=(PackageMember("child", "package", child.ref, "carrier"),))
+        elif case == "capability":
+            assemblies = {SHIP_TYPE: replace(assemblies[SHIP_TYPE], capabilities=frozenset())}
+        elif case == "authority":
+            package = replace(package, relationships=(PackageRelationship("task_authority", member.member_id, member.member_id),))
+        qualification = qualify_force_package_against_csg(
+            package=package, packages=packages, assemblies=assemblies,
+            role_capabilities={"carrier": frozenset({"mobility"})}, scenario=scenario,
+            group_id="BLUE_CSG12", assembly_type_names={SHIP_TYPE: SHIP_TYPE},
+            entity_bindings={"qualification.csg/BLUE_CSG12__cvn78": "BLUE_CSG12__cvn78"},
+        )
+        loader.load_compiled_scenario(qualification.snapshot, seed=3)
+    assert diagnostic in str(rejected.value).split("; ")
+    assert loader.calls == []
+    assert scenario.is_fresh()

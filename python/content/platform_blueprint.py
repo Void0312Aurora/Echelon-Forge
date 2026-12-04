@@ -10,16 +10,31 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
-from python.json_value import freeze_json_mapping, thaw_json_value
+from python.json_value import freeze_json_mapping, freeze_json_value, thaw_json_value
 
 SCHEMA_VERSION = "echelon_forge.platform_assembly.v1"
+LEGACY_UNIT_PROJECTION_VERSION = "echelon_forge.legacy_unit_projection.v1"
 
 
 class PlatformAssemblyError(ValueError):
     """Raised for malformed authoring documents."""
+
+
+def _json_digest(value: Any) -> str:
+    def encode(item: Any) -> Any:
+        if isinstance(item, Mapping):
+            return dict(item)
+        if isinstance(item, (set, frozenset)):
+            return sorted(item)
+        raise TypeError(f"unsupported identity value: {type(item).__name__}")
+
+    return hashlib.sha256(json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False, default=encode,
+    ).encode("utf-8")).hexdigest()
 
 
 def _optional_nonnegative_number(value: Any, label: str) -> float | None:
@@ -203,6 +218,9 @@ class ResolvedPlatformSpawnPlan:
     loadout_physical_parameters: tuple[
         tuple[str, float | None, float | None, tuple[str, ...], int], ...
     ] = ()
+    # Process-local resolver provenance. Construction/replace/import cannot
+    # claim it; it is excluded from public identity and serialized documents.
+    _resolution_digest: str = field(default="", init=False, repr=False, compare=False)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -497,16 +515,8 @@ def resolve_platform_assembly(
             ],
         },
     }
-    digest = hashlib.sha256(
-        json.dumps(
-            identity_payload,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8")
-    ).hexdigest()
-    return ResolvedPlatformSpawnPlan(
+    digest = _json_digest(identity_payload)
+    plan = ResolvedPlatformSpawnPlan(
         schema_version=SCHEMA_VERSION,
         assembly_id=assembly_id,
         blueprint_ref=f"{blueprint.blueprint_id}@{blueprint.version}",
@@ -523,23 +533,149 @@ def resolve_platform_assembly(
         loadout_native_refs=loadout_native_refs,
         loadout_physical_parameters=loadout_physical_parameters,
     )
+    indexed = {
+        f"{module.module_id}@{module.version}": module
+        for module in (*selected.values(), *(module for module, _ in selected_loadout.values()))
+    }
+    object.__setattr__(plan, "_resolution_digest", _resolution_digest(plan, blueprint, indexed))
+    return plan
+
+
+def _resolution_digest(
+    plan: ResolvedPlatformSpawnPlan,
+    blueprint: PlatformBlueprint,
+    indexed_modules: Mapping[str, ModuleRecord],
+) -> str:
+    # Keep ordered pairs intact: converting them to dicts would hide duplicate
+    # entries in a mutated plan. Bind complete owner records, including evidence
+    # and per-module capabilities that the public aggregate digest omits.
+    refs = {ref for _, ref in plan.modules} | {ref for _, ref, _ in plan.loadout}
+    blueprint_data = asdict(blueprint)
+    blueprint_data["slots"] = sorted(blueprint_data["slots"])
+    blueprint_data["override_types"] = sorted(blueprint_data["override_types"])
+    blueprint_data["override_ranges"] = sorted(blueprint_data["override_ranges"])
+    blueprint_data["slot_mount_requirements"] = sorted(blueprint_data["slot_mount_requirements"])
+    blueprint_data["hardpoints"] = sorted(
+        blueprint_data["hardpoints"],
+        key=lambda item: (item["hardpoint_id"], item["mount_class"]),
+    )
+    return _json_digest({
+        "plan": {item.name: getattr(plan, item.name) for item in fields(plan) if item.init},
+        "blueprint": blueprint_data,
+        "modules": [(ref, asdict(indexed_modules[ref])) for ref in sorted(refs)],
+    })
+
+
+def revalidate_resolved_platform_plan(
+    plan: ResolvedPlatformSpawnPlan,
+    blueprint: PlatformBlueprint,
+    indexed_modules: Mapping[str, ModuleRecord],
+) -> str:
+    """Verify resolver ownership, or fully validate an external/copy plan.
+
+    A frozen dataclass alone is not provenance. Recompute the private seal over
+    current values so stale owners and even object.__setattr__ mutation fail.
+    The versioned public plan fields and identity digest remain unchanged.
+    """
+    if any(ref not in indexed_modules for _, ref in plan.modules) or any(
+        ref not in indexed_modules for _, ref, _ in plan.loadout
+    ):
+        raise PlatformAssemblyError("platform.native_module_unknown")
+    if plan._resolution_digest:
+        current = _resolution_digest(plan, blueprint, indexed_modules)
+        if plan._resolution_digest != current:
+            raise PlatformAssemblyError("platform.native_plan_identity_mismatch")
+        return current
+    canonical = resolve_platform_assembly(
+        assembly_id=plan.assembly_id,
+        blueprint=blueprint,
+        selections=tuple(ModuleSelection(slot, ref) for slot, ref in plan.modules),
+        modules=indexed_modules,
+        parameter_overrides=dict(plan.parameter_overrides),
+        loadout=tuple(LoadoutSelection(hp, ref, qty) for hp, ref, qty in plan.loadout),
+    )
+    if canonical != plan or canonical._resolution_digest != _resolution_digest(plan, blueprint, indexed_modules):
+        raise PlatformAssemblyError("platform.native_plan_identity_mismatch")
+    return canonical._resolution_digest
 
 
 @dataclass(frozen=True)
 class LegacyUnitProjection:
-    """Explicit adapter to one existing native UnitDefinition shape; no inheritance."""
+    """Versioned legacy JSON import/export converter; paths stay at this boundary."""
 
     blueprint_ref: str
     definition: Mapping[str, Any]
     slot_paths: tuple[tuple[str, str], ...] = ()
     override_paths: tuple[tuple[str, str], ...] = ()
     loadout_paths: tuple[tuple[str, str], ...] = ()
+    schema_version: str = LEGACY_UNIT_PROJECTION_VERSION
+    _snapshot_identity: tuple[Mapping[str, Any], str] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.schema_version != LEGACY_UNIT_PROJECTION_VERSION:
+            raise PlatformAssemblyError("platform.legacy_projection_version_unsupported")
+        object.__setattr__(self, "definition", freeze_json_mapping(self.definition))
+        for name in ("slot_paths", "override_paths", "loadout_paths"):
+            paths = tuple(tuple(pair) for pair in getattr(self, name))
+            object.__setattr__(self, name, paths)
+            if len(dict(paths)) != len(paths) or len({path for _, path in paths}) != len(paths):
+                raise ValueError("projection paths must be unique")
+        object.__setattr__(self, "_snapshot_identity", (self.definition, _json_digest(self.definition)))
+
+
+@dataclass(frozen=True)
+class NativePlatformDefinition:
+    """Exact loader snapshot bound once to a fully checked assembly.
+
+    Direct construction and dataclasses.replace do not carry a binding seal.
+    No legacy field paths survive in the maintained typed bridge input.
+    """
+
+    definition: Mapping[str, Any]
+    _binding: tuple[Mapping[str, Any], str, str] | None = field(
+        default=None, init=False, repr=False, compare=False,
+    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "definition", freeze_json_mapping(self.definition))
-        for paths in (self.slot_paths, self.override_paths, self.loadout_paths):
-            if len(dict(paths)) != len(paths) or len({path for _, path in paths}) != len(paths):
-                raise ValueError("projection paths must be unique")
+
+
+def bind_native_platform_definition(
+    *,
+    plan: ResolvedPlatformSpawnPlan,
+    blueprint: PlatformBlueprint,
+    modules: Mapping[str, ModuleRecord],
+    projection: LegacyUnitProjection,
+) -> NativePlatformDefinition:
+    """Import an unchanged v1 legacy snapshot once, before per-world setup.
+
+    Changed assemblies must explicitly export and load their new definition
+    first. Equal int/float values with different JSON encodings use the exact
+    lowered snapshot, preserving the compatibility converter's digest.
+    """
+    indexed = {f"{module.module_id}@{module.version}": module for module in modules.values()}
+    if any(indexed[f"{module.module_id}@{module.version}"] != module for module in modules.values()):
+        raise PlatformAssemblyError("platform.native_module_reference_ambiguous")
+    seal = revalidate_resolved_platform_plan(plan, blueprint, indexed)
+    digest = validate_legacy_unit_projection(plan, projection, modules=modules)
+    snapshot = projection.definition
+    if digest != projection._snapshot_identity[1]:
+        snapshot = lower_to_legacy_unit_definition(plan, projection, modules=modules)
+    bound = NativePlatformDefinition(snapshot)
+    object.__setattr__(bound, "_binding", (bound.definition, digest, seal))
+    return bound
+
+
+def validate_native_platform_definition(binding: NativePlatformDefinition, resolution_digest: str) -> str:
+    """Check the frozen loader snapshot and its current resolver ownership."""
+    if binding._binding is None:
+        raise PlatformAssemblyError("platform.native_definition_unsealed")
+    snapshot, digest, seal = binding._binding
+    if binding.definition is not snapshot:
+        raise PlatformAssemblyError("platform.native_definition_projection_mismatch")
+    if seal != resolution_digest:
+        raise PlatformAssemblyError("platform.native_definition_plan_mismatch")
+    return digest
 
 
 def lower_to_legacy_unit_definition(
@@ -553,9 +689,38 @@ def lower_to_legacy_unit_definition(
     This is a qualification authoring adapter. Native parsing, capability
     validation and DefaultUnitFactory still decide whether the unit may spawn.
     """
+    document = thaw_json_value(projection.definition)
+    _project_legacy_unit_definition(plan, projection, modules, document, check_only=False)
+    return document
+
+
+def validate_legacy_unit_projection(
+    plan: ResolvedPlatformSpawnPlan,
+    projection: LegacyUnitProjection,
+    *,
+    modules: Mapping[str, ModuleRecord],
+) -> str:
+    """Check mapped fields in a frozen source snapshot without lowering a copy."""
+    snapshot, digest = projection._snapshot_identity
+    if projection.definition is not snapshot:
+        raise PlatformAssemblyError("platform.native_definition_projection_mismatch")
+    if _project_legacy_unit_definition(plan, projection, modules, snapshot, check_only=True):
+        return _json_digest(lower_to_legacy_unit_definition(plan, projection, modules=modules))
+    return digest
+
+
+def _project_legacy_unit_definition(
+    plan: ResolvedPlatformSpawnPlan,
+    projection: LegacyUnitProjection,
+    modules: Mapping[str, ModuleRecord],
+    document: Mapping[str, Any],
+    *,
+    check_only: bool,
+) -> bool:
+    if projection.schema_version != LEGACY_UNIT_PROJECTION_VERSION:
+        raise PlatformAssemblyError("platform.legacy_projection_version_unsupported")
     if projection.blueprint_ref != plan.blueprint_ref:
         raise PlatformAssemblyError("platform.blueprint_version_mismatch")
-    document = thaw_json_value(projection.definition)
     slots = dict(projection.slot_paths)
     overrides = dict(projection.override_paths)
     loadout_paths = dict(projection.loadout_paths)
@@ -569,16 +734,27 @@ def lower_to_legacy_unit_definition(
     if len(physical_by_slot) != len(plan.module_physical_parameters) or set(physical_by_slot) != set(slots):
         raise PlatformAssemblyError("platform.native_module_physical_projection_incomplete")
 
+    serialization_differs = False
+
     def assign(path: str, value: Any) -> None:
+        nonlocal serialization_differs
         parts = path.split(".")
         target = document
         for part in parts[:-1]:
-            if not isinstance(target, dict) or part not in target:
+            if not isinstance(target, Mapping) or part not in target:
                 raise PlatformAssemblyError(f"platform.native_field_unknown:{path}")
             target = target[part]
-        if not isinstance(target, dict) or parts[-1] not in target:
+        if not isinstance(target, Mapping) or parts[-1] not in target:
             raise PlatformAssemblyError(f"platform.native_field_unknown:{path}")
-        target[parts[-1]] = value
+        if check_only:
+            existing = target[parts[-1]]
+            frozen_projected = freeze_json_value(value)
+            if existing != frozen_projected or isinstance(existing, bool) != isinstance(frozen_projected, bool):
+                raise PlatformAssemblyError("platform.native_definition_projection_mismatch")
+            if _json_digest(existing) != _json_digest(frozen_projected):
+                serialization_differs = True
+        else:
+            target[parts[-1]] = value
 
     for slot, ref in plan.modules:
         module = by_ref.get(ref)
@@ -605,15 +781,6 @@ def lower_to_legacy_unit_definition(
             raise PlatformAssemblyError(
                 f"platform.native_loadout_projection_missing:{hardpoint}"
             )
-        # The maintained native UnitDefinition contract stores one weapon
-        # reference per station.  A repeated list would look plausible in
-        # JSON but is rejected by the native loader and has no representation
-        # in UnitDefinition::default_loadout.  Keep quantity in the
-        # qualification identity, but do not claim that this legacy lowering
-        # can materialize it until the owner contract grows an explicit
-        # multi-store representation.
-        if quantity != 1:
-            raise PlatformAssemblyError("platform.native_loadout_quantity_unsupported")
         module = by_ref.get(ref)
         if module is None or not module.native_ref or not module.content_digest:
             raise PlatformAssemblyError(
@@ -637,7 +804,8 @@ def lower_to_legacy_unit_definition(
             raise PlatformAssemblyError(
                 f"platform.native_loadout_module_physical_mismatch:{hardpoint}"
             )
-        assign(loadout_paths[hardpoint], module.native_ref)
+        stores = [module.native_ref] * quantity
+        assign(loadout_paths[hardpoint], stores[0] if quantity == 1 else stores)
     for name, value in plan.parameter_overrides:
         if name not in overrides:
             raise PlatformAssemblyError(f"platform.native_override_projection_missing:{name}")
@@ -645,8 +813,9 @@ def lower_to_legacy_unit_definition(
     if not isinstance(document.get("name"), str) or not isinstance(document.get("type"), str):
         raise PlatformAssemblyError("platform.native_unit_identity_missing")
     # Reject invalid JSON before returning anything to a native caller.
-    json.dumps(document, allow_nan=False)
-    return document
+    if not check_only:
+        json.dumps(document, allow_nan=False)
+    return serialization_differs
 
 
 __all__ = [
@@ -654,11 +823,17 @@ __all__ = [
     "LoadoutSelection",
     "ModuleRecord",
     "LegacyUnitProjection",
+    "LEGACY_UNIT_PROJECTION_VERSION",
+    "NativePlatformDefinition",
     "ModuleSelection",
     "PlatformAssemblyError",
     "PlatformBlueprint",
     "ResolvedPlatformSpawnPlan",
     "SCHEMA_VERSION",
     "resolve_platform_assembly",
+    "bind_native_platform_definition",
     "lower_to_legacy_unit_definition",
+    "revalidate_resolved_platform_plan",
+    "validate_legacy_unit_projection",
+    "validate_native_platform_definition",
 ]

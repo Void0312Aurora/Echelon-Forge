@@ -51,7 +51,6 @@ _FINE_GROUP_PREFIXES: tuple[tuple[str, str], ...] = (
   ("runtime/compatibility", "runtime_facade"),
   ("runtime/facade", "runtime_facade"),
   ("runtime/providers", "runtime_providers"),
-  ("runtime/host", "runtime_host"),
   ("runtime/crypto", "runtime_crypto"),
   ("runtime/composition", "runtime_composition"),
   ("runtime/contracts", "runtime_contracts"),
@@ -73,7 +72,6 @@ COARSE_LAYER_OF_FINE: dict[str, str] = {
   "core_mission_episode_detail": "mission",
   "runtime_facade": "facade",
   "runtime_providers": "other",
-  "runtime_host": "other",
   "runtime_crypto": "other",
   "runtime_composition": "other",
   "runtime_contracts": "facade",
@@ -98,7 +96,6 @@ FINE_GROUP_DESCRIPTION: dict[str, str] = {
   "core_mission_episode_detail": "src/core/mission/episode/detail (T3 mission layer: private episode helpers)",
   "runtime_facade": "src/runtime/facade (T3 facade layer: RuntimeFacade application API)",
   "runtime_providers": "src/runtime/providers (native provider catalogs and composition-root adapters)",
-  "runtime_host": "src/runtime/host (dark/shadow host candidate and transfer admission owner)",
   "runtime_crypto": "src/runtime/crypto (dependency-neutral byte hashing primitives)",
   "runtime_composition": "src/runtime/composition (isolated host-neutral composition realization/lifecycle owner)",
   "runtime_contracts": "src/runtime/contracts (T3 facade layer per task mapping; shared leaf DTOs in the repo's own boundary docs)",
@@ -348,21 +345,6 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "runtime_crypto",
     }
   ),
-  # The host candidate owns dark/shadow host publication and transfer
-  # admission. It may consume the stable runtime vocabulary and native
-  # composition/engine seams, but it must not become a facade or binding.
-  "runtime_host": frozenset(
-    {
-      "runtime_contracts",
-      "runtime_composition",
-      "runtime_providers",
-      "core_engine",
-      "core_interfaces",
-      "components",
-      "models",
-      "runtime_crypto",
-    }
-  ),
   # "Combined calls to core/engine and core/mission" (Allowed); contracts is
   # the facade's own DTO vocabulary. "Directly including core/engine/* in
   # *_types.h or facade public headers" is prohibited -- that header-scoped
@@ -452,7 +434,6 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "runtime_facade",
       "runtime_contracts",
       "runtime_composition",
-      "runtime_host",
       "components",
       "core_interfaces",
       "core_geometry",

@@ -10,7 +10,6 @@ and the existing ``DefaultUnitFactory`` remain authoritative.
 from __future__ import annotations
 
 import hashlib
-import json
 from typing import Any, Mapping
 
 from python.content.capability_bundles.registry import (
@@ -22,22 +21,21 @@ from python.content.capability_bundles.registry import (
 )
 from python.content.platform_blueprint import (
     LegacyUnitProjection,
-    LoadoutSelection,
+    NativePlatformDefinition,
     ModuleRecord,
     PlatformAssemblyError,
     PlatformBlueprint,
-    ModuleSelection,
     ResolvedPlatformSpawnPlan,
     SCHEMA_VERSION,
-    lower_to_legacy_unit_definition,
-    resolve_platform_assembly,
+    revalidate_resolved_platform_plan,
+    validate_legacy_unit_projection,
+    validate_native_platform_definition,
 )
 from python.content.capability_bundles.schema import (
     PLATFORM_CAPABILITY_FAMILY_VOCABULARY,
     PLATFORM_CAPABILITY_KEY_VOCABULARY,
     PlatformCapabilityKeyVocabulary,
 )
-from python.json_value import thaw_json_value
 
 
 _NATIVE_CAPABILITY_FAMILIES = frozenset(PLATFORM_CAPABILITY_FAMILY_VOCABULARY)
@@ -152,7 +150,8 @@ def to_expanded_typed_platform_request(
     plan: ResolvedPlatformSpawnPlan,
     blueprint: PlatformBlueprint,
     modules: Mapping[str, ModuleRecord],
-    projection: LegacyUnitProjection,
+    projection: LegacyUnitProjection | None = None,
+    native_definition: NativePlatformDefinition | None = None,
     source_type_name: str,
     request_id: str,
     placement: SpawnPlacement,
@@ -161,7 +160,8 @@ def to_expanded_typed_platform_request(
 ) -> ExpandedTypedPlatformRequest:
     """Project one resolved assembly into the maintained typed request shape.
 
-    Bind the canonical plan to one unchanged legacy definition snapshot. A plan
+    Reuse a sealed native definition imported once at authoring/startup. The
+    projection argument is the explicit v1 legacy compatibility path. A plan
     that changes that definition must first use legacy lowering and loading;
     typed metadata alone cannot apply module or parameter changes. The caller
     must load this exact source snapshot through the existing native loader.
@@ -170,7 +170,10 @@ def to_expanded_typed_platform_request(
 
     if not source_type_name.strip():
         raise PlatformAssemblyError("platform.native_source_type_name_required")
-    if projection.definition.get("name") != source_type_name:
+    if (projection is None) == (native_definition is None):
+        raise PlatformAssemblyError("platform.native_definition_source_required")
+    definition = native_definition.definition if native_definition is not None else projection.definition
+    if definition.get("name") != source_type_name:
         raise PlatformAssemblyError("platform.native_source_definition_name_mismatch")
     if not request_id.strip():
         raise PlatformAssemblyError("platform.native_request_id_required")
@@ -187,24 +190,25 @@ def to_expanded_typed_platform_request(
     if set(selected_slots) != set(expected_slots):
         raise PlatformAssemblyError("platform.native_slot_cardinality_mismatch")
     indexed_modules = _module_index(modules)
+    # Quantity is a native bridge limit until #236, independent of resolver
+    # validity. A mutated boolean must not compare equal to integer one.
+    for hardpoint, _, quantity in plan.loadout:
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity != 1:
+            raise PlatformAssemblyError(
+                f"platform.native_loadout_quantity_unsupported:{hardpoint}:{quantity}"
+            )
+    resolution_digest = revalidate_resolved_platform_plan(plan, blueprint, indexed_modules)
+    if native_definition is not None:
+        definition_digest = validate_native_platform_definition(native_definition, resolution_digest)
 
     capabilities: list[ExpandedCapability] = []
     seen_capability_ids: set[str] = set()
-    resolved_families: set[str] = set()
     for slot, module_ref in plan.modules:
         module = indexed_modules.get(module_ref)
         if module is None:
             raise PlatformAssemblyError(f"platform.native_module_unknown:{slot}:{module_ref}")
-        if module.kind != expected_slots[slot]:
-            raise PlatformAssemblyError(
-                f"platform.native_module_kind_mismatch:{slot}:{module.kind}!={expected_slots[slot]}"
-            )
         if not module.native_ref.strip() or not module.content_digest.strip():
             raise PlatformAssemblyError(f"platform.native_module_evidence_missing:{slot}:{module_ref}")
-        if dict(plan.module_digests).get(slot) != module.content_digest:
-            raise PlatformAssemblyError(f"platform.native_module_digest_mismatch:{slot}")
-        if dict(plan.native_module_refs).get(slot) != module.native_ref:
-            raise PlatformAssemblyError(f"platform.native_module_reference_mismatch:{slot}")
 
         for family in sorted(module.capabilities):
             vocabulary_entry = _capability_key_entry(capability_vocabulary, family, slot)
@@ -214,7 +218,6 @@ def to_expanded_typed_platform_request(
                     f"platform.native_capability_id_duplicate:{capability_id}"
                 )
             seen_capability_ids.add(capability_id)
-            resolved_families.add(family)
             capabilities.append(
                 ExpandedCapability(
                     capability_id=capability_id,
@@ -227,35 +230,15 @@ def to_expanded_typed_platform_request(
                 )
             )
 
-    hardpoints = {item.hardpoint_id: item for item in blueprint.hardpoints}
     for hardpoint, module_ref, quantity in plan.loadout:
         module = indexed_modules.get(module_ref)
-        contract = hardpoints.get(hardpoint)
         if module is None:
             raise PlatformAssemblyError(
                 f"platform.native_loadout_module_unknown:{hardpoint}:{module_ref}"
             )
-        if contract is None:
-            raise PlatformAssemblyError(f"platform.native_hardpoint_unknown:{hardpoint}")
-        if contract.allowed_kinds and module.kind not in contract.allowed_kinds:
-            raise PlatformAssemblyError(
-                f"platform.native_loadout_kind_mismatch:{hardpoint}:{module.kind}"
-            )
-        if contract.mount_class not in module.mount_classes:
-            raise PlatformAssemblyError(
-                f"platform.native_loadout_mount_class_mismatch:{hardpoint}:{contract.mount_class}"
-            )
         if not module.native_ref.strip() or not module.content_digest.strip():
             raise PlatformAssemblyError(
                 f"platform.native_loadout_module_evidence_missing:{hardpoint}:{module_ref}"
-            )
-        if dict(plan.loadout_module_digests).get(hardpoint) != module.content_digest:
-            raise PlatformAssemblyError(
-                f"platform.native_loadout_module_digest_mismatch:{hardpoint}"
-            )
-        if dict(plan.loadout_native_refs).get(hardpoint) != module.native_ref:
-            raise PlatformAssemblyError(
-                f"platform.native_loadout_module_reference_mismatch:{hardpoint}"
             )
         for family in sorted(module.capabilities):
             vocabulary_entry = _capability_key_entry(capability_vocabulary, family, hardpoint)
@@ -265,7 +248,6 @@ def to_expanded_typed_platform_request(
                     f"platform.native_capability_id_duplicate:{capability_id}"
                 )
             seen_capability_ids.add(capability_id)
-            resolved_families.add(family)
             capabilities.append(
                 ExpandedCapability(
                     capability_id=capability_id,
@@ -283,35 +265,11 @@ def to_expanded_typed_platform_request(
                 )
             )
 
-    if resolved_families != set(plan.capabilities):
-        raise PlatformAssemblyError("platform.native_capability_set_mismatch")
     if not capabilities:
         raise PlatformAssemblyError("platform.native_capabilities_required")
 
-    if any(quantity != 1 for _, _, quantity in plan.loadout):
-        raise PlatformAssemblyError("platform.native_loadout_quantity_unsupported")
-
-    canonical_plan = resolve_platform_assembly(
-        assembly_id=plan.assembly_id,
-        blueprint=blueprint,
-        selections=tuple(ModuleSelection(slot, ref) for slot, ref in plan.modules),
-        modules=indexed_modules,
-        parameter_overrides=dict(plan.parameter_overrides),
-        loadout=tuple(
-            LoadoutSelection(hardpoint, ref, quantity)
-            for hardpoint, ref, quantity in plan.loadout
-        ),
-    )
-    if canonical_plan != plan:
-        raise PlatformAssemblyError("platform.native_plan_identity_mismatch")
-    lowered = lower_to_legacy_unit_definition(plan, projection, modules=modules)
-    if lowered != thaw_json_value(projection.definition):
-        raise PlatformAssemblyError("platform.native_definition_projection_mismatch")
-    definition_digest = hashlib.sha256(
-        json.dumps(
-            lowered, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-        ).encode("utf-8")
-    ).hexdigest()
+    if projection is not None:
+        definition_digest = validate_legacy_unit_projection(plan, projection, modules=modules)
     request_digest = hashlib.sha256(
         f"{plan.identity_digest}:{definition_digest}:{capability_vocabulary.identity_digest}".encode(
             "utf-8"

@@ -1,5 +1,5 @@
-// Responsive shell layout: dock visibility, CSS variable insets, and the
-// tactical-map padding derived from the current chrome measurements.
+// Responsive shell layout: dock visibility, deterministic CSS variable insets,
+// and tactical-map padding derived from the current chrome measurements.
 
 import { dom } from './dom.js';
 import { vizState } from './store.js';
@@ -8,43 +8,41 @@ import { saveUiPrefs } from './storage.js';
 
 function applyResponsiveDockDefaults() {
     if (vizState.dockUserTouched) return;
-    vizState.dockState.left = window.innerWidth >= 960;
-    vizState.dockState.right = window.innerWidth >= 1180;
+    // Keep SETUP closed by default on wide screens once a session is loaded so
+    // the tactical map / 3D viewport gets maximum unobstructed width; open it
+    // automatically when no session is loaded so the operator can pick one.
+    const loaded = !!vizState.sessionControlState?.loaded;
+    vizState.dockState.left = !loaded && window.innerWidth >= 960;
+    vizState.dockState.right = window.innerWidth >= 1080;
 }
 
 function measureLayoutPanels() {
-    const measure = (element, fallbackWidth = 0, fallbackHeight = 0) => {
-        if (!element) return { width: fallbackWidth, height: fallbackHeight };
-        const rect = element.getBoundingClientRect();
-        return {
-            width: Math.max(fallbackWidth, Math.round(rect.width || element.offsetWidth || 0)),
-            height: Math.max(fallbackHeight, Math.round(rect.height || element.offsetHeight || 0)),
-        };
-    };
-    const leftDockBox = measure(dom.leftDockPanel, 348, 0);
-    const rightDockBox = measure(dom.rightDockPanel, 324, 0);
-    const controlsHelpBox = measure(dom.controlsHelpPanel, 340, 0);
-    const uiControlsBox = measure(dom.uiControlsPanel, 220, 0);
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const gutter = 12;
     const topbarHeight = vizState.mapOnlyMode ? 0 : (dom.vizMenubar?.offsetHeight || 50);
+    // Deterministic dock widths eliminate DOM-measurement feedback loops that
+    // could previously cause a dock to expand over the tactical map.
+    const compact = viewportWidth < 1280;
+    const leftDockWidth = compact ? 292 : 312;
+    const rightDockWidth = compact ? 296 : 320;
+    const controlsHelpHeight = dom.controlsHelpPanel && getComputedStyle(dom.controlsHelpPanel).display !== 'none'
+        ? Math.max(0, Math.round(dom.controlsHelpPanel.offsetHeight || 26))
+        : 0;
     return {
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-        gutter: 12,
-        topOffset: topbarHeight + 12,
-        leftDockWidth: leftDockBox.width,
-        leftDockHeight: leftDockBox.height,
-        rightDockWidth: rightDockBox.width,
-        rightDockHeight: rightDockBox.height,
-        controlsHelpWidth: controlsHelpBox.width,
-        controlsHelpHeight: controlsHelpBox.height,
-        uiControlsWidth: uiControlsBox.width,
-        uiControlsHeight: uiControlsBox.height,
+        viewportWidth,
+        viewportHeight,
+        gutter,
+        topOffset: topbarHeight + 8,
+        leftDockWidth,
+        rightDockWidth,
+        controlsHelpHeight,
     };
 }
 
 function resolveLayoutMode(measurements) {
     if (measurements.viewportWidth < 860 || measurements.viewportHeight < 560) return 'narrow';
-    if (measurements.viewportWidth < 1180) return 'compact';
+    if (measurements.viewportWidth < 1220) return 'compact';
     return 'wide';
 }
 
@@ -55,10 +53,10 @@ function applyAutoLayout(mode, measurements) {
     const gutter = measurements.gutter;
     if (vizState.mapOnlyMode) {
         const topOffset = 0;
-        const inset = 16;
+        const inset = 14;
         rootStyle.setProperty('--viz-top-offset', `${topOffset}px`);
-        rootStyle.setProperty('--left-dock-width', `${measurements.leftDockWidth || 348}px`);
-        rootStyle.setProperty('--right-dock-width', `${measurements.rightDockWidth || 324}px`);
+        rootStyle.setProperty('--left-dock-width', `${measurements.leftDockWidth}px`);
+        rootStyle.setProperty('--right-dock-width', `${measurements.rightDockWidth}px`);
         rootStyle.setProperty('--map-left-inset', `${inset}px`);
         rootStyle.setProperty('--map-right-inset', `${inset}px`);
         rootStyle.setProperty('--map-bottom-inset', `${inset}px`);
@@ -92,15 +90,12 @@ function applyAutoLayout(mode, measurements) {
     }
     const topOffset = measurements.topOffset;
     const overlayDockMode = mode === 'narrow';
-    const leftDockWidth = Math.max(300, Math.min(380, measurements.leftDockWidth || 348));
-    const rightDockWidth = Math.max(280, Math.min(360, measurements.rightDockWidth || 324));
-    const leftInset = (!overlayDockMode && dockState.left) ? leftDockWidth + gutter * 2 : gutter + 12;
-    const rightInset = (!overlayDockMode && dockState.right) ? rightDockWidth + gutter * 2 : gutter + 12;
-    const controlsHelpBottom = mode === 'narrow' ? 10 : gutter;
-    const controlsHeight = dom.controlsHelpPanel && getComputedStyle(dom.controlsHelpPanel).display !== 'none'
-        ? Math.max(0, measurements.controlsHelpHeight || 0)
-        : 0;
-    const bottomInset = Math.max(56, controlsHeight + controlsHelpBottom + gutter);
+    const leftDockWidth = measurements.leftDockWidth;
+    const rightDockWidth = measurements.rightDockWidth;
+    const leftInset = (!overlayDockMode && dockState.left) ? leftDockWidth + gutter * 2 : gutter + 4;
+    const rightInset = (!overlayDockMode && dockState.right) ? rightDockWidth + gutter * 2 : gutter + 4;
+    const controlsHelpBottom = 10;
+    const bottomInset = Math.max(40, measurements.controlsHelpHeight + controlsHelpBottom + 10);
 
     rootStyle.setProperty('--viz-top-offset', `${topOffset}px`);
     rootStyle.setProperty('--left-dock-width', `${leftDockWidth}px`);
@@ -140,19 +135,29 @@ function applyAutoLayout(mode, measurements) {
 
 function computeTacticalPaddingFromLayout() {
     if (vizState.mapOnlyMode) {
-        return { left: 16, right: 16, top: 44, bottom: 16 };
+        return { left: 14, right: 14, top: 44, bottom: 14 };
     }
     const measurements = vizState.layoutState.measurements || {};
-    const gutter = measurements.gutter || 20;
+    const gutter = measurements.gutter || 12;
     return {
-        left: Math.max(24, measurements.leftInset || gutter + 12),
-        right: Math.max(24, measurements.rightInset || gutter + 12),
-        top: Math.max(82, (measurements.topOffset || 62) + 42),
-        bottom: Math.max(56, measurements.bottomInset || 56),
+        left: Math.max(16, measurements.leftInset || gutter + 4),
+        right: Math.max(16, measurements.rightInset || gutter + 4),
+        top: Math.max(92, (measurements.topOffset || 58) + 42),
+        bottom: Math.max(42, measurements.bottomInset || 42),
     };
 }
 
+let menubarObserverInstalled = false;
+
 export function refreshAutoLayout(options = {}) {
+    if (!menubarObserverInstalled && dom.vizMenubar && typeof ResizeObserver !== 'undefined') {
+        menubarObserverInstalled = true;
+        new ResizeObserver(() => {
+            if (!vizState.layoutState.applying) {
+                refreshAutoLayout({ redraw: true });
+            }
+        }).observe(dom.vizMenubar);
+    }
     const layoutState = vizState.layoutState;
     if (layoutState.applying) return;
     layoutState.applying = true;

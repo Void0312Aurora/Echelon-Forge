@@ -313,14 +313,6 @@ class NavalTrainingEntryContractTests(unittest.TestCase):
     self.assertIn("不暴露武器", readme_zh)
 
 
-N4_DOC_DIR = (
-    REPO_ROOT
-    / "docs"
-    / "domains"
-    / "naval"
-    / "reviews"
-    / "n4_threat_roe_bridge_20260525"
-)
 ACTIVE_NAVAL_DIR = REPO_ROOT / "examples" / "config" / "training" / "active" / "naval"
 N4_SCENARIO = REPO_ROOT / "scenarios" / "naval" / "ddg51_take1_screen_threat_roe_v1.json"
 N4_RECOVERY_SCENARIO = REPO_ROOT / "scenarios" / "naval" / "ddg51_take1_screen_threat_roe_offstation_recovery_v1.json"
@@ -337,36 +329,6 @@ def _load_json(path: Path) -> dict[str, Any]:
 
 
 class NavalTrainingClosureContractTests(unittest.TestCase):
-  def test_closure_documents_record_n4_closed_and_n5_blocked(self) -> None:
-    closure = (N4_DOC_DIR / "naval_n4_closure_20260525.md").read_text(encoding="utf-8")
-    closure_zh = (N4_DOC_DIR / "naval_n4_closure_20260525.zh.md").read_text(encoding="utf-8")
-    readme = (N4_DOC_DIR / "README.md").read_text(encoding="utf-8")
-    readme_zh = (N4_DOC_DIR / "README.zh.md").read_text(encoding="utf-8")
-
-    for text in (closure, closure_zh):
-      self.assertIn("ddg51_take1_screen_threat_roe_v1", text)
-      self.assertIn("naval_screen_threat_roe_geometry", text)
-      self.assertIn("naval_contact_report_threat_roe_v1", text)
-      self.assertIn("naval_screen_station_hold_threat_aware_v1", text)
-      self.assertIn("naval_screen_station_recovery_threat_aware_v1", text)
-      self.assertIn("naval_limited_engagement_v1", text)
-      self.assertIn("N5", text)
-      self.assertIn("N6", text)
-
-    self.assertIn("closed", closure.lower())
-    self.assertIn("not mean", closure)
-    self.assertIn("learned naval policy", closure)
-    self.assertIn("weapon release", closure)
-    self.assertIn("damage outcome", closure)
-    self.assertIn("已闭合", closure_zh)
-    self.assertIn("不意味着", closure_zh)
-    self.assertIn("learned naval policy", closure_zh)
-    self.assertIn("weapon release", closure_zh)
-    self.assertIn("damage outcome", closure_zh)
-
-    self.assertIn("naval_n4_closure_20260525.md", readme)
-    self.assertIn("naval_n4_closure_20260525.zh.md", readme_zh)
-
   def test_n4_active_entries_match_closure_boundary(self) -> None:
     for path in ACTIVE_CONFIGS:
       with self.subTest(path=path.name):

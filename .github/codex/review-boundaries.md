@@ -27,11 +27,8 @@ it belongs to and takes its severity from the ladder below.
    it); authority lives in the engine/backend, frontends render; explicit
    evidence/release flags on derived data. Violations are P1.
 7. **Documentation sync** — user-visible behavior changes update the
-   affected docs; bilingual document clusters stay paired when both
-   languages exist (`docs/engineering/documentation/reference/bilingual_document_clusters.json`).
-   Code or contract changes also run the maintained impact matrix and record
-   `docs-updated`, `still-accurate`, or `candidate-or-historical` for each
-   matching owner.
+   affected living docs (for example `README.md`, `docs/architecture/overview.md`,
+   `docs/domains/status_and_roadmap.md`, or `docs/engineering/testing_and_ci.md`).
 
 Style and formatting are machine-gate territory (clang-format, ruff), not
 review findings, unless the gates cannot express the rule.

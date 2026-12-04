@@ -12,6 +12,9 @@ class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
 struct WorldBatchVisualBindingCompatibilityScene;
 struct RecentEngagementEvents;
+namespace runtime::facade::testing {
+class RuntimeFacadeTestAccess;
+}
 
 #if defined(_WIN32)
 #if defined(EF_FACADE_BACKEND_BUILD)
@@ -39,12 +42,19 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
 
     void configure_batch(const RuntimeBatchConfig &config);
     RuntimeBatchConfig batch_config() const noexcept;
+    [[nodiscard]] RuntimeBatchFailureStatus batch_failure_status() const;
     RuntimeCapabilities capabilities() const noexcept;
     [[nodiscard]] RuntimeCompositionEvidenceResult export_composition_evidence() const;
     [[nodiscard]] RuntimeCompositionEvidenceComparison
     compare_composition_evidence(const RuntimeCompositionEvidence &expected) const;
     RuntimeBackendAdmission admit_backend_request(const RuntimeBackendRequest &request) const;
     RuntimeFidelityAdmission admit_fidelity_request(const RuntimeFidelityRequest &request) const;
+
+    [[nodiscard]] RuntimeNativeSnapshotFacts
+    native_snapshot_facts(std::size_t world_index = 0) const;
+    [[nodiscard]] std::unique_ptr<RuntimeFacadeNativeBranch>
+    fork_native_branch(std::size_t world_index, std::string intervention_digest,
+                       std::uint64_t horizon = 1);
 
     std::size_t world_count() const noexcept;
     void resize(std::size_t world_count);
@@ -120,6 +130,7 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     RuntimeWindowResult run_window(const RuntimeWindowRequest &request);
 
   private:
+    friend class runtime::facade::testing::RuntimeFacadeTestAccess;
     RecentEngagementEvents export_recent_engagement_events_for_world(std::size_t world_index) const;
     std::vector<WorldBatchVisualBindingCompatibilityScene>
     collect_visual_binding_compatibility_scenes_from_candidate_ids_batch(

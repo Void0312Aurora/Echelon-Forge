@@ -1,5 +1,6 @@
 #include "core/engine/world_batch_runtime.h"
 #include "core/engine/parallel_for_index.h"
+#include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "core/engine/testing/world_batch_runtime_test_access.h"
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
@@ -7,6 +8,7 @@
 #include "components/visual/visual_sensor.h"
 #include "gpu/gpu_world_batch_visual_binding_compatibility.h"
 #include "runtime/facade/runtime_facade.h"
+#include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 
 #include <doctest/doctest.h>
 
@@ -16,11 +18,59 @@
 #include <stdexcept>
 #include <limits>
 #include <type_traits>
+#include <tuple>
 
 static_assert(!std::is_polymorphic_v<WorldBatchRuntime>,
               "WorldBatchRuntime compatibility ABI must remain non-polymorphic");
 
 TEST_SUITE("world_batch_runtime") {
+
+    TEST_CASE("native branch retires when stepping fails after pilot action publication") {
+        RuntimeFacade facade(1);
+        BatchWorldSetupRequest setup{};
+        WorldSpawnRequest spawn{};
+        spawn.type_name = "Aircraft";
+        spawn.entity_name = "BranchFault";
+        spawn.is_agent = true;
+        spawn.z = 3000.0;
+        spawn.vx = 150.0;
+        setup.spawn_requests = {spawn};
+        const auto result = facade.apply_world_setup(setup);
+        REQUIRE(result.entity_ids.size() == 1);
+        auto branch = facade.fork_native_branch(0, std::string(64, 'a'), 2);
+        REQUIRE(branch != nullptr);
+        const auto parent_before = facade.native_snapshot_facts();
+        auto &kernel =
+            runtime::facade::testing::RuntimeFacadeTestAccess::native_branch_kernel(*branch);
+        unsigned published = 0;
+        {
+            auto lease = kernel.acquire_world_lease();
+            lease.world().observer<PilotAction>().event(flecs::OnSet).each([&](PilotAction &) {
+                ++published;
+            });
+        }
+        // The existing trace guard rejects the native step after the command
+        // write. Keep the fixture paired; no exception unwinds through Flecs.
+        struct TraceFrame {
+            SimulationKernel &kernel;
+            explicit TraceFrame(SimulationKernel &value) : kernel(value) {
+                kernel.begin_exact_stage_trace_frame();
+            }
+            ~TraceFrame() { kernel.end_exact_stage_trace_frame(); }
+        } trace_frame(kernel);
+        WorldPilotActionAssignment action{};
+        action.entity_id = result.entity_ids.front();
+        action.action.active = true;
+        CHECK_FALSE(branch->step_pilot_actions({action}));
+        CHECK(published == 1);
+        CHECK_FALSE(branch->valid());
+        CHECK_FALSE(branch->snapshot_facts().well_formed());
+        CHECK(branch->checkpoint() == nullptr);
+        CHECK(branch->fork_native_branch(std::string(64, 'b'), 1) == nullptr);
+        CHECK_FALSE(branch->step_pilot_actions({action}));
+        CHECK(published == 1);
+        CHECK(facade.native_snapshot_facts() == parent_before);
+    }
 
     TEST_CASE("world batch applies gravity without an active command") {
         WorldBatchRuntime runtime(1);
@@ -194,6 +244,68 @@ TEST_SUITE("world_batch_runtime") {
             CHECK(runtime.batch_generation() == failed_generation + 1);
             CHECK(runtime.batch_failure_reason().empty());
             CHECK_NOTHROW(runtime.step_batch());
+        }
+    }
+
+    TEST_CASE("fatal reset rejects before changing any world or replacing failure evidence") {
+        for (const std::size_t worker_threads : {std::size_t{1}, std::size_t{3}}) {
+            WorldBatchRuntime runtime(3);
+            runtime.set_worker_threads(worker_threads);
+            runtime.reset_batch({11, 17, 23});
+            for (std::size_t index = 0; index < runtime.world_count(); ++index) {
+                auto lease = runtime.world_raw_quarantine(index).acquire_world_lease();
+                lease.world().entity("FatalResetMarker").add<SimObject>();
+            }
+            using Facts = std::tuple<std::uint64_t, std::uint64_t, double, double, std::int64_t,
+                                     bool, std::string>;
+            auto facts = [&] {
+                std::vector<Facts> result;
+                for (std::size_t index = 0; index < runtime.world_count(); ++index) {
+                    auto &kernel = runtime.world_raw_quarantine(index);
+                    const auto rng =
+                        SimulationKernelCompositionTestAccess::rng_state_for_testing(kernel);
+                    auto lease = kernel.acquire_world_lease();
+                    const auto *identity = lease.world().get<StableIdentityState>();
+                    REQUIRE(identity != nullptr);
+                    const auto *clock = ecs_get_world_info(lease.world().c_ptr());
+                    result.emplace_back(identity->episode_seed, identity->next_serial,
+                                        clock->world_time_total, clock->world_time_total_raw,
+                                        clock->frame_count_total,
+                                        lease.world().lookup("FatalResetMarker").is_alive(), rng);
+                }
+                return result;
+            };
+            // This fixture owns a paired defer scope; no C++ exception escapes a
+            // Flecs callback. Only that test-owned scope is closed at teardown.
+            struct PairedDeferScope {
+                SimulationKernel &kernel;
+                explicit PairedDeferScope(SimulationKernel &value) : kernel(value) {
+                    auto lease = kernel.acquire_world_lease();
+                    lease.world().defer_begin();
+                }
+                ~PairedDeferScope() {
+                    auto lease = kernel.acquire_world_lease();
+                    lease.world().defer_end();
+                }
+            } deferred(runtime.world_raw_quarantine(1));
+            CHECK_THROWS_AS(runtime.step_batch(), std::logic_error);
+            REQUIRE_FALSE(runtime.batch_healthy());
+            REQUIRE(runtime.batch_requires_host_recreate());
+            const auto generation = runtime.batch_generation();
+            const auto failure = runtime.batch_failure_reason();
+            const auto before = facts();
+            // Input rejection retains its existing preflight precedence.
+            CHECK_THROWS_AS(runtime.reset_batch({101, 103}), std::invalid_argument);
+            CHECK(facts() == before);
+            for (unsigned attempt = 0; attempt < 2; ++attempt) {
+                CHECK_THROWS_AS(runtime.reset_batch({101, 103, 107}), std::logic_error);
+                CHECK(facts() == before);
+                CHECK(runtime.batch_failure_reason() == failure);
+                CHECK(runtime.batch_generation() == generation);
+                CHECK_FALSE(runtime.batch_healthy());
+                CHECK(runtime.batch_requires_host_recreate());
+                CHECK_THROWS_AS(runtime.step_batch(), std::logic_error);
+            }
         }
     }
 
@@ -438,6 +550,107 @@ TEST_SUITE("world_batch_runtime") {
         REQUIRE(scenes.size() == 2);
         CHECK_FALSE(scenes[0].environment_snapshot.maritime_state_configured);
         CHECK_FALSE(scenes[1].environment_snapshot.maritime_state_configured);
+    }
+
+    TEST_CASE("facade exposes the native batch failure status and reset boundary") {
+        RuntimeFacade facade(2);
+        const auto initial = facade.batch_failure_status();
+        CHECK(initial.healthy);
+        CHECK(initial.generation == 1);
+        CHECK_FALSE(initial.requires_host_recreate);
+        CHECK(initial.failure_reason.empty());
+
+        RuntimeWorldLayoutRequest request{};
+        request.world_index = 1;
+        request.terrain_type = "qualification.invalid_terrain";
+        request.time_steps = {0.1};
+        CHECK_THROWS_AS(facade.apply_world_layout(request), std::invalid_argument);
+
+        const auto failed = facade.batch_failure_status();
+        CHECK_FALSE(failed.healthy);
+        CHECK(failed.generation == initial.generation);
+        CHECK_FALSE(failed.requires_host_recreate);
+        CHECK(failed.failure_reason.find("Unknown terrain_type") != std::string::npos);
+        CHECK_THROWS_AS(facade.step_batch(), std::logic_error);
+        // Branching reads raw world state, so it must honor the same fence.
+        const std::string intervention_digest(64, 'a');
+        CHECK_THROWS_AS(facade.native_snapshot_facts(0), std::logic_error);
+        CHECK_THROWS_AS(facade.fork_native_branch(0, intervention_digest, 1), std::logic_error);
+
+        facade.reset_batch();
+        const auto recovered = facade.batch_failure_status();
+        CHECK(recovered.healthy);
+        CHECK(recovered.generation == initial.generation + 1);
+        CHECK_FALSE(recovered.requires_host_recreate);
+        CHECK(recovered.failure_reason.empty());
+        CHECK_NOTHROW(facade.step_batch());
+        CHECK_NOTHROW(facade.native_snapshot_facts(0));
+        CHECK(facade.fork_native_branch(0, intervention_digest, 1) != nullptr);
+    }
+
+    TEST_CASE("facade worker launch failure fences the native generation") {
+        RuntimeFacade facade(3);
+        facade.set_worker_threads(3);
+        WorldBatchRuntime test_access_anchor(0);
+        std::atomic<std::size_t> launch_count{0};
+        std::atomic<std::size_t> finished_count{0};
+        WorldBatchRuntimeTestAccess::set_worker_thread_factory(
+            test_access_anchor, [&](std::function<void()> task) -> std::jthread {
+                if (launch_count.fetch_add(1) == 1) {
+                    throw std::runtime_error("injected facade worker launch failure");
+                }
+                return std::jthread([&, task = std::move(task)] {
+                    task();
+                    finished_count.fetch_add(1);
+                });
+            });
+
+        CHECK_THROWS_WITH(facade.step_batch(), "injected facade worker launch failure");
+        CHECK(launch_count.load() == 2);
+        CHECK(finished_count.load() == 1);
+        const auto failed = facade.batch_failure_status();
+        CHECK_FALSE(failed.healthy);
+        CHECK_FALSE(failed.requires_host_recreate);
+        CHECK(failed.failure_reason == "injected facade worker launch failure");
+        CHECK_THROWS_AS(facade.step_batch(), std::logic_error);
+
+        WorldBatchRuntimeTestAccess::set_worker_thread_factory(test_access_anchor, {});
+        facade.reset_batch();
+        const auto recovered = facade.batch_failure_status();
+        CHECK(recovered.healthy);
+        CHECK(recovered.generation == failed.generation + 1);
+        CHECK_NOTHROW(facade.step_batch());
+    }
+
+    TEST_CASE("facade mutation failure fences setup exports until reset") {
+        RuntimeFacade facade(1);
+        WorldBatchRuntime test_access_anchor(0);
+        WorldBatchRuntimeTestAccess::set_mutation_hook(test_access_anchor, [] {
+            throw std::runtime_error("injected facade mutation failure");
+        });
+
+        RuntimeWorldLayoutRequest request{};
+        request.terrain_type = "flat";
+        WorldSpawnRequest spawn{};
+        spawn.world_index = 0;
+        spawn.type_name = "Aircraft";
+        spawn.entity_name = "FacadeMutationFault";
+        request.spawn_requests = {spawn};
+        CHECK_THROWS_WITH(facade.apply_world_layout(request), "injected facade mutation failure");
+        WorldBatchRuntimeTestAccess::set_mutation_hook(test_access_anchor, {});
+
+        const auto failed = facade.batch_failure_status();
+        CHECK_FALSE(failed.healthy);
+        CHECK_FALSE(failed.requires_host_recreate);
+        CHECK(failed.failure_reason == "injected facade mutation failure");
+        CHECK_THROWS_AS(facade.step_batch(), std::logic_error);
+        CHECK_THROWS_AS((void)facade.export_composition_evidence(), std::logic_error);
+
+        facade.reset_batch();
+        const auto recovered = facade.batch_failure_status();
+        CHECK(recovered.healthy);
+        CHECK(recovered.generation == failed.generation + 1);
+        CHECK_NOTHROW(facade.step_batch());
     }
 
     TEST_CASE("worker thread controls clamp to available batch work") {

@@ -248,6 +248,7 @@ class CooperativeWorldBatchVecEnv(VecEnv):
         ]
         self._slots: list[_CooperativeSlotState | None] = [None for _ in range(self.num_slots)]
         self._actions: np.ndarray | None = None
+        self._projection_failure_reason: str | None = None
         self._closed = False
 
         self._mode_plugin: CooperativePlugin = resolve_execution_mode(
@@ -272,6 +273,25 @@ class CooperativeWorldBatchVecEnv(VecEnv):
     @property
     def runtime_facade(self):
         return self._runtime_adapter.facade
+
+    def batch_failure_status(self) -> Any:
+        """Return the native-owned failure status for the active batch generation."""
+
+        return self._runtime_adapter.batch_failure_status()
+
+    @property
+    def projection_requires_reset(self) -> bool:
+        """Report incomplete Python publication independently of native health."""
+
+        return self._projection_failure_reason is not None
+
+    def _require_complete_projection(self) -> None:
+        if self.projection_requires_reset:
+            raise RuntimeError(
+                "CooperativeWorldBatchVecEnv requires reset() before step_async()/step_wait() "
+                "after an incomplete Python publication: "
+                f"{self._projection_failure_reason}"
+            )
 
     def set_randomization_overrides(self, overrides: dict | None) -> None:
         for world in self._worlds:
@@ -925,10 +945,37 @@ class CooperativeWorldBatchVecEnv(VecEnv):
         return obs_batch
 
     def reset(self) -> VecEnvObs:
+        """Publish a complete cooperative reset before releasing the adapter-local fence."""
+
+        self._actions = None
+        self._projection_failure_reason = "reset has not completed"
+        try:
+            observations = self._reset_worlds_and_publish_observations()
+        except BaseException as exc:
+            self._projection_failure_reason = f"reset failed ({type(exc).__name__})"
+            raise
+        self._projection_failure_reason = None
+        return observations
+
+    def _reset_worlds_and_publish_observations(self) -> VecEnvObs:
         total_t0 = time.perf_counter() if self.collect_step_timing else 0.0
+        world_seeds = [
+            self._normalize_seed(self._seeds[int(world_index * self.slots_per_world)])
+            for world_index in range(self.world_count)
+        ]
+
+        failure_status = self._runtime_adapter.batch_failure_status()
+        if not failure_status.healthy:
+            if failure_status.requires_host_recreate:
+                raise RuntimeError(
+                    "CooperativeWorldBatchVecEnv reset requires host recreation for failed "
+                    f"native batch generation {failure_status.generation}: "
+                    f"{failure_status.failure_reason}"
+                )
+            self._runtime_adapter.reset_batch(world_seeds)
+
         for world_index in range(self.world_count):
-            world_seed = self._seeds[int(world_index * self.slots_per_world)]
-            obs_batch = self._reset_world(world_index, seed=world_seed)
+            obs_batch = self._reset_world(world_index, seed=world_seeds[world_index])
             for local_slot_index, obs in enumerate(obs_batch):
                 slot_index = int(world_index * self.slots_per_world + local_slot_index)
                 slot_state = self._slots[slot_index]
@@ -944,9 +991,10 @@ class CooperativeWorldBatchVecEnv(VecEnv):
                 self._save_obs(slot_index, obs)
         if self.collect_step_timing:
             self.last_reset_timing["total_reset_ms"] = float((time.perf_counter() - total_t0) * 1000.0)
+        observations = self._obs_from_buf()
         self._reset_seeds()
         self._reset_options()
-        return self._obs_from_buf()
+        return observations
 
     def _prepare_slot_action(
         self,
@@ -999,6 +1047,7 @@ class CooperativeWorldBatchVecEnv(VecEnv):
         return normalize_action(action, action_space=self.action_space, action_mode=self.action_mode)
 
     def step_async(self, actions: np.ndarray) -> None:
+        self._require_complete_projection()
         action_arr = np.asarray(actions, dtype=np.float32)
         if self.num_envs == 1 and action_arr.ndim == 1:
             action_arr = action_arr.reshape(1, -1)
@@ -1369,57 +1418,64 @@ class CooperativeWorldBatchVecEnv(VecEnv):
                 self._save_obs(slot_index, obs)
 
     def step_wait(self) -> VecEnvStepReturn:
+        self._require_complete_projection()
         if self._actions is None:
             raise RuntimeError("step_async() must be called before step_wait().")
 
-        total_t0 = time.perf_counter() if self.collect_step_timing else 0.0
-        timing: dict[str, float] = {"obs_build_ms": 0.0, "reward_info_ms": 0.0}
-        prepared_by_slot, naval_sync_world_indices = self._step_wait_prepare_actions(timing)
-        self._step_wait_advance_worlds(naval_sync_world_indices, timing)
-        self._step_wait_refresh_state_and_behavior(timing)
+        try:
+            total_t0 = time.perf_counter() if self.collect_step_timing else 0.0
+            timing: dict[str, float] = {"obs_build_ms": 0.0, "reward_info_ms": 0.0}
+            prepared_by_slot, naval_sync_world_indices = self._step_wait_prepare_actions(timing)
+            self._step_wait_advance_worlds(naval_sync_world_indices, timing)
+            self._step_wait_refresh_state_and_behavior(timing)
 
-        rewards = np.zeros((self.num_envs,), dtype=np.float32)
-        dones = np.zeros((self.num_envs,), dtype=bool)
-        infos: list[dict[str, Any]] = [{} for _ in range(self.num_envs)]
+            rewards = np.zeros((self.num_envs,), dtype=np.float32)
+            dones = np.zeros((self.num_envs,), dtype=bool)
+            infos: list[dict[str, Any]] = [{} for _ in range(self.num_envs)]
 
-        for world in self._worlds:
-            slot_results, world_success, world_failure, world_timeout = self._step_wait_evaluate_world_slots(
-                world, prepared_by_slot, timing
-            )
-            if not slot_results:
-                continue
-            self._step_wait_expand_world_results(
-                world,
-                slot_results,
-                world_success=world_success,
-                world_failure=world_failure,
-                world_timeout=world_timeout,
-                rewards=rewards,
-                dones=dones,
-                infos=infos,
-            )
+            for world in self._worlds:
+                slot_results, world_success, world_failure, world_timeout = self._step_wait_evaluate_world_slots(
+                    world, prepared_by_slot, timing
+                )
+                if not slot_results:
+                    continue
+                self._step_wait_expand_world_results(
+                    world,
+                    slot_results,
+                    world_success=world_success,
+                    world_failure=world_failure,
+                    world_timeout=world_timeout,
+                    rewards=rewards,
+                    dones=dones,
+                    infos=infos,
+                )
 
-        if self.collect_step_timing:
-            self.last_step_timing = {
-                "action_prepare_ms": float(timing["action_prepare_ms"]),
-                "batch_step_ms": float(timing["batch_step_ms"]),
-                "state_read_ms": float(timing["state_read_ms"]),
-                "behavior_update_ms": float(timing["behavior_update_ms"]),
-                "command_sync_ms": float(timing["command_sync_ms"]),
-                "obs_build_ms": float(timing["obs_build_ms"]),
-                "reward_info_ms": float(timing["reward_info_ms"]),
-                "total_ms": float((time.perf_counter() - total_t0) * 1000.0),
-            }
-            self.last_step_timing.update(self._observation_timing_snapshot())
-            for info in infos:
-                info["timing"] = dict(self.last_step_timing)
-        else:
-            self.last_step_timing = {}
-        self.buf_rews[:] = rewards
-        self.buf_dones[:] = dones
-        self.buf_infos = infos
-        self._actions = None
-        return self._obs_from_buf(), np.copy(self.buf_rews), np.copy(self.buf_dones), list(self.buf_infos)
+            if self.collect_step_timing:
+                self.last_step_timing = {
+                    "action_prepare_ms": float(timing["action_prepare_ms"]),
+                    "batch_step_ms": float(timing["batch_step_ms"]),
+                    "state_read_ms": float(timing["state_read_ms"]),
+                    "behavior_update_ms": float(timing["behavior_update_ms"]),
+                    "command_sync_ms": float(timing["command_sync_ms"]),
+                    "obs_build_ms": float(timing["obs_build_ms"]),
+                    "reward_info_ms": float(timing["reward_info_ms"]),
+                    "total_ms": float((time.perf_counter() - total_t0) * 1000.0),
+                }
+                self.last_step_timing.update(self._observation_timing_snapshot())
+                for info in infos:
+                    info["timing"] = dict(self.last_step_timing)
+            else:
+                self.last_step_timing = {}
+            self.buf_rews[:] = rewards
+            self.buf_dones[:] = dones
+            self.buf_infos = infos
+            return self._obs_from_buf(), np.copy(self.buf_rews), np.copy(self.buf_dones), list(self.buf_infos)
+        except BaseException as exc:
+            if self._projection_failure_reason is None:
+                self._projection_failure_reason = f"step_wait failed ({type(exc).__name__})"
+            raise
+        finally:
+            self._actions = None
 
     def close(self) -> None:
         for runtime in self._ew_runtimes.values():

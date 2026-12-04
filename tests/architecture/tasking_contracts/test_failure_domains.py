@@ -184,7 +184,66 @@ def test_aggregate_fault_does_not_infer_unchanged_worlds_or_rollback() -> None:
     assert result.recovery_admission is RecoveryAdmission.REQUIRE_EXPLICIT_RESET_OR_RECREATE
 
 
-def test_native_fault_projection_requires_observed_unhealthy_owner() -> None:
+def test_native_fault_projection_uses_maintained_batch_failure_status_snapshot() -> None:
+    from types import SimpleNamespace
+
+    class FakeFacade:
+        def __init__(self, *, healthy: bool = False, requires_host_recreate: bool = False) -> None:
+            self._status = SimpleNamespace(
+                healthy=healthy,
+                generation=3,
+                requires_host_recreate=requires_host_recreate,
+                failure_reason="worker_exception",
+            )
+
+        def batch_failure_status(self):
+            return self._status
+
+    result = project_native_batch_fault(
+        runtime=FakeFacade(),
+        batch_generation_ref="3",
+        operation_ref="step.1",
+        operation="step_batch",
+        expected_world_indices=frozenset({0, 1}),
+    )
+    assert result.result is BatchResult.FAILED
+    assert result.recovery_admission is RecoveryAdmission.REQUIRE_EXPLICIT_RESET_OR_RECREATE
+    assert result.as_dict()["diagnostics"] == [
+        "native.batch.failure",
+        "native.batch.failure_reason:worker_exception",
+    ]
+    assert all(world.step_committed is None for world in result.worlds)
+
+    terminal = project_native_batch_fault(
+        runtime=FakeFacade(requires_host_recreate=True),
+        batch_generation_ref="3",
+        operation_ref="step.1",
+        operation="step_batch",
+        expected_world_indices=frozenset({0, 1}),
+    )
+    assert terminal.recovery_admission is RecoveryAdmission.TERMINATE_GENERATION
+    assert "native.batch.requires_host_recreate:true" in terminal.diagnostics
+
+    with pytest.raises(ValueError, match="unhealthy runtime"):
+        project_native_batch_fault(
+            runtime=FakeFacade(healthy=True),
+            batch_generation_ref="3",
+            operation_ref="step.1",
+            operation="step_batch",
+            expected_world_indices=frozenset({0}),
+        )
+
+    with pytest.raises(ValueError, match="does not match native"):
+        project_native_batch_fault(
+            runtime=FakeFacade(),
+            batch_generation_ref="native.g3",
+            operation_ref="step.1",
+            operation="step_batch",
+            expected_world_indices=frozenset({0}),
+        )
+
+
+def test_native_fault_projection_preserves_legacy_raw_world_batch_compatibility() -> None:
     class FakeRuntime:
         def batch_healthy(self) -> bool:
             return False

@@ -13,7 +13,11 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any, Mapping, Sequence
 
-from .decision_registry import DECISION_MODEL_KINDS, DecisionModel, DecisionModelRegistry
+from .decision_registry import (
+    DecisionModel,
+    DecisionModelRegistry,
+    LegacyDecisionModelAdapter,
+)
 
 
 DECISION_RUNTIME_STATUS_READY = "ready"
@@ -64,16 +68,20 @@ class DecisionRuntimeAgentSpec:
         object.__setattr__(self, "model_id", str(self.model_id).strip())
         object.__setattr__(self, "domain", str(self.domain).strip().lower())
         object.__setattr__(self, "role_id", str(self.role_id).strip())
-        model_kind = str(self.model_kind).strip().lower()
-        if model_kind not in DECISION_MODEL_KINDS:
-            raise ValueError(f"unknown decision model kind: {self.model_kind!r}")
-        object.__setattr__(self, "model_kind", model_kind)
+        object.__setattr__(self, "model_kind", self.legacy_adapter.model_kind)
         object.__setattr__(self, "communication_state", str(self.communication_state).strip())
         object.__setattr__(self, "authority_scope", str(self.authority_scope).strip())
         object.__setattr__(
             self,
             "decision_period_s",
             _finite_nonnegative(self.decision_period_s, name="decision_period_s"),
+        )
+
+    @property
+    def legacy_adapter(self) -> LegacyDecisionModelAdapter:
+        """Explicit v1 migration format; scheduling fields confer no Policy rights."""
+        return LegacyDecisionModelAdapter(
+            self.model_id, self.domain, self.role_id, self.model_kind
         )
 
 
@@ -111,21 +119,7 @@ class DecisionRuntimeAgent:
             raise TypeError("decision runtime agent requires DecisionRuntimeAgentSpec")
         if not isinstance(model, DecisionModel):
             raise TypeError("decision runtime agent model must implement reset/decide/close")
-        declared_kind = getattr(model, "model_kind", None)
-        if declared_kind is None:
-            declared_kind = getattr(model, "_decision_model_kind", None)
-        if declared_kind is None:
-            raise ValueError(
-                f"decision model {spec.model_id!r} must declare model_kind before direct runtime construction"
-            )
-        normalized_kind = str(declared_kind).strip().lower()
-        if normalized_kind not in DECISION_MODEL_KINDS:
-            raise ValueError(f"decision model {spec.model_id!r} declares unknown model kind: {declared_kind!r}")
-        if normalized_kind != spec.model_kind:
-            raise ValueError(
-                f"decision model kind mismatch for {spec.model_id!r}: "
-                f"spec={spec.model_kind!r}, model={normalized_kind!r}"
-            )
+        spec.legacy_adapter.validate_runtime_model(model, authority_scope=spec.authority_scope)
         self.spec = spec
         self.model = model
         self.status = DECISION_RUNTIME_STATUS_READY
