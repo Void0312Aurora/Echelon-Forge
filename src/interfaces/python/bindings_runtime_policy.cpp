@@ -24,9 +24,7 @@ void bind_runtime_policy(nb::module_ &m) {
         .def_rw("kind", &ActionInterfaceDescriptor::kind)
         .def_rw("payload_type", &ActionInterfaceDescriptor::payload_type);
 
-    nb::class_<PolicyRef>(m, "PolicyRef")
-        .def(nb::init<>())
-        .def_rw("id", &PolicyRef::id);
+    nb::class_<PolicyRef>(m, "PolicyRef").def(nb::init<>()).def_rw("id", &PolicyRef::id);
 
     nb::class_<ActionHoldPolicy>(m, "ActionHoldPolicy")
         .def(nb::init<>())
