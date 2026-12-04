@@ -1468,9 +1468,9 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
             }
             if (result.contains("pairs") && result.at("pairs").is_array() &&
                 !result.at("pairs").empty() && parent_id == 0) {
+                const std::string entity_label = std::to_string(local_entity_id);
                 throw std::runtime_error("ECS snapshot contains an unsupported pair on " +
-                                         std::to_string(local_entity_id) + ": " +
-                                         result.at("pairs").dump());
+                                         entity_label + ": " + result.at("pairs").dump());
             }
             // Restore applies the validated logical relation after all entity
             // components exist, so Flecs pair spellings never become part of
@@ -1905,7 +1905,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         }
         std::unordered_map<std::string, std::uint64_t> logical_entities;
         logical_entities.reserve(document.at("results").size());
-        std::uint64_t logical_entity_id = 1;
+        std::uint64_t next_logical_slot = 1;
         for (const auto &result : document.at("results")) {
             if (!only_object_keys(result, {"name", "tags", "pairs", "components"}) ||
                 !result.contains("name") || !result.at("name").is_string() ||
@@ -1923,7 +1923,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                 return false;
             }
             if (!logical_entities
-                     .emplace(result.at("name").get_ref<const std::string &>(), logical_entity_id++)
+                     .emplace(result.at("name").get_ref<const std::string &>(), next_logical_slot++)
                      .second) {
                 return false;
             }

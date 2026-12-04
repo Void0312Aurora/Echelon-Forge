@@ -20,20 +20,13 @@
     `runtime/air_combat/weapon_guidance_realism/README.md` before changing its
     collection pattern or promoting it into a suite.
 - `architecture/`
-  - Source/documentation guardrails and governance checks that intentionally
-    stay separate from runtime behavior tests.
-  - Split into a default guard tier and an on-demand `governance_audit`
-    tier; see "Architecture Test Tiers" below.
-  - One-level semantic subfolders keep guard ownership visible:
-    `build_system/`, `causal_runtime/`, `command_tasking/`,
-    `compatibility_quarantine/`, `damage_model/`, `governance/`, `ground/`,
-    `platform_spawn/`, `policy_execution/`, `runtime_facade/`,
-    `runtime_profiles/`, `runtime_spine/`, and `structural_boundaries/`.
-  - File names should describe the architectural invariant first. Historical
-    work-package labels such as WP/A2 belong in test names, comments, or task
-    docs only when they are needed for traceability; residual/source labels
-    such as `RES`, `TP21`, and `BECO` may remain when they are part of the
-    guarded domain contract.
+  - Focused structural and behavioral guardrails (`build_system/`,
+    `causal_runtime/`, `composition/`, `governance/`, `information_state/`,
+    `mechanisms/`, `policy_execution/`, `runtime_contracts/`, `runtime_facade/`,
+    `runtime_profiles/`, `structural_boundaries/`, `tasking_contracts/`),
+    indexed by `tests/suites/architecture_guard_suite.json`.
+  - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)
+    for CI lane routing and local test commands.
 - `eval/`
   - Maintained evaluation CLI contracts for policy-loading, runtime-entry, and
     domain baseline probes.
@@ -63,9 +56,8 @@
   - Historical test assets retained for provenance only.
   - These files are not active pytest or JSON contract coverage until moved back into a maintained test surface and added to the relevant matrix or suite.
 - `suites/`
-  - Advisory suite governance metadata plus the checked-in architecture tier
-    manifests (`architecture_guard_suite.json`, `governance_audit_suite.json`).
-  - These files do not change CI wiring on their own.
+  - Checked-in `architecture_guard_suite.json` and `ci_lane_manifest.json`.
+  - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md).
 - `diagnostics/`
   - Temporary exploratory diagnostics only.
   - Stable diagnostics-derived regressions belong in the owning capability
@@ -241,79 +233,23 @@ hard failures, so moved architecture files must keep the manifest in lockstep.
 For node ID entries, the runner checks the base file path before handing the
 full node ID to pytest.
 
-### Architecture Test Tiers
+### Architecture Guard Suite
 
-`tests/architecture/` hosts two kinds of gates with different failure
-audiences, split by a pytest marker so the default developer regression no
-longer pays for evidence auditing:
+`tests/architecture/` holds structural and behavioral invariants an ordinary
+code change can break (C++ include direction, Python dependency boundaries,
+G4 world-truth isolation, stochastic-draw guards, DTO freshness, runtime facade
+and composition boundaries). The former `governance_audit_suite.json` tier and
+`governance_audit` pytest marker were retired in PR `#355`.
 
-- **Guard tier (default, unmarked).** Structural code properties an ordinary
-  code change can break: include direction, runtime-facade seams,
-  layer/domain boundaries, information-state truth-read bans, DTO/schema and
-  generated-artifact consistency, census/inventory ratchets, and the
-  fail-closed behavior of live gate tooling. These keep running in every
-  default pytest invocation.
-- **Governance audit tier (`governance_audit` marker).** Evidence and
-  process gates: evidence documents and retained manifests, admission /
-  signoff / provenance / release-closeout workflows, documentation health
-  (links, bilingual parity, information architecture, content pins), and
-  repository automation workflow pins. Each file carries a module-level
-  `pytestmark = pytest.mark.governance_audit`; the marker is registered in
-  `pyproject.toml`. The retired CUDA evidence modules no longer require a
-  collection-time marker exception.
-
-Classification rule: a test whose subject is a structural property of the
-code (an ordinary code change can turn it red) belongs to the guard tier; a
-test that validates evidence documents, checked-in manifests, source /
-signoff / provenance records, or documentation health belongs to the audit
-tier. Borderline files default to the guard tier.
-
-Default regression entry point -- run the checked-in tier manifests through
-the suite runner:
+Run all architecture guards via:
 
 ```bash
 source tools/maintenance/cmo_env.sh
-
-# developer regression (guard tier only)
 cmo_python tools/runners/run_pytest_suite.py --suite tests/suites/architecture_guard_suite.json
-
-# governance/evidence audit layer (on demand)
-cmo_python tools/runners/run_pytest_suite.py --suite tests/suites/governance_audit_suite.json
 ```
 
-Prefer the guard manifest over `-m "not governance_audit"` for the default
-loop. Marker deselection does not skip the audit tier's import cost: pytest
-has to import a module before it can read that module's `pytestmark`, so
-`-m "not governance_audit"` collects the audit modules and only skips running
-their tests. The manifest selects by file path, so audit-tier modules are
-never imported.
-
-The markers stay authoritative for tier membership and are still the right
-tool for a marker-based slice of an explicit path:
-
-```bash
-# guard tier only
-pytest -m "not governance_audit" tests/architecture
-
-# governance/evidence audit layer only
-pytest -m governance_audit tests/architecture
-```
-
-Meta-tests in `tests/runners/test_pytest_suite_manifests.py` keep the two
-manifests duplicate-free, disjoint, exhaustive over `tests/architecture` test
-files, and in lockstep with a real `pytest --collect-only -m governance_audit`
-collection, so tier membership changes are deliberate manifest edits. The CI smoke suite lists explicit files and node IDs and is
-not affected by the marker split: promoted smoke entries keep gating CI even
-when their file belongs to the audit tier.
-
-The removed `UniversalEnv` raw-constructor surface was previously tracked by a
-zero-entry compatibility inventory. That completed ratchet was retired in
-P7-B after the maintained facade/VecEnv boundary gates became the successor
-evidence. New `runtime_compatibility_enabled=True` call sites must not be
-introduced; use a maintained runtime/facade path instead. The active boundary
-checks remain in
-`tests/architecture/runtime_facade/test_runtime_escape_hatches.py` and
-`tests/architecture/runtime_facade/test_scenario_setup_facade_boundary.py`.
+See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)
+for the five CI lanes and full local verification workflow.
 
 ## Dependency Notes
 

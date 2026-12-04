@@ -55,8 +55,7 @@ default replay, reset, multiple worlds and a late environment change.
 
 ## Inventory boundary
 
-The `src` process-environment call-site inventory found these seven truth knobs
-and `EF_P7_PARITY_REPORT` in a native test. The latter selects a report output
-path and remains diagnostic only. Python build/logging settings such as
-`CMO_BUILD_DIR` and `CMO_SIM_LOG_LEVEL` keep their existing owners. This inventory
-does not classify variables interpreted by third-party libraries or launchers.
+The `src` process-environment call-site inventory covers these seven refused
+truth knobs. Python build/logging settings such as `CMO_BUILD_DIR` and
+`CMO_SIM_LOG_LEVEL` keep their existing owners. This inventory does not classify
+variables interpreted by third-party libraries or launchers.

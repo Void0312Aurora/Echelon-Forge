@@ -1,99 +1,28 @@
-# Documentation Index
+# Echelon Forge Documentation
 
-Language:
+Language: English (`docs/README.md`) | [简体中文](README.zh.md)
 
-- English canonical: `README.md`
-- Chinese companion: [README.zh.md](README.zh.md)
+Git history is the archive for historical reviews, dated work packages, and retired governance logs. `docs/` keeps only **living architecture references, technical standards, operational guides, and exact fixture files read by active tests/scenarios**.
 
-Document kind: `reference`
-Lifecycle: `maintained`
-Canonical: `docs/README.md`
-Owner: `project documentation`
-Last verified: `2026-10-02`
+## Start Here (2026-12 Living Core Docs)
 
-`docs/` is organized by content ownership. Document kind is expressed inside
-the owning area; retirement is a lifecycle endpoint recorded in a ledger rather
-than a competing current authority stored in the tree.
+1. **[Architecture Overview](architecture/overview.md)** — C++/Python runtime topology, build targets, live architecture invariants, and layer ownership.
+2. **[Domain Maturity & Roadmap](domains/status_and_roadmap.md)** — Honest capability matrix across Air, Naval/CSG, Ground, Joint, Viz, and GPU, plus next engineering directions.
+3. **[Testing & CI Guide](engineering/testing_and_ci.md)** — The five CI lanes (`fast`, `qualification`, `release`, `nightly`, `research`), CTest labels, smoke/contract suites, and local Linux/Windows verification commands.
+4. **[Architecture Standards & ADRs](architecture/standards/README.md)** — Categorized index of retained technical contracts and ADRs (`#229`, `#236`, `#237`, `#238`, `#239`, `#251`).
 
-## Target Ownership Roots
+## Documentation Map
 
-| Area | Ownership | Migration status |
-| --- | --- | --- |
-| [project](project/README.md) | Purpose, maturity, global status, roadmap, project decisions | Active; owns the migration plan |
-| [architecture](architecture/README.md) | Cross-domain architecture, runtime, contracts, backends, ADRs | Standards, references, reviews, and open architecture work are owner-local |
-| [domains](domains/README.md) | Air, naval, ground, joint | Joint/service-profile, Air, Ground, and Naval standards routed to owners |
-| [systems](systems/README.md) | Environment, physics, sensing, command/tasking, weapons, effects | Environment, command/tasking, effects, weapons, and realism routes are owner-local |
-| [learning](learning/README.md) | RL, models, training, evaluation protocols, experiments | Standards, active work, issues, and retained reviews are owner-local |
-| [operations](operations/README.md) | How-to, current reference, visualization and integration operations | Scenario, manual, and visualization routes migrated |
-| [engineering](engineering/README.md) | Contributing, build, tests, tooling, documentation governance, automation, release | Documentation, automation, release, and testing routes are owner-local |
-| [research](research/README.md) | Questions, methods, results, publications, external sources | Source index and public-data admission standard migrated |
+| Area | Contents |
+| --- | --- |
+| [architecture/](architecture/README.md) | [Overview](architecture/overview.md), [Standards & ADRs](architecture/standards/README.md), [G4 Truth-Leak Inventory](architecture/reference/t8_g4_truth_leak_inventory.md) |
+| [domains/](domains/README.md) | [Status & Roadmap](domains/status_and_roadmap.md), [Air](domains/air/README.md), [Naval](domains/naval/README.md), [Ground](domains/ground/README.md), [Joint](domains/joint/README.md) |
+| [operations/](operations/README.md) | [Scenario Configuration Guide](operations/howto/scenario_configuration_guide.md), [Visualization Guide](operations/howto/visualization_guide.md), [Engine Capabilities](operations/reference/engine_capabilities.md), [Physics Inventory](operations/reference/physics_engine_inventory.md), [Code Layer Map](operations/reference/src_layer_map.md) |
+| [engineering/](engineering/README.md) | [Testing & CI](engineering/testing_and_ci.md), [Native Environment Registry](engineering/reference/native_environment_registry.md), [Release Policy](engineering/release/README.md), [Workspace Policy](engineering/workspace/README.md) |
+| [learning/](learning/README.md) | [Policy Execution Architecture](learning/standards/policy_execution_architecture.md) |
+| [systems/](systems/README.md) | [Gradient Realism Principles](systems/standards/gradient_realism_principles.md), [Environment](systems/environment/README.md) |
+| [research/](research/README.md) | [Book/PDF Sources](research/sources/README.md), [Public Data Admission](research/standards/public_data_source_admission.md) |
 
-The [documentation information architecture](project/documentation_architecture.md)
-defines target boundaries, migration phases, and cutover gates.
+## Authority Rule
 
-## Retired Legacy Containers
-
-All maintained `standards`, `plan`, and `task` sources route through their
-content owners. Use the [Document Alignment Map](engineering/documentation/reference/document_alignment_map.md)
-for the distributed authority map.
-
-The legacy `Archive/`, `evaluation/`, `manual/`, `plan/`, and `task/` containers
-held historical storage only and were retired on 2026-08-13. Owner-local
-`work/archive/` packages created by an accepted owner program are a separate,
-frozen Tier C retention surface; they remain readable for provenance but are
-excluded from maintained audits and do not define current authority. Git
-history is the archive for the retired legacy containers: every retired file
-is listed in the
-[Retired Documentation Ledger](archive_ledger.md) with the
-`git show <commit>:<path>` address that still retrieves it, and the
-machine-readable form is `engineering/documentation/reference/retired_documents.json`.
-Owner-local archives retired at the same time are listed in the
-[Retired Systems Archive Ledger](systems/archive_ledger.md).
-
-Do not recreate the retired top-level containers or add a new archive tree
-outside an explicitly frozen owner-local `work/archive/` package. The
-`temp/` path component remains forbidden. The
-`tests/architecture/governance/test_archive_retirement.py` gate checks these
-boundaries. Retire a document by deleting it and adding a ledger row, and
-route content that is still current to its owner instead.
-
-## Direct Operational Routes
-
-- [Engine capabilities](operations/reference/engine_capabilities.md)
-- [Source layer map](operations/reference/src_layer_map.md)
-- [Physics engine inventory](operations/reference/physics_engine_inventory.md)
-- [Visualization guide](operations/howto/visualization_guide.md)
-- [Automation and agent guidance](engineering/automation/README.md)
-- [Documentation engineering and examples](engineering/documentation/README.md)
-- [Release and dependency governance](engineering/release/README.md)
-- [Testing engineering](engineering/testing/README.md)
-- [Retained artifact provenance](reference_artifacts.md)
-- [Retired documentation ledger](archive_ledger.md)
-- [Test-system orientation](../tests/README.md)
-
-## Authority Rules
-
-1. Current user instructions, code, configs, scenarios, tests, and contracts
-   outrank stale text.
-2. A maintained owner README routes current authority; a dated packet is
-   supporting evidence unless explicitly promoted.
-3. Directory presence is not a capability claim.
-4. A plan, task, review, reference, or standard retains its document kind after
-   migration; the directory owner does not change its evidentiary boundary.
-5. Retention is retirement for the legacy containers: a superseded document is
-   deleted and recorded in an archive ledger. Frozen owner-local
-   `work/archive/` packages remain historical retention only; they are excluded
-   from maintained audits and cannot replace the owner README or current
-   standard.
-
-## Language And Rights
-
-Stable entry points, navigation READMEs, standards, references, and how-to
-material use English canonical pages with Chinese companions. Work and
-evidence surfaces (`docs/**/work/**`) are maintained in English only; a Chinese
-companion is added only when a document is explicitly promoted into the strict
-bilingual surface. Chinese navigation pages may therefore link directly to
-English work documents. Existing archives keep the language layout they were
-frozen with. Repository documentation follows Apache-2.0 unless a retained
-third-party source states otherwise; see
-[LICENSE](../LICENSE) and [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md).
+Current code, scenarios, configs, and passing tests always outrank prose. Historical review packets retired in 2026-12 remain recoverable via `git log` / `git show <commit>:<path>`.

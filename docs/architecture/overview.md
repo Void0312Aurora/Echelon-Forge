@@ -1,0 +1,83 @@
+# Echelon Forge — Architecture Overview (2026-12)
+
+This is the single-page living architecture reference for the maintained Echelon Forge codebase. When any historical standard or older note conflicts with the live tree, trust code, tests, and this overview first.
+
+## 1. System Topology
+
+Echelon Forge separates the **authoritative native C++ simulation engine** from **optional Python/RL policy consumers**. Both direct simulation runs and RL training cross the same C++ `RuntimeFacade` boundary:
+
+```text
+scenario JSON + unit database + training/experiment config
+  -> python/scenario/compiler & python/scenario/runtime
+  -> python/simulation backend selection
+       |-- facade_batch (default no-RL simulation, demos, scripted runs, replay)
+       |     -> ef_py (nanobind) -> RuntimeFacade (ef_facade)
+       |     -> Mission / Episode + SimulationKernel / WorldBatchRuntime (ef_core)
+       |     -> Flecs systems -> models / components / content (ef_content)
+       |
+       +-- world_batch / WorldBatchVecEnv / CooperativeWorldBatchVecEnv (RL path)
+             -> the same ef_py -> RuntimeFacade -> ef_core truth boundary
+             -> gym_envs/observation_view & python/rl -> train.py / tools/eval
+```
+
+- **Simulation independence:** `facade_batch` runs without Gymnasium, Stable-Baselines3, or PyTorch.
+- **Canonical truth:** The fixed-step CPU ECS runtime (`SimulationKernel` / `WorldBatchRuntime` on `flecs`) is the sole owner of world state, physics, sensing, engagement, damage, and episode termination.
+- **Opt-in GPU helpers (`src/gpu/`):** Provide experimental/research CUDA kernels and packet helpers gated behind `EF_ENABLE_CUDA_EXPERIMENTS=ON`; they never silently replace canonical CPU stepping.
+
+## 2. Native C++ Layering & Build Targets
+
+Dependency direction is strictly one-way (enforced by `tests/architecture/governance/test_cpp_include_direction.py`):
+
+```text
+src/interfaces/python  (ef_py nanobind module — conversion & error mapping only)
+  -> src/runtime/facade      (ef_facade static / ef_facade_backend shared)
+    -> src/core/mission      (ef_core — mission objectives, rewards, episode control)
+    -> src/core/engine       (ef_core — SimulationKernel, WorldBatchRuntime, pure state codec)
+      -> src/systems         (Flecs per-tick systems: physics, sensing, combat, air/naval/ground)
+        -> src/models        (replaceable control, sensor, guidance, effects, unit factories)
+        -> src/components    (ECS components, command/tasking/platform DTOs)
+        -> src/content       (ef_content — static schemas, JSON unit & weapon loaders)
+```
+
+Key native units in `CMakeLists.txt`:
+
+- `ef_content` — content schemas, unit/sensor/weapon database loaders.
+- `ef_core` — `SimulationKernel`, `WorldBatchRuntime`, mission/episode runtime, geometry queries, and pure world/scenario state serialization (`src/core/engine/native_world_state_codec.cpp`, `src/core/engine/native_scenario_settings_codec.cpp`).
+- `ef_facade` / `ef_facade_backend` — typed C++ `RuntimeFacade` contract and authority contracts.
+- `ef_py` — `nanobind` Python extension exposing `ef_facade` + bound DTOs to Python.
+- `ef_test` — C++ unit & integration test executable (`ctest -R ef_test_all`), including direct codec round-trip tests (`src/tests/test_native_world_state_codec.cpp`).
+
+> **Note on retired scaffolding (PR #356, 2026-12):** The former non-production dark/shadow host (`src/runtime/host/`), file/artifact ledgers, rollout gates, and `EF_ENABLE_TRAINING_RUN_RECORDER` shells were removed. Pure deterministic state serialization (`serialize_native_*` / `restore_native_*`) was retained directly in `src/core/engine/`.
+
+## 3. Core Engineering Invariants (Live Gates)
+
+Rather than meta-governance document checks, the repository enforces a focused set of real engineering invariants in `tests/suites/architecture_guard_suite.json`:
+
+| Invariant | What it prevents | Enforcement |
+| --- | --- | --- |
+| **C++ include direction** | Upward/cyclic leaks across `content`, `components`, `systems`, `core`, `runtime/facade`, `interfaces/python` | `tests/architecture/governance/test_cpp_include_direction.py` |
+| **Python layer boundaries** | `python/scenario` or neutral `tasking_contracts` pulling in `gym_envs`/`python/rl`; unreviewed dependency drift | `tests/architecture/governance/test_python_dependency_boundaries.py` |
+| **G4 world-truth isolation** | Observation/reward consumers reading raw `truth.*` fields instead of `gym_envs/observation_view.py` | `tests/architecture/information_state/test_g4_*.py` |
+| **Deterministic RNG draws** | Raw Flecs entity ID arithmetic or private `splitmix64` copies outside `src/core/interfaces/stochastic_draw.h` | `tests/architecture/structural_boundaries/test_stochastic_draw_guard.py` |
+| **Pure state codec round-trip** | World/scenario serialization breaking entity parent/child hierarchy or state parity | `src/tests/test_native_world_state_codec.cpp` (`ef_test`) |
+| **DTO schema freshness** | Drift between C++ X-macro DTO definitions and generated schemas | `tests/architecture/governance/test_dto_schema_freshness.py` |
+| **Runtime facade boundary** | Bypassing `RuntimeFacade` or re-introducing `UniversalEnv` raw-kernel construction | `tests/architecture/runtime_facade/`, `tests/architecture/tasking_contracts/` |
+
+## 4. Python Layer Layout
+
+- `python/scenario/` — scenario compilation, environment substrate/projection, force-package/CSG composition, runtime instantiation.
+- `python/simulation/` — backend selection (`facade_batch`), no-RL demos, replay/export helpers.
+- `python/tasking_contracts/` — neutral stdlib-first command/tasking/runtime protocol layer shared across domains.
+- `python/rl/` — `WorldBatchVecEnv`, `CooperativeWorldBatchVecEnv`, leader runtime, PPO/HMoE policy utilities, action/observation bridges.
+- `python/training/` — `train.py` bootstrap, CLI resolution, resolved experiment input lock (`python/training/input_lock.py`).
+- `python/experiment/` — experiment definition contracts and matrices.
+- `python/testing/` — reusable JSON contract runner implementation (`python/testing/contracts/`).
+- `gym_envs/` — `observation_view.py` (declared G4 truth-read owner), `scenario_loader/`, `leader_env.py`, environment wrappers.
+
+## 5. Where to Go Next
+
+- Technical contracts & ADRs: [docs/architecture/standards/README.md](standards/README.md)
+- G4 truth-leak register (checked by live test): [docs/architecture/reference/t8_g4_truth_leak_inventory.md](reference/t8_g4_truth_leak_inventory.md)
+- Domain maturity & roadmap: [docs/domains/status_and_roadmap.md](../domains/status_and_roadmap.md)
+- Build, testing & CI lanes: [docs/engineering/testing_and_ci.md](../engineering/testing_and_ci.md)
+- Detailed C++ directory boundaries: [src/README.md](../../src/README.md)

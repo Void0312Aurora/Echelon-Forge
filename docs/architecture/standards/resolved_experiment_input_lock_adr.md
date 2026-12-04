@@ -10,8 +10,7 @@ Canonical: `docs/architecture/standards/resolved_experiment_input_lock_adr.md`
 Owner: `architecture/experiment-contracts`
 Last verified: `2026-12-03`
 
-**Status:** proposed static/qualification projection; native composition and
-RunReceipt authorities remain canonical.
+**Status:** active Python `ResolvedExperiment` input-lock contract (`python/training/input_lock.py`); the opt-in native `EF_ENABLE_TRAINING_RUN_RECORDER` / file-ledger shell described below was retired in PR `#356` (2026-12), while pure world/scenario state serialization was retained in `src/core/engine/native_world_state_codec.cpp`.
 
 ## Decision
 
