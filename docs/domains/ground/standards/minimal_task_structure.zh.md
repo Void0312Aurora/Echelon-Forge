@@ -119,7 +119,7 @@ movement、terrain effect、sensing、fires、damage 或 combat behavior 证据�
 - [Ground task/status enum](../../../../src/components/domains/ground/tasking/ground_tasking_enums.h)
 - [Ground command owner slice](../../../../src/components/domains/ground/command/mission_command_ground.h)
 - [Tasking profile 合同测试](../../../../tests/leader/test_tasking_profile_contracts.py)
-- [Ground tasking component 边界测试](../../../../tests/architecture/ground/test_tasking_component_boundary.py)
+- [Ground 原生静态场景测试](../../../../tests/runtime/ground/test_ground_native_static_scenario.py)
 - [Ground runtime lifecycle bridge 测试](../../../../tests/runtime/mission/test_ground_runtime_lifecycle_bridge.py)
 
 ## 相关文档
