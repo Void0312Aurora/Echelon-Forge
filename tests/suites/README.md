@@ -35,24 +35,16 @@ The lane audit verifies the referenced workflow/job, trigger, budget, declared
 parallelism, and CTest selector. Repeated-run feedback, resource, and flake
 budgets remain evidence obligations rather than assumptions in this manifest.
 
-## Architecture Tier Manifests
+## Architecture Guard Manifest
 
-This directory hosts the two checked-in tier manifests for
-`tests/architecture/`:
+This directory hosts the checked-in manifest for `tests/architecture/`:
 
-- `architecture_guard_suite.json` — the default developer regression:
-  structural guards an ordinary code change can break.
-- `governance_audit_suite.json` — the on-demand governance/evidence audit
-  layer: every `tests/architecture` file selected by the `governance_audit`
-  marker (module-level `pytestmark` or the `runtime_profiles` conftest
-  collection marker).
+- `architecture_guard_suite.json` — structural and behavioral architecture
+  guards an ordinary code change can break.
 
-Both run through `tools/runners/run_pytest_suite.py --suite <manifest>`.
-Meta-tests in `tests/runners/test_pytest_suite_manifests.py` keep the two
-manifests duplicate-free, disjoint, exhaustive over `tests/architecture` test
-files, and in lockstep with a real `-m governance_audit` collection. See "Architecture Test Tiers" in
-[tests/README.md](../README.md) for the classification rule and run
-commands.
+Run it via `tools/runners/run_pytest_suite.py --suite tests/suites/architecture_guard_suite.json`.
+(`governance_audit_suite.json` and the `governance_audit` marker were retired in
+PR `#355`; see [docs/engineering/testing_and_ci.md](../../docs/engineering/testing_and_ci.md).)
 
 ## Tiers
 
