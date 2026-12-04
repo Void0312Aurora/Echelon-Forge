@@ -2,9 +2,9 @@
 // Shared frontend constants for the unified viz app.
 
 // --- 3D scene ---
-export const SCENE_BG = 0x060b11;
-export const GRID_COLOR = 0x24455c;
-export const GRID_COLOR_MINOR = 0x122334;
+export const SCENE_BG = 0x0b1828;
+export const GRID_COLOR = 0x2c5778;
+export const GRID_COLOR_MINOR = 0x163047;
 export const GRID_MIN_SIZE = 150000;
 export const GRID_MAX_SIZE = 400000;
 export const GRID_STEP = 50000;
