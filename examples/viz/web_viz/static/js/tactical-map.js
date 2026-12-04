@@ -1,12 +1,13 @@
 // 2D tactical map: canvas sizing, pan/zoom interaction, trail history,
-// frame smoothing, and the full layer-ordered draw pass.
+// frame smoothing, nautical/tactical chart styling, smart non-clipping labels,
+// and the full layer-ordered draw pass.
 
 import { TACTICAL_RENDER_INTERVAL_MS, MAX_TACTICAL_TRAIL_POINTS_PER_UNIT } from './config.js';
 import { dom } from './dom.js';
 import { vizState } from './store.js';
 import { tacticalSymbology, tacticalAffiliationStyle } from './symbology.js';
 import { i18n, formatTacticalScaleText } from './i18n.js';
-import { setFocus } from './ui-shell.js';
+import { setFocus, isStowedInventoryUnit } from './ui-shell.js';
 import { isTacticalDrawPhaseEnabled } from './layers.js';
 import { unitSymbolSpec, shouldShowSensorRingForUnit } from './asset-registry.js';
 import {
@@ -79,14 +80,20 @@ function pickUnitAt(px, py) {
     const state = vizState.lastTacticalState;
     if (!vp || !(vp.scale > 0) || !state) return;
     const unitsList = Array.isArray(state.units) ? state.units : [];
+    // Prefer active operational units over stowed aircraft sharing a ship position.
+    const ordered = [
+        ...unitsList.filter((u) => !isStowedInventoryUnit(u)),
+        ...unitsList.filter((u) => isStowedInventoryUnit(u)),
+    ];
     let bestId = null;
-    let bestDist = 18.0; // px hit radius
-    for (const u of unitsList) {
+    let bestDist = 20.0;
+    for (const u of ordered) {
         const p = worldToViewport(vp, Number(u.x || 0), Number(u.y || 0));
         const dist = Math.hypot(p.x - px, p.y - py);
         if (dist < bestDist) {
             bestDist = dist;
             bestId = u.id;
+            if (!isStowedInventoryUnit(u) && dist < 12.0) break;
         }
     }
     if (bestId !== null) {
@@ -105,17 +112,13 @@ export function initTacticalMapInteractions() {
         event.preventDefault();
         const vp = vizState.tacticalViewport;
         if (!vp || !(vp.scale > 0)) return;
-        // The rendered viewport lags behind rapid gestures (draw throttling),
-        // so prefer the live manual-mode anchor over the last-drawn one.
         const view = interaction.mode === 'manual' && interaction.scale > 0
             ? { ...vp, cx: interaction.anchorX, cy: interaction.anchorY, scale: interaction.scale }
             : vp;
-        const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
-        // Anchor the zoom on the cursor: the world point under the pointer
-        // stays fixed on screen.
+        const factor = event.deltaY < 0 ? 1.14 : 1 / 1.14;
         const cursorWorld = viewportToWorld(view, event.clientX, event.clientY);
         const minScale = vp.baseScale * 0.35;
-        const maxScale = vp.baseScale * 12.0;
+        const maxScale = vp.baseScale * 16.0;
         const newScale = Math.max(minScale, Math.min(maxScale, view.scale * factor));
         const centerX = view.plotLeft + view.plotWidth * 0.5;
         const centerY = view.plotTop + view.plotHeight * 0.5;
@@ -131,8 +134,6 @@ export function initTacticalMapInteractions() {
         if (vizState.presentationMode !== 'MAP') return;
         const vp = vizState.tacticalViewport;
         if (event.button === 2) {
-            // Right-drag: range/bearing ruler. A right click without drag
-            // clears the previous measurement.
             if (!vp || !(vp.scale > 0)) return;
             const w = viewportToWorld(vp, event.clientX, event.clientY);
             interaction.measuring = true;
@@ -240,6 +241,7 @@ export function updateTacticalTrailHistory(unitsData) {
         const id = Number(uData?.id);
         if (!Number.isFinite(id)) continue;
         activeIds.add(id);
+        if (isStowedInventoryUnit(uData)) continue;
         const x = Number(uData?.x);
         const y = Number(uData?.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
@@ -284,9 +286,11 @@ export function resetTacticalMapState() {
     vizState.tacticalInteraction.mode = 'auto';
     vizState.tacticalInteraction.zoom = 1.0;
     updateRecenterButton();
-    tacticalCtx.clearRect(0, 0, tacticalCanvas.clientWidth || window.innerWidth, tacticalCanvas.clientHeight || window.innerHeight);
+    const w = tacticalCanvas.clientWidth || window.innerWidth;
+    const h = tacticalCanvas.clientHeight || window.innerHeight;
+    tacticalCtx.clearRect(0, 0, w, h);
     tacticalCtx.fillStyle = tacticalSymbology.canvas.background;
-    tacticalCtx.fillRect(0, 0, tacticalCanvas.clientWidth || window.innerWidth, tacticalCanvas.clientHeight || window.innerHeight);
+    tacticalCtx.fillRect(0, 0, w, h);
     dom.tacticalScale.innerText = i18n('ui.scaleEmpty');
 }
 
@@ -367,13 +371,108 @@ export function buildSmoothedTacticalState(state) {
     };
 }
 
+function drawRoundedRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+}
+
+function formatAxisKm(meters) {
+    const km = meters / 1000.0;
+    if (Math.abs(km) >= 10 || Math.abs(km - Math.round(km)) < 0.05) {
+        return `${Math.round(km)} km`;
+    }
+    return `${km.toFixed(1)} km`;
+}
+
+function drawCompassRose(ctx, cx, cy) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(9, 16, 26, 0.78)';
+    ctx.strokeStyle = 'rgba(148, 184, 214, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // North arrow
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 12);
+    ctx.lineTo(cx - 4, cy + 2);
+    ctx.lineTo(cx, cy - 1);
+    ctx.lineTo(cx + 4, cy + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // South tail
+    ctx.fillStyle = 'rgba(148, 184, 214, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 12);
+    ctx.lineTo(cx - 3, cy + 1);
+    ctx.lineTo(cx + 3, cy + 1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '700 9px "Inter", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', cx, cy - 21);
+    ctx.restore();
+}
+
+function drawGraphicalScaleBar(ctx, x, y, scalePxPerM) {
+    if (!(scalePxPerM > 0)) return;
+    const targetM = 110.0 / scalePxPerM;
+    const exp = 10 ** Math.floor(Math.log10(Math.max(10.0, targetM)));
+    let barM = exp;
+    for (const mult of [1, 2, 5, 10]) {
+        if (mult * exp >= targetM * 0.65) {
+            barM = mult * exp;
+            break;
+        }
+    }
+    const barPx = Math.max(44, Math.min(160, barM * scalePxPerM));
+    const label = barM >= 1000 ? `${barM / 1000} km` : `${Math.round(barM)} m`;
+
+    ctx.save();
+    drawRoundedRect(ctx, x - 8, y - 22, barPx + 16, 30, 5);
+    ctx.fillStyle = 'rgba(9, 16, 26, 0.8)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 184, 214, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 5);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + barPx, y);
+    ctx.lineTo(x + barPx, y - 5);
+    ctx.stroke();
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 10px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x + barPx * 0.5, y - 8);
+    ctx.restore();
+}
+
 const EMPTY_TACTICAL_STATE = Object.freeze({ units: [], tactical: {} });
 
 export function drawTacticalView(state) {
     if (vizState.presentationMode !== 'MAP' || !tacticalCtx) return;
     if (!state) {
-        // Scene geometry (terrain/vectors) can render before the first
-        // simulation state frame arrives.
         if (!sceneGeometryAvailable()) return;
         state = EMPTY_TACTICAL_STATE;
     }
@@ -387,9 +486,22 @@ export function drawTacticalView(state) {
     const links = Array.isArray(tactical.datalinks) ? tactical.datalinks : [];
     const navMarkers = Array.isArray(tactical.nav?.markers) ? tactical.nav.markers : [];
     const weapons = Array.isArray(tactical.weapons) ? tactical.weapons : [];
+
+    // Separate operational units from stowed inventory so stacked embarked
+    // records don't create colliding duplicate icons/labels on top of ships.
+    const stowedParents = new Map();
+    for (const u of unitsList) {
+        if (isStowedInventoryUnit(u)) {
+            const parentName = String(u.name || '').replace(/__stowed_aircraft$/, '');
+            stowedParents.set(parentName, (stowedParents.get(parentName) || 0) + 1);
+        }
+    }
+    const visibleUnits = unitsList.filter(
+        (u) => !isStowedInventoryUnit(u) || Number(u.id) === Number(vizState.focusedId)
+    );
     const plottedUnits = isTacticalDrawPhaseEnabled('weapons')
-        ? unitsList
-        : unitsList.filter((u) => String(u.type || '') !== 'Missile');
+        ? visibleUnits
+        : visibleUnits.filter((u) => String(u.type || '') !== 'Missile');
     const environmentEntries = getEnvironmentOverlayEntries();
 
     const width = tacticalCanvas.clientWidth || window.innerWidth;
@@ -405,8 +517,8 @@ export function drawTacticalView(state) {
         && !sceneGeometryAvailable()
     ) {
         tacticalCtx.fillStyle = tacticalSymbology.canvas.emptyText;
-        tacticalCtx.font = '12px monospace';
-        tacticalCtx.fillText(i18n('ui.noUnits'), 24, 40);
+        tacticalCtx.font = '12px "JetBrains Mono", Consolas, monospace';
+        tacticalCtx.fillText(i18n('ui.noUnits'), 24, 96);
         return;
     }
 
@@ -510,25 +622,25 @@ export function drawTacticalView(state) {
     }
 
     const viewportPadding = vizState.layoutState.tacticalPadding || {
-        left: Math.min(420, Math.max(220, width * 0.26)),
-        right: Math.min(260, Math.max(180, width * 0.18)),
-        top: 72,
-        bottom: 110,
+        left: 16,
+        right: 344,
+        top: 96,
+        bottom: 44,
     };
-    const plotWidth = Math.max(320, width - viewportPadding.left - viewportPadding.right);
-    const plotHeight = Math.max(240, height - viewportPadding.top - viewportPadding.bottom);
+    const plotWidth = Math.max(280, width - viewportPadding.left - viewportPadding.right);
+    const plotHeight = Math.max(220, height - viewportPadding.top - viewportPadding.bottom);
     const plotLeft = viewportPadding.left;
     const plotTop = viewportPadding.top;
     const spanX = Math.max(1000, maxX - minX);
     const spanY = Math.max(1000, maxY - minY);
-    const span = Math.max(spanX, spanY) * 1.12;
-    const baseScale = Math.min(plotWidth / span, plotHeight / span);
+    // Use aspect-aware framing with comfortable margins so wide horizontal
+    // battlefields (e.g. two opposing CSGs) fill the viewport instead of
+    // shrinking into a tiny middle band.
+    const baseScale = Math.min(plotWidth / (spanX * 1.36), plotHeight / (spanY * 1.30));
     let cx;
     let cy;
     let scale;
     if (tacticalInteraction.mode === 'manual') {
-        // Manual mode holds the user's world anchor and absolute scale; the
-        // zoom field becomes a readout relative to the current fit scale.
         cx = tacticalInteraction.anchorX;
         cy = tacticalInteraction.anchorY;
         scale = tacticalInteraction.scale;
@@ -563,14 +675,31 @@ export function drawTacticalView(state) {
 
     const plotRight = plotLeft + plotWidth;
     const plotBottom = plotTop + plotHeight;
-    tacticalCtx.strokeStyle = tacticalSymbology.canvas.plotStroke;
-    tacticalCtx.lineWidth = 1;
-    tacticalCtx.strokeRect(plotLeft, plotTop, plotWidth, plotHeight);
 
+    // Clipped plot interior with subtle nautical/tactical radial depth gradient
     tacticalCtx.save();
-    tacticalCtx.beginPath();
-    tacticalCtx.rect(plotLeft, plotTop, plotWidth, plotHeight);
+    drawRoundedRect(tacticalCtx, plotLeft, plotTop, plotWidth, plotHeight, 8);
     tacticalCtx.clip();
+
+    const hasMaritimeUnits = plottedUnits.some((u) => u.type === 'Ship' || u.type === 'Submarine');
+    const bgGrad = tacticalCtx.createRadialGradient(
+        screenCenterX,
+        screenCenterY,
+        Math.min(plotWidth, plotHeight) * 0.08,
+        screenCenterX,
+        screenCenterY,
+        Math.max(plotWidth, plotHeight) * 0.78
+    );
+    if (hasMaritimeUnits && !sceneGeometryAvailable()) {
+        bgGrad.addColorStop(0, '#0c2036');
+        bgGrad.addColorStop(0.65, '#081626');
+        bgGrad.addColorStop(1, '#06101c');
+    } else {
+        bgGrad.addColorStop(0, '#0d1928');
+        bgGrad.addColorStop(1, '#07111d');
+    }
+    tacticalCtx.fillStyle = bgGrad;
+    tacticalCtx.fillRect(plotLeft, plotTop, plotWidth, plotHeight);
 
     drawSceneTerrain(tacticalCtx, toCanvas);
 
@@ -580,10 +709,12 @@ export function drawTacticalView(state) {
     const worldMaxX = Math.max(worldA.x, worldB.x);
     const worldMinY = Math.min(worldA.y, worldB.y);
     const worldMaxY = Math.max(worldA.y, worldB.y);
-    const gridStepM = niceGridStepM(110.0 / scale);
+    const gridStepM = niceGridStepM(115.0 / scale);
 
+    // Subtle major grid lines + edge coordinate ticks
     tacticalCtx.strokeStyle = tacticalSymbology.canvas.gridStroke;
     tacticalCtx.lineWidth = 1;
+    const xTicks = [];
     for (
         let gx = Math.floor(worldMinX / gridStepM) * gridStepM;
         gx <= worldMaxX + gridStepM * 0.5;
@@ -595,7 +726,11 @@ export function drawTacticalView(state) {
         tacticalCtx.moveTo(p0.x, p0.y);
         tacticalCtx.lineTo(p1.x, p1.y);
         tacticalCtx.stroke();
+        if (p0.x > plotLeft + 52 && p0.x < plotRight - 52) {
+            xTicks.push({ x: p0.x, label: formatAxisKm(gx) });
+        }
     }
+    const yTicks = [];
     for (
         let gy = Math.floor(worldMinY / gridStepM) * gridStepM;
         gy <= worldMaxY + gridStepM * 0.5;
@@ -607,7 +742,24 @@ export function drawTacticalView(state) {
         tacticalCtx.moveTo(p0.x, p0.y);
         tacticalCtx.lineTo(p1.x, p1.y);
         tacticalCtx.stroke();
+        if (p0.y > plotTop + 26 && p0.y < plotBottom - 44) {
+            yTicks.push({ y: p0.y, label: formatAxisKm(gy) });
+        }
     }
+
+    // Subtle coordinate axis labels along left & bottom interior edges
+    tacticalCtx.save();
+    tacticalCtx.fillStyle = 'rgba(148, 184, 214, 0.48)';
+    tacticalCtx.font = '10px "JetBrains Mono", Consolas, monospace';
+    tacticalCtx.textAlign = 'center';
+    for (const tick of xTicks) {
+        tacticalCtx.fillText(tick.label, tick.x, plotBottom - 7);
+    }
+    tacticalCtx.textAlign = 'left';
+    for (const tick of yTicks) {
+        tacticalCtx.fillText(tick.label, plotLeft + 8, tick.y - 4);
+    }
+    tacticalCtx.restore();
 
     drawSceneVectors(tacticalCtx, toCanvas, scale);
 
@@ -618,7 +770,7 @@ export function drawTacticalView(state) {
     if (isTacticalDrawPhaseEnabled('route') && navMarkers.length > 0) {
         if (navMarkers.length >= 2) {
             tacticalCtx.strokeStyle = tacticalSymbology.route.path;
-            tacticalCtx.lineWidth = 1.2;
+            tacticalCtx.lineWidth = 1.4;
             tacticalCtx.setLineDash([7, 6]);
             tacticalCtx.beginPath();
             for (const [idx, marker] of navMarkers.entries()) {
@@ -649,7 +801,7 @@ export function drawTacticalView(state) {
             tacticalCtx.fill();
             tacticalCtx.stroke();
             tacticalCtx.fillStyle = active ? tacticalSymbology.route.activeLabel : tacticalSymbology.route.defaultStroke;
-            tacticalCtx.font = '10px monospace';
+            tacticalCtx.font = '10px "JetBrains Mono", Consolas, monospace';
             tacticalCtx.fillText(String(marker.name || `WP_${idx + 1}`), p.x + rr + 5, p.y - rr - 3);
             const sequenceGate = Number(marker.sequence_gate_m || 0);
             if (active && sequenceGate > radiusM + 1.0) {
@@ -667,7 +819,7 @@ export function drawTacticalView(state) {
             if (!Array.isArray(points) || points.length < 2 || String(points[0]?.type || '') === 'Missile') return;
             const step = Math.max(1, Math.floor(points.length / 260));
             tacticalCtx.strokeStyle = tacticalAffiliationStyle(points[0]?.side).trailStroke;
-            tacticalCtx.lineWidth = 1.2;
+            tacticalCtx.lineWidth = 1.5;
             tacticalCtx.beginPath();
             let first = true;
             for (let i = 0; i < points.length; i += step) {
@@ -725,7 +877,7 @@ export function drawTacticalView(state) {
                 ? tacticalSymbology.track.fusedDot
                 : tacticalSymbology.track.rawDot;
             tacticalCtx.beginPath();
-            tacticalCtx.arc(b.x, b.y, 2.5, 0, Math.PI * 2);
+            tacticalCtx.arc(b.x, b.y, 2.6, 0, Math.PI * 2);
             tacticalCtx.fill();
         }
     }
@@ -775,32 +927,30 @@ export function drawTacticalView(state) {
             }
 
             tacticalCtx.save();
-            tacticalCtx.shadowBlur = 14;
+            tacticalCtx.shadowBlur = 10;
             tacticalCtx.shadowColor = color;
             tacticalCtx.strokeStyle = color;
             tacticalCtx.fillStyle = color;
-            tacticalCtx.lineWidth = 2.4;
+            tacticalCtx.lineWidth = 2;
             tacticalCtx.beginPath();
-            tacticalCtx.moveTo(p.x - dirX * 30, p.y - dirY * 30);
-            tacticalCtx.lineTo(p.x - dirX * 8, p.y - dirY * 8);
+            tacticalCtx.moveTo(p.x - dirX * 26, p.y - dirY * 26);
+            tacticalCtx.lineTo(p.x - dirX * 7, p.y - dirY * 7);
             tacticalCtx.stroke();
             tacticalCtx.beginPath();
-            tacticalCtx.moveTo(p.x + dirX * 17, p.y + dirY * 17);
-            tacticalCtx.lineTo(p.x - dirX * 11 + dirY * 6, p.y - dirY * 11 - dirX * 6);
-            tacticalCtx.lineTo(p.x - dirX * 5, p.y - dirY * 5);
-            tacticalCtx.lineTo(p.x - dirX * 11 - dirY * 6, p.y - dirY * 11 + dirX * 6);
+            tacticalCtx.moveTo(p.x + dirX * 14, p.y + dirY * 14);
+            tacticalCtx.lineTo(p.x - dirX * 9 + dirY * 5, p.y - dirY * 9 - dirX * 5);
+            tacticalCtx.lineTo(p.x - dirX * 4, p.y - dirY * 4);
+            tacticalCtx.lineTo(p.x - dirX * 9 - dirY * 5, p.y - dirY * 9 + dirX * 5);
             tacticalCtx.closePath();
             tacticalCtx.fill();
-            tacticalCtx.beginPath();
-            tacticalCtx.arc(p.x, p.y, 10, 0, Math.PI * 2);
-            tacticalCtx.stroke();
             tacticalCtx.shadowBlur = 0;
-            tacticalCtx.font = '10px monospace';
-            tacticalCtx.fillText(`MSL ${Number(weapon.entity_id || 0)}`, p.x + 12, p.y - 12);
+            tacticalCtx.font = '10px "JetBrains Mono", Consolas, monospace';
+            tacticalCtx.fillText(`MSL ${Number(weapon.entity_id || 0)}`, p.x + 12, p.y - 10);
             tacticalCtx.restore();
         }
     }
 
+    // Operational unit markers with crisp contrast halos
     for (const u of plottedUnits) {
         const p = toCanvas(Number(u.x || 0), Number(u.y || 0));
         const hdg = Number(u.heading || 0);
@@ -810,15 +960,27 @@ export function drawTacticalView(state) {
         const symbol = unitSymbolSpec(u);
         const len = symbol.len;
         const wing = symbol.wing;
+        const style = tacticalAffiliationStyle(u.side);
         if (Number(u.id) === Number(vizState.focusedId)) {
-            drawFocusBrackets(p, Math.max(len, wing) + 8, tacticalAffiliationStyle(u.side).unitFill);
+            drawFocusBrackets(p, Math.max(len, wing) + 8, style.unitFill);
         }
-        tacticalCtx.fillStyle = tacticalAffiliationStyle(u.side).unitFill;
+
+        // Subtle dark contrast halo so symbols stand out cleanly against terrain/grid
+        tacticalCtx.save();
+        tacticalCtx.fillStyle = style.unitFill;
+        tacticalCtx.strokeStyle = 'rgba(4, 9, 16, 0.9)';
+        tacticalCtx.lineWidth = 1.6;
         tacticalCtx.beginPath();
-        if (symbol.kind === 'ship') {
+        if (String(u.type || '') === 'Submarine') {
+            // Distinct submarine diamond / chevron marker
+            tacticalCtx.moveTo(p.x, p.y - 7);
+            tacticalCtx.lineTo(p.x + 7, p.y);
+            tacticalCtx.lineTo(p.x, p.y + 7);
+            tacticalCtx.lineTo(p.x - 7, p.y);
+        } else if (symbol.kind === 'ship') {
             tacticalCtx.moveTo(p.x + dirX * len, p.y + dirY * len);
             tacticalCtx.lineTo(p.x - dirX * len * 0.75 + dirY * wing, p.y - dirY * len * 0.75 - dirX * wing);
-            tacticalCtx.lineTo(p.x - dirX * len * 0.48, p.y - dirY * len * 0.48);
+            tacticalCtx.lineTo(p.x - dirX * len * 0.45, p.y - dirY * len * 0.45);
             tacticalCtx.lineTo(p.x - dirX * len * 0.75 - dirY * wing, p.y - dirY * len * 0.75 + dirX * wing);
         } else if (symbol.kind === 'aircraft') {
             tacticalCtx.moveTo(p.x + dirX * len, p.y + dirY * len);
@@ -831,10 +993,12 @@ export function drawTacticalView(state) {
             tacticalCtx.lineTo(p.x - dirX * len * 0.35, p.y - dirY * len * 0.35);
             tacticalCtx.lineTo(p.x - dirX * len * 0.6 - dirY * wing, p.y - dirY * len * 0.6 + dirX * wing);
         } else {
-            tacticalCtx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+            tacticalCtx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
         }
         tacticalCtx.closePath();
         tacticalCtx.fill();
+        tacticalCtx.stroke();
+        tacticalCtx.restore();
     }
 
     if (isTacticalDrawPhaseEnabled('missileUnits')) {
@@ -847,43 +1011,66 @@ export function drawTacticalView(state) {
             const dirY = -Math.sin(rad);
             const color = tacticalAffiliationStyle(u.side).weaponColor;
             tacticalCtx.save();
-            tacticalCtx.shadowBlur = 12;
+            tacticalCtx.shadowBlur = 10;
             tacticalCtx.shadowColor = color;
             tacticalCtx.strokeStyle = color;
             tacticalCtx.fillStyle = color;
-            tacticalCtx.lineWidth = 2;
+            tacticalCtx.lineWidth = 1.8;
             tacticalCtx.beginPath();
-            tacticalCtx.moveTo(p.x + dirX * 15, p.y + dirY * 15);
-            tacticalCtx.lineTo(p.x - dirX * 10 + dirY * 5, p.y - dirY * 10 - dirX * 5);
-            tacticalCtx.lineTo(p.x - dirX * 5, p.y - dirY * 5);
-            tacticalCtx.lineTo(p.x - dirX * 10 - dirY * 5, p.y - dirY * 10 + dirX * 5);
+            tacticalCtx.moveTo(p.x + dirX * 14, p.y + dirY * 14);
+            tacticalCtx.lineTo(p.x - dirX * 9 + dirY * 5, p.y - dirY * 9 - dirX * 5);
+            tacticalCtx.lineTo(p.x - dirX * 4, p.y - dirY * 4);
+            tacticalCtx.lineTo(p.x - dirX * 9 - dirY * 5, p.y - dirY * 9 + dirX * 5);
             tacticalCtx.closePath();
             tacticalCtx.fill();
             tacticalCtx.beginPath();
-            tacticalCtx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+            tacticalCtx.arc(p.x, p.y, 7, 0, Math.PI * 2);
             tacticalCtx.stroke();
             tacticalCtx.restore();
         }
     }
-    tacticalCtx.restore();
 
+    // Smart non-clipping unit labels placed strictly inside plot boundaries
     const placedLabels = [];
-    tacticalCtx.font = '11px monospace';
-    for (const [idx, u] of plottedUnits.entries()) {
+    tacticalCtx.font = '600 10.5px "JetBrains Mono", Consolas, monospace';
+    const padX = 7;
+    const boxH = 18;
+    const margin = 8;
+    for (const u of plottedUnits) {
         if (String(u.type || '') === 'Missile') continue;
         const p = toCanvas(Number(u.x || 0), Number(u.y || 0));
-        const label = String(u.name || u.id);
+        if (p.x < plotLeft - 40 || p.x > plotRight + 40 || p.y < plotTop - 40 || p.y > plotBottom + 40) {
+            continue;
+        }
+        const rawName = String(u.name || u.id);
+        const stowedCount = stowedParents.get(rawName) || 0;
+        const label = stowedCount > 0 ? `${rawName} [+${stowedCount}]` : rawName;
         const textWidth = tacticalCtx.measureText(label).width;
-        const textHeight = 11;
-        let anchorX = p.x + 10;
-        let anchorY = p.y - 10;
-        let attempts = 0;
-        while (attempts < 8) {
+        const boxW = textWidth + padX * 2 + 3;
+        const preferLeft = p.x > (plotLeft + plotWidth * 0.56);
+
+        // Candidate positions: prefer inward side (left for right-side Red units,
+        // right for left-side Blue units), cascading vertically on collision.
+        const candidates = [];
+        const xRight = p.x + 12;
+        const xLeft = p.x - 12 - boxW;
+        const primaryXs = preferLeft ? [xLeft, xRight] : [xRight, xLeft];
+        for (let ring = 0; ring < 7; ring++) {
+            const dy = ring === 0 ? -boxH * 0.5 : (ring % 2 === 1 ? -1 : 1) * Math.ceil(ring / 2) * (boxH + 4) - boxH * 0.5;
+            for (const candX of primaryXs) {
+                const clampedX = Math.max(plotLeft + margin, Math.min(plotRight - margin - boxW, candX));
+                const clampedY = Math.max(plotTop + margin, Math.min(plotBottom - margin - boxH - 20, p.y + dy));
+                candidates.push({ x: clampedX, y: clampedY });
+            }
+        }
+
+        let chosen = candidates[0];
+        for (const cand of candidates) {
             const box = {
-                left: anchorX - 3,
-                top: anchorY - textHeight,
-                right: anchorX + textWidth + 3,
-                bottom: anchorY + 4,
+                left: cand.x - 2,
+                top: cand.y - 2,
+                right: cand.x + boxW + 2,
+                bottom: cand.y + boxH + 2,
             };
             const overlaps = placedLabels.some((other) => !(
                 box.right < other.left
@@ -892,34 +1079,70 @@ export function drawTacticalView(state) {
                 || box.top > other.bottom
             ));
             if (!overlaps) {
+                chosen = cand;
                 placedLabels.push(box);
                 break;
             }
-            const lane = attempts + 1;
-            const dir = ((idx + lane) % 2 === 0) ? -1 : 1;
-            anchorY = p.y + dir * (14 + lane * 12);
-            anchorX = p.x + 10 + lane * 4;
-            attempts += 1;
+        }
+        if (placedLabels.length === 0 || chosen === candidates[0]) {
+            const box = {
+                left: chosen.x - 2,
+                top: chosen.y - 2,
+                right: chosen.x + boxW + 2,
+                bottom: chosen.y + boxH + 2,
+            };
+            if (!placedLabels.includes(box)) placedLabels.push(box);
         }
 
-        tacticalCtx.strokeStyle = tacticalSymbology.label.leader;
-        tacticalCtx.lineWidth = 1;
+        const isFocused = Number(u.id) === Number(vizState.focusedId);
+        const sideStyle = tacticalAffiliationStyle(u.side);
+        const anchorEdgeX = (chosen.x + boxW * 0.5) < p.x ? (chosen.x + boxW) : chosen.x;
+        const anchorEdgeY = chosen.y + boxH * 0.5;
+
+        // Clean short leader line from unit to label edge
+        tacticalCtx.save();
+        tacticalCtx.strokeStyle = isFocused ? sideStyle.unitFill : tacticalSymbology.label.leader;
+        tacticalCtx.lineWidth = isFocused ? 1.3 : 1;
         tacticalCtx.beginPath();
-        tacticalCtx.moveTo(p.x + 3, p.y - 3);
-        tacticalCtx.lineTo(anchorX - 4, anchorY - 4);
+        tacticalCtx.moveTo(p.x, p.y);
+        tacticalCtx.lineTo(anchorEdgeX, anchorEdgeY);
         tacticalCtx.stroke();
 
-        tacticalCtx.fillStyle = tacticalSymbology.label.background;
-        tacticalCtx.fillRect(anchorX - 4, anchorY - textHeight - 2, textWidth + 8, textHeight + 6);
-        tacticalCtx.strokeStyle = tacticalAffiliationStyle(u.side).labelStroke;
-        tacticalCtx.strokeRect(anchorX - 4, anchorY - textHeight - 2, textWidth + 8, textHeight + 6);
-        tacticalCtx.fillStyle = tacticalSymbology.label.text;
-        tacticalCtx.fillText(label, anchorX, anchorY);
+        // Rounded dark label pill with side accent strip
+        drawRoundedRect(tacticalCtx, chosen.x, chosen.y, boxW, boxH, 4);
+        tacticalCtx.fillStyle = isFocused ? 'rgba(15, 31, 49, 0.94)' : 'rgba(7, 14, 24, 0.88)';
+        tacticalCtx.fill();
+        tacticalCtx.strokeStyle = isFocused ? sideStyle.unitFill : sideStyle.labelStroke;
+        tacticalCtx.lineWidth = isFocused ? 1.3 : 1;
+        tacticalCtx.stroke();
+
+        // Left affiliation accent bar
+        tacticalCtx.fillStyle = sideStyle.unitFill;
+        tacticalCtx.fillRect(chosen.x + 1, chosen.y + 3, 2.5, boxH - 6);
+
+        tacticalCtx.fillStyle = isFocused ? '#f8fafc' : tacticalSymbology.label.text;
+        tacticalCtx.textBaseline = 'middle';
+        tacticalCtx.fillText(label, chosen.x + padX + 2, chosen.y + boxH * 0.5 + 0.5);
+        tacticalCtx.restore();
     }
+
+    // Graphical scale bar (bottom-left) & North compass rose (top-right)
+    drawGraphicalScaleBar(tacticalCtx, plotLeft + 18, plotBottom - 26, scale);
+    drawCompassRose(tacticalCtx, plotRight - 30, plotTop + 34);
 
     if (vizState.mapMeasure) {
         drawMeasurement(vizState.mapMeasure, toCanvas);
     }
+
+    tacticalCtx.restore();
+
+    // Crisp outer plot border
+    tacticalCtx.save();
+    drawRoundedRect(tacticalCtx, plotLeft, plotTop, plotWidth, plotHeight, 8);
+    tacticalCtx.strokeStyle = tacticalSymbology.canvas.plotStroke;
+    tacticalCtx.lineWidth = 1;
+    tacticalCtx.stroke();
+    tacticalCtx.restore();
 
     vizState.tacticalViewport = {
         cx,
@@ -942,7 +1165,7 @@ function drawFocusBrackets(p, radius, color) {
     tacticalCtx.save();
     tacticalCtx.strokeStyle = color;
     tacticalCtx.lineWidth = 1.6;
-    tacticalCtx.globalAlpha = 0.9;
+    tacticalCtx.globalAlpha = 0.92;
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         const cornerX = p.x + sx * radius;
         const cornerY = p.y + sy * radius;
@@ -967,13 +1190,12 @@ function drawMeasurement(measure, toCanvas) {
     const dx = measure.x1 - measure.x0;
     const dy = measure.y1 - measure.y0;
     const distM = Math.hypot(dx, dy);
-    // Bearing measured from north, clockwise (sim: +y north, +x east).
     const bearing = (Math.atan2(dx, dy) * 180.0 / Math.PI + 360.0) % 360.0;
 
     tacticalCtx.save();
-    tacticalCtx.strokeStyle = 'rgba(255, 180, 84, 0.9)';
-    tacticalCtx.fillStyle = 'rgba(255, 180, 84, 0.9)';
-    tacticalCtx.lineWidth = 1.4;
+    tacticalCtx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
+    tacticalCtx.fillStyle = 'rgba(251, 191, 36, 0.92)';
+    tacticalCtx.lineWidth = 1.5;
     tacticalCtx.setLineDash([7, 5]);
     tacticalCtx.beginPath();
     tacticalCtx.moveTo(a.x, a.y);
@@ -982,22 +1204,24 @@ function drawMeasurement(measure, toCanvas) {
     tacticalCtx.setLineDash([]);
     for (const point of [a, b]) {
         tacticalCtx.beginPath();
-        tacticalCtx.arc(point.x, point.y, 3, 0, Math.PI * 2);
+        tacticalCtx.arc(point.x, point.y, 3.2, 0, Math.PI * 2);
         tacticalCtx.fill();
     }
 
-    const label = `${formatMeasureDistance(distM)} | ${String(Math.round(bearing)).padStart(3, '0')}°`;
-    tacticalCtx.font = '11px monospace';
+    const label = `${formatMeasureDistance(distM)} · ${String(Math.round(bearing)).padStart(3, '0')}°`;
+    tacticalCtx.font = '600 10.5px "JetBrains Mono", Consolas, monospace';
     const textWidth = tacticalCtx.measureText(label).width;
     const midX = (a.x + b.x) * 0.5;
     const midY = (a.y + b.y) * 0.5;
-    tacticalCtx.fillStyle = 'rgba(5, 11, 17, 0.9)';
-    tacticalCtx.fillRect(midX + 8, midY - 18, textWidth + 10, 17);
-    tacticalCtx.strokeStyle = 'rgba(255, 180, 84, 0.55)';
+    drawRoundedRect(tacticalCtx, midX + 8, midY - 20, textWidth + 12, 19, 4);
+    tacticalCtx.fillStyle = 'rgba(9, 16, 26, 0.92)';
+    tacticalCtx.fill();
+    tacticalCtx.strokeStyle = 'rgba(251, 191, 36, 0.6)';
     tacticalCtx.lineWidth = 1;
-    tacticalCtx.strokeRect(midX + 8, midY - 18, textWidth + 10, 17);
-    tacticalCtx.fillStyle = '#ffd9a1';
-    tacticalCtx.fillText(label, midX + 13, midY - 5);
+    tacticalCtx.stroke();
+    tacticalCtx.fillStyle = '#fde68a';
+    tacticalCtx.textBaseline = 'middle';
+    tacticalCtx.fillText(label, midX + 14, midY - 10);
     tacticalCtx.restore();
 }
 

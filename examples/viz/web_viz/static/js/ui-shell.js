@@ -1,5 +1,5 @@
 // UI chrome: workspace tabs, layer buttons, presentation / map-only /
-// language toggles, telemetry + mission panels, unit list, and the session
+// language toggles, telemetry + mission panels, grouped unit list, and session
 // selector dropdowns. Display-only: nothing here mutates scenario state.
 
 import { dom, getById } from './dom.js';
@@ -29,8 +29,32 @@ import {
 import { resolveAssetEntry } from './asset-registry.js';
 import { refreshAutoLayout } from './layout.js';
 import { requestTacticalDraw } from './tactical-map.js';
-import { renderer, controls } from './scene3d.js';
+import { renderer, controls, frameFocusedUnitIn3D } from './scene3d.js';
 import { saveUiPrefs } from './storage.js';
+
+export function isStowedInventoryUnit(uData) {
+    if (!uData) return false;
+    if (Number(uData.id) < 0) return true;
+    const name = String(uData.name || '');
+    return name.includes('__stowed_') || name.endsWith('_stowed_aircraft');
+}
+
+function shortBasename(rawPath) {
+    const text = String(rawPath || '').trim();
+    if (!text) return '--';
+    const base = text.split(/[\\/]/).pop() || text;
+    return base.replace(/\.json$/i, '');
+}
+
+function unitTypeTagText(uData) {
+    const t = String(uData?.type || '').trim();
+    if (t === 'Ship') return 'SHIP';
+    if (t === 'Submarine') return 'SUB';
+    if (t === 'Aircraft') return 'AIR';
+    if (t === 'Missile') return 'MSL';
+    if (t === 'Ground') return 'GND';
+    return t ? t.slice(0, 4).toUpperCase() : 'UNIT';
+}
 
 export function persistWorkspacePrefs() {
     const workspaceLayers = {};
@@ -69,6 +93,18 @@ window.toggleMapOnlyMode = function (force) {
     updatePresentationModeUI();
 };
 
+function updateControlsHelpText() {
+    if (!dom.controlsHelpPanel) return;
+    const key = vizState.presentationMode === '3D' ? 'ui.controlsHelp3d' : 'ui.controlsHelpMap';
+    dom.controlsHelpPanel.innerText = i18n(key, i18n('ui.controlsHelp'));
+}
+
+function updateHud3dChipVisibility() {
+    if (!dom.hud3dChip) return;
+    const show = vizState.presentationMode === '3D' && !vizState.mapOnlyMode && vizState.units.size > 0;
+    dom.hud3dChip.hidden = !show;
+}
+
 // --- Presentation mode (MAP vs 3D, driven by the workspace tabs) ---
 export function updatePresentationModeUI() {
     const mapMode = vizState.presentationMode === 'MAP';
@@ -78,18 +114,23 @@ export function updatePresentationModeUI() {
     updateMapOnlyControls();
     dom.vizShell?.classList.toggle('viz-shell--3d', !mapMode);
     dom.tacticalPanel.classList.toggle('hidden', !mapMode);
-    renderer.domElement.style.opacity = mapMode ? '0.16' : '1.0';
+    renderer.domElement.style.opacity = mapMode ? '0.0' : '1.0';
     renderer.domElement.style.pointerEvents = mapMode ? 'none' : 'auto';
     controls.enabled = !mapMode;
     controls.enablePan = (!mapMode && vizState.viewMode !== 'CHASE');
     dom.btnCam.innerText = `${i18n('ui.camera')}: ${localizeCameraMode(vizState.viewMode)}`;
     dom.btnCam.style.display = mapMode ? 'none' : '';
+    updateControlsHelpText();
+    updateHud3dChipVisibility();
     refreshAutoLayout({ redraw: true });
 }
 
 window.toggleCamera = function () {
     vizState.viewMode = vizState.viewMode === 'CHASE' ? 'FREE' : 'CHASE';
     vizState.chaseTargetPrev = null;
+    if (vizState.viewMode === 'CHASE') {
+        frameFocusedUnitIn3D();
+    }
     updatePresentationModeUI();
 };
 
@@ -174,8 +215,6 @@ export function updateTacticalWorkspaceUI() {
     if (dom.workspaceRole) dom.workspaceRole.innerText = localizedWorkspaceText(vizState.activeTacticalWorkspace, 'role');
     if (!dom.workspaceLayerSummary) return;
 
-    // Summarize only the layers that are actually enabled; the full on/off
-    // matrix already lives in the layer buttons right below.
     dom.workspaceLayerSummary.innerHTML = '';
     const activeKeys = tacticalLayerKeys.filter((key) => !!vizState.tacticalLayers[key]);
     if (activeKeys.length === 0) {
@@ -199,6 +238,7 @@ window.setTacticalWorkspace = function (workspaceId, options = {}) {
     if (!nextWorkspace) return;
     if (!options.skipCapture) captureActiveWorkspaceLayers();
 
+    const was3d = vizState.presentationMode === '3D';
     vizState.activeTacticalWorkspace = nextId;
     if (nextWorkspace.viewMode === 'MAP') {
         vizState.lastMapTacticalWorkspace = nextId;
@@ -213,6 +253,19 @@ window.setTacticalWorkspace = function (workspaceId, options = {}) {
     const storedLayers = requestedLayers || vizState.tacticalWorkspaceLayerState.get(nextId);
     applyTacticalLayerSnapshot(storedLayers || workspaceLayerDefaults(nextId));
     vizState.presentationMode = nextWorkspace.viewMode === '3D' ? '3D' : 'MAP';
+
+    // When entering 3D Inspect from 2D MAP, ensure a real unit is focused and
+    // framed immediately instead of staring at an empty origin grid.
+    if (vizState.presentationMode === '3D' && !was3d) {
+        if (vizState.focusedId === null || !vizState.units.has(vizState.focusedId)) {
+            const firstActive = Array.from(vizState.units.values()).find((u) => !isStowedInventoryUnit(u.data));
+            const fallback = firstActive || Array.from(vizState.units.values())[0];
+            if (fallback) vizState.focusedId = fallback.id;
+        }
+        vizState.viewMode = 'CHASE';
+        vizState.chaseTargetPrev = null;
+        frameFocusedUnitIn3D();
+    }
 
     updateTacticalLayerButtons();
     updateTacticalWorkspaceUI();
@@ -253,6 +306,7 @@ export function updateLanguageUi() {
     if (!vizState.lastTacticalState) {
         dom.tacticalScale.innerText = i18n('ui.scaleEmpty');
     }
+    renderUnitList();
     requestTacticalDraw();
 }
 
@@ -277,11 +331,15 @@ export function updateSessionLabelText() {
     if (!label) return;
     const control = vizState.sessionControlState;
     if (dom.sessionLed) dom.sessionLed.dataset.state = sessionLedState(control);
-    const offlinePrefix = vizState.socketConnected ? '' : `${i18n('ui.offline')} | `;
+    const offlinePrefix = vizState.socketConnected ? '' : `${i18n('ui.offline')} · `;
     if (!control.loaded) {
-        label.innerText = offlinePrefix + (vizState.currentProfile
-            ? `${i18n('ui.unloaded')} | ${i18n('ui.profileSuffix')} ${vizState.currentProfile}`
-            : i18n('ui.unloaded'));
+        const text = offlinePrefix + i18n('ui.unloaded');
+        label.innerText = text;
+        label.title = text;
+        if (dom.sessionMetaPath) {
+            dom.sessionMetaPath.innerText = '--';
+            dom.sessionMetaPath.title = '';
+        }
         return;
     }
     const stateKey = control.paused
@@ -291,8 +349,17 @@ export function updateSessionLabelText() {
             : control.ready
                 ? 'ui.ready'
                 : 'ui.loading';
-    const profileSuffix = vizState.currentProfile ? ` | ${i18n('ui.profileSuffix')} ${vizState.currentProfile}` : '';
-    label.innerText = `${offlinePrefix}${i18n(stateKey)} | ${vizState.currentScenario || '--'}${profileSuffix}`;
+    const fullPath = vizState.currentScenario || '--';
+    const shortName = shortBasename(vizState.currentProfile || fullPath);
+    label.innerText = `${offlinePrefix}${i18n(stateKey)} · ${shortName}`;
+    const fullTitle = vizState.currentProfile
+        ? `${i18n(stateKey)} | ${fullPath} | ${i18n('ui.profileSuffix')}: ${vizState.currentProfile}`
+        : `${i18n(stateKey)} | ${fullPath}`;
+    label.title = fullTitle;
+    if (dom.sessionMetaPath) {
+        dom.sessionMetaPath.innerText = shortBasename(fullPath);
+        dom.sessionMetaPath.title = fullPath;
+    }
 }
 
 export function syncRunControl() {
@@ -369,6 +436,7 @@ export function renderScenarioOptions(scenarios) {
         const option = document.createElement('option');
         option.value = scenario;
         option.innerText = scenario;
+        option.title = scenario;
         select.appendChild(option);
     });
     const desired = vizState.currentScenario && items.includes(vizState.currentScenario) ? vizState.currentScenario : items[0];
@@ -403,9 +471,6 @@ export function renderAssetRegistryOptions(registries) {
 }
 
 // --- Unit list ---
-// The unit list only rebuilds when its content signature changes; the
-// state_update stream calls this every frame, and rebuilding DOM plus
-// re-measuring the layout each time is wasted work.
 let lastUnitListSignature = null;
 
 function unitListSignature() {
@@ -421,6 +486,47 @@ function unitListSignature() {
     return parts.join('\u0002');
 }
 
+function createUnitItemElement(u) {
+    const div = document.createElement('div');
+    div.className = 'unit-item' + (u.id === vizState.focusedId ? ' active' : '');
+    div.dataset.side = String(u.data.side || 'Unknown');
+    // Standard symbology identifier (MIL-STD-2525 seed) for inspection.
+    const fullName = String(u.data.name || i18n('ui.unitFallback', 'Unit'));
+    div.title = `${fullName} · ${sidcForUnit(u.data)}`;
+    const assetEntry = resolveAssetEntry(u.data);
+
+    const row = document.createElement('div');
+    row.className = 'unit-item-row';
+
+    const title = document.createElement('span');
+    title.className = 'unit-item-title';
+    const displayName = fullName.replace(/__stowed_aircraft$/, '');
+    title.innerText = displayName;
+
+    const tag = document.createElement('span');
+    tag.className = 'unit-type-tag';
+    tag.innerText = unitTypeTagText(u.data);
+
+    row.append(title, tag);
+    div.appendChild(row);
+
+    if (assetEntry?.realism?.substitute_for || assetEntry?.realism?.realism_note) {
+        const meta = document.createElement('div');
+        meta.className = 'unit-meta';
+        const noteParts = [];
+        if (assetEntry.realism.substitute_for) {
+            noteParts.push(`<em>SUB</em> ${assetEntry.realism.substitute_for}`);
+        }
+        if (assetEntry.realism.realism_note) {
+            noteParts.push(assetEntry.realism.realism_note);
+        }
+        meta.innerHTML = noteParts.join(' · ');
+        div.appendChild(meta);
+    }
+    div.onclick = () => setFocus(u.id);
+    return div;
+}
+
 export function renderUnitList() {
     const signature = unitListSignature();
     if (signature === lastUnitListSignature) return;
@@ -428,41 +534,88 @@ export function renderUnitList() {
 
     const list = dom.unitListContent;
     list.innerHTML = '';
-    vizState.units.forEach(u => {
-        const div = document.createElement('div');
-        div.className = 'unit-item' + (u.id === vizState.focusedId ? ' active' : '');
-        div.dataset.side = String(u.data.side || 'Unknown');
-        // Standard symbology identifier (MIL-STD-2525 seed) for inspection.
-        div.title = sidcForUnit(u.data);
-        const assetEntry = resolveAssetEntry(u.data);
-        const title = document.createElement('div');
-        const echelon = String(u.data.echelon || '');
-        title.innerText = `[${u.data.id}] ${u.data.name || i18n('ui.unitFallback', 'Unit')}`
-            + (echelon ? ` (${echelon.replace('_', ' ')})` : '');
-        div.appendChild(title);
-        if (assetEntry?.realism?.substitute_for || assetEntry?.realism?.realism_note) {
-            const meta = document.createElement('div');
-            meta.className = 'unit-meta';
-            const noteParts = [];
-            if (assetEntry.realism.substitute_for) {
-                noteParts.push(`<em>SUBSTITUTE</em> for ${assetEntry.realism.substitute_for}`);
-            }
-            if (assetEntry.realism.realism_note) {
-                noteParts.push(assetEntry.realism.realism_note);
-            }
-            meta.innerHTML = noteParts.join('<br>');
-            div.appendChild(meta);
+
+    const activeUnits = [];
+    const stowedUnits = [];
+    let blueCount = 0;
+    let redCount = 0;
+
+    vizState.units.forEach((u) => {
+        if (isStowedInventoryUnit(u.data)) {
+            stowedUnits.push(u);
+        } else {
+            activeUnits.push(u);
+            if (u.data.side === 'Blue') blueCount += 1;
+            else if (u.data.side === 'Red') redCount += 1;
         }
-        div.onclick = () => setFocus(u.id);
-        list.appendChild(div);
     });
-    refreshAutoLayout();
+
+    if (dom.unitCountBadges) {
+        dom.unitCountBadges.innerHTML = '';
+        if (blueCount > 0) {
+            const b = document.createElement('span');
+            b.className = 'side-pill side-pill--blue';
+            b.innerText = `${i18n('ui.blueShort')} ${blueCount}`;
+            dom.unitCountBadges.appendChild(b);
+        }
+        if (redCount > 0) {
+            const r = document.createElement('span');
+            r.className = 'side-pill side-pill--red';
+            r.innerText = `${i18n('ui.redShort')} ${redCount}`;
+            dom.unitCountBadges.appendChild(r);
+        }
+    }
+
+    if (dom.sessionMetaForces) {
+        const totalActive = activeUnits.length;
+        if (totalActive === 0 && stowedUnits.length === 0) {
+            dom.sessionMetaForces.innerText = '--';
+        } else {
+            const sideText = `${i18n('ui.blueShort')} ${blueCount} · ${i18n('ui.redShort')} ${redCount}`;
+            dom.sessionMetaForces.innerText = stowedUnits.length > 0
+                ? `${sideText} (+${stowedUnits.length})`
+                : sideText;
+        }
+    }
+
+    activeUnits.forEach((u) => list.appendChild(createUnitItemElement(u)));
+
+    if (stowedUnits.length > 0) {
+        const details = document.createElement('details');
+        details.className = 'unit-stowed-group';
+        if (stowedUnits.some((u) => u.id === vizState.focusedId)) {
+            details.open = true;
+        }
+        const summary = document.createElement('summary');
+        const label = document.createElement('span');
+        label.innerText = `${i18n('ui.stowedInventory')} (${stowedUnits.length})`;
+        const caret = document.createElement('span');
+        caret.innerText = '▾';
+        summary.append(label, caret);
+        details.appendChild(summary);
+
+        const subList = document.createElement('div');
+        subList.className = 'unit-stowed-list';
+        stowedUnits.forEach((u) => subList.appendChild(createUnitItemElement(u)));
+        details.appendChild(subList);
+        list.appendChild(details);
+    }
+
+    updateHud3dChipVisibility();
 }
 
 export function setFocus(id) {
     vizState.focusedId = id;
     vizState.chaseTargetPrev = null;
+    const focused = vizState.units.get(id);
+    if (focused?.data) {
+        updateFocusedTelemetry(focused.data);
+    }
+    if (vizState.presentationMode === '3D') {
+        frameFocusedUnitIn3D();
+    }
     renderUnitList();
+    requestTacticalDraw();
 }
 window.setFocus = setFocus;
 
@@ -488,14 +641,23 @@ export function updateSimTimeDisplay(simTime) {
 }
 
 export function updateFocusedTelemetry(uData) {
-    dom.telemetryName.innerText = uData.name || uData.id;
-    dom.telemetryAlt.innerText = uData.z.toFixed(0) + " m";
+    const nameText = String(uData.name || uData.id);
+    const altVal = Number(uData.z || 0);
     const ias = Number.isFinite(uData.ias) ? uData.ias : (uData.speed || 0);
     const gs = Number.isFinite(uData.speed) ? uData.speed : 0;
+    const hdgVal = Number(uData.heading || 0);
+    dom.telemetryName.innerText = nameText;
+    dom.telemetryName.title = nameText;
+    dom.telemetryAlt.innerText = altVal.toFixed(0) + " m";
     dom.telemetrySpd.innerText = `${ias.toFixed(1)} / ${gs.toFixed(1)} m/s`;
-    dom.telemetryHdg.innerText = uData.heading.toFixed(0);
+    dom.telemetryHdg.innerText = `${String(Math.round(((hdgVal % 360) + 360) % 360)).padStart(3, '0')}°`;
     dom.telemetryPitch.innerText = (uData.pitch || 0).toFixed(1);
     dom.telemetryRoll.innerText = (uData.roll || 0).toFixed(1);
+    if (dom.hud3dName && dom.hud3dMetrics) {
+        dom.hud3dName.innerText = nameText;
+        dom.hud3dMetrics.innerText = `HDG ${String(Math.round(((hdgVal % 360) + 360) % 360)).padStart(3, '0')}° · SPD ${gs.toFixed(1)} m/s · ALT ${altVal.toFixed(0)} m`;
+    }
+    updateHud3dChipVisibility();
 }
 
 export function resetTelemetryDisplay() {
@@ -503,9 +665,12 @@ export function resetTelemetryDisplay() {
     dom.telemetryName.innerText = '--';
     dom.telemetryAlt.innerText = '0.0 m';
     dom.telemetrySpd.innerText = '0.0 / 0.0 m/s';
-    dom.telemetryHdg.innerText = '000';
+    dom.telemetryHdg.innerText = '000°';
     dom.telemetryPitch.innerText = '0.0';
     dom.telemetryRoll.innerText = '0.0';
+    if (dom.hud3dName) dom.hud3dName.innerText = '--';
+    if (dom.hud3dMetrics) dom.hud3dMetrics.innerText = '--';
+    updateHud3dChipVisibility();
 }
 
 export function renderMissionStatus(status) {
@@ -517,6 +682,7 @@ export function renderMissionStatus(status) {
     const histEl = dom.missionHistory;
 
     if (!status) {
+        dom.missionSection?.classList.add('is-empty');
         taskEl.innerText = '--';
         phaseEl.innerText = '--';
         cmdEl.innerText = '--';
@@ -526,6 +692,7 @@ export function renderMissionStatus(status) {
         return;
     }
 
+    dom.missionSection?.classList.remove('is-empty');
     taskEl.innerText = localizeMissionLabel(status.c2_task_label || status.c2_task || '--');
     phaseEl.innerText = localizeMissionLabel(status.phase_label || status.phase_name || '--');
     const cmdCode = Number.isFinite(status.command_code) ? status.command_code : '--';

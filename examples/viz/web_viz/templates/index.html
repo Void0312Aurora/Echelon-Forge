@@ -1,13 +1,11 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-    <title>Echelon Forge - Tactical Viz</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Echelon Forge — Tactical Viz</title>
     <link rel="icon" href="/static/favicon.ico" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" />
     <link rel="stylesheet" href="/static/css/viz.css" />
     <script src="/static/socket.io.min.js"></script>
     <script type="importmap">
@@ -48,7 +46,7 @@
                 </div>
                 <div class="menu-status">
                     <span id="session-led" class="session-led" data-state="unloaded"></span>
-                    <span class="menu-tag" data-i18n="ui.session">SESSION</span>
+                    <span class="menu-tag menu-tag--session" data-i18n="ui.session">SESSION</span>
                     <span id="viz-session-label">UNLOADED</span>
                 </div>
                 <div class="menu-cluster" role="group" aria-label="Session lifecycle" data-i18n-aria="ui.sessionLifecycle">
@@ -89,6 +87,11 @@
             <button id="btn-error-dismiss" onclick="dismissVizError()" data-i18n="ui.dismiss">DISMISS</button>
         </div>
 
+        <div id="hud-3d-chip" class="hud-3d-chip" hidden>
+            <span id="hud-3d-name" class="hud-3d-name">--</span>
+            <span id="hud-3d-metrics" class="hud-3d-metrics">--</span>
+        </div>
+
         <aside id="left-dock" class="viz-dock viz-dock--left">
             <div class="dock-header">
                 <span data-i18n="ui.sessionSetup">SESSION SETUP</span>
@@ -98,21 +101,43 @@
                 <div class="menu-row menu-row--selectors">
                     <div class="menu-field">
                         <span class="menu-tag" data-i18n="ui.profile">PROFILE</span>
-                        <select id="profile-select"></select>
-                        <button id="btn-load-profile" onclick="loadSelectedProfile()" data-i18n="ui.load"
-                            aria-label="Load profile" data-i18n-aria="ui.loadProfile">LOAD</button>
+                        <div class="menu-field-control">
+                            <div class="select-wrap">
+                                <select id="profile-select"></select>
+                            </div>
+                            <button id="btn-load-profile" onclick="loadSelectedProfile()" data-i18n="ui.load"
+                                aria-label="Load profile" data-i18n-aria="ui.loadProfile">LOAD</button>
+                        </div>
                     </div>
                     <div class="menu-field">
                         <span class="menu-tag" data-i18n="ui.scenario">SCENARIO</span>
-                        <select id="scenario-select"></select>
-                        <button id="btn-load" onclick="loadSelectedScenario()" data-i18n="ui.load"
-                            aria-label="Load scenario" data-i18n-aria="ui.loadScenario">LOAD</button>
+                        <div class="menu-field-control">
+                            <div class="select-wrap">
+                                <select id="scenario-select"></select>
+                            </div>
+                            <button id="btn-load" onclick="loadSelectedScenario()" data-i18n="ui.load"
+                                aria-label="Load scenario" data-i18n-aria="ui.loadScenario">LOAD</button>
+                        </div>
                     </div>
                     <div class="menu-field">
                         <span class="menu-tag" data-i18n="ui.assetSet">ASSET SET</span>
-                        <select id="asset-registry-select"></select>
-                        <button id="btn-load-asset-registry" onclick="loadSelectedAssetRegistry()" data-i18n="ui.load"
-                            aria-label="Load asset set" data-i18n-aria="ui.loadAssetSet">LOAD</button>
+                        <div class="menu-field-control">
+                            <div class="select-wrap">
+                                <select id="asset-registry-select"></select>
+                            </div>
+                            <button id="btn-load-asset-registry" onclick="loadSelectedAssetRegistry()" data-i18n="ui.load"
+                                aria-label="Load asset set" data-i18n-aria="ui.loadAssetSet">LOAD</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="session-meta-card" class="dock-section session-meta-card">
+                    <div class="session-meta-row">
+                        <span class="label" data-i18n="ui.activeSession">ACTIVE</span>
+                        <span id="session-meta-path" class="value session-meta-path">--</span>
+                    </div>
+                    <div class="session-meta-row">
+                        <span class="label" data-i18n="ui.forceSummary">FORCES</span>
+                        <span id="session-meta-forces" class="value">--</span>
                     </div>
                 </div>
             </div>
@@ -124,48 +149,74 @@
                 <button class="dock-close" onclick="toggleVizDock('right')" data-i18n="ui.close">CLOSE</button>
             </div>
             <div class="dock-body">
-                <div id="tactical-layer-panel" class="dock-section">
-                    <h3 data-i18n="ui.layers">LAYERS</h3>
-                    <div class="workspace-summary">
-                        <span id="workspace-name" class="workspace-name">COP</span>
-                        <span id="workspace-role" class="workspace-role">COMMON PICTURE</span>
-                    </div>
-                    <div id="workspace-layer-summary" class="workspace-chip-row"></div>
-                    <div id="tactical-layer-controls" class="tactical-layer-controls" aria-label="Tactical layers" data-i18n-aria="ui.tacticalLayers"></div>
-                </div>
-
                 <div id="overlay" class="dock-section">
                     <h3 data-i18n="ui.telemetry">TELEMETRY</h3>
-                    <div class="data-row"><span class="label" data-i18n="ui.time">TIME</span><span id="v-time" class="value">0.00 s</span></div>
-                    <div id="focused-unit-stats">
-                        <div class="data-row"><span class="label" data-i18n="ui.unit">UNIT</span><span id="v-name" class="value">--</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.altAsl">ALT (ASL)</span><span id="v-alt" class="value">0.0 m</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.iasGs">IAS / GS</span><span id="v-spd" class="value">0.0 / 0.0 m/s</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.heading">HEADING</span><span id="v-hdg" class="value">000</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.pitch">PITCH</span><span id="v-pitch" class="value">0.0</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.roll">ROLL</span><span id="v-roll" class="value">0.0</span></div>
+                    <div class="telemetry-grid">
+                        <div class="kpi-cell">
+                            <span class="label" data-i18n="ui.time">TIME</span>
+                            <span id="v-time" class="value">0.00 s</span>
+                        </div>
+                        <div class="kpi-cell kpi-cell--wide">
+                            <span class="label" data-i18n="ui.unit">UNIT</span>
+                            <span id="v-name" class="value">--</span>
+                        </div>
                     </div>
-                    <div class="section-spacer">
+                    <div id="focused-unit-stats" class="telemetry-grid telemetry-grid--compact">
+                        <div class="kpi-cell">
+                            <span class="label" data-i18n="ui.altAsl">ALT (ASL)</span>
+                            <span id="v-alt" class="value">0.0 m</span>
+                        </div>
+                        <div class="kpi-cell">
+                            <span class="label" data-i18n="ui.iasGs">IAS / GS</span>
+                            <span id="v-spd" class="value">0.0 / 0.0 m/s</span>
+                        </div>
+                        <div class="kpi-cell">
+                            <span class="label" data-i18n="ui.heading">HEADING</span>
+                            <span id="v-hdg" class="value">000</span>
+                        </div>
+                        <div class="kpi-cell kpi-cell--att">
+                            <span class="label"><span data-i18n="ui.pitch">PITCH</span> / <span data-i18n="ui.roll">ROLL</span></span>
+                            <span class="value"><span id="v-pitch">0.0</span> / <span id="v-roll">0.0</span></span>
+                        </div>
+                    </div>
+                    <div id="mission-section" class="section-spacer is-empty">
                         <h3 data-i18n="ui.mission">MISSION</h3>
-                        <div class="data-row"><span class="label" data-i18n="ui.c2Task">C2 TASK</span><span id="m-task" class="value">--</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.phase">PHASE</span><span id="m-phase" class="value">--</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.command">COMMAND</span><span id="m-command" class="value">--</span></div>
-                        <div class="data-row"><span class="label" data-i18n="ui.waypoint">WAYPOINT</span><span id="m-waypoint" class="value">--</span></div>
-                        <div class="label" data-i18n="ui.sequence">SEQUENCE</div>
-                        <div id="m-sequence" class="task-sequence"></div>
-                        <div class="label" style="margin-top: 10px;" data-i18n="ui.recentSwitches">RECENT SWITCHES</div>
-                        <div id="mission-history"></div>
+                        <div class="mission-fields">
+                            <div class="data-row"><span class="label" data-i18n="ui.c2Task">C2 TASK</span><span id="m-task" class="value">--</span></div>
+                            <div class="data-row"><span class="label" data-i18n="ui.phase">PHASE</span><span id="m-phase" class="value">--</span></div>
+                            <div class="data-row"><span class="label" data-i18n="ui.command">COMMAND</span><span id="m-command" class="value">--</span></div>
+                            <div class="data-row"><span class="label" data-i18n="ui.waypoint">WAYPOINT</span><span id="m-waypoint" class="value">--</span></div>
+                            <div class="label mission-sublabel" data-i18n="ui.sequence">SEQUENCE</div>
+                            <div id="m-sequence" class="task-sequence"></div>
+                            <div class="label mission-sublabel" data-i18n="ui.recentSwitches">RECENT SWITCHES</div>
+                            <div id="mission-history"></div>
+                        </div>
                     </div>
                 </div>
 
                 <div id="unit-list" class="dock-section">
-                    <h3 data-i18n="ui.units">UNITS</h3>
+                    <div class="section-title-row">
+                        <h3 data-i18n="ui.units">UNITS</h3>
+                        <span id="unit-count-badges" class="unit-count-badges"></span>
+                    </div>
                     <div id="unit-list-content"></div>
+                </div>
+
+                <div id="tactical-layer-panel" class="dock-section">
+                    <div class="section-title-row">
+                        <h3 data-i18n="ui.layers">LAYERS</h3>
+                        <div class="workspace-summary">
+                            <span id="workspace-name" class="workspace-name">COP</span>
+                            <span id="workspace-role" class="workspace-role">COMMON PICTURE</span>
+                        </div>
+                    </div>
+                    <div id="workspace-layer-summary" class="workspace-chip-row"></div>
+                    <div id="tactical-layer-controls" class="tactical-layer-controls" aria-label="Tactical layers" data-i18n-aria="ui.tacticalLayers"></div>
                 </div>
             </div>
         </aside>
 
-        <div id="controls-help" data-i18n="ui.controlsHelp">[Map Wheel] Zoom | [Map Drag] Pan | [WASD/QE] 3D Free Camera | [Mouse Drag] 3D Orbit | [Space] Pause / Resume</div>
+        <div id="controls-help" data-i18n="ui.controlsHelp">[Map Wheel] Zoom | [Map Drag] Pan | [Right-Drag] Measure | [Space] Play / Pause</div>
     </div>
 
     <script type="module" src="/static/js/main.js"></script>
