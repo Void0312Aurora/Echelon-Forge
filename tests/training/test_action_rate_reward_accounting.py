@@ -65,6 +65,16 @@ def test_final_reward_accounting_preserves_base_info_and_untracked_residual(path
         assert info == original
 
 
+def test_wrapper_preserves_public_positional_hold_steps_option():
+    wrapper = MultiTimescaleActionWrapper(RewardEnv(0.0, {}), 3)
+    assert wrapper.hold_steps == 3
+
+
+def test_wrapper_rejects_duplicate_public_positional_option():
+    with pytest.raises(TypeError, match="multiple values.*hold_steps"):
+        MultiTimescaleActionWrapper(RewardEnv(0.0, {}), 3, hold_steps=4)
+
+
 def test_partial_breakdown_infers_tracked_total():
     controller = MultiTimescaleActionController(
         action_space=RewardEnv.action_space, loader_getter=lambda: None,

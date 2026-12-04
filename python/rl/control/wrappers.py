@@ -566,10 +566,10 @@ class MultiTimescaleActionWrapper(gym.Wrapper):
     def __init__(self, env: gym.Env, *args, **controller_options):
         super().__init__(env)
         if args:
-            # Preserve the wrapper's historical positional constructor order.
+            # Preserve the wrapper's public positional constructor order.
             # The controller has keyword-only infrastructure callbacks before
-            # these options, so deriving names from its signature would shift
-            # the first positional value to `loader_getter`.
+            # these options, so deriving names from its raw signature would
+            # shift the first positional value to `loader_getter`.
             option_names = (
                 "hold_steps",
                 "low_freq_indices",
