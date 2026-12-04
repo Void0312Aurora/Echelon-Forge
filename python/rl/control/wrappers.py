@@ -575,7 +575,10 @@ class MultiTimescaleActionWrapper(gym.Wrapper):
         controller = self.__dict__.get("controller")
         if controller is not None and hasattr(controller, name):
             return getattr(controller, name)
-        raise AttributeError(name)
+        try:
+            return getattr(self.env, name)
+        except AttributeError:
+            raise AttributeError(name) from None
 
     def _get_loader(self):
         for candidate in (
