@@ -67,11 +67,12 @@ from python.tasking_contracts.policy import (  # noqa: E402
     PolicyCheckpointLoadError,
     PolicyRuntimeBinding,
     admit_policy,
+    admit_policy,
     validate_policy_action,
 )
 from python.tasking_contracts.common.decision_registry import (  # noqa: E402
-    DecisionModelRegistration,
-    DecisionModelRegistry,
+    PolicyRegistration,
+    PolicyRegistry,
 )
 from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
     DecisionRuntimeAgent,
@@ -537,10 +538,10 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
             # A distinct deterministic stand-in, not a trained checkpoint.
             return [observation[0] / 10, observation[1] / 10, 0.0, observation[3] / 10]
 
-    registry = DecisionModelRegistry(
+    registry = PolicyRegistry(
         (
-            DecisionModelRegistration("a", "air", ("pilot",), Scripted, "scripted"),
-            DecisionModelRegistration("b", "air", ("pilot",), StandIn, "learned"),
+            PolicyRegistration("a", "air", ("pilot",), Scripted),
+            PolicyRegistration("b", "air", ("pilot",), StandIn),
         )
     )
     space = make_action_space("takeoff4")
@@ -548,15 +549,13 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
     assert space.shape == (action.dimension,)
     outputs = []
     for category, model_id in (("scripted", "a"), ("community.stand_in", "b")):
-        kind = registry.get(model_id).model_kind
+        kind = category
         spec = DecisionRuntimeAgentSpec(
-            model_id, model_id, "air", "pilot", model_kind=kind, authority_scope="platform_control"
+            model_id, model_id, "air", "pilot", authority_scope="platform_control"
         )
-        policy = PolicyDescriptor(
-            category, "1", (category,), observation, action, legacy_model_kind=kind
-        )
-        admission = spec.legacy_adapter.admit_policy(
-            registry, policy, binding,
+        policy = PolicyDescriptor(category, "1", observation, action)
+        admission = admit_policy(
+            policy, binding,
             field_catalogue={f.name: f for f in fields},
             observation_version=(1, 0),
             action_versions={action.interface_ref: (1, 0)},
@@ -564,7 +563,7 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
             action_timings={action.interface_ref: "window"},
         )
         assert admission.admitted
-        implementation = registry.create_for(domain="air", role_id="pilot", model_id=model_id)
+        implementation = registry.create_for(domain="air", role_id="pilot", policy_id=model_id)
         implementation.reset(context=None)
         values = implementation.decide(observation=(1, 2, 0, 8), context=None, dt=0.05)
         assert not validate_policy_action(policy, values, bounds=bounds, timing="window")
@@ -572,7 +571,7 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
         outputs.append((native.stick_pitch, native.stick_roll, native.rudder, native.throttle))
         implementation.close()
         assert implementation.closed
-        migrated = registry.create_for(domain="air", role_id="pilot", model_id=model_id, model_kind=kind)
+        migrated = registry.create_for(domain="air", role_id="pilot", policy_id=model_id)
         runtime = DecisionRuntimeAgent(spec, PolicyRuntimeBinding(
             policy, admission, migrated, bounds=bounds, timing="window",
             action_projector=lambda values: build_pilot_action(values, action_mode="takeoff4"),
@@ -585,8 +584,9 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
         runtime.close()
         assert migrated.closed
     assert outputs[0] == outputs[1]
-    with pytest.raises(ValueError, match="kind"):
-        registry.create_for(domain="air", role_id="pilot", model_id="a", model_kind="learned")
+    # Registry selection is identity-based; implementation labels do not exist
+    # in the registration or selection contract.
+    assert isinstance(registry.create_for(domain="air", role_id="pilot", policy_id="a"), Scripted)
 
 
 @pytest.mark.parametrize("mode", [
@@ -620,8 +620,7 @@ def test_external_checkpoint_decision_runtime_reaches_native_action_owner(tmp_pa
         action_interface_ref=action.interface_ref, action_major=1, action_minor=0,
         owner_ref="example.air.basic.linear",
     )
-    policy = PolicyDescriptor(checkpoint.policy_id, "1", ("community.linear_stand_in",),
-                              observation, action, legacy_model_kind="scripted", checkpoint=checkpoint)
+    policy = PolicyDescriptor(checkpoint.policy_id, "1", observation, action, checkpoint=checkpoint)
     admission = admit_policy(
         policy, agent, field_catalogue={field.name: field for field in fields},
         observation_version=(1, 0), action_versions={action.interface_ref: (1, 0)},
@@ -703,8 +702,8 @@ def test_external_checkpoint_decision_runtime_reaches_native_action_owner(tmp_pa
         action_authorizer=authorize_owner, action_projector=project_owner,
     )
     runtime = DecisionRuntimeAgent(
-        DecisionRuntimeAgentSpec(agent_id="pilot", model_id=policy.policy_id, domain="air",
-                                 role_id="pilot", model_kind="scripted", authority_scope="platform_control"),
+        DecisionRuntimeAgentSpec(agent_id="pilot", policy_id=policy.policy_id, domain="air",
+                                 role_id="pilot", authority_scope="platform_control"),
         binding,
     )
     runtime.reset(episode_seed=42)

@@ -123,8 +123,7 @@ def test_maintained_agent_role_uses_facade_observation_packet_metadata():
     world_index=4,
     agent_id=12,
     information_state_source=source,
-    decision_model_kind="policy",
-    decision_model_id="blue-policy-v1",
+    policy_id="blue-policy-v1",
     maintained_status=MAINTAINED,
   )
 
@@ -136,7 +135,7 @@ def test_maintained_agent_role_uses_facade_observation_packet_metadata():
   assert schema["information_state_source"]["source_layer"] == "facade"
   assert schema["information_state_source"]["consumed_snapshot_version"] == "global:11"
   assert schema["information_state_source"]["observation_packet_id"] == "obs:11"
-  assert schema["decision_model_ref"] == {"kind": "policy", "id": "blue-policy-v1"}
+  assert schema["policy_ref"] == {"id": "blue-policy-v1"}
 
 
 def test_maintained_agent_role_accepts_labeled_decision_belief_input():
@@ -154,8 +153,7 @@ def test_maintained_agent_role_accepts_labeled_decision_belief_input():
     world_index=4,
     agent_id=12,
     information_state_source=belief.as_consumable_provenance(source_layer="policy"),
-    decision_model_kind="policy",
-    decision_model_id="blue-policy-v1",
+    policy_id="blue-policy-v1",
     maintained_status=MAINTAINED,
   )
 
@@ -382,8 +380,7 @@ def test_diagnostics_agent_role_does_not_promote_oracle_belief_to_policy_input()
   role = single_agent_role(
     agent_id=7,
     information_state_source=oracle_source,
-    decision_model_kind="oracle_audit",
-    decision_model_id="teacher-debugger",
+    policy_id="teacher-debugger",
     maintained_status=DIAGNOSTICS_ONLY,
   )
 
@@ -393,7 +390,7 @@ def test_diagnostics_agent_role_does_not_promote_oracle_belief_to_policy_input()
   assert schema["information_state_source"]["information_state_layer"] == "DecisionBelief"
   assert schema["information_state_source"]["maintained_status"] == DIAGNOSTICS_ONLY
   assert schema["information_state_source"]["diagnostics_note"] == "post-hoc reward audit"
-  assert schema["decision_model_ref"]["kind"] == "oracle_audit"
+  assert schema["policy_ref"]["id"] == "teacher-debugger"
 
 
 def test_diagnostics_or_adapter_projection_sources_are_not_promoted_to_maintained_belief_provenance():
@@ -419,8 +416,7 @@ def test_agent_role_exposes_five_elements_without_runtime_dependency():
     agent_id=42,
     information_state_source=observation_provenance(OBS_AGENT_OBSERVATION_ADAPTER_PROJECTION),
     maintained_status=ADAPTER_PROJECTION,
-    decision_model_kind="scripted_controller",
-    decision_model_id="ScriptedStableFlightController",
+    policy_id="ScriptedStableFlightController",
   )
 
   schema = role.five_elements()
@@ -432,7 +428,7 @@ def test_agent_role_exposes_five_elements_without_runtime_dependency():
   assert schema["authority_scope"]["world_index"] == 2
   assert schema["authority_scope"]["entity_ids"] == [42]
   assert schema["information_state_source"]["maintained_status"] == ADAPTER_PROJECTION
-  assert schema["decision_model_ref"]["kind"] == "scripted_controller"
+  assert schema["policy_ref"]["id"] == "ScriptedStableFlightController"
   assert schema["action_interface"] == "PilotActionAssignment"
 
   contract = role.as_contract()
@@ -455,7 +451,7 @@ def test_roster_slot_role_keeps_role_metadata():
   assert role.role_id == "roster:1:3:99"
   assert role.role_type == "wingman"
   assert role.authority_scope["role_code"] == 7
-  assert role.decision_model_ref["id"] == "blue-wingman-policy"
+  assert role.policy_ref["id"] == "blue-wingman-policy"
 
 
 def test_action_intent_wrapper_does_not_mutate_assignment():
@@ -635,3 +631,33 @@ def test_decision_belief_truth_and_raw_ecs_inputs_are_diagnostics_only():
       maintained_status=MAINTAINED,
       uses_truth_state=True,
     )
+
+
+def test_agent_role_and_coordination_intent_snapshot_nested_authority_inputs():
+  scope = {
+    "world_index": 2,
+    "entity_ids": [17],
+    "nested": {"roles": ["pilot"]},
+  }
+  role = single_agent_role(
+    agent_id=17,
+    world_index=2,
+    policy_id="air.policy.v1",
+  )
+  # Rebuild with the exact caller-owned nested scope under test.
+  from dataclasses import replace
+  role = replace(role, authority_scope=scope)
+  roster_scope = {"world_index": 2, "entity_ids": [17], "role_ids": ["pilot"]}
+  intent = CoordinationIntent(role=role, roster_scope=roster_scope)
+
+  scope["entity_ids"].append(99)
+  scope["nested"]["roles"].append("commander")
+  roster_scope["entity_ids"].append(99)
+  roster_scope["role_ids"].append("commander")
+
+  assert role.as_contract()["authority_scope"]["entity_ids"] == [17]
+  assert role.five_elements()["authority_scope"]["nested"]["roles"] == ["pilot"]
+  assert intent.as_contract()["target_roster"]["entity_ids"] == [17]
+  assert intent.as_contract()["target_roster"]["role_ids"] == ["pilot"]
+  with pytest.raises(AttributeError):
+    role.authority_scope["entity_ids"].append(123)

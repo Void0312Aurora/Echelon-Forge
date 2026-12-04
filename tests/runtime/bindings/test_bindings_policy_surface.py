@@ -71,7 +71,7 @@ class BindingsPolicySurfaceTests(unittest.TestCase):
       (
         "action_interface",
         "authority_scope",
-        "decision_model_ref",
+        "policy_ref",
         "information_state_source",
         "role",
       ),
@@ -170,8 +170,7 @@ class BindingsPolicySurfaceTests(unittest.TestCase):
     role.authority_scope.entity_ids = [17]
     role.information_state_source.source_label = "facade_observation_packet"
     role.information_state_source.source_observation_versions = ["global:11"]
-    role.decision_model_ref.kind = "policy"
-    role.decision_model_ref.id = "blue-policy-v1"
+    role.policy_ref.id = "blue-policy-v1"
 
     belief = ef_py.DecisionBelief()
     belief.belief_id = "belief:track:17"
@@ -203,7 +202,7 @@ class BindingsPolicySurfaceTests(unittest.TestCase):
     self.assertAlmostEqual(float(hold.target_control_cadence_s), 0.05, places=6)
     self.assertEqual(action.target.world_index, 2)
     self.assertAlmostEqual(float(action.pilot_action.stick_pitch), 0.25, places=6)
-    self.assertEqual(role.decision_model_ref.id, "blue-policy-v1")
+    self.assertEqual(role.policy_ref.id, "blue-policy-v1")
     self.assertEqual(belief.source_information_state.source_label, "track_state_packet")
     self.assertEqual(belief.source_information_state.maintained_status, "maintained")
     self.assertEqual(list(belief.source_observation_versions), ["global:11"])

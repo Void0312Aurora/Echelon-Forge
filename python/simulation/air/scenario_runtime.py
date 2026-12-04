@@ -339,10 +339,9 @@ class AirFacadeScenarioRuntime:
             agent = DecisionRuntimeAgent(
                 DecisionRuntimeAgentSpec(
                     agent_id=f"air:slot:{slot_index}",
-                    model_id="air.execution.phase_scripted",
+                    policy_id="air.execution.phase_scripted",
                     domain="air",
                     role_id="platform_execution",
-                    model_kind="scripted",
                 ),
                 model,
             )

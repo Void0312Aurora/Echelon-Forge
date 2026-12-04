@@ -42,8 +42,7 @@ def test_valid_maintained_agent_role_authorizes_focused_action_and_coordination_
       action_role.information_state_source.source_label =
         "facade_observation_packet";
       action_role.information_state_source.maintained_status = "maintained";
-      action_role.decision_model_ref.kind = "policy";
-      action_role.decision_model_ref.id = "blue-policy-v1";
+      action_role.policy_ref.id = "blue-policy-v1";
       action_role.action_interface.kind = "PilotActionAssignment";
       action_role.action_interface.payload_type = "pilot_action";
 
@@ -74,8 +73,7 @@ def test_valid_maintained_agent_role_authorizes_focused_action_and_coordination_
         "observation_derived_belief";
       coordination_role.information_state_source.maintained_status =
         "maintained";
-      coordination_role.decision_model_ref.kind = "scripted_director";
-      coordination_role.decision_model_ref.id = "director-v1";
+      coordination_role.policy_ref.id = "director-v1";
       coordination_role.action_interface.kind =
         "CommandChainAssignment";
       coordination_role.action_interface.payload_type =
@@ -125,8 +123,7 @@ def test_missing_unknown_or_incompatible_agent_role_combinations_fail_closed() -
         "facade_observation_packet";
       missing_scope.information_state_source.maintained_status =
         "maintained";
-      missing_scope.decision_model_ref.kind = "policy";
-      missing_scope.decision_model_ref.id = "blue-policy-v1";
+      missing_scope.policy_ref.id = "blue-policy-v1";
       missing_scope.action_interface.kind = "PilotActionAssignment";
       missing_scope.action_interface.payload_type = "pilot_action";
 

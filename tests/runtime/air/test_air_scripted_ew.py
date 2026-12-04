@@ -14,7 +14,7 @@ from python.tasking_contracts.air.ew.model import (
     AirScriptedEWModel,
 )
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
-from python.tasking_contracts.common.decision_registry import DecisionModel
+from python.tasking_contracts.common.decision_registry import Policy
 try:
     from gym_envs.universal_env_parts import (
         AIR_EW_HYBRID_V1_ACTION_MODE,
@@ -35,7 +35,7 @@ def _observation(*rows: list[float]) -> dict[str, np.ndarray]:
 
 def test_ew_model_uses_rwr_only_and_emits_declared_observation_intent() -> None:
     model = AirScriptedEWModel(max_rwr=4)
-    assert isinstance(model, DecisionModel)
+    assert isinstance(model, Policy)
     model.reset(context={"observation_version": "rwr:0"})
     intent = model.decide(
         observation=_observation([45.0, 0.8, 1.0, 1.0], [-30.0, 0.3, 0.0, 0.0]),
@@ -71,7 +71,7 @@ def test_ew_model_defers_without_declared_response_doctrine_and_handles_empty_rw
 
 def test_ew_model_is_registered_in_the_aggregate_air_registry_as_adapter() -> None:
     entries = AIR_SCRIPTED_MODEL_REGISTRY.resolve(domain="air", role_id="air_ew_controller")
-    assert [entry.model_id for entry in entries] == [AIR_SCRIPTED_EW_MODEL_ID]
+    assert [entry.policy_id for entry in entries] == [AIR_SCRIPTED_EW_MODEL_ID]
     assert entries[0].status == "adapter"
 
 
@@ -106,7 +106,7 @@ def test_ew_action_model_emits_versioned_extension_and_is_registered_as_adapter(
     assert action[13] == 1.0
     model.close()
     entries = AIR_SCRIPTED_MODEL_REGISTRY.resolve(domain="air", role_id="air_ew_action_controller")
-    assert [entry.model_id for entry in entries] == [AIR_SCRIPTED_EW_ACTION_MODEL_ID]
+    assert [entry.policy_id for entry in entries] == [AIR_SCRIPTED_EW_ACTION_MODEL_ID]
     assert entries[0].status == "adapter"
 
 

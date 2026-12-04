@@ -99,12 +99,12 @@ def test_joint_coordination_producer_runs_through_neutral_runtime() -> None:
     model = JOINT_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="joint",
         role_id="joint_coordination_director",
-        model_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
+        policy_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
     )
     agent = DecisionRuntimeAgent(
         DecisionRuntimeAgentSpec(
             agent_id="joint:director",
-            model_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
+            policy_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
             domain="joint",
             role_id="joint_coordination_director",
             decision_period_s=1.0,
@@ -182,12 +182,12 @@ def test_joint_intent_projection_keeps_unrepresented_common_fields_explicit() ->
     model = JOINT_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="joint",
         role_id="joint_coordination_director",
-        model_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
+        policy_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
     )
     agent = DecisionRuntimeAgent(
         DecisionRuntimeAgentSpec(
             agent_id="joint:director",
-            model_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
+            policy_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
             domain="joint",
             role_id="joint_coordination_director",
         ),

@@ -475,8 +475,7 @@ class RuntimeFacadeAdapter:
         input_snapshot_version: str,
         action_interface_kind: str,
         action_interface_payload_type: str,
-        decision_model_kind: str,
-        decision_model_id: str,
+        policy_id: str,
     ) -> Any:
         normalized_label = str(information_state_label).strip()
         if normalized_label not in {
@@ -513,8 +512,7 @@ class RuntimeFacadeAdapter:
         role.information_state_source.source_observation_versions = [
             str(input_snapshot_version)
         ]
-        role.decision_model_ref.kind = str(decision_model_kind)
-        role.decision_model_ref.id = str(decision_model_id)
+        role.policy_ref.id = str(policy_id)
         role.action_interface.kind = str(action_interface_kind)
         role.action_interface.payload_type = str(action_interface_payload_type)
         return role
@@ -553,8 +551,7 @@ class RuntimeFacadeAdapter:
         input_snapshot_version: str | None = None,
         source_layer: str = "training_policy",
         information_state_label: str | None = None,
-        decision_model_kind: str = "policy",
-        decision_model_id: str = "runtime_window_policy",
+        policy_id: str = "runtime_window_policy",
         action_family: str = "direct_control",
         include_engagement: bool = True,
         include_diagnostics: bool = True,
@@ -643,8 +640,7 @@ class RuntimeFacadeAdapter:
                 input_snapshot_version=snapshot_version,
                 action_interface_kind=interface_kind,
                 action_interface_payload_type=payload_type,
-                decision_model_kind=str(decision_model_kind),
-                decision_model_id=str(decision_model_id),
+                policy_id=str(policy_id),
             )
             authorization = ef_py.authorize_maintained_action_intent(
                 role,

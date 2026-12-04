@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..common.decision_registry import (
-    DecisionModel,
-    DecisionModelRegistration,
-    DecisionModelRegistry,
+    Policy,
+    PolicyRegistration,
+    PolicyRegistry,
 )
 
 
@@ -200,7 +200,6 @@ class ScriptedJointCoordinationIntent:
 
 
 class ScriptedJointCoordinationModel:
-    model_kind = "scripted"
     """Emit graph-scoped coordination intents without reading domain geometry."""
 
     def __init__(self, *, producer_id: str = "joint:director") -> None:
@@ -250,14 +249,13 @@ def make_joint_scripted_coordination_model(**kwargs: Any) -> ScriptedJointCoordi
     return ScriptedJointCoordinationModel(**kwargs)
 
 
-JOINT_SCRIPTED_MODEL_REGISTRY = DecisionModelRegistry(
+JOINT_SCRIPTED_MODEL_REGISTRY = PolicyRegistry(
     (
-        DecisionModelRegistration(
-            model_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
+        PolicyRegistration(
+            policy_id=JOINT_SCRIPTED_COORDINATION_MODEL_ID,
             domain="joint",
             role_ids=("joint_coordination_director",),
             factory=make_joint_scripted_coordination_model,
-            model_kind="scripted",
             status="adapter",
             note=(
                 "Versioned task-graph coordination producer; domain execution "

@@ -39,7 +39,6 @@ if AIR_EW_ACTION_TAIL_START != AIR_COMBAT_HYBRID_ACTION_DIM:
 class AirScriptedCombatEWModel:
     """Engagement prefix plus EW tail; see the module docstring for the rule."""
 
-    model_kind = "scripted"
 
     def __init__(
         self,

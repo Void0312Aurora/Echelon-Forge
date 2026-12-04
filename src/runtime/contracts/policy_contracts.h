@@ -24,8 +24,9 @@ struct ActionInterfaceDescriptor {
     std::string payload_type = "pilot_action";
 };
 
-struct DecisionModelRef {
-    std::string kind = "external_policy";
+struct PolicyRef {
+    // Stable Policy identity only. Algorithm/provider categories are not part
+    // of the Agent contract and cannot influence authority or dispatch.
     std::string id = "caller_supplied";
 };
 
@@ -320,7 +321,7 @@ struct AgentRole {
     RoleDescriptor role{};
     AgentAuthorityScope authority_scope{};
     InformationStateSource information_state_source{};
-    DecisionModelRef decision_model_ref{};
+    PolicyRef policy_ref{};
     ActionInterfaceDescriptor action_interface{};
 };
 
@@ -374,10 +375,10 @@ struct AgentRoleAuthorizationResult {
         source.information_state_layer == kPolicyInformationStateDecisionBelief;
 }
 
-[[nodiscard]] inline bool decision_model_ref_has_required_shape(
-    const DecisionModelRef& decision_model_ref
+[[nodiscard]] inline bool policy_ref_has_required_shape(
+    const PolicyRef& policy_ref
 ) {
-    return !decision_model_ref.kind.empty() && !decision_model_ref.id.empty();
+    return !policy_ref.id.empty();
 }
 
 [[nodiscard]] inline bool agent_role_has_maintained_authority_shape(
@@ -390,7 +391,7 @@ struct AgentRoleAuthorizationResult {
         maintained_information_state_source_is_authorized_for_agent_role(
             role.information_state_source
         ) &&
-        decision_model_ref_has_required_shape(role.decision_model_ref) &&
+        policy_ref_has_required_shape(role.policy_ref) &&
         action_interface_descriptor_has_valid_shape(role.action_interface);
 }
 

@@ -13,11 +13,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any, Mapping, Sequence
 
-from .decision_registry import (
-    DecisionModel,
-    DecisionModelRegistry,
-    LegacyDecisionModelAdapter,
-)
+from .decision_registry import Policy, PolicyRegistry
+from ..policy import PolicyRuntimeBinding
 
 
 DECISION_RUNTIME_STATUS_READY = "ready"
@@ -40,13 +37,12 @@ def _finite_nonnegative(value: float, *, name: str) -> float:
 
 @dataclass(frozen=True)
 class DecisionRuntimeAgentSpec:
-    """Common scheduling envelope for one active or inactive roster member."""
+    """Common scheduling envelope binding one Agent to a Policy identity."""
 
     agent_id: str
-    model_id: str
+    policy_id: str
     domain: str
     role_id: str
-    model_kind: str = "scripted"
     decision_period_s: float = 0.0
     communication_state: str = "available"
     authority_scope: str = "unspecified"
@@ -55,7 +51,7 @@ class DecisionRuntimeAgentSpec:
     def __post_init__(self) -> None:
         values = {
             "agent_id": self.agent_id,
-            "model_id": self.model_id,
+            "policy_id": self.policy_id,
             "domain": self.domain,
             "role_id": self.role_id,
             "communication_state": self.communication_state,
@@ -65,35 +61,26 @@ class DecisionRuntimeAgentSpec:
             if not str(value).strip():
                 raise ValueError(f"decision runtime {name} must be non-empty")
         object.__setattr__(self, "agent_id", str(self.agent_id).strip())
-        object.__setattr__(self, "model_id", str(self.model_id).strip())
+        object.__setattr__(self, "policy_id", str(self.policy_id).strip())
         object.__setattr__(self, "domain", str(self.domain).strip().lower())
         object.__setattr__(self, "role_id", str(self.role_id).strip())
-        object.__setattr__(self, "model_kind", self.legacy_adapter.model_kind)
         object.__setattr__(self, "communication_state", str(self.communication_state).strip())
         object.__setattr__(self, "authority_scope", str(self.authority_scope).strip())
         object.__setattr__(
-            self,
-            "decision_period_s",
+            self, "decision_period_s",
             _finite_nonnegative(self.decision_period_s, name="decision_period_s"),
         )
 
-    @property
-    def legacy_adapter(self) -> LegacyDecisionModelAdapter:
-        """Explicit v1 migration format; scheduling fields confer no Policy rights."""
-        return LegacyDecisionModelAdapter(
-            self.model_id, self.domain, self.role_id, self.model_kind
-        )
 
 
 @dataclass(frozen=True)
 class DecisionRuntimeReport:
-    """Small common report envelope; payload reports remain domain-owned."""
+    """Algorithm-neutral report envelope; domain payloads remain owner-defined."""
 
     agent_id: str
-    model_id: str
+    policy_id: str
     domain: str
     role_id: str
-    model_kind: str
     clock_s: float
     dt_s: float
     decision_index: int
@@ -114,12 +101,13 @@ class DecisionRuntimeStep:
 class DecisionRuntimeAgent:
     """Schedule one registered decision model without owning domain payloads."""
 
-    def __init__(self, spec: DecisionRuntimeAgentSpec, model: DecisionModel) -> None:
+    def __init__(self, spec: DecisionRuntimeAgentSpec, model: Policy) -> None:
         if not isinstance(spec, DecisionRuntimeAgentSpec):
             raise TypeError("decision runtime agent requires DecisionRuntimeAgentSpec")
-        if not isinstance(model, DecisionModel):
+        if not isinstance(model, Policy):
             raise TypeError("decision runtime agent model must implement reset/decide/close")
-        spec.legacy_adapter.validate_runtime_model(model, authority_scope=spec.authority_scope)
+        if isinstance(model, PolicyRuntimeBinding):
+            model.validate_agent_binding(role_id=spec.role_id, authority_scope=spec.authority_scope)
         self.spec = spec
         self.model = model
         self.status = DECISION_RUNTIME_STATUS_READY
@@ -135,9 +123,11 @@ class DecisionRuntimeAgent:
     @property
     def replay_identity(self) -> str:
         seed = "none" if self.episode_seed is None else str(self.episode_seed)
-        return f"{self.spec.agent_id}:{self.spec.model_id}:seed={seed}:reset={self.reset_index}"
+        return f"{self.spec.agent_id}:{self.spec.policy_id}:seed={seed}:reset={self.reset_index}"
 
     def reset(self, *, context: Any = None, episode_seed: int | None = None) -> None:
+        if self.status == DECISION_RUNTIME_STATUS_CLOSED:
+            raise RuntimeError("decision runtime agent is closed and cannot be reset")
         self.reset_index += 1
         self.episode_seed = None if episode_seed is None else int(episode_seed)
         self._last_clock_s = None
@@ -150,10 +140,9 @@ class DecisionRuntimeAgent:
         base_context.update(
             {
                 "agent_id": self.spec.agent_id,
-                "model_id": self.spec.model_id,
+                "policy_id": self.spec.policy_id,
                 "domain": self.spec.domain,
                 "role_id": self.spec.role_id,
-                "model_kind": self.spec.model_kind,
                 "communication_state": self.spec.communication_state,
                 "authority_scope": self.spec.authority_scope,
                 "episode_seed": self.episode_seed,
@@ -202,10 +191,9 @@ class DecisionRuntimeAgent:
             model_context.update(
                 {
                     "agent_id": self.spec.agent_id,
-                    "model_id": self.spec.model_id,
+                    "policy_id": self.spec.policy_id,
                     "domain": self.spec.domain,
                     "role_id": self.spec.role_id,
-                    "model_kind": self.spec.model_kind,
                     "clock_s": now,
                     "dt_s": decision_dt,
                     "observation_version": observation_key,
@@ -234,10 +222,9 @@ class DecisionRuntimeAgent:
 
         report = DecisionRuntimeReport(
             agent_id=self.spec.agent_id,
-            model_id=self.spec.model_id,
+            policy_id=self.spec.policy_id,
             domain=self.spec.domain,
             role_id=self.spec.role_id,
-            model_kind=self.spec.model_kind,
             clock_s=now,
             dt_s=dt,
             decision_index=self._decision_index,
@@ -271,7 +258,7 @@ class DecisionRuntimeRoster:
     @classmethod
     def from_registry(
         cls,
-        registry: DecisionModelRegistry,
+        registry: PolicyRegistry,
         specs: Sequence[DecisionRuntimeAgentSpec],
         *,
         factory_kwargs_by_agent: Mapping[str, Mapping[str, Any]] | None = None,
@@ -283,8 +270,7 @@ class DecisionRuntimeRoster:
             model = registry.create_for(
                 domain=spec.domain,
                 role_id=spec.role_id,
-                model_id=spec.model_id,
-                model_kind=spec.model_kind,
+                policy_id=spec.policy_id,
                 **kwargs,
             )
             agents.append(DecisionRuntimeAgent(spec, model))

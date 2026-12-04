@@ -1,7 +1,7 @@
 # External Policy checkpoint example
 
 `air_basic_mission_linear.py` implements an untrained deterministic stand-in
-using the existing `DecisionModel.reset/decide/close` lifecycle. Its JSON file
+using the existing `Policy.reset/decide/close` lifecycle. Its JSON file
 contains coefficients, a version and declared observation order. The loader
 accepts JSON data only; importing the module registers no policy and imports no
 native runtime or ML framework. This is a qualification example with no flight
@@ -49,7 +49,7 @@ authority remain unchanged.
 
 `air_execution_scripted.v1.json` configures the existing maintained Air execution
 model. The opt-in `python.rl.runtime.air_policy.create_air_execution_policy_agent`
-selects the maintained registry entry, verifies owner-pinned checkpoint identity
+selects the maintained Policy registration, verifies owner-pinned checkpoint identity
 and bytes, and requires a live endpoint-owner authorizer before native action
 projection. This artifact contains controller configuration, not trained weights.
 See the Policy ADR's post-stack consumer section for native parity and timings.

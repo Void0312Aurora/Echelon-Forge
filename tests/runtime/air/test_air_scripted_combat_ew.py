@@ -22,7 +22,7 @@ from python.tasking_contracts.air.ew.model import (
     air_ew_action_tail,
 )
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
-from python.tasking_contracts.common.decision_registry import DecisionModel
+from python.tasking_contracts.common.decision_registry import Policy
 
 
 def _observation(
@@ -144,8 +144,7 @@ def test_ew_doctrine_never_changes_the_engagement_prefix() -> None:
 
 def test_combined_model_reports_last_engagement_decision_and_ew_intent() -> None:
     model = AirScriptedCombatEWModel(action_dim=AIR_EW_HYBRID_V2_ACTION_DIM, weapon_station_id=1)
-    assert isinstance(model, DecisionModel)
-    assert model.model_kind == "scripted"
+    assert isinstance(model, Policy)
     assert model.last_decision_info["ew_intent"] is None
     observation, _ = _SEQUENCE[4]
     model.reset(context={"observation": observation, **_BASE_CONTEXT})
@@ -171,13 +170,12 @@ def test_combined_model_rejects_non_ew_action_dimensions(action_dim: int) -> Non
 
 def test_combined_model_is_registered_as_an_adapter() -> None:
     entries = AIR_SCRIPTED_MODEL_REGISTRY.resolve(domain="air", role_id=AIR_COMBAT_EW_ROLE_ID)
-    assert [entry.model_id for entry in entries] == [AIR_SCRIPTED_COMBAT_EW_MODEL_ID]
+    assert [entry.policy_id for entry in entries] == [AIR_SCRIPTED_COMBAT_EW_MODEL_ID]
     assert entries[0].status == "adapter"
-    assert entries[0].model_kind == "scripted"
     model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="air",
         role_id=AIR_COMBAT_EW_ROLE_ID,
-        model_id=AIR_SCRIPTED_COMBAT_EW_MODEL_ID,
+        policy_id=AIR_SCRIPTED_COMBAT_EW_MODEL_ID,
         action_dim=AIR_EW_HYBRID_V2_ACTION_DIM,
         dt=0.05,
         mission_obs_mode=AIR_COMBAT_C2_ROE_V2,

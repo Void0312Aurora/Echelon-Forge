@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 
 from python.tasking_contracts.common.decision_registry import (
-    DecisionModelRegistration,
-    DecisionModelRegistry,
+    PolicyRegistration,
+    PolicyRegistry,
 )
 from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_ACTION_DECIDED,
@@ -15,7 +15,6 @@ from python.tasking_contracts.common.decision_runtime import (
 
 
 class _FakeModel:
-    model_kind = "scripted"
 
     def __init__(self, *, label: str = "fake") -> None:
         self.label = label
@@ -38,7 +37,7 @@ class _FakeModel:
 def _spec(agent_id: str, *, period: float = 0.0, active: bool = True):
     return DecisionRuntimeAgentSpec(
         agent_id=agent_id,
-        model_id=f"{agent_id}.model",
+        policy_id=f"{agent_id}.model",
         domain="air" if agent_id.startswith("air") else "naval",
         role_id="autopilot_controller",
         decision_period_s=period,
@@ -57,7 +56,7 @@ def test_runtime_holds_action_until_expiry_and_exposes_provenance() -> None:
     renewed = agent.step(observation="obs-3", clock_s=2.0, observation_version="v3")
 
     assert first.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
-    assert first.report.model_kind == "scripted"
+    assert first.report.policy_id == "air-1.model"
     assert held.report.action_source == DECISION_RUNTIME_ACTION_HELD
     assert held.action == first.action
     assert renewed.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
@@ -92,31 +91,19 @@ def test_runtime_rejects_backwards_clock_and_missing_reset() -> None:
         agent.step(observation=None, clock_s=1.0)
 
 
-def test_runtime_rejects_unknown_model_kind() -> None:
-    with pytest.raises(ValueError, match="unknown decision model kind"):
-        DecisionRuntimeAgentSpec(
-            "air-unknown",
-            "air.unknown",
-            "air",
-            "autopilot_controller",
-            model_kind="unknown",
-        )
-
-
-def test_runtime_rejects_unclassified_or_mismatched_direct_models() -> None:
+def test_runtime_accepts_custom_policy_without_algorithm_type_metadata() -> None:
     from python.tasking_contracts.common.decision_runtime import DecisionRuntimeAgent
 
-    class _UnclassifiedModel(_FakeModel):
-        model_kind = None
+    class _CustomPolicy(_FakeModel):
+        pass
 
-    with pytest.raises(ValueError, match="must declare model_kind"):
-        DecisionRuntimeAgent(_spec("air-unclassified"), _UnclassifiedModel())
+    model = _CustomPolicy()
+    agent = DecisionRuntimeAgent(_spec("air-custom"), model)
+    agent.reset()
+    result = agent.step(observation="obs", clock_s=0.0)
+    assert result.action["label"] == "fake"
+    assert result.report.policy_id == "air-custom.model"
 
-    class _LearnedModel(_FakeModel):
-        model_kind = "learned"
-
-    with pytest.raises(ValueError, match="kind mismatch"):
-        DecisionRuntimeAgent(_spec("air-mismatch"), _LearnedModel())
 
 
 def test_roster_routes_active_agents_in_stable_order_and_skips_inactive() -> None:
@@ -145,15 +132,14 @@ def test_roster_routes_active_agents_in_stable_order_and_skips_inactive() -> Non
 
 
 def test_roster_from_registry_requires_explicit_domain_role_match() -> None:
-    registry = DecisionModelRegistry(
+    registry = PolicyRegistry(
         (
-            DecisionModelRegistration(
-                model_id="air.model",
+            PolicyRegistration(
+                policy_id="air.model",
                 domain="air",
                 role_ids=("autopilot_controller",),
                 factory=lambda **kwargs: _FakeModel(label="registry"),
-                model_kind="scripted",
-            ),
+                            ),
         )
     )
     roster = DecisionRuntimeRoster.from_registry(
@@ -170,13 +156,12 @@ def test_roster_from_registry_requires_explicit_domain_role_match() -> None:
         )
 
     registry.register(
-        DecisionModelRegistration(
-            model_id="air.learned",
+        PolicyRegistration(
+            policy_id="air.learned",
             domain="air",
             role_ids=("autopilot_controller",),
             factory=_FakeModel,
-            model_kind="learned",
-        )
+                    )
     )
     learned_roster = DecisionRuntimeRoster.from_registry(
         registry,
@@ -186,14 +171,13 @@ def test_roster_from_registry_requires_explicit_domain_role_match() -> None:
                 "air.learned",
                 "air",
                 "autopilot_controller",
-                model_kind="learned",
-            ),
+                            ),
         ),
     )
     learned_roster.reset(episode_seed=4)
     learned_result = learned_roster.step(observations={"air-2": "obs"}, clock_s=0.0)
     assert learned_result["air-2"].action["label"] == "fake"
-    assert learned_result["air-2"].report.model_kind == "learned"
+    assert learned_result["air-2"].report.policy_id == "air.learned"
 
 
 def test_roster_rejects_duplicate_and_missing_active_entries() -> None:
@@ -226,3 +210,18 @@ def test_roster_preflights_all_active_observations_before_stepping() -> None:
 
     assert first_model.decisions == []
     assert second_model.decisions == []
+
+
+def test_closed_agent_cannot_be_reset_or_stepped_again() -> None:
+    from python.tasking_contracts.common.decision_runtime import DecisionRuntimeAgent
+
+    model = _FakeModel()
+    agent = DecisionRuntimeAgent(_spec("air-closed"), model)
+    agent.reset()
+    agent.close()
+    with pytest.raises(RuntimeError, match="closed and cannot be reset"):
+        agent.reset()
+    with pytest.raises(RuntimeError, match="not running: closed"):
+        agent.step(observation="obs", clock_s=0.0)
+    assert len(model.reset_contexts) == 1
+    assert model.decisions == []

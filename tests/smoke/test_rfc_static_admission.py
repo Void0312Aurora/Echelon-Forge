@@ -52,7 +52,6 @@ def test_policy_rejects_unknown_action_interface_before_runtime() -> None:
     policy = PolicyDescriptor(
         "community.air.policy",
         "1.0.0",
-        ("scripted",),
         ObservationContract(
             "air_observation",
             1,

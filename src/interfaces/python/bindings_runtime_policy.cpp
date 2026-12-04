@@ -24,10 +24,9 @@ void bind_runtime_policy(nb::module_ &m) {
         .def_rw("kind", &ActionInterfaceDescriptor::kind)
         .def_rw("payload_type", &ActionInterfaceDescriptor::payload_type);
 
-    nb::class_<DecisionModelRef>(m, "DecisionModelRef")
+    nb::class_<PolicyRef>(m, "PolicyRef")
         .def(nb::init<>())
-        .def_rw("kind", &DecisionModelRef::kind)
-        .def_rw("id", &DecisionModelRef::id);
+        .def_rw("id", &PolicyRef::id);
 
     nb::class_<ActionHoldPolicy>(m, "ActionHoldPolicy")
         .def(nb::init<>())
@@ -112,7 +111,7 @@ void bind_runtime_policy(nb::module_ &m) {
         .def_rw("role", &AgentRole::role)
         .def_rw("authority_scope", &AgentRole::authority_scope)
         .def_rw("information_state_source", &AgentRole::information_state_source)
-        .def_rw("decision_model_ref", &AgentRole::decision_model_ref)
+        .def_rw("policy_ref", &AgentRole::policy_ref)
         .def_rw("action_interface", &AgentRole::action_interface);
 
     nb::class_<AgentRoleAuthorizationResult>(m, "AgentRoleAuthorizationResult")

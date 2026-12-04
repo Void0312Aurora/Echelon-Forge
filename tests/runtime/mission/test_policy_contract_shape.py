@@ -111,7 +111,7 @@ def test_agent_role_and_decision_belief_contracts_expose_required_fields() -> No
       "role",
       "authority_scope",
       "information_state_source",
-      "decision_model_ref",
+      "policy_ref",
       "action_interface",
     ),
   )

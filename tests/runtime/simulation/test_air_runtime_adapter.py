@@ -60,10 +60,9 @@ def test_air_scripted_controller_uses_common_runtime_hold_and_replay_identity() 
     runtime = DecisionRuntimeAgent(
         DecisionRuntimeAgentSpec(
             agent_id="blue-1",
-            model_id="air.engagement.facade_scripted",
+            policy_id="air.engagement.facade_scripted",
             domain="air",
             role_id="air_tactical_engagement_controller",
-            model_kind="scripted",
             decision_period_s=1.0,
             authority_scope="air:engagement",
         ),

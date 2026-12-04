@@ -939,7 +939,7 @@ class WorldBatchVecEnvCommandChainTests(unittest.TestCase):
       pilot_action=action,
       input_snapshot_version="obs:0:42:7",
       information_state_label="facade_observation_packet",
-      decision_model_id="blue-policy",
+      policy_id="blue-policy",
     )
 
     self.assertIsNotNone(evidence)
@@ -974,7 +974,7 @@ class WorldBatchVecEnvCommandChainTests(unittest.TestCase):
       input_snapshot_version="obs:0:42:8",
       information_state_label="facade_observation_packet",
       action_family=NAVAL_STATION3_ACTION_FAMILY,
-      decision_model_id="naval-station-policy",
+      policy_id="naval-station-policy",
     )
 
     self.assertIsNotNone(evidence)

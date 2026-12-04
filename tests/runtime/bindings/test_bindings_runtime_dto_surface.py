@@ -631,8 +631,7 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
     role.information_state_source.information_state_layer = "AgentObservation"
     role.information_state_source.source_label = "facade_observation_packet"
     role.information_state_source.maintained_status = "maintained"
-    role.decision_model_ref.kind = "policy"
-    role.decision_model_ref.id = "blue-policy-v1"
+    role.policy_ref.id = "blue-policy-v1"
     role.action_interface.kind = "PilotActionAssignment"
     role.action_interface.payload_type = "pilot_action"
 
@@ -666,8 +665,7 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
     role.information_state_source.information_state_layer = "WorldTruth"
     role.information_state_source.source_label = "world_truth_diagnostics"
     role.information_state_source.maintained_status = "diagnostics_only"
-    role.decision_model_ref.kind = "scripted_director"
-    role.decision_model_ref.id = "director-v1"
+    role.policy_ref.id = "director-v1"
     role.action_interface.kind = "PilotActionAssignment"
     role.action_interface.payload_type = "pilot_action"
 

@@ -53,7 +53,7 @@ The architecture is organized around four SCAL faces:
 |------|----------|-----------------------------|
 | Semantic | What exists in the world? | Domain ontology, scenario and mission semantics, capability graph, content compilation, and typed contract vocabulary. |
 | Causal | What causes what? | Causal dependencies, event ordering, state-transition semantics, temporal execution graph, replay, and future counterfactual hooks. |
-| Agentic | Who knows, decides, and acts? | Agent roles, authority scopes, information-state architecture, decision models, action interfaces, doctrine, and command hierarchy. |
+| Agentic | Who knows, decides, and acts? | Agent roles, authority scopes, information-state architecture, Policies, action interfaces, doctrine, and command hierarchy. |
 | Learning | How does the system improve? | Evaluation, curriculum, capability profiling, scenario generation, world-model interfaces, and learning evidence. |
 
 Domain-specific behavior should enter this architecture through explicit model
@@ -106,7 +106,7 @@ connects to facade-visible evidence.
 | Causal Graph | simulation contracts and stage-node definitions | Cause/effect dependencies between state changes, events, barriers, and reports. | Determines legal read/write dependencies; the temporal DAG schedules a causal slice. |
 | Temporal Execution Graph | scheduler/runtime engine | The per-window acyclic stage-node schedule with clock domains and barriers. | Executes the currently visible causal slice; feedback crosses versioned state or timestamped events. |
 | Information Graph | sensor, track, data-link, facade, and policy contracts | Visibility, latency, loss, fusion, deception, observation, and belief provenance. | Controls what later fire-control, agent, and reward consumers may know. |
-| Agency Graph | policy/orchestration layer plus command/tasking contracts | Agents, roles, authority scopes, decision models, action interfaces, and coordination relationships. | Injects explicit action or coordination requests through facade-compatible graph inputs. |
+| Agency Graph | policy/orchestration layer plus command/tasking contracts | Agents, roles, authority scopes, Policies, action interfaces, and coordination relationships. | Injects explicit action or coordination requests through facade-compatible graph inputs. |
 | Evidence Graph | diagnostics, replay, validation harness | Trace ids, packet ancestry, snapshot versions, event order, and validation verdicts. | Explains why a run is trustworthy and how it can be replayed or compared. |
 | Learning Graph | future learning architecture | Curriculum, experiments, capability profiles, scenario generation, policy/world-model updates. | Deferred beyond `WP5`; consumes evidence rather than mutating runtime truth directly. |
 
@@ -154,7 +154,7 @@ Transformations between layers must be explicit:
 4. `Shared Tactical Picture -> Agent Observation` applies
    `ObservationViewSpec` field selection, encoding, masking, normalization,
    schema version, and snapshot timing.
-5. `Agent Observation -> Decision Belief` applies the agent's decision model,
+5. `Agent Observation -> Decision Belief` applies the Agent's bound Policy,
    memory, doctrine, estimator, or learned latent state.
 6. `Decision Belief -> ActionIntentPacket` is a policy/agent output and must
    re-enter the simulation only through facade-compatible action, tasking, or
@@ -438,7 +438,7 @@ Cross-layer contracts:
 | `ObservationViewSpec` | Policy or test layer | Expose queryable state shards, committed snapshot versions, facade packet builders, and diagnostics. | Select fields, encoding, normalization, stacking, masking, required/optional fields, and schema version for a consumer. |
 | `ObservationPacket` | Runtime facade | Return data sampled at a declared barrier or snapshot version, with source time and schema metadata. | Consume the packet without assuming raw ECS layout or unversioned Python-side field order. |
 | `DecisionBelief` | Policy, doctrine, human/AI decision adapter | Provide observation provenance, snapshot versions, and diagnostics boundaries for belief-producing inputs. | Declare inference source, memory/estimator identity, consumed observation versions, confidence/uncertainty shape, and whether the belief is maintained or diagnostics-only. |
-| `AgentRole` | Policy/orchestration layer plus tasking authority contracts | Enforce authority scope, allowed action interfaces, and facade-compatible injection points. | Declare role, authority scope, information-state source, decision model reference, and action interface. |
+| `AgentRole` | Policy/orchestration layer plus tasking authority contracts | Enforce authority scope, allowed action interfaces, and facade-compatible injection points. | Declare role, authority scope, information-state source, Policy reference, and action interface. |
 | `ActionIntentPacket` | Policy layer | Accept action intent through facade and translate it into command/control inputs at `P3/P4` boundaries. | Declare action source, effective time, target entity, action family, `merge_policy`, and whether it is direct control, mission command, or coordination intent. |
 | `ActionHoldPolicy` | Policy layer, enforced by facade/simulation | Apply hold-last, interpolation, expiry, or drop semantics deterministically across control-rate and physics-rate ticks. | Declare action validity duration, refresh cadence, expiry behavior, and credit-assignment latency assumptions. |
 | `CoordinationIntentPacket` | Policy layer | Admit scripted, learned, or human director output only through tasking/command facade paths, then schedule it into `P2/P3`. | Declare source type, source id, target roster, update clock, `merge_policy`, and produced tasking or leader-intent fields. |
@@ -454,7 +454,7 @@ Contract detail rules:
 | `ObservationViewSpec` version format | Use `<major>.<minor>` schema versions. Minor changes are compatible additions or layout changes that preserve field semantics. Major changes are incompatible deletions or semantic/encoding changes. | `v1.0 -> v1.1` may add optional `radar_altitude`; old consumers ignore it. `v1.1 -> v2.0` may remove `legacy_heading_raw` or change `heading` from `[0,360)` degrees to `[-pi, pi)` radians; old consumers must reject it. |
 | `ObservationViewSpec` fields | Every view spec declares `schema_version`, `required_fields`, and `optional_fields`. Checkpoint loading must reject major-version mismatches and report incompatible required fields. Minor-version differences may load when unknown optional fields can be ignored and missing optional fields can be default-filled. | A policy checkpoint trained on `1.x` may load against `1.2` if all required fields exist. A checkpoint trained on `1.x` must not silently load against `2.0`. |
 | `DecisionBelief` boundary | A belief is maintained only when it is derived from declared `ObservationPacket` inputs or declared memory/estimator state. It is diagnostics-only when it uses truth state, raw ECS, privileged traces, or hidden scenario metadata. | A Kalman-filtered target estimate from tracks may be maintained. A policy latent state built from observations may be maintained. A hand-authored oracle target vector from `World Truth` is diagnostics-only. |
-| `AgentRole` five-part schema | Every maintained agent role declares `role`, `authority_scope`, `information_state_source`, `decision_model_ref`, and `action_interface`. | `blue_flight_lead` may read shared tactical picture, use a scripted doctrine or RL policy decision model, and emit `CoordinationIntentPacket`. `autopilot_controller` may read platform observation and emit direct `ActionIntentPacket`. |
+| `AgentRole` five-part schema | Every maintained agent role declares `role`, `authority_scope`, `information_state_source`, `policy_ref`, and `action_interface`. | `blue_flight_lead` may read shared tactical picture, use the Policy implementation bound to that role, and emit `CoordinationIntentPacket`. `autopilot_controller` may read platform observation and emit direct `ActionIntentPacket`. |
 
 `merge_policy` is a required cross-layer request field for
 `ActionIntentPacket` and `CoordinationIntentPacket`. Legal values are:
@@ -511,8 +511,8 @@ Design consequences:
    setting `effective_time` to a later scheduling window.
 10. RL policy is not the agent. A learned policy, scripted doctrine, LLM
     planner, MCTS searcher, human operator, or rule-based controller is a
-    replaceable decision model attached to an `AgentRole`. The maintained agent
-    boundary is role plus authority plus information state plus decision model
+    replaceable Policy implementation attached to an `AgentRole`. The maintained agent
+    boundary is role plus authority plus information state plus Policy
     plus action interface.
 
 For scheduling, cross-layer requests are external graph inputs. Each request

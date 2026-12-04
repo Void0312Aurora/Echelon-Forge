@@ -68,7 +68,6 @@ def air_ew_action_tail(intent: AirScriptedEWIntent, *, action_dim: int) -> np.nd
 class AirScriptedEWModel:
     """Interpret RWR rows without accessing truth state or native components."""
 
-    model_kind = "scripted"
 
     def __init__(self, *, max_rwr: int = 4) -> None:
         if int(max_rwr) <= 0:
@@ -173,7 +172,6 @@ class AirScriptedEWModel:
 class AirScriptedEWActionModel:
     """Compose flight control with the versioned EW action mode."""
 
-    model_kind = "scripted"
 
     def __init__(self, *, dt: float = 0.05, max_rwr: int = 4, action_dim: int = AIR_EW_HYBRID_ACTION_DIM) -> None:
         if int(action_dim) not in (AIR_EW_HYBRID_ACTION_DIM, AIR_EW_HYBRID_V2_ACTION_DIM):

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from ..common.decision_registry import DecisionModelRegistry
+from ..common.decision_registry import PolicyRegistry
 from ..common.decision_runtime import (
     DECISION_RUNTIME_ACTION_DECIDED,
     DecisionRuntimeAgent,
@@ -30,7 +30,7 @@ class ScriptedJointRuntimeConsumer:
         self,
         graph: ScriptedJointTaskGraph,
         *,
-        registries: Mapping[str, DecisionModelRegistry],
+        registries: Mapping[str, PolicyRegistry],
         factory_kwargs_by_node: Mapping[str, Mapping[str, Any]] | None = None,
         decision_period_s: float = 1.0,
     ) -> None:
@@ -50,7 +50,7 @@ class ScriptedJointRuntimeConsumer:
             if not node.active:
                 continue
             registry = registries.get(node.domain)
-            if not isinstance(registry, DecisionModelRegistry):
+            if not isinstance(registry, PolicyRegistry):
                 raise KeyError(f"joint runtime has no registry for domain {node.domain!r}")
             kwargs = kwargs_by_node.get(node.node_id, {})
             if not isinstance(kwargs, Mapping):
@@ -58,16 +58,14 @@ class ScriptedJointRuntimeConsumer:
             model = registry.create_for(
                 domain=node.domain,
                 role_id=node.role_id,
-                model_id=node.payload_ref,
-                model_kind="scripted",
+                policy_id=node.payload_ref,
                 **dict(kwargs),
             )
             spec = DecisionRuntimeAgentSpec(
                 agent_id=node.node_id,
-                model_id=node.payload_ref,
+                policy_id=node.payload_ref,
                 domain=node.domain,
                 role_id=node.role_id,
-                model_kind="scripted",
                 decision_period_s=decision_period_s,
                 communication_state="available",
                 authority_scope=node.authority_scope,
