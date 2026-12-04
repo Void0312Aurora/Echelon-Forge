@@ -97,7 +97,7 @@ def run_demo(
             DecisionRuntimeAgent(
             DecisionRuntimeAgentSpec(
                 agent_id=f"air-combat-cooperative-{name.lower()}",
-                model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+                policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
                 domain="air",
                 role_id="air_tactical_engagement_controller",
                 authority_scope="air_weapons_c2",
@@ -108,7 +108,7 @@ def run_demo(
                 else AIR_SCRIPTED_MODEL_REGISTRY.create_for(
                     domain="air",
                     role_id="air_tactical_engagement_controller",
-                    model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+                    policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
                     action_dim=AIR_COMBAT_HYBRID_ACTION_DIM,
                     dt=0.05,
                     mission_obs_mode=AIR_COMBAT_C2_ROE_V2,

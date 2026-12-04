@@ -140,7 +140,7 @@ def run_demo(
         DecisionRuntimeAgent(
             DecisionRuntimeAgentSpec(
                 agent_id=f"air-ew-cooperative-{name.lower()}",
-                model_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
+                policy_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
                 domain="air",
                 role_id="air_ew_action_controller",
                 authority_scope="air_ew_response",
@@ -148,7 +148,7 @@ def run_demo(
             AIR_SCRIPTED_MODEL_REGISTRY.create_for(
                 domain="air",
                 role_id="air_ew_action_controller",
-                model_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
+                policy_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
                 dt=scenario_time_step,
                 max_rwr=4,
                 action_dim=action_dim,

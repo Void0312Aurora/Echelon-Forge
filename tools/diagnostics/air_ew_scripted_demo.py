@@ -105,7 +105,7 @@ def run_demo(
     model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="air",
         role_id="air_ew_action_controller",
-        model_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
+        policy_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
         dt=0.05,
         max_rwr=4,
         action_dim=action_dim,
@@ -113,7 +113,7 @@ def run_demo(
     agent = DecisionRuntimeAgent(
         DecisionRuntimeAgentSpec(
             agent_id="air-ew-scripted-demo",
-            model_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
+            policy_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
             domain="air",
             role_id="air_ew_action_controller",
             authority_scope="air_ew_response",

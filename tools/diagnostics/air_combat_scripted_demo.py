@@ -95,7 +95,7 @@ def run_demo(
     model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="air",
         role_id="air_tactical_engagement_controller",
-        model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+        policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
         action_dim=action_dim,
         dt=0.05,
         mission_obs_mode=AIR_COMBAT_C2_ROE_V2,
@@ -106,7 +106,7 @@ def run_demo(
     agent = DecisionRuntimeAgent(
         DecisionRuntimeAgentSpec(
             agent_id="air-combat-scripted-demo",
-            model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+            policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
             domain="air",
             role_id="air_tactical_engagement_controller",
             authority_scope="air_weapons_c2",

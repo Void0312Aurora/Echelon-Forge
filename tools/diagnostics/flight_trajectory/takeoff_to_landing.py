@@ -318,7 +318,7 @@ def _collect_episode(
         scripted_model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
             domain="air",
             role_id="autopilot_controller",
-            model_id=model_id,
+            policy_id=model_id,
             action_dim=int(_action_space(env).shape[0]),
             dt=scripted_dt,
             runway_length_m=runway_length_m,
@@ -326,7 +326,7 @@ def _collect_episode(
         scripted_runtime_agent = DecisionRuntimeAgent(
             DecisionRuntimeAgentSpec(
                 agent_id=str(sim_env.agent_id),
-                model_id=model_id,
+                policy_id=model_id,
                 domain="air",
                   role_id="autopilot_controller",
                   decision_period_s=0.0,
