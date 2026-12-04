@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from .service import CompiledScenario
 
 
+from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+
 SCENARIO_GENERATION_RUNTIME_ARTIFACT_KIND = "scenario_generation_runtime_artifact"
 SCENARIO_GENERATION_RUNTIME_CONTRACT_VERSION = "wp21.scenario_generation_runtime.v1"
 SCENARIO_GENERATION_VARIATION_OPERATIONS = (
@@ -27,20 +29,6 @@ SCENARIO_GENERATION_VARIATION_OPERATIONS = (
 SCENARIO_GENERATION_INTERVENTION_MUTATION_BOUNDARY = "setup_admission_only"
 
 
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _normalized_unique_texts(values: Iterable[Any]) -> tuple[str, ...]:
-    seen: set[str] = set()
-    normalized: list[str] = []
-    for value in values:
-        text = _normalized_text(value)
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        normalized.append(text)
-    return tuple(sorted(normalized))
 
 
 def _normalize_path(path: Iterable[Any]) -> tuple[str | int, ...]:

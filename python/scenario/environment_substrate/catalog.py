@@ -22,6 +22,8 @@ from .manifest import (
 )
 
 
+from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+
 ENVIRONMENT_SUBSTRATE_CATALOG_CONTRACT_VERSION = "environment_substrate.g0_k.catalog.v1"
 
 DEFAULT_CATALOG_PROVENANCE_REQUIREMENTS = (
@@ -38,20 +40,6 @@ def _clone(value: Any) -> Any:
     return deepcopy(value)
 
 
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _normalized_unique_texts(values: Iterable[Any]) -> tuple[str, ...]:
-    seen: set[str] = set()
-    normalized: list[str] = []
-    for value in values:
-        text = _normalized_text(value)
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        normalized.append(text)
-    return tuple(sorted(normalized))
 
 
 def _ids_are_unique(ids: list[str]) -> bool:

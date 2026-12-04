@@ -12,6 +12,9 @@ import ef_py
 from python.coercion import coerce_nonnegative_int
 
 
+from python.scenario.identifiers import stable_ref_id as _stable_ref_id
+
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 _SCALAR_TYPES = (str, int, float, bool, type(None))
 VALID_SCENARIO_SIDES = ("Blue", "Red", "Neutral")
@@ -221,16 +224,6 @@ def _canonical_recovery_approach_name(value: Any, *, landing_mode: str = "") -> 
         5: "TACAN",
     }
     return mapping_by_int.get(_coerce_nonnegative_int(value, 0), default_name)
-
-
-def _stable_ref_id(payload: Any) -> int:
-    try:
-        text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    except Exception:
-        text = repr(payload)
-    digest = hashlib.sha1(text.encode("utf-8")).digest()
-    ref_id = int.from_bytes(digest[:8], "big", signed=False)
-    return ref_id if ref_id > 0 else 1
 
 
 def _resolve_environment_terrain_type(

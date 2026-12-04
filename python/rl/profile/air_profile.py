@@ -39,6 +39,13 @@ from python.tasking_contracts.common.mission_defs import (
 )
 
 
+from python.scenario.mission_config import (
+    scenario_task_order_cfg as _scenario_task_order_cfg,
+    scenario_mission_cfg as _scenario_mission_cfg,
+    post_transition_cfg as _post_transition_cfg,
+)
+from python.scenario.identifiers import stable_ref_id as _stable_ref_id
+
 # Local name preserved as a thin alias; semantics owned by python.coercion.
 _coerce_nonnegative_int = coerce_nonnegative_int
 
@@ -358,46 +365,9 @@ def _landing_mode_to_recovery_approach_type(landing_mode: Any, default_value: An
     return mapping.get(mode, default_value)
 
 
-def _scenario_task_order_cfg(loader: Any) -> dict[str, Any] | None:
-    scenario_data = getattr(loader, "scenario_data", {}) or {}
-    if not isinstance(scenario_data, dict):
-        return None
-    task_order = scenario_data.get("task_order", None)
-    return task_order if isinstance(task_order, dict) else None
-
-
-def _scenario_mission_cfg(loader: Any) -> dict[str, Any] | None:
-    scenario_data = getattr(loader, "scenario_data", {}) or {}
-    if not isinstance(scenario_data, dict):
-        return None
-    mission_cfg = scenario_data.get("mission_command", None)
-    return mission_cfg if isinstance(mission_cfg, dict) else None
-
-
 def _mission_cmd_dict(loader: Any) -> dict[str, Any]:
     mission_cmd = getattr(loader, "mission_cmd", {}) or {}
     return mission_cmd if isinstance(mission_cmd, dict) else {}
-
-
-def _post_transition_cfg(loader: Any) -> dict[str, Any] | None:
-    post = getattr(loader, "post_waypoint_transition", None)
-    if isinstance(post, dict) and post:
-        return post
-    mission_cfg = _scenario_mission_cfg(loader)
-    if not isinstance(mission_cfg, dict):
-        return None
-    post = mission_cfg.get("post_waypoint_transition", None)
-    return post if isinstance(post, dict) and post else None
-
-
-def _stable_ref_id(payload: Any) -> int:
-    try:
-        text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    except Exception:
-        text = repr(payload)
-    digest = hashlib.sha1(text.encode("utf-8")).digest()
-    ref_id = int.from_bytes(digest[:8], "big", signed=False)
-    return ref_id if ref_id > 0 else 1
 
 
 def infer_route_ref_id(loader: Any) -> int:

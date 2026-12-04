@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 
+from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+
 ENVIRONMENT_SUBSTRATE_CONTRACT_VERSION = "environment_substrate.g0_j.static_manifest.v1"
 
 BRANCH_MEMBERSHIP_ROLES = (
@@ -47,20 +49,6 @@ HELD_CAPABILITY_CLAIMS = (
 )
 
 
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _normalized_unique_texts(values: Iterable[Any]) -> tuple[str, ...]:
-    seen: set[str] = set()
-    normalized: list[str] = []
-    for value in values:
-        text = _normalized_text(value)
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        normalized.append(text)
-    return tuple(sorted(normalized))
 
 
 @dataclass(frozen=True)
