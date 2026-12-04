@@ -75,8 +75,9 @@ GROUND_CAPABILITIES: Mapping[str, GroundCapability] = MappingProxyType(
                 "bounded_direct_fire_request",
                 _ADMITTED,
                 "SimulationKernel.fire_ground_weapon_from_mission_command (native release gate)",
-                "rifle release only for an assigned, authorized, tracked target; close-range proxy "
-                "without line of sight, ballistics, or target selection",
+                "rifle release only for an assigned, authorized, tracked target; the native gate "
+                "requires bare-earth terrain line of sight, while this capability model owns neither "
+                "sensing nor cover/concealment; ballistics and target selection remain held",
             ),
             GroundCapability(
                 "route_planning", _HELD, "", "no route graph, waypoint planner, or route intent field"
