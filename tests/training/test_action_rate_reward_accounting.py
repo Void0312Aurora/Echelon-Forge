@@ -22,6 +22,11 @@ OPTIONS = dict(hold_steps=1, low_freq_indices=(), snap_binary_indices=(),
                center_deadband_indices=(), action_rate_penalty_coef=1.0)
 
 
+def test_wrapper_preserves_historical_positional_hold_steps():
+    wrapper = MultiTimescaleActionWrapper(RewardEnv(0.0, {}), 4)
+    assert wrapper.hold_steps == 4
+
+
 class RewardEnv(gym.Env):
     action_space = gym.spaces.Box(-1.0, 1.0, (8,), dtype=np.float32)
     observation_space = gym.spaces.Box(-1.0, 1.0, (1,), dtype=np.float32)
