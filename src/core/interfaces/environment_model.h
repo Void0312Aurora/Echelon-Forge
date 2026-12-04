@@ -63,17 +63,32 @@ class IEnvironmentModel {
     // Terrain Query
     virtual double get_terrain_elevation(double x, double y) = 0;
 
+    // Half span of the bounded local slope window: the documented 5 m
+    // terrain-gradient sample of Ground movement.
+    static constexpr double kGroundSlopeSampleHalfSpanM = 5.0;
+
     // Bounded local slope observation shared by Ground movement and training
     // adapters. This is a terrain gradient, not a climbability or physics
-    // decision.
+    // decision. The default is a central difference over a surface that is
+    // defined everywhere. A provider whose elevation authority is a bounded
+    // measured raster must never difference across its edge: it takes the
+    // window in whole cells, clamps it to the raster (one-sided at an edge),
+    // and returns NaN, meaning slope unavailable, off the raster or where an
+    // axis holds a single cell. Consumers treat NaN as no admitted movement.
     virtual double get_ground_slope_deg(double x, double y) {
-        constexpr double kSampleHalfSpanM = 5.0;
-        const double east_gradient = (get_terrain_elevation(x + kSampleHalfSpanM, y) -
-                                      get_terrain_elevation(x - kSampleHalfSpanM, y)) /
-                                     (2.0 * kSampleHalfSpanM);
-        const double north_gradient = (get_terrain_elevation(x, y + kSampleHalfSpanM) -
-                                       get_terrain_elevation(x, y - kSampleHalfSpanM)) /
-                                      (2.0 * kSampleHalfSpanM);
+        constexpr double kHalfSpanM = kGroundSlopeSampleHalfSpanM;
+        const double east_gradient =
+            (get_terrain_elevation(x + kHalfSpanM, y) - get_terrain_elevation(x - kHalfSpanM, y)) /
+            (2.0 * kHalfSpanM);
+        const double north_gradient =
+            (get_terrain_elevation(x, y + kHalfSpanM) - get_terrain_elevation(x, y - kHalfSpanM)) /
+            (2.0 * kHalfSpanM);
+        return ground_slope_deg_from_gradient(east_gradient, north_gradient);
+    }
+
+    // Slope angle of an elevation gradient; NaN when either component is not
+    // finite.
+    static double ground_slope_deg_from_gradient(double east_gradient, double north_gradient) {
         if (!std::isfinite(east_gradient) || !std::isfinite(north_gradient)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
@@ -181,6 +196,57 @@ class IEnvironmentModel {
         bool bridge_admitted = false;
         double distance_m = 0.0;
     };
+
+    // Domain-neutral terrain line of sight over the measured elevation surface.
+    // `Unknown` is never a visibility claim: consumers must fail closed on it.
+    enum class TerrainLineOfSightStatus : std::uint8_t {
+        Unknown = 0,
+        Visible = 1,
+        Blocked = 2,
+    };
+
+    enum class TerrainLineOfSightUnknownReason : std::uint8_t {
+        None = 0,
+        NoMeasuredElevation = 1,   // no metric raster loaded, or a synthetic profile active
+        InvalidInput = 2,          // non-finite coordinate or negative/non-finite height
+        EndpointOutsideRaster = 3, // an endpoint has no raster elevation sample
+        SampleOutsideRaster = 4,   // an interior sample has no raster elevation sample
+    };
+
+    enum class TerrainElevationSource : std::uint8_t {
+        None = 0,
+        ArnisMetricRaster = 1,
+    };
+
+    struct TerrainLineOfSightObservation {
+        TerrainLineOfSightStatus status = TerrainLineOfSightStatus::Unknown;
+        TerrainLineOfSightUnknownReason unknown_reason =
+            TerrainLineOfSightUnknownReason::NoMeasuredElevation;
+        TerrainElevationSource elevation_source = TerrainElevationSource::None;
+        // Provenance: the raster's metric cell size and the interior samples evaluated.
+        double sample_spacing_m = 0.0;
+        std::uint32_t sample_count = 0;
+        double distance_m = 0.0;
+        // Absolute ray endpoints: terrain elevation plus the caller's height.
+        double from_absolute_height_m = std::numeric_limits<double>::quiet_NaN();
+        double to_absolute_height_m = std::numeric_limits<double>::quiet_NaN();
+        // First sample whose terrain is strictly above the ray (Blocked only).
+        bool has_blocking_sample = false;
+        double blocking_x = 0.0;
+        double blocking_y = 0.0;
+        double blocking_distance_m = 0.0;
+        double blocking_terrain_height_m = 0.0;
+        double blocking_ray_height_m = 0.0;
+    };
+
+    // Heights are above the local terrain surface at each endpoint. Providers
+    // without a measured elevation surface keep this fail-closed default.
+    virtual TerrainLineOfSightObservation
+    get_terrain_line_of_sight_observation(double /*from_x*/, double /*from_y*/,
+                                          double /*from_height_above_terrain_m*/, double /*to_x*/,
+                                          double /*to_y*/, double /*to_height_above_terrain_m*/) {
+        return {};
+    }
 
     virtual TerrainCell get_terrain_at(double x, double y) = 0;
 

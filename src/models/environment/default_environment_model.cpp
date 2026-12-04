@@ -124,25 +124,80 @@ struct RasterGrid {
                            [x, y](const auto &feature) { return contains(feature, x, y); });
     }
 
-    bool index_for(double x, double y, std::size_t &index) const {
-        const double sx = step_x != 0.0 ? step_x : resolution;
-        const double sy = step_y != 0.0 ? step_y : resolution;
+    double cell_step_x() const { return step_x != 0.0 ? step_x : resolution; }
+    double cell_step_y() const { return step_y != 0.0 ? step_y : resolution; }
+
+    // The cell containing (x, y). Every raster lookup (surface, elevation,
+    // landcover, slope) resolves through this one cell definition.
+    bool cell_for(double x, double y, long long &col, long long &row) const {
+        const double sx = cell_step_x();
+        const double sy = cell_step_y();
         if (!std::isfinite(sx) || !std::isfinite(sy) || sx == 0.0 || sy == 0.0 || width <= 0 ||
             height <= 0) {
             return false;
         }
         const double col_f = (x - origin.x) / sx;
         const double row_f = (y - origin.y) / sy;
-        const auto col = static_cast<long long>(std::llround(col_f));
-        const auto row = static_cast<long long>(std::llround(row_f));
-        if (col < 0 || row < 0 || col >= width || row >= height ||
-            std::abs(col_f - static_cast<double>(col)) > 0.51 ||
-            std::abs(row_f - static_cast<double>(row)) > 0.51) {
-            return false;
-        }
+        col = static_cast<long long>(std::llround(col_f));
+        row = static_cast<long long>(std::llround(row_f));
+        return col >= 0 && row >= 0 && col < width && row < height &&
+               std::abs(col_f - static_cast<double>(col)) <= 0.51 &&
+               std::abs(row_f - static_cast<double>(row)) <= 0.51;
+    }
+
+    bool index_for(double x, double y, std::size_t &index) const {
+        long long col = 0;
+        long long row = 0;
+        if (!cell_for(x, y, col, row)) return false;
         index = static_cast<std::size_t>(row) * static_cast<std::size_t>(width) +
                 static_cast<std::size_t>(col);
         return index < static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    }
+
+    // Elevation gradient (dz/dx, dz/dy) at the cell containing (x, y), read
+    // from raster cells only. Per axis the half window is `half_span_m` in
+    // whole cells of that axis (at least one, the finest difference the grid
+    // holds) and is clamped to the raster, so no sample lies outside it: at an
+    // edge cell the difference is one-sided, and the window always contains
+    // the query cell. The divisor is the metric distance between the two
+    // sampled cell centres. Returns false off the raster, or when an axis
+    // holds a single cell, since no in-raster difference then exists.
+    bool elevation_gradient(double x, double y, double half_span_m, double &east_gradient,
+                            double &north_gradient) const {
+        long long col = 0;
+        long long row = 0;
+        if (!cell_for(x, y, col, row) || !std::isfinite(half_span_m) || half_span_m <= 0.0 ||
+            elevation.size() !=
+                static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {
+            return false;
+        }
+        const auto clamped_window = [half_span_m](long long centre, long long count, double step,
+                                                  long long &low, long long &high) {
+            const long long half =
+                std::max<long long>(1, std::llround(half_span_m / std::abs(step)));
+            low = std::max<long long>(0, centre - half);
+            high = std::min<long long>(count - 1, centre + half);
+            return high > low;
+        };
+        long long west = 0;
+        long long east = 0;
+        long long first_row = 0;
+        long long last_row = 0;
+        if (!clamped_window(col, width, cell_step_x(), west, east) ||
+            !clamped_window(row, height, cell_step_y(), first_row, last_row)) {
+            return false;
+        }
+        const auto at = [this](long long sample_col, long long sample_row) {
+            return elevation[static_cast<std::size_t>(sample_row) *
+                                 static_cast<std::size_t>(width) +
+                             static_cast<std::size_t>(sample_col)];
+        };
+        // Rows advance by the signed `step_y`, so this is dz/dy in the world frame.
+        east_gradient =
+            (at(east, row) - at(west, row)) / (static_cast<double>(east - west) * cell_step_x());
+        north_gradient = (at(col, last_row) - at(col, first_row)) /
+                         (static_cast<double>(last_row - first_row) * cell_step_y());
+        return std::isfinite(east_gradient) && std::isfinite(north_gradient);
     }
 
     // Helper: World (x,y) -> Grid Index
@@ -522,6 +577,26 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         return kPeakH * std::exp(-d2 / (2.0 * kSigmaSq));
     }
 
+    double get_ground_slope_deg(double x, double y) override {
+        // The procedural and `flat` surfaces are defined everywhere, so the
+        // interface's central difference never leaves them.
+        if (!raster_layer_.arnis_metric_bundle || flat_terrain_) {
+            return IEnvironmentModel::get_ground_slope_deg(x, y);
+        }
+        // Over the measured raster, elevation beyond the edge is the
+        // procedural fallback, not terrain, so the gradient is taken from
+        // raster cells only. The documented 5 m half span is kept and expressed
+        // in whole cells; on the 1 m Arnis grid inland this is the same +/-5
+        // cell difference as before.
+        double east_gradient = 0.0;
+        double north_gradient = 0.0;
+        if (!raster_layer_.elevation_gradient(x, y, kGroundSlopeSampleHalfSpanM, east_gradient,
+                                              north_gradient)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        return ground_slope_deg_from_gradient(east_gradient, north_gradient);
+    }
+
     bool check_line_of_sight(double x1, double y1, double z1, double x2, double y2,
                              double z2) override {
         const double terrain1 = get_terrain_elevation(x1, y1);
@@ -832,6 +907,76 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                 ? SurfaceType::Water
                 : (observation.obstacle_blocked ? SurfaceType::Obstacle : endpoint_surface);
         observation.passable = !observation.water_blocked && !observation.obstacle_blocked;
+        return observation;
+    }
+
+    TerrainLineOfSightObservation
+    get_terrain_line_of_sight_observation(double from_x, double from_y, double from_height_m,
+                                          double to_x, double to_y, double to_height_m) override {
+        using Status = TerrainLineOfSightStatus;
+        using Reason = TerrainLineOfSightUnknownReason;
+        TerrainLineOfSightObservation observation;
+        // Only the measured raster is an elevation authority. The procedural
+        // hill and the `flat` profile are synthetic surfaces, so a sight line
+        // over them is unknown rather than visible.
+        if (!raster_layer_.arnis_metric_bundle || flat_terrain_) {
+            return observation;
+        }
+        observation.elevation_source = TerrainElevationSource::ArnisMetricRaster;
+        // Sample at the raster's own metric cell size: finer sampling cannot
+        // see more relief than the grid holds, coarser sampling could skip a
+        // one-cell crest.
+        observation.sample_spacing_m =
+            std::min(std::abs(raster_layer_.step_x), std::abs(raster_layer_.step_y));
+        const bool finite_input = std::isfinite(from_x) && std::isfinite(from_y) &&
+                                  std::isfinite(to_x) && std::isfinite(to_y) &&
+                                  std::isfinite(from_height_m) && std::isfinite(to_height_m);
+        if (!finite_input || from_height_m < 0.0 || to_height_m < 0.0 ||
+            !std::isfinite(observation.sample_spacing_m) || observation.sample_spacing_m <= 0.0) {
+            observation.unknown_reason = Reason::InvalidInput;
+            return observation;
+        }
+        observation.distance_m = std::hypot(to_x - from_x, to_y - from_y);
+        double from_terrain = 0.0;
+        double to_terrain = 0.0;
+        if (!raster_layer_.get_elevation(from_x, from_y, from_terrain) ||
+            !raster_layer_.get_elevation(to_x, to_y, to_terrain)) {
+            observation.unknown_reason = Reason::EndpointOutsideRaster;
+            return observation;
+        }
+        observation.from_absolute_height_m = from_terrain + from_height_m;
+        observation.to_absolute_height_m = to_terrain + to_height_m;
+
+        const std::size_t intervals =
+            std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(
+                                         observation.distance_m / observation.sample_spacing_m)));
+        for (std::size_t index = 1; index < intervals; ++index) {
+            const double fraction = static_cast<double>(index) / static_cast<double>(intervals);
+            const double x = from_x + (to_x - from_x) * fraction;
+            const double y = from_y + (to_y - from_y) * fraction;
+            double terrain = 0.0;
+            if (!raster_layer_.get_elevation(x, y, terrain)) {
+                observation.unknown_reason = Reason::SampleOutsideRaster;
+                return observation;
+            }
+            observation.sample_count += 1;
+            const double ray =
+                observation.from_absolute_height_m +
+                (observation.to_absolute_height_m - observation.from_absolute_height_m) * fraction;
+            if (terrain > ray) {
+                observation.status = Status::Blocked;
+                observation.unknown_reason = Reason::None;
+                observation.has_blocking_sample = true;
+                observation.blocking_x = x;
+                observation.blocking_y = y;
+                observation.blocking_distance_m = observation.distance_m * fraction;
+                observation.blocking_terrain_height_m = terrain;
+                observation.blocking_ray_height_m = ray;
+                return observation;
+            }
+        }
+        observation.status = Status::Visible;
+        observation.unknown_reason = Reason::None;
         return observation;
     }
 
