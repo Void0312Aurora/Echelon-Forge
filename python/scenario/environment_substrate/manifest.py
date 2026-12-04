@@ -16,7 +16,10 @@ from .components import (
 
 
 
-from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+from python.scenario.normalization import (
+    normalized_text as _normalized_text,
+    normalized_unique_texts as _normalized_unique_texts,
+)
 from python.scenario.normalization import clone_scenario_value as _clone
 
 def _normalize_descriptor_tuple(

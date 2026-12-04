@@ -4,7 +4,10 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 
-from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+from python.scenario.normalization import (
+    normalized_text as _normalized_text,
+    normalized_unique_texts as _normalized_unique_texts,
+)
 
 ENVIRONMENT_SUBSTRATE_CONTRACT_VERSION = "environment_substrate.g0_j.static_manifest.v1"
 

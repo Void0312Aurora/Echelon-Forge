@@ -24,7 +24,10 @@ from .manifest import (
 from .validation import validate_environment_manifest
 
 
-from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+from python.scenario.normalization import (
+    normalized_text as _normalized_text,
+    normalized_unique_texts as _normalized_unique_texts,
+)
 
 ENVIRONMENT_SUBSTRATE_GENERATOR_CONTRACT_VERSION = (
     "environment_substrate.g0_k.generator_catalog.v1"

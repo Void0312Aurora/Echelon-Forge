@@ -10,7 +10,10 @@ from .projection import project_manifest_to_world_zone_projection
 from .validation import validate_environment_manifest
 
 
-from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+from python.scenario.normalization import (
+    normalized_text as _normalized_text,
+    normalized_unique_texts as _normalized_unique_texts,
+)
 from python.scenario.normalization import clone_scenario_value as _clone
 
 ENVIRONMENT_SUBSTRATE_DERIVED_PRODUCT_CONTRACT_VERSION = (

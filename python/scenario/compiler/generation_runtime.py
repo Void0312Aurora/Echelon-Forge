@@ -16,7 +16,10 @@ if TYPE_CHECKING:
     from .service import CompiledScenario
 
 
-from python.scenario.normalization import normalized_text as _normalized_text, normalized_unique_texts as _normalized_unique_texts
+from python.scenario.normalization import (
+    normalized_text as _normalized_text,
+    normalized_unique_texts as _normalized_unique_texts,
+)
 
 SCENARIO_GENERATION_RUNTIME_ARTIFACT_KIND = "scenario_generation_runtime_artifact"
 SCENARIO_GENERATION_RUNTIME_CONTRACT_VERSION = "wp21.scenario_generation_runtime.v1"
