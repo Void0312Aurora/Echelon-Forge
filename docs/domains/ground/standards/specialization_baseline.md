@@ -6,7 +6,7 @@ Document kind: `standard`
 Lifecycle: `maintained`
 Canonical: `docs/domains/ground/standards/specialization_baseline.md`
 Owner: `domains/ground`
-Last verified: `2026-09-29`
+Last verified: `2026-12-04`
 
 ## Scope
 
@@ -73,9 +73,16 @@ The following surfaces are implemented and test-backed:
   `GroundWeaponState` plus `SimulationKernel.fire_ground_weapon` require a
   tracked hostile Ground contact, finite rifle range, ammunition, and
   cooldown, and enter the shared effects/damage bridge on a successful shot.
-  This is a deterministic close-range proxy; it does not claim line of
-  sight, cover, suppression, ballistics, indirect fire, or a complete
-  fire-control model (`tests/runtime/ground/test_ground_infantry_native_unit.py`).
+  Before release, the environment terrain-line-of-sight query must report the
+  bare-earth sight line visible from the shooter's authored eye height to the
+  target's authored centre-of-mass height for the held stance. Blocked terrain,
+  unknown terrain, or unauthored posture geometry rejects the shot before any
+  round, cooldown, or hit roll is consumed. Posture heights are
+  `engineering_proxy` content, not calibrated anthropometry. This is a
+  deterministic close-range proxy; it does not claim cover, concealment,
+  suppression, ballistics, indirect fire, or a complete fire-control model
+  (`tests/runtime/ground/test_ground_infantry_native_unit.py`,
+  `src/tests/test_ground_direct_fire_line_of_sight.cpp`).
   These native probe bindings live on the quarantined
   `bindings_core_kernel_diagnostics_ground.cpp` diagnostics surface, not the
   maintained `SimulationKernel` binding surface.
@@ -92,9 +99,9 @@ longer resolves a component type to find it — so the route selects and the mec
 runs. Measured `2026-09-22`: one structural hit against a spawned ground element
 leaves the shared capability vector at `[0.8167, 1.0000, 0.9010, 0.8680]` rather than
 the placeholder fallback's all-zero destroyed result, and every world of a
-many-world process produces that same consequence. The repair and its measurements
-are recorded in
-[Ground Damage Effects Route Repair](../../../domains/ground/reviews/ground_damage_effects_route_repair_20260922/README.md).
+many-world process produces that same consequence. The current maintained evidence is covered by the
+[Ground damage response tests](../../../../tests/runtime/ground/test_ground_damage_response.py);
+the historical repair packet is retired and remains recoverable through `git log`.
 
 A reachable mechanism is still not a capability. This is not a released Ground effects
 model: no Ground task, scenario, or observation claim may rest on it. No Ground hit
@@ -105,12 +112,10 @@ that surface. On `2026-09-28` the expectation that a hit degrades mobility was w
 rather than satisfied with uncalibrated physics. An authored Ground `damage_model` with an
 `engine`/`fuel` system is a separate, known exposure: it reaches `mobility_capability`
 through a pre-existing generic non-air system-name coefficient, recorded and scoped in the
-route-repair package rather than claimed as Ground damage fidelity. The current contract is
-pinned by a runtime test, and the component-attributed follow-up with its entry conditions
-is recorded in the route-repair package.
-See the
-[DM-G1 reachability diagnosis](../../../systems/combat/reviews/ground_damage_reachability_20260921.md)
-for the pre-repair measurement that located the cause.
+route-repair package rather than claimed as Ground damage fidelity. The current contract is pinned by a runtime test; the historical component-attributed
+follow-up and pre-repair measurement are retired and remain recoverable through `git log`.
+The maintained behavior is covered by the
+[Ground damage response tests](../../../../tests/runtime/ground/test_ground_damage_response.py).
 
 `src/systems/domains/ground/` owns the Ground per-tick systems surface. The
 ground damage response is registered from
@@ -121,7 +126,9 @@ paired with `GroundInfantryMovement` from
 `builtin.system.ground_infantry_movement` at stage 34. That second system is a
 bounded single-step consumer for the individual infantry fixture, not a release
 of route movement, passability, sensing, fires, logistics, or observation export.
-The admission is recorded in [Ground Infantry Movement v1](../reviews/ground_infantry_movement_v1_20260924/README.md).
+The maintained admission evidence is covered by the
+[Ground native infantry test](../../../../tests/runtime/ground/test_ground_infantry_native_unit.py);
+the historical movement review is retired and remains recoverable through `git log`.
 
 ## Content And Capability Rules
 
@@ -149,9 +156,10 @@ slices admitted above:
   dynamics, a route graph, a general passability mask, or route-level
   river-crossing planning, obstacles, or breach behavior (the admitted surface
   is a local one-tick transition sample and block, not a route product);
-- Ground sensing, line-of-sight computation, cover, concealment, track
-  fusion, data-link behavior, or observation export beyond the bounded
-  terrain/transition/field-semantic observation tuples named above;
+- Ground sensing, line of sight beyond the bare-earth terrain gate on the
+  bounded rifle, cover, concealment, track fusion, data-link behavior, or
+  observation export beyond the bounded terrain/transition/field-semantic
+  observation tuples named above;
 - indirect fire, suppression, attrition, full fire control, ballistics, or a
   combat runtime
   (the admitted direct-fire slice is a deterministic close-range proxy on a
@@ -180,7 +188,7 @@ Current evidence anchors:
 - [Ground native static scenario tests](../../../../tests/runtime/ground/test_ground_native_static_scenario.py)
 - [Ground native infantry movement test](../../../../tests/runtime/ground/test_ground_infantry_native_unit.py)
 - [Ground damage response tests](../../../../tests/runtime/ground/test_ground_damage_response.py)
-- [Ground realism-gradient guardrails](../../../../tests/architecture/ground/test_realism_gradient_guardrails.py)
+- [Ground training contract tests](../../../../tests/training/test_ground_infantry_contracts.py)
 
 ## Non-goals
 

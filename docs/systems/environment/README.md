@@ -5,3 +5,12 @@ Language: English (`README.md`) | [简体中文](README.zh.md)
 Environment and terrain generation tooling lives in [tools/environment/arnis/](../../../tools/environment/arnis/README.md), and Python environment-substrate schemas/contracts live in `python/scenario/environment_substrate/` and `tests/scenario/test_environment_substrate_contracts.py`.
 
 Historical environment-substrate closure reviews were retired in 2026-12 and remain recoverable via `git log`.
+
+## Active Work
+
+- [Terrain Line Of Sight v1](work/active/terrain_line_of_sight_v1/README.md):
+  a domain-neutral terrain line-of-sight query on `IEnvironmentModel`, sampled
+  at the loaded Arnis raster's cell size and fail-closed (`unknown`) without a
+  measured elevation surface. The bounded Ground rifle gate is its first
+  consumer. It is a bare-earth geometric answer, not cover, concealment, or a
+  sensor model.

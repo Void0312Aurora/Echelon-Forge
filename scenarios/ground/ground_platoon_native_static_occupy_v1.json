@@ -10,7 +10,7 @@
     "lifecycle": "task_status_shell",
     "evidence_refs": [
       "scenario:scenarios/ground/ground_platoon_native_static_occupy_v1.json",
-      "test:tests/architecture/ground/test_realism_gradient_guardrails.py"
+      "test:tests/runtime/ground/test_ground_native_static_scenario.py"
     ],
     "deferred_claims": [
       "movement",

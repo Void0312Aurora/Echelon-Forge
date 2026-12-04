@@ -19,9 +19,9 @@ _GROUND_UNIT_NAME = "Ground_Platoon_MVP"
 # model instance, so the ground selection predicate matches and the router applies
 # the ground response instead of falling through to the `GroundPlaceholder`.
 #
-# Tracking artifacts: docs/systems/combat/reviews/ground_damage_reachability_20260921.md
-# records the defect; docs/domains/ground/reviews/ground_damage_effects_route_repair_20260922/
-# records the repair, its flip set, and its residual.
+# Historical reachability and repair packets were retired during the 2026-12
+# documentation cleanup; this runtime suite is the maintained evidence for the
+# repaired route and its current residual contract.
 #
 # One node below used to carry a `strict=True` marker for a second expectation it
 # bundled with reachability. That expectation was withdrawn on 2026-09-28 rather
@@ -53,9 +53,8 @@ _GROUND_UNIT_NAME = "Ground_Platoon_MVP"
 # The expectation that a hit degrades mobility was withdrawn on 2026-09-28 rather than
 # satisfied: admitting ground mechanism-load estimation without a Ground vulnerability
 # profile would put uncalibrated air warhead physics into Ground consequences. The
-# follow-up and its entry conditions are in
-# docs/domains/ground/reviews/ground_damage_effects_route_repair_20260922/README.md; this
-# suite pins the current contract so that work has to change it deliberately.
+# follow-up entry conditions are retained in the repository history; this suite
+# pins the current contract so that work has to change it deliberately.
 
 # `get_unit_damage_state` order: [mission, mobility, sensor, survivability].
 _MISSION = 0

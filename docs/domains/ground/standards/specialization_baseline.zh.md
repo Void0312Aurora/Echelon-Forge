@@ -6,7 +6,7 @@ Document kind: `standard`
 Lifecycle: `maintained`
 Canonical: `docs/domains/ground/standards/specialization_baseline.md`
 Owner: `domains/ground`
-Last verified: `2026-09-29`
+Last verified: `2026-12-04`
 
 ## 范围
 
@@ -60,9 +60,13 @@ held 的执行行为。
   （`tests/runtime/ground/test_ground_infantry_native_unit.py`）。
 - 为单兵 fixture 准入了有界原生直射切片：`GroundWeaponState` 与
   `SimulationKernel.fire_ground_weapon` 要求存在被跟踪的敌方 Ground 目标、有限的步枪射程、
-  弹药与冷却时间，并在命中成功时进入共享 effects/damage bridge。这是确定性的近距离代理；
-  它不宣称视线、掩体、压制、弹道或完整火控模型
-  （`tests/runtime/ground/test_ground_infantry_native_unit.py`）。这些原生 probe 绑定位于
+  弹药与冷却时间，并在命中成功时进入共享 effects/damage bridge。释放前还必须由环境地形视线
+  查询确认从射手 authored 眼高到目标 authored 质心高度（按所保持姿态选取）可见；地形遮挡、
+  未知地形或未 authored 的姿态几何会在消耗弹药、冷却或命中抽样前拒绝射击。姿态高度是
+  `engineering_proxy` 内容，不是已校准的人体测量数据。这是确定性的近距离代理；它不宣称掩体、
+  隐蔽、压制、弹道、间接火力或完整火控模型
+  （`tests/runtime/ground/test_ground_infantry_native_unit.py`、
+  `src/tests/test_ground_direct_fire_line_of_sight.cpp`）。这些原生 probe 绑定位于
   被隔离的 `bindings_core_kernel_diagnostics_ground.cpp` 诊断面，不在维护中的
   `SimulationKernel` 绑定面上。
 
@@ -75,8 +79,9 @@ capability 字段，然后调用共享 finalize。组件 id 在组合路径里�
 路由——effects 侧不再靠解析组件类型去找它——因此该路由会选中，机制会运行。`2026-09-22`
 实测：一次结构命中后共享 capability 向量为 `[0.8167, 1.0000, 0.9010, 0.8680]`，而不是
 placeholder 兜底的"全零并被摧毁"；在多 world 进程里每个 world 都给出同一后果。修复与
-测量记录见
-[Ground Damage Effects Route Repair](../../../domains/ground/reviews/ground_damage_effects_route_repair_20260922/README.md)。
+测量记录由
+[Ground 损伤响应测试](../../../../tests/runtime/ground/test_ground_damage_response.py)
+覆盖；历史修复包已退役，可通过 `git log` 追溯。
 
 机制可达仍不等于能力。这不是已释放的 Ground effects model：任何 Ground 任务、场景或
 observation 声明都不得以它为依据。在目前所有已上线 Ground 单位使用的合成 bootstrap 表面上，
@@ -85,10 +90,10 @@ model 只对结构化空中目标估算弹头机理载荷，因此在该表面�
 分支。`2026-09-28` 撤回了"命中应降低 mobility"这一期望，没有用未校准的物理去满足它。若
 authored 的 Ground `damage_model`声明了 `engine`/`fuel` 系统，则是另一处已记录的已知暴露：
 它会经由一个既有的通用非空中系统名系数到达 `mobility_capability`，该系数在 route-repair
-包中被记录并限定范围，而不被当作 Ground 损伤真实度。现行契约
-由一个运行时测试钉住，按部件推导机动损失的后续议题及其进入条件记录在 route-repair 包中。
-定位该缺陷的**修复前**测量见
-[DM-G1 可达性诊断](../../../systems/combat/reviews/ground_damage_reachability_20260921.md)。
+包中被记录并限定范围，而不被当作 Ground 损伤真实度。现行契约由运行时测试钉住；历史的按部件推导机动损失议题与**修复前**测量已退役，
+可通过 `git log` 追溯。当前维护行为由
+[Ground 损伤响应测试](../../../../tests/runtime/ground/test_ground_damage_response.py)
+覆盖。
 
 `src/systems/domains/ground/` 拥有 Ground 的 per-tick systems 面。地面损伤响应由
 `src/systems/domains/ground/damage_system_ground.h` 注册为默认组合 stage 30 的
@@ -96,8 +101,9 @@ authored 的 Ground `damage_model`声明了 `engine`/`fuel` 系统，则是另�
 `src/systems/domains/ground/movement_system.h` 注册
 `builtin.system.ground_infantry_movement` 为 stage 34。后者只是单兵 fixture 的受限
 单步消费者，不释放 route movement、passability、sensing、fires、logistics 或
-observation export。准入记录见
-[Ground Infantry Movement v1](../reviews/ground_infantry_movement_v1_20260924/README.zh.md)。
+observation export。当前准入证据由
+[Ground 原生单兵测试](../../../../tests/runtime/ground/test_ground_infantry_native_unit.py)
+覆盖；历史 movement review 已退役，可通过 `git log` 追溯。
 
 ## 内容与 Capability 规则
 
@@ -119,8 +125,9 @@ observation export。准入记录见
 
 - route following、waypoint/路线规划、加速度/疲劳/队形 dynamics、路线图、一般通行性
   掩码、路线级河流通行规划、obstacle 或 breach behavior（已准入的表面只是局部单 tick 过渡采样与阻断，不是路线产品）；
-- Ground sensing、line-of-sight 计算、cover、concealment、track fusion、data-link
-  behavior，或超出上面所列有界地形/过渡/字段语义观测元组之外的 observation export；
+- Ground sensing、超出有界步枪裸地地形闸门之外的 line of sight、cover、concealment、
+  track fusion、data-link behavior，或超出上面所列有界地形/过渡/字段语义观测元组之外的
+  observation export；
 - indirect fire、suppression、attrition、完整火控、弹道模型或 combat runtime（已准入的直射切片是位于被隔离
   诊断绑定面上的确定性近距离代理，不是火控或弹道模型；它所驱动的 ground damage 机制仍只是
   可达机制，不是已释放的 effects 能力）；
@@ -143,7 +150,7 @@ observation export。准入记录见
 - [Ground 原生静态场景测试](../../../../tests/runtime/ground/test_ground_native_static_scenario.py)
 - [Ground 原生单兵移动测试](../../../../tests/runtime/ground/test_ground_infantry_native_unit.py)
 - [Ground 损伤响应测试](../../../../tests/runtime/ground/test_ground_damage_response.py)
-- [Ground realism-gradient 护栏](../../../../tests/architecture/ground/test_realism_gradient_guardrails.py)
+- [Ground 单兵训练契约测试](../../../../tests/training/test_ground_infantry_contracts.py)
 
 ## 非目标
 
