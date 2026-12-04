@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -34,10 +33,6 @@ DEFAULT_CATALOG_PROVENANCE_REQUIREMENTS = (
     "request_id",
     "source_inputs",
 )
-
-
-def _clone(value: Any) -> Any:
-    return deepcopy(value)
 
 
 
