@@ -127,7 +127,7 @@ The following remain outside this task contract:
 - [Ground task/status enums](../../../../src/components/domains/ground/tasking/ground_tasking_enums.h)
 - [Ground command owner slice](../../../../src/components/domains/ground/command/mission_command_ground.h)
 - [Tasking profile contract tests](../../../../tests/leader/test_tasking_profile_contracts.py)
-- [Ground tasking component boundary tests](../../../../tests/architecture/ground/test_tasking_component_boundary.py)
+- [Ground native static scenario tests](../../../../tests/runtime/ground/test_ground_native_static_scenario.py)
 - [Ground runtime lifecycle bridge tests](../../../../tests/runtime/mission/test_ground_runtime_lifecycle_bridge.py)
 
 ## Related Documents

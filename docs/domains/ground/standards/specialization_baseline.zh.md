@@ -79,8 +79,9 @@ capability 字段，然后调用共享 finalize。组件 id 在组合路径里�
 路由——effects 侧不再靠解析组件类型去找它——因此该路由会选中，机制会运行。`2026-09-22`
 实测：一次结构命中后共享 capability 向量为 `[0.8167, 1.0000, 0.9010, 0.8680]`，而不是
 placeholder 兜底的"全零并被摧毁"；在多 world 进程里每个 world 都给出同一后果。修复与
-测量记录见
-[Ground Damage Effects Route Repair](../../../domains/ground/reviews/ground_damage_effects_route_repair_20260922/README.md)。
+测量记录由
+[Ground 损伤响应测试](../../../../tests/runtime/ground/test_ground_damage_response.py)
+覆盖；历史修复包已退役，可通过 `git log` 追溯。
 
 机制可达仍不等于能力。这不是已释放的 Ground effects model：任何 Ground 任务、场景或
 observation 声明都不得以它为依据。在目前所有已上线 Ground 单位使用的合成 bootstrap 表面上，
@@ -89,10 +90,10 @@ model 只对结构化空中目标估算弹头机理载荷，因此在该表面�
 分支。`2026-09-28` 撤回了"命中应降低 mobility"这一期望，没有用未校准的物理去满足它。若
 authored 的 Ground `damage_model`声明了 `engine`/`fuel` 系统，则是另一处已记录的已知暴露：
 它会经由一个既有的通用非空中系统名系数到达 `mobility_capability`，该系数在 route-repair
-包中被记录并限定范围，而不被当作 Ground 损伤真实度。现行契约
-由一个运行时测试钉住，按部件推导机动损失的后续议题及其进入条件记录在 route-repair 包中。
-定位该缺陷的**修复前**测量见
-[DM-G1 可达性诊断](../../../systems/combat/reviews/ground_damage_reachability_20260921.md)。
+包中被记录并限定范围，而不被当作 Ground 损伤真实度。现行契约由运行时测试钉住；历史的按部件推导机动损失议题与**修复前**测量已退役，
+可通过 `git log` 追溯。当前维护行为由
+[Ground 损伤响应测试](../../../../tests/runtime/ground/test_ground_damage_response.py)
+覆盖。
 
 `src/systems/domains/ground/` 拥有 Ground 的 per-tick systems 面。地面损伤响应由
 `src/systems/domains/ground/damage_system_ground.h` 注册为默认组合 stage 30 的
@@ -100,8 +101,9 @@ authored 的 Ground `damage_model`声明了 `engine`/`fuel` 系统，则是另�
 `src/systems/domains/ground/movement_system.h` 注册
 `builtin.system.ground_infantry_movement` 为 stage 34。后者只是单兵 fixture 的受限
 单步消费者，不释放 route movement、passability、sensing、fires、logistics 或
-observation export。准入记录见
-[Ground Infantry Movement v1](../reviews/ground_infantry_movement_v1_20260924/README.zh.md)。
+observation export。当前准入证据由
+[Ground 原生单兵测试](../../../../tests/runtime/ground/test_ground_infantry_native_unit.py)
+覆盖；历史 movement review 已退役，可通过 `git log` 追溯。
 
 ## 内容与 Capability 规则
 
@@ -148,7 +150,7 @@ observation export。准入记录见
 - [Ground 原生静态场景测试](../../../../tests/runtime/ground/test_ground_native_static_scenario.py)
 - [Ground 原生单兵移动测试](../../../../tests/runtime/ground/test_ground_infantry_native_unit.py)
 - [Ground 损伤响应测试](../../../../tests/runtime/ground/test_ground_damage_response.py)
-- [Ground realism-gradient 护栏](../../../../tests/architecture/ground/test_realism_gradient_guardrails.py)
+- [Ground 单兵训练契约测试](../../../../tests/training/test_ground_infantry_contracts.py)
 
 ## 非目标
 
