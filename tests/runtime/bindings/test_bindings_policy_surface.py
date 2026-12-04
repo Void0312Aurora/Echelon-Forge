@@ -71,8 +71,8 @@ class BindingsPolicySurfaceTests(unittest.TestCase):
       (
         "action_interface",
         "authority_scope",
-        "policy_ref",
         "information_state_source",
+        "policy_ref",
         "role",
       ),
     )
