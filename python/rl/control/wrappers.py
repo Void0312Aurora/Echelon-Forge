@@ -566,7 +566,37 @@ class MultiTimescaleActionWrapper(gym.Wrapper):
     def __init__(self, env: gym.Env, *args, **controller_options):
         super().__init__(env)
         if args:
-            option_names = tuple(signature(MultiTimescaleActionController.__init__).parameters)[2:]
+            # Preserve the wrapper's historical positional constructor order.
+            # The controller has keyword-only infrastructure callbacks before
+            # these options, so deriving names from its signature would shift
+            # the first positional value to `loader_getter`.
+            option_names = (
+                "hold_steps",
+                "low_freq_indices",
+                "snap_binary_indices",
+                "binary_hysteresis_indices",
+                "binary_on_threshold",
+                "binary_off_threshold",
+                "binary_initial_values",
+                "center_deadband_indices",
+                "center_deadband_center",
+                "center_deadband_half_width",
+                "scripted_baseline_mode",
+                "scripted_model_id",
+                "scripted_residual_scale",
+                "scripted_residual_alt_breakpoints_m",
+                "scripted_residual_alt_scales",
+                "scripted_residual_mode_scales",
+                "scripted_blend_indices",
+                "scripted_lock_indices",
+                "scripted_residual_terminal_waypoint_count",
+                "scripted_residual_terminal_scale",
+                "scripted_residual_phaseout_target_speed_max",
+                "scripted_residual_phaseout_target_altitude_max",
+                "scripted_residual_phaseout_scale",
+                "scripted_transition_alt_agl_m",
+                "action_rate_penalty_coef",
+            )
             if len(args) > len(option_names):
                 raise TypeError("too many positional action-controller options")
             positional = dict(zip(option_names, args))
