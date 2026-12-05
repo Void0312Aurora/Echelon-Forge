@@ -155,6 +155,14 @@ TEST_SUITE("native_world_state_codec") {
         }
         CHECK(blue_station_children >= 2);
         CHECK(red_station_children == blue_station_children);
+        {
+            auto lease = source.acquire_world_lease();
+            const auto *blue_vref = lease.world().entity(blue.id()).get<AircraftVulnerabilityProfileRef>();
+            const auto *red_vref = lease.world().entity(red.id()).get<AircraftVulnerabilityProfileRef>();
+            if (blue_vref != nullptr && red_vref != nullptr) {
+                CHECK(blue_vref->profile.get() == red_vref->profile.get());
+            }
+        }
 
         SimulationKernel target;
         REQUIRE(target.load_database(db_path));

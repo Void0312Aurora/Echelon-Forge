@@ -20,7 +20,13 @@ select_default_effects_air_domain_target(flecs::entity target_entity) {
     return DefaultEffectsAirDomainTargetSelection{
         .structured_damage_target = structured_damage_target,
         .aircraft_damage = target_entity.get_mut<AircraftDamageState>(),
-        .aircraft_vulnerability = target_entity.get<AircraftVulnerabilityProfile>(),
+        .aircraft_vulnerability = [&]() -> const AircraftVulnerabilityProfile * {
+            if (const auto *ref = target_entity.get<AircraftVulnerabilityProfileRef>();
+                ref && ref->profile) {
+                return ref->profile.get();
+            }
+            return target_entity.get<AircraftVulnerabilityProfile>();
+        }(),
     };
 }
 

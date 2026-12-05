@@ -1600,6 +1600,17 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                     component_value = encode_aircraft_vulnerability(*profile);
                     continue;
                 }
+                if (component_name == "AircraftVulnerabilityProfileRef" &&
+                    component_value.is_null()) {
+                    const auto *ref =
+                        kernel.ecs.entity(local_entity_id).get<AircraftVulnerabilityProfileRef>();
+                    if (ref == nullptr || !ref->profile) {
+                        throw std::runtime_error(
+                            "Flecs AircraftVulnerabilityProfileRef disappeared during snapshot");
+                    }
+                    component_value = encode_aircraft_vulnerability(*ref->profile);
+                    continue;
+                }
                 if (component_value.is_null()) {
                     unreflected_components.push_back(component_name);
                 }
@@ -1678,7 +1689,8 @@ static bool validate_component_payload(ecs_world_t *world, std::string_view comp
         HitboxConfig value;
         return decode_hitbox_config(decoded_value, &value);
     }
-    if (component_name == "AircraftVulnerabilityProfile") {
+    if (component_name == "AircraftVulnerabilityProfile" ||
+        component_name == "AircraftVulnerabilityProfileRef") {
         AircraftVulnerabilityProfile value;
         return decode_aircraft_vulnerability(decoded_value, &value);
     }
@@ -2004,6 +2016,14 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                         return false;
                     }
                     entity.set<AircraftVulnerabilityProfile>(profile);
+                    continue;
+                }
+                if (component_name == "AircraftVulnerabilityProfileRef") {
+                    auto profile = std::make_shared<AircraftVulnerabilityProfile>();
+                    if (!decode_aircraft_vulnerability(decoded_value, profile.get())) {
+                        return false;
+                    }
+                    entity.set<AircraftVulnerabilityProfileRef>({std::move(profile)});
                     continue;
                 }
                 const ecs_entity_t component_id =

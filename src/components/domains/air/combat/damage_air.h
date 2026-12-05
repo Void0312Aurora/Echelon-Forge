@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -92,6 +93,13 @@ struct AircraftVulnerabilityProfile {
     double low_closure_scale = 1.0;
     double near_miss_scale = 1.0;
     double direct_hit_scale = 1.0;
+};
+
+// Lightweight immutable ECS handle sharing a single read-only AircraftVulnerabilityProfile
+// owned by the unit definition catalog (avoids deep-copying 14+ provenance strings and
+// evidence rows onto every spawned aircraft entity).
+struct AircraftVulnerabilityProfileRef {
+    std::shared_ptr<const AircraftVulnerabilityProfile> profile;
 };
 
 inline bool

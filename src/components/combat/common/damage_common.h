@@ -79,8 +79,19 @@ inline std::string canonical_part_failure_mode(const std::string &mode) {
     return mode;
 }
 
-inline bool is_known_part_failure_mode(const std::string &mode) {
-    const std::string canonical = canonical_part_failure_mode(mode);
+inline constexpr std::string_view canonical_part_failure_mode_view(std::string_view mode) {
+    if (mode == "blast-deformation") return "blast_deformation";
+    if (mode == "fuel-leak") return "fuel_leak";
+    if (mode == "hydraulic-pressure-loss") return "hydraulic_pressure_loss";
+    if (mode == "electrical-loss") return "electrical_loss";
+    if (mode == "data-loss") return "data_loss";
+    if (mode == "fire-source") return "fire_source";
+    if (mode == "structural-weakening") return "structural_weakening";
+    return mode;
+}
+
+inline bool is_known_part_failure_mode(std::string_view mode) {
+    const std::string_view canonical = canonical_part_failure_mode_view(mode);
     return canonical == "puncture" || canonical == "cut" || canonical == "blast_deformation" ||
            canonical == "fuel_leak" || canonical == "hydraulic_pressure_loss" ||
            canonical == "electrical_loss" || canonical == "data_loss" ||
