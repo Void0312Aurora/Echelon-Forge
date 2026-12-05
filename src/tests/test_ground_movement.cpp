@@ -1,7 +1,9 @@
 #include "components/basic/common.h"
 #include "components/command/mission_command.h"
 #include "components/domains/ground/ground_capabilities.h"
+#include "components/domains/ground/physiology/endurance_ground.h"
 #include "core/interfaces/environment_model.h"
+#include "systems/domains/ground/endurance_system.h"
 #include "systems/domains/ground/movement_system.h"
 #include "systems/system_contribution_registry.h"
 
@@ -15,6 +17,9 @@ namespace {
 
 struct GroundMovementEnvironment final : IEnvironmentModel {
     bool passable = true;
+    SurfaceType surface = SurfaceType::Concrete;
+    double vegetation_density = 0.0;
+    double slope_deg = 0.0;
 
     AtmosphericData get_atmosphere_at(double, double, double) override {
         return {1.225, 340.0, 101325.0, 288.15, {0.0, 0.0, 0.0}};
@@ -22,7 +27,7 @@ struct GroundMovementEnvironment final : IEnvironmentModel {
 
     double get_terrain_elevation(double x, double y) override { return 0.1 * x + 0.2 * y; }
 
-    double get_ground_slope_deg(double, double) override { return 0.0; }
+    double get_ground_slope_deg(double, double) override { return slope_deg; }
 
     bool check_line_of_sight(double, double, double, double, double, double) override {
         return true;
@@ -35,7 +40,7 @@ struct GroundMovementEnvironment final : IEnvironmentModel {
     Vec3 get_sun_direction() override { return {0.0, 0.0, 1.0}; }
 
     TerrainCell get_terrain_at(double x, double y) override {
-        return {get_terrain_elevation(x, y), SurfaceType::Concrete, 1.0, 0.0, 0.0, 0.0};
+        return {get_terrain_elevation(x, y), surface, 1.0, 0.0, vegetation_density, 0.0};
     }
 
     void clear_zones() override {}
@@ -63,7 +68,9 @@ struct GroundMovementRig {
     GroundMovementRig() {
         runtime::systems::register_default_component_contributions(world);
         world.set<EnvironmentModelRef>({&environment});
+        register_ground_infantry_endurance_prepare_system(world);
         register_ground_infantry_movement_system(world);
+        register_ground_infantry_endurance_commit_system(world);
         unit = world.entity()
                    .set<KeyEntity>({UnitType::Ground})
                    .add<GroundInfantryCapability>()
@@ -97,46 +104,109 @@ TEST_SUITE("ground_movement") {
         CHECK(velocity.vy == doctest::Approx(0.0));
     }
 
-    TEST_CASE("static hold preserves commanded crouch posture for endurance work") {
+    TEST_CASE("explicit endurance constrains speed and consumes reserve") {
         GroundMovementRig rig;
         GroundInfantryEnduranceProfile profile{};
-        profile.max_stamina_units = 10.0;
-        profile.crouch_cost_units_per_s = 2.0;
+        profile.max_stamina_units = 1.0;
+        profile.initial_stamina_fraction = 1.0;
+        profile.movement_cost_units_per_m = 0.5;
         profile.recovery_rate_units_per_s = 0.0;
+        profile.recovery_delay_s = 100.0;
         rig.unit.set<GroundInfantryEnduranceProfile>(profile);
         rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
         rig.unit.set<GroundInfantryWorkSample>({});
         MissionCommand command{};
         command.active = true;
-        command.ground_task_mode = GroundTaskMode::OccupyStatic;
-        command.stance = GroundStance::Crouch;
+        command.cmd_heading_deg = 90.0;
+        command.cmd_speed_mps = 2.0;
+        command.ground_task_mode = GroundTaskMode::MoveStatic;
         rig.unit.set<MissionCommand>(command);
 
         rig.world.progress(1.0);
 
-        const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
-        CHECK(sample.stance_code == static_cast<int>(GroundStance::Crouch));
+        const auto &state = *rig.unit.get<GroundInfantryEnduranceState>();
+        CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(2.0));
+        CHECK(state.stamina_units == doctest::Approx(0.0));
+        CHECK(state.exhausted);
+
+        rig.world.progress(1.0);
+        CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(0.5));
     }
 
-    TEST_CASE("support hold preserves commanded prone posture for endurance work") {
+    TEST_CASE("recovery starts only after the configured delay") {
         GroundMovementRig rig;
         GroundInfantryEnduranceProfile profile{};
         profile.max_stamina_units = 10.0;
-        profile.prone_cost_units_per_s = 3.0;
+        profile.movement_cost_units_per_m = 1.0;
+        profile.recovery_rate_units_per_s = 2.0;
+        profile.recovery_delay_s = 1.0;
+        rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+        auto state = make_ground_infantry_endurance_state(profile);
+        state.stamina_units = 4.0;
+        rig.unit.set<GroundInfantryEnduranceState>(state);
+        rig.unit.set<GroundInfantryWorkSample>({});
+
+        rig.world.progress(0.5);
+        CHECK(rig.unit.get<GroundInfantryEnduranceState>()->stamina_units == doctest::Approx(4.0));
+        rig.world.progress(0.5);
+        CHECK(rig.unit.get<GroundInfantryEnduranceState>()->stamina_units == doctest::Approx(4.0));
+        rig.world.progress(0.5);
+        CHECK(rig.unit.get<GroundInfantryEnduranceState>()->stamina_units == doctest::Approx(5.0));
+    }
+
+    TEST_CASE("terrain effort is recorded separately from terrain speed") {
+        GroundMovementRig rig;
+        rig.environment.surface = IEnvironmentModel::SurfaceType::SoftDirt;
+        rig.environment.vegetation_density = 1.0;
+        rig.environment.slope_deg = 30.0;
+        GroundInfantryEnduranceProfile profile{};
+        profile.max_stamina_units = 100.0;
+        profile.movement_cost_units_per_m = 1.0;
         profile.recovery_rate_units_per_s = 0.0;
         rig.unit.set<GroundInfantryEnduranceProfile>(profile);
         rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
         rig.unit.set<GroundInfantryWorkSample>({});
         MissionCommand command{};
         command.active = true;
-        command.ground_task_mode = GroundTaskMode::SupportStatic;
-        command.stance = GroundStance::Prone;
+        command.cmd_heading_deg = 90.0;
+        command.cmd_speed_mps = 10.0;
+        command.ground_task_mode = GroundTaskMode::MoveStatic;
         rig.unit.set<MissionCommand>(command);
 
         rig.world.progress(1.0);
 
         const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
-        CHECK(sample.stance_code == static_cast<int>(GroundStance::Prone));
+        CHECK(sample.applied_speed_mps == doctest::Approx(10.0 * 0.75 * 0.50 * 0.75));
+        CHECK(sample.terrain_effort_multiplier == doctest::Approx(1.35 * 1.50 * 1.25));
+        CHECK(sample.moved_distance_m == doctest::Approx(sample.applied_speed_mps));
+        CHECK(rig.unit.get<GroundInfantryEnduranceState>()->stamina_units ==
+              doctest::Approx(100.0 - sample.moved_distance_m * sample.terrain_effort_multiplier));
+    }
+
+    TEST_CASE("blocked movement produces no distance work") {
+        GroundMovementRig rig;
+        rig.environment.passable = false;
+        GroundInfantryEnduranceProfile profile{};
+        profile.max_stamina_units = 10.0;
+        profile.movement_cost_units_per_m = 1.0;
+        profile.recovery_rate_units_per_s = 0.0;
+        profile.recovery_delay_s = 100.0;
+        rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+        rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
+        rig.unit.set<GroundInfantryWorkSample>({});
+        MissionCommand command{};
+        command.active = true;
+        command.cmd_heading_deg = 90.0;
+        command.cmd_speed_mps = 10.0;
+        command.ground_task_mode = GroundTaskMode::MoveStatic;
+        rig.unit.set<MissionCommand>(command);
+
+        rig.world.progress(1.0);
+
+        const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
+        CHECK(sample.blocked);
+        CHECK(sample.moved_distance_m == doctest::Approx(0.0));
+        CHECK(rig.unit.get<GroundInfantryEnduranceState>()->stamina_units == doctest::Approx(10.0));
     }
 
     TEST_CASE("static hold preserves commanded crouch posture for endurance work") {

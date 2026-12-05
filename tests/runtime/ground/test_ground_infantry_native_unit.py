@@ -62,9 +62,31 @@ def test_single_infantry_definition_loads_and_spawns_as_native_ground() -> None:
     assert list(sim.get_unit_health(entity_id)) == [100.0, 100.0]
 
     definition = json.loads(Path(_UNIT).read_text(encoding="utf-8"))
+    assert definition["ground_infantry_endurance"]["max_stamina_units"] == 100.0
+    assert definition["ground_infantry_endurance"]["exhausted_speed_scale"] == 0.25
     assert definition["ground_infantry_capability"] is True
     assert definition["_ground_schema"]["echelon"] == "individual"
     assert definition["_ground_schema"]["platform_family"] == "dismounted_infantry"
+
+
+def test_ground_infantry_endurance_reduces_speed_and_consumes_reserve() -> None:
+    sim = ef_py.SimulationKernel()
+    assert sim.load_database(_DATABASE)
+    sim.set_terrain_type("flat")
+    sim.set_time_step(1.0)
+    entity_id = int(sim.spawn_unit(ef_py.Side.Blue, "Ground_Infantry_Soldier_MVP", 400.0, 100.0, 0.0))
+    command = ef_py.MissionCommand()
+    command.active = True
+    command.cmd_heading_deg = 90.0
+    command.cmd_speed_mps = 10.0
+    command.ground_task_mode = ef_py.GroundTaskMode.MoveStatic
+    sim.set_command_link(entity_id, 0.0, 0.0)
+    sim.set_mission_command(entity_id, command)
+    sim.step()
+    first_speed = float(sim.get_unit_velocity(entity_id)[0])
+    sim.step()
+    second_speed = float(sim.get_unit_velocity(entity_id)[0])
+    assert 0.0 < second_speed < first_speed < 10.0
 
 
 def test_ground_platoon_does_not_enter_infantry_movement_without_authored_capability() -> None:
