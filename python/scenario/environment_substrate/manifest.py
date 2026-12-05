@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -15,25 +14,13 @@ from .components import (
 )
 
 
-def _clone(value: Any) -> Any:
-    return deepcopy(value)
 
 
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _normalized_unique_texts(values: Iterable[Any]) -> tuple[str, ...]:
-    seen: set[str] = set()
-    normalized: list[str] = []
-    for value in values:
-        text = _normalized_text(value)
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        normalized.append(text)
-    return tuple(sorted(normalized))
-
+from python.scenario.normalization import (
+    normalized_text as _normalized_text,
+    normalized_unique_texts as _normalized_unique_texts,
+)
+from python.scenario.normalization import clone_scenario_value as _clone
 
 def _normalize_descriptor_tuple(
     values: Iterable[Any],

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Iterable
 
@@ -10,6 +9,12 @@ from .manifest import EnvironmentManifest, EnvironmentObject
 from .projection import project_manifest_to_world_zone_projection
 from .validation import validate_environment_manifest
 
+
+from python.scenario.normalization import (
+    normalized_text as _normalized_text,
+    normalized_unique_texts as _normalized_unique_texts,
+)
+from python.scenario.normalization import clone_scenario_value as _clone
 
 ENVIRONMENT_SUBSTRATE_DERIVED_PRODUCT_CONTRACT_VERSION = (
     "environment_substrate.g0_m.derived_products.v1"
@@ -30,24 +35,6 @@ HELD_DERIVED_PRODUCT_KINDS = (
 )
 
 
-def _clone(value: Any) -> Any:
-    return deepcopy(value)
-
-
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _normalized_unique_texts(values: Iterable[Any]) -> tuple[str, ...]:
-    seen: set[str] = set()
-    normalized: list[str] = []
-    for value in values:
-        text = _normalized_text(value)
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        normalized.append(text)
-    return tuple(sorted(normalized))
 
 
 def _finite_float(value: Any) -> float | None:
