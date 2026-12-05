@@ -117,6 +117,64 @@ TEST_SUITE("native_world_state_codec") {
               json::parse(current));
     }
 
+    TEST_CASE("Ground Endurance profile and state survive native world round-trip") {
+        SimulationKernel source;
+        SimulationKernel target;
+        REQUIRE(source.load_database("examples/config/database"));
+        const auto unit = source.spawn_unit(Side::Blue, "Ground_Infantry_Soldier_MVP", 10.0, 20.0,
+                                            0.0, 90.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        REQUIRE(unit.is_valid());
+        GroundInfantryEnduranceProfile profile{};
+        profile.max_stamina_units = 80.0;
+        profile.initial_stamina_fraction = 0.5;
+        profile.movement_cost_units_per_m = 0.75;
+        profile.recovery_delay_s = 3.0;
+        auto state = make_ground_infantry_endurance_state(profile);
+        state.stamina_units = 17.25;
+        state.recovery_timer_s = 1.5;
+        state.work_rate_units_per_s = 2.25;
+        state.effective_speed_scale = 0.6;
+        state.exhausted = false;
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world()
+                .entity(unit.id())
+                .set_name("EnduranceFixture")
+                .set<GroundInfantryEnduranceProfile>(profile)
+                .set<GroundInfantryEnduranceState>(state)
+                .set<GroundInfantryWorkSample>(
+                    GroundInfantryWorkSample{.requested_speed_mps = 8.0,
+                                             .applied_speed_mps = 4.8,
+                                             .moved_distance_m = 4.8,
+                                             .terrain_effort_multiplier = 1.35,
+                                             .damage_mobility_scale = 0.4,
+                                             .stance_code = 1,
+                                             .command_active = true,
+                                             .blocked = false});
+        }
+        const auto serialized = runtime::contracts::serialize_native_world_state(source);
+        REQUIRE(target.load_database("examples/config/database"));
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(serialized)));
+        auto lease = target.acquire_world_lease();
+        const auto restored = lease.world().lookup("EnduranceFixture");
+        REQUIRE(restored.is_alive());
+        const auto *restored_profile = restored.get<GroundInfantryEnduranceProfile>();
+        const auto *restored_state = restored.get<GroundInfantryEnduranceState>();
+        const auto *restored_sample = restored.get<GroundInfantryWorkSample>();
+        REQUIRE(restored_profile != nullptr);
+        REQUIRE(restored_state != nullptr);
+        REQUIRE(restored_sample != nullptr);
+        CHECK(restored_profile->max_stamina_units == doctest::Approx(80.0));
+        CHECK(restored_profile->movement_cost_units_per_m == doctest::Approx(0.75));
+        CHECK(restored_state->stamina_units == doctest::Approx(17.25));
+        CHECK(restored_state->recovery_timer_s == doctest::Approx(1.5));
+        CHECK(restored_state->effective_speed_scale == doctest::Approx(0.6));
+        CHECK(restored_sample->applied_speed_mps == doctest::Approx(4.8));
+        CHECK(restored_sample->damage_mobility_scale == doctest::Approx(0.4));
+        CHECK(restored_sample->stance_code == 1);
+        CHECK(restored_sample->command_active);
+    }
+
     TEST_CASE("world serialization preserves identically named ChildOf station children across "
               "multiple aircraft without Flecs name collisions") {
         using json = nlohmann::json;
