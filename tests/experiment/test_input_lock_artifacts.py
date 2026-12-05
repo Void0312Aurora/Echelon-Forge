@@ -25,6 +25,7 @@ from python.experiment.resolved_input_lock import (
 )
 from python.rl.runtime.resolved_input_lock_binding import (
     InputLockBindingError,
+    assert_run_receipt_input_lock_binding,
     load_resolved_input_lock_path,
 )
 
@@ -148,3 +149,42 @@ def test_export_does_not_turn_joined_evidence_into_a_pre_run_projection(tmp_path
             joined_shape, projection_path=projection, native_input_lock_path=payload
         )
     assert not projection.exists() and not payload.exists()
+
+
+def test_runtime_binding_accepts_maintained_receipt_envelope(tmp_path):
+    candidate = _candidate()
+    projection = tmp_path / "resolved.json"
+    payload = tmp_path / "input-lock.json"
+    write_resolved_input_lock_artifacts(
+        candidate, projection_path=projection, native_input_lock_path=payload
+    )
+    receipt = {
+        "canonicalization": "echelon_forge.canonical_json.v2",
+        "domain": "runtime.run-receipt",
+        "envelope_version": "echelon_forge.authority_envelope.v1",
+        "media_type": "application/vnd.echelon-forge.run-receipt.v1+json",
+        "payload": {"inputs": {"artifacts": {"resolved_input_lock": candidate.digest}}},
+        "payload_sha256": "fixture",
+        "signatures": [],
+    }
+    assert_run_receipt_input_lock_binding(load_resolved_input_lock_path(projection), receipt) is None
+
+
+def test_runtime_binding_rejects_receipt_digest_mismatch(tmp_path):
+    candidate = _candidate()
+    projection = tmp_path / "resolved.json"
+    payload = tmp_path / "input-lock.json"
+    write_resolved_input_lock_artifacts(
+        candidate, projection_path=projection, native_input_lock_path=payload
+    )
+    receipt = {
+        "canonicalization": "echelon_forge.canonical_json.v2",
+        "domain": "runtime.run-receipt",
+        "envelope_version": "echelon_forge.authority_envelope.v1",
+        "media_type": "application/vnd.echelon-forge.run-receipt.v1+json",
+        "payload": {"inputs": {"artifacts": {"resolved_input_lock": "0" * 64}}},
+        "payload_sha256": "fixture",
+        "signatures": [],
+    }
+    with pytest.raises(InputLockBindingError, match="receipt_input_binding_mismatch"):
+        assert_run_receipt_input_lock_binding(load_resolved_input_lock_path(projection), receipt)
