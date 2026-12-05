@@ -621,8 +621,8 @@ TEST_SUITE("composition_lifecycle") {
             composition::parse_simulation_composition_manifest_json(requested_fixture);
         REQUIRE(requested.ok());
         CHECK(requested.value().providers.size() == 11);
-        CHECK(requested.value().component_contributions.size() == 91);
-        CHECK(requested.value().system_contributions.size() == 35);
+        CHECK(requested.value().component_contributions.size() == 94);
+        CHECK(requested.value().system_contributions.size() == 37);
 
         std::string requested_with_extra_field = requested_fixture;
         const std::string schema_version = "\"schema_version\":";
@@ -643,10 +643,10 @@ TEST_SUITE("composition_lifecycle") {
         REQUIRE(parsed.ok());
         auto resolved = std::move(parsed).value();
         CHECK(resolved.manifest.providers.size() == 11);
-        CHECK(resolved.manifest.component_contributions.size() == 91);
-        CHECK(resolved.manifest.system_contributions.size() == 35);
+        CHECK(resolved.manifest.component_contributions.size() == 94);
+        CHECK(resolved.manifest.system_contributions.size() == 37);
         CHECK(resolved.provider_construction_order.size() == 11);
-        CHECK(resolved.system_registration_order.size() == 35);
+        CHECK(resolved.system_registration_order.size() == 37);
 
         composition::ProviderCatalog catalog;
         for (const auto &provider_descriptor : resolved.manifest.providers) {
