@@ -78,6 +78,22 @@ double entity_bounding_radius_m(flecs::entity entity, UnitType fallback_type) {
     return default_bounding_radius_m(fallback_type);
 }
 
+double entity_sensor_max_range_m(flecs::entity entity) {
+    double max_range_m = 0.0;
+    const auto include_range = [&max_range_m](double range_m) {
+        max_range_m = std::max(max_range_m, std::max(0.0, range_m));
+    };
+    if (const auto *sensor = entity.get<Sensor>()) {
+        include_range(sensor->max_range);
+    }
+    if (const auto *mounted = entity.get<MountedSensors>()) {
+        for (const auto &mount : mounted->mounts) {
+            include_range(mount.sensor.max_range);
+        }
+    }
+    return max_range_m;
+}
+
 WorldBatchInteractionConfig make_interaction_broadphase_config(std::size_t max_entities_per_world,
                                                                double range_hint_m,
                                                                double max_entity_radius_m) {
@@ -978,10 +994,8 @@ WorldBatchRuntime::get_sensor_candidate_ids_batch(const std::vector<WorldEntityR
                 query.y = transform->y;
                 query.z = transform->z;
             }
-            if (const auto *sensor = entity.get<Sensor>()) {
-                query.range_m = std::max(0.0, sensor->max_range);
-                range_hint_m = std::max(range_hint_m, query.range_m);
-            }
+            query.range_m = entity_sensor_max_range_m(entity);
+            range_hint_m = std::max(range_hint_m, query.range_m);
         }
         queries.push_back(query);
     }
@@ -1125,6 +1139,10 @@ WorldBatchRuntime::get_comm_candidate_ids_batch(const std::vector<WorldEntityRef
         const auto *owner_alliance = owner.is_valid() ? owner.get<Alliance>() : nullptr;
         auto &ids = out[idx];
         ids.erase(std::remove(ids.begin(), ids.end(), refs[idx].entity_id), ids.end());
+        if (owner_link == nullptr || !owner_link->active || owner_alliance == nullptr) {
+            ids.clear();
+            continue;
+        }
         ids.erase(std::remove_if(ids.begin(), ids.end(),
                                  [&](uint64_t candidate_id) {
                                      if (owner_link == nullptr || owner_alliance == nullptr) {
