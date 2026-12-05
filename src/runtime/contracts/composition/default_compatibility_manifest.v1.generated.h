@@ -5,7 +5,7 @@
 
 namespace runtime::composition_contracts::generated {
 
-inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJsonChunks = {
+inline constexpr std::array<std::string_view, 8> kDefaultCompatibilityResolvedJsonChunks = {
     R"EFJSON({
   "manifest": {
     "backend_request": {
@@ -187,6 +187,21 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
         "registration_id": "flecs.component.ground_infantry_capability"
       },
       {
+        "component_id": "GroundInfantryEnduranceProfile",
+        "plugin_id": "builtin.core_runtime",
+        "registration_id": "flecs.component.ground_infantry_endurance_profile"
+      },
+      {
+        "component_id": "GroundInfantryEnduranceState",
+        "plugin_id": "builtin.core_runtime",
+        "registration_id": "flecs.component.ground_infantry_endurance_state"
+      },
+      {
+        "component_id": "GroundInfantryWorkSample",
+        "plugin_id": "builtin.core_runtime",
+        "registration_id": "flecs.component.ground_infantry_work_sample"
+      },
+      {
         "component_id": "GroundPlatformDamageState",
         "plugin_id": "builtin.core_runtime",
         "registration_id": "flecs.component.ground_platform_damage_state"
@@ -234,7 +249,8 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
       {
         "component_id": "KeyEntity",
         "plugin_id": "builtin.core_runtime",
-        "registration_id": "flecs.component.key_entity"
+        "registration_id": "flecs.component)EFJSON",
+    R"EFJSON(.key_entity"
       },
       {
         "component_id": "LaggedCommand",
@@ -253,8 +269,7 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
       },
       {
         "component_id": "Lifetime",
-        "plugin_id": "builtin.co)EFJSON",
-    R"EFJSON(re_runtime",
+        "plugin_id": "builtin.core_runtime",
         "registration_id": "flecs.component.lifetime"
       },
       {
@@ -479,7 +494,8 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
       }
     ],
     "composition_id": "builtin.default_compatibility",
-    "contract_versions": {
+    "contract_versions": )EFJSON",
+    R"EFJSON({
       "composition": "1.0.0",
       "content": "1.0.0",
       "runtime": "1.0.0",
@@ -499,8 +515,7 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
           "kind": "repository_builtin",
           "sha256": null
         },
-        "composition_contract_range": ">=1.0.0 <2)EFJSON",
-    R"EFJSON(.0.0",
+        "composition_contract_range": ">=1.0.0 <2.0.0",
         "configuration": {},
         "conflicts": [],
         "determinism_class": "truth_affecting_deterministic",
@@ -727,7 +742,8 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
       ],
       "truth_affecting_change": "rebuild_scope_generation"
     },
-    "requested_profile": {
+    "request)EFJSON",
+    R"EFJSON(ed_profile": {
       "profile_id": "builtin.default_compatibility",
       "profile_version": "1.0.0"
     },
@@ -746,8 +762,7 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
         "scope": "backend"
       },
       {
-        "cardin)EFJSON",
-    R"EFJSON(ality": "one_per_parent",
+        "cardinality": "one_per_parent",
         "parent_scope": "backend",
         "rebuild_trigger": "batch_resize_or_reconfiguration",
         "scope": "batch"
@@ -970,7 +985,8 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
       },
       {
         "after": [
-          "builtin.system.actuator"
+    )EFJSON",
+    R"EFJSON(      "builtin.system.actuator"
         ],
         "before": [],
         "conflicts": [],
@@ -987,8 +1003,7 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
         "required_capabilities": [],
         "required_components": [],
         "required_services": [
-          "simul)EFJSON",
-    R"EFJSON(ation.environment.model"
+          "simulation.environment.model"
         ],
         "semantic_stage_ids": [],
         "write_state_shards": []
@@ -1230,7 +1245,8 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
         "read_state_shards": [],
         "registration_factory_id": "register_ground_contact_system",
         "required_barriers": [],
-        "required_capabilities": [],
+      )EFJSON",
+    R"EFJSON(  "required_capabilities": [],
         "required_components": [],
         "required_services": [
           "simulation.environment.model"
@@ -1249,8 +1265,7 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
         "executable_node_ids": [],
         "plugin_id": "builtin.core_runtime",
         "provided_components": [],
-        "read_state_shards": )EFJSON",
-    R"EFJSON([],
+        "read_state_shards": [],
         "registration_factory_id": "register_ground_damage_system",
         "required_barriers": [],
         "required_capabilities": [],
@@ -1261,7 +1276,51 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
       },
       {
         "after": [
+          "builtin.system.ground_infantry_movement"
+        ],
+        "before": [],
+        "conflicts": [],
+        "contribution_id": "builtin.system.ground_infantry_endurance_commit",
+        "domain": "ground",
+        "executable_node_ids": [
+          "GroundInfantryEnduranceCommit"
+        ],
+        "plugin_id": "builtin.core_runtime",
+        "provided_components": [],
+        "read_state_shards": [],
+        "registration_factory_id": "register_ground_infantry_endurance_commit_system",
+        "required_barriers": [],
+        "required_capabilities": [],
+        "required_components": [],
+        "required_services": [],
+        "semantic_stage_ids": [],
+        "write_state_shards": []
+      },
+      {
+        "after": [
           "builtin.system.naval_logistics"
+        ],
+        "before": [],
+        "conflicts": [],
+        "contribution_id": "builtin.system.ground_infantry_endurance_prepare",
+        "domain": "ground",
+        "executable_node_ids": [
+          "GroundInfantryEndurancePrepare"
+        ],
+        "plugin_id": "builtin.core_runtime",
+        "provided_components": [],
+        "read_state_shards": [],
+        "registration_factory_id": "register_ground_infantry_endurance_prepare_system",
+        "required_barriers": [],
+        "required_capabilities": [],
+        "required_components": [],
+        "required_services": [],
+        "semantic_stage_ids": [],
+        "write_state_shards": []
+      },
+      {
+        "after": [
+          "builtin.system.ground_infantry_endurance_prepare"
         ],
         "before": [],
         "conflicts": [],
@@ -1439,7 +1498,8 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
         "write_state_shards": []
       },
       {
-        "after": [
+     )EFJSON",
+    R"EFJSON(   "after": [
           "builtin.system.submarine_motion"
         ],
         "before": [],
@@ -1504,8 +1564,7 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
           "simulation.environment.model"
         ],
         "semantic_stage_ids": [],
-        "wr)EFJSON",
-    R"EFJSON(ite_state_shards": []
+        "write_state_shards": []
       },
       {
         "after": [
@@ -1692,8 +1751,9 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
     "builtin.weapon_release.damage_bridge",
     "builtin.weapon_release.service"
   ],
-  "requested_manifest_sha256": "013e3ed1f8581211bcb2ec122186747788edfaf74653967b0b58a38dc212c2e6",
-  "resolved_manifest_sha256": "9e36da474461b910422dfc4197a0b07454d79b600c4271fbf86b47e5eeda2835",
+  "requested_manifest_sha256": "c75ec5329b10f94ed58d9b5aadbe17117f78d8d9a063c2d2e883e17386f08)EFJSON",
+    R"EFJSON(cfa",
+  "resolved_manifest_sha256": "a757e4efaad0b85a4c34eb429de5535d19b1f13c6f8eddfd7d4824cc30d0fb72",
   "resolver_contract_version": "echelon_forge.simulation_composition_resolver.v1",
   "schema_version": "echelon_forge.resolved_simulation_composition.v1",
   "system_registration_order": [
@@ -1731,16 +1791,18 @@ inline constexpr std::array<std::string_view, 7> kDefaultCompatibilityResolvedJs
     "builtin.system.ew",
     "builtin.system.logistics",
     "builtin.system.naval_logistics",
-    "builtin.system.ground_infantry_movement"
+    "builtin.system.ground_infantry_endurance_prepare",
+    "builtin.system.ground_infantry_movement",
+    "builtin.system.ground_infantry_endurance_commit"
   ]
 }
 )EFJSON",
 };
 
 inline constexpr std::string_view kDefaultCompatibilityRequestedSha256 =
-    "013e3ed1f8581211bcb2ec122186747788edfaf74653967b0b58a38dc212c2e6";
+    "c75ec5329b10f94ed58d9b5aadbe17117f78d8d9a063c2d2e883e17386f08cfa";
 inline constexpr std::string_view kDefaultCompatibilityResolvedSha256 =
-    "9e36da474461b910422dfc4197a0b07454d79b600c4271fbf86b47e5eeda2835";
+    "a757e4efaad0b85a4c34eb429de5535d19b1f13c6f8eddfd7d4824cc30d0fb72";
 
 inline constexpr std::string_view kDefaultBackendProfileId = "cpu_exact.reference";
 inline constexpr std::string_view kDefaultBackendProviderId = "builtin.backend.flecs_cpu";
