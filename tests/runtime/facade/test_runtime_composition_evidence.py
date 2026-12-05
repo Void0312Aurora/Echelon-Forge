@@ -82,8 +82,8 @@ def test_realized_scheduler_diagnostics_have_independent_normalized_identity():
     canonical = json.dumps(snapshot["topology"], sort_keys=True, separators=(",", ":"))
     assert snapshot["sha256"] == hashlib.sha256(canonical.encode()).hexdigest()
     installed = snapshot["topology"]["installed_factory_nodes"]
-    assert len({node["owner"] for node in installed}) == 38
-    assert len(installed) > 38
+    assert len({node["owner"] for node in installed}) == 40
+    assert len(installed) > 40
     order = snapshot["topology"]["pipeline_candidate_order"]
     assert order.index("::ClearForces") < order.index("::FlightControl")
     assert result.evidence.executable_graph_sha256 != snapshot["sha256"]

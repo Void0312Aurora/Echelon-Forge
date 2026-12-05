@@ -115,6 +115,7 @@ def _non_ascii_issues(value: Any, path: str = "$") -> list[ValidationIssue]:
 
 
 def _registry_graph() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+  """Read the executable registry and enforce the admitted graph census."""
   import re
 
   source = REGISTRY_PATH.read_text(encoding="utf-8")
