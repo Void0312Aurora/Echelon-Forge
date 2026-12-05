@@ -14,50 +14,41 @@ concurrency:
 
 jobs:
   apply:
-    if: github.event.before == '57c21fb51ff50ca847306e1fd1eada2a11caa14f'
+    # The Policy refactor is already present in this rebased PR branch. The
+    # corrective push is the one-time cleanup trigger; do not replay the stale
+    # pre-rebase bundle against the rebased tree.
+    if: github.event.before == '924d4c9b2a3327c7db907a4b077d724f2a1a91db'
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the bootstrap branch
+      - name: Check out the rebased PR branch
         uses: actions/checkout@v4
         with:
           ref: refactor/universal-policy-abstraction
           fetch-depth: 0
 
-      - name: Reconstruct and verify the prepared Git bundle
-        env:
-          EXPECTED_BASE: 57c21fb51ff50ca847306e1fd1eada2a11caa14f
-          EXPECTED_SOURCE: acbc980afd4e1f3b0d5a81986c5729fb6cc3292f
-          EXPECTED_BUNDLE_SHA256: c574bccbde8a699b39d5c41e9882d9ce688a2926b81f2d394e3b7e188194de82
+      - name: Verify the rebased Policy refactor before cleanup
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          cat .github/refactor/universal-policy-abstraction.bundle.b64.part-* > "$RUNNER_TEMP/policy-refactor.bundle.b64"
-          base64 --decode "$RUNNER_TEMP/policy-refactor.bundle.b64" > "$RUNNER_TEMP/policy-refactor.bundle"
-          printf '%s  %s\n' "$EXPECTED_BUNDLE_SHA256" "$RUNNER_TEMP/policy-refactor.bundle" | sha256sum --check
-          git bundle verify "$RUNNER_TEMP/policy-refactor.bundle"
-          git fetch "$RUNNER_TEMP/policy-refactor.bundle" refs/heads/refactor/universal-policy-abstraction
-          SOURCE_COMMIT="$(git rev-parse FETCH_HEAD)"
-          test "$SOURCE_COMMIT" = "$EXPECTED_SOURCE"
-          test "$(git rev-parse "$SOURCE_COMMIT^")" = "$EXPECTED_BASE"
-          git merge-base --is-ancestor "$EXPECTED_BASE" "$SOURCE_COMMIT"
-          test "$(git diff --name-only "$EXPECTED_BASE" "$SOURCE_COMMIT" | wc -l | tr -d ' ')" = "47"
-          git diff --check "$EXPECTED_BASE" "$SOURCE_COMMIT"
+          test "$(git rev-parse HEAD^)" = "924d4c9b2a3327c7db907a4b077d724f2a1a91db"
+          test -f .github/refactor/universal-policy-abstraction.bundle.b64.part-01
+          test -f python/tasking_contracts/common/decision_registry.py
+          test -f python/tasking_contracts/ground/execution.py
+          ! grep -q 'DecisionModelRegistry' python/tasking_contracts/ground/execution.py
+          git diff --check HEAD^
 
-      - name: Merge the source commit and remove bootstrap payload
-        env:
-          EXPECTED_SOURCE: acbc980afd4e1f3b0d5a81986c5729fb6cc3292f
+      - name: Remove the obsolete bootstrap payload and workflow
         shell: bash
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git merge --no-commit --no-ff "$EXPECTED_SOURCE"
           rm -rf .github/refactor
           rm -f .github/workflows/apply-universal-policy-refactor.yml
           git add -A
-          git commit -m "refactor(policy): adopt universal algorithm-agnostic contract"
+          git commit -m "chore(policy): remove obsolete refactor bootstrap"
           test ! -e .github/refactor
           test ! -e .github/workflows/apply-universal-policy-refactor.yml
-          git diff --check 57c21fb51ff50ca847306e1fd1eada2a11caa14f HEAD
+          git diff --check HEAD^ HEAD
           git push origin HEAD:refs/heads/refactor/universal-policy-abstraction
