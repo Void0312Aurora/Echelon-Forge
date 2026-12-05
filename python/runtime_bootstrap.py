@@ -56,7 +56,13 @@ def _candidate_build_names() -> tuple[str, ...]:
             "build",
             "build-facade-local",
         )
-    return ("build-workshop", "build-gpu", "build", "build-facade-local")
+    return (
+        "build-workshop",
+        "build-gpu",
+        "build",
+        "build-facade-local",
+        "build-ground-endurance",
+    )
 
 
 def _ef_py_artifact_paths(path: str) -> list[str]:
