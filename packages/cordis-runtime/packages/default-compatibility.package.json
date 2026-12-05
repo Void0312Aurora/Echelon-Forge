@@ -30,7 +30,7 @@
       "dependency_id": "profile.bundle",
       "kind": "repository_artifact",
       "path": "profiles/default-compatibility.bundle.json",
-      "sha256": "cff4f384cc7418c92732fa61413a6d2dfc349509aae6fba96841fe62314bc192",
+      "sha256": "ef419127bc3f49ab7ebd9f87571e87e7ce4c42baf8efcb1e48cc2dc9b94a4303",
       "requires": [
         "profile.module"
       ]

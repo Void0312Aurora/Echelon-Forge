@@ -800,6 +800,55 @@ bool parse_ground_infantry_posture_json(const nlohmann::json &src,
     return true;
 }
 
+bool parse_ground_infantry_endurance_json(const nlohmann::json &src,
+                                          GroundInfantryEnduranceProfile *out_profile,
+                                          std::string *error) {
+    if (!out_profile) return false;
+    if (!src.is_object()) {
+        if (error) *error = "ground_infantry_endurance must be an object";
+        return false;
+    }
+    GroundInfantryEnduranceProfile profile{};
+    const auto read_nonnegative = [&](const char *key, double *out) {
+        if (!src.contains(key) || !src[key].is_number()) {
+            if (error)
+                *error = std::string("ground_infantry_endurance.") + key + " must be a number";
+            return false;
+        }
+        const double value = src[key].get<double>();
+        if (!std::isfinite(value) || value < 0.0) {
+            if (error) {
+                *error = std::string("ground_infantry_endurance.") + key +
+                         " must be finite and nonnegative";
+            }
+            return false;
+        }
+        *out = value;
+        return true;
+    };
+    if (!read_nonnegative("max_stamina_units", &profile.max_stamina_units) ||
+        !read_nonnegative("initial_stamina_fraction", &profile.initial_stamina_fraction) ||
+        !read_nonnegative("movement_cost_units_per_m", &profile.movement_cost_units_per_m) ||
+        !read_nonnegative("stand_cost_units_per_s", &profile.stand_cost_units_per_s) ||
+        !read_nonnegative("crouch_cost_units_per_s", &profile.crouch_cost_units_per_s) ||
+        !read_nonnegative("prone_cost_units_per_s", &profile.prone_cost_units_per_s) ||
+        !read_nonnegative("recovery_rate_units_per_s", &profile.recovery_rate_units_per_s) ||
+        !read_nonnegative("recovery_delay_s", &profile.recovery_delay_s) ||
+        !read_nonnegative("exhausted_speed_scale", &profile.exhausted_speed_scale)) {
+        return false;
+    }
+    if (profile.max_stamina_units <= 0.0 || profile.initial_stamina_fraction > 1.0 ||
+        profile.exhausted_speed_scale > 1.0) {
+        if (error) {
+            *error = "ground_infantry_endurance max_stamina_units must be positive, "
+                     "initial_stamina_fraction and exhausted_speed_scale must be at most one";
+        }
+        return false;
+    }
+    *out_profile = profile;
+    return true;
+}
+
 bool parse_unit_type(const std::string &value, UnitType *out_type) {
     if (!out_type) return false;
     // spdlog::info("Parsing unit type: '{}'", value);
@@ -2063,6 +2112,15 @@ bool parse_unit_json(
     def.name = entry.value("name", type_str);
     def.has_ground_infantry_capability = entry.value("ground_infantry_capability", false);
     def.ground_infantry_posture = {};
+    def.has_ground_infantry_endurance = false;
+    def.ground_infantry_endurance = {};
+    if (entry.contains("ground_infantry_endurance")) {
+        if (!parse_ground_infantry_endurance_json(entry["ground_infantry_endurance"],
+                                                  &def.ground_infantry_endurance, error)) {
+            return false;
+        }
+        def.has_ground_infantry_endurance = true;
+    }
     if (entry.contains("ground_infantry_posture")) {
         if (!parse_ground_infantry_posture_json(entry["ground_infantry_posture"],
                                                 &def.ground_infantry_posture, error)) {

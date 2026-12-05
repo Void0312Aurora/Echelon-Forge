@@ -97,6 +97,86 @@ TEST_SUITE("ground_movement") {
         CHECK(velocity.vy == doctest::Approx(0.0));
     }
 
+    TEST_CASE("static hold preserves commanded crouch posture for endurance work") {
+        GroundMovementRig rig;
+        GroundInfantryEnduranceProfile profile{};
+        profile.max_stamina_units = 10.0;
+        profile.crouch_cost_units_per_s = 2.0;
+        profile.recovery_rate_units_per_s = 0.0;
+        rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+        rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
+        rig.unit.set<GroundInfantryWorkSample>({});
+        MissionCommand command{};
+        command.active = true;
+        command.ground_task_mode = GroundTaskMode::OccupyStatic;
+        command.stance = GroundStance::Crouch;
+        rig.unit.set<MissionCommand>(command);
+
+        rig.world.progress(1.0);
+
+        const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
+        CHECK(sample.stance_code == static_cast<int>(GroundStance::Crouch));
+    }
+
+    TEST_CASE("support hold preserves commanded prone posture for endurance work") {
+        GroundMovementRig rig;
+        GroundInfantryEnduranceProfile profile{};
+        profile.max_stamina_units = 10.0;
+        profile.prone_cost_units_per_s = 3.0;
+        profile.recovery_rate_units_per_s = 0.0;
+        rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+        rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
+        rig.unit.set<GroundInfantryWorkSample>({});
+        MissionCommand command{};
+        command.active = true;
+        command.ground_task_mode = GroundTaskMode::SupportStatic;
+        command.stance = GroundStance::Prone;
+        rig.unit.set<MissionCommand>(command);
+
+        rig.world.progress(1.0);
+
+        const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
+        CHECK(sample.stance_code == static_cast<int>(GroundStance::Prone));
+    }
+
+    TEST_CASE("static hold preserves commanded crouch posture for endurance work") {
+        GroundMovementRig rig;
+        GroundInfantryEnduranceProfile profile{};
+        profile.max_stamina_units = 10.0;
+        profile.crouch_cost_units_per_s = 2.0;
+        profile.recovery_rate_units_per_s = 0.0;
+        rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+        rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
+        rig.unit.set<GroundInfantryWorkSample>({});
+        MissionCommand command{};
+        command.active = true;
+        command.ground_task_mode = GroundTaskMode::OccupyStatic;
+        command.stance = GroundStance::Crouch;
+        rig.unit.set<MissionCommand>(command);
+        rig.world.progress(1.0);
+        const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
+        CHECK(sample.stance_code == static_cast<int>(GroundStance::Crouch));
+    }
+
+    TEST_CASE("support hold preserves commanded prone posture for endurance work") {
+        GroundMovementRig rig;
+        GroundInfantryEnduranceProfile profile{};
+        profile.max_stamina_units = 10.0;
+        profile.prone_cost_units_per_s = 3.0;
+        profile.recovery_rate_units_per_s = 0.0;
+        rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+        rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
+        rig.unit.set<GroundInfantryWorkSample>({});
+        MissionCommand command{};
+        command.active = true;
+        command.ground_task_mode = GroundTaskMode::SupportStatic;
+        command.stance = GroundStance::Prone;
+        rig.unit.set<MissionCommand>(command);
+        rig.world.progress(1.0);
+        const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
+        CHECK(sample.stance_code == static_cast<int>(GroundStance::Prone));
+    }
+
     TEST_CASE("static hold projects terrain without changing facing") {
         GroundMovementRig rig;
         rig.unit.set<Transform>({5.0, 2.0, 99.0, 37.0, 0.0, 0.0});
