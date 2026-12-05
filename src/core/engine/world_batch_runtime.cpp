@@ -94,6 +94,23 @@ double entity_sensor_max_range_m(flecs::entity entity) {
     return max_range_m;
 }
 
+const char *unsupported_launch_selector_reason(const LaunchRequest &request) {
+    // The legacy fire_missile API accepts only a shooter and target. Reject
+    // selectors that would otherwise be echoed into the event while silently
+    // ignored by the native API.
+    if (!request.mount_id.empty()) {
+        return "unsupported_mount_id";
+    }
+    if (!request.station_id.empty()) {
+        return "unsupported_station_id";
+    }
+    if (!request.requested_munition_family.empty() &&
+        request.requested_munition_family != "missile") {
+        return "unsupported_munition_family";
+    }
+    return nullptr;
+}
+
 WorldBatchInteractionConfig make_interaction_broadphase_config(std::size_t max_entities_per_world,
                                                                double range_hint_m,
                                                                double max_entity_radius_m) {
@@ -711,6 +728,11 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
                                           ? "missile"
                                           : request.requested_munition_family;
 
+            if (const char *reason = unsupported_launch_selector_reason(request)) {
+                event.rejection_reason = reason;
+                events[item_index] = event;
+                continue;
+            }
             if (!request.has_target_entity || request.target_entity.entity_id == 0) {
                 event.rejection_reason = "target_entity_required";
                 events[item_index] = event;
@@ -721,7 +743,6 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
                 events[item_index] = event;
                 continue;
             }
-
             const flecs::entity munition =
                 world.fire_missile(request.shooter.entity_id, request.target_entity.entity_id);
             if (!munition.is_valid()) {
@@ -732,7 +753,6 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
 
             event.accepted = true;
             event.rejection_reason.clear();
-            event.ammo_delta = -1;
             if (const auto recent = world.export_recent_engagement_events();
                 !recent.launch_events.empty()) {
                 const LaunchEvent &recorded = recent.launch_events.back();
@@ -740,6 +760,7 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
                 event.event_time_s = recorded.event_time_s;
                 event.selected_launcher = recorded.selected_launcher;
                 event.selected_munition = recorded.selected_munition;
+                event.ammo_delta = recorded.ammo_delta;
                 event.cooldown_delta_s = recorded.cooldown_delta_s;
             }
             event.spawned_munition = EngagementEntityRef{
