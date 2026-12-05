@@ -1,9 +1,27 @@
 #include "interfaces/python/bindings_core_detail.h"
 
 #include "core/interfaces/observation.h"
+#include "components/domains/ground/physiology/endurance_ground.h"
 #include "runtime/contracts/engagement_contracts.h"
 
 void bind_core_observation(nb::module_ &m) {
+    nb::class_<GroundInfantryWorkSample>(m, "GroundInfantryWorkSample")
+        .def_ro("requested_speed_mps", &GroundInfantryWorkSample::requested_speed_mps)
+        .def_ro("applied_speed_mps", &GroundInfantryWorkSample::applied_speed_mps)
+        .def_ro("moved_distance_m", &GroundInfantryWorkSample::moved_distance_m)
+        .def_ro("terrain_effort_multiplier", &GroundInfantryWorkSample::terrain_effort_multiplier)
+        .def_ro("damage_mobility_scale", &GroundInfantryWorkSample::damage_mobility_scale)
+        .def_ro("stance_code", &GroundInfantryWorkSample::stance_code)
+        .def_ro("command_active", &GroundInfantryWorkSample::command_active)
+        .def_ro("blocked", &GroundInfantryWorkSample::blocked);
+
+    nb::class_<GroundInfantryEnduranceState>(m, "GroundInfantryEnduranceState")
+        .def_ro("stamina_units", &GroundInfantryEnduranceState::stamina_units)
+        .def_ro("recovery_timer_s", &GroundInfantryEnduranceState::recovery_timer_s)
+        .def_ro("work_rate_units_per_s", &GroundInfantryEnduranceState::work_rate_units_per_s)
+        .def_ro("effective_speed_scale", &GroundInfantryEnduranceState::effective_speed_scale)
+        .def_ro("exhausted", &GroundInfantryEnduranceState::exhausted);
+
     nb::class_<AgentObservation>(m, "AgentObservation")
         .def_ro("sim_time", &AgentObservation::sim_time)
         .def_ro("id", &AgentObservation::id)

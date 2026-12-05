@@ -35,6 +35,7 @@
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "components/domains/ground/physiology/endurance_ground.h"
 
 class IUnitFactory;
 class IEffectsModel;
@@ -269,6 +270,11 @@ class SimulationKernel {
     std::vector<double> get_unit_health(uint64_t entity_id);   // Returns [current, max]
     std::vector<double>
     get_unit_damage_state(uint64_t entity_id); // [mission, mobility, sensor, survivability]
+    [[nodiscard]] bool has_ground_infantry_endurance(uint64_t entity_id) const;
+    [[nodiscard]] GroundInfantryEnduranceState
+    get_ground_infantry_endurance_state(uint64_t entity_id) const;
+    [[nodiscard]] GroundInfantryWorkSample
+    get_ground_infantry_work_sample(uint64_t entity_id) const;
     std::vector<double> debug_get_aircraft_damage_state(
         uint64_t
             entity_id); // [structure, flight_control, hydraulic, hydraulic_pressure, roll_control,

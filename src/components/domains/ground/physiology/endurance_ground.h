@@ -28,6 +28,7 @@ struct GroundInfantryWorkSample {
     double applied_speed_mps = 0.0;
     double moved_distance_m = 0.0;
     double terrain_effort_multiplier = 1.0;
+    double damage_mobility_scale = 1.0;
     int stance_code = 0;
     bool command_active = false;
     bool blocked = false;
