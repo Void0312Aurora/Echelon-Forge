@@ -22,6 +22,9 @@ def test_ground_infantry_unit_is_an_individual_native_ground_schema() -> None:
 
     assert unit["name"] == "Ground_Infantry_Soldier_MVP"
     assert unit["type"] == "Ground"
+    assert unit["ground_infantry_capability"] is True
+    assert unit["ground_infantry_endurance"]["max_stamina_units"] == 100.0
+    assert unit["ground_infantry_endurance"]["exhausted_speed_scale"] == 0.25
     assert schema["service_profile"] == "Army"
     assert schema["tasking_profile"] == "ground"
     assert schema["echelon"] == "individual"
