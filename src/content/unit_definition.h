@@ -16,6 +16,7 @@
 #include "components/combat/common/weapon_common.h"
 #include "components/domains/naval/combat/weapon_naval.h"
 #include "components/domains/ground/ground_capabilities.h"
+#include "components/domains/ground/physiology/endurance_ground.h"
 #include "components/systems/ew.h"
 #include "components/systems/sonar.h"
 #include "components/domains/naval/platform/embarked_air_ops.h"
@@ -236,6 +237,8 @@ struct UnitDefinition {
     bool has_embarked_air_ops = false;
     EmbarkedAirOps embarked_air_ops;
     bool has_ground_infantry_capability = false;
+    bool has_ground_infantry_endurance = false;
+    GroundInfantryEnduranceProfile ground_infantry_endurance{};
     // Authored `ground_infantry_posture` heights; copied onto the spawned
     // GroundInfantryCapability. Zero (unauthored) fails closed in consumers.
     GroundInfantryCapability ground_infantry_posture{};
