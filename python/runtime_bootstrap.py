@@ -55,6 +55,7 @@ def _candidate_build_names() -> tuple[str, ...]:
             "build-gpu",
             "build",
             "build-facade-local",
+            "build-ground-endurance",
         )
     return (
         "build-workshop",

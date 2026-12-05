@@ -61,7 +61,7 @@ def test_runtime_build_dirs_prefers_artifacts_and_linux_order(tmp_path, monkeypa
   monkeypatch.delenv("CMO_BUILD_DIR", raising=False)
   monkeypatch.setattr(runtime, "_is_windows", lambda: False)
 
-  for name in ("build-local-win", "build-workshop", "build-gpu", "build", "build-facade-local"):
+  for name in ("build-local-win", "build-workshop", "build-gpu", "build", "build-facade-local", "build-ground-endurance"):
     (tmp_path / name).mkdir()
   (tmp_path / "build-gpu" / "ef_py.cpython-test.so").write_text("", encoding="utf-8")
 
@@ -88,6 +88,17 @@ def test_runtime_build_dirs_prefers_newest_linux_artifact(tmp_path, monkeypatch)
     str(tmp_path / "build"),
     str(tmp_path / "build-workshop"),
   ]
+
+
+def test_runtime_build_dirs_discovers_ground_endurance_on_windows(tmp_path, monkeypatch) -> None:
+  runtime = importlib.import_module("python.runtime_bootstrap")
+  monkeypatch.delenv("CMO_BUILD_DIR", raising=False)
+  monkeypatch.setattr(runtime, "_is_windows", lambda: True)
+  endurance = tmp_path / "build-ground-endurance"
+  endurance.mkdir()
+  (endurance / "ef_py.cp311-win_amd64.pyd").write_text("", encoding="utf-8")
+
+  assert runtime.build_dirs(str(tmp_path)) == [str(endurance)]
 
 
 def test_runtime_build_dirs_keeps_windows_local_priority(tmp_path, monkeypatch) -> None:
