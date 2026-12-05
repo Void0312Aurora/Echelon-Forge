@@ -221,4 +221,90 @@ TEST_SUITE("native_world_state_codec") {
                         std::runtime_error);
     }
 
+    TEST_CASE("missile guidance and tracker state round-trips losslessly and rejects invalid payloads without mutation") {
+        using json = nlohmann::json;
+        SimulationKernel source;
+        SimulationKernel target;
+        source.reset(71);
+        target.reset(999);
+
+        const auto shooter =
+            source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 5000.0, 0.0, 0.0, 0.0, 0.0, 180.0, 0.0);
+        const auto foe =
+            source.spawn_unit(Side::Red, "Aircraft", 0.0, 6000.0, 5000.0, 180.0, 0.0, 0.0, 0.0, -180.0, 0.0);
+        REQUIRE(shooter.is_valid());
+        REQUIRE(foe.is_valid());
+
+        {
+            auto lease = source.acquire_world_lease();
+            Missile m{};
+            m.attacker_id = shooter.id();
+            m.target_id = foe.id();
+            m.active = true;
+            m.pn_los_rate_source = 1;
+            m.target_kinematics_estimator = 2;
+            m.capture_guidance_mode = 0;
+            m.target_tracker_alpha = 0.42;
+            m.target_tracker_beta = 0.17;
+            m.target_tracker_gamma = 0.05;
+            m.guidance_previous_world_los_valid = true;
+            m.guidance_previous_world_los_x = 0.1;
+            m.guidance_previous_world_los_y = 0.9;
+            m.guidance_previous_world_los_z = -0.2;
+            m.guidance_previous_world_los_time_s = 12.5;
+            m.target_measurement_fresh = true;
+            m.target_measurement_rejected_nonmonotonic = true;
+            m.target_duplicate_measurement_count = 3u;
+            m.target_estimator_update_dt_s = 0.05;
+            m.target_residual_x_m = 1.25;
+            m.target_residual_y_m = -2.5;
+            m.target_residual_z_m = 0.75;
+            m.target_residual_norm_m = 2.8939592256975565;
+
+            lease.world()
+                .entity("TestMissileV5")
+                .add<SimObject>()
+                .set<Transform>({0.0, 500.0, 5000.0, 0.0, 0.0, 0.0})
+                .set<Velocity>({0.0, 600.0, 0.0})
+                .set<Alliance>({Side::Blue})
+                .set<KeyEntity>({UnitType::Missile})
+                .set<Missile>(m);
+        }
+
+        const std::string serialized = runtime::contracts::serialize_native_world_state(source);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(serialized)));
+        {
+            auto lease = target.acquire_world_lease();
+            const auto restored_entity = lease.world().lookup("TestMissileV5");
+            REQUIRE(restored_entity.is_valid());
+            const auto *rm = restored_entity.get<Missile>();
+            REQUIRE(rm != nullptr);
+            CHECK(rm->pn_los_rate_source == 1);
+            CHECK(rm->target_kinematics_estimator == 2);
+            CHECK(rm->capture_guidance_mode == 0);
+            CHECK(rm->target_tracker_alpha == doctest::Approx(0.42));
+            CHECK(rm->target_tracker_beta == doctest::Approx(0.17));
+            CHECK(rm->target_tracker_gamma == doctest::Approx(0.05));
+            CHECK(rm->guidance_previous_world_los_valid);
+            CHECK(rm->guidance_previous_world_los_x == doctest::Approx(0.1));
+            CHECK(rm->guidance_previous_world_los_y == doctest::Approx(0.9));
+            CHECK(rm->guidance_previous_world_los_z == doctest::Approx(-0.2));
+            CHECK(rm->guidance_previous_world_los_time_s == doctest::Approx(12.5));
+            CHECK(rm->target_measurement_fresh);
+            CHECK(rm->target_measurement_rejected_nonmonotonic);
+            CHECK(rm->target_duplicate_measurement_count == 3u);
+            CHECK(rm->target_estimator_update_dt_s == doctest::Approx(0.05));
+            CHECK(rm->target_residual_x_m == doctest::Approx(1.25));
+            CHECK(rm->target_residual_y_m == doctest::Approx(-2.5));
+            CHECK(rm->target_residual_z_m == doctest::Approx(0.75));
+            CHECK(rm->target_residual_norm_m == doctest::Approx(2.8939592256975565));
+        }
+
+        // Invalid payload is rejected before mutating the target world.
+        const std::string before_invalid = runtime::contracts::serialize_native_world_state(target);
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(target, to_bytes("{not-json")));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(target)) ==
+              json::parse(before_invalid));
+    }
+
 } // TEST_SUITE

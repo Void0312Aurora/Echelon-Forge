@@ -164,6 +164,47 @@ namespace {
             X(near_miss_scale) X(direct_hit_scale)
 // clang-format on
 
+#define EF_P4B_MISSILE_V5_INT_FIELDS(X)                                                            \
+    X(pn_los_rate_source) X(target_kinematics_estimator) X(capture_guidance_mode)
+
+#define EF_P4B_MISSILE_V5_DOUBLE_FIELDS(X)                                                         \
+    X(target_tracker_alpha) X(target_tracker_beta) X(target_tracker_gamma)                         \
+        X(guidance_previous_world_los_x) X(guidance_previous_world_los_y)                          \
+            X(guidance_previous_world_los_z) X(guidance_previous_world_los_time_s)                 \
+                X(target_estimator_update_dt_s) X(target_residual_x_m) X(target_residual_y_m)      \
+                    X(target_residual_z_m) X(target_residual_norm_m)
+
+#define EF_P4B_MISSILE_V5_BOOL_FIELDS(X)                                                           \
+    X(guidance_previous_world_los_valid) X(target_measurement_fresh)                               \
+        X(target_measurement_rejected_nonmonotonic)
+
+#define EF_COUNT_FIELD(name) + 1u
+constexpr std::size_t kMissileV3FieldCount =
+    6u EF_P4B_MISSILE_DOUBLE_FIELDS(EF_COUNT_FIELD) EF_P4B_MISSILE_BOOL_FIELDS(EF_COUNT_FIELD)
+        EF_P4B_MISSILE_STRING_FIELDS(EF_COUNT_FIELD)
+            EF_P4B_MISSILE_VECTOR_FIELDS(EF_COUNT_FIELD) +
+    4u;
+constexpr std::size_t kMissileV4FieldCount = kMissileV3FieldCount + 3u;
+constexpr std::size_t kMissileV5FieldCount =
+    kMissileV4FieldCount EF_P4B_MISSILE_V5_INT_FIELDS(EF_COUNT_FIELD)
+        EF_P4B_MISSILE_V5_DOUBLE_FIELDS(EF_COUNT_FIELD)
+            EF_P4B_MISSILE_V5_BOOL_FIELDS(EF_COUNT_FIELD) +
+    1u; // target_duplicate_measurement_count
+constexpr std::size_t kWarheadProfileFieldCount = 19u;
+constexpr std::size_t kFuzeProfileFieldCount = 8u;
+constexpr std::size_t kComponentDamageV3FieldCount = 13u;
+constexpr std::size_t kComponentDamageV2FieldCount = 12u;
+constexpr std::size_t kDamageComponentFieldCount = 26u;
+constexpr std::size_t kVulnerabilityRowFieldCount =
+    0u EF_P4B_VULNERABILITY_ROW_STRING_FIELDS(EF_COUNT_FIELD)
+        EF_P4B_VULNERABILITY_ROW_DOUBLE_FIELDS(EF_COUNT_FIELD)
+            EF_P4B_VULNERABILITY_ROW_BOOL_FIELDS(EF_COUNT_FIELD);
+constexpr std::size_t kAircraftVulnerabilityProfileFieldCount =
+    2u EF_P4B_VULNERABILITY_PROFILE_STRING_FIELDS(EF_COUNT_FIELD)
+        EF_P4B_VULNERABILITY_PROFILE_BOOL_FIELDS(EF_COUNT_FIELD)
+            EF_P4B_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_COUNT_FIELD);
+#undef EF_COUNT_FIELD
+
 std::vector<std::uint8_t> bytes(std::string value) {
     return {value.begin(), value.end()};
 }
@@ -256,7 +297,7 @@ bool decode_f64_vector(const nlohmann::json &encoded, std::vector<double> *value
 
 nlohmann::json encode_missile(const Missile &missile) {
     nlohmann::json encoded{
-        {"schema", "missile-runtime.v4"},     {"attacker_id", missile.attacker_id},
+        {"schema", "missile-runtime.v5"},     {"attacker_id", missile.attacker_id},
         {"target_id", missile.target_id},     {"rng_state", missile.rng_state},
         {"seeker_mode", missile.seeker_mode}, {"autopilot_order", missile.autopilot_order},
     };
@@ -276,6 +317,16 @@ nlohmann::json encode_missile(const Missile &missile) {
     encoded["seeker_resolution_cell_m"] = f64_bits(missile.seeker_resolution_cell_m);
     // Stable serials, not ECS ids: they are logical identity and need no remap.
     encoded["evaluated_decoy_serials"] = missile.evaluated_decoy_serials;
+#define EF_ENCODE_V5_INT(name) encoded[#name] = missile.name;
+    EF_P4B_MISSILE_V5_INT_FIELDS(EF_ENCODE_V5_INT)
+#undef EF_ENCODE_V5_INT
+#define EF_ENCODE_V5_DOUBLE(name) encoded[#name] = f64_bits(missile.name);
+    EF_P4B_MISSILE_V5_DOUBLE_FIELDS(EF_ENCODE_V5_DOUBLE)
+#undef EF_ENCODE_V5_DOUBLE
+#define EF_ENCODE_V5_BOOL(name) encoded[#name] = missile.name;
+    EF_P4B_MISSILE_V5_BOOL_FIELDS(EF_ENCODE_V5_BOOL)
+#undef EF_ENCODE_V5_BOOL
+    encoded["target_duplicate_measurement_count"] = missile.target_duplicate_measurement_count;
 
     auto &ekf_state = encoded["ekf_state"];
     ekf_state = {{"initialized", missile.ekf_state.initialized},
@@ -338,10 +389,12 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
     }
     const std::string schema = encoded.value("schema", "");
     const bool legacy_v3 = schema == "missile-runtime.v3";
-    const bool current_v4 = schema == "missile-runtime.v4";
-    const std::size_t current_field_count = encode_missile(Missile{}).size();
-    const std::size_t expected_field_count = current_field_count - (legacy_v3 ? 3 : 0);
-    if ((!legacy_v3 && !current_v4) || encoded.size() != expected_field_count) {
+    const bool legacy_v4 = schema == "missile-runtime.v4";
+    const bool current_v5 = schema == "missile-runtime.v5";
+    const std::size_t expected_field_count =
+        legacy_v3 ? kMissileV3FieldCount
+                  : (legacy_v4 ? kMissileV4FieldCount : kMissileV5FieldCount);
+    if ((!legacy_v3 && !legacy_v4 && !current_v5) || encoded.size() != expected_field_count) {
         return false;
     }
     Missile candidate{};
@@ -389,6 +442,20 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
                 candidate.evaluated_decoy_serials.push_back(serial.get<std::uint64_t>());
             }
         }
+        if (current_v5) {
+#define EF_DECODE_V5_INT(name) candidate.name = encoded.at(#name).get<int>();
+            EF_P4B_MISSILE_V5_INT_FIELDS(EF_DECODE_V5_INT)
+#undef EF_DECODE_V5_INT
+#define EF_DECODE_V5_DOUBLE(name)                                                                  \
+    if (!decode_f64_bits(encoded.at(#name), &candidate.name)) return false;
+            EF_P4B_MISSILE_V5_DOUBLE_FIELDS(EF_DECODE_V5_DOUBLE)
+#undef EF_DECODE_V5_DOUBLE
+#define EF_DECODE_V5_BOOL(name) candidate.name = encoded.at(#name).get<bool>();
+            EF_P4B_MISSILE_V5_BOOL_FIELDS(EF_DECODE_V5_BOOL)
+#undef EF_DECODE_V5_BOOL
+            candidate.target_duplicate_measurement_count =
+                encoded.at("target_duplicate_measurement_count").get<std::uint32_t>();
+        }
 
         const auto &ekf_state = encoded.at("ekf_state");
         if (!only_object_keys(ekf_state, {"initialized", "last_predict_time_s", "x", "P"}) ||
@@ -430,7 +497,7 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
 #undef EF_DECODE_EKF_PARAM
         const auto &warhead = encoded.at("warhead_profile");
         if (!warhead.is_object() ||
-            warhead.size() != encode_missile(Missile{}).at("warhead_profile").size()) {
+            warhead.size() != kWarheadProfileFieldCount) {
             return false;
         }
         candidate.warhead_profile.family = warhead.at("family").get<std::string>();
@@ -459,7 +526,7 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
         candidate.warhead_profile.provenance = warhead.at("provenance").get<std::string>();
         const auto &fuze = encoded.at("fuze_profile");
         if (!fuze.is_object() ||
-            fuze.size() != encode_missile(Missile{}).at("fuze_profile").size()) {
+            fuze.size() != kFuzeProfileFieldCount) {
             return false;
         }
         candidate.fuze_profile.type = fuze.at("type").get<std::string>();
@@ -584,8 +651,7 @@ bool decode_component_damage(const nlohmann::json &encoded, ComponentDamageState
     const bool is_v2 = schema == "component-damage-state.v2";
     const bool is_v3 = schema == "component-damage-state.v3";
     if ((!is_v2 && !is_v3) ||
-        encoded.size() != (is_v3 ? encode_component_damage(ComponentDamageState{}).size()
-                                 : encode_component_damage(ComponentDamageState{}).size() - 1) ||
+        encoded.size() != (is_v3 ? kComponentDamageV3FieldCount : kComponentDamageV2FieldCount) ||
         (is_v3 ? !only_object_keys(
                      encoded, {"schema", "structural_topology_profile", "component_integrity",
                                "component_redundancy_group", "component_system",
@@ -749,7 +815,7 @@ bool decode_triplet(const nlohmann::json &encoded, std::array<double, 3> *values
 
 bool decode_damage_component(const nlohmann::json &encoded, DamageComponent *component) {
     if (component == nullptr || !encoded.is_object() ||
-        encoded.size() != encode_damage_component(DamageComponent{}).size()) {
+        encoded.size() != kDamageComponentFieldCount) {
         return false;
     }
     DamageComponent candidate;
@@ -916,7 +982,7 @@ nlohmann::json encode_vulnerability_row(const AircraftVulnerabilityEvidenceRow &
 bool decode_vulnerability_row(const nlohmann::json &encoded,
                               AircraftVulnerabilityEvidenceRow *row) {
     if (row == nullptr || !encoded.is_object() ||
-        encoded.size() != encode_vulnerability_row(AircraftVulnerabilityEvidenceRow{}).size()) {
+        encoded.size() != kVulnerabilityRowFieldCount) {
         return false;
     }
     AircraftVulnerabilityEvidenceRow candidate;
@@ -960,7 +1026,7 @@ bool decode_aircraft_vulnerability(const nlohmann::json &encoded,
                                    AircraftVulnerabilityProfile *profile) {
     if (profile == nullptr || !encoded.is_object() ||
         encoded.value("schema", "") != "aircraft-vulnerability.v2" ||
-        encoded.size() != encode_aircraft_vulnerability(AircraftVulnerabilityProfile{}).size()) {
+        encoded.size() != kAircraftVulnerabilityProfileFieldCount) {
         return false;
     }
     AircraftVulnerabilityProfile candidate;
@@ -1273,8 +1339,7 @@ static bool identity_covers_serials(const nlohmann::json &document,
     return true;
 }
 
-std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
-    auto lock = kernel.acquire_composition_operation();
+std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel) {
     kernel.ensure_active("state_transfer_export_world");
     // Register transfer reflection lazily so the ordinary simulation path
     // keeps its stable entity-id allocation. State-transfer admission owns
@@ -1587,6 +1652,11 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     return document.dump();
 }
 
+std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
+    auto lock = kernel.acquire_composition_operation();
+    return serialize_world_locked(kernel);
+}
+
 static bool validate_component_payload(ecs_world_t *world, std::string_view component_name,
                                        const nlohmann::json &decoded_value) {
     if (world == nullptr) {
@@ -1691,165 +1761,15 @@ static bool normalize_legacy_ecs_sensors(nlohmann::json &document) {
     return true;
 }
 
-// ECS truth migration implementation: normalize_legacy_ship_reflection
-// N-1 used a rate limit at max(1 m/s, economic speed or declared maximum).
-// Preserve that reference circle; the old low-speed rate floor has no physical
-// equivalent in the new law. T'=1 is a migration default, not trial calibration;
-// sigma=1 preserves the old law's absence of a steady-turn speed penalty.
-static bool normalize_legacy_ship_reflection(nlohmann::json &ship) {
-    if (!ship.is_object()) return false;
-    if (!ship.contains("max_turn_rate_deg_s") && !ship.contains("low_speed_turn_factor")) {
-        return true;
-    }
-    for (const char *key : {"max_turn_rate_deg_s", "low_speed_turn_factor", "economical_speed_mps",
-                            "max_speed_mps"}) {
-        if (!ship.contains(key) || !ship[key].is_number() ||
-            !std::isfinite(ship[key].get<double>()))
-            return false;
-    }
-    for (const char *key :
-         {"steady_turning_diameter_m", "nomoto_time_constant", "steady_turn_speed_ratio"}) {
-        if (ship.contains(key)) return false;
-    }
-    const double economic_speed = ship["economical_speed_mps"].get<double>();
-    const double maximum_speed = ship["max_speed_mps"].get<double>();
-    const double turn_rate = ship["max_turn_rate_deg_s"].get<double>();
-    if (economic_speed < 0 || maximum_speed < 0 || turn_rate < 0) return false;
-    const double reference = std::max(1.0, economic_speed > 0 ? economic_speed : maximum_speed);
-    const double diameter =
-        turn_rate > 0 ? 2.0 * reference / (turn_rate * (std::numbers::pi_v<double> / 180.0)) : 0.0;
-    if (!std::isfinite(diameter) || (turn_rate > 0 && diameter <= 0)) return false;
-    ship.erase("max_turn_rate_deg_s");
-    ship.erase("low_speed_turn_factor");
-    ship["steady_turning_diameter_m"] = diameter;
-    ship["nomoto_time_constant"] = 1.0;
-    ship["steady_turn_speed_ratio"] = 1.0;
-    return true;
-}
-
-// ECS truth migration implementation: normalize_legacy_ecs_ships
-static bool normalize_legacy_ecs_ships(nlohmann::json &document) {
-    if (!only_object_keys(document, {"results", "child_of", "identity"}) ||
-        !document.contains("results") || !document["results"].is_array() ||
-        !document.contains("child_of") || !document["child_of"].is_array())
-        return false;
-    for (auto &result : document["results"]) {
-        if (!result.is_object() || !result.contains("components") ||
-            !result["components"].is_object())
-            return false;
-        auto &components = result["components"];
-        if (!components.contains("ShipPlatform")) continue;
-        auto &ship = components["ShipPlatform"];
-        const bool legacy =
-            ship.contains("max_turn_rate_deg_s") || ship.contains("low_speed_turn_factor");
-        if (!normalize_legacy_ship_reflection(ship)) return false;
-        // Restore bypasses DefaultUnitFactory, so only an admitted legacy hull
-        // gets its missing yaw state seeded. Current states and existing yaw
-        // components remain untouched and are still strictly decoded.
-        if (legacy && !components.contains("AngularVelocity")) {
-            components["AngularVelocity"] = {{"p", 0.0}, {"q", 0.0}, {"r", 0.0}};
-        }
-    }
-    return true;
-}
-
-// ECS truth migration implementation: normalize_legacy_ecs_aero_tuning
-static bool normalize_legacy_ecs_aero_tuning(nlohmann::json &document) {
-    if (!document.is_object() || !document.contains("results") || !document["results"].is_array())
-        return false;
-    const AeroTuning defaults;
-    for (auto &result : document["results"]) {
-        if (!result.is_object() || !result.contains("components") ||
-            !result["components"].is_object())
-            return false;
-        auto &components = result["components"];
-        if (!components.contains("AeroTuning")) continue;
-        auto &tuning = components["AeroTuning"];
-        if (!tuning.is_object()) return false;
-        const std::array<std::pair<const char *, double>, 5> fields{{
-            {"flap_lift_coefficient_per_full_deflection",
-             defaults.flap_lift_coefficient_per_full_deflection},
-            {"stores_drag_coefficient_per_drag_index",
-             defaults.stores_drag_coefficient_per_drag_index},
-            {"landing_gear_drag_coefficient_per_extension",
-             defaults.landing_gear_drag_coefficient_per_extension},
-            {"speedbrake_drag_coefficient_per_full_extension",
-             defaults.speedbrake_drag_coefficient_per_full_extension},
-            {"flaps_drag_coefficient_per_full_deflection",
-             defaults.flaps_drag_coefficient_per_full_deflection},
-        }};
-        for (const auto &[name, value] : fields) {
-            if (!tuning.contains(name)) tuning[name] = value;
-        }
-    }
-    return true;
-}
-
-// ECS truth migration implementation: normalize_legacy_ecs_identity
-static bool normalize_legacy_ecs_identity(nlohmann::json &document, std::uint64_t episode_seed) {
-    if (!document.is_object() || !document.contains("results") || !document["results"].is_array())
-        return false;
-    if (document.contains("identity")) return false; // N-1 producers never wrote it
-    std::uint64_t max_serial = 0;
-    for (const auto &result : document["results"]) {
-        if (!result.is_object() || !result.contains("components") ||
-            !result["components"].is_object())
-            return false;
-        const auto &components = result["components"];
-        if (!components.contains("StableEntitySerial")) continue;
-        const auto &serial = components["StableEntitySerial"];
-        if (!serial.is_object() || !serial.contains("value") ||
-            !serial["value"].is_number_unsigned())
-            return false;
-        max_serial = std::max(max_serial, serial["value"].get<std::uint64_t>());
-    }
-    document["identity"] = encode_stable_identity(
-        StableIdentityState{.next_serial = max_serial + 1, .episode_seed = episode_seed});
-    return true;
-}
-
-// ECS truth migration implementation: normalize_legacy_ecs_ground_commands
-static bool normalize_legacy_ecs_ground_commands(nlohmann::json &document) {
-    if (!document.is_object() || !document.contains("results") || !document["results"].is_array())
-        return false;
-    for (auto &result : document["results"]) {
-        if (!result.is_object() || !result.contains("components") ||
-            !result["components"].is_object())
-            return false;
-        auto &components = result["components"];
-        const auto add_stance = [](nlohmann::json &ground) {
-            if (!ground.is_object()) return false;
-            if (!ground.contains("stance")) ground["stance"] = 0; // legacy producer implied Stand
-            return true;
-        };
-        if (components.contains("MissionCommandGround") &&
-            !add_stance(components["MissionCommandGround"]))
-            return false;
-        if (components.contains("MissionCommand")) {
-            auto &command = components["MissionCommand"];
-            if (!command.is_object() || !command.contains("ground") ||
-                !add_stance(command["ground"]))
-                return false;
-        }
-    }
-    return true;
-}
-
 bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                                           const std::vector<std::uint8_t> &payload) {
-    // Validate and stage the complete document before mutating the live ECS.
-    // A defensive pre-image lets the fault-injection edges below restore the
-    // exact source world if Flecs rejects a mutation after deletion/creation.
+    // Validate the complete document before mutating the live ECS or capturing
+    // a rollback pre-image, so rejected payloads pay zero serialization cost
+    // and pre-image capture happens under the same composition lock.
     static thread_local bool rollback_in_progress = false;
     const bool rollback_enabled = !rollback_in_progress;
     std::vector<std::uint8_t> before_payload;
-    if (rollback_enabled) {
-        try {
-            before_payload = bytes(serialize_world(kernel));
-        } catch (...) {
-            return false;
-        }
-    }
+    bool mutated = false;
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_world");
     const bool restored = [&]() {
@@ -1991,6 +1911,14 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                 }
             }
         }
+        if (rollback_enabled) {
+            try {
+                before_payload = bytes(serialize_world_locked(kernel));
+            } catch (...) {
+                return false;
+            }
+        }
+        mutated = true;
         kernel.ecs.delete_with<SimObject>();
         std::vector<flecs::entity> entities;
         entities.reserve(document.at("results").size());
@@ -2130,7 +2058,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         kernel.world_state_mutated_ = true;
         return true;
     }();
-    if (!restored && rollback_enabled) {
+    if (!restored && mutated && rollback_enabled) {
         rollback_in_progress = true;
         lock.unlock();
         try {
