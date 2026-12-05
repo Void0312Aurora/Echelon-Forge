@@ -89,6 +89,20 @@ def test_ground_infantry_endurance_reduces_speed_and_consumes_reserve() -> None:
     assert 0.0 < second_speed < first_speed < 10.0
 
 
+def test_ground_infantry_exposes_narrow_endurance_state_view() -> None:
+    sim = ef_py.SimulationKernel()
+    assert sim.load_database(_DATABASE)
+    sim.set_terrain_type("flat")
+    entity_id = int(sim.spawn_unit(ef_py.Side.Blue, "Ground_Infantry_Soldier_MVP", 400.0, 100.0, 0.0))
+
+    assert sim.has_ground_infantry_endurance(entity_id)
+    state = sim.get_ground_infantry_endurance_state(entity_id)
+    sample = sim.get_ground_infantry_work_sample(entity_id)
+    assert state.stamina_units == pytest.approx(100.0)
+    assert state.effective_speed_scale == pytest.approx(1.0)
+    assert sample.damage_mobility_scale == pytest.approx(1.0)
+
+
 def test_ground_platoon_does_not_enter_infantry_movement_without_authored_capability() -> None:
     sim = ef_py.SimulationKernel()
     assert sim.load_database(_DATABASE)

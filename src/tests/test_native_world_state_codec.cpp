@@ -148,6 +148,7 @@ TEST_SUITE("native_world_state_codec") {
                                              .applied_speed_mps = 4.8,
                                              .moved_distance_m = 4.8,
                                              .terrain_effort_multiplier = 1.35,
+                                             .damage_mobility_scale = 0.4,
                                              .stance_code = 1,
                                              .command_active = true,
                                              .blocked = false});
@@ -170,6 +171,7 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(restored_state->recovery_timer_s == doctest::Approx(1.5));
         CHECK(restored_state->effective_speed_scale == doctest::Approx(0.6));
         CHECK(restored_sample->applied_speed_mps == doctest::Approx(4.8));
+        CHECK(restored_sample->damage_mobility_scale == doctest::Approx(0.4));
         CHECK(restored_sample->stance_code == 1);
         CHECK(restored_sample->command_active);
     }

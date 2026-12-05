@@ -1,6 +1,6 @@
 # Ground 单兵体能与运动耦合 ADR
 
-- **状态：** proposed
+- **状态：** Phase 2 进行中
 - **负责人：** architecture/ground-endurance
 - **核验日期：** 2026-12-05
 
