@@ -26,6 +26,7 @@ This directory retains the active cross-domain technical contracts and Architect
 - [Structural Breakup Topology Contract](structural_breakup_topology_contract.md) ([中文](structural_breakup_topology_contract.zh.md))
 - [Submarine Damage Mobility Contract](submarine_damage_mobility_contract.md) ([中文](submarine_damage_mobility_contract.zh.md))
 - [Ground Progressive Damage Contract](ground_progressive_damage_contract.md) ([中文](ground_progressive_damage_contract.zh.md))
+- [Ground Infantry Endurance and Movement Coupling ADR](ground_infantry_endurance_adr.md) ([中文](ground_infantry_endurance_adr.zh.md))
 
 ## Architecture Decision Records (ADRs)
 
