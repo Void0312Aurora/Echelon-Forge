@@ -102,9 +102,11 @@ class GroundInfantryObjectiveTask:
     hold_task_mode: str = "occupy_static"
     stance: str = "stand"
     speed_fraction: float = 1.0
+    # Keep route_intent in its historical positional slot. New policy
+    # selectors are appended so existing task constructors remain compatible.
+    route_intent: str = GROUND_DIRECT_ROUTE_INTENT
     pace_profile: str = "normal"
     situation: str = "routine"
-    route_intent: str = GROUND_DIRECT_ROUTE_INTENT
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "objective_xy_m", _point(self.objective_xy_m, name="objective_xy_m"))
