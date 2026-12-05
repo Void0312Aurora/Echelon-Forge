@@ -134,7 +134,7 @@ def run_demo(
             DecisionRuntimeAgent(
                 DecisionRuntimeAgentSpec(
                     agent_id=f"air-combat-ew-cooperative-{name.lower()}",
-                    model_id=AIR_SCRIPTED_COMBAT_EW_MODEL_ID,
+                    policy_id=AIR_SCRIPTED_COMBAT_EW_MODEL_ID,
                     domain="air",
                     role_id=AIR_COMBAT_EW_ROLE_ID,
                     authority_scope="air_weapons_c2_ew_response",
@@ -142,7 +142,7 @@ def run_demo(
                 AIR_SCRIPTED_MODEL_REGISTRY.create_for(
                     domain="air",
                     role_id=AIR_COMBAT_EW_ROLE_ID,
-                    model_id=AIR_SCRIPTED_COMBAT_EW_MODEL_ID,
+                    policy_id=AIR_SCRIPTED_COMBAT_EW_MODEL_ID,
                     action_dim=AIR_EW_HYBRID_V2_ACTION_DIM,
                     max_rwr=4,
                     dt=0.05,

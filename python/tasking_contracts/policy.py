@@ -1,8 +1,8 @@
 """Contract-based Policy admission pilot.
 
-Policy categories are author metadata only.  Field/action compatibility and
-Agent authority are supplied by their owning catalogues and binding; this
-module does not import Gym/SB3 or alter the legacy DecisionModel lifecycle.
+Policy is one algorithm-agnostic decision protocol. Field/action compatibility
+and Agent authority are supplied by their owning catalogues and binding; this
+module does not import Gym/SB3 or depend on a particular implementation stack.
 """
 
 from __future__ import annotations
@@ -11,7 +11,36 @@ from dataclasses import dataclass, field
 import hashlib
 import math
 import string
-from typing import Any, Callable, Mapping, Sequence
+from types import MappingProxyType
+from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+
+@runtime_checkable
+class Policy(Protocol):
+    """Algorithm-agnostic decision component consumed by an Agent runtime.
+
+    Implementations may use any algorithm, framework, language bridge or
+    external service. The core contract is lifecycle plus an opaque
+    observation-to-output transformation; domain owners define payloads and
+    validate effects at their action endpoints.
+    """
+
+    def reset(self, *, context: Any) -> None: ...
+
+    def decide(self, *, observation: Any, context: Any, dt: float) -> Any: ...
+
+    def close(self) -> None: ...
+
+
+def _freeze_metadata(value: Any) -> Any:
+    """Take an immutable snapshot of ordinary metadata containers."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({str(key): _freeze_metadata(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_metadata(item) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_freeze_metadata(item) for item in value)
+    return value
+
 
 SCHEMA_VERSION = "echelon_forge.policy_contract.v1"
 CHECKPOINT_SCHEMA_VERSION = "echelon_forge.policy_checkpoint_binding.v1"
@@ -28,6 +57,7 @@ class FieldSpec:
     frame: str | None = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "shape", tuple(self.shape))
         if not self.name.strip() or not self.schema.strip():
             raise ValueError("field name and schema are required")
         if any(isinstance(dim, bool) or not isinstance(dim, int) or dim < 0 for dim in self.shape):
@@ -45,6 +75,8 @@ class ObservationContract:
     optional: tuple[FieldSpec, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "required", tuple(self.required))
+        object.__setattr__(self, "optional", tuple(self.optional))
         if not self.view_ref.strip() or self.major < 0 or self.minor < 0:
             raise ValueError("observation view identity/version is invalid")
         names = [field.name for field in self.required + self.optional]
@@ -208,21 +240,27 @@ class _AdmissionValidationToken:
 
 @dataclass(frozen=True)
 class PolicyDescriptor:
+    """Stable Policy identity and owner-negotiated I/O contract.
+
+    Algorithm taxonomy is deliberately absent. Optional metadata is opaque to
+    admission, selection, dispatch and authorization.
+    """
+
     policy_id: str
     version: str
-    categories: tuple[str, ...]
     observation: ObservationContract
     action: ActionContract
     stateful: bool = False
     decision_period_s: float | None = None
-    legacy_model_kind: str | None = None
     checkpoint: PolicyCheckpoint | None = None
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.policy_id.strip() or not self.version.strip():
             raise ValueError("policy identity is required")
-        if any(not category.strip() for category in self.categories):
-            raise ValueError("policy categories must be non-empty strings")
+        if not isinstance(self.metadata, Mapping):
+            raise TypeError("policy metadata must be a mapping")
+        object.__setattr__(self, "metadata", _freeze_metadata(self.metadata))
         if self.decision_period_s is not None and (
             not math.isfinite(self.decision_period_s) or self.decision_period_s <= 0
         ):
@@ -254,6 +292,18 @@ class AgentBinding:
     allowed_source_layers: frozenset[str]
     allowed_action_interfaces: frozenset[str]
     allowed_authority_scopes: frozenset[str]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.role_id, str) or not self.role_id.strip():
+            raise ValueError("agent binding role_id must be non-empty")
+        object.__setattr__(self, "role_id", self.role_id.strip())
+        for name in (
+            "allowed_source_layers", "allowed_action_interfaces", "allowed_authority_scopes"
+        ):
+            values = frozenset(str(value).strip() for value in getattr(self, name))
+            if any(not value for value in values):
+                raise ValueError(f"agent binding {name} must contain non-empty values")
+            object.__setattr__(self, name, values)
 
 
 @dataclass(frozen=True)
@@ -456,11 +506,6 @@ class PolicyRuntimeBinding:
             action_authorizer=action_authorizer,
             action_projector=action_projector,
         )
-
-    @property
-    def model_kind(self) -> str | None:
-        value = getattr(self.model, "model_kind", getattr(self.model, "_decision_model_kind", None))
-        return None if value is None else str(value)
 
     def validate_agent_binding(self, *, role_id: str, authority_scope: str) -> None:
         """Reject reuse under a runtime role/scope other than the admitted owner."""
@@ -756,25 +801,16 @@ def validate_policy_action(
 def select_policy(
     policies: Mapping[str, PolicyDescriptor],
     *,
-    policy_ref: str | None = None,
-    categories: frozenset[str] = frozenset(),
-    legacy_model_kind: str | None = None,
+    policy_ref: str,
 ) -> PolicyDescriptor:
-    """Resolve metadata supplied by an existing registry; never import code."""
-    candidates = (
-        [policies[policy_ref]]
-        if policy_ref in policies
-        else ([] if policy_ref else list(policies.values()))
-    )
-    candidates = [p for p in candidates if categories.issubset(p.categories)]
-    if not candidates:
+    """Resolve a Policy by stable identity; compatibility is checked by admission."""
+    key = str(policy_ref).strip()
+    if not key:
         raise ValueError("policy.selection_missing")
-    if len(candidates) != 1:
-        raise ValueError("policy.selection_ambiguous")
-    selected = candidates[0]
-    if legacy_model_kind is not None and selected.legacy_model_kind != legacy_model_kind:
-        raise ValueError("policy.legacy_model_kind_mismatch")
-    return selected
+    try:
+        return policies[key]
+    except KeyError as exc:
+        raise ValueError("policy.selection_missing") from exc
 
 
 def project_policy_observation(
@@ -825,6 +861,7 @@ __all__ = [
     "AgentBinding",
     "FieldSpec",
     "ObservationContract",
+    "Policy",
     "PolicyAdmission",
     "PolicyCheckpoint",
     "PolicyCheckpointLoadError",

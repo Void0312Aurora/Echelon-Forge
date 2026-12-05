@@ -156,7 +156,7 @@ def _run_episode(
 
     spec = DecisionRuntimeAgentSpec(
         agent_id=_AGENT_ID,
-        model_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
+        policy_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
         domain="ground",
         role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID,
         decision_period_s=2.0 * _TIME_STEP_S,

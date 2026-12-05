@@ -86,8 +86,28 @@ def _normalize_merge_policy(value: str) -> str:
     return normalized
 
 
-def _copy_mapping(value: Mapping[str, Any] | None) -> dict[str, Any]:
-    return dict(value or {})
+def _freeze_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({str(key): _freeze_value(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_value(item) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_freeze_value(item) for item in value)
+    return value
+
+
+def _thaw_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {str(key): _thaw_value(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw_value(item) for item in value]
+    if isinstance(value, frozenset):
+        return [_thaw_value(item) for item in sorted(value, key=repr)]
+    return value
+
+
+def _copy_mapping(value: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    return _freeze_value(dict(value or {}))
 
 
 @dataclass(frozen=True)
@@ -219,7 +239,7 @@ class AgentRole:
     role_type: str
     authority_scope: Mapping[str, Any]
     information_state_source: ObservationProvenance
-    decision_model_ref: Mapping[str, Any]
+    policy_ref: Mapping[str, Any]
     action_interface: str
     maintained_status: str = MAINTAINED
     metadata: Mapping[str, Any] = field(default_factory=dict)
@@ -228,7 +248,7 @@ class AgentRole:
         object.__setattr__(self, "role_id", str(self.role_id))
         object.__setattr__(self, "role_type", str(self.role_type))
         object.__setattr__(self, "authority_scope", _copy_mapping(self.authority_scope))
-        object.__setattr__(self, "decision_model_ref", _copy_mapping(self.decision_model_ref))
+        object.__setattr__(self, "policy_ref", _copy_mapping(self.policy_ref))
         object.__setattr__(self, "action_interface", str(self.action_interface))
         object.__setattr__(self, "maintained_status", _normalize_status(self.maintained_status))
         object.__setattr__(self, "metadata", _copy_mapping(self.metadata))
@@ -243,16 +263,16 @@ class AgentRole:
                 "role_id": self.role_id,
                 "role_type": self.role_type,
             },
-            "authority_scope": dict(self.authority_scope),
+            "authority_scope": _thaw_value(self.authority_scope),
             "information_state_source": self.information_state_source.as_dict(),
-            "decision_model_ref": dict(self.decision_model_ref),
+            "policy_ref": _thaw_value(self.policy_ref),
             "action_interface": self.action_interface,
         }
 
     def as_dict(self) -> dict[str, Any]:
         out = self.five_elements()
         out["maintained_status"] = self.maintained_status
-        out["metadata"] = dict(self.metadata)
+        out["metadata"] = _thaw_value(self.metadata)
         return out
 
     def as_contract(self) -> dict[str, Any]:
@@ -272,7 +292,7 @@ class AgentRole:
                 "command_family": str(authority_scope.get("command_family", "")),
             },
             "information_state_source": self.information_state_source.as_information_state_source(),
-            "decision_model_ref": dict(self.decision_model_ref),
+            "policy_ref": _thaw_value(self.policy_ref),
             "action_interface": {
                 "kind": self.action_interface,
                 "payload_type": str(self.metadata.get("payload_type", "payload")),
@@ -286,8 +306,7 @@ def single_agent_role(
     world_index: int | None = None,
     role_type: str = "autopilot_controller",
     information_state_source: ObservationProvenance | None = None,
-    decision_model_kind: str = "external_policy",
-    decision_model_id: str = "caller_supplied",
+    policy_id: str = "caller_supplied",
     action_interface: str = "PilotActionAssignment",
     maintained_status: str = MAINTAINED,
 ) -> AgentRole:
@@ -300,7 +319,7 @@ def single_agent_role(
         authority_scope=authority_scope,
         information_state_source=information_state_source
         or observation_provenance(OBS_FACADE_OBSERVATION_PACKET),
-        decision_model_ref={"kind": decision_model_kind, "id": decision_model_id},
+        policy_ref={"id": policy_id},
         action_interface=action_interface,
         maintained_status=maintained_status,
     )
@@ -332,10 +351,7 @@ def roster_slot_role(
         },
         information_state_source=information_state_source
         or observation_provenance(OBS_FACADE_OBSERVATION_PACKET),
-        decision_model_ref={
-            "kind": "policy_route" if policy_route else "external_policy",
-            "id": str(policy_route or "caller_supplied"),
-        },
+        policy_ref={"id": str(policy_route or "caller_supplied")},
         action_interface="PilotActionAssignment",
         maintained_status=maintained_status,
     )
@@ -498,7 +514,7 @@ class CoordinationIntent:
             "valid_until": self.valid_until,
             "update_clock": self.update_clock,
             "merge_policy": self.merge_policy,
-            "roster_scope": dict(self.roster_scope),
+            "roster_scope": _thaw_value(self.roster_scope),
             "payload_fields": self.payload_fields(),
             "payload_kind": self.payload_kind,
             "maintained_status": self.maintained_status,

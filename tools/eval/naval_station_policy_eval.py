@@ -362,7 +362,7 @@ def run_baseline_eval(
         scripted_model = NAVAL_SCRIPTED_MODEL_REGISTRY.create_for(
             domain="naval",
             role_id="naval_warfare_commander",
-            model_id=_scripted_model_id_for_scenario(scenario_path),
+            policy_id=_scripted_model_id_for_scenario(scenario_path),
             action_dim=int(env.action_space.shape[0]),
         )
         agent_id = next(
@@ -376,7 +376,7 @@ def run_baseline_eval(
         scripted_runtime_agent = DecisionRuntimeAgent(
             DecisionRuntimeAgentSpec(
                 agent_id=agent_id,
-                model_id=_scripted_model_id_for_scenario(scenario_path),
+                policy_id=_scripted_model_id_for_scenario(scenario_path),
                 domain="naval",
                  role_id="naval_warfare_commander",
                  decision_period_s=0.0,

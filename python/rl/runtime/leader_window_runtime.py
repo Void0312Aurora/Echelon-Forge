@@ -427,7 +427,7 @@ class LocalLeaderWindowRuntime(LeaderWindowRuntimeAdapter):
         if scripted_report is not None:
             info_out["leader_scripted_runtime"] = {
                 "agent_id": str(scripted_report.agent_id),
-                "model_id": str(scripted_report.model_id),
+                "policy_id": str(scripted_report.policy_id),
                 "domain": str(scripted_report.domain),
                 "role_id": str(scripted_report.role_id),
                 "clock_s": float(scripted_report.clock_s),

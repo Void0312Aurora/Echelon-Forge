@@ -32,7 +32,7 @@ from python.tasking_contracts.common.decision_runtime import (
 )
 from python.tasking_contracts.policy import (
     ActionContract, AgentBinding, FieldSpec, ObservationContract,
-    PolicyDescriptor, PolicyRuntimeBinding,
+    PolicyDescriptor, PolicyRuntimeBinding, admit_policy,
 )
 
 
@@ -101,7 +101,7 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
         return facade.get_instrument_states_batch([refs[0]])[0]
 
     def create(**overrides):
-        kwargs = dict(model_id=AIR_SCRIPTED_EXECUTION_MODEL_ID, artifact=payload,
+        kwargs = dict(policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID, artifact=payload,
                       action_authorizer=authorize, instrument_state=instruments)
         kwargs.update(overrides)
         return create_air_execution_policy_agent(**kwargs)
@@ -115,7 +115,7 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
     with pytest.raises(PolicyCheckpointLoadError, match="digest_mismatch"):
         create(artifact=payload + b"tampered")
     with pytest.raises(ValueError):
-        create(model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID)
+        create(policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID)
 
     policy = air_execution_policy_descriptor()
     field = policy.observation.required[0]
@@ -127,7 +127,7 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
                 for bad in bad_fields]
     rejected += [replace(policy, observation=replace(policy.observation, major=2),
                          checkpoint=replace(AIR_EXECUTION_CHECKPOINT, observation_major=2)),
-                 replace(policy, categories=("human", "commander", "community.new"),
+                 replace(policy, metadata={"author_labels": ["human", "commander", "community.new"]},
                          action=replace(policy.action, authority_scope="mission_command"))]
     codes = ("required_field_missing", "field_semantics_mismatch", "field_semantics_mismatch",
              "field_semantics_mismatch", "version_major_mismatch", "authority_scope_unauthorized")
@@ -155,7 +155,7 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
         candidate.close()
     runtime = create()
     baseline = DecisionRuntimeAgent(runtime.spec, AIR_SCRIPTED_MODEL_REGISTRY.create_for(
-        domain="air", role_id="autopilot_controller", model_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
+        domain="air", role_id="autopilot_controller", policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
         action_dim=4, dt=0.05,
     ))
 
@@ -244,7 +244,7 @@ def test_naval_policy_consumer_executes_native_station_hold_with_external_author
     )
     role, scope, interface = "naval_warfare_commander", "naval_station_command", "naval_station3"
     policy = PolicyDescriptor(
-        NAVAL_STATION_HOLD_MODEL_ID, "1", ("community.station_keeper", "human", "commander"),
+        NAVAL_STATION_HOLD_MODEL_ID, "1",
         ObservationContract("naval.station_hold", 1, 0),
         ActionContract(interface, 1, 0, 3, scope),
     )
@@ -272,7 +272,7 @@ def test_naval_policy_consumer_executes_native_station_hold_with_external_author
                 and task.task_family == ef_py.TaskFamily.Escort)
 
     model = NAVAL_SCRIPTED_MODEL_REGISTRY.create_for(
-        domain="naval", role_id=role, model_id=NAVAL_STATION_HOLD_MODEL_ID, action_dim=3,
+        domain="naval", role_id=role, policy_id=NAVAL_STATION_HOLD_MODEL_ID, action_dim=3,
     )
     binding = PolicyRuntimeBinding(
         policy, admission, model, bounds=((-1, 1),) * 3, timing="window",
@@ -346,13 +346,12 @@ def test_maintained_models_preserve_policy_migration_parity_and_live_authorizati
         "agent", model_id, domain, role, decision_period_s=1, authority_scope=scope,
     )
     policy = PolicyDescriptor(
-        f"qualification.{domain}", "1", ("community.unknown", "commander"),
+        f"qualification.{domain}", "1",
         ObservationContract(f"{domain}.qualification", 1, 0, required=fields),
         ActionContract(f"{domain}.qualification.action", 1, 0, dimension, scope),
-        legacy_model_kind="scripted",
     )
-    admission = spec.legacy_adapter.admit_policy(
-        registry, policy,
+    admission = admit_policy(
+        policy,
         AgentBinding(role, frozenset({"agent_observation"}),
                      frozenset({policy.action.interface_ref}), frozenset({scope})),
         field_catalogue={field.name: field for field in fields}, observation_version=(1, 0),
@@ -362,7 +361,7 @@ def test_maintained_models_preserve_policy_migration_parity_and_live_authorizati
     )
     assert admission.admitted
     raw_models = [registry.create_for(
-        domain=domain, role_id=role, model_id=model_id, model_kind="scripted", action_dim=dimension,
+        domain=domain, role_id=role, policy_id=model_id, action_dim=dimension,
     ) for _ in range(2)]
     authorized, projected = [], []
 
@@ -406,19 +405,19 @@ def test_scripted_runtime_spec_constructor_covers_all_maintained_domains() -> No
     specs = (
         DecisionRuntimeAgentSpec(
             agent_id="air:lead",
-            model_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
+            policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
             domain="air",
             role_id="autopilot_controller",
         ),
         DecisionRuntimeAgentSpec(
             agent_id="naval:screen",
-            model_id=NAVAL_STATION_HOLD_MODEL_ID,
+            policy_id=NAVAL_STATION_HOLD_MODEL_ID,
             domain="naval",
             role_id="naval_warfare_commander",
         ),
         DecisionRuntimeAgentSpec(
             agent_id="joint:director",
-            model_id="joint.scripted_coordination.v1",
+            policy_id="joint.scripted_coordination.v1",
             domain="joint",
             role_id="joint_coordination_director",
         ),
@@ -433,14 +432,14 @@ def test_air_and_naval_models_share_one_runtime_roster_envelope() -> None:
     air_model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="air",
         role_id="autopilot_controller",
-        model_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
+        policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
         action_dim=17,
         dt=0.05,
     )
     naval_model = NAVAL_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="naval",
         role_id="naval_warfare_commander",
-        model_id=NAVAL_STATION_HOLD_MODEL_ID,
+        policy_id=NAVAL_STATION_HOLD_MODEL_ID,
         action_dim=3,
     )
     roster = DecisionRuntimeRoster(
@@ -448,7 +447,7 @@ def test_air_and_naval_models_share_one_runtime_roster_envelope() -> None:
             DecisionRuntimeAgent(
                 DecisionRuntimeAgentSpec(
                     agent_id=air_agent_id,
-                    model_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
+                    policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID,
                     domain="air",
                     role_id="autopilot_controller",
                     decision_period_s=1.0,
@@ -459,7 +458,7 @@ def test_air_and_naval_models_share_one_runtime_roster_envelope() -> None:
             DecisionRuntimeAgent(
                 DecisionRuntimeAgentSpec(
                     agent_id=naval_agent_id,
-                    model_id=NAVAL_STATION_HOLD_MODEL_ID,
+                    policy_id=NAVAL_STATION_HOLD_MODEL_ID,
                     domain="naval",
                     role_id="naval_warfare_commander",
                     decision_period_s=1.0,
@@ -520,7 +519,7 @@ def test_one_air_roster_can_route_execution_engagement_and_ew_roles() -> None:
     engagement_model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="air",
         role_id="air_tactical_engagement_controller",
-        model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+        policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
         action_dim=17,
         dt=0.05,
         # Since 20fb170a the engagement model fires only from a declared
@@ -530,7 +529,7 @@ def test_one_air_roster_can_route_execution_engagement_and_ew_roles() -> None:
     ew_model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="air",
         role_id="air_ew_action_controller",
-        model_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
+        policy_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
         dt=0.05,
     )
     roster = DecisionRuntimeRoster(
@@ -538,7 +537,7 @@ def test_one_air_roster_can_route_execution_engagement_and_ew_roles() -> None:
             DecisionRuntimeAgent(
                 DecisionRuntimeAgentSpec(
                     agent_id=engagement_id,
-                    model_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+                    policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
                     domain="air",
                     role_id="air_tactical_engagement_controller",
                     decision_period_s=1.0,
@@ -549,7 +548,7 @@ def test_one_air_roster_can_route_execution_engagement_and_ew_roles() -> None:
             DecisionRuntimeAgent(
                 DecisionRuntimeAgentSpec(
                     agent_id=ew_id,
-                    model_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
+                    policy_id=AIR_SCRIPTED_EW_ACTION_MODEL_ID,
                     domain="air",
                     role_id="air_ew_action_controller",
                     decision_period_s=1.0,

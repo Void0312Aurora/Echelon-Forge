@@ -1,6 +1,6 @@
 """Neutral air execution model built from the maintained flight controllers.
 
-The model is the first concrete consumer of ``DecisionModelRegistry``. It owns
+The model is the first concrete consumer of ``PolicyRegistry``. It owns
 air phase-to-controller selection and keeps environment-specific phase lookup in
 the ``gym_envs`` adapter. It does not load scenarios, access a kernel, or
 depend on RL.
@@ -19,7 +19,7 @@ from ...common.mission_defs import (
 )
 from .landing import ScriptedLandingController
 from ...common.decision_registry import (
-    DecisionModel,
+    Policy,
 )
 from .stable_flight import ScriptedStableFlightController
 from .takeoff import ScriptedTakeoffController
@@ -29,7 +29,6 @@ AIR_SCRIPTED_EXECUTION_MODEL_ID = "air.execution.phase_scripted"
 
 
 class AirScriptedExecutionModel:
-    model_kind = "scripted"
     """Compose the existing air takeoff, cruise, and landing controllers.
 
     ``step`` is the environment-adapter convenience method. ``reset`` and

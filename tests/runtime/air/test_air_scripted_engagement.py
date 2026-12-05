@@ -11,7 +11,7 @@ from python.tasking_contracts.air.engagement.model import (
     AirScriptedEngagementModel,
 )
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
-from python.tasking_contracts.common.decision_registry import DecisionModel
+from python.tasking_contracts.common.decision_registry import Policy
 from python.tasking_contracts.air.strategy.action import AirActionLayoutAdapter
 from python.tasking_contracts.air.strategy.contracts import (
     AirActionApplication,
@@ -46,7 +46,7 @@ def _observation(*, contact: bool, fire_window: bool, budget: float = 1.0, pendi
 
 def test_engagement_model_uses_neutral_lifecycle_and_declared_observation_only() -> None:
     model = AirScriptedEngagementModel()
-    assert isinstance(model, DecisionModel)
+    assert isinstance(model, Policy)
     obs = _observation(contact=False, fire_window=False)
     model.reset(context={"observation": obs, "phase_name": "stable_flight"})
     action = model.decide(
@@ -182,7 +182,7 @@ def test_engagement_model_is_registered_as_an_adapter_until_runtime_gate_closes(
         domain="air",
         role_id="air_tactical_engagement_controller",
     )
-    assert [entry.model_id for entry in entries] == [AIR_SCRIPTED_ENGAGEMENT_MODEL_ID]
+    assert [entry.policy_id for entry in entries] == [AIR_SCRIPTED_ENGAGEMENT_MODEL_ID]
     assert entries[0].status == "adapter"
     model = AIR_SCRIPTED_MODEL_REGISTRY.create(AIR_SCRIPTED_ENGAGEMENT_MODEL_ID)
     assert isinstance(model, AirScriptedEngagementModel)

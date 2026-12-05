@@ -76,7 +76,7 @@ class ScriptedExecutiveController:
             self._model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
                 domain="air",
                 role_id="autopilot_controller",
-                model_id=self.model_id,
+                policy_id=self.model_id,
                 action_dim=self.action_dim,
                 dt=dt,
                 transition_alt_agl_m=self.transition_alt_agl_m,
@@ -87,7 +87,7 @@ class ScriptedExecutiveController:
             self._runtime_agent = DecisionRuntimeAgent(
                 DecisionRuntimeAgentSpec(
                     agent_id=agent_id,
-                    model_id=self.model_id,
+                    policy_id=self.model_id,
                     domain="air",
                     role_id="autopilot_controller",
                     authority_scope="air_execution",

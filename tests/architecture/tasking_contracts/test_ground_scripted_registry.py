@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from python.tasking_contracts.common.decision_registry import DecisionModel
+from python.tasking_contracts.common.decision_registry import Policy
 from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_ACTION_DECIDED,
     DECISION_RUNTIME_ACTION_HELD,
@@ -51,48 +51,40 @@ def _observation(x: float, y: float, **overrides: object) -> GroundInfantryObser
 def test_ground_model_is_registered_as_a_scoped_scripted_adapter() -> None:
     entry = GROUND_SCRIPTED_MODEL_REGISTRY.get(GROUND_INFANTRY_SCRIPTED_MODEL_ID)
     assert entry.domain == "ground"
-    assert entry.model_kind == "scripted"
     assert entry.status == "adapter"
     assert entry.role_ids == (GROUND_INFANTRY_CONTROLLER_ROLE_ID,)
     resolved = GROUND_SCRIPTED_MODEL_REGISTRY.resolve(
-        domain="ground", role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID, model_kind="scripted"
+        domain="ground", role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID
     )
-    assert [item.model_id for item in resolved] == [GROUND_INFANTRY_SCRIPTED_MODEL_ID]
+    assert [item.policy_id for item in resolved] == [GROUND_INFANTRY_SCRIPTED_MODEL_ID]
     model = GROUND_SCRIPTED_MODEL_REGISTRY.create_for(
         domain="ground", role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID
     )
-    assert isinstance(model, DecisionModel)
+    assert isinstance(model, Policy)
 
 
-def test_ground_registry_fails_closed_on_wrong_domain_role_kind_or_unregistered_role() -> None:
+def test_ground_registry_fails_closed_on_wrong_domain_role_or_unregistered_role() -> None:
     with pytest.raises(ValueError, match="belongs to domain"):
         GROUND_SCRIPTED_MODEL_REGISTRY.create_for(
             domain="air",
             role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID,
-            model_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
+            policy_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
         )
     with pytest.raises(ValueError, match="does not declare role"):
         GROUND_SCRIPTED_MODEL_REGISTRY.create_for(
             domain="ground",
             role_id="ground_commander",
-            model_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
-        )
-    with pytest.raises(ValueError, match="has kind"):
-        GROUND_SCRIPTED_MODEL_REGISTRY.create_for(
-            domain="ground",
-            role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID,
-            model_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
-            model_kind="learned",
+            policy_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
         )
     with pytest.raises(ValueError, match="not admitted"):
         GROUND_SCRIPTED_MODEL_REGISTRY.create_for(
             domain="ground",
             role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID,
-            model_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
+            policy_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
             statuses=frozenset({"maintained"}),
         )
-    # The platoon command node remains an identity carrier with no model.
-    with pytest.raises(LookupError, match="no decision model"):
+    # The platoon command node remains an identity carrier with no policy.
+    with pytest.raises(LookupError, match="no Policy registered"):
         GROUND_SCRIPTED_MODEL_REGISTRY.create_for(domain="ground", role_id="ground_commander")
     with pytest.raises(TypeError, match="reset context"):
         GROUND_SCRIPTED_MODEL_REGISTRY.create(GROUND_INFANTRY_SCRIPTED_MODEL_ID, waypoint=(1, 2))
@@ -221,7 +213,7 @@ def test_ground_task_and_observation_fail_closed_on_unrepresentable_values() -> 
 def test_ground_model_runs_through_the_common_runtime_roster_with_hold_and_report() -> None:
     spec = DecisionRuntimeAgentSpec(
         agent_id="ground:rifleman",
-        model_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
+        policy_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
         domain="ground",
         role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID,
         decision_period_s=1.0,

@@ -47,15 +47,15 @@ AIR_EXECUTION_CHECKPOINT = PolicyCheckpoint(
 
 def air_execution_policy_descriptor() -> PolicyDescriptor:
     return PolicyDescriptor(
-        AIR_SCRIPTED_EXECUTION_MODEL_ID, "1", ("scripted", "air.phase_execution"),
+        AIR_SCRIPTED_EXECUTION_MODEL_ID, "1",
         ObservationContract("gym_envs.observation_view", 1, 0, required=AIR_EXECUTION_FIELDS),
         ActionContract("air.takeoff4", 1, 0, 4, "platform_control"),
-        stateful=True, legacy_model_kind="scripted", checkpoint=AIR_EXECUTION_CHECKPOINT,
+        stateful=True, checkpoint=AIR_EXECUTION_CHECKPOINT,
     )
 
 
 def admit_air_execution_policy(policy: PolicyDescriptor, *, checkpoint: PolicyCheckpoint | None):
-    """Owner evidence is independent of a caller's descriptor/categories."""
+    """Owner evidence is independent of caller-supplied implementation metadata."""
     if checkpoint != AIR_EXECUTION_CHECKPOINT:
         raise ValueError("air.policy.checkpoint_provenance_unverified")
     view = maintained_observation_view_spec()
@@ -72,7 +72,7 @@ def admit_air_execution_policy(policy: PolicyDescriptor, *, checkpoint: PolicyCh
 
 
 def create_air_execution_policy_agent(
-    *, model_id: str, artifact: bytes,
+    *, policy_id: str, artifact: bytes,
     action_authorizer: Callable[[Any, Any, float], Any],
     instrument_state: Callable[[], Any],
     checkpoint: PolicyCheckpoint | None = AIR_EXECUTION_CHECKPOINT,
@@ -82,17 +82,18 @@ def create_air_execution_policy_agent(
     Callers reset/step/close the returned existing DecisionRuntimeAgent and
     submit its PilotAction through their existing facade. No default changes.
     Endpoint authorization must check live rights on every decision; this
-    function does not mint grants or interpret categories as permissions.
+    function does not mint grants or interpret metadata as permissions.
     """
     policy = air_execution_policy_descriptor()
     spec = DecisionRuntimeAgentSpec(
-        "air:execution", model_id, "air", "autopilot_controller",
+        "air:execution", policy_id, "air", "autopilot_controller",
         authority_scope="platform_control",
     )
-    spec.legacy_adapter.select_registration(
-        AIR_SCRIPTED_MODEL_REGISTRY, statuses=frozenset({"maintained"}),
-    )
-    if model_id != policy.policy_id:
+    registration = AIR_SCRIPTED_MODEL_REGISTRY.get(policy_id)
+    if (registration.domain != "air" or spec.role_id not in registration.role_ids
+            or registration.status != "maintained"):
+        raise ValueError("air.policy.registration_not_admitted")
+    if policy_id != policy.policy_id:
         raise ValueError("air.policy.profile_mismatch")
     if not callable(action_authorizer) or not callable(instrument_state):
         raise TypeError("Air policy requires owner authorization and instrument callbacks")
@@ -101,12 +102,12 @@ def create_air_execution_policy_agent(
     def load_owner(payload):
         config = json.loads(payload)
         if config != {
-            "schema_version": "air.execution.checkpoint.v1", "model_id": model_id,
+            "schema_version": "air.execution.checkpoint.v1", "model_id": policy_id,
             "action_mode": "takeoff4", "action_dim": 4, "dt": 0.05,
         }:
             raise ValueError("air.policy.checkpoint_configuration_mismatch")
         return AIR_SCRIPTED_MODEL_REGISTRY.create_for(
-            domain="air", role_id=spec.role_id, model_id=model_id,
+            domain="air", role_id=spec.role_id, policy_id=policy_id,
             statuses=frozenset({"maintained"}), action_dim=config["action_dim"], dt=config["dt"],
         )
 

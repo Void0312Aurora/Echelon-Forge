@@ -1,62 +1,51 @@
-"""Neutral registry for decision-model factories of every supported kind.
+"""Algorithm-agnostic registry for Policy implementations.
 
-This module owns model-factory registration only. It deliberately does not own
-the compiled ``AgentRole`` contract, scenario loading, world stepping, or RL
-adapters. Those surfaces remain consumers of this registry. Keeping the
-registry in ``python.tasking_contracts`` preserves the maintained dependency
-direction::
+The registry resolves stable Policy identity against owner-maintained domain,
+role, and registration-status constraints. It does not classify algorithms or
+interpret implementation metadata. Factories remain behind this boundary;
+Agent runtimes consume only the structural Policy protocol.
 
-    gym_envs -> python.tasking_contracts <- python.rl
-
-The registry uses a structural lifecycle protocol rather
-than inventing a second observation or action DTO. Domain adapters pass the
-existing observation/intent/action packets through ``observation`` and the
-factory's returned value. A later slice may add typed helpers only when two
-named domain consumers require the same shape.
+The historical DecisionModel v1 adapter below is temporary
+read-compatibility shims. They do not participate in target selection or
+runtime dispatch.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, Protocol, runtime_checkable
+from typing import Any, Callable, Mapping
 
 from ..policy import (
-    AgentBinding, PolicyAdmission, PolicyDescriptor, PolicyRuntimeBinding, admit_policy,
+    AgentBinding,
+    Policy,
+    PolicyAdmission,
+    PolicyDescriptor,
+    PolicyRuntimeBinding,
+    admit_policy,
 )
 
-# Compatibility vocabulary for legacy selection/report formats, never rights.
-DECISION_MODEL_KINDS: frozenset[str] = frozenset(
-    {"scripted", "learned", "human", "hybrid"}
-)
-DECISION_MODEL_STATUSES: frozenset[str] = frozenset(
+POLICY_REGISTRATION_STATUSES: frozenset[str] = frozenset(
     {"maintained", "adapter", "demo", "diagnostics"}
 )
+# Historical import alias; status is lifecycle metadata, not an algorithm kind.
+DECISION_MODEL_STATUSES = POLICY_REGISTRATION_STATUSES
 LEGACY_DECISION_MODEL_SCHEMA_VERSION = "echelon_forge.legacy_decision_model.v1"
 
 
-def normalize_legacy_model_kind(value: str) -> str:
-    """Validate the closed legacy discriminator without interpreting categories."""
-    kind = str(value).strip().lower()
-    if kind not in DECISION_MODEL_KINDS:
-        raise ValueError(f"unknown decision model kind: {value!r}")
-    return kind
-
-
 @dataclass(frozen=True)
-class LegacyDecisionModelAdapter:
-    """Versioned legacy selection data lowered to ordinary Policy admission.
+class LegacyPolicyAdapter:
+    """Read-only compatibility adapter for serialized v1 model references.
 
-    This adapter invokes no factory and dispatches no decisions. Consumers
-    admit with owner evidence, then use the existing registry construction,
-    PolicyRuntimeBinding and DecisionModel reset/decide/close path. The legacy
-    kind constrains selection only; neither it nor open categories grant rights.
+    The old kind value is retained as opaque legacy metadata only. It is never
+    validated against a closed vocabulary and never used for selection,
+    dispatch, admission, or authorization.
     """
 
     model_id: str
     domain: str
     role_id: str
-    model_kind: str
+    model_kind: str | None = None
     schema_version: str = LEGACY_DECISION_MODEL_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -67,294 +56,237 @@ class LegacyDecisionModelAdapter:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"legacy decision model {name} must be non-empty")
             object.__setattr__(self, name, value.strip().lower() if name == "domain" else value.strip())
-        object.__setattr__(self, "model_kind", normalize_legacy_model_kind(self.model_kind))
+        if self.model_kind is not None:
+            object.__setattr__(self, "model_kind", str(self.model_kind).strip())
 
     @classmethod
-    def from_dict(cls, document: Mapping[str, Any]) -> LegacyDecisionModelAdapter:
-        if set(document) != {"schema_version", "model_id", "domain", "role_id", "model_kind"}:
+    def from_dict(cls, document: Mapping[str, Any]) -> LegacyPolicyAdapter:
+        required = {"schema_version", "model_id", "domain", "role_id"}
+        allowed = required | {"model_kind"}
+        if not required.issubset(document) or not set(document).issubset(allowed):
             raise ValueError("legacy decision model format fields invalid")
         return cls(**document)
 
     def as_dict(self) -> dict[str, str]:
-        return {
+        result = {
             "schema_version": self.schema_version,
             "model_id": self.model_id,
             "domain": self.domain,
             "role_id": self.role_id,
-            "model_kind": self.model_kind,
         }
+        if self.model_kind is not None:
+            result["model_kind"] = self.model_kind
+        return result
 
     def select_registration(
         self,
-        registry: DecisionModelRegistry,
+        registry: PolicyRegistry,
         *,
         statuses: frozenset[str] | None = None,
-    ) -> DecisionModelRegistration:
-        """Interpret v1 selection constraints, without granting action rights."""
+    ) -> PolicyRegistration:
+        """Validate v1 identity/owner constraints; ignore the legacy kind tag."""
         registration = registry.get(self.model_id)
-        allowed_statuses = DECISION_MODEL_STATUSES if statuses is None else frozenset(statuses)
-        unknown_statuses = allowed_statuses - DECISION_MODEL_STATUSES
+        allowed_statuses = POLICY_REGISTRATION_STATUSES if statuses is None else frozenset(statuses)
+        unknown_statuses = allowed_statuses - POLICY_REGISTRATION_STATUSES
         if unknown_statuses:
-            raise ValueError(f"unknown decision model statuses: {sorted(unknown_statuses)!r}")
+            raise ValueError(f"unknown Policy registration statuses: {sorted(unknown_statuses)!r}")
         mismatch = None
         if registration.domain != self.domain:
             mismatch = f"belongs to domain {registration.domain!r}, not {self.domain!r}"
         elif self.role_id not in registration.role_ids:
             mismatch = f"does not declare role {self.role_id!r}"
-        elif registration.model_kind != self.model_kind:
-            mismatch = f"has kind {registration.model_kind!r}, not {self.model_kind!r}"
         elif registration.status not in allowed_statuses:
             mismatch = (
                 f"has status {registration.status!r}, not admitted by {sorted(allowed_statuses)!r}"
             )
         if mismatch is not None:
             raise ValueError(
-                f"policy.legacy_registration_mismatch: decision model {self.model_id!r} {mismatch}"
+                f"policy.legacy_registration_mismatch: Policy {self.model_id!r} {mismatch}"
             )
         return registration
 
-    def validate_runtime_model(self, model: DecisionModel, *, authority_scope: str) -> None:
-        """Use owner admission for Policy bindings; interpret raw models as v1.
-
-        Raw legacy models retain their selection-tag agreement check. They do
-        not acquire a Policy receipt or command rights from this conversion.
-        Policy bindings use the issuing owner receipt, independent of model
-        tags or legacy metadata. Selection is checked when importing a format
-        through ``admit_policy``, never as a second runtime admission gate.
-        """
+    def validate_runtime_model(self, model: Policy, *, authority_scope: str) -> None:
+        """Validate owner binding only; implementation labels are irrelevant."""
         if isinstance(model, PolicyRuntimeBinding):
             model.validate_agent_binding(role_id=self.role_id, authority_scope=authority_scope)
-            return
-        declared_kind = getattr(model, "model_kind", None)
-        if declared_kind is None:
-            declared_kind = getattr(model, "_decision_model_kind", None)
-        if declared_kind is None:
-            raise ValueError(
-                f"decision model {self.model_id!r} must declare model_kind "
-                "before direct runtime construction"
-            )
-        normalized_kind = normalize_legacy_model_kind(declared_kind)
-        if normalized_kind != self.model_kind:
-            raise ValueError(
-                f"decision model kind mismatch for {self.model_id!r}: "
-                f"spec={self.model_kind!r}, model={normalized_kind!r}"
-            )
 
     def admit_policy(
         self,
-        registry: DecisionModelRegistry,
+        registry: PolicyRegistry,
         policy: PolicyDescriptor,
         binding: AgentBinding,
         *,
         statuses: frozenset[str] | None = None,
         **owner_evidence: Any,
     ) -> PolicyAdmission:
-        """Require legacy selection agreement, then negotiate owner contracts.
-
-        ``owner_evidence`` is exactly the catalogue/version/checkpoint evidence
-        accepted by ``admit_policy``. No authority is inferred from model_kind.
-        A mismatch fails before construction; incompatible contracts return the
-        usual rejected PolicyAdmission and must never be bound or loaded.
-        """
         self.select_registration(registry, statuses=statuses)
         if binding.role_id != self.role_id:
             raise ValueError("policy.legacy_registration_mismatch")
-        if policy.legacy_model_kind != self.model_kind:
-            raise ValueError("policy.legacy_model_kind_mismatch")
         return admit_policy(policy, binding, **owner_evidence)
 
 
-@runtime_checkable
-class DecisionModel(Protocol):
-    """Minimal lifecycle required from a registered decision model.
-
-    ``context`` and ``observation`` intentionally remain opaque at this layer.
-    The common runtime must not duplicate domain observation or action DTOs;
-    domain adapters own those payloads and the registry only controls model
-    selection and lifecycle entry points.
-    """
-
-    def reset(self, *, context: Any) -> None: ...
-
-    def decide(self, *, observation: Any, context: Any, dt: float) -> Any: ...
-
-    def close(self) -> None: ...
-
-
-DecisionModelFactory = Callable[..., DecisionModel]
-
-
+PolicyFactory = Callable[..., Policy]
 @dataclass(frozen=True)
-class DecisionModelRegistration:
-    """Immutable declaration for one decision model factory."""
+class PolicyRegistration:
+    """Owner-maintained registration for one Policy implementation factory."""
 
-    model_id: str
+    policy_id: str
     domain: str
     role_ids: tuple[str, ...]
-    factory: DecisionModelFactory
-    model_kind: str
+    factory: PolicyFactory
+    policy_version: str = "1"
     status: str = "maintained"
     note: str = ""
 
     def __post_init__(self) -> None:
-        model_id = str(self.model_id).strip()
+        policy_id = str(self.policy_id).strip()
         domain = str(self.domain).strip().lower()
         roles = tuple(str(role).strip() for role in self.role_ids)
-        if not model_id:
-            raise ValueError("decision model_id must be non-empty")
+        version = str(self.policy_version).strip()
+        if not policy_id:
+            raise ValueError("Policy id must be non-empty")
         if not domain:
-            raise ValueError("decision model domain must be non-empty")
+            raise ValueError("Policy domain must be non-empty")
+        if not version:
+            raise ValueError("Policy version must be non-empty")
         if not roles or any(not role for role in roles):
-            raise ValueError("decision model role_ids must contain non-empty role ids")
+            raise ValueError("Policy role_ids must contain non-empty role ids")
         if len(set(roles)) != len(roles):
-            raise ValueError("decision model role_ids must be unique")
+            raise ValueError("Policy role_ids must be unique")
         if not callable(self.factory):
-            raise TypeError("decision model factory must be callable")
-        model_kind = normalize_legacy_model_kind(self.model_kind)
+            raise TypeError("Policy factory must be callable")
         status = str(self.status).strip().lower()
-        if status not in DECISION_MODEL_STATUSES:
-            raise ValueError(f"unknown decision model status: {self.status!r}")
-        object.__setattr__(self, "model_id", model_id)
+        if status not in POLICY_REGISTRATION_STATUSES:
+            raise ValueError(f"unknown Policy registration status: {self.status!r}")
+        object.__setattr__(self, "policy_id", policy_id)
         object.__setattr__(self, "domain", domain)
         object.__setattr__(self, "role_ids", roles)
-        object.__setattr__(self, "model_kind", model_kind)
+        object.__setattr__(self, "policy_version", version)
         object.__setattr__(self, "status", status)
         object.__setattr__(self, "note", str(self.note))
 
 
-class DecisionModelRegistry:
-    """Deterministic registry for decision model declarations.
+class PolicyRegistry:
+    """Deterministic, algorithm-neutral registry of Policy factories."""
 
-    The registry is intentionally explicit and small: duplicate ids fail
-    closed, resolution order is registration order, and model construction is
-    the only operation that invokes a factory. It does not import or discover
-    Python modules implicitly.
-    """
-
-    def __init__(self, registrations: tuple[DecisionModelRegistration, ...] = ()) -> None:
-        self._registrations: dict[str, DecisionModelRegistration] = {}
+    def __init__(self, registrations: tuple[PolicyRegistration, ...] = ()) -> None:
+        self._registrations: dict[str, PolicyRegistration] = {}
         for registration in registrations:
             self.register(registration)
 
-    def register(self, registration: DecisionModelRegistration) -> None:
-        if not isinstance(registration, DecisionModelRegistration):
-            raise TypeError("registry entries must be DecisionModelRegistration")
-        if registration.model_id in self._registrations:
-            raise ValueError(f"decision model already registered: {registration.model_id}")
-        self._registrations[registration.model_id] = registration
+    def register(self, registration: PolicyRegistration) -> None:
+        if not isinstance(registration, PolicyRegistration):
+            raise TypeError("registry entries must be PolicyRegistration")
+        if registration.policy_id in self._registrations:
+            raise ValueError(f"Policy already registered: {registration.policy_id}")
+        self._registrations[registration.policy_id] = registration
 
-    def get(self, model_id: str) -> DecisionModelRegistration:
-        key = str(model_id).strip()
+    def get(self, policy_id: str) -> PolicyRegistration:
+        key = str(policy_id).strip()
         try:
             return self._registrations[key]
         except KeyError as exc:
-            raise KeyError(f"unknown decision model: {key}") from exc
+            raise KeyError(f"unknown Policy: {key}") from exc
 
     def resolve(
         self,
         *,
         domain: str,
         role_id: str | None = None,
-        model_kind: str | None = None,
+        policy_version: str | None = None,
         statuses: frozenset[str] | None = None,
-    ) -> tuple[DecisionModelRegistration, ...]:
+    ) -> tuple[PolicyRegistration, ...]:
         domain_key = str(domain).strip().lower()
         role_key = None if role_id is None else str(role_id).strip()
-        kind_key = None if model_kind is None else normalize_legacy_model_kind(model_kind)
-        allowed_statuses = DECISION_MODEL_STATUSES if statuses is None else frozenset(statuses)
-        unknown_statuses = allowed_statuses - DECISION_MODEL_STATUSES
+        version_key = None if policy_version is None else str(policy_version).strip()
+        allowed_statuses = POLICY_REGISTRATION_STATUSES if statuses is None else frozenset(statuses)
+        unknown_statuses = allowed_statuses - POLICY_REGISTRATION_STATUSES
         if unknown_statuses:
-            raise ValueError(f"unknown decision model statuses: {sorted(unknown_statuses)!r}")
+            raise ValueError(f"unknown Policy registration statuses: {sorted(unknown_statuses)!r}")
         return tuple(
             registration
             for registration in self._registrations.values()
             if registration.domain == domain_key
             and (role_key is None or role_key in registration.role_ids)
-            and (kind_key is None or registration.model_kind == kind_key)
+            and (version_key is None or registration.policy_version == version_key)
             and registration.status in allowed_statuses
         )
 
-    def create(self, model_id: str, **factory_kwargs: Any) -> DecisionModel:
-        registration = self.get(model_id)
-        model = registration.factory(**factory_kwargs)
-        if not isinstance(model, DecisionModel):
+    def create(self, policy_id: str, **factory_kwargs: Any) -> Policy:
+        registration = self.get(policy_id)
+        policy = registration.factory(**factory_kwargs)
+        if not isinstance(policy, Policy):
             raise TypeError(
-                f"decision model factory {registration.model_id!r} returned an object "
+                f"Policy factory {registration.policy_id!r} returned an object "
                 "without reset/decide/close lifecycle methods"
             )
-        # The registry declaration is the single source of truth for models
-        # created through it. Runtime agents can reject an explicitly tagged
-        # model that is paired with an incompatible spec.
-        for attribute in ("model_kind", "_decision_model_kind"):
-            try:
-                setattr(model, attribute, registration.model_kind)
-                break
-            except Exception:
-                continue
-        return model
+        return policy
 
     def create_for(
         self,
         *,
         domain: str,
         role_id: str,
-        model_id: str | None = None,
-        model_kind: str | None = None,
+        policy_id: str | None = None,
+        policy_version: str | None = None,
         statuses: frozenset[str] | None = None,
         **factory_kwargs: Any,
-    ) -> DecisionModel:
-        """Select through the v1 adapter, then construct the existing model.
-
-        A scenario may provide ``model_id`` for deterministic selection.  The
-        registry still validates that the selected declaration belongs to the
-        requested domain, role, and allowed status set.  Without an explicit
-        id exactly one registration must match; ambiguity fails closed rather
-        than silently choosing registration order.
-        """
-
-        if model_id is not None and str(model_id).strip():
-            registration = self.get(model_id)
+    ) -> Policy:
+        """Resolve by Policy identity and owner constraints, then construct."""
+        if policy_id is not None and str(policy_id).strip():
+            registration = self.get(policy_id)
+            if registration.domain != str(domain).strip().lower():
+                raise ValueError(
+                    f"Policy {registration.policy_id!r} belongs to domain "
+                    f"{registration.domain!r}, not {str(domain).strip().lower()!r}"
+                )
+            if str(role_id).strip() not in registration.role_ids:
+                raise ValueError(f"Policy {registration.policy_id!r} does not declare role {role_id!r}")
+            if policy_version is not None and registration.policy_version != str(policy_version).strip():
+                raise ValueError(f"Policy {registration.policy_id!r} version mismatch")
+            allowed_statuses = POLICY_REGISTRATION_STATUSES if statuses is None else frozenset(statuses)
+            unknown_statuses = allowed_statuses - POLICY_REGISTRATION_STATUSES
+            if unknown_statuses:
+                raise ValueError(
+                    f"unknown Policy registration statuses: {sorted(unknown_statuses)!r}"
+                )
+            if registration.status not in allowed_statuses:
+                raise ValueError(f"Policy {registration.policy_id!r} status is not admitted")
         else:
             matches = self.resolve(
-                domain=domain, role_id=role_id, model_kind=model_kind, statuses=statuses
+                domain=domain, role_id=role_id, policy_version=policy_version, statuses=statuses
             )
             if not matches:
                 raise LookupError(
-                    f"no decision model registered for domain={str(domain).strip().lower()!r}, "
+                    f"no Policy registered for domain={str(domain).strip().lower()!r}, "
                     f"role={str(role_id).strip()!r}"
                 )
             if len(matches) != 1:
                 raise ValueError(
-                    f"ambiguous decision models for domain={str(domain).strip().lower()!r}, "
-                    f"role={str(role_id).strip()!r}: {[entry.model_id for entry in matches]!r}"
+                    f"ambiguous Policies for domain={str(domain).strip().lower()!r}, "
+                    f"role={str(role_id).strip()!r}: {[entry.policy_id for entry in matches]!r}"
                 )
             registration = matches[0]
-        adapter = LegacyDecisionModelAdapter(
-            registration.model_id, str(domain), str(role_id),
-            registration.model_kind if model_kind is None else model_kind,
-        )
-        selected = adapter.select_registration(self, statuses=statuses)
-        return self.create(selected.model_id, **factory_kwargs)
+        return self.create(registration.policy_id, **factory_kwargs)
 
-    def snapshot(self) -> tuple[DecisionModelRegistration, ...]:
-        """Return registrations in deterministic insertion order."""
-
+    def snapshot(self) -> tuple[PolicyRegistration, ...]:
         return tuple(self._registrations.values())
 
-    def as_mapping(self) -> Mapping[str, DecisionModelRegistration]:
-        """Return an immutable view for diagnostics and scenario compilation."""
-
+    def as_mapping(self) -> Mapping[str, PolicyRegistration]:
         return MappingProxyType(self._registrations)
 
 
+# Temporary v1 wire-format reader alias. The parsed value is opaque metadata.
+LegacyDecisionModelAdapter = LegacyPolicyAdapter
+
 __all__ = [
-    "DECISION_MODEL_KINDS",
+    "POLICY_REGISTRATION_STATUSES",
     "DECISION_MODEL_STATUSES",
     "LEGACY_DECISION_MODEL_SCHEMA_VERSION",
+    "LegacyPolicyAdapter",
     "LegacyDecisionModelAdapter",
-    "normalize_legacy_model_kind",
-    "DecisionModel",
-    "DecisionModelFactory",
-    "DecisionModelRegistration",
-    "DecisionModelRegistry",
+    "Policy",
+    "PolicyFactory",
+    "PolicyRegistration",
+    "PolicyRegistry",
 ]

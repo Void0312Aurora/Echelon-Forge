@@ -24,24 +24,20 @@ struct ActionInterfaceDescriptor {
     std::string payload_type = "pilot_action";
 };
 
-struct DecisionModelRef {
-    std::string kind = "external_policy";
+struct PolicyRef {
+    // Stable Policy identity only. Algorithm/provider categories are not part
+    // of the Agent contract and cannot influence authority or dispatch.
     std::string id = "caller_supplied";
 };
 
-inline constexpr std::string_view kActionInterfacePilotActionAssignment =
-    "PilotActionAssignment";
-inline constexpr std::string_view kActionInterfaceCommandChainAssignment =
-    "CommandChainAssignment";
+inline constexpr std::string_view kActionInterfacePilotActionAssignment = "PilotActionAssignment";
+inline constexpr std::string_view kActionInterfaceCommandChainAssignment = "CommandChainAssignment";
 inline constexpr std::string_view kActionInterfacePayloadPilotAction = "pilot_action";
 inline constexpr std::string_view kActionInterfacePayloadMissionCommand = "mission_command";
-inline constexpr std::string_view kActionInterfacePayloadCoordinationIntent =
-    "coordination_intent";
+inline constexpr std::string_view kActionInterfacePayloadCoordinationIntent = "coordination_intent";
 
-inline constexpr std::string_view kAgentAuthorityScopePlatformControl =
-    "platform_control";
-inline constexpr std::string_view kAgentAuthorityScopeMissionCommand =
-    "mission_command";
+inline constexpr std::string_view kAgentAuthorityScopePlatformControl = "platform_control";
+inline constexpr std::string_view kAgentAuthorityScopeMissionCommand = "mission_command";
 inline constexpr std::string_view kAgentAuthorityScopeFormationCoordination =
     "formation_coordination";
 
@@ -65,19 +61,15 @@ inline constexpr std::string_view kPolicyInformationStateAgentObservation = "Age
 inline constexpr std::string_view kPolicyInformationStateDecisionBelief = "DecisionBelief";
 
 inline constexpr std::string_view kPolicyMaintainedStatusMaintained = "maintained";
-inline constexpr std::string_view kPolicyMaintainedStatusAdapterProjection =
-    "adapter_projection";
-inline constexpr std::string_view kPolicyMaintainedStatusDiagnosticsOnly =
-    "diagnostics_only";
+inline constexpr std::string_view kPolicyMaintainedStatusAdapterProjection = "adapter_projection";
+inline constexpr std::string_view kPolicyMaintainedStatusDiagnosticsOnly = "diagnostics_only";
 
 inline constexpr std::string_view kPolicySourceLabelFacadeObservationPacket =
     "facade_observation_packet";
 inline constexpr std::string_view kPolicySourceLabelAgentObservationAdapterProjection =
     "agent_observation_adapter_projection";
-inline constexpr std::string_view kPolicySourceLabelSensedStatePacket =
-    "sensed_state_packet";
-inline constexpr std::string_view kPolicySourceLabelTrackStatePacket =
-    "track_state_packet";
+inline constexpr std::string_view kPolicySourceLabelSensedStatePacket = "sensed_state_packet";
+inline constexpr std::string_view kPolicySourceLabelTrackStatePacket = "track_state_packet";
 inline constexpr std::string_view kPolicySourceLabelSharedTacticalPictureAdapterProjection =
     "shared_tactical_picture_adapter_projection";
 inline constexpr std::string_view kPolicySourceLabelWorldTruthDiagnostics =
@@ -97,27 +89,24 @@ struct ActionHoldPolicy {
     double credit_assignment_latency_s = 0.0;
     std::string credit_assignment_attribution_note =
         "declarative_only_contract_runtime_cadence_not_implemented";
-    std::string diagnostics_reason =
-        "declarative_only_contract_runtime_cadence_not_implemented";
+    std::string diagnostics_reason = "declarative_only_contract_runtime_cadence_not_implemented";
 };
 
 [[nodiscard]] inline bool is_supported_action_hold_mode(std::string_view hold_mode) {
-    return hold_mode == kActionHoldModeHoldLast ||
-        hold_mode == kActionHoldModeInterpolate ||
-        hold_mode == kActionHoldModeExpire ||
-        hold_mode == kActionHoldModeDrop;
+    return hold_mode == kActionHoldModeHoldLast || hold_mode == kActionHoldModeInterpolate ||
+           hold_mode == kActionHoldModeExpire || hold_mode == kActionHoldModeDrop;
 }
 
-[[nodiscard]] inline bool is_supported_action_hold_expiry_behavior(std::string_view expiry_behavior) {
+[[nodiscard]] inline bool
+is_supported_action_hold_expiry_behavior(std::string_view expiry_behavior) {
     return expiry_behavior == kActionHoldExpiryBehaviorExpire ||
-        expiry_behavior == kActionHoldExpiryBehaviorDrop;
+           expiry_behavior == kActionHoldExpiryBehaviorDrop;
 }
 
-[[nodiscard]] inline bool is_supported_action_hold_interpolation_mode(
-    std::string_view interpolation_mode
-) {
+[[nodiscard]] inline bool
+is_supported_action_hold_interpolation_mode(std::string_view interpolation_mode) {
     return interpolation_mode == kActionHoldInterpolationModeNone ||
-        interpolation_mode == kActionHoldInterpolationModeLinear;
+           interpolation_mode == kActionHoldInterpolationModeLinear;
 }
 
 [[nodiscard]] inline ActionHoldPolicy normalize_action_hold_policy(ActionHoldPolicy policy) {
@@ -131,7 +120,8 @@ struct ActionHoldPolicy {
     if (!is_supported_action_hold_expiry_behavior(policy.expiry_behavior)) {
         policy.expiry_behavior = std::string(kActionHoldExpiryBehaviorDrop);
         if (policy.diagnostics_reason.empty()) {
-            policy.diagnostics_reason = "unsupported_action_hold_expiry_behavior_fail_closed_to_drop";
+            policy.diagnostics_reason =
+                "unsupported_action_hold_expiry_behavior_fail_closed_to_drop";
         }
     }
 
@@ -158,53 +148,49 @@ struct ActionHoldPolicy {
 
 [[nodiscard]] inline bool is_known_policy_information_state_layer(std::string_view layer) {
     return layer == kPolicyInformationStateWorldTruth ||
-        layer == kPolicyInformationStateSensedState ||
-        layer == kPolicyInformationStateTrackState ||
-        layer == kPolicyInformationStateSharedTacticalPicture ||
-        layer == kPolicyInformationStateAgentObservation ||
-        layer == kPolicyInformationStateDecisionBelief;
+           layer == kPolicyInformationStateSensedState ||
+           layer == kPolicyInformationStateTrackState ||
+           layer == kPolicyInformationStateSharedTacticalPicture ||
+           layer == kPolicyInformationStateAgentObservation ||
+           layer == kPolicyInformationStateDecisionBelief;
 }
 
 [[nodiscard]] inline bool is_known_policy_maintained_status(std::string_view status) {
     return status == kPolicyMaintainedStatusMaintained ||
-        status == kPolicyMaintainedStatusAdapterProjection ||
-        status == kPolicyMaintainedStatusDiagnosticsOnly;
+           status == kPolicyMaintainedStatusAdapterProjection ||
+           status == kPolicyMaintainedStatusDiagnosticsOnly;
 }
 
 [[nodiscard]] inline bool is_known_agent_action_interface_kind(std::string_view kind) {
     return kind == kActionInterfacePilotActionAssignment ||
-        kind == kActionInterfaceCommandChainAssignment;
+           kind == kActionInterfaceCommandChainAssignment;
 }
 
-[[nodiscard]] inline bool is_known_agent_action_interface_payload_type(
-    std::string_view payload_type
-) {
+[[nodiscard]] inline bool
+is_known_agent_action_interface_payload_type(std::string_view payload_type) {
     return payload_type == kActionInterfacePayloadPilotAction ||
-        payload_type == kActionInterfacePayloadMissionCommand ||
-        payload_type == kActionInterfacePayloadCoordinationIntent;
+           payload_type == kActionInterfacePayloadMissionCommand ||
+           payload_type == kActionInterfacePayloadCoordinationIntent;
 }
 
 [[nodiscard]] inline bool is_known_agent_authority_scope(std::string_view scope) {
     return scope == kAgentAuthorityScopePlatformControl ||
-        scope == kAgentAuthorityScopeMissionCommand ||
-        scope == kAgentAuthorityScopeFormationCoordination;
+           scope == kAgentAuthorityScopeMissionCommand ||
+           scope == kAgentAuthorityScopeFormationCoordination;
 }
 
 struct InformationStateSource {
     std::string information_state_layer = std::string(kPolicyInformationStateAgentObservation);
     std::string source_label = std::string(kPolicySourceLabelAgentObservationAdapterProjection);
-    std::string maintained_status =
-        std::string(kPolicyMaintainedStatusAdapterProjection);
+    std::string maintained_status = std::string(kPolicyMaintainedStatusAdapterProjection);
     std::vector<std::string> observation_packet_ids;
     std::vector<std::string> source_observation_versions;
     std::string diagnostics_reason;
 };
 
-[[nodiscard]] inline InformationStateSource make_information_state_source(
-    std::string_view information_state_layer,
-    std::string_view source_label,
-    std::string_view maintained_status
-) {
+[[nodiscard]] inline InformationStateSource
+make_information_state_source(std::string_view information_state_layer,
+                              std::string_view source_label, std::string_view maintained_status) {
     InformationStateSource source{};
     source.information_state_layer = std::string(information_state_layer);
     source.source_label = std::string(source_label);
@@ -212,55 +198,52 @@ struct InformationStateSource {
     return source;
 }
 
-[[nodiscard]] inline bool information_state_source_label_matches_layer_and_status(
-    const InformationStateSource& source
-) {
+[[nodiscard]] inline bool
+information_state_source_label_matches_layer_and_status(const InformationStateSource &source) {
     if (source.source_label == kPolicySourceLabelFacadeObservationPacket) {
         return source.information_state_layer == kPolicyInformationStateAgentObservation &&
-            source.maintained_status == kPolicyMaintainedStatusMaintained;
+               source.maintained_status == kPolicyMaintainedStatusMaintained;
     }
 
     if (source.source_label == kPolicySourceLabelAgentObservationAdapterProjection) {
         return source.information_state_layer == kPolicyInformationStateAgentObservation &&
-            source.maintained_status == kPolicyMaintainedStatusAdapterProjection;
+               source.maintained_status == kPolicyMaintainedStatusAdapterProjection;
     }
 
     if (source.source_label == kPolicySourceLabelSensedStatePacket) {
         return source.information_state_layer == kPolicyInformationStateSensedState &&
-            source.maintained_status == kPolicyMaintainedStatusMaintained;
+               source.maintained_status == kPolicyMaintainedStatusMaintained;
     }
 
     if (source.source_label == kPolicySourceLabelTrackStatePacket) {
         return source.information_state_layer == kPolicyInformationStateTrackState &&
-            source.maintained_status == kPolicyMaintainedStatusMaintained;
+               source.maintained_status == kPolicyMaintainedStatusMaintained;
     }
 
     if (source.source_label == kPolicySourceLabelSharedTacticalPictureAdapterProjection) {
-        return source.information_state_layer ==
-                kPolicyInformationStateSharedTacticalPicture &&
-            source.maintained_status == kPolicyMaintainedStatusAdapterProjection;
+        return source.information_state_layer == kPolicyInformationStateSharedTacticalPicture &&
+               source.maintained_status == kPolicyMaintainedStatusAdapterProjection;
     }
 
     if (source.source_label == kPolicySourceLabelWorldTruthDiagnostics) {
         return source.information_state_layer == kPolicyInformationStateWorldTruth &&
-            source.maintained_status == kPolicyMaintainedStatusDiagnosticsOnly;
+               source.maintained_status == kPolicyMaintainedStatusDiagnosticsOnly;
     }
 
     if (source.source_label == kPolicySourceLabelObservationDerivedBelief) {
         return source.information_state_layer == kPolicyInformationStateDecisionBelief &&
-            is_known_policy_maintained_status(source.maintained_status);
+               is_known_policy_maintained_status(source.maintained_status);
     }
 
     return false;
 }
 
-[[nodiscard]] inline bool information_state_source_has_valid_label(
-    const InformationStateSource& source
-) {
+[[nodiscard]] inline bool
+information_state_source_has_valid_label(const InformationStateSource &source) {
     return is_known_policy_information_state_layer(source.information_state_layer) &&
-        !source.source_label.empty() &&
-        is_known_policy_maintained_status(source.maintained_status) &&
-        information_state_source_label_matches_layer_and_status(source);
+           !source.source_label.empty() &&
+           is_known_policy_maintained_status(source.maintained_status) &&
+           information_state_source_label_matches_layer_and_status(source);
 }
 
 struct ConfidenceShape {
@@ -320,7 +303,7 @@ struct AgentRole {
     RoleDescriptor role{};
     AgentAuthorityScope authority_scope{};
     InformationStateSource information_state_source{};
-    DecisionModelRef decision_model_ref{};
+    PolicyRef policy_ref{};
     ActionInterfaceDescriptor action_interface{};
 };
 
@@ -329,16 +312,14 @@ struct AgentRoleAuthorizationResult {
     std::string reason;
 };
 
-[[nodiscard]] inline bool action_interface_descriptor_has_valid_shape(
-    const ActionInterfaceDescriptor& action_interface
-) {
+[[nodiscard]] inline bool
+action_interface_descriptor_has_valid_shape(const ActionInterfaceDescriptor &action_interface) {
     return is_known_agent_action_interface_kind(action_interface.kind) &&
-        is_known_agent_action_interface_payload_type(action_interface.payload_type);
+           is_known_agent_action_interface_payload_type(action_interface.payload_type);
 }
 
-[[nodiscard]] inline bool agent_authority_scope_has_required_shape(
-    const AgentAuthorityScope& authority_scope
-) {
+[[nodiscard]] inline bool
+agent_authority_scope_has_required_shape(const AgentAuthorityScope &authority_scope) {
     if (!is_known_agent_authority_scope(authority_scope.scope)) {
         return false;
     }
@@ -360,8 +341,7 @@ struct AgentRoleAuthorizationResult {
 }
 
 [[nodiscard]] inline bool maintained_information_state_source_is_authorized_for_agent_role(
-    const InformationStateSource& source
-) {
+    const InformationStateSource &source) {
     if (!information_state_source_has_valid_label(source)) {
         return false;
     }
@@ -371,54 +351,46 @@ struct AgentRoleAuthorizationResult {
     }
 
     return source.information_state_layer == kPolicyInformationStateAgentObservation ||
-        source.information_state_layer == kPolicyInformationStateDecisionBelief;
+           source.information_state_layer == kPolicyInformationStateDecisionBelief;
 }
 
-[[nodiscard]] inline bool decision_model_ref_has_required_shape(
-    const DecisionModelRef& decision_model_ref
-) {
-    return !decision_model_ref.kind.empty() && !decision_model_ref.id.empty();
+[[nodiscard]] inline bool policy_ref_has_required_shape(const PolicyRef &policy_ref) {
+    return !policy_ref.id.empty();
 }
 
-[[nodiscard]] inline bool agent_role_has_maintained_authority_shape(
-    const AgentRole& role
-) {
-    return !role.role.role_id.empty() &&
-        !role.role.role_type.empty() &&
-        role.role.role_type != "unspecified" &&
-        agent_authority_scope_has_required_shape(role.authority_scope) &&
-        maintained_information_state_source_is_authorized_for_agent_role(
-            role.information_state_source
-        ) &&
-        decision_model_ref_has_required_shape(role.decision_model_ref) &&
-        action_interface_descriptor_has_valid_shape(role.action_interface);
+[[nodiscard]] inline bool agent_role_has_maintained_authority_shape(const AgentRole &role) {
+    return !role.role.role_id.empty() && !role.role.role_type.empty() &&
+           role.role.role_type != "unspecified" &&
+           agent_authority_scope_has_required_shape(role.authority_scope) &&
+           maintained_information_state_source_is_authorized_for_agent_role(
+               role.information_state_source) &&
+           policy_ref_has_required_shape(role.policy_ref) &&
+           action_interface_descriptor_has_valid_shape(role.action_interface);
 }
 
-[[nodiscard]] inline bool agent_role_action_interface_matches_authority_scope(
-    const AgentRole& role
-) {
+[[nodiscard]] inline bool
+agent_role_action_interface_matches_authority_scope(const AgentRole &role) {
     if (role.authority_scope.scope == kAgentAuthorityScopePlatformControl) {
         return role.action_interface.kind == kActionInterfacePilotActionAssignment &&
-            role.action_interface.payload_type == kActionInterfacePayloadPilotAction;
+               role.action_interface.payload_type == kActionInterfacePayloadPilotAction;
     }
 
     if (role.authority_scope.scope == kAgentAuthorityScopeMissionCommand) {
         return role.action_interface.kind == kActionInterfaceCommandChainAssignment &&
-            role.action_interface.payload_type == kActionInterfacePayloadMissionCommand;
+               role.action_interface.payload_type == kActionInterfacePayloadMissionCommand;
     }
 
     if (role.authority_scope.scope == kAgentAuthorityScopeFormationCoordination) {
         return role.action_interface.kind == kActionInterfaceCommandChainAssignment &&
-            role.action_interface.payload_type == kActionInterfacePayloadCoordinationIntent;
+               role.action_interface.payload_type == kActionInterfacePayloadCoordinationIntent;
     }
 
     return false;
 }
 
-[[nodiscard]] inline bool action_intent_packet_matches_action_interface(
-    const ActionIntentPacket& intent,
-    const ActionInterfaceDescriptor& action_interface
-) {
+[[nodiscard]] inline bool
+action_intent_packet_matches_action_interface(const ActionIntentPacket &intent,
+                                              const ActionInterfaceDescriptor &action_interface) {
     if (intent.action_interface.kind != action_interface.kind ||
         intent.action_interface.payload_type != action_interface.payload_type) {
         return false;
@@ -436,9 +408,7 @@ struct AgentRoleAuthorizationResult {
 }
 
 [[nodiscard]] inline bool coordination_intent_packet_matches_action_interface(
-    const CoordinationIntentPacket& intent,
-    const ActionInterfaceDescriptor& action_interface
-) {
+    const CoordinationIntentPacket &intent, const ActionInterfaceDescriptor &action_interface) {
     if (action_interface.kind != kActionInterfaceCommandChainAssignment ||
         action_interface.payload_type != kActionInterfacePayloadCoordinationIntent) {
         return false;
@@ -451,17 +421,13 @@ struct AgentRoleAuthorizationResult {
     return !intent.produced_tasking_refs.empty() || !intent.produced_leader_intent_refs.empty();
 }
 
-[[nodiscard]] inline AgentRoleAuthorizationResult authorize_maintained_action_intent(
-    const AgentRole& role,
-    const ActionIntentPacket& intent
-) {
+[[nodiscard]] inline AgentRoleAuthorizationResult
+authorize_maintained_action_intent(const AgentRole &role, const ActionIntentPacket &intent) {
     if (!agent_role_has_maintained_authority_shape(role)) {
-        return {
-            false,
-            "WP12-B maintained AgentRole authority slice requires role, authority scope, "
-            "maintained information source, decision model ref, and action interface. "
-            "This is not full Agency Graph runtime dispatch."
-        };
+        return {false,
+                "WP12-B maintained AgentRole authority slice requires role, authority scope, "
+                "maintained information source, decision model ref, and action interface. "
+                "This is not full Agency Graph runtime dispatch."};
     }
 
     if (!agent_role_action_interface_matches_authority_scope(role)) {
@@ -475,17 +441,14 @@ struct AgentRoleAuthorizationResult {
     return {true, ""};
 }
 
-[[nodiscard]] inline AgentRoleAuthorizationResult authorize_maintained_coordination_intent(
-    const AgentRole& role,
-    const CoordinationIntentPacket& intent
-) {
+[[nodiscard]] inline AgentRoleAuthorizationResult
+authorize_maintained_coordination_intent(const AgentRole &role,
+                                         const CoordinationIntentPacket &intent) {
     if (!agent_role_has_maintained_authority_shape(role)) {
-        return {
-            false,
-            "WP12-B maintained AgentRole authority slice requires role, authority scope, "
-            "maintained information source, decision model ref, and action interface. "
-            "This is not full Agency Graph runtime dispatch."
-        };
+        return {false,
+                "WP12-B maintained AgentRole authority slice requires role, authority scope, "
+                "maintained information source, decision model ref, and action interface. "
+                "This is not full Agency Graph runtime dispatch."};
     }
 
     if (!agent_role_action_interface_matches_authority_scope(role)) {
@@ -493,10 +456,8 @@ struct AgentRoleAuthorizationResult {
     }
 
     if (!coordination_intent_packet_matches_action_interface(intent, role.action_interface)) {
-        return {
-            false,
-            "CoordinationIntentPacket payload does not match AgentRole action interface"
-        };
+        return {false,
+                "CoordinationIntentPacket payload does not match AgentRole action interface"};
     }
 
     return {true, ""};
@@ -505,35 +466,28 @@ struct AgentRoleAuthorizationResult {
 struct DecisionBelief {
     std::string belief_id;
     std::string information_state_layer = std::string(kPolicyInformationStateDecisionBelief);
-    InformationStateSource source_information_state = make_information_state_source(
-        kPolicyInformationStateAgentObservation,
-        kPolicySourceLabelAgentObservationAdapterProjection,
-        kPolicyMaintainedStatusAdapterProjection
-    );
+    InformationStateSource source_information_state =
+        make_information_state_source(kPolicyInformationStateAgentObservation,
+                                      kPolicySourceLabelAgentObservationAdapterProjection,
+                                      kPolicyMaintainedStatusAdapterProjection);
     std::vector<std::string> source_observation_versions;
     std::string memory_or_estimator_ref;
     ConfidenceShape confidence_shape{};
-    std::string maintained_status =
-        std::string(kPolicyMaintainedStatusAdapterProjection);
+    std::string maintained_status = std::string(kPolicyMaintainedStatusAdapterProjection);
     std::string diagnostics_reason;
     bool uses_truth_state = false;
     bool uses_raw_ecs = false;
 };
 
-[[nodiscard]] inline bool decision_belief_requires_diagnostics_only(
-    const DecisionBelief& belief
-) {
-    return belief.uses_truth_state ||
-        belief.uses_raw_ecs ||
-        belief.source_information_state.information_state_layer ==
-            kPolicyInformationStateWorldTruth ||
-        belief.source_information_state.maintained_status ==
-            kPolicyMaintainedStatusDiagnosticsOnly;
+[[nodiscard]] inline bool decision_belief_requires_diagnostics_only(const DecisionBelief &belief) {
+    return belief.uses_truth_state || belief.uses_raw_ecs ||
+           belief.source_information_state.information_state_layer ==
+               kPolicyInformationStateWorldTruth ||
+           belief.source_information_state.maintained_status ==
+               kPolicyMaintainedStatusDiagnosticsOnly;
 }
 
-[[nodiscard]] inline bool decision_belief_has_valid_provenance(
-    const DecisionBelief& belief
-) {
+[[nodiscard]] inline bool decision_belief_has_valid_provenance(const DecisionBelief &belief) {
     if (belief.information_state_layer != kPolicyInformationStateDecisionBelief) {
         return false;
     }
@@ -547,7 +501,7 @@ struct DecisionBelief {
         return true;
     }
     return belief.maintained_status == kPolicyMaintainedStatusDiagnosticsOnly &&
-        belief.source_information_state.maintained_status ==
-            kPolicyMaintainedStatusDiagnosticsOnly &&
-        !belief.diagnostics_reason.empty();
+           belief.source_information_state.maintained_status ==
+               kPolicyMaintainedStatusDiagnosticsOnly &&
+           !belief.diagnostics_reason.empty();
 }

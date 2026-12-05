@@ -24,9 +24,9 @@ from python.tasking_contracts.policy import (
 )
 from python.tasking_contracts import policy as policy_contract
 from python.tasking_contracts.common.decision_registry import (
-    DecisionModelRegistration,
-    DecisionModelRegistry,
-    LegacyDecisionModelAdapter,
+    PolicyRegistration,
+    PolicyRegistry,
+    LegacyPolicyAdapter,
 )
 from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
@@ -44,7 +44,6 @@ def maintained_observation_view_spec():
 
 
 class _BoundModel:
-    model_kind = "scripted"
 
     def __init__(self, action=(0.0, 0.5, 0.0, -0.5)):
         self.action = action
@@ -63,12 +62,11 @@ class _BoundModel:
 
 
 def _policy(
-    *, category: str = "scripted", major: int = 1, field: str = "ownship.velocity"
+    *, major: int = 1, field: str = "ownship.velocity"
 ) -> PolicyDescriptor:
     return PolicyDescriptor(
         "community.air.policy",
         "1.0.0",
-        (category,),
         ObservationContract(
             "air_observation",
             major,
@@ -76,7 +74,6 @@ def _policy(
             required=(FieldSpec(field, "Vector3", (3,), "meter_per_second", "agent_observation"),),
         ),
         ActionContract("PilotActionAssignment", 1, 0, 4, "platform_control"),
-        legacy_model_kind=category,
     )
 
 
@@ -119,7 +116,7 @@ def _admit(policy: PolicyDescriptor, binding: AgentBinding | None = None, **over
     return admit_policy(policy, _binding() if binding is None else binding, **evidence)
 
 
-def test_scripted_and_learned_categories_share_contract_admission() -> None:
+def test_policy_metadata_is_opaque_to_contract_admission() -> None:
     kwargs = dict(
         binding=_binding(),
         field_catalogue=_catalogue(),
@@ -127,15 +124,16 @@ def test_scripted_and_learned_categories_share_contract_admission() -> None:
         action_versions={"PilotActionAssignment": (1, 0)},
         action_dimensions={"PilotActionAssignment": 4},
     )
-    assert admit_policy(_policy(category="scripted"), **kwargs).admitted
-    assert admit_policy(_policy(category="learned"), **kwargs).admitted
+    scripted = replace(_policy(), metadata={"algorithm": "scripted"})
+    learned = replace(_policy(), metadata={"algorithm": "learned", "framework": "custom"})
+    assert admit_policy(scripted, **kwargs).admitted
+    assert admit_policy(learned, **kwargs).admitted
 
 
 def test_selected_maintained_observation_view_is_admitted_and_recorded() -> None:
     policy = PolicyDescriptor(
         "community.air.policy",
         "1.0.0",
-        ("learned",),
         ObservationContract("gym_envs.observation_view", 1, 0, required=()),
         ActionContract("PilotActionAssignment", 1, 0, 4, "platform_control"),
     )
@@ -158,7 +156,6 @@ def test_selected_observation_view_provenance_reaches_existing_model_context() -
     policy = PolicyDescriptor(
         "community.air.policy",
         "1.0.0",
-        ("learned",),
         ObservationContract("gym_envs.observation_view", 1, 0, required=()),
         ActionContract("PilotActionAssignment", 1, 0, 4, "platform_control"),
     )
@@ -209,8 +206,7 @@ def test_invalid_selected_observation_view_is_rejected_before_field_consumption(
         PolicyDescriptor(
             "community.air.policy",
             "1.0.0",
-            ("learned",),
-            ObservationContract("gym_envs.observation_view", 1, 0, required=()),
+                ObservationContract("gym_envs.observation_view", 1, 0, required=()),
             ActionContract("PilotActionAssignment", 1, 0, 4, "platform_control"),
         ),
         _binding(),
@@ -225,7 +221,7 @@ def test_invalid_selected_observation_view_is_rejected_before_field_consumption(
 
 
 def test_external_checkpoint_requires_owner_identity_and_contract_match() -> None:
-    base = _policy(category="learned")
+    base = _policy()
     checkpoint = _checkpoint(base)
     policy = replace(base, checkpoint=checkpoint)
     kwargs = dict(
@@ -253,7 +249,7 @@ def test_external_checkpoint_requires_owner_identity_and_contract_match() -> Non
 
 
 def test_external_checkpoint_provenance_reaches_existing_model_context() -> None:
-    base = _policy(category="learned")
+    base = _policy()
     checkpoint = _checkpoint(base)
     policy = replace(base, checkpoint=checkpoint)
     admission = admit_policy(
@@ -285,7 +281,7 @@ def test_external_checkpoint_provenance_reaches_existing_model_context() -> None
 
 
 def test_checkpoint_bytes_are_verified_before_owner_loading() -> None:
-    base = _policy(category="learned")
+    base = _policy()
     payload = b"owner-checkpoint-bytes"
     checkpoint = replace(_checkpoint(base), artifact_sha256=hashlib.sha256(payload).hexdigest())
     loaded: list[bytes] = []
@@ -305,7 +301,7 @@ def test_checkpoint_bytes_are_verified_before_owner_loading() -> None:
 
 
 def test_checkpoint_owner_loader_must_return_existing_model_protocol() -> None:
-    base = _policy(category="learned")
+    base = _policy()
     payload = b"owner-checkpoint-bytes"
     checkpoint = replace(_checkpoint(base), artifact_sha256=hashlib.sha256(payload).hexdigest())
     with pytest.raises(PolicyCheckpointLoadError, match="model_protocol_invalid"):
@@ -313,7 +309,7 @@ def test_checkpoint_owner_loader_must_return_existing_model_protocol() -> None:
 
 
 def test_checkpoint_artifact_binding_factory_keeps_owner_loader_in_the_existing_binding() -> None:
-    base = _policy(category="learned")
+    base = _policy()
     payload = b"owner-checkpoint-bytes"
     checkpoint = replace(_checkpoint(base), artifact_sha256=hashlib.sha256(payload).hexdigest())
     policy = replace(base, checkpoint=checkpoint)
@@ -371,7 +367,7 @@ def test_checkpoint_binding_rejects_invalid_contract_before_owner_loader(
     case, exception, error, monkeypatch
 ):
     payload = b"owner-checkpoint-bytes"
-    base = _policy(category="learned")
+    base = _policy()
     checkpoint = replace(_checkpoint(base), artifact_sha256=hashlib.sha256(payload).hexdigest())
     policy = replace(base, checkpoint=checkpoint)
     admission = admit_policy(
@@ -491,10 +487,10 @@ def test_checkpoint_construction_checks_binding_once_before_loading(monkeypatch)
 
 
 @pytest.mark.parametrize("tag", [None, "community.new_implementation", "learned"])
-def test_policy_admission_replaces_raw_model_kind_gate(tag) -> None:
-    policy = replace(_policy(), categories=("human", "commander", "new.tag"), legacy_model_kind=None)
+def test_policy_runtime_ignores_implementation_labels(tag) -> None:
+    policy = replace(_policy(), metadata={"author_labels": ["human", "commander", "new.tag"]})
     model = _BoundModel()
-    model.model_kind = tag
+    model.algorithm_label = tag
     binding = PolicyRuntimeBinding(
         policy, _admit(policy), model, bounds=((-1, 1),) * 4, timing="window",
     )
@@ -504,14 +500,14 @@ def test_policy_admission_replaces_raw_model_kind_gate(tag) -> None:
     runtime.reset()
     result = runtime.step(observation={"ownship.velocity": [1, 2, 3]}, clock_s=0)
     assert result.action == model.action
-    assert result.report.model_kind == "scripted"  # v1 report field, not an authority claim
+    assert result.report.policy_id == policy.policy_id
     runtime.close()
     assert model.closed
 
 
 @pytest.mark.parametrize("legacy_kind", ["learned", "novel.owner.category"])
 def test_direct_policy_runtime_uses_owner_receipt_for_legacy_metadata(legacy_kind) -> None:
-    policy = replace(_policy(), legacy_model_kind=legacy_kind)
+    policy = replace(_policy(), metadata={"legacy_import_label": legacy_kind})
     binding = PolicyRuntimeBinding(
         policy, _admit(policy), _BoundModel(), bounds=((-1, 1),) * 4, timing="window",
     )
@@ -525,7 +521,7 @@ def test_direct_policy_runtime_uses_owner_receipt_for_legacy_metadata(legacy_kin
     runtime.close()
 
 
-@pytest.mark.parametrize("change", ["version", "observation", "action", "legacy_kind"])
+@pytest.mark.parametrize("change", ["version", "observation", "action"])
 def test_admission_cannot_be_reused_for_a_changed_descriptor(change) -> None:
     policy = _policy()
     admission = _admit(policy)
@@ -533,7 +529,6 @@ def test_admission_cannot_be_reused_for_a_changed_descriptor(change) -> None:
         "version": replace(policy, version="2"),
         "observation": replace(policy, observation=replace(policy.observation, major=2)),
         "action": replace(policy, action=replace(policy.action, authority_scope="mission_command")),
-        "legacy_kind": replace(policy, legacy_model_kind="human"),
     }[change]
     with pytest.raises(ValueError, match="runtime_binding_policy_mismatch"):
         PolicyRuntimeBinding(changed, admission, _BoundModel(), bounds=((-1, 1),) * 4, timing="window")
@@ -578,11 +573,12 @@ def test_serialized_admission_is_evidence_and_cannot_restore_a_receipt() -> None
 
 @pytest.mark.parametrize("kind", ["scripted", "learned", "human", "hybrid"])
 def test_versioned_legacy_adapter_preserves_existing_runtime_action_parity(kind) -> None:
-    policy = replace(_policy(), categories=("commander", "community.new"), legacy_model_kind=kind)
-    registration = DecisionModelRegistration("air.legacy", "air", ("autopilot",), _BoundModel, kind)
-    registry = DecisionModelRegistry((registration,))
-    spec = DecisionRuntimeAgentSpec("a", registration.model_id, "air", "autopilot", model_kind=kind)
-    adapter = LegacyDecisionModelAdapter.from_dict(spec.legacy_adapter.as_dict())
+    policy = replace(_policy(), metadata={"author_labels": ["commander", "community.new"]})
+    registration = PolicyRegistration("air.legacy", "air", ("autopilot",), _BoundModel)
+    registry = PolicyRegistry((registration,))
+    spec = DecisionRuntimeAgentSpec("a", registration.policy_id, "air", "autopilot")
+    adapter = LegacyPolicyAdapter(registration.policy_id, "air", "autopilot", kind)
+    adapter = LegacyPolicyAdapter.from_dict(adapter.as_dict())
     admission = adapter.admit_policy(
         registry, policy, _binding(), field_catalogue=_catalogue(), observation_version=(1, 1),
         action_versions={"PilotActionAssignment": (1, 0)},
@@ -593,7 +589,7 @@ def test_versioned_legacy_adapter_preserves_existing_runtime_action_parity(kind)
     for migrated in (False, True):
         model = registry.create_for(
             domain=adapter.domain, role_id=adapter.role_id,
-            model_id=adapter.model_id, model_kind=adapter.model_kind,
+            policy_id=adapter.model_id,
         )
         bound = PolicyRuntimeBinding(
             policy, admission, model, bounds=((-1, 1),) * 4, timing="window"
@@ -609,18 +605,16 @@ def test_versioned_legacy_adapter_preserves_existing_runtime_action_parity(kind)
         assert model.closed
 
 
-@pytest.mark.parametrize("case", ["kind", "role", "domain", "status"])
+@pytest.mark.parametrize("case", ["role", "domain", "status"])
 def test_legacy_adapter_rejects_selection_mismatch_without_constructing_models(case) -> None:
     created = []
-    registry = DecisionModelRegistry((DecisionModelRegistration(
+    registry = PolicyRegistry((PolicyRegistration(
         "legacy", "air", ("autopilot",), lambda: created.append(True) or _BoundModel(),
-        "scripted", status="demo" if case == "status" else "maintained",
+        status="demo" if case == "status" else "maintained",
     ),))
-    adapter = LegacyDecisionModelAdapter("legacy", "air", "autopilot", "scripted")
+    adapter = LegacyPolicyAdapter("legacy", "air", "autopilot", "scripted")
     policy = _policy()
-    if case == "kind":
-        policy = replace(policy, legacy_model_kind="learned")
-    elif case == "role":
+    if case == "role":
         adapter = replace(adapter, role_id="commander")
     elif case == "domain":
         adapter = replace(adapter, domain="naval")
@@ -630,11 +624,11 @@ def test_legacy_adapter_rejects_selection_mismatch_without_constructing_models(c
 
 
 def test_legacy_adapter_does_not_translate_categories_or_kinds_into_rights() -> None:
-    registry = DecisionModelRegistry((DecisionModelRegistration(
-        "legacy", "air", ("autopilot",), _BoundModel, "human",
+    registry = PolicyRegistry((PolicyRegistration(
+        "legacy", "air", ("autopilot",), _BoundModel,
     ),))
-    adapter = LegacyDecisionModelAdapter("legacy", "air", "autopilot", "human")
-    policy = replace(_policy(), categories=("human", "commander"), legacy_model_kind="human")
+    adapter = LegacyPolicyAdapter("legacy", "air", "autopilot", "human")
+    policy = replace(_policy(), metadata={"author_labels": ["human", "commander"]})
     denied = adapter.admit_policy(
         registry, policy, replace(_binding(), allowed_authority_scopes=frozenset()),
         field_catalogue=_catalogue(), observation_version=(1, 1),
@@ -646,19 +640,18 @@ def test_legacy_adapter_does_not_translate_categories_or_kinds_into_rights() -> 
 
 
 def test_legacy_adapter_requires_a_supported_explicit_format_version() -> None:
-    document = LegacyDecisionModelAdapter("legacy", "air", "autopilot", "scripted").as_dict()
+    document = LegacyPolicyAdapter("legacy", "air", "autopilot", "scripted").as_dict()
     with pytest.raises(ValueError, match="schema version"):
-        LegacyDecisionModelAdapter.from_dict({**document, "schema_version": "v2"})
+        LegacyPolicyAdapter.from_dict({**document, "schema_version": "v2"})
     del document["schema_version"]
     with pytest.raises(ValueError, match="format fields invalid"):
-        LegacyDecisionModelAdapter.from_dict(document)
+        LegacyPolicyAdapter.from_dict(document)
 
 
-def test_unknown_category_does_not_grant_authority() -> None:
+def test_unknown_metadata_does_not_grant_authority() -> None:
     policy = PolicyDescriptor(
         "community.custom",
         "1",
-        ("human", "unknown.community"),
         ObservationContract("air_observation", 1, 0, required=()),
         ActionContract("PilotActionAssignment", 1, 0, 4, "mission_command"),
     )
@@ -692,7 +685,6 @@ def test_present_optional_field_uses_the_same_typed_checks() -> None:
     policy = PolicyDescriptor(
         "p",
         "1",
-        (),
         ObservationContract(
             "view",
             1,
@@ -733,7 +725,6 @@ def test_major_version_and_unauthorized_truth_source_are_rejected() -> None:
     policy = PolicyDescriptor(
         "p",
         "1",
-        (),
         ObservationContract(
             "view", 2, 0, required=(FieldSpec("truth", "Scalar", source_layer="world_truth"),)
         ),
@@ -752,12 +743,11 @@ def test_major_version_and_unauthorized_truth_source_are_rejected() -> None:
     assert any(item.startswith("policy.field_source_unauthorized") for item in result.diagnostics)
 
 
-def test_unknown_action_interface_is_rejected_even_with_valid_category() -> None:
+def test_unknown_action_interface_is_rejected_independent_of_metadata() -> None:
     policy = _policy()
     policy = PolicyDescriptor(
         policy.policy_id,
         policy.version,
-        policy.categories,
         policy.observation,
         ActionContract("unknown", 1, 0, 4, "platform_control"),
     )
@@ -798,12 +788,10 @@ def test_action_rejects_out_of_bounds_or_non_finite_value(invalid) -> None:
 
 
 def test_explicit_policy_selection_and_legacy_bridge_fail_closed() -> None:
-    policies = {"a@1": _policy(), "b@1": replace(_policy(category="new.author.tag"), policy_id="b")}
-    assert select_policy(policies, policy_ref="b@1").categories == ("new.author.tag",)
-    with pytest.raises(ValueError, match="selection_ambiguous"):
-        select_policy(policies)
-    with pytest.raises(ValueError, match="legacy_model_kind_mismatch"):
-        select_policy(policies, policy_ref="a@1", legacy_model_kind="learned")
+    policies = {"a@1": _policy(), "b@1": replace(_policy(), policy_id="b")}
+    assert select_policy(policies, policy_ref="b@1").policy_id == "b"
+    with pytest.raises(ValueError, match="selection_missing"):
+        select_policy(policies, policy_ref="missing")
 
 
 def test_optional_minor_projection_has_explicit_default_and_stable_order() -> None:
@@ -858,11 +846,10 @@ def test_admitted_policy_binds_existing_model_lifecycle_and_action_owner() -> No
     runtime = DecisionRuntimeAgent(
         DecisionRuntimeAgentSpec(
             agent_id="a1",
-            model_id=policy.policy_id,
+            policy_id=policy.policy_id,
             domain="air",
             role_id="autopilot",
-            model_kind="scripted",
-        ),
+                    ),
         binding,
     )
     runtime.reset(context={"episode": "e1"})
@@ -970,7 +957,7 @@ def test_policy_runtime_binding_can_delegate_action_projection_to_owner_endpoint
 
 
 def test_existing_runtime_path_runs_owner_action_authorization_before_projection() -> None:
-    policy = _policy(category="novel.owner.category")
+    policy = replace(_policy(), metadata={"algorithm": "novel.owner.algorithm"})
     admission = admit_policy(
         policy,
         _binding(),
@@ -1006,11 +993,10 @@ def test_existing_runtime_path_runs_owner_action_authorization_before_projection
     runtime = DecisionRuntimeAgent(
         DecisionRuntimeAgentSpec(
             agent_id="a1",
-            model_id=policy.policy_id,
+            policy_id=policy.policy_id,
             domain="air",
             role_id="autopilot",
-            model_kind="scripted",
-            authority_scope="platform_control",
+                        authority_scope="platform_control",
         ),
         binding,
     )
@@ -1050,3 +1036,48 @@ def test_existing_runtime_path_runs_owner_action_authorization_before_projection
         )
     assert projected == [accepted.action]
     runtime.close()
+
+
+def test_policy_descriptor_has_no_algorithm_type_parameter_and_metadata_is_opaque() -> None:
+    metadata = {"algorithm": ["custom", {"family": "user-defined"}]}
+    policy = replace(_policy(), metadata=metadata)
+    admission = _admit(policy)
+
+    metadata["algorithm"].append("mutated")
+    assert policy.metadata["algorithm"] == ("custom", {"family": "user-defined"})
+    assert not hasattr(policy, "categories")
+    assert not hasattr(policy, "legacy_model_kind")
+    assert validate_policy_admission(policy, admission) == _binding()
+
+
+def test_agent_binding_snapshots_mutable_grant_inputs() -> None:
+    sources = {"agent_observation"}
+    actions = {"PilotActionAssignment"}
+    scopes = {"platform_control"}
+    binding = AgentBinding("autopilot", sources, actions, scopes)
+    policy = _policy()
+    admission = _admit(policy, binding)
+
+    scopes.clear()
+    scopes.add("mission_command")
+    actions.clear()
+
+    assert binding.allowed_authority_scopes == frozenset({"platform_control"})
+    assert binding.allowed_action_interfaces == frozenset({"PilotActionAssignment"})
+    assert validate_policy_admission(policy, admission, binding=binding) == binding
+
+
+def test_field_and_observation_contract_snapshot_mutable_sequences() -> None:
+    shape = [3]
+    required = [FieldSpec("velocity", "Vector3", shape)]
+    policy = PolicyDescriptor(
+        "snapshot.policy",
+        "1",
+        ObservationContract("view", 1, 0, required=required),
+        ActionContract("PilotActionAssignment", 1, 0, 4, "platform_control"),
+        metadata={"labels": ["custom"]},
+    )
+    shape.append(9)
+    required.clear()
+    assert policy.observation.required[0].shape == (3,)
+    assert policy.metadata["labels"] == ("custom",)

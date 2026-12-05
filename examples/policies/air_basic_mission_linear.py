@@ -1,6 +1,6 @@
 """Explicitly loaded, untrained Policy checkpoint example for RFC238.
 
-This module owns only its JSON coefficients and DecisionModel implementation.
+This module owns only its JSON coefficients and Policy implementation.
 Mission field order, policy admission, action projection and native execution
 remain in their existing owners. Importing it registers nothing and imports no
 ML framework or native runtime.
@@ -28,9 +28,6 @@ def _finite_values(values: Any, count: int) -> tuple[float, ...]:
 
 class BasicMissionLinearPolicy:
     """A deterministic stand-in; coefficients are untrained example parameters."""
-
-    # Keep the legacy discriminator independent of open Policy categories.
-    model_kind = "scripted"
 
     def __init__(self, *, weights: tuple[tuple[float, ...], ...], bias: tuple[float, ...]):
         self.weights = weights

@@ -8,7 +8,7 @@ from python.tasking_contracts.air.execution.model import (
     AirScriptedExecutionModel,
 )
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
-from python.tasking_contracts.common.decision_registry import DecisionModel
+from python.tasking_contracts.common.decision_registry import Policy
 from python.tasking_contracts.air.execution.landing import ScriptedLandingController
 from gym_envs.leader_env_parts.scripted_exec import ScriptedExecutiveController
 
@@ -28,7 +28,7 @@ def _observation(*, altitude_agl_m: float = 50.0, command_code: int = 1) -> dict
 
 def test_air_model_is_a_neutral_scripted_lifecycle_consumer() -> None:
     model = AirScriptedExecutionModel(action_dim=17, dt=0.05)
-    assert isinstance(model, DecisionModel)
+    assert isinstance(model, Policy)
 
     obs = _observation()
     model.reset(context={"observation": obs, "phase_name": "scramble"})
@@ -55,7 +55,7 @@ def test_air_model_switches_phase_controllers_without_kernel_or_rl_access() -> N
 
 def test_air_model_is_registered_as_a_maintained_autopilot_model() -> None:
     entries = AIR_SCRIPTED_MODEL_REGISTRY.resolve(domain="air", role_id="autopilot_controller")
-    assert [entry.model_id for entry in entries] == [AIR_SCRIPTED_EXECUTION_MODEL_ID]
+    assert [entry.policy_id for entry in entries] == [AIR_SCRIPTED_EXECUTION_MODEL_ID]
     model = AIR_SCRIPTED_MODEL_REGISTRY.create(AIR_SCRIPTED_EXECUTION_MODEL_ID, action_dim=2, dt=0.05)
     assert isinstance(model, AirScriptedExecutionModel)
 

@@ -41,7 +41,7 @@ Echelon Forge 是一个语义-因果仿真编译器与学习平台。它的长�
 |----|------------|----------|
 | Semantic 语义 | 世界中存在什么？ | 领域本体、scenario 与 mission 语义、能力图、content compilation 与 typed contract 词汇。 |
 | Causal 因果 | 什么导致什么？ | 因果依赖、event ordering、状态转移语义、temporal execution graph、replay 与未来反事实 hook。 |
-| Agentic 智能体 | 谁知道、决策并行动？ | agent role、authority scope、information-state architecture、decision model、action interface、doctrine 与 command hierarchy。 |
+| Agentic 智能体 | 谁知道、决策并行动？ | agent role、authority scope、information-state architecture、Policy、action interface、doctrine 与 command hierarchy。 |
 | Learning 学习 | 系统如何改进？ | evaluation、curriculum、capability profiling、scenario generation、world-model interface 与 learning evidence。 |
 
 领域特定行为应通过明确的模型族、能力契约和阶段契约进入架构，而不是通过 `air stack`、`naval stack`、`weapon stack` 这类纵向军种或功能烟囱进入。
@@ -79,7 +79,7 @@ Run configuration 是 Experiment definition 的投影。维护中的 scenario x 
 | 因果图 | 仿真契约与 stage-node 定义 | state change、event、barrier 与 report 之间的 cause/effect dependency。 | 决定合法 read/write dependency；temporal DAG 调度一个因果切片。 |
 | 时序执行图 | scheduler/runtime engine | 带 clock domain 与 barrier 的 per-window acyclic stage-node schedule。 | 执行当前可见的因果切片；反馈跨越 versioned state 或 timestamped event。 |
 | 信息图 | sensor、track、data-link、facade 与 policy contract | visibility、latency、loss、fusion、deception、observation 与 belief provenance。 | 控制后续 fire-control、agent 与 reward consumer 可以知道什么。 |
-| 智能体图 | policy/orchestration 层与 command/tasking contract | agent、role、authority scope、decision model、action interface 与 coordination relationship。 | 通过 facade-compatible graph input 注入显式 action 或 coordination request。 |
+| 智能体图 | policy/orchestration 层与 command/tasking contract | agent、role、authority scope、Policy、action interface 与 coordination relationship。 | 通过 facade-compatible graph input 注入显式 action 或 coordination request。 |
 | 证据图 | diagnostics、replay、validation harness | trace id、packet ancestry、snapshot version、event order 与 validation verdict。 | 解释一次运行为何可信，以及它如何被 replay 或比较。 |
 | 学习图 | 未来 learning architecture | curriculum、experiment、capability profile、scenario generation、policy/world-model update。 | `WP5` 后推迟；消费证据，不直接改变 runtime truth。 |
 
@@ -116,7 +116,7 @@ Learning Graph 定义实验如何改进未来行为。
 2. `Sensed State -> Track State` 应用 association、filtering、fusion、track aging 与 confidence 规则。
 3. `Track State -> Shared Tactical Picture` 应用 communication topology、link latency/loss、permission 与 roster 规则。
 4. `Shared Tactical Picture -> Agent Observation` 应用 `ObservationViewSpec` 字段选择、编码、masking、归一化、schema version 与 snapshot timing。
-5. `Agent Observation -> Decision Belief` 应用 agent 的 decision model、memory、doctrine、estimator 或 learned latent state。
+5. `Agent Observation -> Decision Belief` 应用 Agent 绑定的 Policy、memory、doctrine、estimator 或 learned latent state。
 6. `Decision Belief -> ActionIntentPacket` 是 policy/agent 输出，必须只通过 facade-compatible action、tasking 或 coordination contract 回到仿真。
 
 ## 四、架构规则
@@ -320,7 +320,7 @@ flowchart LR
 | `ObservationViewSpec` | 策略或测试层 | 暴露可查询 state shard、已提交 snapshot version、facade packet builder 与 diagnostics。 | 选择字段、编码、归一化、stacking、masking、required/optional fields 与 consumer schema version。 |
 | `ObservationPacket` | Runtime facade | 返回在声明 barrier 或 snapshot version 上采样的数据，并带 source time 与 schema metadata。 | 消费 packet，不假设 raw ECS layout 或未版本化 Python 字段顺序。 |
 | `DecisionBelief` | policy、doctrine、human/AI decision adapter | 为 belief-producing input 提供 observation provenance、snapshot version 与 diagnostics boundary。 | 声明 inference source、memory/estimator identity、consumed observation version、confidence/uncertainty shape，以及 maintained/diagnostics-only 标记。 |
-| `AgentRole` | 策略/编排层与 tasking authority contract | 执行 authority scope、允许的 action interface 与 facade-compatible injection point。 | 声明 role、authority scope、information-state source、decision model reference 与 action interface。 |
+| `AgentRole` | 策略/编排层与 tasking authority contract | 执行 authority scope、允许的 action interface 与 facade-compatible injection point。 | 声明 role、authority scope、information-state source、Policy reference 与 action interface。 |
 | `ActionIntentPacket` | 策略层 | 通过 facade 接收 action intent，并在 `P3/P4` 边界翻译为 command/control input。 | 声明 action source、effective time、target entity、action family、`merge_policy`，以及它是 direct control、mission command 还是 coordination intent。 |
 | `ActionHoldPolicy` | 策略层，由 facade/仿真执行 | 在 control-rate 与 physics-rate tick 之间确定性应用 hold-last、interpolation、expiry 或 drop 语义。 | 声明 action validity duration、refresh cadence、expiry behavior 与 credit-assignment latency 假设。 |
 | `CoordinationIntentPacket` | 策略层 | 只允许 scripted、learned 或 human director output 通过 tasking/command facade 路径进入，再调度到 `P2/P3`。 | 声明 source type、source id、target roster、update clock、`merge_policy`，以及产出的 tasking 或 leader-intent 字段。 |
@@ -336,7 +336,7 @@ flowchart LR
 | `ObservationViewSpec` 版本格式 | 使用 `<major>.<minor>` schema version。minor 变化表示兼容新增或不改变字段语义的布局变化。major 变化表示不兼容删除、语义变化或编码变化。 | `v1.0 -> v1.1` 可以新增可选 `radar_altitude`，旧 consumer 忽略即可。`v1.1 -> v2.0` 可以删除 `legacy_heading_raw`，或把 `heading` 从 `[0,360)` 度改成 `[-pi, pi)` 弧度；旧 consumer 必须拒绝加载。 |
 | `ObservationViewSpec` 字段 | 每个 view spec 声明 `schema_version`、`required_fields` 与 `optional_fields`。Checkpoint 加载时，major version 不匹配必须拒绝并报告不兼容 required field；minor 差异在未知 optional field 可忽略、缺失 optional field 可默认填充时允许加载。 | 在 `1.x` 上训练的 policy checkpoint 可以在 `1.2` 上加载，只要 required field 都存在；它不能静默加载到 `2.0`。 |
 | `DecisionBelief` 边界 | belief 只有在来自声明过的 `ObservationPacket` input 或声明过的 memory/estimator state 时才是 maintained。若使用 truth state、raw ECS、privileged trace 或隐藏 scenario metadata，则只能是 diagnostics-only。 | 来自 track 的 Kalman-filtered target estimate 可以是 maintained。基于 observation 的 policy latent state 可以是 maintained。手写 oracle target vector 来自 `World Truth` 时只能是 diagnostics-only。 |
-| `AgentRole` 五元素 schema | 每个维护中的 agent role 都声明 `role`、`authority_scope`、`information_state_source`、`decision_model_ref` 与 `action_interface`。 | `blue_flight_lead` 可以读取 shared tactical picture，使用 scripted doctrine 或 RL policy decision model，并产出 `CoordinationIntentPacket`。`autopilot_controller` 可以读取 platform observation 并产出 direct `ActionIntentPacket`。 |
+| `AgentRole` 五元素 schema | 每个维护中的 agent role 都声明 `role`、`authority_scope`、`information_state_source`、`policy_ref` 与 `action_interface`。 | `blue_flight_lead` 可以读取 shared tactical picture，使用绑定到该角色的 Policy 实现，并产出 `CoordinationIntentPacket`。`autopilot_controller` 可以读取 platform observation 并产出 direct `ActionIntentPacket`。 |
 
 `merge_policy` 是 `ActionIntentPacket` 与 `CoordinationIntentPacket` 的必填 cross-layer request 字段。合法值为：
 
@@ -359,7 +359,7 @@ flowchart LR
 7. `ScenarioLoader` 与 Gymnasium wrapper 是目标 API 适配器和 mirror，不是权威 runtime owner。它们可以满足 `(obs, reward, terminated, truncated, info)` 这样的 API shape，但 transition truth 应能从 compiled episode/facade result 恢复。
 8. Hierarchical RL 应把 sub-episode 建模为显式 lifecycle annotation 或 orchestration scope，而不是在 Python 和 C++ 中复制核心 episode 状态机。
 9. 外部 graph input 在调度窗口 barrier 之前注入。窗口开始时，facade 收集已到达的 cross-layer request，将其翻译为 state write 或 event enqueue，然后再执行 DAG。窗口内 node 读取注入后的 state/event。step `N` 发出的 policy action 对同窗口 `P3 CommandDelivery` 与 `P4 PlatformControl` 可见；只有当 `P2 TaskingIntent` 在该窗口尚未运行时，它才对 `P2` 可见。若需要 next-window 语义，应把 `effective_time` 设置到后续调度窗口。
-10. RL policy 不是 agent。learned policy、scripted doctrine、LLM planner、MCTS searcher、human operator 或 rule-based controller 都是挂接到 `AgentRole` 上的可替换 decision model。维护中的 agent 边界是 role + authority + information state + decision model + action interface。
+10. RL policy 不是 agent。learned policy、scripted doctrine、LLM planner、MCTS searcher、human operator 或 rule-based controller 都是可以通过统一契约挂接到 `AgentRole` 的 Policy 实现。维护中的 Agent 边界是 role + authority + information state + Policy + action interface。
 
 在调度上，跨层请求是外部图输入。每个 request 应声明：
 
@@ -617,6 +617,6 @@ Platform =
 
 1. **Env-as-View 契约。** RL environment（`WorldBatchVecEnv` 及其派生类）是仿真 facade 之上的一个 view adapter，不是权威 runtime owner。它消费 observation packet，通过 facade contract 注入 action，并 mirror episode state。它不得拥有权威仿真 truth 或 episode phase。
 2. **Rollout collection 契约。** Rollout 数据（observations、actions、rewards、dones、infos）在 facade 声明的 barrier 处采集。采集节奏是一个 policy clock domain。Rollout provenance 必须记录 observation snapshot version 与 action effective time。
-3. **Policy bridge 契约。** policy 是挂接在 `AgentRole` 上的可替换 decision model。bridge 在 policy 的内部 tensor space 与 facade 的 typed packet 词汇之间做转换。bridge 必须声明自己的 information-state source、observation version 要求与 action interface。
+3. **Policy bridge 契约。** Policy 是绑定到 `AgentRole` 的可替换决策实现。bridge 在 policy 的内部 tensor space 与 facade 的 typed packet 词汇之间做转换。bridge 必须声明自己的 information-state source、observation version 要求与 action interface。
 
 学习面不拥有 curriculum、evaluation protocol 或 experiment composition；这些属于实验面。学习面拥有 policy 训练机制：gradient computation、replay buffer、model checkpointing 与 hyperparameter schedule。

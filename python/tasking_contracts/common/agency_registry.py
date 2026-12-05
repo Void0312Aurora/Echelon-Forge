@@ -86,14 +86,14 @@ AUTHORITY_CATEGORIES: frozenset[str] = frozenset(
 # SCAL Agency face: the five-part AgentRole schema
 # --------------------------------------------------------------------------- #
 # simulation_system_architecture_design.md: "Every maintained agent role
-# declares role, authority_scope, information_state_source, decision_model_ref,
+# declares role, authority_scope, information_state_source, policy_ref,
 # and action_interface." Mirrored here as the canonical schema key ordering, and
 # carried per-role by ``AuthorityRole`` below.
 AGENT_ROLE_SCHEMA_FIELDS: tuple[str, ...] = (
     "role",
     "authority_scope",
     "information_state_source",
-    "decision_model_ref",
+    "policy_ref",
     "action_interface",
 )
 
@@ -113,7 +113,7 @@ class AuthorityRole:
     - ``authority_scope`` -> :attr:`authority_scope` (an ``ACTION_INTERFACE_SCOPES``
       value from ``policy_contracts.h``, or ``"unspecified"``)
     - ``information_state_source`` -> :attr:`information_state_layer`
-    - ``decision_model_ref`` -> :attr:`decision_model_ref`
+    - ``policy_ref`` -> :attr:`policy_ref`
     - ``action_interface`` -> :attr:`action_interface` (a ``policy_contracts.h``
       action-interface kind, or ``"unspecified"``)
 
@@ -130,7 +130,7 @@ class AuthorityRole:
     label: str
     authority_scope: str
     information_state_layer: str
-    decision_model_ref: str
+    policy_ref: str
     action_interface: str
     authors: tuple[str, ...]
     consumes: tuple[str, ...]
@@ -142,7 +142,7 @@ class AuthorityRole:
             self.role_id,
             self.authority_scope,
             self.information_state_layer,
-            self.decision_model_ref,
+            self.policy_ref,
             self.action_interface,
         )
 
@@ -159,19 +159,19 @@ AUTHORITY_ROLES: Mapping[str, AuthorityRole] = MappingProxyType(
             label="Platform autopilot / direct-control agent",
             authority_scope="platform_control",
             information_state_layer="AgentObservation",
-            decision_model_ref="external_policy",
+            policy_ref="air.execution.phase_scripted",
             action_interface="PilotActionAssignment",
             authors=("ActionIntentPacket", "PilotActionAssignment"),
             consumes=("AgentObservation",),
-            note="Canonical maintained AgentRole example; a learned policy that "
-            "emits direct platform control (platform_control -> pilot_action).",
+            note="Canonical maintained AgentRole example. The policy reference is "
+            "a stable implementation identity, not an algorithm classification.",
         ),
         "flight_lead": AuthorityRole(
             role_id="flight_lead",
             label="Scripted leader / phase manager (RuleBasedLeaderPhaseManager)",
             authority_scope="mission_command",
             information_state_layer="DecisionBelief",
-            decision_model_ref="rule_based",
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface="CommandChainAssignment",
             authors=("TaskOrder", "LeaderIntent", "PilotReport", "CoordinationIntentPacket"),
             consumes=("AgentObservation", "instrument_state"),
@@ -183,7 +183,7 @@ AUTHORITY_ROLES: Mapping[str, AuthorityRole] = MappingProxyType(
             label="Scripted C2 task-state manager (ScriptedC2TaskManager)",
             authority_scope=SCHEMA_UNSPECIFIED,
             information_state_layer="SharedTacticalPicture",
-            decision_model_ref="rule_based",
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface=SCHEMA_UNSPECIFIED,
             authors=("c2_task_name", "c2_task_id", "TaskOrder.task_type"),
             consumes=("shared situation data", "PilotReport"),
@@ -198,20 +198,20 @@ AUTHORITY_ROLES: Mapping[str, AuthorityRole] = MappingProxyType(
             label="World-level cooperative coordination director",
             authority_scope="formation_coordination",
             information_state_layer="SharedTacticalPicture",
-            decision_model_ref=SCHEMA_UNSPECIFIED,
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface="CommandChainAssignment",
             authors=("mission_cmd formation slice", "LeaderIntent formation slice", "role metadata"),
             consumes=("cooperative roster", "leader_overrides"),
             note="Runtime-face owner (python/rl/runtime/world_batch); cross-referenced "
             "by the census, governed by the runtime face, not converged here. "
-            "decision_model_ref is 'unspecified' pending that face's adjudication.",
+            "policy_ref is 'unspecified' pending that face's adjudication.",
         ),
         "officer_in_tactical_command": AuthorityRole(
             role_id="officer_in_tactical_command",
             label="Officer in tactical command (OTC delegation holder)",
             authority_scope=SCHEMA_UNSPECIFIED,
             information_state_layer="SharedTacticalPicture",
-            decision_model_ref=SCHEMA_UNSPECIFIED,
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface=SCHEMA_UNSPECIFIED,
             authors=("officer_in_tactical_command",),
             consumes=("task_group_id", "parent_node_id"),
@@ -224,7 +224,7 @@ AUTHORITY_ROLES: Mapping[str, AuthorityRole] = MappingProxyType(
             label="Ground objective commander (ground_commander_id)",
             authority_scope=SCHEMA_UNSPECIFIED,
             information_state_layer="SharedTacticalPicture",
-            decision_model_ref=SCHEMA_UNSPECIFIED,
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface=SCHEMA_UNSPECIFIED,
             authors=("ground_commander_id",),
             consumes=("objective_area_id", "task_group_id"),
@@ -236,7 +236,7 @@ AUTHORITY_ROLES: Mapping[str, AuthorityRole] = MappingProxyType(
             label="Naval warfare-role commander (NavalWarfareRole)",
             authority_scope=SCHEMA_UNSPECIFIED,
             information_state_layer="SharedTacticalPicture",
-            decision_model_ref=SCHEMA_UNSPECIFIED,
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface=SCHEMA_UNSPECIFIED,
             authors=("warfare_role_code",),
             consumes=("task_family", "coordination_mode"),
@@ -249,7 +249,7 @@ AUTHORITY_ROLES: Mapping[str, AuthorityRole] = MappingProxyType(
             label="Formation/element member (role_code / relative_slot_code)",
             authority_scope=SCHEMA_UNSPECIFIED,
             information_state_layer="AgentObservation",
-            decision_model_ref=SCHEMA_UNSPECIFIED,
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface=SCHEMA_UNSPECIFIED,
             authors=("role_code", "relative_slot_code"),
             consumes=("formation_role_id", "reference_entity_id"),
@@ -262,7 +262,7 @@ AUTHORITY_ROLES: Mapping[str, AuthorityRole] = MappingProxyType(
             label="Engagement (fire) authority holder",
             authority_scope=SCHEMA_UNSPECIFIED,
             information_state_layer="SharedTacticalPicture",
-            decision_model_ref=SCHEMA_UNSPECIFIED,
+            policy_ref=SCHEMA_UNSPECIFIED,
             action_interface=SCHEMA_UNSPECIFIED,
             authors=("authorization_to_fire",),
             consumes=("engagement_authority_holder_id", "engagement_authority_grantor_id"),

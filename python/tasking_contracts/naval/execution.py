@@ -14,9 +14,9 @@ from typing import Any
 import numpy as np
 
 from ..common.decision_registry import (
-    DecisionModel,
-    DecisionModelRegistration,
-    DecisionModelRegistry,
+    Policy,
+    PolicyRegistration,
+    PolicyRegistry,
 )
 
 
@@ -24,7 +24,6 @@ NAVAL_STATION_HOLD_MODEL_ID = "naval.station.screen_hold"
 
 
 class NavalStationHoldScriptedModel:
-    model_kind = "scripted"
     """Produce the neutral station-order hold used by the scoped N4 gate."""
 
     def __init__(self, *, action_dim: int = 3) -> None:
@@ -51,14 +50,13 @@ def make_naval_station_hold_model(**kwargs: Any) -> NavalStationHoldScriptedMode
     return NavalStationHoldScriptedModel(**kwargs)
 
 
-NAVAL_SCRIPTED_MODEL_REGISTRY = DecisionModelRegistry(
+NAVAL_SCRIPTED_MODEL_REGISTRY = PolicyRegistry(
     (
-        DecisionModelRegistration(
-            model_id=NAVAL_STATION_HOLD_MODEL_ID,
+        PolicyRegistration(
+            policy_id=NAVAL_STATION_HOLD_MODEL_ID,
             domain="naval",
             role_ids=("naval_warfare_commander",),
             factory=make_naval_station_hold_model,
-            model_kind="scripted",
             status="adapter",
             note=(
                 "Scoped N4 station-hold baseline; scenario runtime owns "

@@ -69,8 +69,7 @@ def test_wp12_valid_maintained_belief_to_action_intent_path_is_accepted_through_
       role.information_state_source.maintained_status = "maintained";
       role.information_state_source.observation_packet_ids = {"belief:11"};
       role.information_state_source.source_observation_versions = {"global:11", "track:11"};
-      role.decision_model_ref.kind = "policy";
-      role.decision_model_ref.id = "blue-policy-v1";
+      role.policy_ref.id = "blue-policy-v1";
       role.action_interface.kind = "PilotActionAssignment";
       role.action_interface.payload_type = "pilot_action";
 
@@ -144,8 +143,7 @@ def test_wp12_missing_provenance_invalid_authority_and_illegal_shortcuts_fail_cl
       role.information_state_source.maintained_status = "maintained";
       role.information_state_source.observation_packet_ids = {"belief:11"};
       role.information_state_source.source_observation_versions = {"global:11", "track:11"};
-      role.decision_model_ref.kind = "policy";
-      role.decision_model_ref.id = "blue-policy-v1";
+      role.policy_ref.id = "blue-policy-v1";
       role.action_interface.kind = "PilotActionAssignment";
       role.action_interface.payload_type = "pilot_action";
       return role;
@@ -321,8 +319,7 @@ def test_wp12_timing_snapshot_metadata_and_raw_facade_bypass_fail_closed() -> No
       role.information_state_source.maintained_status = "maintained";
       role.information_state_source.observation_packet_ids = {"belief:11"};
       role.information_state_source.source_observation_versions = {"global:11", "track:11"};
-      role.decision_model_ref.kind = "policy";
-      role.decision_model_ref.id = "blue-policy-v1";
+      role.policy_ref.id = "blue-policy-v1";
       role.action_interface.kind = "PilotActionAssignment";
       role.action_interface.payload_type = "pilot_action";
       return role;

@@ -5,45 +5,45 @@
 - 中文配套页：`policy_observation_action_contract_adr.zh.md`
 
 Document kind: `standard`
-Lifecycle: `proposed`
+Lifecycle: `accepted`
 Canonical: `docs/architecture/standards/policy_observation_action_contract_adr.md`
 Owner: `architecture/agent-contracts`
 Last verified: `2026-12-03`
 
-**状态：** 待评审的资格验证设计；现有 `DecisionModel`、Gym space 和领域 packet owner 不变。
+**状态：** 维护者于 2026-12-04 通过 RFC #365 批准。目标架构是一个算法无关的统一 Policy 协议。下文较早的资格验证记录属于有界消费者和旧版迁移的历史证据，不代表目标架构继续保留算法类型。
 
-Policy 是一个一等生命周期契约：scripted、learned、human、规则、搜索和 composite 实现都可以
-遵守同一契约。category 只是作者声明的可选发现元数据，不是 dispatch ABI 或权限。引入可选、
-非权威的 policy compatibility descriptor，用于协商字段级 observation/action 契约，
-并降低到现有 `ObservationViewSpec`、Agent/role 权限、命令端点和 owner 管理的生命周期接纳。
-descriptor 不替换 `DecisionModel`，不把 `model_kind` 变成权限系统，也不把作者声明的 category
-视为 authority。
+## 决策：统一 Policy 抽象
 
-Policy 与 Agent 分离：Policy 声明身份、端口和执行要求；Agent/role binding 授予 observation
-可见性、authority 和 action 权限。自称 `human` 或 `commander` 的 category 不能改变仲裁权限。
+Policy 是唯一的一等决策组件：接收由 owner 接纳的 observation 和 decision context，产生符合声明的 action/output 契约的结果。其内部可以采用任意算法、模型、程序、人类输入适配器、框架、语言或外部服务。核心运行时不按实现技术分类、分派、授权，也不要求实现者提供算法类别元数据。
 
-字段声明稳定 ID/version、shape、dtype、单位、坐标系、时序、truth/belief 可见性、可选性和源
-authority；动作还声明端点、边界、时序和所需权限。缺失字段、shape/unit/version 冲突、未授权
-truth、未支持动作族和时序冲突必须在 policy binding 或 runtime side effect 前拒绝。每次决策还
-必须通过现有 action endpoint 校验实际动作值、当前 mask/authorization、过期和时序；动作值只能
-在 Policy 产生后校验，不能提前声称已验证。
+规范生命周期采用现有运行时已经使用的结构化协议：`reset(context)`、`decide(observation, context, dt)` 和 `close()`。实现不需要继承特定框架的基类。用户自定义实现只要满足协议，并通过相同的 admission 和 owner endpoint 检查，就可以接入。local/native/remote 托管、同步/异步传输、取消和进程隔离属于明确的执行适配器或能力，不属于算法类型。
 
-未知 category 只保留为元数据，不授予能力；minor/optional projection 需显式默认策略并保持
-tensor 顺序和 provenance。legacy `model_kind` 经带版本的 v1 adapter 处理选择兼容性；
-registry 查询保留 kind 过滤，report 保留原有字段。已绑定 Policy 通过 owner 签发的 receipt
-进入 runtime，不依赖底层模型的 legacy tag；选择和报告元数据均不授予动作权限。
-`PolicyRuntimeBinding` 包裹现有 `DecisionModel` 的 reset/decide/close
-生命周期，保留 observation provenance，并在动作返回现有 runtime 前校验。owner 签发的
-`PolicyCheckpoint` 元数据契约现在可以在 binding 前绑定 artifact digest 以及 policy、observation、
-action 身份。新增的 checkpoint seam 会先校验不可变 artifact bytes，再交给 owner 提供的 loader；
-framework 反序列化和模型构造仍由 owner 负责；`PolicyRuntimeBinding.from_checkpoint_artifact`
-会在调用 loader 前检查 binding admission、owner validation marker、checkpoint 一致性、
-action timing/维度及 action callbacks；artifact digest 正确也不能绕过拒绝或伪造的 admission。
-维护中的 selected observation view 会先由其 owner
-准入，identity/version 会进入现有 model context。binding 还可在通用 bounds/timing 校验后、
-投影前调用 owner action-authorizer，由 owner 判断实时 mask、authority 和 expiry；通过后再交给
-显式 owner projector。维护中的 scripted profile 与 native action endpoint wiring 见下文栈完成后的 consumer 证明。
-此层不会自动接纳 Python 或第三方代码；第三方训练 checkpoint 的生产接纳仍待验收。
+## Descriptor 与身份
+
+`PolicyDescriptor` 只描述稳定的 `policy_id`、`version`、observation 契约、output/action 契约、生命周期/时序要求、可选 checkpoint provenance 和可选的不透明 metadata。规范描述符不包含 `categories`、`kind`、`model_kind` 或算法类型参数。算法、框架、语言、provider、作者标签可以作为任意 metadata，用于发现、诊断和评估；核心选择、接纳、分派和授权必须忽略这些 metadata。
+
+Registry 根据稳定 Policy 身份/版本，以及 owner 批准的 domain、role 和契约兼容约束进行解析。Registry 可以在边界内保留实现 factory，但 Agent runtime 只消费统一 Policy 协议。Registry 查询本身不授予权限。
+
+## Admission 与权限
+
+Admission 验证输入/输出兼容性：字段身份/版本、shape、dtype、单位、坐标系、时序、provenance、可选字段投影、受支持的输出 endpoint，以及 owner 签发的 Agent/Role grants。Descriptor 不是权限声明。metadata、实现 provider、artifact digest 或 registry status 都不能授予信息可见性或动作权限。
+
+静态兼容性必须在 binding 或副作用前检查。每次产生的 action/output 都必须在 owner endpoint 根据当前 mask、authorization、expiry、timing 和领域约束进行验证，之后才能改变仿真世界。Native 和 domain owner 始终拥有命令校验及世界状态修改的最终权威。
+
+## 职责分离
+
+- **Agent/Role：** 身份、角色、观察可见性、authority 和动作权限。
+- **Policy：** 将已接纳的输入/context 转换为声明的输出，不拥有 grants 或世界修改权限。
+- **Orchestration：** 多 Agent 调度、协同、仲裁、优先级和冲突处理；这些职责不由 `CompositePolicy` 类别暗示。
+- **Runtime/domain owners：** 生命周期调度、endpoint 校验，以及对仿真世界的权威执行。
+
+## 兼容与迁移决策
+
+维护者已批准从目标 Policy/Registry/Runtime 契约中移除实现类型参数，包括 `categories`、`legacy_model_kind`、`DECISION_MODEL_KINDS` 和 `model_kind`。现有 v1 格式、adapter、report 字段和 scenario 字段只可暂时作为读取兼容或迁移垫片保留。它们不得影响目标 Policy 的选择、分派、接纳或授权；待消费者和序列化读取器迁移后必须退役。
+
+迁移分阶段进行：(1) 使规范 descriptor 和协议算法无关；(2) Registry 注册/选择改为身份和 owner 批准的约束；(3) 迁移 Agent Runtime 与 reports；(4) 迁移 Air/Naval/Joint 及外部消费者；(5) 移除 v1 writer，再在 parity、生命周期和 report/config 兼容门槛通过后退役 v1 reader。任何阶段都不得悄然改变维护中的领域行为。
+
+任意可执行实现不会自动获得信任或沙箱。当前同进程 Python 信任边界仍按下文记录；敌对代码需要单独的隔离设计。
 
 ## Admission receipt 威胁模型与验证分工（#295）
 
@@ -74,7 +74,9 @@ source 对象仅承载构造数据，不转发 reset/decide/close。
 authorizer 检查当前 mask、权限和 expiry，通过后才能投影。receipt 不缓存动态授权；held output
 的有效性继续由现有 action-hold/endpoint owner 管理。
 
-## 带版本的 legacy 迁移适配器（#295）
+## 历史 v1 兼容桥（临时；不是目标架构）（#295）
+
+本节及后续 consumer 清单记录 RFC 前的迁移状态，仅作为资格验证历史保留。2026-12-04 已批准的方向和当前源码优先：规范 Policy descriptor 不含 categories/kind；Registry 根据 Policy 身份和 owner 约束解析；AgentRuntime report 只记录 Policy 身份；AgentRole 使用不含实现类型的 `policy_ref.id`。当前唯一残留的 `model_kind` 字段位于临时 v1 读取适配器中，只作为不透明旧数据保留且不会被使用。
 
 `LegacyDecisionModelAdapter` 使用显式 `echelon_forge.legacy_decision_model.v1` 格式，字段为
 `schema_version`、`model_id`、`domain`、`role_id`、`model_kind`。缺失或未知版本、多余字段
@@ -119,13 +121,13 @@ checkpoint seam 和 owner loader 的零调用。Air 资格测试使用现有 mis
 | Ground | 当前树不存在 `python/tasking_contracts/ground/` 包、registry 或 `model_kind` consumer。 |
 | `joint/coordination.py` | scripted coordination 模型 tag 和注册声明；选择继承公共 adapter。 |
 | `joint/runtime.py` | 向 `create_for` 与 `DecisionRuntimeAgentSpec` 传入固定 scripted 值；二者均经公共 v1 adapter。 |
-| `common/agent_contracts.py` | 将 `decision_model_kind` 传入 native `decision_model_ref.kind`，默认 `external_policy` 属于另一种 native reference 格式，不是四种 registry kind；本地不做权限决策。 |
+| `common/agent_contracts.py` | 历史快照曾使用 `decision_model_ref.kind`；当前实现已改为只包含稳定身份的 `policy_ref.id`。 |
 
 | 其他 tracked consumer | 职责与迁移 |
 | --- | --- |
 | `python/simulation/air/runtime.py` | scripted 模型 tag；直接公共 runtime 构造进入 adapter。 |
 | `python/simulation/air/scenario_runtime.py` | 固定 scripted spec 元数据；继承公共 registry/runtime 迁移。 |
-| `python/rl/runtime/world_batch/adapter.py` | 将 `decision_model_kind` 传入 native role reference，默认 `policy`；该独立字段不受 `DECISION_MODEL_KINDS` 限制，权限仍由 native role/action owner 掌握。 |
+| `python/rl/runtime/world_batch/adapter.py` | 当前 AgentRole 只携带 Policy 身份，不再传递实现类别；权限仍由 native role/action owner 掌握。 |
 | `examples/policies/air_basic_mission_linear.py` | 可选外部 checkpoint 示例的 scripted 兼容 tag；已接纳 binding 通过 receipt 进入公共 runtime。 |
 
 tracked 测试 consumer 为
@@ -178,11 +180,11 @@ catalogue、真实 action-space bounds、`PilotAction` 投影和 native endpoint
 
 试点复用 mission_obs_taxonomy 的 basic 任务字段和现有 Air action 维度、边界，校验来源、frame、时序、显式可选默认值、确定性选择及 legacy kind。binding 通过现有 `DecisionRuntimeAgent` 运行，模型仍拥有 reset/decide/close；维护中的 observation view 在 binding 前准入，owner authorizer 可在 projector 前拒绝实时 mask、authority 或 expiry 不满足的 action。checkpoint digest 校验及 owner-loader 协议 seam 已覆盖；第三方训练 checkpoint 的生产接纳仍待验收；维护中的 scripted profile 与 native wiring 见下文。
 
-详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
+详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。此历史资格验证检查点不代表生产准入。
 
 ## 外部 checkpoint 到 native consumer 的证明
 
-[外部 JSON 示例](../../../examples/policies/README.md) 只拥有系数及现有 DecisionModel
+[外部 JSON 示例](../../../examples/policies/README.md) 只拥有系数及现有 Policy
 生命周期，是 RFC 证明计划允许的未训练 linear stand-in。binding admission 和 artifact
 digest 通过后才加载 JSON 数据；不反序列化 ML framework，也不自动注册模型。字段顺序
 来自 mission packet owner，动作维度与投影来自 Air action owner，边界来自维护中的
@@ -201,7 +203,7 @@ harness，不证明生产授权服务。受限 checkpoint/model/DecisionRuntime/
 接缝已验证；训练 checkpoint 的质量、生产 release 准入、更广的 typed observation
 迁移和完整 Air matrix 执行仍待验收。
 
-## 栈完成后的可选择 consumer（2026-12-03）
+## 历史资格验证证据：有界消费者（2026-12-03）
 
 显式生产接入入口为
 `python.rl.runtime.air_policy.create_air_execution_policy_agent`：以
@@ -260,15 +262,13 @@ endpoint 回调检查真实 Navy/Escort task 和外部 station authority/mask。
 weapon release 均拒绝且无 native 副作用。这只证明有界 N4 consumer，不授予通用 Naval
 combat 或 N5 武器权限。
 
-### legacy kind 字段的可逆退役条件
+### Legacy kind 移除门槛
 
-只要清单内仍有 consumer 或序列化 v1 reader 依赖，就保留 `DECISION_MODEL_KINDS`、
-registry kind filter、带版本 v1 adapter 与 `DecisionRuntimeReport.model_kind`。
-退役必须同时满足：（1）清单内全部 caller 已具备明确的 owner-admitted Policy 路径；
+v1 reader 只可在清单内消费者或序列化 v1 reader 仍依赖时暂时保留，且不得参与新的 Policy 选择或分派。退役必须同时满足：（1）清单内全部 caller 已具备明确的 owner-admitted Policy 路径；
 （2）Air/Gym/facade 与第二领域的 action/state/lifecycle/report parity gate 通过；
 （3）checkpoint provenance 与负向接纳/动作 gate 持续通过；（4）runtime owner 接受实测
 开销；（5）report/config reader 有版本化迁移，且不存在仅支持 v1 的 producer/consumer。
 先在保留并验证 v1 read adapter 的情况下把 legacy 字段改为 optional，再通过独立评审
-移除封闭 kind 选择。保留先前 adapter/release；若 parity、延迟或 reader 回归，可恢复 v1
+移除所有封闭 kind 选择和带类型的 report 字段。保留先前 adapter/release；若 parity、延迟或 reader 回归，可恢复 v1
 选择，不改变 Policy categories、owner grants 或 native action 语义。本节不改变 ADR 的
-proposed lifecycle，也不代替 production release 审批。
+改变已批准的架构决策，也不代表 production release 已获批准。
