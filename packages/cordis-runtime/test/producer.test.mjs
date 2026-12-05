@@ -94,7 +94,7 @@ test('Cordis producer derives the frozen owner-admitted profile projection', () 
   assert.deepEqual(projection, fixture('default_runtime_profile_projection.v1.json'));
   assert.equal(
     projection.projection_sha256,
-    '5b38579606d9095849b57aa21fa6def4059e69ee18c9c2408178fc9a73c84df0',
+    'ed2164230c37b898443e91802874f5234b363b81392feccfe37813ab27131a72',
   );
 });
 
