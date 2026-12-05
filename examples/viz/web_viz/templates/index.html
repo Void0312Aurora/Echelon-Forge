@@ -23,6 +23,17 @@
         <div id="tactical-header">
             <div class="tactical-header-left">
                 <span data-i18n="ui.tacticalView">TACTICAL VIEW</span>
+                <div class="spectator-force-strip" aria-label="Force balance">
+                    <span id="force-blue-count" class="force-tag force-tag--blue">BLUE 0</span>
+                    <span class="force-bar"><span id="force-bar-blue" class="force-bar-blue" style="width:50%"></span></span>
+                    <span id="force-red-count" class="force-tag force-tag--red">RED 0</span>
+                    <span id="force-msl-count" class="force-tag force-tag--msl">MSL 0</span>
+                </div>
+                <div class="fow-switcher" role="group" aria-label="Fog of war perspective">
+                    <button type="button" class="fow-btn active" data-fow-mode="GOD">GOD</button>
+                    <button type="button" class="fow-btn fow-btn--blue" data-fow-mode="BLUE">BLUE</button>
+                    <button type="button" class="fow-btn fow-btn--red" data-fow-mode="RED">RED</button>
+                </div>
             </div>
             <div class="tactical-header-right">
                 <button id="btn-map-recenter" onclick="recenterTacticalMap()" data-i18n="ui.recenter"
@@ -31,6 +42,19 @@
             </div>
         </div>
         <canvas id="tactical-canvas"></canvas>
+        <div id="spectator-timeline" class="spectator-timeline" aria-label="Replay timeline">
+            <button id="btn-timeline-back" type="button" class="tl-btn" title="Step back">&lt;&lt;</button>
+            <button id="btn-timeline-fwd" type="button" class="tl-btn" title="Step forward">&gt;&gt;</button>
+            <span id="timeline-readout" class="tl-readout">00:00.0 / 00:00.0</span>
+            <div id="timeline-scrubber" class="tl-scrubber">
+                <div class="tl-track">
+                    <div id="timeline-fill" class="tl-fill"></div>
+                    <div id="timeline-thumb" class="tl-thumb"></div>
+                </div>
+                <div id="timeline-markers" class="tl-markers"></div>
+            </div>
+            <button id="btn-timeline-live" type="button" class="tl-live is-live" data-i18n="ui.live">LIVE</button>
+        </div>
     </div>
     <button id="btn-map-only-exit" class="map-only-exit" onclick="toggleMapOnlyMode(false)">EXIT MAP</button>
 
@@ -178,6 +202,14 @@
                             <span class="label"><span data-i18n="ui.pitch">PITCH</span> / <span data-i18n="ui.roll">ROLL</span></span>
                             <span class="value"><span id="v-pitch">0.0</span> / <span id="v-roll">0.0</span></span>
                         </div>
+                        <div class="kpi-cell">
+                            <span class="label" data-i18n="ui.hpAmmo">HP / MSL</span>
+                            <span id="v-combat" class="value">--</span>
+                        </div>
+                        <div class="kpi-cell">
+                            <span class="label" data-i18n="ui.ewRwr">EW / RWR</span>
+                            <span id="v-ew" class="value">--</span>
+                        </div>
                     </div>
                     <div id="mission-section" class="section-spacer is-empty">
                         <h3 data-i18n="ui.mission">MISSION</h3>
@@ -200,6 +232,18 @@
                         <span id="unit-count-badges" class="unit-count-badges"></span>
                     </div>
                     <div id="unit-list-content"></div>
+                </div>
+
+                <div id="combat-log-panel" class="dock-section">
+                    <div class="section-title-row">
+                        <h3 data-i18n="ui.combatLog">COMBAT LOG</h3>
+                        <div class="combat-log-filters">
+                            <button type="button" class="combat-filter-btn active" data-combat-filter="all">ALL</button>
+                            <button type="button" class="combat-filter-btn" data-combat-filter="launch">FIRE</button>
+                            <button type="button" class="combat-filter-btn" data-combat-filter="hit">HIT</button>
+                        </div>
+                    </div>
+                    <div id="combat-log-list" class="combat-log-list"></div>
                 </div>
 
                 <div id="tactical-layer-panel" class="dock-section">

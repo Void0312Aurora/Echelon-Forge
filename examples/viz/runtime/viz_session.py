@@ -2448,6 +2448,18 @@ class VizSession:
                                     "side": unit_side,
                                 }
                             )
+                            if inst_now is not None:
+                                u.update(
+                                    {
+                                        "ammo": int(getattr(inst_now, "missiles_remaining", -1)),
+                                        "fuel_kg": float(getattr(inst_now, "fuel_internal_kg", 0.0) or 0.0)
+                                        + float(getattr(inst_now, "fuel_external_kg", 0.0) or 0.0),
+                                        "chaff": int(getattr(inst_now, "countermeasure_chaff_remaining", -1)),
+                                        "flare": int(getattr(inst_now, "countermeasure_flare_remaining", -1)),
+                                        "jammer_active": bool(getattr(inst_now, "jammer_transmitting", False)),
+                                        "rwr_active": bool(getattr(inst_now, "rwr_active", False)),
+                                    }
+                                )
 
                         if is_ship_unit:
                             radar_range_m = None
