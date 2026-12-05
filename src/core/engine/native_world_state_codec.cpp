@@ -48,7 +48,8 @@ namespace {
     X(max_speed)                                                                                                                           \
     X(turn_rate) X(fuse_distance) X(damage) X(seeker_fov_deg) X(seeker_lock_range) X(guidance_delay_s) X(                                  \
         guidance_update_period_s) X(last_guidance_time) X(launch_time) X(max_flight_time_s)                                                \
-        X(nav_gain) X(proximity_min_dist_m) X(proximity_min_time_s) X(proximity_last_dist_m) X(                                            \
+        X(nav_gain) X(target_tracker_alpha) X(target_tracker_beta) X(target_tracker_gamma) X(                            \
+            proximity_min_dist_m) X(proximity_min_time_s) X(proximity_last_dist_m) X(                                  \
             proximity_min_local_forward_m) X(proximity_min_local_right_m) X(proximity_min_local_up_m)                                      \
             X(proximity_last_sample_time_s) X(proximity_last_missile_x_m) X(proximity_last_missile_y_m) X(                                 \
                 proximity_last_missile_z_m) X(proximity_last_target_x_m) X(proximity_last_target_y_m)                                      \
@@ -61,8 +62,10 @@ namespace {
                             X(fuze_contact_surface_tolerance_m) X(fuze_sensor_opportunity_score) X(                                        \
                                 fuze_target_detection_confidence) X(fuze_target_detection_threshold) X(fuze_mechanism_coverage_score)      \
                                 X(filtered_bearing_deg) X(filtered_elevation_deg) X(filtered_range_m) X(                                   \
-                                    filtered_closing_speed_mps) X(bearing_rate_deg_s) X(elevation_rate_deg_s)                              \
-                                    X(last_track_time_s) X(track_memory_timeout_s) X(current_speed_mps) X(                                 \
+                                    filtered_closing_speed_mps) X(bearing_rate_deg_s) X(elevation_rate_deg_s) X(                            \
+                                    guidance_previous_world_los_x) X(guidance_previous_world_los_y) X(                                  \
+                                    guidance_previous_world_los_z) X(guidance_previous_world_los_time_s) X(                              \
+                                    last_track_time_s) X(track_memory_timeout_s) X(current_speed_mps) X(                                 \
                                         commanded_lateral_accel_mps2) X(commanded_lateral_accel_x_mps2)                                    \
                                         X(commanded_lateral_accel_y_mps2) X(commanded_lateral_accel_z_mps2) X(                             \
                                             achieved_lateral_accel_mps2) X(burnout_time_s) X(boost_duration_s)                             \
@@ -100,7 +103,9 @@ namespace {
     X(shared_launch_initialized) X(proximity_engaged) X(fuze_delay_armed)                          \
         X(fuze_contact_inside_hitbox) X(fuze_terminal_track_valid) X(fuze_target_detected)         \
             X(runtime_initialized) X(seeker_has_valid_track) X(seeker_has_range)                   \
-                X(apn_rate_history_valid) X(target_kinematics_valid) X(use_kalman_seeker)          \
+                X(guidance_previous_world_los_valid) X(apn_rate_history_valid)                  \
+                    X(target_kinematics_valid) X(target_measurement_fresh)                         \
+                    X(target_measurement_rejected_nonmonotonic) X(use_kalman_seeker)              \
                     X(midcourse_datalink_supported) X(terminal_seeker_active)
 
 #define EF_P4B_MISSILE_STRING_FIELDS(X)                                                            \
