@@ -1,6 +1,6 @@
 # Ground Infantry Endurance and Movement Coupling ADR
 
-- **Status:** proposed
+- **Status:** Phase 2 in progress
 - **Owner:** architecture/ground-endurance
 - **Verified:** 2026-12-05
 
