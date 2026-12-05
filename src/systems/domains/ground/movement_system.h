@@ -83,6 +83,12 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
 
                     const MissionCommandGround::StaticTaskDirective ground_task =
                         mission_command_ground_static_task_directive(command[i]);
+                    if (has_endurance) {
+                        // Preserve the tasking-owned posture for both moving and
+                        // static-hold work accounting. A hold still consumes the
+                        // commanded crouch/prone posture cost.
+                        work_sample[i].stance_code = static_cast<int>(ground_task.stance);
+                    }
                     const bool move_task =
                         ground_task.ground_task_mode == GroundTaskMode::MoveStatic;
                     const bool static_hold_task =
