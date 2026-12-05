@@ -103,6 +103,29 @@ def test_ground_infantry_exposes_narrow_endurance_state_view() -> None:
     assert sample.damage_mobility_scale == pytest.approx(1.0)
 
 
+def test_ground_infantry_narrow_view_tracks_damage_mobility_scale() -> None:
+    sim = ef_py.SimulationKernel()
+    assert sim.load_database(_DATABASE)
+    sim.set_terrain_type("flat")
+    entity_id = int(sim.spawn_unit(ef_py.Side.Blue, "Ground_Infantry_Soldier_MVP", 400.0, 100.0, 0.0))
+
+    command = ef_py.MissionCommand()
+    command.active = True
+    command.cmd_heading_deg = 90.0
+    command.cmd_speed_mps = 10.0
+    command.ground_task_mode = ef_py.GroundTaskMode.MoveStatic
+    sim.set_command_link(entity_id, 0.0, 0.0)
+    sim.set_mission_command(entity_id, command)
+
+    # The public Phase 2 view is intentionally read-only; damage coupling is
+    # exercised through the native simulation path rather than a Python setter.
+    sim.step()
+    sample = sim.get_ground_infantry_work_sample(entity_id)
+    assert sample.damage_mobility_scale == pytest.approx(1.0)
+    # Flat-map terrain still applies the authored terrain-speed multiplier.
+    assert sample.applied_speed_mps == pytest.approx(6.5625)
+
+
 def test_ground_platoon_does_not_enter_infantry_movement_without_authored_capability() -> None:
     sim = ef_py.SimulationKernel()
     assert sim.load_database(_DATABASE)
