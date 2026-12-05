@@ -157,6 +157,12 @@ ConditionalObjectiveProducts evaluate_conditional_objective(
     ConditionalObjectiveProducts out{};
     out.valid = true;
 
+    // An objective with no predicates has no authored success condition.  Treat
+    // it as inactive rather than as an unconditional success.
+    if (spec.conditions.empty()) {
+        return out;
+    }
+
     bool matched = true;
     for (size_t i = 0; i < spec.conditions.size(); ++i) {
         const auto& condition = spec.conditions[i];

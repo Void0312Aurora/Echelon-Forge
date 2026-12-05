@@ -421,6 +421,33 @@ class ObjectiveRuntimeTests(unittest.TestCase):
     self.assertTrue(bool(products.unknown_property))
     self.assertEqual(int(products.status_count), 0)
 
+  def test_empty_conditional_objective_is_inactive(self) -> None:
+    spec = ef_py.ConditionalObjectiveSpec()
+    spec.reward_bonus = 1500.0
+
+    products = ef_py.evaluate_conditional_objective(
+      spec, ef_py.ConditionalObjectiveInputs(), ef_py.ObjectiveShapingConfig())
+    self.assertTrue(bool(products.valid))
+    self.assertFalse(bool(products.matched))
+    self.assertEqual(int(products.status_count), 0)
+    self.assertAlmostEqual(float(products.objective_bonus), 0.0, places=6)
+
+  def test_empty_conditional_objective_does_not_terminate_execution_step(self) -> None:
+    inputs = ef_py.ExecutionStepRuntimeInputs()
+    inputs.safety.finite_state_valid = True
+    inputs.safety.health = 100.0
+    inputs.safety.survival_reward = 0.02
+    inputs.has_objectives = True
+    spec = ef_py.ConditionalObjectiveSpec()
+    spec.reward_bonus = 1500.0
+    inputs.objectives = [spec]
+
+    out = ef_py.compute_execution_step_runtime(inputs)
+    self.assertTrue(bool(out.objective_evaluated))
+    self.assertFalse(bool(out.terminated))
+    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.Running)
+    self.assertAlmostEqual(float(out.compiled_reward_total), 0.02, places=6)
+
 
 class TerminationRuntimeTests(unittest.TestCase):
   def test_nan_guard_returns_early_failure(self) -> None:
@@ -437,7 +464,7 @@ class TerminationRuntimeTests(unittest.TestCase):
     self.assertAlmostEqual(float(out.crash_penalty), -321.0, places=6)
     self.assertAlmostEqual(float(out.nan_guard_marker), 1.0, places=6)
 
-  def test_gear_collapse_overrides_failfast_reason_but_keeps_penalty_terms(self) -> None:
+  def test_first_terminal_reason_and_penalty_win_on_same_tick(self) -> None:
     inputs = ef_py.SafetyRuntimeInputs()
     inputs.finite_state_valid = True
     inputs.health = 100.0
@@ -448,14 +475,76 @@ class TerminationRuntimeTests(unittest.TestCase):
     inputs.failfast_penalty = -50.0
     inputs.gear_collapsed = True
     inputs.gear_collapse_penalty = -500.0
+    inputs.runway_surface_phase = True
+    inputs.on_runway_task = False
+    inputs.off_runway_penalty = 0.0
+    inputs.off_runway_terminate_speed = 40.0
+    inputs.speed_mps = 50.0
+    inputs.off_runway_steps = 3
+    inputs.off_runway_terminate_grace_s = 0.10
+    inputs.time_step_s = 0.05
+    inputs.off_runway_terminate_penalty = -200.0
 
     out = ef_py.compute_safety_runtime(inputs)
     self.assertTrue(bool(out.valid))
     self.assertTrue(bool(out.terminated))
-    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.GearCollapse)
+    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.FailfastDeepStall)
     self.assertAlmostEqual(float(out.failfast_penalty), -50.0, places=6)
-    self.assertAlmostEqual(float(out.gear_collapse_penalty), -500.0, places=6)
+    self.assertAlmostEqual(float(out.gear_collapse_penalty), 0.0, places=6)
+    self.assertAlmostEqual(float(out.off_runway_terminate_penalty), 0.0, places=6)
     self.assertAlmostEqual(float(out.survival), 0.02, places=6)
+
+  def test_execution_step_applies_only_first_terminal_penalty(self) -> None:
+    inputs = ef_py.ExecutionStepRuntimeInputs()
+    inputs.safety.finite_state_valid = True
+    inputs.safety.health = 100.0
+    inputs.safety.airborne = True
+    inputs.safety.aoa_valid = True
+    inputs.safety.aoa_abs_deg = 60.0
+    inputs.safety.stall_penalty_weight = 0.0
+    inputs.safety.off_runway_penalty = 0.0
+    inputs.safety.failfast_penalty = -50.0
+    inputs.safety.gear_collapsed = True
+    inputs.safety.gear_collapse_penalty = -500.0
+    inputs.safety.runway_surface_phase = True
+    inputs.safety.on_runway_task = False
+    inputs.safety.off_runway_terminate_speed = 40.0
+    inputs.safety.speed_mps = 50.0
+    inputs.safety.off_runway_steps = 3
+    inputs.safety.off_runway_terminate_grace_s = 0.10
+    inputs.safety.time_step_s = 0.05
+    inputs.safety.off_runway_terminate_penalty = -200.0
+
+    out = ef_py.compute_execution_step_runtime(inputs)
+    self.assertTrue(bool(out.terminated))
+    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.FailfastDeepStall)
+    self.assertAlmostEqual(float(out.compiled_reward_total), -49.99, places=6)
+
+  def test_stall_and_overload_clips_are_symmetric(self) -> None:
+    inputs = ef_py.SafetyRuntimeInputs()
+    inputs.finite_state_valid = True
+    inputs.health = 100.0
+    inputs.airborne = True
+    inputs.aoa_valid = True
+    inputs.aoa_abs_deg = 25.0
+    inputs.stall_threshold_deg = 15.0
+    inputs.stall_penalty_weight = 2.0
+    inputs.stall_penalty_clip = 3.0
+    inputs.curr_alt_agl_m = 10.0
+    inputs.g_abs = 10.0
+    inputs.overload_g_threshold = 6.0
+    inputs.overload_penalty_weight = 2.0
+    inputs.overload_penalty_clip = 4.0
+
+    out = ef_py.compute_safety_runtime(inputs)
+    self.assertAlmostEqual(float(out.stall_penalty), 3.0, places=6)
+    self.assertAlmostEqual(float(out.overload_penalty), 4.0, places=6)
+
+    inputs.stall_penalty_weight = -2.0
+    inputs.overload_penalty_weight = -2.0
+    out = ef_py.compute_safety_runtime(inputs)
+    self.assertAlmostEqual(float(out.stall_penalty), -3.0, places=6)
+    self.assertAlmostEqual(float(out.overload_penalty), -4.0, places=6)
 
   def test_off_runway_termination_respects_grace_window(self) -> None:
     inputs = ef_py.SafetyRuntimeInputs()
