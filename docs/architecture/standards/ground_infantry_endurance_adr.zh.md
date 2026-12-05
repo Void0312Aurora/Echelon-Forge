@@ -1,8 +1,12 @@
 # Ground 单兵体能与运动耦合 ADR
 
-- **状态：** Phase 2 进行中
+- **状态：** Phase 3 进行中
 - **负责人：** architecture/ground-endurance
 - **核验日期：** 2026-12-05
+
+Phase 3 当前仅准入 Ground scripted adapter 中由 Tasking 持有的节奏策略。
+它把显式任务节奏与情势标签解析为有界的请求速度倍率；体能、损伤、地形和运动
+仍分别由 native 系统作为能力约束与执行权威。
 
 ## 决策
 
@@ -37,9 +41,10 @@ Profile 与 state 纳入 native state transfer reflection；不建立 Python-onl
 
 ## 明确排除
 
-本阶段不宣称人体代谢标定、医疗状态、士气、压制、威胁感知节奏选择、路线规划、
-编队行为、后勤/持续保障、RGB/depth 识别、Ground 专用 runtime 或 WorldBatch/RL
-生产准入。Tasking 仍负责选择请求命令与姿态，不推断战术节奏。
+本阶段不宣称人体代谢标定、医疗状态、士气、压制、路线规划、编队行为、
+后勤/持续保障、RGB/depth 识别、Ground 专用 runtime 或 WorldBatch/RL 生产准入。
+Phase 3 的 Tasking 可以选择显式节奏 profile 与情势标签，但不读取 native state，
+也不根据接触、地形、损伤或体能推断节奏。有效能力与执行仍由 native 系统负责。
 
 ## 分阶段计划
 
@@ -48,7 +53,11 @@ Profile 与 state 纳入 native state transfer reflection；不建立 Python-onl
    profile/state/work 组件，接通运动约束、消耗、恢复和 state transfer round-trip。
 3. **Phase 2 — 窄观察与损伤耦合：** 先提供准入的 native 状态视图，再加入损伤到机动
    的耦合和回归证据；默认不扩展面向 Air 的通用 observation DTO。
-4. **Phase 3 — 任务节奏策略：** 只有能力与观察边界稳定后，才加入明确的任务/情势策略。
+4. **Phase 3 — 任务节奏策略：** 在能力与观察边界稳定后，准入 Ground scripted
+   adapter 中有界、由 Tasking 持有的节奏策略。本切片接受 `deliberate`、`normal`、
+   `urgent` 任务节奏和 `routine`、`contact`、`threatened` 情势标签，仅输出有界的
+   请求速度倍率；策略不读取 native state、不修改体能，也不扩展通用 observation、
+   batch 或 RL 表面。
 5. **Phase 4 — WorldBatch/RL：** 依据 native 与 batch 的维护级证据评估生产准入，
    不能仅凭组件存在作出结论。
 

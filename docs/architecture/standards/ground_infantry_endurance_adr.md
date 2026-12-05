@@ -1,8 +1,13 @@
 # Ground Infantry Endurance and Movement Coupling ADR
 
-- **Status:** Phase 2 in progress
+- **Status:** Phase 3 in progress
 - **Owner:** architecture/ground-endurance
 - **Verified:** 2026-12-05
+
+Phase 3 currently admits only the task-owned pace policy in the Ground scripted
+adapter. It resolves explicit task pace and situation labels into a bounded
+requested-speed scale; native endurance, damage, terrain, and movement remain
+the authoritative capability constraints and execution owners.
 
 ## Decision
 
@@ -42,10 +47,12 @@ are reflected for native state transfer; no Python-only mirror is introduced.
 ## Explicit non-goals
 
 This phase does not claim calibrated metabolism, medical state, morale,
-suppression, threat-aware pace selection, route planning, formation behavior,
-logistics/sustainment, RGB/depth recognition, a Ground-specific runtime, or
-WorldBatch/RL production admission. Tasking continues to choose the requested
-command and stance; it does not infer a tactical pace.
+suppression, route planning, formation behavior, logistics/sustainment,
+RGB/depth recognition, a Ground-specific runtime, or WorldBatch/RL production
+admission. Phase 3 tasking may choose an explicit pace profile and situation
+label, but it does not inspect native state or infer pace from contacts,
+terrain, damage, or endurance. The native systems remain the authority for
+effective capability and execution.
 
 ## Phase plan
 
@@ -56,8 +63,11 @@ command and stance; it does not infer a tactical pace.
 3. **Phase 2 — narrow observation and damage coupling:** expose only an admitted
    native state view, then add damage-to-mobility coupling with regression
    evidence; do not extend the generic air-oriented observation DTO by default.
-4. **Phase 3 — task pace policy:** add explicit task/situation policy only after
-   the capability and observation boundaries are maintained.
+4. **Phase 3 — task pace policy:** add the bounded task-owned pace policy in the
+   Ground scripted adapter. The current slice accepts `deliberate`, `normal`, or
+   `urgent` task pace and `routine`, `contact`, or `threatened` situation labels;
+   it emits only a bounded requested-speed scale. The policy does not read native
+   state, alter endurance, or admit a generic observation/batch/RL surface.
 5. **Phase 4 — WorldBatch/RL:** evaluate production admission from maintained
    native and batch evidence rather than from component presence alone.
 

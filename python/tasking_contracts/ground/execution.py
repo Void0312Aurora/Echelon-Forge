@@ -40,6 +40,7 @@ from .capability import (
     held_ground_capabilities,
     require_ground_capabilities,
 )
+from .pace_policy import resolve_ground_pace_policy
 
 
 GROUND_INFANTRY_SCRIPTED_MODEL_ID = "ground.infantry.objective_occupy_scripted"
@@ -101,6 +102,8 @@ class GroundInfantryObjectiveTask:
     hold_task_mode: str = "occupy_static"
     stance: str = "stand"
     speed_fraction: float = 1.0
+    pace_profile: str = "normal"
+    situation: str = "routine"
     route_intent: str = GROUND_DIRECT_ROUTE_INTENT
 
     def __post_init__(self) -> None:
@@ -123,6 +126,12 @@ class GroundInfantryObjectiveTask:
         if not 0.0 < fraction <= 1.0:
             raise GroundScriptedTaskError("speed_fraction must be in (0, 1]")
         object.__setattr__(self, "speed_fraction", fraction)
+        pace = resolve_ground_pace_policy(
+            pace_profile=self.pace_profile,
+            situation=self.situation,
+        )
+        object.__setattr__(self, "pace_profile", pace.pace_profile)
+        object.__setattr__(self, "situation", pace.situation)
         route_intent = str(self.route_intent).strip().lower()
         if route_intent != GROUND_DIRECT_ROUTE_INTENT:
             raise GroundScriptedTaskError(
@@ -258,9 +267,13 @@ class GroundInfantryScriptedModel:
                 reason=DECISION_REASON_HOLDING,
             )
         self._last_heading_deg = _wrap_heading_deg(math.degrees(math.atan2(dx, dy)))
+        pace = resolve_ground_pace_policy(
+            pace_profile=task.pace_profile,
+            situation=task.situation,
+        )
         return self._decision(
             task_mode=GROUND_MOVE_TASK_MODE,
-            speed_fraction=task.speed_fraction,
+            speed_fraction=task.speed_fraction * pace.scale,
             distance=distance,
             fire_target_id=fire_target_id,
             reason=DECISION_REASON_MOVING,
