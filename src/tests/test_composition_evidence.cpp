@@ -846,7 +846,7 @@ TEST_CASE("Scheduler topology records factory nodes and actual pipeline phases")
     for (const auto &node : snapshot["topology"]["installed_factory_nodes"]) {
         owners.insert(node["owner"].get<std::string>());
     }
-    CHECK(owners.size() == 40;
+    CHECK(owners.size() == 40);
     CHECK(snapshot["topology"]["installed_factory_nodes"].size() > owners.size());
     const auto order =
         snapshot["topology"]["pipeline_candidate_order"].get<std::vector<std::string>>();
