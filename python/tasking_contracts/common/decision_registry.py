@@ -245,6 +245,11 @@ class PolicyRegistry:
             if policy_version is not None and registration.policy_version != str(policy_version).strip():
                 raise ValueError(f"Policy {registration.policy_id!r} version mismatch")
             allowed_statuses = POLICY_REGISTRATION_STATUSES if statuses is None else frozenset(statuses)
+            unknown_statuses = allowed_statuses - POLICY_REGISTRATION_STATUSES
+            if unknown_statuses:
+                raise ValueError(
+                    f"unknown Policy registration statuses: {sorted(unknown_statuses)!r}"
+                )
             if registration.status not in allowed_statuses:
                 raise ValueError(f"Policy {registration.policy_id!r} status is not admitted")
         else:

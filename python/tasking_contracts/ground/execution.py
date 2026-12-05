@@ -1,6 +1,6 @@
 """Bounded scripted controller for one native Ground infantry soldier.
 
-The model is the Ground entry behind the neutral ``DecisionModelRegistry``. It
+The policy is the Ground entry behind the neutral ``PolicyRegistry``. It
 moves one soldier toward a task-supplied objective point and then holds there
 with an admitted static task mode. Its output is the admitted Ground command
 shape: a static task mode plus ``MoveStatic`` heading, speed fraction, and
@@ -32,10 +32,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..common.decision_registry import (
-    DecisionModelRegistration,
-    DecisionModelRegistry,
-)
+from ..common.decision_registry import PolicyRegistration, PolicyRegistry
 from ..common.scripted_capability import ScriptedCapabilityManifest
 from .capability import (
     GROUND_INFANTRY_SCRIPTED_REQUIRED_CAPABILITIES,
@@ -193,8 +190,6 @@ class GroundInfantryDecision:
 class GroundInfantryScriptedModel:
     """Move to the task objective, then hold it with the admitted static mode."""
 
-    model_kind = "scripted"
-
     def __init__(self) -> None:
         self._task: GroundInfantryObjectiveTask | None = None
         self._objective_reached = False
@@ -306,14 +301,13 @@ def make_ground_infantry_scripted_model(**kwargs: Any) -> GroundInfantryScripted
     return GroundInfantryScriptedModel()
 
 
-GROUND_SCRIPTED_MODEL_REGISTRY = DecisionModelRegistry(
+GROUND_SCRIPTED_MODEL_REGISTRY = PolicyRegistry(
     (
-        DecisionModelRegistration(
-            model_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
+        PolicyRegistration(
+            policy_id=GROUND_INFANTRY_SCRIPTED_MODEL_ID,
             domain="ground",
             role_ids=(GROUND_INFANTRY_CONTROLLER_ROLE_ID,),
             factory=make_ground_infantry_scripted_model,
-            model_kind="scripted",
             status="adapter",
             note=(
                 "Single-soldier move-to-objective and static hold over the bounded "

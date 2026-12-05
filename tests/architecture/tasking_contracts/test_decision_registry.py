@@ -86,6 +86,13 @@ def test_registry_rejects_duplicate_ids_and_unknown_statuses() -> None:
         _registration("air.bad", status="rl")
     with pytest.raises(ValueError, match="unknown Policy registration statuses"):
         registry.resolve(domain="air", statuses=frozenset({"rl"}))
+    with pytest.raises(ValueError, match="unknown Policy registration statuses"):
+        registry.create_for(
+            domain="air",
+            role_id="autopilot_controller",
+            policy_id="air.execution.v1",
+            statuses=frozenset({"maintained", "typo"}),
+        )
 
 
 def test_registration_requires_stable_identity_version_and_factory() -> None:
