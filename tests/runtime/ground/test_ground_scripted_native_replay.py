@@ -288,3 +288,10 @@ def test_scripted_decisions_do_not_depend_on_hostile_geometry() -> None:
         ]
 
     assert decisions(near) == decisions(far)
+
+
+def test_ground_task_preserves_historical_positional_route_intent() -> None:
+    task = GroundInfantryObjectiveTask((0.0, 0.0), 1.0, "occupy_static", "stand", 1.0, "direct")
+    assert task.route_intent == "direct"
+    assert task.pace_profile == "normal"
+    assert task.situation == "routine"
