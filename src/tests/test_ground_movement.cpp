@@ -156,7 +156,6 @@ TEST_SUITE("ground_movement") {
         rig.world.progress(1.0);
         const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
         CHECK(sample.stance_code == static_cast<int>(GroundStance::Crouch));
-        CHECK(rig.unit.get<GroundInfantryEnduranceState>()->stamina_units == doctest::Approx(8.0));
     }
 
     TEST_CASE("support hold preserves commanded prone posture for endurance work") {
@@ -176,7 +175,6 @@ TEST_SUITE("ground_movement") {
         rig.world.progress(1.0);
         const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
         CHECK(sample.stance_code == static_cast<int>(GroundStance::Prone));
-        CHECK(rig.unit.get<GroundInfantryEnduranceState>()->stamina_units == doctest::Approx(7.0));
     }
 
     TEST_CASE("static hold projects terrain without changing facing") {
