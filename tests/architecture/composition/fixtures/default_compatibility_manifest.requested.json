@@ -178,6 +178,21 @@
       "registration_id": "flecs.component.ground_infantry_capability"
     },
     {
+      "component_id": "GroundInfantryEnduranceProfile",
+      "plugin_id": "builtin.core_runtime",
+      "registration_id": "flecs.component.ground_infantry_endurance_profile"
+    },
+    {
+      "component_id": "GroundInfantryEnduranceState",
+      "plugin_id": "builtin.core_runtime",
+      "registration_id": "flecs.component.ground_infantry_endurance_state"
+    },
+    {
+      "component_id": "GroundInfantryWorkSample",
+      "plugin_id": "builtin.core_runtime",
+      "registration_id": "flecs.component.ground_infantry_work_sample"
+    },
+    {
       "component_id": "GroundPlatformDamageState",
       "plugin_id": "builtin.core_runtime",
       "registration_id": "flecs.component.ground_platform_damage_state"
@@ -1247,7 +1262,51 @@
     },
     {
       "after": [
+        "builtin.system.ground_infantry_movement"
+      ],
+      "before": [],
+      "conflicts": [],
+      "contribution_id": "builtin.system.ground_infantry_endurance_commit",
+      "domain": "ground",
+      "executable_node_ids": [
+        "GroundInfantryEnduranceCommit"
+      ],
+      "plugin_id": "builtin.core_runtime",
+      "provided_components": [],
+      "read_state_shards": [],
+      "registration_factory_id": "register_ground_infantry_endurance_commit_system",
+      "required_barriers": [],
+      "required_capabilities": [],
+      "required_components": [],
+      "required_services": [],
+      "semantic_stage_ids": [],
+      "write_state_shards": []
+    },
+    {
+      "after": [
         "builtin.system.naval_logistics"
+      ],
+      "before": [],
+      "conflicts": [],
+      "contribution_id": "builtin.system.ground_infantry_endurance_prepare",
+      "domain": "ground",
+      "executable_node_ids": [
+        "GroundInfantryEndurancePrepare"
+      ],
+      "plugin_id": "builtin.core_runtime",
+      "provided_components": [],
+      "read_state_shards": [],
+      "registration_factory_id": "register_ground_infantry_endurance_prepare_system",
+      "required_barriers": [],
+      "required_capabilities": [],
+      "required_components": [],
+      "required_services": [],
+      "semantic_stage_ids": [],
+      "write_state_shards": []
+    },
+    {
+      "after": [
+        "builtin.system.ground_infantry_endurance_prepare"
       ],
       "before": [],
       "conflicts": [],
