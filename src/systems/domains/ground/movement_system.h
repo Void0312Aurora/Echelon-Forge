@@ -7,6 +7,7 @@
 
 #include "components/basic/common.h"
 #include "components/command/mission_command.h"
+#include "components/domains/ground/combat/damage_ground.h"
 #include "components/domains/ground/ground_capabilities.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 #include "core/interfaces/environment_model.h"
@@ -46,8 +47,9 @@ inline void project_terrain_elevation(Transform &transform, IEnvironmentModel &e
 // is supplied by the shared environment transition query.
 inline void register_ground_infantry_movement_system(flecs::world &ecs) {
     ecs.system<Transform, Velocity, const KeyEntity, const MissionCommand,
-               const GroundInfantryCapability, GroundInfantryEnduranceProfile *,
-               GroundInfantryEnduranceState *, GroundInfantryWorkSample *>("GroundInfantryMovement")
+               const GroundInfantryCapability, const GroundPlatformDamageState *,
+               GroundInfantryEnduranceProfile *, GroundInfantryEnduranceState *,
+               GroundInfantryWorkSample *>("GroundInfantryMovement")
         .kind(flecs::OnUpdate)
         .run([](flecs::iter &it) {
             const EnvironmentModelRef *environment_ref = it.world().get<EnvironmentModelRef>();
@@ -57,11 +59,14 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
                 auto velocity = it.field<Velocity>(1);
                 auto key = it.field<const KeyEntity>(2);
                 auto command = it.field<const MissionCommand>(3);
-                auto endurance_state = it.field<GroundInfantryEnduranceState>(6);
-                auto work_sample = it.field<GroundInfantryWorkSample>(7);
+                auto ground_damage = it.field<const GroundPlatformDamageState>(5);
+                auto endurance_state = it.field<GroundInfantryEnduranceState>(7);
+                auto work_sample = it.field<GroundInfantryWorkSample>(8);
 
                 for (auto i : it) {
-                    const bool has_endurance = it.is_set(5) && it.is_set(6) && it.is_set(7);
+                    const bool has_endurance = it.is_set(6) && it.is_set(7) && it.is_set(8);
+                    const double damage_mobility_scale =
+                        it.is_set(5) ? ground_mobility_availability(ground_damage[i]) : 1.0;
                     if (has_endurance) {
                         work_sample[i] = {};
                         work_sample[i].requested_speed_mps =
@@ -134,8 +139,9 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
                             ? std::clamp(endurance_state[i].effective_speed_scale, 0.0, 1.0)
                             : 1.0;
                     const double constrained_effective_speed =
-                        current_effective_speed * endurance_scale;
+                        current_effective_speed * endurance_scale * damage_mobility_scale;
                     if (has_endurance) {
+                        work_sample[i].damage_mobility_scale = damage_mobility_scale;
                         work_sample[i].stance_code = static_cast<int>(ground_task.stance);
                         work_sample[i].terrain_effort_multiplier =
                             ground_infantry_endurance_detail::terrain_effort_multiplier(
@@ -178,6 +184,7 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
                         if (transition_effects.sample_count > 0 &&
                             std::isfinite(transition_effects.average_combined_multiplier)) {
                             effective_speed = requested_speed * endurance_scale *
+                                              damage_mobility_scale *
                                               ground_infantry_movement_detail::finite_nonnegative(
                                                   transition_effects.average_combined_multiplier);
                         }

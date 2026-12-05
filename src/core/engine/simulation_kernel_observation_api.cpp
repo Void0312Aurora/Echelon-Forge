@@ -267,6 +267,41 @@ std::vector<double> SimulationKernel::get_unit_health(uint64_t entity_id) {
     return {0.0, 0.0};
 }
 
+bool SimulationKernel::has_ground_infantry_endurance(uint64_t entity_id) const {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("has_ground_infantry_endurance");
+    const auto entity = ecs.entity(entity_id);
+    return entity.is_alive() && entity.get<GroundInfantryEnduranceProfile>() != nullptr &&
+           entity.get<GroundInfantryEnduranceState>() != nullptr &&
+           entity.get<GroundInfantryWorkSample>() != nullptr;
+}
+
+GroundInfantryEnduranceState
+SimulationKernel::get_ground_infantry_endurance_state(uint64_t entity_id) const {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("get_ground_infantry_endurance_state");
+    const auto entity = ecs.entity(entity_id);
+    if (entity.is_alive()) {
+        if (const auto *state = entity.get<GroundInfantryEnduranceState>()) {
+            return *state;
+        }
+    }
+    return {};
+}
+
+GroundInfantryWorkSample
+SimulationKernel::get_ground_infantry_work_sample(uint64_t entity_id) const {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("get_ground_infantry_work_sample");
+    const auto entity = ecs.entity(entity_id);
+    if (entity.is_alive()) {
+        if (const auto *sample = entity.get<GroundInfantryWorkSample>()) {
+            return *sample;
+        }
+    }
+    return {};
+}
+
 std::vector<double> SimulationKernel::get_unit_damage_state(uint64_t entity_id) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("get_unit_damage_state");

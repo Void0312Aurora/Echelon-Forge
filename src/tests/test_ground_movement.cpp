@@ -1,11 +1,13 @@
 #include "components/basic/common.h"
 #include "components/command/mission_command.h"
+#include "components/domains/ground/combat/damage_ground.h"
 #include "components/domains/ground/ground_capabilities.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 #include "core/interfaces/environment_model.h"
 #include "systems/domains/ground/endurance_system.h"
 #include "systems/domains/ground/movement_system.h"
 #include "systems/system_contribution_registry.h"
+#include "components/combat/common/damage_common.h"
 
 #include <doctest/doctest.h>
 #include <flecs.h>
@@ -131,6 +133,32 @@ TEST_SUITE("ground_movement") {
 
         rig.world.progress(1.0);
         CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(0.5));
+    }
+
+    TEST_CASE("damage mobility availability constrains applied speed") {
+        GroundMovementRig rig;
+        GroundInfantryEnduranceProfile profile{};
+        profile.recovery_rate_units_per_s = 0.0;
+        rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+        rig.unit.set<GroundInfantryEnduranceState>(make_ground_infantry_endurance_state(profile));
+        rig.unit.set<GroundInfantryWorkSample>({});
+        GroundPlatformDamageState damage{};
+        damage.mobility_integrity = 0.8;
+        damage.track_integrity = 0.5;
+        rig.unit.set<GroundPlatformDamageState>(damage);
+        MissionCommand command{};
+        command.active = true;
+        command.cmd_heading_deg = 90.0;
+        command.cmd_speed_mps = 10.0;
+        command.ground_task_mode = GroundTaskMode::MoveStatic;
+        rig.unit.set<MissionCommand>(command);
+
+        rig.world.progress(1.0);
+
+        const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
+        CHECK(sample.damage_mobility_scale == doctest::Approx(0.4));
+        CHECK(sample.applied_speed_mps == doctest::Approx(4.0));
+        CHECK(sample.moved_distance_m == doctest::Approx(4.0));
     }
 
     TEST_CASE("recovery starts only after the configured delay") {
