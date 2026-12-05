@@ -7,6 +7,7 @@ import pytest
 
 from python.tasking_contracts.air.ew.model import (
     AIR_EW_HYBRID_ACTION_DIM,
+    AIR_EW_JAMMER_TECHNIQUE_CODES,
     AIR_SCRIPTED_EW_ACTION_MODEL_ID,
     AIR_SCRIPTED_EW_MODEL_ID,
     AirScriptedEWActionModel,
@@ -238,6 +239,37 @@ def test_ew_burst_program_dispenses_on_onset_and_new_threats_only() -> None:
         model.decide(observation=first_threat, context=context, dt=0.05).countermeasure_plan
         == "request_chaff_and_flare"
     )
+    model.close()
+
+
+def test_ew_burst_program_maps_to_v2_tail_without_changing_v1_prefix() -> None:
+    model = AirScriptedEWActionModel(action_dim=16)
+    observation = {
+        "instruments": np.zeros((31,), dtype=np.float32),
+        "mission": np.asarray([1.0, 90.0, 1000.0, 120.0], dtype=np.float32),
+        "rwr": np.asarray([[15.0, 0.9, 1.0, 1.0]], dtype=np.float32),
+    }
+    model.reset(context={"observation": observation, "phase_name": "stable_flight"})
+    action = np.asarray(
+        model.decide(
+            observation=observation,
+            context={
+                "response_doctrine": "countermeasure_ready",
+                "dispense_program": "burst",
+                "dispense_burst_s": 0.5,
+                "dispense_bearing_gate_deg": 20.0,
+                "jammer_doctrine": "self_protect_on_lock",
+                "jammer_technique": "noise_spot",
+                "observation_version": "rwr:burst-v2",
+            },
+            dt=0.05,
+        )
+    )
+    assert action.shape == (16,)
+    assert np.all(np.isfinite(action))
+    assert tuple(action[12:14]) == (1.0, 1.0)
+    assert action[14] == 1.0
+    assert action[15] == AIR_EW_JAMMER_TECHNIQUE_CODES["noise_spot"]
     model.close()
 
 
