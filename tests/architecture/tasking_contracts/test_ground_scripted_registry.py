@@ -27,6 +27,7 @@ from python.tasking_contracts.ground.execution import (
     GroundInfantryObservation,
     GroundScriptedTaskError,
 )
+from python.tasking_contracts.ground.pace_policy import GroundPacePolicyError
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -109,6 +110,29 @@ def test_held_ground_manifest_cannot_route_to_the_registered_model() -> None:
             expected_domain="ground",
             expected_role_id=GROUND_INFANTRY_CONTROLLER_ROLE_ID,
         )
+
+
+def test_ground_model_applies_task_and_situation_pace_before_native_constraints() -> None:
+    model = GROUND_SCRIPTED_MODEL_REGISTRY.create(GROUND_INFANTRY_SCRIPTED_MODEL_ID)
+    model.reset(
+        context={"task": _task(speed_fraction=1.0, pace_profile="deliberate", situation="contact")}
+    )
+    decision = model.decide(observation=_observation(400.0, 100.0), context={}, dt=0.0)
+    assert decision.desired_speed_fraction == pytest.approx(0.5)
+    assert decision.reason == "moving_to_objective"
+
+    model.reset(
+        context={"task": _task(speed_fraction=0.8, pace_profile="normal", situation="threatened")}
+    )
+    decision = model.decide(observation=_observation(400.0, 100.0), context={}, dt=0.0)
+    assert decision.desired_speed_fraction == pytest.approx(0.4)
+
+
+def test_ground_task_rejects_unknown_pace_policy_labels() -> None:
+    with pytest.raises(GroundPacePolicyError, match="pace_profile"):
+        _task(pace_profile="sprint")
+    with pytest.raises(GroundPacePolicyError, match="situation"):
+        _task(situation="unknown")
 
 
 def test_ground_model_moves_to_objective_then_latches_the_static_hold() -> None:
