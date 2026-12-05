@@ -229,6 +229,7 @@ void register_ground_combat_reflection(flecs::world &ecs) {
         .member<double>("applied_speed_mps")
         .member<double>("moved_distance_m")
         .member<double>("terrain_effort_multiplier")
+        .member<double>("damage_mobility_scale")
         .member<int>("stance_code")
         .member<bool>("command_active")
         .member<bool>("blocked");
