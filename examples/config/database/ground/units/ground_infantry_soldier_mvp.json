@@ -2,6 +2,17 @@
   "name": "Ground_Infantry_Soldier_MVP",
   "type": "Ground",
   "ground_infantry_capability": true,
+  "ground_infantry_endurance": {
+    "max_stamina_units": 100.0,
+    "initial_stamina_fraction": 1.0,
+    "movement_cost_units_per_m": 0.05,
+    "stand_cost_units_per_s": 0.0,
+    "crouch_cost_units_per_s": 0.01,
+    "prone_cost_units_per_s": 0.02,
+    "recovery_rate_units_per_s": 0.05,
+    "recovery_delay_s": 2.0,
+    "exhausted_speed_scale": 0.25
+  },
   "ground_infantry_posture": {
     "stand": {"eye_height_m": 1.6, "center_of_mass_height_m": 1.0},
     "crouch": {"eye_height_m": 1.1, "center_of_mass_height_m": 0.7},
@@ -43,11 +54,11 @@
     "runtime_status": "native_single_step_contract"
   },
   "_deferred_runtime_claims": [
-    "route following, acceleration, fatigue, formation, and passability",
+    "route following, acceleration, formation, and passability",
     "slope, wet-ground, river, bridge, and obstacle passability",
     "tree-line masking, cover, and concealment (terrain line of sight is admitted for the bounded rifle gate only)",
     "ground sensing, track fusion, and entity observation export",
     "indirect fires, cover, effects beyond the shared damage bridge, or suppression",
-    "logistics, fatigue, medical state, or sustainment behavior"
+    "logistics, medical state, or sustainment behavior"
   ]
 }

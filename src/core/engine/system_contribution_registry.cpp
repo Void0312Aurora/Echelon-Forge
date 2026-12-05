@@ -12,6 +12,7 @@
 #include "components/domains/air/combat/weapon_air.h"
 #include "components/domains/air/platform/flight_dynamics_tuning.h"
 #include "components/domains/ground/ground_capabilities.h"
+#include "components/domains/ground/physiology/endurance_ground.h"
 #include "components/domains/ground/combat/weapon_ground.h"
 #include "components/domains/naval/combat/weapon_naval.h"
 #include "components/domains/naval/platform/embarked_air_ops.h"
@@ -45,6 +46,7 @@
 #include "systems/domains/air/control_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/domains/ground/damage_system_ground.h"
+#include "systems/domains/ground/endurance_system.h"
 #include "systems/domains/ground/movement_system.h"
 #include "systems/domains/naval/embarked_air_ops_system.h"
 #include "systems/domains/naval/naval_logistics_system.h"
@@ -255,6 +257,12 @@ void register_esm_reset_system(flecs::world &ecs) {
       "flecs.component.aircraft_damage_baseline")                                                  \
     X(GroundPlatformDamageState, "GroundPlatformDamageState",                                      \
       "flecs.component.ground_platform_damage_state")                                              \
+    X(GroundInfantryEnduranceProfile, "GroundInfantryEnduranceProfile",                            \
+      "flecs.component.ground_infantry_endurance_profile")                                         \
+    X(GroundInfantryEnduranceState, "GroundInfantryEnduranceState",                                \
+      "flecs.component.ground_infantry_endurance_state")                                           \
+    X(GroundInfantryWorkSample, "GroundInfantryWorkSample",                                        \
+      "flecs.component.ground_infantry_work_sample")                                               \
     X(EffectsModelRef, "EffectsModelRef", "flecs.component.effects_model_ref")                     \
     X(EngagementEventRecorderRef, "EngagementEventRecorderRef",                                    \
       "flecs.component.engagement_event_recorder_ref")                                             \
@@ -340,9 +348,15 @@ void register_esm_reset_system(flecs::world &ecs) {
       "builtin.system.ew", register_logistics_system)                                              \
     X("builtin.system.naval_logistics", "register_naval_logistics_system", "naval",                \
       "legacy.stage.33", 33, "builtin.system.logistics", register_naval_logistics_system)          \
+    X("builtin.system.ground_infantry_endurance_prepare",                                          \
+      "register_ground_infantry_endurance_prepare_system", "ground", "legacy.stage.34", 34,        \
+      "builtin.system.naval_logistics", register_ground_infantry_endurance_prepare_system)         \
     X("builtin.system.ground_infantry_movement", "register_ground_infantry_movement_system",       \
-      "ground", "legacy.stage.34", 34, "builtin.system.naval_logistics",                           \
-      register_ground_infantry_movement_system)
+      "ground", "legacy.stage.35", 35, "builtin.system.ground_infantry_endurance_prepare",         \
+      register_ground_infantry_movement_system)                                                    \
+    X("builtin.system.ground_infantry_endurance_commit",                                           \
+      "register_ground_infantry_endurance_commit_system", "ground", "legacy.stage.36", 36,         \
+      "builtin.system.ground_infantry_movement", register_ground_infantry_endurance_commit_system)
 
 #define EF_KERNEL_SYSTEM_CONTRIBUTIONS(X)                                                          \
     X("builtin.kernel.system.rwr_reset", "kernel.pre_update.00", 0, register_rwr_reset_system)     \
@@ -372,7 +386,7 @@ struct ValidationResult {
 };
 
 ValidationResult validate_registry() {
-    if (std::size(kDefaultComponents) != 91) {
+    if (std::size(kDefaultComponents) != 94) {
         return {false, "component contribution count is not the admitted default count"};
     }
     std::unordered_set<std::string_view> component_ids;
@@ -382,7 +396,7 @@ ValidationResult validate_registry() {
             return {false, "component contribution registry is empty or duplicated"};
         }
     }
-    if (std::size(kDefaultSystems) != 35) {
+    if (std::size(kDefaultSystems) != 37) {
         return {false, "system contribution count is not the admitted default count"};
     }
     if (std::size(kKernelSystems) != 3 || kKernelSystems[0].stage_order != 0 ||

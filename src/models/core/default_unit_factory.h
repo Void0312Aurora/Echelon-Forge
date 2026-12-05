@@ -28,6 +28,7 @@
 #include "components/domains/air/combat/damage_air.h"
 #include "components/domains/ground/combat/damage_ground.h"
 #include "components/domains/ground/ground_capabilities.h"
+#include "components/domains/ground/physiology/endurance_ground.h"
 #include "components/domains/ground/combat/weapon_ground.h"
 #include "components/combat/common/damage_common.h"
 #include "components/combat/common/weapon_common.h"
@@ -694,6 +695,12 @@ class DefaultUnitFactory : public IUnitFactory {
         stamp_stable_serial(e);
         if (def.has_ground_infantry_capability) {
             e.set<GroundInfantryCapability>(def.ground_infantry_posture);
+            if (def.has_ground_infantry_endurance) {
+                e.set<GroundInfantryEnduranceProfile>(def.ground_infantry_endurance);
+                e.set<GroundInfantryEnduranceState>(
+                    make_ground_infantry_endurance_state(def.ground_infantry_endurance));
+                e.set<GroundInfantryWorkSample>({});
+            }
         }
 
         attach_spawn_sensor_suite(e, unit_name, def);
