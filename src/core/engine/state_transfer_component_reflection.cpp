@@ -15,6 +15,7 @@
 #include "components/domains/air/combat/weapon_air.h"
 #include "components/domains/ground/combat/damage_ground.h"
 #include "components/domains/ground/ground_capabilities.h"
+#include "components/domains/ground/physiology/endurance_ground.h"
 #include "components/domains/ground/combat/weapon_ground.h"
 #include "components/domains/air/platform/flight_dynamics_tuning.h"
 #include "components/domains/naval/combat/weapon_naval.h"
@@ -207,6 +208,30 @@ void register_ground_combat_reflection(flecs::world &ecs) {
     ecs.component<GroundWeaponState>()
         .member<std::vector<GroundWeapon>>("weapons")
         .member<std::int32_t>("selected_weapon_index");
+    ecs.component<GroundInfantryEnduranceProfile>()
+        .member<double>("max_stamina_units")
+        .member<double>("initial_stamina_fraction")
+        .member<double>("movement_cost_units_per_m")
+        .member<double>("stand_cost_units_per_s")
+        .member<double>("crouch_cost_units_per_s")
+        .member<double>("prone_cost_units_per_s")
+        .member<double>("recovery_rate_units_per_s")
+        .member<double>("recovery_delay_s")
+        .member<double>("exhausted_speed_scale");
+    ecs.component<GroundInfantryEnduranceState>()
+        .member<double>("stamina_units")
+        .member<double>("recovery_timer_s")
+        .member<double>("work_rate_units_per_s")
+        .member<double>("effective_speed_scale")
+        .member<bool>("exhausted");
+    ecs.component<GroundInfantryWorkSample>()
+        .member<double>("requested_speed_mps")
+        .member<double>("applied_speed_mps")
+        .member<double>("moved_distance_m")
+        .member<double>("terrain_effort_multiplier")
+        .member<int>("stance_code")
+        .member<bool>("command_active")
+        .member<bool>("blocked");
     ecs.component<GroundPlatformDamageState>()
         .member<double>("mobility_integrity")
         .member<double>("track_integrity")
