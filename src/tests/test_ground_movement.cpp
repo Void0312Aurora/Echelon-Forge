@@ -3,6 +3,7 @@
 #include "components/domains/ground/combat/damage_ground.h"
 #include "components/domains/ground/ground_capabilities.h"
 #include "core/interfaces/environment_model.h"
+#include "systems/domains/ground/endurance_system.h"
 #include "systems/domains/ground/movement_system.h"
 #include "systems/system_contribution_registry.h"
 #include "components/combat/common/damage_common.h"
@@ -17,6 +18,9 @@ namespace {
 
 struct GroundMovementEnvironment final : IEnvironmentModel {
     bool passable = true;
+    SurfaceType surface = SurfaceType::Concrete;
+    double vegetation_density = 0.0;
+    double slope_deg = 0.0;
 
     AtmosphericData get_atmosphere_at(double, double, double) override {
         return {1.225, 340.0, 101325.0, 288.15, {0.0, 0.0, 0.0}};
@@ -24,7 +28,7 @@ struct GroundMovementEnvironment final : IEnvironmentModel {
 
     double get_terrain_elevation(double x, double y) override { return 0.1 * x + 0.2 * y; }
 
-    double get_ground_slope_deg(double, double) override { return 0.0; }
+    double get_ground_slope_deg(double, double) override { return slope_deg; }
 
     bool check_line_of_sight(double, double, double, double, double, double) override {
         return true;
@@ -37,7 +41,7 @@ struct GroundMovementEnvironment final : IEnvironmentModel {
     Vec3 get_sun_direction() override { return {0.0, 0.0, 1.0}; }
 
     TerrainCell get_terrain_at(double x, double y) override {
-        return {get_terrain_elevation(x, y), SurfaceType::Concrete, 1.0, 0.0, 0.0, 0.0};
+        return {get_terrain_elevation(x, y), surface, 1.0, 0.0, vegetation_density, 0.0};
     }
 
     void clear_zones() override {}
@@ -65,7 +69,9 @@ struct GroundMovementRig {
     GroundMovementRig() {
         runtime::systems::register_default_component_contributions(world);
         world.set<EnvironmentModelRef>({&environment});
+        register_ground_infantry_endurance_prepare_system(world);
         register_ground_infantry_movement_system(world);
+        register_ground_infantry_endurance_commit_system(world);
         unit = world.entity()
                    .set<KeyEntity>({UnitType::Ground})
                    .add<GroundInfantryCapability>()
