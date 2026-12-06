@@ -328,7 +328,8 @@ class WorldBatchRuntimeTests(unittest.TestCase):
     request.target_entity.entity_id = target
     request.has_target_entity = True
     request.authority = "unit_test"
-    request.requested_munition_family = "missile"
+    # The adapter now rejects selectors it cannot forward to the legacy API.
+    request.requested_munition_family = ""
 
     events = batch.apply_launch_requests_batch([request])
 
@@ -336,6 +337,7 @@ class WorldBatchRuntimeTests(unittest.TestCase):
     self.assertTrue(bool(events[0].accepted))
     self.assertEqual(int(events[0].request_id), 77)
     self.assertTrue(bool(events[0].has_spawned_munition))
+    self.assertEqual(int(events[0].ammo_delta), -1)
     self.assertEqual(
       int(batch.get_agent_observations_batch([_entity_ref(0, shooter)])[0].missiles_remaining),
       3,
@@ -348,6 +350,21 @@ class WorldBatchRuntimeTests(unittest.TestCase):
       int(batch.get_agent_observations_batch([_entity_ref(0, shooter)])[0].missiles_remaining),
       3,
     )
+
+  def test_world_batch_runtime_rejects_unsupported_launch_selectors(self) -> None:
+    batch = ef_py.WorldBatchRuntime(1)
+    request = ef_py.LaunchRequest()
+    request.request_id = 78
+    request.shooter.world_index = 0
+    request.shooter.entity_id = 1
+    request.target_entity.world_index = 0
+    request.target_entity.entity_id = 2
+    request.has_target_entity = True
+    request.mount_id = "forward_vls"
+    events = batch.apply_launch_requests_batch([request])
+    self.assertEqual(len(events), 1)
+    self.assertFalse(bool(events[0].accepted))
+    self.assertEqual(events[0].rejection_reason, "unsupported_mount_id")
 
   def test_world_batch_runtime_applies_world_setup_batch(self) -> None:
     batch = ef_py.WorldBatchRuntime(2)

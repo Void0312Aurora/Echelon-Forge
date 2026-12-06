@@ -1145,6 +1145,7 @@ add_test(NAME structural_failure_break_modes COMMAND ef_test --test-suite=struct
 add_test(NAME structural_consequence COMMAND ef_test --test-suite=structural_consequence)
 add_test(NAME aircraft_damage_lifecycle COMMAND ef_test --test-suite=aircraft_damage_lifecycle)
 add_test(NAME world_batch_runtime COMMAND ef_test --test-suite=world_batch_runtime)
+set_tests_properties(world_batch_runtime PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME cuda_resident_lifecycle COMMAND ef_cuda_resident_lifecycle_test)
 add_test(NAME cuda_resident_replay COMMAND ef_cuda_resident_replay_test)
 add_test(NAME cuda_resident_full_window COMMAND ef_cuda_resident_full_window_test)

@@ -7,6 +7,7 @@
 #include "components/command/common/mission_command_control_state.h"
 #include "components/systems/data_link.h"
 #include "components/systems/sensor.h"
+#include "components/domains/naval/combat/weapon_naval.h"
 #include "components/visual/visual_sensor.h"
 #include "gpu/gpu_world_batch_visual_binding_compatibility.h"
 #include "runtime/facade/runtime_facade.h"
@@ -72,6 +73,98 @@ TEST_SUITE("world_batch_runtime") {
         CHECK_FALSE(branch->step_pilot_actions({action}));
         CHECK(published == 1);
         CHECK(facade.native_snapshot_facts() == parent_before);
+    }
+
+    TEST_CASE("world batch launch copies recorded ammo delta and rejects unsupported selectors") {
+        WorldBatchRuntime runtime(1);
+        REQUIRE(runtime.load_database("examples/config/database"));
+        runtime.reset_batch({423});
+
+        const auto shooter = runtime.world_raw_quarantine(0).spawn_unit(
+            Side::Blue, "DDG-51_Flight_I_USS_Arleigh_Burke", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            0.0);
+        const auto target = runtime.world_raw_quarantine(0).spawn_unit(
+            Side::Red, "Aircraft", 0.0, 8000.0, 3000.0, 180.0, 0.0, 0.0, 0.0, -180.0, 0.0);
+        REQUIRE(shooter.is_valid());
+        REQUIRE(target.is_valid());
+        {
+            auto lease = runtime.world_raw_quarantine(0).acquire_world_lease();
+            auto entity = lease.world().entity(shooter.id());
+            auto *weapons = entity.get_mut<NavalWeaponSystem>();
+            REQUIRE(weapons != nullptr);
+            REQUIRE_FALSE(weapons->mounts.empty());
+            auto &vls = weapons->mounts.front();
+            vls.ammo_per_shot = 3;
+            vls.ready_count = 6;
+            vls.cooldown_s = 0.0;
+            vls.consumes_ready_count = true;
+        }
+
+        Detection track{};
+        track.target_id = target;
+        track.range = 8000.0;
+        track.signal_strength = 1.0;
+        track.local_sensor_hit = true;
+        runtime.world_raw_quarantine(0).set_contact_list(shooter.id(), {track});
+
+        LaunchRequest request{};
+        request.request_id = 42301;
+        request.shooter = EngagementEntityRef{0, shooter.id()};
+        request.target_entity = EngagementEntityRef{0, target.id()};
+        request.has_target_entity = true;
+        request.requested_munition_family = "missile";
+
+        const auto events = runtime.apply_launch_requests_batch({request});
+        REQUIRE(events.size() == 1);
+        CHECK(events.front().accepted);
+        CHECK(events.front().ammo_delta == -3);
+        CHECK(events.front().has_spawned_munition);
+        {
+            auto lease = runtime.world_raw_quarantine(0).acquire_world_lease();
+            const auto *weapons = lease.world().entity(shooter.id()).get<NavalWeaponSystem>();
+            REQUIRE(weapons != nullptr);
+            CHECK(weapons->mounts.front().ready_count == 3);
+        }
+
+        // ammo_per_shot describes the recorded resource delta. The independent
+        // consumes_ready_count flag controls whether the mount's ready queue is
+        // decremented by that shot.
+        {
+            auto lease = runtime.world_raw_quarantine(0).acquire_world_lease();
+            auto *weapons = lease.world().entity(shooter).get_mut<NavalWeaponSystem>();
+            REQUIRE(weapons != nullptr);
+            weapons->mounts.front().ammo_per_shot = 2;
+            weapons->mounts.front().consumes_ready_count = false;
+        }
+        LaunchRequest non_consuming = request;
+        non_consuming.request_id = 42304;
+        const auto non_consuming_events = runtime.apply_launch_requests_batch({non_consuming});
+        REQUIRE(non_consuming_events.size() == 1);
+        CHECK(non_consuming_events.front().accepted);
+        CHECK(non_consuming_events.front().ammo_delta == -2);
+        {
+            auto lease = runtime.world_raw_quarantine(0).acquire_world_lease();
+            const auto *weapons = lease.world().entity(shooter.id()).get<NavalWeaponSystem>();
+            REQUIRE(weapons != nullptr);
+            CHECK(weapons->mounts.front().ready_count == 3);
+        }
+
+        LaunchRequest unsupported = request;
+        unsupported.request_id = 42302;
+        unsupported.mount_id = "forward_vls_sam";
+        unsupported.station_id = "naval:vls";
+        const auto rejected = runtime.apply_launch_requests_batch({unsupported});
+        REQUIRE(rejected.size() == 1);
+        CHECK_FALSE(rejected.front().accepted);
+        CHECK(rejected.front().rejection_reason == "unsupported_mount_id");
+
+        LaunchRequest unsupported_family = request;
+        unsupported_family.request_id = 42303;
+        unsupported_family.requested_munition_family = "gun_5in";
+        const auto rejected_family = runtime.apply_launch_requests_batch({unsupported_family});
+        REQUIRE(rejected_family.size() == 1);
+        CHECK_FALSE(rejected_family.front().accepted);
+        CHECK(rejected_family.front().rejection_reason == "unsupported_munition_family");
     }
 
     TEST_CASE("world batch applies gravity without an active command") {
