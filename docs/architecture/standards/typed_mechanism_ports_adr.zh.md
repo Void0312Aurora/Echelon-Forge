@@ -156,3 +156,23 @@ stage manifest、owner 评审的 runtime graph lowering，以及 scheduler、clo
 证据。Lifecycle 保持 `proposed`；projection 保持 `qualification_only=true`、`executable=false`。
 
 延迟边必须声明正的延迟窗口，并将边的源节点声明为状态拥有者，且源节点的状态窗口必须覆盖该边；组合机制保留节点/边声明的最大延迟窗口。详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
+
+## RFC #458：实体作用域机制契约与有界原生 lowering
+
+本次在 #229 基础上复用现有机制图 authoring/qualification frontend 及
+[Runtime Composition 基线](runtime_composition_baseline.zh.md)，实体绑定由
+[平台蓝图 ADR](platform_blueprint_assembly_adr.zh.md) 承载。不将资格投影变为可执行准入。
+
+区分不可变实现配置、实体属性、外部输入、可变状态和输出。环境采样属于 environment service
+拥有的运行时输入，按需声明位置、仿真时间、单位/坐标系及 freshness 语义。完全相同的查询可共享
+采样；不得静默合并采样契约不同的查询。
+
+状态写入所有权按实际状态实例及作用域解析，而非仅按全局 shard 名称判断：独立实体实例可以有各自
+的 writer；共享状态实例需要显式 owner 或聚合契约。组合边界保留类型化端口及内部状态/效果/时钟
+义务。延迟反馈及发布屏障保持现有语义；advisory clock metadata 不是实际多频率执行的证明。
+
+在构造阶段解析绑定，将已准入契约 lowering 到现有 StageNodeManifest/system contribution 及
+原生状态 owner。不创建第二个机制图解释器、无类型机制 ABI 或平行 schema/identity registry。
+共享结构计划不得抹除实际解析证据中的参数或状态实例身份。有界原生证明须使用通用非交战 fixture，
+依据 owner 契约比较实际 topology、时间、状态发布及故障行为。在具备所需证据及 owner 准入之前，
+frontend 仍仅用于资格验证。

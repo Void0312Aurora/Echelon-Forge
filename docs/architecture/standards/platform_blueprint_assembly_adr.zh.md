@@ -267,3 +267,19 @@ internal governance（`--changed-from origin/main`）输出
    只删除 R-73 会重新产生悬空引用。完全回退内容会恢复已知旧缺陷，须隔离 Su-35S scenario，直到恢复有效快照。
 5. 必需回归通过并经 owner 评审后才重新启用 typed 发布。本次不引入生产开关、schema 替换、存量 world 迁移或第二工厂；
    Lifecycle 仍为 proposed，等待签字。
+
+## RFC #458：实体机制绑定
+
+[Runtime Composition 基线](runtime_composition_baseline.zh.md) 定义实现准入，
+[机制端口 ADR](typed_mechanism_ports_adr.zh.md) 定义类型化依赖与状态语义。本次在 #236
+基础上扩展现有 resolved spawn plan 的目标，不引入新的实体工厂或第二个内容权威。
+
+同一 world 的不同实体组装可以选择不同的已准入机制实现。在原生发布前解析每项选择、版本、
+参数集和依赖闭包。机制配置归所选实现所有，不要求所有实现填充一个通用 tuning record。
+不同参数值可以共享结构执行计划，但解析后的绑定身份必须保留这些值。除非显式共享状态契约另有
+声明，可变状态由各实体独立拥有。
+
+以现有 typed spawn/materialization 契约作为扩展点；DefaultUnitFactory 仍是实例化 owner。
+不得将旧 JSON converter 扩张为第二个生产机制解析器，也不得把静态 blueprint seal 当成可执行
+准入证据。有界证明须覆盖同一 world 中两种非交战异构选择、独立状态、配置绑定及失败时无部分发布。
+在 parity 与 caller 迁移证明足以退役旧路径前，维持旧默认行为。

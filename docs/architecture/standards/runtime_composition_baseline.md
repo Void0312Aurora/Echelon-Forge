@@ -125,3 +125,50 @@ setter, residual-owner, or Node-admission forgery.
 Changes to this baseline require the relevant owner, regenerated closure
 evidence, Cordis/native vertical conformance, focused native/Python tests, and
 documentation/link validation.
+
+## RFC #458: Entity-level mechanism composition (implementation direction)
+
+[RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) adopts
+entity-level heterogeneous mechanism selection as the target architecture. This
+section specifies the migration boundary; it does not activate an alternative
+production profile or change the accepted boundary above.
+
+- Runtime Composition admits versioned implementations and shared resources;
+  entity materialization selects a resolved mechanism plan from that admitted
+  set. A profile is a preset, not an exhaustive enumeration of legal plans.
+- Keep provider/service lifetime distinct from entity binding and mutable state.
+  Share immutable implementation resources and structurally identical resolved
+  plans where their execution contract permits. Do not add an entity provider
+  scope without a concrete resource-lifetime requirement.
+- Resolve and bind before publication. Native owners validate implementation,
+  parameter, dependency and backend compatibility; the requested/resolved
+  identity must bind actual selections and dependencies. Cordis cannot admit
+  descriptors on behalf of their owners.
+- Keep the native runtime and realized Flecs topology authoritative. Preserve
+  frozen default-profile evidence and generation/rollback rules; no replacement
+  setter, second scheduler or interpretation of unadmitted graphs is introduced.
+
+Entity materialization follows the [platform blueprint ADR](platform_blueprint_assembly_adr.md).
+Port, state and clock semantics follow the [mechanism ports ADR](typed_mechanism_ports_adr.md).
+Coordinate contribution-manifest changes with #392; derive structural invariants
+from the admitted registry without removing frozen-profile identity checks.
+
+### Migration and admission sequence
+
+1. Review these three coordinated standards (P0).
+2. Admit one bounded alternative CPU reference composition and define entity
+   bindings through the existing materialization path (P1/P2).
+3. Lower selected typed contracts into the native execution graph (P3), proving
+   realized order, publication and failure semantics.
+4. Qualify heterogeneous entities, parameter/state isolation, recursive
+   composition and environment input with generic non-combat synthetic fixtures
+   (P4/P5). Establish a second benign consumer before generalizing. Measure
+   construction cost, step cost, memory and throughput against the baseline.
+5. Migrate the default path only with parity evidence and retire superseded
+   adapters after their consumers have migrated (P6).
+
+Broader production admission remains a separate owner decision. Neither the
+static frontend nor this direction changes CUDA, external artifact trust,
+run-time hot replacement or existing production model behavior. If a second
+consumer does not justify the abstraction, retain the bounded proof instead of
+adding a general execution framework.

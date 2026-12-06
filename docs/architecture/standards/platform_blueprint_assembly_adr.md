@@ -379,3 +379,28 @@ Rollback is explicit and reversible:
 5. Re-enable typed publication only after the required suite and owner review.
    This gate introduces no production switch, schema replacement, migration of
    stored worlds, or second factory. Lifecycle remains proposed pending signoff.
+
+## RFC #458: entity mechanism binding
+
+The [Runtime Composition baseline](runtime_composition_baseline.md) defines
+implementation admission; the [mechanism ports ADR](typed_mechanism_ports_adr.md)
+defines typed dependencies and state semantics. This follow-up to #236 extends
+the target of the existing resolved spawn plan, rather than introducing a new
+entity factory or a second content authority.
+
+An entity assembly may select different admitted mechanism implementations
+from another entity in the same world. Resolve each selection, version,
+parameter set, and dependency closure before native publication. Mechanism
+configuration belongs to the chosen implementation; do not require every
+implementation to populate a universal tuning record. Distinct parameter values
+may share structural execution plans, but resolved binding identity must retain
+those values. Mutable state is independently owned by each entity unless an
+explicit shared-state contract declares otherwise.
+
+The existing typed spawn/materialization contract is the extension point;
+DefaultUnitFactory remains the materialization owner. Do not widen the legacy
+JSON converter into another production mechanism resolver, or treat a static
+blueprint seal as evidence of executable admission. The bounded proof must
+exercise two benign heterogeneous selections in one world, separate state,
+configuration binding, and failure before partial publication. Maintain the
+legacy default path until parity and caller migration justify retirement.
