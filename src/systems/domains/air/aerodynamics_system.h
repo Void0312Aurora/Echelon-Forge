@@ -350,8 +350,9 @@ inline void register_aerodynamics_system(flecs::world &ecs) {
                         aero_physics::lookup_1d_or(tuning.mach_breakpoints,
                                                    tuning.cm_alpha_scale_vs_mach, mach, 1.0);
                     double Cm_q = tuning.cm_q * damp_scale;
-                    double Cm =
-                        pitch_authority * (Cm_alpha * Math::to_radians(alpha) + Cm_q * q_hat);
+                    // Passive stability/damping belongs to the airframe and
+                    // flow, not the hydraulic/actuator control path below.
+                    double Cm = Cm_alpha * Math::to_radians(alpha) + Cm_q * q_hat;
 
                     const double pitch_break_progress = aero_physics::smoothstep01(
                         (alpha_abs - tuning.pitch_break_onset_deg) /
@@ -363,9 +364,8 @@ inline void register_aerodynamics_system(flecs::world &ecs) {
                                                             -0.10, 0.10);
                     const double effective_pitch_break_progress =
                         std::max(pitch_break_progress, effective_stall_progress);
-                    Cm += pitch_authority * pitch_break_sign * tuning.pitch_break_cm_nose_down *
-                          pitch_break_progress;
-                    Cm += pitch_authority * pitch_break_sign * aoa_rate_term * pitch_break_progress;
+                    Cm += pitch_break_sign * tuning.pitch_break_cm_nose_down * pitch_break_progress;
+                    Cm += pitch_break_sign * aoa_rate_term * pitch_break_progress;
 
                     // --- 2. Rolling Moment (Cl) ---
                     // Cl = Cl_beta * beta + Cl_p * p_hat + Cl_r * r_hat
@@ -375,8 +375,7 @@ inline void register_aerodynamics_system(flecs::world &ecs) {
                     double Cl_beta = -0.1;
                     double Cl_p = -0.45 * damp_scale;
                     double Cl_r = 0.1; // Yaw-induced roll
-                    double Cl_mom = roll_authority * (Cl_beta * Math::to_radians(beta) +
-                                                      Cl_p * p_hat + Cl_r * r_hat);
+                    double Cl_mom = Cl_beta * Math::to_radians(beta) + Cl_p * p_hat + Cl_r * r_hat;
 
                     // --- 3. Yawing Moment (Cn) ---
                     // Cn = Cn_beta * beta + Cn_r * r_hat + Cn_p * p_hat
@@ -384,8 +383,7 @@ inline void register_aerodynamics_system(flecs::world &ecs) {
                     // Cn_r < 0 for yaw damping. (-0.2)
                     double Cn_beta = 0.15;
                     double Cn_r = -0.25 * damp_scale;
-                    double Cn_mom = yaw_authority * (Cn_beta * Math::to_radians(beta) +
-                                                     Cn_r * r_hat); // Neglect Cn_p for now
+                    double Cn_mom = Cn_beta * Math::to_radians(beta) + Cn_r * r_hat; // Neglect Cn_p
                     if (control_asymmetry > 1.0e-6) {
                         const double asymmetry_gate =
                             std::clamp(1.0 - 0.5 * effective_stall_progress, 0.35, 1.0);
