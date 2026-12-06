@@ -7,7 +7,6 @@
 #include <flecs.h>
 
 #include "components/basic/common.h"
-#include "components/command/legacy_command_bridge.h"
 #include "components/domains/naval/command/mission_command_naval.h"
 #include "components/domains/naval/platform/embarked_air_ops.h"
 #include "components/systems/ew.h"
