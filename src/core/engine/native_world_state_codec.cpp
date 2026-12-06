@@ -319,14 +319,11 @@ nlohmann::json encode_world_vector(const Math::Vector3 &value) {
 }
 
 bool decode_world_vector(const nlohmann::json &encoded, Math::Vector3 *value) {
-    return encoded.is_array() && encoded.size() == 3 &&
-           decode_f64_bits(encoded.at(0), &value->x) &&
-           decode_f64_bits(encoded.at(1), &value->y) &&
-           decode_f64_bits(encoded.at(2), &value->z);
+    return encoded.is_array() && encoded.size() == 3 && decode_f64_bits(encoded.at(0), &value->x) &&
+           decode_f64_bits(encoded.at(1), &value->y) && decode_f64_bits(encoded.at(2), &value->z);
 }
 
-template <typename Tracker>
-nlohmann::json encode_world_tracker(const Tracker &tracker) {
+template <typename Tracker> nlohmann::json encode_world_tracker(const Tracker &tracker) {
     nlohmann::json encoded{{"position_valid", tracker.position_valid},
                            {"velocity_valid", tracker.velocity_valid},
                            {"accepted_measurement_count", tracker.accepted_measurement_count}};
@@ -361,12 +358,13 @@ bool decode_world_tracker(const nlohmann::json &encoded, Tracker *tracker) {
     tracker->position_valid = encoded.at("position_valid").get<bool>();
     tracker->velocity_valid = encoded.at("velocity_valid").get<bool>();
     if (!decode_integer(encoded.at("accepted_measurement_count"),
-                        &tracker->accepted_measurement_count)) return false;
-#define EF_DECODE_TRACKER_VECTOR(name) \
+                        &tracker->accepted_measurement_count))
+        return false;
+#define EF_DECODE_TRACKER_VECTOR(name)                                                             \
     if (!decode_world_vector(encoded.at(#name), &tracker->name)) return false;
     EF_TRACKER_VECTOR_FIELDS(EF_DECODE_TRACKER_VECTOR)
 #undef EF_DECODE_TRACKER_VECTOR
-#define EF_DECODE_TRACKER_DOUBLE(name) \
+#define EF_DECODE_TRACKER_DOUBLE(name)                                                             \
     if (!decode_f64_bits(encoded.at(#name), &tracker->name)) return false;
     EF_TRACKER_DOUBLE_FIELDS(EF_DECODE_TRACKER_DOUBLE)
 #undef EF_DECODE_TRACKER_DOUBLE
@@ -379,14 +377,17 @@ bool decode_world_tracker(const nlohmann::json &encoded, Tracker *tracker) {
             !decode_integer(encoded.at("measurement_history_next"),
                             &tracker->measurement_history_next) ||
             tracker->measurement_history_count > tracker->kMeasurementHistoryCapacity ||
-            tracker->measurement_history_next >= tracker->kMeasurementHistoryCapacity) return false;
+            tracker->measurement_history_next >= tracker->kMeasurementHistoryCapacity)
+            return false;
         const auto &positions = encoded.at("measurement_history_positions");
         const auto &times = encoded.at("measurement_history_times");
         if (!positions.is_array() || positions.size() != tracker->kMeasurementHistoryCapacity ||
-            !times.is_array() || times.size() != tracker->kMeasurementHistoryCapacity) return false;
+            !times.is_array() || times.size() != tracker->kMeasurementHistoryCapacity)
+            return false;
         for (std::size_t i = 0; i < tracker->kMeasurementHistoryCapacity; ++i) {
             if (!decode_world_vector(positions.at(i), &tracker->measurement_history_positions[i]) ||
-                !decode_f64_bits(times.at(i), &tracker->measurement_history_times[i])) return false;
+                !decode_f64_bits(times.at(i), &tracker->measurement_history_times[i]))
+                return false;
         }
     }
     return true;
@@ -394,8 +395,8 @@ bool decode_world_tracker(const nlohmann::json &encoded, Tracker *tracker) {
 
 nlohmann::json encode_guidance_diagnostics(const MissileGuidanceAccelerationDiagnostics &value) {
     nlohmann::json encoded = nlohmann::json::object();
-#define EF_ENCODE_DIAGNOSTIC(name) \
-    encoded[#name] = {f64_bits(value.name.x_mps2), f64_bits(value.name.y_mps2), \
+#define EF_ENCODE_DIAGNOSTIC(name)                                                                 \
+    encoded[#name] = {f64_bits(value.name.x_mps2), f64_bits(value.name.y_mps2),                    \
                       f64_bits(value.name.z_mps2), f64_bits(value.name.magnitude_mps2)};
     EF_GUIDANCE_DIAGNOSTIC_FIELDS(EF_ENCODE_DIAGNOSTIC)
 #undef EF_ENCODE_DIAGNOSTIC
@@ -406,13 +407,16 @@ bool decode_guidance_diagnostics(const nlohmann::json &encoded,
                                  MissileGuidanceAccelerationDiagnostics *value) {
     static const auto expected = encode_guidance_diagnostics({});
     if (!same_object_keys(encoded, expected)) return false;
-#define EF_DECODE_DIAGNOSTIC(name) \
-    { const auto &entry = encoded.at(#name); \
-      if (!entry.is_array() || entry.size() != 4 || \
-          !decode_f64_bits(entry.at(0), &value->name.x_mps2) || \
-          !decode_f64_bits(entry.at(1), &value->name.y_mps2) || \
-          !decode_f64_bits(entry.at(2), &value->name.z_mps2) || \
-          !decode_f64_bits(entry.at(3), &value->name.magnitude_mps2)) return false; }
+#define EF_DECODE_DIAGNOSTIC(name)                                                                 \
+    {                                                                                              \
+        const auto &entry = encoded.at(#name);                                                     \
+        if (!entry.is_array() || entry.size() != 4 ||                                              \
+            !decode_f64_bits(entry.at(0), &value->name.x_mps2) ||                                  \
+            !decode_f64_bits(entry.at(1), &value->name.y_mps2) ||                                  \
+            !decode_f64_bits(entry.at(2), &value->name.z_mps2) ||                                  \
+            !decode_f64_bits(entry.at(3), &value->name.magnitude_mps2))                            \
+            return false;                                                                          \
+    }
     EF_GUIDANCE_DIAGNOSTIC_FIELDS(EF_DECODE_DIAGNOSTIC)
 #undef EF_DECODE_DIAGNOSTIC
     return true;
@@ -508,7 +512,8 @@ nlohmann::json encode_missile(const Missile &missile) {
 // ECS truth migration implementation: decode_missile
 bool decode_missile(const nlohmann::json &payload, Missile *missile) {
     if (missile == nullptr || !payload.is_object() || !payload.contains("schema") ||
-        !payload.at("schema").is_string()) return false;
+        !payload.at("schema").is_string())
+        return false;
     const auto schema = payload.at("schema").get<std::string>();
     const bool legacy_v3 = schema == "missile-runtime.v3";
     const bool legacy_v4 = schema == "missile-runtime.v4";
@@ -547,7 +552,7 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
     const auto &encoded = migrated.is_null() ? payload : migrated;
     Missile candidate{};
     try {
-#define EF_DECODE_INTEGER(name) \
+#define EF_DECODE_INTEGER(name)                                                                    \
     if (!decode_integer(encoded.at(#name), &candidate.name)) return false;
         EF_DECODE_INTEGER(attacker_id)
         EF_DECODE_INTEGER(target_id)
@@ -571,7 +576,8 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
             !decode_world_tracker(encoded.at("world_cva_target_tracker"),
                                   &candidate.world_cva_target_tracker) ||
             !decode_guidance_diagnostics(encoded.at("guidance_acceleration_diagnostics"),
-                                         &candidate.guidance_acceleration_diagnostics)) return false;
+                                         &candidate.guidance_acceleration_diagnostics))
+            return false;
 #define EF_DECODE_STRING(name) candidate.name = encoded.at(#name).get<std::string>();
         EF_P4B_MISSILE_STRING_FIELDS(EF_DECODE_STRING)
 #undef EF_DECODE_STRING
