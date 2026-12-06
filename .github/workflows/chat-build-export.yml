@@ -46,6 +46,14 @@ jobs:
           "$verify/bin/python" -m ruff --version
           "$verify/bin/python" -c 'import numpy, gymnasium, jsonschema, coverage, gcovr, scikit_build_core, nanobind'
           "$verify/bin/python" -m pip freeze --all | sort > "$out/requirements-smoke.lock"
+          clean="$RUNNER_TEMP/ef-python-wheelhouse-clean"
+          python -m venv "$clean"
+          "$clean/bin/python" -m pip install --disable-pip-version-check \\
+            --no-index --find-links="$out/wheels" \\
+            -r "$out/requirements-smoke.lock"
+          "$clean/bin/python" -m pytest --version
+          "$clean/bin/python" -m ruff --version
+          "$clean/bin/python" -c 'import numpy, gymnasium, jsonschema, coverage, gcovr, scikit_build_core, nanobind, packaging'
           cp requirements/constraints-smoke.txt "$out/constraints-smoke.txt"
           {
             python -VV
