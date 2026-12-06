@@ -915,6 +915,7 @@ set(EF_TEST_SOURCES
     src/tests/test_ground_movement.cpp
     src/tests/test_sha256.cpp
     src/tests/test_ground_damage_system.cpp
+    src/tests/test_naval_damage_response.cpp
     src/tests/test_timestep_contract.cpp
     src/tests/test_ship_maneuvering.cpp
     src/tests/test_world_cv_alpha_beta_tracker.cpp

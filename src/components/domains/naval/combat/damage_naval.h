@@ -81,14 +81,14 @@ struct NavalDamageResponseProfile {
     double survivability_loss_per_s_at_fire = 0.0010;
 
     // --- Mount-state coupling ------------------------------------------------
-    // Sustained mount engagement degrades the damage-response posture: a mount
-    // that has spent rounds is not a full damage-control asset. `ready_fraction`
-    // is the mean (ready_count / max_ready_count) over the platform's mounts, so
-    // it is 1.0 exactly while no mount has been spent.
+    // Optional synthetic engagement-posture coupling. Magazine expenditure
+    // is not evidence of damaged equipment or fire-control unavailability.
+    // A profile explicitly opting in uses ready_fraction only as a posture
+    // proxy; the admitted parity profile leaves this disabled.
     //
     //   mount_response_scale = 1 + (1 - ready_fraction) * mount_response_weight
     // mount_response_weight = 0.0   -> response is neutral for any mount state
-    // mount_response_weight > 0.0   -> spent rounds alter the declared response
+    // mount_response_weight > 0.0   -> capability loss uses scale, recovery 1/scale
     //
     // The ready fraction is also clamped to [mount_ready_fraction_floor, 1.0]
     // before use so an empty magazine cannot remove the response entirely.
@@ -167,8 +167,8 @@ resolve_naval_damage_response_profile(std::size_t profile_index) noexcept {
     return &profiles[profile_index];
 }
 
-// Mount-derived damage-response degradation term shared by every coefficient
-// below. `mount_ready_fraction` is the mean ready/max fraction over the
+// Optional mount-posture loss multiplier. Recovery uses its reciprocal.
+// `mount_ready_fraction` is the mean ready/max fraction over the
 // platform's mounts (1.0 when nothing has been spent). Returns a multiplier that
 // is exactly 1.0 whenever the profile declares no coupling or the mounts are
 // full, so `mount_response_weight = 0.0` is provably neutral and a full magazine

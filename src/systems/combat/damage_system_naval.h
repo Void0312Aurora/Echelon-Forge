@@ -89,10 +89,11 @@ inline void apply_naval_damage_response(flecs::entity entity, Health &health,
                                         PlatformDamageState &damage,
                                         const NavalDamageResponseProfile &profile, double dt_s) {
     const double mount_ready_fraction = resolve_naval_mount_ready_fraction(entity);
-    const double mount_response_scale =
-        naval_damage_mount_response_scale(profile, mount_ready_fraction);
     const double loss_response_scale =
         naval_damage_mount_response_scale(profile, mount_ready_fraction);
+    // The optional engagement-posture proxy increases loss exposure, not
+    // damage-control repair speed. The default profile remains neutral.
+    const double mount_response_scale = 1.0 / loss_response_scale;
 
     const double fire_progress = damage.fire_severity;
     const double flooding_progress = damage.flooding_severity;
