@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <numbers>
 
 #include "components/domains/naval/platform/ship_platform.h"
@@ -131,7 +130,8 @@ class DefaultAcousticModel : public IAcousticModel {
                                          : 0.0;
         const double maritime_noise_bias_db = maritime_ambient_noise_bias_db(env_ref, owner, sonar);
 
-        target_query_for(world).each([&](flecs::entity target, const KeyEntity &key,
+        auto target_query = world.query<const KeyEntity, const Transform>();
+        target_query.each([&](flecs::entity target, const KeyEntity &key,
                               const Transform &target_transform) {
             if (target == owner) return;
             if (key.type != UnitType::Ship && key.type != UnitType::Submarine) return;
@@ -225,21 +225,6 @@ class DefaultAcousticModel : public IAcousticModel {
         });
         return AcousticScanStatus::Completed;
     }
-
-  private:
-    flecs::query<const KeyEntity, const Transform> &target_query_for(flecs::world world) {
-        if (!target_query_world_ || target_query_world_->c_ptr() != world.c_ptr()) {
-            target_query_ = std::make_unique<flecs::query<const KeyEntity, const Transform>>(
-                world.query<const KeyEntity, const Transform>());
-            target_query_world_ = std::make_unique<flecs::world>(world);
-        }
-        return *target_query_;
-    }
-
-    // Keep the world alive for as long as its cached query. Member order is
-    // intentional: target_query_ is destroyed before target_query_world_.
-    std::unique_ptr<flecs::world> target_query_world_;
-    std::unique_ptr<flecs::query<const KeyEntity, const Transform>> target_query_;
 };
 
 } // namespace

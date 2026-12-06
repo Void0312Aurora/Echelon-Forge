@@ -140,8 +140,7 @@ bool lowest_serial_capture_wins(SimulationKernel &kernel, bool reverse_contacts)
     return missile.target_id == first;
 }
 
-bool radar_sees_jammer_target(ISensorModel &model, const Jammer &jammer,
-                              double target_heading_deg) {
+bool radar_sees_jammer_target(const Jammer &jammer, double target_heading_deg) {
     SimulationKernel kernel;
     kernel.reset(180);
     auto owner = kernel.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, kAltitudeM, 0.0, 0.0, 0.0, 0.0,
@@ -172,16 +171,12 @@ bool radar_sees_jammer_target(ISensorModel &model, const Jammer &jammer,
     radar.pfa = 1.0e-6;
 
     ContactList contacts;
+    auto model = make_default_sensor_model();
     const Transform owner_transform = *world.entity(owner.id()).get<Transform>();
-    model.scan(world, world.entity(owner.id()), owner_transform, radar, contacts, 0.0);
+    model->scan(world, world.entity(owner.id()), owner_transform, radar, contacts, 0.0);
     return std::find_if(contacts.contacts.begin(), contacts.contacts.end(),
                         [&](const Detection &det) { return det.target_id == target.id(); }) !=
            contacts.contacts.end();
-}
-
-bool radar_sees_jammer_target(const Jammer &jammer, double target_heading_deg) {
-    auto model = make_default_sensor_model();
-    return radar_sees_jammer_target(*model, jammer, target_heading_deg);
 }
 
 EmitterDetection esm_detection_for_classifier(bool classify_emitters) {
@@ -543,15 +538,14 @@ TEST_SUITE("air_ew_decoy") {
 
     TEST_CASE("noise jamming is bounded by beam, bandwidth, and technique") {
         const Jammer full_band_beam{true, 1000.0, 2000.0, JammingType::NoiseBarrage, 60.0};
-        auto model = make_default_sensor_model();
-        CHECK_FALSE(radar_sees_jammer_target(*model, full_band_beam, 180.0));
-        CHECK(radar_sees_jammer_target(*model, full_band_beam, 0.0));
+        CHECK_FALSE(radar_sees_jammer_target(full_band_beam, 180.0));
+        CHECK(radar_sees_jammer_target(full_band_beam, 0.0));
 
         const Jammer narrow_band_beam{true, 1000.0, 100.0, JammingType::NoiseBarrage, 60.0};
-        CHECK(radar_sees_jammer_target(*model, narrow_band_beam, 180.0));
+        CHECK(radar_sees_jammer_target(narrow_band_beam, 180.0));
 
         const Jammer drfm_beam{true, 1000.0, 2000.0, JammingType::DeceptionDRFM, 60.0};
-        CHECK(radar_sees_jammer_target(*model, drfm_beam, 180.0));
+        CHECK(radar_sees_jammer_target(drfm_beam, 180.0));
     }
 
     TEST_CASE("ordinary pilot frames preserve an active jammer while v2 can turn it off") {
