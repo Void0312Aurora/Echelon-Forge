@@ -19,10 +19,12 @@ struct SeekerEkfState {
 };
 
 struct SeekerEkfParams {
-    double process_noise_sigma_a = 100.0; // m/s^2 equivalent maneuver scale (~10 g target turn)
-    double maneuver_tau_s = 15.0;         // Reserved for future Singer-style maneuver decay
-    double meas_noise_angle_rad = 0.003;  // rad (~0.17° ≈ 3 mrad)
-    double meas_noise_range_m = 10.0;     // m
+    // Stationary acceleration standard deviation (m/s²); variance = sigma_a².
+    double process_noise_sigma_a = 100.0;
+    // Acceleration correlation time (s); <= 0 uses the tau -> 0 limit.
+    double maneuver_tau_s = 15.0;
+    double meas_noise_angle_rad = 0.003; // rad (~0.17° ≈ 3 mrad)
+    double meas_noise_range_m = 10.0;    // m
     double track_memory_timeout_s = 0.75;
 };
 
