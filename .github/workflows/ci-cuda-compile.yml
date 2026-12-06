@@ -24,20 +24,29 @@ on:
       - "src/runtime/contracts/cuda_resident_*"
       - "src/tests/test_cuda_resident_*"
       - "CMakeLists.txt"
-      - ".github/workflows/ci-cuda-compile.yml"
   pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - converted_to_draft
     paths:
       - "src/gpu/**"
       - "src/runtime/facade/internal/cuda_resident/**"
       - "src/runtime/contracts/cuda_resident_*"
       - "src/tests/test_cuda_resident_*"
       - "CMakeLists.txt"
-      - ".github/workflows/ci-cuda-compile.yml"
   workflow_dispatch:
+
+concurrency:
+  group: ci-cuda-compile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   cuda-compile:
     name: research / CUDA compile
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

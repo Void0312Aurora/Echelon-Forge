@@ -6,11 +6,24 @@ on:
       - main
       - master
   pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - converted_to_draft
   workflow_dispatch:
+
+# Keep one active run per PR. Converting a PR back to Draft cancels the
+# previous expensive run; Ready for review starts a fresh full validation.
+concurrency:
+  group: ci-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   fast:
     name: fast / native labels and runner metadata
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -42,6 +55,7 @@ jobs:
 
   p5b-windows-qualification:
     name: qualification / Windows native
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: windows-latest
     timeout-minutes: 30
 
@@ -110,6 +124,7 @@ jobs:
 
   build-and-test:
     name: release / Linux facade and wheel
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

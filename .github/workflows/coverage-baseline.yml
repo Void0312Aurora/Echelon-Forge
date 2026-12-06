@@ -5,14 +5,30 @@ on:
     branches:
       - main
       - master
+    paths-ignore:
+      - ".github/workflows/**"
   pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - converted_to_draft
   workflow_dispatch:
   schedule:
     - cron: "17 2 * * *"
 
+# Instrumented coverage builds are intentionally limited to main, the nightly
+# schedule, and manual dispatch. The PR event keeps a skipped check for legacy
+# branch-protection compatibility without compiling coverage for every PR.
+concurrency:
+  group: coverage-baseline-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   coverage-baseline:
     name: nightly / coverage baseline
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
