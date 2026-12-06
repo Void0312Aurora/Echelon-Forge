@@ -128,9 +128,6 @@ registered fragments remain under `src/`. Notable history:
     `test_missile_tuning_fields_inc.py` and
     `test_unit_definition_direct_fields_inc.py`).
 
-  The un-wired I52 draft (`drafts/content_unit_schema_draft.json`) is the
-  future single-source candidate for this family.
-
 `src/**/*.inc` therefore means "X-macro field table" with no code-fragment
 exceptions. The former largest exception, the 10 private code fragments of
 `default_effects_model.cpp`, was renamed to
