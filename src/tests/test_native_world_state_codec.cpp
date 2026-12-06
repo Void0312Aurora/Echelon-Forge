@@ -7,10 +7,17 @@
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
+#include "runtime/facade/runtime_facade.h"
+#include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <bit>
+#include <cmath>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,6 +26,148 @@ namespace {
 
 std::vector<std::uint8_t> to_bytes(const std::string &text) {
     return {text.begin(), text.end()};
+}
+
+// Independent inventory of v5 additions, not shared with the codec field tables.
+constexpr std::array missile_v5_fields{"pn_los_rate_source",
+                                       "target_kinematics_estimator",
+                                       "capture_guidance_mode",
+                                       "target_tracker_alpha",
+                                       "target_tracker_beta",
+                                       "target_tracker_gamma",
+                                       "guidance_previous_world_los_valid",
+                                       "guidance_previous_world_los_x",
+                                       "guidance_previous_world_los_y",
+                                       "guidance_previous_world_los_z",
+                                       "guidance_previous_world_los_time_s",
+                                       "target_measurement_fresh",
+                                       "target_measurement_rejected_nonmonotonic",
+                                       "target_duplicate_measurement_count",
+                                       "target_measurement_age_s",
+                                       "target_estimator_update_dt_s",
+                                       "target_measurement_x_m",
+                                       "target_measurement_y_m",
+                                       "target_measurement_z_m",
+                                       "target_prediction_x_m",
+                                       "target_prediction_y_m",
+                                       "target_prediction_z_m",
+                                       "target_residual_x_m",
+                                       "target_residual_y_m",
+                                       "target_residual_z_m",
+                                       "target_residual_norm_m",
+                                       "world_cv_target_tracker",
+                                       "world_cva_target_tracker",
+                                       "guidance_acceleration_diagnostics"};
+
+nlohmann::json &missile_payload(nlohmann::json &world) {
+    for (auto &result : world.at("results")) {
+        auto &components = result.at("components");
+        if (components.contains("Missile")) return components.at("Missile");
+    }
+    throw std::runtime_error("fixture has no missile");
+}
+
+std::string bits(double value) {
+    constexpr char hex[] = "0123456789abcdef";
+    auto raw = std::bit_cast<std::uint64_t>(value);
+    std::string result(16, '0');
+    for (std::size_t i = result.size(); i-- > 0;) {
+        result[i] = hex[raw & 15];
+        raw >>= 4;
+    }
+    return result;
+}
+
+Missile nondefault_missile() {
+    Missile missile{};
+    missile.max_speed = 900.0;
+    missile.turn_rate = 30.0;
+    missile.fuse_distance = 1.0;
+    missile.damage = 5.0;
+    missile.seeker_fov_deg = 170.0;
+    missile.seeker_lock_range = 30000.0;
+    missile.guidance_update_period_s = 0.05;
+    missile.last_guidance_time = -1.0;
+    missile.max_flight_time_s = 100.0;
+    missile.nav_gain = 3.5;
+    missile.active = true;
+    missile.pn_los_rate_source = 1;
+    missile.target_kinematics_estimator = 2;
+    missile.capture_guidance_mode = 0;
+    missile.target_tracker_alpha = 0.73;
+    missile.target_tracker_beta = 0.21;
+    missile.target_tracker_gamma = 0.08;
+    missile.guidance_previous_world_los_valid = true;
+    missile.guidance_previous_world_los_x = 0.125;
+    missile.guidance_previous_world_los_y = -0.25;
+    missile.guidance_previous_world_los_z = 0.5;
+    missile.guidance_previous_world_los_time_s = 0.0625;
+    missile.target_measurement_fresh = true;
+    missile.target_measurement_rejected_nonmonotonic = true;
+    missile.target_duplicate_measurement_count = 17;
+    missile.target_measurement_age_s = 0.125;
+    missile.target_estimator_update_dt_s = 0.0625;
+    missile.target_measurement_x_m = 120.5;
+    missile.target_measurement_y_m = -42.25;
+    missile.target_measurement_z_m = 3010.0;
+    missile.target_prediction_x_m = 121.5;
+    missile.target_prediction_y_m = -43.25;
+    missile.target_prediction_z_m = 3009.5;
+    missile.target_residual_x_m = -1.0;
+    missile.target_residual_y_m = 1.0;
+    missile.target_residual_z_m = 0.5;
+    missile.target_residual_norm_m = 1.5;
+    auto populate_tracker = [](auto &tracker) {
+        tracker.position_valid = true;
+        tracker.velocity_valid = true;
+        tracker.accepted_measurement_count = 111;
+        tracker.corrected_position_world_m = {1000.25, 20.5, 3000.0};
+        tracker.corrected_velocity_world_mps = {150.0, -20.0, 5.0};
+        tracker.last_measurement_position_world_m = {1001.0, 20.0, 3001.0};
+        tracker.first_measurement_position_world_m = {800.0, 40.0, 2990.0};
+        tracker.last_prediction_position_world_m = {1002.0, 21.0, 3002.0};
+        tracker.last_residual_world_m = {-1.0, -1.0, -1.0};
+        tracker.correction_time_s = 0.125;
+        tracker.first_measurement_time_s = -2.0;
+        tracker.last_measurement_time_s = 0.125;
+        tracker.last_update_dt_s = 0.05;
+    };
+    populate_tracker(missile.world_cv_target_tracker);
+    populate_tracker(missile.world_cva_target_tracker);
+    auto &cva = missile.world_cva_target_tracker;
+    cva.acceleration_valid = true;
+    cva.corrected_acceleration_world_mps2 = {1.0, -2.0, 3.0};
+    cva.measurement_history_count = cva.kMeasurementHistoryCapacity;
+    cva.measurement_history_next = 11;
+    for (std::size_t i = 0; i < cva.kMeasurementHistoryCapacity; ++i) {
+        cva.measurement_history_positions[i] = {double(i) + 0.25, -double(i), double(i) + 2000};
+        cva.measurement_history_times[i] = double(i) * 0.05;
+    }
+    auto &diagnostics = missile.guidance_acceleration_diagnostics;
+    diagnostics.capture = {1.0, 2.0, 3.0, 4.0};
+    diagnostics.pn = {5.0, 6.0, 7.0, 8.0};
+    diagnostics.apn = {9.0, 10.0, 11.0, 12.0};
+    diagnostics.preclamp = {13.0, 14.0, 15.0, 16.0};
+    diagnostics.postclamp = {17.0, 18.0, 19.0, 20.0};
+    missile.seeker_decoy_rejection = 0.625;
+    missile.seeker_resolution_cell_m = 240.0;
+    missile.evaluated_decoy_serials = {2, 8, 13};
+    return missile;
+}
+
+void install_missile(SimulationKernel &kernel, Missile missile) {
+    const auto target =
+        kernel.spawn_unit(Side::Red, "Aircraft", 5000, 1000, 3000, 0, 0, 0, 120, -30, 0);
+    const auto shooter = kernel.spawn_unit(Side::Blue, "Aircraft", 0, 0, 3000, 0, 0, 0, 200, 0, 0);
+    const auto projectile =
+        kernel.spawn_unit(Side::Blue, "Aircraft", 100, 100, 3000, 0, 0, 0, 300, 0, 0);
+    REQUIRE(target.is_valid());
+    REQUIRE(shooter.is_valid());
+    REQUIRE(projectile.is_valid());
+    missile.attacker_id = shooter.id();
+    missile.target_id = target.id();
+    auto lease = kernel.acquire_world_lease();
+    lease.world().entity(projectile.id()).set_name("CodecMissile").set<Missile>(missile);
 }
 
 } // namespace
@@ -52,6 +201,259 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(runtime::contracts::serialize_native_rng_state(target) == rng);
         CHECK(runtime::contracts::serialize_native_clock_state(target, 2, 3) == clock);
         CHECK(runtime::contracts::serialize_native_scenario_settings(target) == settings);
+    }
+
+    TEST_CASE("Missile v5 preserves nondefault guidance estimator tracker and diagnostic state") {
+        SimulationKernel source;
+        SimulationKernel target;
+        source.reset(71);
+        target.reset(72);
+        install_missile(source, nondefault_missile());
+        auto before =
+            nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
+        const auto &payload = missile_payload(before);
+        CHECK(payload.at("schema") == "missile-runtime.v5");
+        for (const char *field : missile_v5_fields)
+            CHECK(payload.contains(field));
+        CHECK(payload.at("pn_los_rate_source") == 1);
+        CHECK(payload.at("target_kinematics_estimator") == 2);
+        CHECK(payload.at("capture_guidance_mode") == 0);
+        CHECK(payload.at("target_tracker_alpha") == bits(0.73));
+        CHECK(payload.at("target_tracker_beta") == bits(0.21));
+        CHECK(payload.at("target_tracker_gamma") == bits(0.08));
+        CHECK(payload.at("guidance_previous_world_los_valid") == true);
+        CHECK(payload.at("guidance_previous_world_los_x") == bits(0.125));
+        CHECK(payload.at("guidance_previous_world_los_y") == bits(-0.25));
+        CHECK(payload.at("guidance_previous_world_los_z") == bits(0.5));
+        CHECK(payload.at("guidance_previous_world_los_time_s") == bits(0.0625));
+        CHECK(payload.at("target_measurement_fresh") == true);
+        CHECK(payload.at("target_measurement_rejected_nonmonotonic") == true);
+        CHECK(payload.at("target_duplicate_measurement_count") == 17);
+        CHECK(payload.at("target_estimator_update_dt_s") == bits(0.0625));
+        CHECK(payload.at("target_measurement_age_s") == bits(0.125));
+        CHECK(payload.at("target_measurement_x_m") == bits(120.5));
+        CHECK(payload.at("target_measurement_y_m") == bits(-42.25));
+        CHECK(payload.at("target_measurement_z_m") == bits(3010.0));
+        CHECK(payload.at("target_prediction_x_m") == bits(121.5));
+        CHECK(payload.at("target_prediction_y_m") == bits(-43.25));
+        CHECK(payload.at("target_prediction_z_m") == bits(3009.5));
+        CHECK(payload.at("target_residual_x_m") == bits(-1.0));
+        CHECK(payload.at("target_residual_y_m") == bits(1.0));
+        CHECK(payload.at("target_residual_z_m") == bits(0.5));
+        CHECK(payload.at("target_residual_norm_m") == bits(1.5));
+        CHECK(payload.at("world_cv_target_tracker").at("accepted_measurement_count") == 111);
+        const auto &cva = payload.at("world_cva_target_tracker");
+        CHECK(cva.at("measurement_history_count") == 100);
+        CHECK(cva.at("measurement_history_next") == 11);
+        CHECK(cva.at("measurement_history_positions").at(99).at(0) == bits(99.25));
+        CHECK(cva.at("measurement_history_times").at(99) == bits(99 * 0.05));
+        CHECK(payload.at("guidance_acceleration_diagnostics").at("postclamp").at(3) == bits(20.0));
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(before.dump())));
+        CHECK(nlohmann::json::parse(runtime::contracts::serialize_native_world_state(target)) ==
+              before);
+        // IEEE state is a bit contract, including NaN payloads, infinities and signed zero.
+        auto exact = nondefault_missile();
+        exact.target_tracker_alpha = std::bit_cast<double>(std::uint64_t{0x7ff8000000000421});
+        exact.target_residual_z_m = -0.0;
+        exact.world_cva_target_tracker.measurement_history_times[99] =
+            -std::numeric_limits<double>::infinity();
+        {
+            auto lease = source.acquire_world_lease();
+            const auto entity = lease.world().lookup("CodecMissile");
+            const auto *old = entity.get<Missile>();
+            REQUIRE(old != nullptr);
+            exact.attacker_id = old->attacker_id;
+            exact.target_id = old->target_id;
+            entity.set<Missile>(exact);
+        }
+        const auto encoded = runtime::contracts::serialize_native_world_state(source);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(encoded)));
+        CHECK(runtime::contracts::serialize_native_world_state(target) == encoded);
+    }
+
+    TEST_CASE("historical Missile v3 and v4 import with explicit guidance defaults") {
+        SimulationKernel source;
+        source.reset(71);
+        install_missile(source, nondefault_missile());
+        auto current =
+            nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
+        for (const int version : {3, 4}) {
+            CAPTURE(version);
+            auto legacy = current;
+            auto &payload = missile_payload(legacy);
+            payload["schema"] = "missile-runtime.v" + std::to_string(version);
+            for (const char *field : missile_v5_fields)
+                REQUIRE(payload.erase(field) == 1);
+            if (version == 3) {
+                payload.erase("seeker_decoy_rejection");
+                payload.erase("seeker_resolution_cell_m");
+                payload.erase("evaluated_decoy_serials");
+            }
+            // Historical counts are frozen independently of the new encoder.
+            CHECK(payload.size() == (version == 3 ? 136 : 139));
+            SimulationKernel target;
+            target.reset(72);
+            REQUIRE(
+                runtime::contracts::restore_native_world_state(target, to_bytes(legacy.dump())));
+            auto migrated =
+                nlohmann::json::parse(runtime::contracts::serialize_native_world_state(target));
+            auto expected = current;
+            auto &expected_missile = missile_payload(expected);
+            // Use a separately serialized default component to check all migration defaults.
+            SimulationKernel defaults;
+            defaults.reset(73);
+            install_missile(defaults, Missile{});
+            auto default_world =
+                nlohmann::json::parse(runtime::contracts::serialize_native_world_state(defaults));
+            const auto &default_payload = missile_payload(default_world);
+            for (const char *field : missile_v5_fields) {
+                expected_missile[field] = default_payload.at(field);
+            }
+            if (version == 3) {
+                for (const char *field : {"seeker_decoy_rejection", "seeker_resolution_cell_m",
+                                          "evaluated_decoy_serials"}) {
+                    expected_missile[field] = default_payload.at(field);
+                }
+            }
+            CHECK(migrated == expected);
+            {
+                auto lease = target.acquire_world_lease();
+                const auto *restored = lease.world().lookup("CodecMissile").get<Missile>();
+                REQUIRE(restored != nullptr);
+                CHECK(restored->pn_los_rate_source == 0);
+                CHECK(restored->target_kinematics_estimator == 0);
+                CHECK(restored->capture_guidance_mode == 1);
+                CHECK(std::isnan(restored->target_tracker_alpha));
+                CHECK_FALSE(restored->world_cva_target_tracker.position_valid);
+                CHECK(restored->world_cva_target_tracker.measurement_history_count == 0);
+                CHECK(restored->seeker_decoy_rejection == (version == 3 ? 1.0 : 0.625));
+            }
+        }
+    }
+
+    TEST_CASE("malformed Missile v5 and mixed legacy shapes reject without world mutation") {
+        SimulationKernel source;
+        SimulationKernel target;
+        source.reset(71);
+        target.reset(72);
+        install_missile(source, nondefault_missile());
+        const auto current =
+            nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
+        const auto target_before = runtime::contracts::serialize_native_world_state(target);
+        auto reject = [&](const std::function<void(nlohmann::json &)> &mutate) {
+            auto invalid = current;
+            mutate(missile_payload(invalid));
+            CHECK_FALSE(
+                runtime::contracts::restore_native_world_state(target, to_bytes(invalid.dump())));
+            CHECK(runtime::contracts::serialize_native_world_state(target) == target_before);
+        };
+        for (const char *field : missile_v5_fields) {
+            CAPTURE(field);
+            reject([&](auto &payload) { payload.erase(field); });
+        }
+        reject([](auto &p) { p["unexpected"] = false; });
+        reject([](auto &p) {
+            p.erase("target_tracker_alpha");
+            p["typo"] = bits(0.73);
+        });
+        reject([](auto &p) { p["schema"] = 5; });
+        reject([](auto &p) { p["schema"] = "missile-runtime.v6"; });
+        reject([](auto &p) { p["target_tracker_alpha"] = 0.73; });
+        reject([](auto &p) { p["target_tracker_alpha"] = "not-f64-bits"; });
+        reject([](auto &p) { p["target_measurement_fresh"] = 1; });
+        reject([](auto &p) { p["pn_los_rate_source"] = 1.5; });
+        reject(
+            [](auto &p) { p["pn_los_rate_source"] = std::numeric_limits<std::uint64_t>::max(); });
+        reject([](auto &p) { p["target_duplicate_measurement_count"] = -1; });
+        reject([](auto &p) { p["target_duplicate_measurement_count"] = std::uint64_t{1} << 32; });
+        reject([](auto &p) { p["world_cv_target_tracker"].erase("velocity_valid"); });
+        reject([](auto &p) { p["world_cv_target_tracker"]["extra"] = false; });
+        reject(
+            [](auto &p) { p["world_cv_target_tracker"]["last_residual_world_m"] = {bits(1.0)}; });
+        reject([](auto &p) { p["world_cva_target_tracker"]["measurement_history_count"] = 101; });
+        reject([](auto &p) { p["world_cva_target_tracker"]["measurement_history_next"] = 100; });
+        reject([](auto &p) { p["world_cva_target_tracker"]["measurement_history_next"] = -1; });
+        reject([](auto &p) {
+            p["world_cva_target_tracker"]["measurement_history_positions"].erase(99);
+        });
+        reject([](auto &p) {
+            p["world_cva_target_tracker"]["measurement_history_times"][99] = "bad";
+        });
+        reject([](auto &p) { p["guidance_acceleration_diagnostics"]["pn"].push_back(bits(0.0)); });
+        reject([](auto &p) { p["guidance_acceleration_diagnostics"].erase("postclamp"); });
+        for (const char *schema : {"missile-runtime.v3", "missile-runtime.v4"}) {
+            reject([&](auto &p) { p["schema"] = schema; });
+            reject([&](auto &p) {
+                p["schema"] = schema;
+                for (const char *field : missile_v5_fields)
+                    p.erase(field);
+                if (std::string(schema) == "missile-runtime.v3") {
+                    p.erase("seeker_decoy_rejection");
+                    p.erase("seeker_resolution_cell_m");
+                    p.erase("evaluated_decoy_serials");
+                }
+                p["target_tracker_alpha"] = bits(0.73);
+            });
+        }
+    }
+
+    TEST_CASE("native Missile fork continues world CV and CVA guidance deterministically") {
+        using Access = runtime::facade::testing::RuntimeFacadeTestAccess;
+        for (const int estimator : {1, 2}) {
+            CAPTURE(estimator);
+            RuntimeFacade facade(1);
+            auto &parent = Access::world_batch_runtime(facade).world_raw_quarantine(0);
+            auto missile = nondefault_missile();
+            missile.target_kinematics_estimator = estimator;
+            install_missile(parent, missile);
+            {
+                auto lease = parent.acquire_world_lease();
+                auto *sensor = lease.world().lookup("CodecMissile").get_mut<Sensor>();
+                REQUIRE(sensor != nullptr);
+                // Supply fresh native seeker detections each tick, not a stale
+                // default aircraft scan held for the entire short fork horizon.
+                sensor->scan_period = 0.0;
+            }
+            for (int i = 0; i < 4; ++i)
+                facade.step_batch();
+            auto branch = facade.fork_native_branch(0, std::string(64, 'a'), 5);
+            REQUIRE(branch != nullptr);
+            auto &child = Access::native_branch_kernel(*branch);
+            CHECK(runtime::contracts::serialize_native_world_state(child) ==
+                  runtime::contracts::serialize_native_world_state(parent));
+            double initial_x = 0;
+            std::uint32_t initial_count = 0;
+            {
+                auto lease = parent.acquire_world_lease();
+                const auto entity = lease.world().lookup("CodecMissile");
+                const auto *state = entity.get<Missile>();
+                REQUIRE(state != nullptr);
+                REQUIRE(state->active);
+                REQUIRE(state->guidance_previous_world_los_valid);
+                initial_x = entity.get<Transform>()->x;
+                initial_count = estimator == 1
+                                    ? state->world_cv_target_tracker.accepted_measurement_count
+                                    : state->world_cva_target_tracker.accepted_measurement_count;
+            }
+            for (int i = 0; i < 5; ++i) {
+                facade.step_batch();
+                REQUIRE(branch->step_pilot_actions({}));
+                CHECK(runtime::contracts::serialize_native_world_state(child) ==
+                      runtime::contracts::serialize_native_world_state(parent));
+                CHECK(branch->snapshot_facts() == facade.native_snapshot_facts());
+            }
+            {
+                auto lease = child.acquire_world_lease();
+                const auto entity = lease.world().lookup("CodecMissile");
+                const auto *state = entity.get<Missile>();
+                REQUIRE(state != nullptr);
+                CHECK(entity.get<Transform>()->x != initial_x);
+                const auto final_count =
+                    estimator == 1 ? state->world_cv_target_tracker.accepted_measurement_count
+                                   : state->world_cva_target_tracker.accepted_measurement_count;
+                CHECK(final_count > initial_count);
+            }
+        }
     }
 
     TEST_CASE("RWR approach warnings rebind all entity references in the destination world") {
