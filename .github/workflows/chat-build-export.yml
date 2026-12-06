@@ -33,14 +33,14 @@ jobs:
           python -m pip download --disable-pip-version-check --only-binary=:all: \
             -c requirements/constraints-smoke.txt \
             --dest "$out/wheels" \
-            pip wheel pytest numpy gymnasium jsonschema ruff coverage gcovr \
+            pip setuptools wheel pytest numpy gymnasium jsonschema ruff coverage gcovr \
             scikit-build-core nanobind
 
           python -m venv "$verify"
-          "$verify/bin/python" -m pip install --disable-pip-version-check \
+          "$verify/bin/python" -m pip install --disable-pip-version-check --upgrade \
             --no-index --find-links="$out/wheels" \
             -c requirements/constraints-smoke.txt \
-            pip wheel pytest numpy gymnasium jsonschema ruff coverage gcovr \
+            pip setuptools wheel pytest numpy gymnasium jsonschema ruff coverage gcovr \
             scikit-build-core nanobind
           "$verify/bin/python" -m pytest --version
           "$verify/bin/python" -m ruff --version
@@ -48,8 +48,8 @@ jobs:
           "$verify/bin/python" -m pip freeze --all | sort > "$out/requirements-smoke.lock"
           clean="$RUNNER_TEMP/ef-python-wheelhouse-clean"
           python -m venv "$clean"
-          "$clean/bin/python" -m pip install --disable-pip-version-check \\
-            --no-index --find-links="$out/wheels" \\
+          "$clean/bin/python" -m pip install --disable-pip-version-check \
+            --no-index --find-links="$out/wheels" \
             -r "$out/requirements-smoke.lock"
           "$clean/bin/python" -m pytest --version
           "$clean/bin/python" -m ruff --version
