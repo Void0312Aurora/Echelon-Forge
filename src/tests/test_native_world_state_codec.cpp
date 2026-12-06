@@ -163,6 +163,45 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(body.get<GearState>()->collapsed);
     }
 
+    TEST_CASE("older reflected flight states default new ownership and airborne history to false") {
+        SimulationKernel source;
+        SimulationKernel target;
+        const auto unit = source.spawn_unit(Side::Blue, "Aircraft", 0, 0, 5000, 0, 0, 0, 0, 200, 0);
+        REQUIRE(unit.is_valid());
+        {
+            auto lease = source.acquire_world_lease();
+            auto body = lease.world().entity(unit.id());
+            body.set_name("OldFlightState");
+            body.set<ControlLawState>({});
+            GroundState ground{};
+            body.set<GroundState>(ground);
+        }
+        auto snapshot =
+            nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
+        int removed = 0;
+        const auto strip = [&](auto &&self, nlohmann::json &node) -> void {
+            if (node.is_object()) {
+                removed += node.erase("manual_control_active");
+                removed += node.erase("has_been_airborne");
+                for (auto &entry : node.items())
+                    self(self, entry.value());
+            } else if (node.is_array()) {
+                for (auto &entry : node)
+                    self(self, entry);
+            }
+        };
+        strip(strip, snapshot);
+        CHECK(removed >= 2);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(snapshot.dump())));
+        auto lease = target.acquire_world_lease();
+        auto body = lease.world().lookup("OldFlightState");
+        REQUIRE(body.is_alive());
+        REQUIRE(body.get<ControlLawState>() != nullptr);
+        REQUIRE(body.get<GroundState>() != nullptr);
+        CHECK_FALSE(body.get<ControlLawState>()->manual_control_active);
+        CHECK_FALSE(body.get<GroundState>()->has_been_airborne);
+    }
+
     TEST_CASE("Ground Endurance profile and state survive native world round-trip") {
         SimulationKernel source;
         SimulationKernel target;

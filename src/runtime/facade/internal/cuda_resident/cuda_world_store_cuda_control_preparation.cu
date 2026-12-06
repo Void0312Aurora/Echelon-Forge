@@ -27,7 +27,8 @@ __global__ void control_preparation_kernel(std::size_t world_capacity, const dou
     const double raw_roll = control_doubles[world_capacity + world_index];
     const double raw_rudder = control_doubles[2 * world_capacity + world_index];
     const bool manual_takeover =
-        active && (fabs(raw_roll) > kCudaResidentControlPreparationManualDeadband ||
+        active && (prepared_flags[world_capacity + world_index] != 0 ||
+                   fabs(raw_roll) > kCudaResidentControlPreparationManualDeadband ||
                    fabs(raw_pitch) > kCudaResidentControlPreparationManualDeadband ||
                    fabs(raw_rudder) > kCudaResidentControlPreparationManualDeadband);
     const double target_roll = manual_takeover ? raw_roll : 0.0;

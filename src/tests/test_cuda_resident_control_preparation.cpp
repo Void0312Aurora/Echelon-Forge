@@ -137,4 +137,11 @@ TEST_CASE("CUDA control preparation prepares direct pilot controls in a resident
     check_prepared(edge_state, kCudaResidentControlPreparationEdgeExpected);
     CHECK(edge_state.worlds[1].controls.active);
     backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch});
+    const auto neutral_actions =
+        make_actions(setup.entity_ids, kCudaResidentControlPreparationNeutralInputs);
+    backend.inject({.pilot_actions = neutral_actions});
+    CHECK(store.publish_stage());
+    check_prepared(testing::CudaWorldStoreTestAccess::read_state(store),
+                   kCudaResidentControlPreparationNeutralExpected);
+    backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch});
 }
