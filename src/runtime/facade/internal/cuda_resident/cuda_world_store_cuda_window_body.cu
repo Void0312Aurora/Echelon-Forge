@@ -1,5 +1,6 @@
 #include "runtime/facade/internal/cuda_resident/cuda_world_store_cuda_internal.cuh"
 #include "runtime/facade/internal/cuda_resident/cuda_world_store_cuda_math.cuh"
+#include "runtime/facade/internal/cuda_resident/cuda_flight_control_limits.h"
 
 #include "runtime/contracts/cuda_resident_flight_dynamics_fixture_contract.h"
 #include "runtime/contracts/cuda_resident_observation_projection_fixture_contract.h"
@@ -105,11 +106,7 @@ __device__ void window_phase_flight_dynamics_forces(
         r_cmd += r_turn - 2.0 * flight_dynamics_deg_to_rad(beta) - 0.55 * (r - r_turn);
     }
     r_cmd = flight_dynamics_clamp(r_cmd, -0.8, 0.8);
-    if (fabs(alpha) > 10.0) {
-        const double t = flight_dynamics_clamp((fabs(alpha) - 10.0) / 8.0, 0.0, 1.0);
-        q_cmd *= 1.0 - t;
-    }
-    if (fabs(alpha) > 18.0) q_cmd = fmin(q_cmd, -0.15);
+    q_cmd = resident_signed_aoa_pitch_limit(alpha, q_cmd);
 
     const double aileron_cmd = flight_dynamics_clamp(1.2 * (p_cmd - p), -1.0, 1.0);
     const double elevator_cmd = flight_dynamics_clamp(0.9 * (q_cmd - q_rate), -1.0, 1.0);
