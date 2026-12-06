@@ -326,7 +326,9 @@ class AirCombat1v1FixtureTests(unittest.TestCase):
             0.0,
             0.0,
             0.3,
-            240.0,
+            # This fixture requires a nonterminal mobility kill, not a heavy
+            # fallback hit that can destroy the aircraft before that state.
+            100.0,
             80.0,
           )
         )
