@@ -1185,8 +1185,11 @@ class NavalShipDatabaseTests(unittest.TestCase):
       vz=0.0,
     )
 
-    self.assertTrue(kernel.debug_apply_proximity_hit(int(blue), int(ddg), 140.0, 80.0))
+    # Leave positive mission headroom: this fixture measures later degradation,
+    # not a hit whose immediate projection already saturates at zero.
+    self.assertTrue(kernel.debug_apply_proximity_hit(int(blue), int(ddg), 100.0, 80.0))
     initial = kernel.get_unit_damage_state(int(ddg))
+    self.assertGreater(float(initial[0]), 0.0)
     for _ in range(300):
       kernel.step()
     later = kernel.get_unit_damage_state(int(ddg))
@@ -1297,10 +1300,15 @@ class NavalShipDatabaseTests(unittest.TestCase):
     ship_id = self._response_spawn_ddg(kernel, 0.0)
     probe_id = self._response_spawn_probe(kernel)
 
-    self._response_aim_hit(kernel, probe_id, ship_id, _RESPONSE_AIM_FORWARD_M)
+    # The stronger heavy-hit fallback can immediately clamp mission to zero;
+    # use a partial hit so the per-second response still has observable headroom.
+    self.assertTrue(kernel.debug_apply_local_proximity_hit(
+      probe_id, ship_id, *_RESPONSE_AIM_FORWARD_M, 100.0, _RESPONSE_HIT_FUSE_DISTANCE_M,
+    ))
 
     initial = [float(v) for v in kernel.get_unit_damage_state(ship_id)]
     self.assertEqual(len(initial), 4)
+    self.assertGreater(initial[_RESPONSE_MISSION], 0.0)
     self.assertTrue(any(value < 0.999 for value in initial))
 
     samples = [initial]

@@ -2,9 +2,18 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <utility>
+
+#include "components/combat/health.h"
+#include "components/combat/scoring.h"
+#include "components/domains/air/combat/damage_air.h"
+#include "components/domains/ground/combat/damage_ground.h"
+#include "core/interfaces/effects_model.h"
 
 namespace {
 
@@ -59,9 +68,246 @@ RecentEngagementEvents run_profiled_hit(const std::string &family) {
     return kernel.export_recent_engagement_events();
 }
 
+struct SeverityHit {
+    EffectsResult effects;
+    double system_damage = 0.0;
+    double hp = 0.0;
+    PlatformDamageState platform;
+    double structural_integrity = 1.0;
+};
+
+// Exercise the production model, not a copy of its scalar helper. The same
+// hitbox, profile, initial state and RNG seed isolate damage-scalar sensitivity
+// within each domain. This is an engineering fixture, not weapon calibration.
+SeverityHit run_severity_hit(UnitType domain, double damage, std::uint64_t seed = 412,
+                             bool authoritative_evidence = false) {
+    SimulationKernel kernel;
+    kernel.reset(seed);
+    auto lease = kernel.acquire_world_lease();
+    auto &world = lease.world();
+    const auto ground_component = world.component<GroundPlatformDamageState>().id();
+    auto model = make_default_effects_model(ground_component);
+    auto attacker = world.entity().set<Score>({});
+    auto target = world.entity()
+                      .set<KeyEntity>({domain})
+                      .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+                      .set<Health>({10000.0, 10000.0})
+                      .set<PlatformDamageState>({})
+                      .set<SystemHealth>({{{"severity_probe", 1.0}}});
+    Hitbox box{};
+    box.id = 1;
+    box.dim_l = box.dim_w = box.dim_h = 2.0;
+    // Reduce local air coupling to keep the observed system effect below its
+    // independent per-hit bound, even at very large base severity.
+    box.armor_mm = 100.0;
+    box.protected_systems = {"severity_probe"};
+    if (authoritative_evidence) {
+        DamageComponent component{};
+        component.name = "probe_component";
+        component.system = "severity_probe";
+        component.dim_l = component.dim_w = component.dim_h = 2.0;
+        component.armor_mm = 100.0;
+        component.threshold_scale = 0.5;
+        box.components.push_back(component);
+        target.set<ComponentDamageState>({});
+    }
+    target.set<HitboxConfig>({{box}});
+    if (domain == UnitType::Aircraft) {
+        target.set<AircraftDamageState>({});
+    } else if (domain == UnitType::Ground) {
+        target.set<GroundPlatformDamageState>({});
+    }
+    if (authoritative_evidence) {
+        AircraftVulnerabilityProfile vulnerability{};
+        vulnerability.synthetic = false;
+        vulnerability.calibrated = true;
+        vulnerability.evidence_dataset_valid = true;
+        vulnerability.effect_scale_authority = true;
+        vulnerability.component_failure_probability_authority = true;
+        vulnerability.evidence_dataset_ref = "test_fixture_only_not_physical_calibration";
+        vulnerability.calibration_status = "calibrated";
+        // Deliberately disagree with the row to catch bypass of its authority.
+        vulnerability.fragmentation_scale = 1.5;
+        AircraftVulnerabilityEvidenceRow row{};
+        row.row_id = "issue412_authority_fixture";
+        row.weapon_family = "blast_fragmentation";
+        row.aspect_bucket = "nose";
+        row.closure_bucket = "medium";
+        row.miss_distance_bucket = "direct_hit";
+        row.effect_scale = 0.6;
+        row.has_component_failure_probability = true;
+        row.component_failure_probability = 0.23;
+        vulnerability.evidence_rows.push_back(row);
+        target.set<AircraftVulnerabilityProfile>(vulnerability);
+    }
+
+    Missile missile{};
+    missile.attacker_id = attacker.id();
+    missile.damage = damage;
+    missile.rng_state = seed;
+    missile.warhead_profile = make_profiled_warhead("blast_fragmentation");
+    auto missile_entity = world.entity().set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    SeverityHit hit{};
+    hit.effects = model->on_proximity_hit(world, missile_entity, missile, target);
+    REQUIRE(target.is_alive());
+    hit.system_damage = 1.0 - target.get<SystemHealth>()->systems.at("severity_probe");
+    hit.hp = target.get<Health>()->current_hp;
+    hit.platform = *target.get<PlatformDamageState>();
+    if (domain == UnitType::Aircraft) {
+        hit.structural_integrity = target.get<AircraftDamageState>()->structural_integrity;
+    } else if (domain == UnitType::Ground) {
+        hit.structural_integrity = target.get<GroundPlatformDamageState>()->structural_integrity;
+    }
+    return hit;
+}
+
+void check_bounded_severity_hit(const SeverityHit &hit) {
+    for (const double value :
+         {hit.system_damage, hit.structural_integrity, hit.platform.mission_capability,
+          hit.platform.mobility_capability, hit.platform.sensor_capability,
+          hit.platform.survivability_margin, hit.platform.fire_severity,
+          hit.platform.flooding_severity, hit.platform.ongoing_hull_breach}) {
+        CHECK(std::isfinite(value));
+        CHECK(value >= 0.0);
+        CHECK(value <= 1.0);
+    }
+}
+
 } // namespace
 
 TEST_SUITE("default_effects_model") {
+
+    TEST_CASE("warhead severity distinguishes light heavy SAM and heavy scalar in each domain") {
+        // 300 is the authored HHQ-9B engineering damage scalar; 120 and 800
+        // reproduce #412. Holding mass/family fixed avoids confounding the base
+        // fallback with the existing air-only mechanism-load machinery.
+        for (const auto domain :
+             {UnitType::Aircraft, UnitType::Ground, UnitType::Ship, UnitType::Submarine}) {
+            for (const std::uint64_t seed : {412ULL, 20260620ULL}) {
+                CAPTURE(static_cast<int>(domain));
+                CAPTURE(seed);
+                const auto light = run_severity_hit(domain, 120.0, seed);
+                const auto heavy_sam = run_severity_hit(domain, 300.0, seed);
+                const auto heavy = run_severity_hit(domain, 800.0, seed);
+                CHECK(light.system_damage < heavy_sam.system_damage);
+                CHECK(heavy_sam.system_damage < heavy.system_damage);
+                const auto replay = run_severity_hit(domain, 800.0, seed);
+                CHECK(heavy.system_damage == replay.system_damage);
+                CHECK(heavy.effects.component_failure_sample ==
+                      replay.effects.component_failure_sample);
+                for (const auto *hit : {&light, &heavy_sam, &heavy}) {
+                    REQUIRE(hit->effects.direct_hitbox_intersection);
+                    check_bounded_severity_hit(*hit);
+                    if (domain == UnitType::Aircraft || domain == UnitType::Ground) {
+                        CHECK(hit->hp == 10000.0);
+                    }
+                    if (domain != UnitType::Aircraft) {
+                        CHECK(hit->effects.component_hit_count == 0);
+                        CHECK(hit->effects.component_response_rows.empty());
+                        CHECK(hit->effects.mechanism_fragment_energy_j == 0.0);
+                        CHECK(hit->effects.mechanism_blast_overpressure_kpa == 0.0);
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE("warhead severity preserves low range and joins its tail with continuous slope") {
+        // Non-air direct system damage exposes base severity without air scales.
+        for (const double damage : {-100.0, 0.0, 1.0, 27.0, 60.0, 90.0, 117.0}) {
+            CAPTURE(damage);
+            const auto hit = run_severity_hit(UnitType::Ground, damage);
+            CHECK(hit.system_damage == doctest::Approx(std::clamp(damage / 180.0, 0.15, 0.65)));
+        }
+        constexpr double epsilon = 1.0e-3;
+        const double below = run_severity_hit(UnitType::Ground, 117.0 - epsilon).system_damage;
+        const double join = run_severity_hit(UnitType::Ground, 117.0).system_damage;
+        const double above = run_severity_hit(UnitType::Ground, 117.0 + epsilon).system_damage;
+        CHECK(join == doctest::Approx(0.65));
+        CHECK(below < join);
+        CHECK(join < above);
+        CHECK((join - below) / epsilon == doctest::Approx(1.0 / 180.0));
+        CHECK((above - join) / epsilon == doctest::Approx(1.0 / 180.0).epsilon(2.0e-5));
+        // Reference points specify the transparent rational engineering tail.
+        CHECK(run_severity_hit(UnitType::Ground, 120.0).system_damage ==
+              doctest::Approx(0.6659090909090909));
+        CHECK(run_severity_hit(UnitType::Ground, 300.0).system_damage ==
+              doctest::Approx(0.9103658536585366));
+        CHECK(run_severity_hit(UnitType::Ground, 800.0).system_damage ==
+              doctest::Approx(0.95)); // Existing per-hit system bound, not a base cap.
+        const auto heavy_ship_hit = run_severity_hit(UnitType::Ship, 800.0);
+        // The shared survivability consequence still sees the uncapped base,
+        // even when the separate system-health damage has reached 0.95.
+        CHECK((1.0 - heavy_ship_hit.platform.survivability_margin - 0.08) / 0.08 ==
+              doctest::Approx(0.9704423592493298));
+    }
+
+    TEST_CASE("warhead severity keeps zero negative and extreme inputs finite and bounded") {
+        for (const auto domain : {UnitType::Aircraft, UnitType::Ground}) {
+            for (const double damage :
+                 {0.0, -1.0, std::numeric_limits<double>::lowest(),
+                  std::numeric_limits<double>::max(), -std::numeric_limits<double>::infinity(),
+                  std::numeric_limits<double>::infinity(),
+                  std::numeric_limits<double>::quiet_NaN()}) {
+                CAPTURE(static_cast<int>(domain));
+                CAPTURE(damage);
+                const auto hit = run_severity_hit(domain, damage);
+                check_bounded_severity_hit(hit);
+                CHECK(hit.hp == 10000.0);
+                if (std::isnan(damage) || damage <= 0.0) {
+                    CHECK(hit.system_damage ==
+                          doctest::Approx(run_severity_hit(domain, 0.0).system_damage));
+                }
+            }
+        }
+    }
+
+    TEST_CASE("warhead severity leaves vulnerability evidence authority in the air route") {
+        for (const double damage : {120.0, 300.0, 800.0}) {
+            const auto air = run_severity_hit(UnitType::Aircraft, damage, 412, true);
+            CHECK(air.effects.vulnerability_effect_scale_source == "vulnerability_evidence_row");
+            CHECK(air.effects.vulnerability_effect_scale_evidence_row_id ==
+                  "issue412_authority_fixture");
+            CHECK(air.effects.vulnerability_effect_scale == doctest::Approx(0.6));
+            REQUIRE(air.effects.component_response_rows.size() == 1);
+            const auto &response = air.effects.component_response_rows.front();
+            CHECK(response.failure_probability_authority);
+            CHECK(response.failure_probability_source == "vulnerability_evidence_row");
+            CHECK(response.failure_probability == doctest::Approx(0.23));
+            check_bounded_severity_hit(air);
+            const auto ground = run_severity_hit(UnitType::Ground, damage, 412, true);
+            CHECK_FALSE(ground.effects.vulnerability_profile_present);
+            CHECK(ground.effects.component_response_rows.empty());
+            CHECK(ground.effects.mechanism_fragment_energy_j == 0.0);
+        }
+    }
+
+    TEST_CASE("warhead severity does not replace legacy health subtraction or kill scoring") {
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
+        auto model = make_default_effects_model(world.component<GroundPlatformDamageState>().id());
+        auto attacker = world.entity().set<Score>({});
+        auto missile_entity = world.entity();
+        for (const double damage : {0.0, 120.0, 300.0, 800.0}) {
+            auto target = world.entity().set<Health>({1000.0, 1000.0});
+            Missile missile{};
+            missile.attacker_id = attacker.id();
+            missile.damage = damage;
+            model->on_proximity_hit(world, missile_entity, missile, target);
+            REQUIRE(target.is_alive());
+            CHECK(target.get<Health>()->current_hp == 1000.0 - damage);
+        }
+        auto target = world.entity().set<Health>({100.0, 100.0});
+        Missile missile{};
+        missile.attacker_id = attacker.id();
+        missile.damage = 120.0;
+        model->on_proximity_hit(world, missile_entity, missile, target);
+        CHECK_FALSE(target.is_alive());
+        CHECK(attacker.get<Score>()->hits_landed == 5);
+        CHECK(attacker.get<Score>()->kills_confirmed == 1);
+        CHECK(attacker.get<Score>()->total_reward == doctest::Approx(2340.0));
+    }
 
     TEST_CASE("profiled proximity hit fails closed for invalid entities") {
         SimulationKernel kernel;

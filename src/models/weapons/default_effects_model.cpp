@@ -40,6 +40,26 @@ namespace {
 #include "models/weapons/detail/default_effects_legacy_detail.h"
 #include "models/weapons/detail/default_effects_domain_routing_detail.h"
 
+// Dimensionless engineering fallback for the legacy damage scalar, not a
+// calibrated mass/yield equivalence or probability of kill. Authored mechanism
+// loads and vulnerability evidence remain in their existing domain-owned paths.
+// Preserve the old floor/linear range through damage=117 (severity=0.65), then
+// spend the remaining 0.35 headroom with a rational tail approaching 1. Its
+// scale 63 = 180 * 0.35 matches the linear slope (1/180) at the join. Downstream
+// per-hit/system/domain bounds still apply independently.
+double resolve_default_effects_base_severity(double damage) {
+    if (std::isnan(damage)) {
+        return 0.15;
+    }
+    if (damage <= 117.0) {
+        // Zero, negative and -infinity retain the legacy minimum-hit semantics.
+        return std::max(damage / 180.0, 0.15);
+    }
+    // Divide before adding to avoid overflow for finite damage near DBL_MAX;
+    // +infinity takes the bounded limiting value, 1.0.
+    return 1.0 - 0.35 / (1.0 + (damage - 117.0) / 63.0);
+}
+
 class DefaultEffectsModel : public IEffectsModel {
   public:
     explicit DefaultEffectsModel(flecs::id_t ground_damage_component)
@@ -98,7 +118,7 @@ class DefaultEffectsModel : public IEffectsModel {
                 warhead_orientation_frame_in_target_body(*t_msl, *t_tgt);
 
             DefaultEffectsScratch scratch{missile.rng_state};
-            const double severity = std::clamp(missile.damage / 180.0, 0.15, 0.65);
+            const double severity = resolve_default_effects_base_severity(missile.damage);
             const WarheadEffectProfile warhead_effects =
                 structured_air_target ? make_warhead_effect_profile(missile.warhead_profile)
                                       : WarheadEffectProfile{};
