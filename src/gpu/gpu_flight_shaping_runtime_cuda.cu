@@ -58,9 +58,15 @@ __host__ __device__ inline double clipped_power_term(double err, double norm, do
     return pow(x, p);
 }
 
-__host__ __device__ inline bool packable_flight_shaping_value(double value) {
+__host__ __device__ inline double saturate_flight_shaping_value(double value) {
     constexpr double kFloatMax = 3.4028234663852886e38;
-    return isfinite(value) && fabs(value) <= kFloatMax;
+    if (isnan(value)) {
+        return 0.0;
+    }
+    if (!isfinite(value)) {
+        return copysign(kFloatMax, value);
+    }
+    return clamp_value(value, -kFloatMax, kFloatMax);
 }
 __global__ void compute_flight_shaping_kernel(const FlightShapingRuntimeInputs *inputs, int count,
                                               float *out) {
@@ -374,76 +380,39 @@ __global__ void compute_flight_shaping_kernel(const FlightShapingRuntimeInputs *
         }
     }
 
-    const bool packable = packable_flight_shaping_value(altitude_progress) &&
-                          packable_flight_shaping_value(low_alt_descent_penalty) &&
-                          packable_flight_shaping_value(speed_progress) &&
-                          packable_flight_shaping_value(speed_regress) &&
-                          packable_flight_shaping_value(stationary_penalty) &&
-                          packable_flight_shaping_value(liftoff_bonus) &&
-                          packable_flight_shaping_value(rotation_reward) &&
-                          packable_flight_shaping_value(rotation_overpitch_penalty) &&
-                          packable_flight_shaping_value(gear_up_bonus) &&
-                          packable_flight_shaping_value(roll_stability) &&
-                          packable_flight_shaping_value(heading_error_penalty) &&
-                          packable_flight_shaping_value(heading_hold_bonus) &&
-                          packable_flight_shaping_value(altitude_error_penalty) &&
-                          packable_flight_shaping_value(altitude_hold_bonus) &&
-                          packable_flight_shaping_value(speed_error_penalty) &&
-                          packable_flight_shaping_value(speed_hold_bonus) &&
-                          packable_flight_shaping_value(roll_abs_penalty) &&
-                          packable_flight_shaping_value(pitch_abs_penalty) &&
-                          packable_flight_shaping_value(yaw_rate_abs_penalty) &&
-                          packable_flight_shaping_value(beta_abs_penalty) &&
-                          packable_flight_shaping_value(g_deviation_penalty) &&
-                          packable_flight_shaping_value(speed_reward) &&
-                          packable_flight_shaping_value(runway_centerline_m_penalty) &&
-                          packable_flight_shaping_value(runway_centerline_penalty) &&
-                          packable_flight_shaping_value(runway_centerline_barrier) &&
-                          packable_flight_shaping_value(departure_centerline_m_penalty) &&
-                          packable_flight_shaping_value(departure_centerline_reward) &&
-                          packable_flight_shaping_value(departure_track_error_penalty) &&
-                          packable_flight_shaping_value(departure_track_reward) &&
-                          packable_flight_shaping_value(alignment_reward);
-    if (!packable) {
-        for (int output_index = 0; output_index < gpu::kFlightShapingOutputCount; ++output_index) {
-            dst[output_index] = 0.0f;
-        }
-        return;
-    }
-
     dst[0] = 1.0f;
-    dst[1] = static_cast<float>(altitude_progress);
-    dst[2] = static_cast<float>(low_alt_descent_penalty);
-    dst[3] = static_cast<float>(speed_progress);
-    dst[4] = static_cast<float>(speed_regress);
-    dst[5] = static_cast<float>(stationary_penalty);
-    dst[6] = static_cast<float>(liftoff_bonus);
+    dst[1] = static_cast<float>(saturate_flight_shaping_value(altitude_progress));
+    dst[2] = static_cast<float>(saturate_flight_shaping_value(low_alt_descent_penalty));
+    dst[3] = static_cast<float>(saturate_flight_shaping_value(speed_progress));
+    dst[4] = static_cast<float>(saturate_flight_shaping_value(speed_regress));
+    dst[5] = static_cast<float>(saturate_flight_shaping_value(stationary_penalty));
+    dst[6] = static_cast<float>(saturate_flight_shaping_value(liftoff_bonus));
     dst[7] = next_liftoff_awarded ? 1.0f : 0.0f;
-    dst[8] = static_cast<float>(rotation_reward);
-    dst[9] = static_cast<float>(rotation_overpitch_penalty);
-    dst[10] = static_cast<float>(gear_up_bonus);
+    dst[8] = static_cast<float>(saturate_flight_shaping_value(rotation_reward));
+    dst[9] = static_cast<float>(saturate_flight_shaping_value(rotation_overpitch_penalty));
+    dst[10] = static_cast<float>(saturate_flight_shaping_value(gear_up_bonus));
     dst[11] = next_gear_bonus_awarded ? 1.0f : 0.0f;
-    dst[12] = static_cast<float>(roll_stability);
-    dst[13] = static_cast<float>(heading_error_penalty);
-    dst[14] = static_cast<float>(heading_hold_bonus);
-    dst[15] = static_cast<float>(altitude_error_penalty);
-    dst[16] = static_cast<float>(altitude_hold_bonus);
-    dst[17] = static_cast<float>(speed_error_penalty);
-    dst[18] = static_cast<float>(speed_hold_bonus);
-    dst[19] = static_cast<float>(roll_abs_penalty);
-    dst[20] = static_cast<float>(pitch_abs_penalty);
-    dst[21] = static_cast<float>(yaw_rate_abs_penalty);
-    dst[22] = static_cast<float>(beta_abs_penalty);
-    dst[23] = static_cast<float>(g_deviation_penalty);
-    dst[24] = static_cast<float>(speed_reward);
-    dst[25] = static_cast<float>(runway_centerline_m_penalty);
-    dst[26] = static_cast<float>(runway_centerline_penalty);
-    dst[27] = static_cast<float>(runway_centerline_barrier);
-    dst[28] = static_cast<float>(departure_centerline_m_penalty);
-    dst[29] = static_cast<float>(departure_centerline_reward);
-    dst[30] = static_cast<float>(departure_track_error_penalty);
-    dst[31] = static_cast<float>(departure_track_reward);
-    dst[32] = static_cast<float>(alignment_reward);
+    dst[12] = static_cast<float>(saturate_flight_shaping_value(roll_stability));
+    dst[13] = static_cast<float>(saturate_flight_shaping_value(heading_error_penalty));
+    dst[14] = static_cast<float>(saturate_flight_shaping_value(heading_hold_bonus));
+    dst[15] = static_cast<float>(saturate_flight_shaping_value(altitude_error_penalty));
+    dst[16] = static_cast<float>(saturate_flight_shaping_value(altitude_hold_bonus));
+    dst[17] = static_cast<float>(saturate_flight_shaping_value(speed_error_penalty));
+    dst[18] = static_cast<float>(saturate_flight_shaping_value(speed_hold_bonus));
+    dst[19] = static_cast<float>(saturate_flight_shaping_value(roll_abs_penalty));
+    dst[20] = static_cast<float>(saturate_flight_shaping_value(pitch_abs_penalty));
+    dst[21] = static_cast<float>(saturate_flight_shaping_value(yaw_rate_abs_penalty));
+    dst[22] = static_cast<float>(saturate_flight_shaping_value(beta_abs_penalty));
+    dst[23] = static_cast<float>(saturate_flight_shaping_value(g_deviation_penalty));
+    dst[24] = static_cast<float>(saturate_flight_shaping_value(speed_reward));
+    dst[25] = static_cast<float>(saturate_flight_shaping_value(runway_centerline_m_penalty));
+    dst[26] = static_cast<float>(saturate_flight_shaping_value(runway_centerline_penalty));
+    dst[27] = static_cast<float>(saturate_flight_shaping_value(runway_centerline_barrier));
+    dst[28] = static_cast<float>(saturate_flight_shaping_value(departure_centerline_m_penalty));
+    dst[29] = static_cast<float>(saturate_flight_shaping_value(departure_centerline_reward));
+    dst[30] = static_cast<float>(saturate_flight_shaping_value(departure_track_error_penalty));
+    dst[31] = static_cast<float>(saturate_flight_shaping_value(departure_track_reward));
+    dst[32] = static_cast<float>(saturate_flight_shaping_value(alignment_reward));
 }
 
 bool ensure_cache_capacity(std::size_t input_count, std::size_t output_count) {

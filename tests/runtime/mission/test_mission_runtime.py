@@ -821,6 +821,22 @@ class RewardRuntimeTests(unittest.TestCase):
     self.assertAlmostEqual(float(reward.waypoint_cross_track), -0.9899494936611665, places=6)
     self.assertFalse(bool(reward.arrived))
 
+  def test_intermediate_flyby_direct_radius_arrives_without_guidance_or_leg(self) -> None:
+    inputs = ef_py.WaypointRewardInputs()
+    inputs.valid = True
+    inputs.waypoint_index = 0
+    inputs.waypoint_count = 2
+    inputs.is_flyover = False
+    inputs.has_guidance = False
+    inputs.dist_m = 250.0
+    inputs.waypoint_radius_m = 500.0
+    inputs.reached_bonus = 3.0
+
+    reward = ef_py.compute_waypoint_reward_terms(inputs)
+    self.assertTrue(bool(reward.valid))
+    self.assertTrue(bool(reward.arrived))
+    self.assertAlmostEqual(float(reward.waypoint_reached_bonus), 3.0, places=6)
+
   def test_intermediate_flyby_does_not_arrive_while_still_far_from_sequence_gate(self) -> None:
     inputs = ef_py.WaypointRewardInputs()
     inputs.valid = True
@@ -897,6 +913,29 @@ class RewardRuntimeTests(unittest.TestCase):
     self.assertTrue(bool(reward.clear_history))
     self.assertFalse(bool(reward.next_prev_valid))
     self.assertTrue(math.isclose(float(reward.landing_sink_rate_penalty), -4.5, rel_tol=1.0e-6, abs_tol=1.0e-6))
+
+  def test_flight_shaping_overflow_saturates_term_and_preserves_flags(self) -> None:
+    inputs = ef_py.FlightShapingRuntimeInputs()
+    inputs.airborne = True
+    inputs.curr_alt_baro_m = 1.0e6
+    inputs.altitude_error_weight = 1.0
+    inputs.altitude_error_power = 8.0
+    inputs.altitude_error_norm_m = 1.0
+    inputs.liftoff_bonus = 5.0
+    inputs.liftoff_speed_threshold_mps = 80.0
+    inputs.liftoff_alt_threshold_m = 3.0
+    inputs.curr_ias_mps = 100.0
+    inputs.curr_alt_agl_m = 4.0
+    inputs.liftoff_awarded = False
+    inputs.gear_bonus_awarded = True
+
+    reward = ef_py.compute_flight_shaping_terms(inputs)
+    self.assertTrue(bool(reward.valid))
+    self.assertTrue(math.isfinite(float(reward.altitude_error_penalty)))
+    self.assertAlmostEqual(float(reward.altitude_error_penalty), np.finfo(np.float32).max, delta=1.0e34)
+    self.assertAlmostEqual(float(reward.liftoff_bonus), 5.0, places=6)
+    self.assertTrue(bool(reward.next_liftoff_awarded))
+    self.assertTrue(bool(reward.next_gear_bonus_awarded))
 
   def test_flight_shaping_terms_update_takeoff_flags_and_progress(self) -> None:
     inputs = ef_py.FlightShapingRuntimeInputs()

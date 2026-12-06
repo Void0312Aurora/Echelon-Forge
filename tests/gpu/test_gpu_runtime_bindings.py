@@ -423,7 +423,7 @@ class GpuRuntimeBindingTests(unittest.TestCase):
       self.assertAlmostEqual(float(reference.heading_hold_bonus), float(got.heading_hold_bonus), places=6)
       self.assertAlmostEqual(float(reference.speed_reward), float(got.speed_reward), places=6)
 
-  def test_flight_shaping_extreme_finite_power_is_rejected_before_float_pack(self) -> None:
+  def test_flight_shaping_extreme_finite_power_saturates_before_float_pack(self) -> None:
     inputs = ef_py.FlightShapingRuntimeInputs()
     inputs.airborne = True
     inputs.curr_alt_baro_m = 1.0e6
@@ -431,15 +431,26 @@ class GpuRuntimeBindingTests(unittest.TestCase):
     inputs.altitude_error_power = 8.0
     inputs.altitude_error_norm_m = 1.0
     inputs.altitude_error_clip = 0.0
+    inputs.liftoff_bonus = 5.0
+    inputs.liftoff_speed_threshold_mps = 80.0
+    inputs.liftoff_alt_threshold_m = 3.0
+    inputs.curr_ias_mps = 100.0
+    inputs.curr_alt_agl_m = 4.0
+    inputs.liftoff_awarded = False
+    inputs.gear_bonus_awarded = True
 
     reference = ef_py.compute_flight_shaping_terms(inputs)
     cpu = ef_py.compute_flight_shaping_batch([inputs], False)[0]
     gpu = ef_py.compute_flight_shaping_batch([inputs], True)[0]
 
     for product in (reference, cpu, gpu):
-      self.assertFalse(bool(product.valid))
-      self.assertTrue(np.isfinite(float(product.altitude_error_penalty)))
-      self.assertEqual(float(product.altitude_error_penalty), 0.0)
+      self.assertTrue(bool(product.valid))
+      self.assertAlmostEqual(
+        float(product.altitude_error_penalty), np.finfo(np.float32).max, delta=1.0e34
+      )
+      self.assertAlmostEqual(float(product.liftoff_bonus), 5.0, places=6)
+      self.assertTrue(bool(product.next_liftoff_awarded))
+      self.assertTrue(bool(product.next_gear_bonus_awarded))
 
   def test_interaction_broadphase_binding_matches_reference_superset(self) -> None:
     config = ef_py.InteractionBroadphaseConfig()
