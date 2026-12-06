@@ -35,13 +35,13 @@ TASKING_INSTRUMENT_READ_BLOCKER = (
 def _positive_finite_time_step(value: Any, default: float = 0.05) -> float:
     try:
         fallback = float(default)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         fallback = 0.05
     if not math.isfinite(fallback) or fallback <= 0.0:
         fallback = 0.05
     try:
         candidate = float(value)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return fallback
     return candidate if math.isfinite(candidate) and candidate > 0.0 else fallback
 
@@ -56,13 +56,13 @@ class MissionCommandView:
     def int_field(self, field_name: str, default: int = 0) -> int:
         try:
             return int(self.payload.get(field_name, default))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return int(default)
 
     def float_field(self, field_name: str, default: float = 0.0) -> float:
         try:
             return float(self.payload.get(field_name, default))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return float(default)
 
     def bool_field(self, field_name: str, default: bool = False) -> bool:
@@ -109,10 +109,7 @@ class LoaderOwnedRuntimeView:
         method = self._method(method_name)
         if not callable(method):
             return default
-        try:
-            return method(*args)
-        except Exception:
-            return default
+        return method(*args)
 
     def read_time_step_s(self, default: float = 0.05) -> float:
         return _positive_finite_time_step(
@@ -167,10 +164,7 @@ class LoaderOwnedRuntimeView:
         )
 
     def fire_missile(self, entity_id: int, target_id: int) -> int:
-        try:
-            return int(self.call_optional("fire_missile", int(entity_id), int(target_id), default=0) or 0)
-        except Exception:
-            return 0
+        return int(self.call_optional("fire_missile", int(entity_id), int(target_id), default=0))
 
 
 class LoaderOwnedScriptedOpponentKernelView:
@@ -223,10 +217,7 @@ class LoaderOwnedScriptedOpponentKernelView:
         )
 
     def fire_missile(self, entity_id: int, target_id: int) -> int:
-        try:
-            return int(self._call("fire_missile", int(entity_id), int(target_id), default=0) or 0)
-        except Exception:
-            return 0
+        return int(self._call("fire_missile", int(entity_id), int(target_id), default=0))
 
 
 def loader_owned_runtime_view(loader: Any) -> LoaderOwnedRuntimeView:
@@ -280,20 +271,14 @@ def resolve_loader_time_step(loader: Any, default: float = 0.05) -> float:
                 "time_step_s",
                 None,
             )
-        try:
-            if time_step_s is not None:
-                return _positive_finite_time_step(time_step_s, default)
-        except Exception:
-            pass
+        if time_step_s is not None:
+            return _positive_finite_time_step(time_step_s, default)
 
     scenario_data = getattr(loader, "scenario_data", None)
     if isinstance(scenario_data, dict):
         env_cfg = scenario_data.get("environment", None)
         if isinstance(env_cfg, dict) and "time_step" in env_cfg:
-            try:
-                return _positive_finite_time_step(env_cfg["time_step"], default)
-            except Exception:
-                pass
+            return _positive_finite_time_step(env_cfg["time_step"], default)
 
     runtime_view = loader_owned_runtime_view(loader)
     if runtime_view.supports("get_time_step"):
@@ -363,15 +348,18 @@ def _read_loader_policy_state(
 
     maintained_reader = getattr(loader, maintained_method_name, None)
     if callable(maintained_reader):
-        try:
-            return maintained_reader(resolved_agent_id)
-        except Exception:
-            return None
+        return maintained_reader(resolved_agent_id)
 
     if caller == "maintained" and _loader_requires_maintained_policy_read_seam(loader):
         raise RuntimeError(blocker)
 
-    return loader_owned_runtime_view(loader).call_optional(raw_method_name, resolved_agent_id)
+    try:
+        return loader_owned_runtime_view(loader).call_optional(raw_method_name, resolved_agent_id)
+    except RuntimeError as exc:
+        # SimulationKernel::ensure_active reports this specific shutdown guard.
+        if str(exc) == f"SimulationKernel::{raw_method_name} cannot be used after shutdown":
+            return None
+        raise
 
 
 def get_policy_agent_observation(loader: Any, agent_id: Any | None = None) -> Any:

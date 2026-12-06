@@ -209,6 +209,25 @@ class ScenarioLoaderExecutionStepRuntimeParityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown flight_shaping_backend"):
           normalize_flight_shaping_backend(mode_alias)
 
+  def test_policy_state_reads_only_suppress_native_runtime_unavailability(self) -> None:
+    loader = ScenarioLoader.__new__(ScenarioLoader)
+    loader.agent_id = 17
+    loader.sim = ef_py.SimulationKernel()
+    loader.sim.shutdown()
+    self.assertIsNone(loader.get_policy_agent_observation())
+    self.assertIsNone(loader.get_policy_instrument_state())
+
+    for error in (RuntimeError, TypeError):
+      def broken(_agent_id):
+        raise error("bad adapter call")
+
+      loader.sim = SimpleNamespace(get_agent_observation=broken, get_instrument_state=broken)
+      with self.subTest(error=error.__name__):
+        with self.assertRaisesRegex(error, "bad adapter call"):
+          loader.get_policy_agent_observation()
+        with self.assertRaisesRegex(error, "bad adapter call"):
+          loader.get_policy_instrument_state()
+
   def test_flight_shaping_backend_ignores_environment_compatibility_override(self) -> None:
     with mock.patch.dict(os.environ, {"CMO_FLIGHT_SHAPING_BACKEND": "legacy"}):
       self.assertEqual(normalize_flight_shaping_backend(None), "auto")
