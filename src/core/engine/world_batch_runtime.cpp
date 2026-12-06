@@ -169,11 +169,11 @@ uint64_t spawn_from_request(SimulationKernel &world, const WorldSpawnRequest &re
     return entity.id();
 }
 
-void collect_broadphase_key_entities(
-    const std::vector<std::unique_ptr<SimulationKernel>> &worlds,
-    std::vector<WorldBatchInteractionEntity> &entities,
-    std::vector<std::vector<uint64_t>> &ids_by_world, double &max_entity_radius_m,
-    std::size_t &max_entities_per_world) {
+void collect_broadphase_key_entities(const std::vector<std::unique_ptr<SimulationKernel>> &worlds,
+                                     std::vector<WorldBatchInteractionEntity> &entities,
+                                     std::vector<std::vector<uint64_t>> &ids_by_world,
+                                     double &max_entity_radius_m,
+                                     std::size_t &max_entities_per_world) {
     for (std::size_t world_index = 0; world_index < worlds.size(); ++world_index) {
         auto world_lease = worlds[world_index]->acquire_world_lease();
         auto query = world_lease.world().query<const KeyEntity, const Transform>();

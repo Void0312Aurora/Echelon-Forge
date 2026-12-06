@@ -1844,7 +1844,8 @@ bool validate_jammer_json_fields(const nlohmann::json &jammer, std::string *erro
             "finite and greater than 0")) {
         return false;
     }
-    if (!validate_number("drfm_range_offset_m", [](double) { return true; }, "finite")) {
+    if (!validate_number(
+            "drfm_range_offset_m", [](double) { return true; }, "finite")) {
         return false;
     }
     if (jammer.contains("max_continuous_transmit_s") || jammer.contains("cooldown_s")) {

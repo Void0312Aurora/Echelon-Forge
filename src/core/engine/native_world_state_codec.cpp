@@ -162,27 +162,28 @@ namespace {
     X(fragmentation_scale) X(continuous_rod_scale) X(hit_to_kill_scale) X(nose_aspect_scale)       \
         X(beam_aspect_scale) X(tail_aspect_scale) X(high_closure_scale) X(low_closure_scale)       \
             X(near_miss_scale) X(direct_hit_scale)
-// clang-format on
 
 #define EF_P4B_MISSILE_V5_INT_FIELDS(X)                                                            \
     X(pn_los_rate_source) X(target_kinematics_estimator) X(capture_guidance_mode)
 
 #define EF_P4B_MISSILE_V5_DOUBLE_FIELDS(X)                                                         \
-    X(target_tracker_alpha) X(target_tracker_beta) X(target_tracker_gamma)                         \
-        X(guidance_previous_world_los_x) X(guidance_previous_world_los_y)                          \
-            X(guidance_previous_world_los_z) X(guidance_previous_world_los_time_s)                 \
-                X(target_estimator_update_dt_s) X(target_residual_x_m) X(target_residual_y_m)      \
-                    X(target_residual_z_m) X(target_residual_norm_m)
+    X(target_tracker_alpha)                                                                        \
+    X(target_tracker_beta) X(target_tracker_gamma) X(guidance_previous_world_los_x)                \
+        X(guidance_previous_world_los_y) X(guidance_previous_world_los_z)                          \
+            X(guidance_previous_world_los_time_s) X(target_estimator_update_dt_s)                  \
+                X(target_residual_x_m) X(target_residual_y_m) X(target_residual_z_m)               \
+                    X(target_residual_norm_m)
 
 #define EF_P4B_MISSILE_V5_BOOL_FIELDS(X)                                                           \
-    X(guidance_previous_world_los_valid) X(target_measurement_fresh)                               \
-        X(target_measurement_rejected_nonmonotonic)
+    X(guidance_previous_world_los_valid)                                                           \
+    X(target_measurement_fresh) X(target_measurement_rejected_nonmonotonic)
 
-#define EF_COUNT_FIELD(name) + 1u
+// clang-format on
+
+#define EF_COUNT_FIELD(name) +1u
 constexpr std::size_t kMissileV3FieldCount =
     6u EF_P4B_MISSILE_DOUBLE_FIELDS(EF_COUNT_FIELD) EF_P4B_MISSILE_BOOL_FIELDS(EF_COUNT_FIELD)
-        EF_P4B_MISSILE_STRING_FIELDS(EF_COUNT_FIELD)
-            EF_P4B_MISSILE_VECTOR_FIELDS(EF_COUNT_FIELD) +
+        EF_P4B_MISSILE_STRING_FIELDS(EF_COUNT_FIELD) EF_P4B_MISSILE_VECTOR_FIELDS(EF_COUNT_FIELD) +
     4u;
 constexpr std::size_t kMissileV4FieldCount = kMissileV3FieldCount + 3u;
 constexpr std::size_t kMissileV5FieldCount =
@@ -496,8 +497,7 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
         EF_DECODE_EKF_PARAM(track_memory_timeout_s)
 #undef EF_DECODE_EKF_PARAM
         const auto &warhead = encoded.at("warhead_profile");
-        if (!warhead.is_object() ||
-            warhead.size() != kWarheadProfileFieldCount) {
+        if (!warhead.is_object() || warhead.size() != kWarheadProfileFieldCount) {
             return false;
         }
         candidate.warhead_profile.family = warhead.at("family").get<std::string>();
@@ -525,8 +525,7 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
             warhead.at("damage_scalar_synthetic").get<bool>();
         candidate.warhead_profile.provenance = warhead.at("provenance").get<std::string>();
         const auto &fuze = encoded.at("fuze_profile");
-        if (!fuze.is_object() ||
-            fuze.size() != kFuzeProfileFieldCount) {
+        if (!fuze.is_object() || fuze.size() != kFuzeProfileFieldCount) {
             return false;
         }
         candidate.fuze_profile.type = fuze.at("type").get<std::string>();
@@ -981,8 +980,7 @@ nlohmann::json encode_vulnerability_row(const AircraftVulnerabilityEvidenceRow &
 
 bool decode_vulnerability_row(const nlohmann::json &encoded,
                               AircraftVulnerabilityEvidenceRow *row) {
-    if (row == nullptr || !encoded.is_object() ||
-        encoded.size() != kVulnerabilityRowFieldCount) {
+    if (row == nullptr || !encoded.is_object() || encoded.size() != kVulnerabilityRowFieldCount) {
         return false;
     }
     AircraftVulnerabilityEvidenceRow candidate;

@@ -157,8 +157,10 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(red_station_children == blue_station_children);
         {
             auto lease = source.acquire_world_lease();
-            const auto *blue_vref = lease.world().entity(blue.id()).get<AircraftVulnerabilityProfileRef>();
-            const auto *red_vref = lease.world().entity(red.id()).get<AircraftVulnerabilityProfileRef>();
+            const auto *blue_vref =
+                lease.world().entity(blue.id()).get<AircraftVulnerabilityProfileRef>();
+            const auto *red_vref =
+                lease.world().entity(red.id()).get<AircraftVulnerabilityProfileRef>();
             if (blue_vref != nullptr && red_vref != nullptr) {
                 CHECK(blue_vref->profile.get() == red_vref->profile.get());
             }
@@ -229,17 +231,18 @@ TEST_SUITE("native_world_state_codec") {
                         std::runtime_error);
     }
 
-    TEST_CASE("missile guidance and tracker state round-trips losslessly and rejects invalid payloads without mutation") {
+    TEST_CASE("missile guidance and tracker state round-trips losslessly and rejects invalid "
+              "payloads without mutation") {
         using json = nlohmann::json;
         SimulationKernel source;
         SimulationKernel target;
         source.reset(71);
         target.reset(999);
 
-        const auto shooter =
-            source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 5000.0, 0.0, 0.0, 0.0, 0.0, 180.0, 0.0);
-        const auto foe =
-            source.spawn_unit(Side::Red, "Aircraft", 0.0, 6000.0, 5000.0, 180.0, 0.0, 0.0, 0.0, -180.0, 0.0);
+        const auto shooter = source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 5000.0, 0.0, 0.0,
+                                               0.0, 0.0, 180.0, 0.0);
+        const auto foe = source.spawn_unit(Side::Red, "Aircraft", 0.0, 6000.0, 5000.0, 180.0, 0.0,
+                                           0.0, 0.0, -180.0, 0.0);
         REQUIRE(shooter.is_valid());
         REQUIRE(foe.is_valid());
 
