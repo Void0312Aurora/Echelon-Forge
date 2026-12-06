@@ -58,12 +58,31 @@ inline void register_actuator_system(flecs::world &ecs) {
                     s.aileron_cmd = std::clamp(s.aileron_cmd, -1.0, 1.0);
                     s.rudder_cmd = std::clamp(s.rudder_cmd, -1.0, 1.0);
 
-                    s.elevator_pos = actuator_first_order_step(s.elevator_pos, s.elevator_cmd, dt,
-                                                               tuning.actuator_tau_elevator_s);
-                    s.aileron_pos = actuator_first_order_step(s.aileron_pos, s.aileron_cmd, dt,
-                                                              tuning.actuator_tau_aileron_s);
-                    s.rudder_pos = actuator_first_order_step(s.rudder_pos, s.rudder_cmd, dt,
-                                                             tuning.actuator_tau_rudder_s);
+                    const auto *damage = entity.get<AircraftDamageState>();
+                    const double control_path =
+                        damage ? std::min({std::clamp(damage->flight_control_integrity, 0.0, 1.0),
+                                           std::clamp(damage->hydraulic_integrity, 0.0, 1.0),
+                                           std::clamp(damage->hydraulic_pressure_availability, 0.0,
+                                                      1.0)})
+                               : 1.0;
+                    auto advance = [&](double pos, double cmd, double tau, double axis_integrity) {
+                        const double availability =
+                            control_path * std::clamp(axis_integrity, 0.0, 1.0);
+                        // Hydraulic/actuator loss freezes the realized surface;
+                        // partial availability lengthens response time. Do not
+                        // multiply the target travel here: aero owns static
+                        // damaged-surface effectiveness, not actuator dynamics.
+                        if (availability <= 0.0) return pos;
+                        return actuator_first_order_step(pos, cmd, dt, tau / availability);
+                    };
+                    s.elevator_pos =
+                        advance(s.elevator_pos, s.elevator_cmd, tuning.actuator_tau_elevator_s,
+                                damage ? damage->pitch_control_integrity : 1.0);
+                    s.aileron_pos =
+                        advance(s.aileron_pos, s.aileron_cmd, tuning.actuator_tau_aileron_s,
+                                damage ? damage->roll_control_integrity : 1.0);
+                    s.rudder_pos = advance(s.rudder_pos, s.rudder_cmd, tuning.actuator_tau_rudder_s,
+                                           damage ? damage->yaw_control_integrity : 1.0);
                     s.clamp_positions();
                 }
             }

@@ -48,7 +48,8 @@ struct TorqueProbe {
 
 TorqueProbe run_surface_torque_probe(double elevator_pos, double aileron_pos, double rudder_pos,
                                      double pitch_integrity, double roll_integrity,
-                                     double yaw_integrity) {
+                                     double yaw_integrity, bool passive_probe = false,
+                                     double hydraulic = 1.0) {
     SimulationKernel kernel;
     auto world_lease = kernel.acquire_world_lease();
     flecs::world &world = world_lease.world();
@@ -59,6 +60,11 @@ TorqueProbe run_surface_torque_probe(double elevator_pos, double aileron_pos, do
     aero.sideslip_angle = 0.0;       // isolate: no sideslip Cl/Cn contribution
     aero.mach_number = 0.3;
     aero.stall_progress = 0.0;
+    if (passive_probe) {
+        aero.angle_of_attack = 28.0;
+        aero.sideslip_angle = 5.0;
+        aero.angle_of_attack_rate_dps = 6.0;
+    }
 
     MassProperties props{};
     props.reference_area_m2 = 28.0;
@@ -82,6 +88,7 @@ TorqueProbe run_surface_torque_probe(double elevator_pos, double aileron_pos, do
     tf.z = 5000.0; // high AGL: no ground-effect interaction
 
     AngularVelocity ang{}; // zero rates: no Cm_q / Cl_p / Cn_r damping terms
+    if (passive_probe) ang = {0.12, -0.08, 0.05};
 
     ControlSurfaceState surfaces{};
     surfaces.elevator_cmd = elevator_pos;
@@ -95,6 +102,7 @@ TorqueProbe run_surface_torque_probe(double elevator_pos, double aileron_pos, do
     damage.pitch_control_integrity = pitch_integrity;
     damage.roll_control_integrity = roll_integrity;
     damage.yaw_control_integrity = yaw_integrity;
+    damage.hydraulic_pressure_availability = hydraulic;
     // Keep every other integrity at the struct default (1.0) so control_path = 1.
 
     auto e = world.entity()
@@ -160,4 +168,93 @@ TEST_CASE("M5: degraded yaw control integrity reduces rudder yaw moment") {
     CHECK(std::abs(damaged.yaw_torque) < std::abs(intact.yaw_torque));
     CHECK(std::abs(damaged.yaw_torque) > 0.0);
     CHECK(std::abs(no_surface.yaw_torque) < 1.0e-6);
+}
+
+TEST_SUITE("control_damage_boundaries") {
+    TEST_CASE("passive airframe moments survive hydraulic and actuator loss") {
+        const auto intact = run_surface_torque_probe(0, 0, 0, 1, 1, 1, true);
+        for (int mode = 0; mode < 2; ++mode) {
+            CAPTURE(mode);
+            const auto damaged = mode == 0 ? run_surface_torque_probe(0, 0, 0, 1, 1, 1, true, 0)
+                                           : run_surface_torque_probe(0, 0, 0, 0, 0, 0, true);
+            CHECK(std::abs(intact.pitch_torque) > 1);
+            CHECK(std::abs(intact.roll_torque) > 1);
+            CHECK(std::abs(intact.yaw_torque) > 1);
+            CHECK(damaged.pitch_torque == doctest::Approx(intact.pitch_torque));
+            CHECK(damaged.roll_torque == doctest::Approx(intact.roll_torque));
+            CHECK(damaged.yaw_torque == doctest::Approx(intact.yaw_torque));
+        }
+    }
+
+    TEST_CASE("actuator damage slows response and zero hydraulics freezes realized surfaces") {
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
+        ControlSurfaceState commanded{};
+        commanded.elevator_cmd = 1;
+        commanded.aileron_cmd = 1;
+        commanded.rudder_cmd = 1;
+        commanded.elevator_pos = 0.2;
+        commanded.aileron_pos = -0.3;
+        commanded.rudder_pos = 0.1;
+        auto nominal = world.entity().set<ControlSurfaceState>(commanded);
+        auto intact =
+            world.entity().set<ControlSurfaceState>(commanded).set<AircraftDamageState>({});
+        AircraftDamageState partial{};
+        partial.pitch_control_integrity = 0.25;
+        auto slow =
+            world.entity().set<ControlSurfaceState>(commanded).set<AircraftDamageState>(partial);
+        AircraftDamageState lost{};
+        lost.hydraulic_pressure_availability = 0;
+        auto frozen =
+            world.entity().set<ControlSurfaceState>(commanded).set<AircraftDamageState>(lost);
+        REQUIRE(kernel.run_exact_stage_direct("AdvanceControlSurfaces"));
+        const auto n = *nominal.get<ControlSurfaceState>();
+        const auto i = *intact.get<ControlSurfaceState>();
+        const auto s = *slow.get<ControlSurfaceState>();
+        const auto f = *frozen.get<ControlSurfaceState>();
+        CHECK(n.elevator_pos > commanded.elevator_pos);
+        CHECK(i.elevator_pos == doctest::Approx(n.elevator_pos));
+        CHECK(s.elevator_pos > commanded.elevator_pos);
+        CHECK(s.elevator_pos < n.elevator_pos);
+        CHECK(s.aileron_pos == doctest::Approx(n.aileron_pos));
+        CHECK(s.rudder_pos == doctest::Approx(n.rudder_pos));
+        CHECK(f.elevator_pos == commanded.elevator_pos);
+        CHECK(f.aileron_pos == commanded.aileron_pos);
+        CHECK(f.rudder_pos == commanded.rudder_pos);
+        CHECK(f.elevator_cmd == commanded.elevator_cmd);
+        // Static travel/effectiveness is not attenuated a second time here.
+        for (int step = 0; step < 1000; ++step) {
+            REQUIRE(kernel.run_exact_stage_direct("AdvanceControlSurfaces"));
+        }
+        CHECK(slow.get<ControlSurfaceState>()->elevator_pos == doctest::Approx(1.0).epsilon(1e-5));
+    }
+
+    TEST_CASE("control path and individual axis failures freeze only admitted surfaces") {
+        for (int mode = 0; mode < 4; ++mode) {
+            CAPTURE(mode);
+            SimulationKernel kernel;
+            auto lease = kernel.acquire_world_lease();
+            ControlSurfaceState command{};
+            command.elevator_cmd = command.aileron_cmd = command.rudder_cmd = 1;
+            AircraftDamageState damage{};
+            if (mode == 0) damage.flight_control_integrity = 0;
+            if (mode == 1) damage.hydraulic_integrity = 0;
+            if (mode == 2) damage.hydraulic_pressure_availability = 0;
+            if (mode == 3) damage.pitch_control_integrity = 0;
+            auto entity =
+                lease.world().entity().set<ControlSurfaceState>(command).set<AircraftDamageState>(
+                    damage);
+            REQUIRE(kernel.run_exact_stage_direct("AdvanceControlSurfaces"));
+            const auto *result = entity.get<ControlSurfaceState>();
+            CHECK(result->elevator_pos == 0);
+            if (mode == 3) {
+                CHECK(result->aileron_pos > 0);
+                CHECK(result->rudder_pos > 0);
+            } else {
+                CHECK(result->aileron_pos == 0);
+                CHECK(result->rudder_pos == 0);
+            }
+        }
+    }
 }
