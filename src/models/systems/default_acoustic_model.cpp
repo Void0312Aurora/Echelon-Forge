@@ -62,9 +62,6 @@ double target_source_level_db(const flecs::entity &target, double speed_mps) {
         source_level += sub->acoustic_stealth_bias_db + 10.0;
     } else if (target.get<ShipPlatform>() != nullptr) {
         source_level += 16.0;
-    } else if (const KeyEntity *key = target.get<KeyEntity>();
-               key && key->type == UnitType::Aircraft) {
-        source_level += 18.0;
     }
     return source_level;
 }
