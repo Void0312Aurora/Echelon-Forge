@@ -12,7 +12,6 @@
 #include <spdlog/spdlog.h>
 
 #include "components/basic/common.h"
-#include "components/command/legacy_command_bridge.h"
 #include "components/combat/common/damage_common.h"
 #include "components/combat/health.h"
 #include "components/combat/common/weapon_common.h"
