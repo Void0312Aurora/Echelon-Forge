@@ -433,6 +433,84 @@ inline DamageContactFuzeEvidence damage_contact_fuze_evidence(const Transform &t
     return evidence;
 }
 
+// Exact segment vs rounded AABB in target body axes. Splitting at slab crossings
+// makes squared Euclidean surface distance quadratic on each interval; an
+// expanded AABB alone would incorrectly admit points outside rounded corners.
+inline double damage_segment_hitbox_fraction(const std::array<double, 3> &start,
+                                             const std::array<double, 3> &finish, const Hitbox &box,
+                                             double tolerance) {
+    const std::array<double, 3> center{box.offset_x, box.offset_y, box.offset_z};
+    const std::array<double, 3> half{box.dim_l * 0.5, box.dim_w * 0.5, box.dim_h * 0.5};
+    std::array<double, 8> cuts{0.0, 1.0};
+    size_t count = 2;
+    for (size_t axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(start[axis]) || !std::isfinite(finish[axis]) ||
+            !std::isfinite(center[axis]) || !std::isfinite(half[axis]) || half[axis] < 0.0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const double delta = finish[axis] - start[axis];
+        if (delta == 0.0) continue;
+        for (double face : {center[axis] - half[axis], center[axis] + half[axis]}) {
+            const double tau = (face - start[axis]) / delta;
+            if (tau > 0.0 && tau < 1.0) cuts[count++] = tau;
+        }
+    }
+    if (tolerance == 0.0) {
+        double enter = 0.0, leave = 1.0;
+        for (size_t axis = 0; axis < 3; ++axis) {
+            const double delta = finish[axis] - start[axis];
+            if (delta == 0.0) {
+                if (std::abs(start[axis] - center[axis]) > half[axis]) {
+                    return std::numeric_limits<double>::infinity();
+                }
+                continue;
+            }
+            const double first = (center[axis] - half[axis] - start[axis]) / delta;
+            const double last = (center[axis] + half[axis] - start[axis]) / delta;
+            enter = std::max(enter, std::min(first, last));
+            leave = std::min(leave, std::max(first, last));
+            if (enter > leave) return std::numeric_limits<double>::infinity();
+        }
+        // An infinitesimal inset keeps the world/body round trip on the inside
+        // of a crossing face, so the effects model sees the same intersection.
+        return enter > 0.0 ? enter + (leave - enter) * 1.0e-9 : enter;
+    }
+    std::sort(cuts.begin(), cuts.begin() + count);
+    for (size_t index = 1; index < count; ++index) {
+        const double lo = cuts[index - 1];
+        const double hi = cuts[index];
+        const double mid = (lo + hi) * 0.5;
+        double a = 0.0, b = 0.0, c = -tolerance * tolerance;
+        for (size_t axis = 0; axis < 3; ++axis) {
+            const double delta = finish[axis] - start[axis];
+            const double value = start[axis] + delta * mid;
+            const double face =
+                std::clamp(value, center[axis] - half[axis], center[axis] + half[axis]);
+            if (value == face) continue;
+            const double offset = start[axis] + delta * lo - face;
+            a += delta * delta;
+            b += 2.0 * offset * delta;
+            c += offset * offset;
+        }
+        if (c <= 0.0) return lo;
+        if (a <= 0.0) continue;
+        const double minimum = std::clamp(-b / (2.0 * a), 0.0, hi - lo);
+        if ((a * minimum + b) * minimum + c > 0.0) continue;
+        // Bisection of this monotone side of the quadratic also handles a
+        // tangent (zero discriminant) without catastrophic root cancellation.
+        double left = 0.0, right = minimum;
+        for (int iteration = 0; iteration < 60; ++iteration) {
+            const double tau = (left + right) * 0.5;
+            if ((a * tau + b) * tau + c <= 0.0)
+                right = tau;
+            else
+                left = tau;
+        }
+        return lo + right;
+    }
+    return std::numeric_limits<double>::infinity();
+}
+
 inline double damage_target_surface_distance_m(const Transform &target_transform, double world_x,
                                                double world_y, double world_z,
                                                const HitboxConfig *hitboxes) {
@@ -594,6 +672,107 @@ inline void damage_store_proximity_sample(Missile &missile, const Transform &tar
     missile.proximity_last_target_y_m = target_transform.y;
     missile.proximity_last_target_z_m = target_transform.z;
     missile.proximity_last_dist_m = distance_m;
+}
+
+// Samples carry translation, not angular history: hold the observed body basis
+// fixed while interpolating relative translation. On a first observation only,
+// velocity supplies the missing translation history when available.
+inline Transform damage_pose_at_time(const Transform &now, const Velocity *velocity,
+                                     const Missile &missile, bool target, double time,
+                                     double current_time) {
+    Transform pose = now;
+    const double duration = current_time - missile.proximity_last_sample_time_s;
+    if (damage_has_proximity_last_sample(missile) && duration > 0.0 &&
+        time >= missile.proximity_last_sample_time_s && time <= current_time) {
+        const double tau = (time - missile.proximity_last_sample_time_s) / duration;
+        const double x =
+            target ? missile.proximity_last_target_x_m : missile.proximity_last_missile_x_m;
+        const double y =
+            target ? missile.proximity_last_target_y_m : missile.proximity_last_missile_y_m;
+        const double z =
+            target ? missile.proximity_last_target_z_m : missile.proximity_last_missile_z_m;
+        pose.x = x + (now.x - x) * tau;
+        pose.y = y + (now.y - y) * tau;
+        pose.z = z + (now.z - z) * tau;
+    } else if (velocity) {
+        pose.x += velocity->vx * (time - current_time);
+        pose.y += velocity->vy * (time - current_time);
+        pose.z += velocity->vz * (time - current_time);
+    }
+    return pose;
+}
+
+struct DamageContactSweep {
+    bool hit = false;
+    double time_s = 0.0;
+    Transform missile_pose{};
+    Transform target_pose{};
+    DamageContactFuzeEvidence evidence{};
+};
+
+inline DamageContactSweep damage_contact_fuze_sweep(const Missile &missile, const Transform &target,
+                                                    const Transform &munition,
+                                                    const HitboxConfig *hitboxes,
+                                                    double current_time, double step_s,
+                                                    const Velocity *missile_velocity,
+                                                    const Velocity *target_velocity) {
+    DamageContactSweep result{};
+    Transform target_start = target;
+    Transform missile_start = munition;
+    const bool has_segment = damage_has_proximity_last_sample(missile) &&
+                             missile.proximity_last_sample_time_s < current_time;
+    double start_time = current_time;
+    if (has_segment) {
+        start_time = missile.proximity_last_sample_time_s;
+        target_start.x = missile.proximity_last_target_x_m;
+        target_start.y = missile.proximity_last_target_y_m;
+        target_start.z = missile.proximity_last_target_z_m;
+        missile_start.x = missile.proximity_last_missile_x_m;
+        missile_start.y = missile.proximity_last_missile_y_m;
+        missile_start.z = missile.proximity_last_missile_z_m;
+    } else if (missile_velocity || target_velocity) {
+        start_time = std::min(current_time, std::max(missile.launch_time, current_time - step_s));
+        missile_start = damage_pose_at_time(munition, missile_velocity, missile, false, start_time,
+                                            current_time);
+        target_start =
+            damage_pose_at_time(target, target_velocity, missile, true, start_time, current_time);
+    }
+    const auto start = damage_world_point_to_local_body(target_start, missile_start.x,
+                                                        missile_start.y, missile_start.z);
+    const auto finish =
+        damage_world_point_to_local_body(target, munition.x, munition.y, munition.z);
+    const Hitbox fallback{}; // Preserve point-target fallback without invented geometry.
+    const auto first_fraction = [&](double tolerance) {
+        double tau = std::numeric_limits<double>::infinity();
+        if (!hitboxes || hitboxes->hitboxes.empty()) {
+            return damage_segment_hitbox_fraction(start, finish, fallback, tolerance);
+        }
+        for (const auto &box : hitboxes->hitboxes) {
+            tau = std::min(tau, damage_segment_hitbox_fraction(start, finish, box, tolerance));
+        }
+        return tau;
+    };
+    // Prefer real authored-box intersection; surface tolerance is fallback,
+    // never evidence of direct structural intersection.
+    double tau = first_fraction(0.0);
+    if (!std::isfinite(tau)) tau = first_fraction(damage_contact_fuze_surface_tolerance_m(missile));
+    if (!std::isfinite(tau)) return result;
+    // Select the representable point immediately inside an entering face.
+    if (tau > 0.0 && tau < 1.0) tau = std::nextafter(tau, 1.0);
+    result.hit = true;
+    result.time_s = start_time + (current_time - start_time) * tau;
+    result.target_pose = target;
+    result.target_pose.x = target_start.x + (target.x - target_start.x) * tau;
+    result.target_pose.y = target_start.y + (target.y - target_start.y) * tau;
+    result.target_pose.z = target_start.z + (target.z - target_start.z) * tau;
+    result.missile_pose = munition;
+    result.missile_pose.x = missile_start.x + (munition.x - missile_start.x) * tau;
+    result.missile_pose.y = missile_start.y + (munition.y - missile_start.y) * tau;
+    result.missile_pose.z = missile_start.z + (munition.z - missile_start.z) * tau;
+    result.evidence =
+        damage_contact_fuze_evidence(result.target_pose, result.missile_pose.x,
+                                     result.missile_pose.y, result.missile_pose.z, hitboxes);
+    return result;
 }
 
 inline bool damage_record_proximity_segment_min_point(Missile &missile,
@@ -907,7 +1086,7 @@ inline void damage_record_fuze_no_detonation_event(
 
     const EngagementDamageStateSnapshot snapshot =
         recorder_ref->recorder->capture_engagement_damage_state(missile.target_id);
-    const bool timed_fuze = false;
+    const bool timed_fuze = damage_fuze_is_timed(damage_resolved_fuze_type(missile));
     const auto event_world = damage_effective_detonation_world_point(
         missile, target_transform, missile_transform, contact_fuze, timed_fuze);
     const auto event_local = damage_world_point_to_local_body(target_transform, event_world[0],
@@ -1014,20 +1193,15 @@ inline void register_damage_system_common(flecs::world &ecs) {
                 const bool contact_fuze = damage_fuze_is_contact(fuze_type);
                 const bool timed_fuze = damage_fuze_is_timed(fuze_type);
                 const bool online_sensor_trigger =
-                    !contact_fuze && damage_fuze_uses_online_sensor_trigger(m[i]);
+                    !contact_fuze && !timed_fuze && damage_fuze_uses_online_sensor_trigger(m[i]);
                 const std::string trigger_type = damage_fuze_trigger_type(m[i]);
 
-                if (m[i].fuze_delay_armed) {
-                    if (!std::isfinite(m[i].fuze_detonation_time_s) ||
-                        current_time < m[i].fuze_detonation_time_s) {
-                        continue;
-                    }
-
+                const auto resolve_armed_fuze = [&](const Transform &event_target) {
                     if (!effects_ref || !effects_ref->model) {
                         spdlog::warn(
                             "Effects model not configured; skipping delayed fuze resolution.");
                         it.entity(i).destruct();
-                        continue;
+                        return;
                     }
 
                     const double trigger_radius_m =
@@ -1038,8 +1212,8 @@ inline void register_damage_system_common(flecs::world &ecs) {
                         std::clamp(m[i].fuze_profile.reliability, 0.0, 1.0);
                     const auto detonation_world =
                         online_sensor_trigger
-                            ? damage_online_sensor_detonation_world_point(m[i], *t_pos, p[i])
-                            : damage_effective_detonation_world_point(m[i], *t_pos, p[i],
+                            ? damage_online_sensor_detonation_world_point(m[i], event_target, p[i])
+                            : damage_effective_detonation_world_point(m[i], event_target, p[i],
                                                                       contact_fuze, timed_fuze);
                     p[i].x = detonation_world[0];
                     p[i].y = detonation_world[1];
@@ -1062,8 +1236,15 @@ inline void register_damage_system_common(flecs::world &ecs) {
                         before =
                             recorder_ref->recorder->capture_engagement_damage_state(m[i].target_id);
                     }
+                    // Effects consume the same target-relative pose as the event, not
+                    // the end-of-step target paired with a historical munition point.
+                    const Transform live_target = *target_entity.get<Transform>();
+                    *target_entity.get_mut<Transform>() = event_target;
                     const EffectsResult effects_result = effects_ref->model->on_proximity_hit(
                         it.world(), it.entity(i), effective, target_entity);
+                    if (target_entity.is_alive()) {
+                        *target_entity.get_mut<Transform>() = live_target;
+                    }
                     if (can_record_damage) {
                         const EngagementDamageStateSnapshot after =
                             recorder_ref->recorder->capture_engagement_damage_state(m[i].target_id);
@@ -1071,9 +1252,9 @@ inline void register_damage_system_common(flecs::world &ecs) {
                                                              ? m[i].fuze_detonation_time_s
                                                              : current_time;
                         const auto detonation_local =
-                            damage_world_point_to_local_body(*t_pos, p[i].x, p[i].y, p[i].z);
+                            damage_world_point_to_local_body(event_target, p[i].x, p[i].y, p[i].z);
                         const double effects_miss_distance_m =
-                            online_sensor_trigger
+                            (online_sensor_trigger || contact_fuze || timed_fuze)
                                 ? std::sqrt(detonation_local[0] * detonation_local[0] +
                                             detonation_local[1] * detonation_local[1] +
                                             detonation_local[2] * detonation_local[2])
@@ -1151,79 +1332,168 @@ inline void register_damage_system_common(flecs::world &ecs) {
                             std::move(event_record));
                     }
                     it.entity(i).destruct();
+                };
+
+                if (m[i].fuze_delay_armed) {
+                    if (!std::isfinite(m[i].fuze_detonation_time_s) ||
+                        current_time < m[i].fuze_detonation_time_s) {
+                        if (contact_fuze || timed_fuze) {
+                            damage_store_proximity_sample(m[i], *t_pos, p[i], current_time, dist);
+                        }
+                        continue;
+                    }
+                    const Transform event_target =
+                        (contact_fuze || timed_fuze)
+                            ? damage_pose_at_time(*t_pos, target_entity.get<Velocity>(), m[i], true,
+                                                  m[i].fuze_detonation_time_s, current_time)
+                            : *t_pos;
+                    resolve_armed_fuze(event_target);
                     continue;
                 }
 
-                if (timed_fuze) {
-                    const double fuze_delay_s = std::max(0.0, m[i].fuze_profile.delay_s);
-                    const double elapsed_s = current_time - m[i].launch_time;
-                    if (elapsed_s < fuze_delay_s) {
-                        if (dist < m[i].proximity_min_dist_m) {
-                            damage_record_proximity_min_point(m[i], *t_pos, p[i], current_time,
-                                                              dist);
+                if (contact_fuze || timed_fuze) {
+                    const Velocity *missile_velocity = it.entity(i).get<Velocity>();
+                    const Velocity *target_velocity = target_entity.get<Velocity>();
+                    Transform trigger_missile = p[i];
+                    Transform trigger_target = *t_pos;
+                    double trigger_time = current_time;
+                    DamageContactFuzeEvidence contact_evidence{};
+                    const double delay_s = std::max(0.0, m[i].fuze_profile.delay_s);
+                    if (timed_fuze) {
+                        trigger_time = m[i].launch_time + delay_s;
+                        if (current_time < trigger_time) {
+                            damage_record_proximity_segment_min_point(m[i], *t_pos, p[i],
+                                                                      current_time, dist);
+                            damage_store_proximity_sample(m[i], *t_pos, p[i], current_time, dist);
+                            continue;
                         }
-                        if (std::isfinite(m[i].proximity_last_dist_m) &&
-                            dist < m[i].proximity_last_dist_m - 1.0e-3) {
-                            m[i].proximity_engaged = true;
+                        trigger_missile = damage_pose_at_time(p[i], missile_velocity, m[i], false,
+                                                              trigger_time, current_time);
+                        trigger_target = damage_pose_at_time(*t_pos, target_velocity, m[i], true,
+                                                             trigger_time, current_time);
+                    } else {
+                        const auto sweep = damage_contact_fuze_sweep(
+                            m[i], *t_pos, p[i], target_entity.get<HitboxConfig>(), current_time,
+                            static_cast<double>(it.delta_time()), missile_velocity,
+                            target_velocity);
+                        if (!sweep.hit) {
+                            damage_record_proximity_segment_min_point(m[i], *t_pos, p[i],
+                                                                      current_time, dist);
+                            damage_store_proximity_sample(m[i], *t_pos, p[i], current_time, dist);
+                            continue;
                         }
-                        m[i].proximity_last_dist_m = dist;
-                        continue;
+                        trigger_time = sweep.time_s;
+                        trigger_missile = sweep.missile_pose;
+                        trigger_target = sweep.target_pose;
+                        contact_evidence = sweep.evidence;
                     }
-
-                    const double fuze_reliability =
-                        std::clamp(m[i].fuze_profile.reliability, 0.0, 1.0);
-                    if (damage_rand_uniform01(m[i].rng_state) > fuze_reliability) {
+                    const auto local = damage_world_point_to_local_body(
+                        trigger_target, trigger_missile.x, trigger_missile.y, trigger_missile.z);
+                    const double trigger_distance =
+                        std::sqrt(local[0] * local[0] + local[1] * local[1] + local[2] * local[2]);
+                    damage_record_proximity_segment_min_point(m[i], trigger_target, trigger_missile,
+                                                              trigger_time, trigger_distance);
+                    const auto missile_axis =
+                        damage_velocity_axis_in_target_body(trigger_target, missile_velocity);
+                    const double closure =
+                        std::max(damage_closure_mps(trigger_missile, trigger_target,
+                                                    missile_velocity, target_velocity),
+                                 std::max(0.0, m[i].filtered_closing_speed_mps));
+                    const double reliability = std::clamp(m[i].fuze_profile.reliability, 0.0, 1.0);
+                    const double radius = std::isfinite(m[i].fuze_profile.trigger_radius_m)
+                                              ? m[i].fuze_profile.trigger_radius_m
+                                              : m[i].fuse_distance;
+                    const double quality =
+                        contact_fuze
+                            ? std::clamp(1.0 - contact_evidence.surface_distance_m /
+                                                   damage_contact_fuze_surface_tolerance_m(m[i]),
+                                         0.0, 1.0)
+                            : std::clamp(1.0 - trigger_distance / std::max(1.0e-6, radius), 0.0,
+                                         1.0);
+                    const std::string source = contact_fuze ? "contact_surface" : "timed_fuze";
+                    DamageFuzeSignatureEvidence signature{
+                        contact_fuze ? "contact_surface" : "timed", 0.0, 1.0, reliability};
+                    DamageFuzeSurrogateEvidence surrogate{};
+                    surrogate.sensor_opportunity_source = source;
+                    surrogate.sensor_opportunity_score = 1.0;
+                    surrogate.terminal_track_valid = true;
+                    surrogate.target_detected = true;
+                    surrogate.target_detection_source = source;
+                    surrogate.target_detection_confidence = 1.0;
+                    surrogate.detonation_point_source = source;
+                    surrogate.mechanism_coverage_score = 1.0;
+                    // Exactly one reliability draw per terminal decision, shared by
+                    // the event and effects handoff. Component vulnerability remains
+                    // the default effects model's independent calibrated authority.
+                    const double sample = damage_rand_uniform01(m[i].rng_state);
+                    const bool triggered = sample < reliability;
+                    const std::string reason = triggered
+                                                   ? std::string(kLethalityReasonFuzeArmed)
+                                                   : std::string(kLethalityReasonFuzeNoDetonation);
+                    damage_record_nearest_approach_event(it.entity(i), m[i], recorder_ref, reason,
+                                                         trigger_time, m[i].proximity_min_time_s,
+                                                         m[i].proximity_min_dist_m, closure);
+                    damage_record_fuze_evaluation_event(
+                        it.entity(i), m[i], recorder_ref, reason, true, triggered, trigger_time,
+                        delay_s, reliability, sample, radius, contact_fuze, contact_evidence,
+                        contact_fuze && contact_evidence.inside_hitbox, surrogate);
+                    m[i].fuze_detonation_x = trigger_missile.x;
+                    m[i].fuze_detonation_y = trigger_missile.y;
+                    m[i].fuze_detonation_z = trigger_missile.z;
+                    if (!triggered) {
+                        damage_record_fuze_no_detonation_event(
+                            it.entity(i), m[i], trigger_target, trigger_missile, recorder_ref,
+                            trigger_type, reason, trigger_time, m[i].proximity_min_time_s,
+                            trigger_distance, radius, quality, reliability, signature, contact_fuze,
+                            contact_evidence, closure, missile_axis, surrogate);
                         it.entity(i).destruct();
                         continue;
                     }
-
-                    const Velocity *missile_velocity = it.entity(i).get<Velocity>();
-                    const Velocity *target_velocity = target_entity.get<Velocity>();
-                    const auto missile_axis =
-                        damage_velocity_axis_in_target_body(*t_pos, missile_velocity);
-                    const double closure_mps =
-                        damage_closure_mps(p[i], *t_pos, missile_velocity, target_velocity);
-                    const double event_closure_mps =
-                        std::max(closure_mps, std::max(0.0, m[i].filtered_closing_speed_mps));
-                    const double trigger_radius_m =
-                        std::isfinite(m[i].fuze_profile.trigger_radius_m)
-                            ? m[i].fuze_profile.trigger_radius_m
-                            : m[i].fuse_distance;
-                    const double fuse = std::max(1.0e-6, trigger_radius_m);
-                    const double quality = std::clamp(1.0 - dist / fuse, 0.0, 1.0);
-
                     m[i].fuze_delay_armed = true;
-                    m[i].fuze_nearest_approach_time_s = current_time;
-                    m[i].fuze_detonation_time_s = current_time;
-                    m[i].fuze_detonation_x = p[i].x;
-                    m[i].fuze_detonation_y = p[i].y;
-                    m[i].fuze_detonation_z = p[i].z;
-                    m[i].fuze_detonation_heading_deg = p[i].heading;
-                    m[i].fuze_detonation_pitch_deg = p[i].pitch;
-                    m[i].fuze_detonation_roll_deg = p[i].roll;
+                    m[i].fuze_nearest_approach_time_s = m[i].proximity_min_time_s;
+                    m[i].fuze_detonation_time_s = trigger_time + (contact_fuze ? delay_s : 0.0);
+                    const double travel_time = m[i].fuze_detonation_time_s - trigger_time;
+                    if (missile_velocity) {
+                        m[i].fuze_detonation_x += missile_velocity->vx * travel_time;
+                        m[i].fuze_detonation_y += missile_velocity->vy * travel_time;
+                        m[i].fuze_detonation_z += missile_velocity->vz * travel_time;
+                    }
+                    m[i].fuze_detonation_heading_deg = trigger_missile.heading;
+                    m[i].fuze_detonation_pitch_deg = trigger_missile.pitch;
+                    m[i].fuze_detonation_roll_deg = trigger_missile.roll;
                     m[i].fuze_quality = quality;
-                    m[i].fuze_hit_probability = fuze_reliability;
-                    m[i].fuze_signature_source = "timed";
+                    m[i].fuze_hit_probability = reliability;
+                    m[i].fuze_signature_source = signature.source;
                     m[i].fuze_target_signature = 0.0;
                     m[i].fuze_signature_scale = 1.0;
-                    m[i].fuze_effective_reliability = fuze_reliability;
-                    m[i].fuze_contact_surface_distance_m = 0.0;
-                    m[i].fuze_contact_penetration_depth_m = 0.0;
-                    m[i].fuze_contact_surface_tolerance_m = 0.0;
-                    m[i].fuze_contact_inside_hitbox = false;
-                    m[i].fuze_sensor_opportunity_source = "timed_fuze";
+                    m[i].fuze_effective_reliability = reliability;
+                    m[i].fuze_contact_surface_distance_m = contact_evidence.surface_distance_m;
+                    m[i].fuze_contact_penetration_depth_m = contact_evidence.penetration_depth_m;
+                    m[i].fuze_contact_surface_tolerance_m =
+                        contact_fuze ? damage_contact_fuze_surface_tolerance_m(m[i]) : 0.0;
+                    m[i].fuze_contact_inside_hitbox =
+                        contact_fuze && contact_evidence.inside_hitbox;
+                    m[i].fuze_sensor_opportunity_source = source;
                     m[i].fuze_sensor_opportunity_score = 1.0;
                     m[i].fuze_terminal_track_valid = true;
                     m[i].fuze_target_detected = true;
-                    m[i].fuze_target_detection_source = "timed_fuze";
+                    m[i].fuze_target_detection_source = source;
                     m[i].fuze_target_detection_confidence = 1.0;
                     m[i].fuze_target_detection_threshold = 0.0;
-                    m[i].fuze_detonation_point_source = "timed_fuze";
+                    m[i].fuze_detonation_point_source = source;
                     m[i].fuze_mechanism_coverage_score = 1.0;
-                    m[i].fuze_closure_mps = event_closure_mps;
+                    m[i].fuze_closure_mps = closure;
                     m[i].fuze_missile_axis_forward = missile_axis[0];
                     m[i].fuze_missile_axis_right = missile_axis[1];
                     m[i].fuze_missile_axis_up = missile_axis[2];
+                    if (m[i].fuze_detonation_time_s <= current_time) {
+                        const Transform event_target =
+                            damage_pose_at_time(*t_pos, target_velocity, m[i], true,
+                                                m[i].fuze_detonation_time_s, current_time);
+                        resolve_armed_fuze(event_target);
+                    } else {
+                        damage_store_proximity_sample(m[i], *t_pos, p[i], current_time, dist);
+                    }
                     continue;
                 }
 
@@ -1266,12 +1536,7 @@ inline void register_damage_system_common(flecs::world &ecs) {
                 double detonation_metric_m = min_dist;
                 double effective_trigger_radius_m = reliable_trigger_radius_m;
                 DamageContactFuzeEvidence contact_evidence{};
-                if (contact_fuze) {
-                    contact_evidence = damage_contact_fuze_evidence(*t_pos, p[i].x, p[i].y, p[i].z,
-                                                                    target_hitboxes);
-                    detonation_metric_m = contact_evidence.surface_distance_m;
-                    effective_trigger_radius_m = damage_contact_fuze_surface_tolerance_m(m[i]);
-                } else if (online_sensor_trigger) {
+                if (online_sensor_trigger) {
                     detonation_metric_m = dist;
                     effective_trigger_radius_m =
                         damage_soft_proximity_trigger_radius_m(m[i], reliable_trigger_radius_m);

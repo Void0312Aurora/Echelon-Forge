@@ -939,6 +939,7 @@ set(EF_TEST_SOURCES
     src/tests/test_cuda_resident_flight_dynamics_cpu_reference.cpp
     src/tests/test_world_batch_runtime.cpp
     src/tests/test_default_effects_model.cpp
+    src/tests/test_fuze_stage.cpp
     src/tests/test_stable_entity_identity.cpp
     src/tests/test_air_ew_decoy.cpp
     src/tests/test_air_ew_jamming.cpp
