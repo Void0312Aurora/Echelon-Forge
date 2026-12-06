@@ -5,6 +5,8 @@
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
 #include "components/command/common/mission_command_control_state.h"
+#include "components/systems/data_link.h"
+#include "components/systems/sensor.h"
 #include "components/visual/visual_sensor.h"
 #include "gpu/gpu_world_batch_visual_binding_compatibility.h"
 #include "runtime/facade/runtime_facade.h"
@@ -811,6 +813,86 @@ TEST_SUITE("world_batch_runtime") {
         polar.latitude_deg = 90.0;
         CHECK_THROWS_AS(runtime.apply_world_setup_batch({5, 6}, {}, {}, {}, {}, {}, {}, {polar}),
                         std::invalid_argument);
+    }
+
+    TEST_CASE("sensor candidates include mounted-only and mixed sensor ranges") {
+        for (const bool use_gpu : {false, true}) {
+            WorldBatchRuntime runtime(1);
+            auto &world = runtime.world_raw_quarantine(0);
+            std::uint64_t mounted_only_id = 0;
+            std::uint64_t mixed_id = 0;
+            std::uint64_t target_id = 0;
+            {
+                auto lease = world.acquire_world_lease();
+                auto make_sensor = [](double max_range_m) {
+                    Sensor sensor{};
+                    sensor.max_range = max_range_m;
+                    sensor.type = static_cast<int>(SensorType::Radar);
+                    return sensor;
+                };
+                const auto target = lease.world()
+                                        .entity()
+                                        .set<KeyEntity>({UnitType::Aircraft})
+                                        .set<Transform>({5500.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+                target_id = target.id();
+                mounted_only_id = lease.world()
+                                      .entity()
+                                      .set<KeyEntity>({UnitType::Aircraft})
+                                      .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+                                      .set<MountedSensors>({{{make_sensor(6000.0), "mounted"}}})
+                                      .id();
+                mixed_id = lease.world()
+                               .entity()
+                               .set<KeyEntity>({UnitType::Aircraft})
+                               .set<Transform>({0.0, 100.0, 0.0, 0.0, 0.0, 0.0})
+                               .set<Sensor>(make_sensor(1000.0))
+                               .set<MountedSensors>({{{make_sensor(6000.0), "mounted"}}})
+                               .id();
+            }
+
+            const auto mounted_candidates =
+                runtime.get_sensor_candidate_ids_batch({{0, mounted_only_id}}, use_gpu);
+            REQUIRE(mounted_candidates.size() == 1);
+            CHECK(std::find(mounted_candidates.front().begin(), mounted_candidates.front().end(),
+                            target_id) != mounted_candidates.front().end());
+
+            const auto mixed_candidates =
+                runtime.get_sensor_candidate_ids_batch({{0, mixed_id}}, use_gpu);
+            REQUIRE(mixed_candidates.size() == 1);
+            CHECK(std::find(mixed_candidates.front().begin(), mixed_candidates.front().end(),
+                            target_id) != mixed_candidates.front().end());
+        }
+    }
+
+    TEST_CASE("communication candidates reject an inactive owner") {
+        for (const bool use_gpu : {false, true}) {
+            WorldBatchRuntime runtime(1);
+            auto &world = runtime.world_raw_quarantine(0);
+            std::uint64_t owner_id = 0;
+            std::uint64_t candidate_id = 0;
+            {
+                auto lease = world.acquire_world_lease();
+                owner_id = lease.world()
+                               .entity()
+                               .set<KeyEntity>({UnitType::Aircraft})
+                               .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+                               .set<Alliance>({Side::Blue})
+                               .set<DataLink>({false, 7, LinkType::Link16, 20.0, 10, 10})
+                               .id();
+                candidate_id = lease.world()
+                                   .entity()
+                                   .set<KeyEntity>({UnitType::Aircraft})
+                                   .set<Transform>({1000.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+                                   .set<Alliance>({Side::Blue})
+                                   .set<DataLink>({true, 7, LinkType::Link16, 20.0, 10, 10})
+                                   .id();
+            }
+
+            const auto candidates = runtime.get_comm_candidate_ids_batch({{0, owner_id}}, use_gpu);
+            REQUIRE(candidates.size() == 1);
+            CHECK(std::find(candidates.front().begin(), candidates.front().end(), candidate_id) ==
+                  candidates.front().end());
+        }
     }
 
     TEST_CASE("visual compatibility scenes own snapshots across world shutdown") {
