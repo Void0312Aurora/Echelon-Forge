@@ -50,7 +50,7 @@ jobs:
           {
             python -VV
             python -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX")); print(sysconfig.get_platform())'
-            python -c 'from packaging.tags import sys_tags; print("\\n".join(str(tag) for tag in list(sys_tags())[:10]))'
+            "$verify/bin/python" -c 'from packaging.tags import sys_tags; print("\n".join(str(tag) for tag in list(sys_tags())[:10]))'
             uname -m
           } > "$out/python-abi.txt"
           (
