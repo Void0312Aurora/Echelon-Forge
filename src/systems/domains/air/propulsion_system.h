@@ -10,10 +10,12 @@
 #include "components/domains/air/combat/damage_air.h"
 #include "components/physics/forces.h"
 #include "components/physics/dynamics.h"
+#include "components/physics/performance.h"
 #include "components/domains/air/platform/flight_dynamics_tuning.h"
 #include "core/interfaces/environment_model.h"
 #include "models/physics/aerodynamics_common.h"
 #include "components/physics/physics_input_policy.h"
+#include "components/systems/logistics.h"
 
 namespace flight_dynamics {
 constexpr double kPropulsionSeaLevelDensity = aero_physics::kSeaLevelDensityKgM3;
@@ -65,16 +67,26 @@ inline double propulsion_ram_factor(const EngineTuning &tuning, double mach) {
 
 inline EngineTuning
 resolve_propulsion_runtime_tuning(const Propulsion &propulsion, const EngineTuning *attached_tuning,
-                                  const AircraftDamageState *aircraft_damage = nullptr) {
+                                  const AircraftDamageState *aircraft_damage = nullptr,
+                                  const AircraftDamageBaseline *damage_baseline = nullptr) {
     EngineTuning runtime_tuning = attached_tuning ? *attached_tuning : default_engine_tuning();
     runtime_tuning.enabled = true;
+    // AircraftDamageStateUpdate projects baseline-scaled ratings onto Propulsion.
+    // Resolve original fallback ratings when that baseline exists, then apply
+    // integrity once here, just as for explicit EngineTuning ratings.
+    const bool baseline_ratings =
+        aircraft_damage && damage_baseline && damage_baseline->mil_thrust_n > 1.0;
+    const double fallback_mil =
+        baseline_ratings ? damage_baseline->mil_thrust_n : propulsion.mil_thrust_n;
+    const double fallback_ab =
+        baseline_ratings ? damage_baseline->ab_thrust_n : propulsion.ab_thrust_n;
     if (runtime_tuning.mil_thrust_n <= 1.0) {
-        runtime_tuning.mil_thrust_n = propulsion.mil_thrust_n;
+        runtime_tuning.mil_thrust_n = fallback_mil;
     }
     if (runtime_tuning.ab_thrust_n <= runtime_tuning.mil_thrust_n) {
-        runtime_tuning.ab_thrust_n = std::max(propulsion.ab_thrust_n, runtime_tuning.mil_thrust_n);
+        runtime_tuning.ab_thrust_n = std::max(fallback_ab, runtime_tuning.mil_thrust_n);
     }
-    if (aircraft_damage && attached_tuning && attached_tuning->mil_thrust_n > 1.0) {
+    if (aircraft_damage && runtime_tuning.mil_thrust_n > 1.0) {
         const double propulsion_scale =
             aircraft_damage_capability_floor(aircraft_damage->propulsion_integrity, 0.15);
         runtime_tuning.mil_thrust_n *= propulsion_scale;
@@ -108,9 +120,28 @@ resolve_propulsion_atmosphere_inputs(const Transform &transform, const Velocity 
 
 inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning &tuning,
                                      double throttle_command, double dt,
-                                     const PropulsionAtmosphereInputs &atmosphere) {
+                                     const PropulsionAtmosphereInputs &atmosphere,
+                                     const FuelSystem *fuel = nullptr) {
     throttle_command = std::clamp(throttle_command, 0.0, 1.0);
     propulsion.throttle_command = throttle_command;
+
+    // This air propulsion owner cuts combustion when an attached fuel model is empty.
+    // Missing FuelSystem retains the unmodelled-fuel compatibility path. Keep spool
+    // rundown, but remove stored combustion thrust/AB so fuel exhaustion cannot
+    // produce powered force for several more time constants. Refueling permits
+    // automatic relight through the normal spool-up path (no new engine-start model).
+    if (fuel && !(fuel->internal_fuel_kg > 0.0 || fuel->external_fuel_kg > 0.0)) {
+        propulsion.throttle_state =
+            first_order_step(propulsion.throttle_state, 0.0, dt, tuning.tau_spool_down_s);
+        propulsion.dry_thrust_command_n = 0.0;
+        propulsion.dry_thrust_state_n = 0.0;
+        propulsion.ab_command = 0.0;
+        propulsion.ab_state = 0.0;
+        propulsion.current_thrust_n = 0.0;
+        propulsion.afterburner_active = false;
+        propulsion.current_tsfc = 0.0;
+        return;
+    }
 
     const double throttle_target = (throttle_command <= tuning.throttle_ab_threshold)
                                        ? throttle_command
@@ -122,7 +153,7 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
         first_order_step(propulsion.throttle_state, throttle_target, dt, spool_tau);
     propulsion.throttle_state = std::clamp(propulsion.throttle_state, 0.0, 1.0);
 
-    const double dry_span = std::max(0.0, 1.0 - tuning.throttle_idle_bias);
+    const double dry_span = std::max(0.0, tuning.throttle_ab_threshold - tuning.throttle_idle_bias);
     double dry_throttle = 0.0;
     if (dry_span > 1.0e-6) {
         dry_throttle = (propulsion.throttle_state - tuning.throttle_idle_bias) / dry_span;
@@ -130,6 +161,8 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
     dry_throttle = std::clamp(dry_throttle, 0.0, 1.0);
 
     propulsion.dry_thrust_command_n = tuning.mil_thrust_n * dry_throttle;
+    // Retain the existing cascaded spool/thrust response; normalization fixes
+    // the settled rating, not the deliberately separate transient states.
     propulsion.dry_thrust_state_n = first_order_step(
         propulsion.dry_thrust_state_n, propulsion.dry_thrust_command_n, dt, spool_tau);
     propulsion.dry_thrust_state_n =
@@ -188,14 +221,14 @@ inline void register_propulsion_system(flecs::world &ecs) {
                         entity.get<PilotAction>(), entity.get<MissionCommandControlState>(),
                         nullptr, nullptr, 0.0);
                     const double throttle_command = control_input.throttle_command;
-                    const EngineTuning runtime_tuning =
-                        resolve_propulsion_runtime_tuning(propulsion[i], entity.get<EngineTuning>(),
-                                                          entity.get<AircraftDamageState>());
+                    const EngineTuning runtime_tuning = resolve_propulsion_runtime_tuning(
+                        propulsion[i], entity.get<EngineTuning>(),
+                        entity.get<AircraftDamageState>(), entity.get<AircraftDamageBaseline>());
                     const PropulsionAtmosphereInputs atmosphere =
                         resolve_propulsion_atmosphere_inputs(transform[i], velocity[i], &aero[i],
                                                              env_ref);
                     advance_propulsion_state(propulsion[i], runtime_tuning, throttle_command, dt,
-                                             atmosphere);
+                                             atmosphere, entity.get<FuelSystem>());
                 }
             }
         });
