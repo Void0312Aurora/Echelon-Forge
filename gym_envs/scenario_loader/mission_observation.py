@@ -469,8 +469,10 @@ def _support_has_target_track(runtime_view, support_ids: list[int], target_id: i
     for entity_id in support_ids:
         try:
             obs = observation_view.support_agent_observation(runtime_view, int(entity_id))
-        except RuntimeError:
-            continue
+        except RuntimeError as exc:
+            if str(exc) == "SimulationKernel::get_agent_observation cannot be used after shutdown":
+                continue
+            raise
         if _target_track(obs, int(target_id)) is not None:
             return True
     return False
@@ -494,8 +496,10 @@ def _first_support_position(runtime_view, support_ids: list[int]) -> tuple[float
     for entity_id in support_ids:
         try:
             pos = observation_view.support_unit_position(runtime_view, int(entity_id))
-        except RuntimeError:
-            continue
+        except RuntimeError as exc:
+            if str(exc) == "SimulationKernel::get_unit_position cannot be used after shutdown":
+                continue
+            raise
         if pos is None or len(pos) < 2:
             continue
         return float(pos[0]), float(pos[1])

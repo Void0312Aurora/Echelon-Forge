@@ -57,16 +57,9 @@ def landing_post_transition_terminal_ready(loader) -> bool:
     truth_x = float(getattr(truth, "x", 0.0))
     truth_y = float(getattr(truth, "y", 0.0))
 
-    valid_runway_frame = False
-    along_m = 0.0
-    cross_m = 0.0
-    runway_len_m = 0.0
-    try:
-        valid_runway_frame, along_m, cross_m, runway_len_m, _rw_wid = _declared_runway_frame(
-            loader, truth_x, truth_y, recovery_runway_id
-        )
-    except RuntimeError:
-        valid_runway_frame = False
+    valid_runway_frame, along_m, cross_m, runway_len_m, _rw_wid = _declared_runway_frame(
+        loader, truth_x, truth_y, recovery_runway_id
+    )
     if not bool(valid_runway_frame):
         return False
     post = loader.post_waypoint_transition if isinstance(loader.post_waypoint_transition, dict) else {}
@@ -89,16 +82,13 @@ def landing_post_transition_terminal_ready(loader) -> bool:
     if runway_heading_err_deg > 85.0:
         return False
 
-    try:
-        ils = _declared_ils_observation(
-            loader,
-            truth_x,
-            truth_y,
-            float(getattr(inst, "alt_baro", 0.0)),
-            recovery_runway_id,
-        )
-    except RuntimeError:
-        return False
+    ils = _declared_ils_observation(
+        loader,
+        truth_x,
+        truth_y,
+        float(getattr(inst, "alt_baro", 0.0)),
+        recovery_runway_id,
+    )
     if ils is None:
         return False
     dme_m = float(ils[3]) if len(ils) >= 4 else float("inf")

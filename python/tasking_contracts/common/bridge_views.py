@@ -109,10 +109,7 @@ class LoaderOwnedRuntimeView:
         method = self._method(method_name)
         if not callable(method):
             return default
-        try:
-            return method(*args)
-        except RuntimeError:
-            return default
+        return method(*args)
 
     def read_time_step_s(self, default: float = 0.05) -> float:
         return _positive_finite_time_step(
@@ -167,10 +164,7 @@ class LoaderOwnedRuntimeView:
         )
 
     def fire_missile(self, entity_id: int, target_id: int) -> int:
-        try:
-            return int(self.call_optional("fire_missile", int(entity_id), int(target_id), default=0) or 0)
-        except (TypeError, ValueError, OverflowError):
-            return 0
+        return int(self.call_optional("fire_missile", int(entity_id), int(target_id), default=0))
 
 
 class LoaderOwnedScriptedOpponentKernelView:
@@ -223,10 +217,7 @@ class LoaderOwnedScriptedOpponentKernelView:
         )
 
     def fire_missile(self, entity_id: int, target_id: int) -> int:
-        try:
-            return int(self._call("fire_missile", int(entity_id), int(target_id), default=0) or 0)
-        except (TypeError, ValueError, OverflowError):
-            return 0
+        return int(self._call("fire_missile", int(entity_id), int(target_id), default=0))
 
 
 def loader_owned_runtime_view(loader: Any) -> LoaderOwnedRuntimeView:
@@ -357,15 +348,18 @@ def _read_loader_policy_state(
 
     maintained_reader = getattr(loader, maintained_method_name, None)
     if callable(maintained_reader):
-        try:
-            return maintained_reader(resolved_agent_id)
-        except RuntimeError:
-            return None
+        return maintained_reader(resolved_agent_id)
 
     if caller == "maintained" and _loader_requires_maintained_policy_read_seam(loader):
         raise RuntimeError(blocker)
 
-    return loader_owned_runtime_view(loader).call_optional(raw_method_name, resolved_agent_id)
+    try:
+        return loader_owned_runtime_view(loader).call_optional(raw_method_name, resolved_agent_id)
+    except RuntimeError as exc:
+        # SimulationKernel::ensure_active reports this specific shutdown guard.
+        if str(exc) == f"SimulationKernel::{raw_method_name} cannot be used after shutdown":
+            return None
+        raise
 
 
 def get_policy_agent_observation(loader: Any, agent_id: Any | None = None) -> Any:
