@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
+shopt -s nullglob
 
 DATE_TAG="$(date +%Y%m%d)"
 EXP_ARCHIVE="experiments/_archive_${DATE_TAG}"
@@ -12,25 +13,26 @@ if [[ "${1:-}" == "--apply" ]]; then
   APPLY=1
 fi
 
-mkdir -p "$EXP_ARCHIVE" "$DATA_ARCHIVE"
-
 echo "[Plan] archive experiments -> $EXP_ARCHIVE"
 echo "[Plan] archive datasets    -> $DATA_ARCHIVE"
 
 EXP_CANDIDATES=()
-while IFS= read -r d; do
-  EXP_CANDIDATES+=("$d")
-done < <(find experiments -maxdepth 1 -mindepth 1 -type d -name 'wm_*' | sort)
+if [[ -d experiments && ! -L experiments ]]; then
+  for d in experiments/wm_*; do
+    if [[ -d "$d" && ! -L "$d" ]]; then
+      EXP_CANDIDATES+=("$d")
+    fi
+  done
+fi
 
 DATA_CANDIDATES=()
-while IFS= read -r d; do
-  DATA_CANDIDATES+=("$d")
-done < <(
-  {
-    find datasets -maxdepth 1 -mindepth 1 -type d -name 'takeoff_*';
-    find datasets -maxdepth 1 -mindepth 1 -type d -name 'stable_flight_wm_*';
-  } | sort -u
-)
+if [[ -d datasets && ! -L datasets ]]; then
+  for d in datasets/stable_flight_wm_* datasets/takeoff_*; do
+    if [[ -d "$d" && ! -L "$d" ]]; then
+      DATA_CANDIDATES+=("$d")
+    fi
+  done
+fi
 
 echo "[Candidates] experiments: ${#EXP_CANDIDATES[@]}"
 for d in "${EXP_CANDIDATES[@]}"; do
@@ -58,6 +60,7 @@ move_one() {
     echo "[Skip] destination exists: $dst"
     return 0
   fi
+  mkdir -p "$dst_root"
   mv "$src" "$dst"
   echo "[Moved] $src -> $dst"
 }
