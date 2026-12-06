@@ -36,6 +36,10 @@ inline void register_submarine_motion_system(flecs::world &ecs) {
                         damage ? std::clamp(damage->mobility_capability, 0.0, 1.0) : 1.0;
                     const bool mobility_kill =
                         damage && (damage->mobility_kill || mobility_factor <= 0.25);
+                    // A kill removes powered maneuver authority, not the existing
+                    // horizontal coasting/deceleration or bathymetry constraints.
+                    // This kinematic law has no independent buoyancy model.
+                    const double maneuver_factor = mobility_kill ? 0.0 : mobility_factor;
 
                     double target_heading_deg = transform[i].heading;
                     double target_speed_mps = std::hypot(velocity[i].vx, velocity[i].vy);
@@ -74,7 +78,7 @@ inline void register_submarine_motion_system(flecs::world &ecs) {
                         const double error_deg =
                             std::remainder(target_heading_deg - next_heading_deg, 360.0);
                         const double turn_step =
-                            std::max(0.0, sub[i].max_turn_rate_deg_s) * mobility_factor * dt;
+                            std::max(0.0, sub[i].max_turn_rate_deg_s) * maneuver_factor * dt;
                         next_heading_deg = Math::normalize_heading_deg(
                             next_heading_deg + std::clamp(error_deg, -turn_step, turn_step));
                     }
@@ -176,8 +180,8 @@ inline void register_submarine_motion_system(flecs::world &ecs) {
                     const double depth_error_m = constrained_target_depth_m - current_depth_m;
                     const double depth_step =
                         std::clamp(depth_error_m,
-                                   -std::max(0.0, sub[i].max_depth_rate_mps) * mobility_factor * dt,
-                                   std::max(0.0, sub[i].max_depth_rate_mps) * mobility_factor * dt);
+                                   -std::max(0.0, sub[i].max_depth_rate_mps) * maneuver_factor * dt,
+                                   std::max(0.0, sub[i].max_depth_rate_mps) * maneuver_factor * dt);
                     const double next_depth_m =
                         std::clamp(current_depth_m + depth_step, 0.0,
                                    std::max(0.0, sub[i].max_operating_depth_m));

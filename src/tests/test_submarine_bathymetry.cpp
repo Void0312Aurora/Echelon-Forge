@@ -370,6 +370,84 @@ TEST_CASE("deep water constant-depth transit preserves speed and bounded heading
     }
 }
 
+TEST_CASE("mobility kills disable commanded turn and depth without freezing horizontal coasting") {
+    for (const double capability : {0.24, 0.25, 0.8}) {
+        for (const double initial_speed : {0.0, 5.0}) {
+            for (const double requested_depth : {10.0, 100.0}) {
+                for (const bool bathymetry_enabled : {false, true}) {
+                    INFO("capability=" << capability << ", initial_speed=" << initial_speed
+                                       << ", requested_depth=" << requested_depth
+                                       << ", bathymetry_enabled=" << bathymetry_enabled);
+                    SubmarineRig rig(30.0);
+                    set_valid_observation(rig.environment, 200.0);
+                    rig.unit.get_mut<SubmarineBathymetryPolicy>()->enabled = bathymetry_enabled;
+                    rig.unit.set<Velocity>({0.0, initial_speed, 0.0});
+                    auto *command = rig.unit.get_mut<NavalCommandIntent>();
+                    command->cmd_heading_deg = 90.0;
+                    command->cmd_depth_m = requested_depth;
+                    PlatformDamageState damage{};
+                    damage.mobility_capability = capability;
+                    // Exercise the threshold and an explicit kill above it.
+                    damage.mobility_kill = capability > 0.25;
+                    rig.unit.set<PlatformDamageState>(damage);
+
+                    double expected_speed = initial_speed;
+                    double expected_y = 0.0;
+                    for (int step = 0; step < 3; ++step) {
+                        expected_speed = std::max(0.0, expected_speed - 0.08);
+                        expected_y += expected_speed;
+                        rig.step();
+                        const auto *position = rig.unit.get<Transform>();
+                        const auto *velocity = rig.unit.get<Velocity>();
+                        CHECK(position->heading == doctest::Approx(0.0));
+                        CHECK(position->z == doctest::Approx(-30.0));
+                        CHECK(position->x == doctest::Approx(0.0));
+                        CHECK(position->y == doctest::Approx(expected_y));
+                        CHECK(velocity->vy == doctest::Approx(expected_speed));
+                        CHECK(velocity->vz == doctest::Approx(0.0));
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("killed submarine still rejects a bathymetry-constrained horizontal sweep") {
+    SubmarineRig rig(50.0);
+    set_valid_observation(rig.environment, 40.0);
+    PlatformDamageState damage{};
+    damage.mobility_capability = 0.8;
+    damage.mobility_kill = true;
+    rig.unit.set<PlatformDamageState>(damage);
+    rig.unit.get_mut<NavalCommandIntent>()->cmd_depth_m = 10.0;
+
+    rig.step();
+
+    CHECK(rig.unit.get<Transform>()->y == doctest::Approx(0.0));
+    CHECK(rig.unit.get<Transform>()->z == doctest::Approx(-50.0));
+    CHECK(rig.unit.get<SubmarineBathymetryPolicy>()->last_status ==
+          SubmarineDepthConstraintStatus::RejectedTrajectory);
+}
+
+TEST_CASE("restoring submarine mobility restores the existing powered maneuver response") {
+    SubmarineRig rig(30.0);
+    set_valid_observation(rig.environment, 200.0);
+    rig.unit.get_mut<NavalCommandIntent>()->cmd_heading_deg = 90.0;
+    PlatformDamageState damage{};
+    damage.mobility_kill = true;
+    rig.unit.set<PlatformDamageState>(damage);
+    rig.step();
+    CHECK(rig.unit.get<Transform>()->heading == doctest::Approx(0.0));
+    CHECK(rig.unit.get<Transform>()->z == doctest::Approx(-30.0));
+
+    damage.mobility_kill = false;
+    damage.mobility_capability = 0.5;
+    rig.unit.set<PlatformDamageState>(damage);
+    rig.step();
+    CHECK(rig.unit.get<Transform>()->heading == doctest::Approx(0.75));
+    CHECK(rig.unit.get<Transform>()->z == doctest::Approx(-35.0));
+}
+
 TEST_CASE("absent and disabled bathymetry policies preserve the legacy open-water trace") {
     SubmarineRig absent(20.0);
     SubmarineRig disabled(20.0);
