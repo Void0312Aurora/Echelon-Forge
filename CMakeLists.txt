@@ -232,6 +232,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/world_batch_runtime.cpp
     src/core/engine/default_executable_composition_graph.cpp
     src/core/engine/system_contribution_registry.cpp
+    src/systems/systems/data_link_system.cpp
     src/core/engine/state_transfer_component_reflection.cpp
     src/core/engine/native_world_state_codec.cpp
     src/core/engine/native_scenario_settings_codec.cpp
