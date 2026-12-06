@@ -100,6 +100,7 @@ class DefaultControlModel : public IControlModel {
                 IEnvironmentModel *env_model) override {
 
         // --- 1. Get Inputs ---
+        auto &ctl = entity.ensure<ControlLawState>();
         const PilotAction *pilot = entity.get<PilotAction>();
         const MissionCommand *mission = entity.get<MissionCommand>();
         const MissionCommandControlState *control_state = entity.get<MissionCommandControlState>();
@@ -111,9 +112,14 @@ class DefaultControlModel : public IControlModel {
         bool gear_cmd_down = false;
 
         const bool pilot_active = (pilot && pilot->active);
-        bool has_pilot = pilot_active && pilot_action_requests_manual_takeover(*pilot);
-        bool has_mission = (mission && mission->active);
+        const bool has_mission = (mission && mission->active);
         const bool has_control_state = (control_state && control_state->lagged_active);
+        const bool has_pilot = pilot_active && (ctl.manual_control_active ||
+                                                pilot_action_requests_manual_takeover(*pilot) ||
+                                                (!has_mission && !has_control_state));
+        // Only an axis takeover (or an unowned aircraft) establishes manual
+        // ownership. Keep it through neutral; inactivity/removal hands it back.
+        ctl.manual_control_active = has_pilot;
         const auto *ground_state = entity.get<GroundState>();
         const bool on_ground_hint = ground_state ? ground_state->on_ground : false;
 
@@ -243,8 +249,6 @@ class DefaultControlModel : public IControlModel {
                 double a = dt_in / (tau_s + dt_in);
                 return prev + a * (input - prev);
             };
-
-            auto &ctl = entity.ensure<ControlLawState>();
 
             // Filter pilot demands to emulate stick/actuator dynamics (prevents high-frequency
             // PIO).
@@ -431,16 +435,17 @@ class DefaultControlModel : public IControlModel {
             const double alpha_abs = std::abs(alpha_deg);
             constexpr double kAoASoftDeg = 10.0;
             constexpr double kAoAHardDeg = 18.0;
-            if (!fbw_off_for_rl && alpha_abs > kAoASoftDeg) {
+            if (!fbw_off_for_rl && alpha_abs > kAoASoftDeg && alpha_deg * q_cmd > 0.0) {
                 double t = (alpha_abs - kAoASoftDeg) / (kAoAHardDeg - kAoASoftDeg);
                 const double protect_gain = fbw_relaxed_for_rl ? 0.50 : 1.0;
                 double scale = 1.0 - protect_gain * std::clamp(t, 0.0, 1.0);
                 q_cmd *= scale;
             }
             if (!fbw_off_for_rl && alpha_abs > kAoAHardDeg) {
-                // Hard recovery: unload the wing with a pitch-down command when AoA is excessive.
-                const double q_hard = fbw_relaxed_for_rl ? -0.06 : -0.15;
-                q_cmd = std::min(q_cmd, q_hard);
+                // Recover toward zero AoA without weakening a stronger pilot
+                // recovery: pitch down for positive AoA, up for negative AoA.
+                const double q_hard = fbw_relaxed_for_rl ? 0.06 : 0.15;
+                q_cmd = alpha_deg > 0.0 ? std::min(q_cmd, -q_hard) : std::max(q_cmd, q_hard);
             }
 
             // Rate-command fly-by-wire, realized through physical control surfaces.

@@ -353,6 +353,120 @@ TEST_SUITE("ground_contact_solver") {
 }
 
 TEST_SUITE("ground_contact_system") {
+    TEST_CASE("airborne belly touchdown uses physical extension and scraping contact") {
+        for (double extension : {0.0, 0.49, 0.5, 1.0}) {
+            for (bool gear_down : {false, true}) {
+                CAPTURE(extension);
+                CAPTURE(gear_down);
+                ContactRig rig(15000.0, 1.6, 100.0, {0.0, 60.0, 0.0}, {}, pilot_input(0.5, 0.0));
+                rig.body.get_mut<LandingGear>()->extension_state = extension;
+                rig.body.get_mut<GearState>()->gear_down = gear_down;
+                rig.step(0.05, 1); // Observe free flight through the real contact system.
+                CHECK_FALSE(rig.body.get<GroundState>()->on_ground);
+                rig.body.set<Transform>({0.0, 0.0, 1.6 * extension, 0.0, 0.0, 0.0});
+                rig.body.set<Velocity>({0.0, 60.0, -3.0});
+                rig.step(0.05, 1);
+                const auto &ground = *rig.body.get<GroundState>();
+                REQUIRE(ground.on_ground);
+                CHECK(ground.lifecycle == (extension < 0.5
+                                               ? GroundImpactLifecycle::CrashedWreck
+                                               : GroundImpactLifecycle::LandedAirframe));
+                CHECK(rig.body.get<GearState>()->collapsed == (extension < 0.5));
+                const auto &force = *rig.body.get<ForceAccumulator>();
+                const double normal_force = force.fz + 15000.0 * kG;
+                REQUIRE(normal_force > 0.0);
+                // Gear-down rolls at 0.02; belly contact scrapes, not on tires.
+                CHECK(-force.fy / normal_force == doctest::Approx(extension < 0.5 ? 0.6 : 0.02));
+                if (extension < 0.5) {
+                    rig.step(0.05, 3);
+                    CHECK(rig.body.get<GroundState>()->lifecycle ==
+                          GroundImpactLifecycle::CrashedWreck);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("water and obstacle contact damage does not depend on the gear flag") {
+        for (auto surface :
+             {IEnvironmentModel::SurfaceType::Water, IEnvironmentModel::SurfaceType::Obstacle}) {
+            for (double extension : {0.0, 1.0}) {
+                for (bool gear_down : {false, true}) {
+                    CAPTURE(static_cast<int>(surface));
+                    CAPTURE(extension);
+                    CAPTURE(gear_down);
+                    ContactRig rig(15000.0, 1.6, 1.6 * extension, {0.0, 10.0, -1.0}, {},
+                                   pilot_input(0.5, 0.0));
+                    rig.environment.surface = surface;
+                    rig.body.get_mut<LandingGear>()->extension_state = extension;
+                    rig.body.get_mut<GearState>()->gear_down = gear_down;
+                    rig.step(0.05, 1);
+                    REQUIRE(rig.body.get<GroundState>()->on_ground);
+                    CHECK(rig.body.get<GroundState>()->lifecycle ==
+                          GroundImpactLifecycle::CrashedWreck);
+                    CHECK(rig.body.get<GearState>()->collapsed);
+                    CHECK(rig.body.get<GroundState>()->impact_severity >= 1.0);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("legacy support fallback and missing gear damage state remain coherent") {
+        for (bool physical_gear : {false, true}) {
+            for (bool gear_state : {false, true}) {
+                ContactRig rig(15000.0, 1.6, 0.0, {0.0, 20.0, -1.0}, {}, pilot_input(0.5, 0.0));
+                if (physical_gear) {
+                    rig.body.get_mut<LandingGear>()->extension_state = 0.0;
+                } else {
+                    rig.body.remove<LandingGear>();
+                }
+                if (gear_state) {
+                    rig.body.get_mut<GearState>()->gear_down = false;
+                } else {
+                    rig.body.remove<GearState>();
+                }
+                if (!physical_gear && !gear_state) {
+                    rig.environment.surface = IEnvironmentModel::SurfaceType::Water;
+                }
+                rig.step(0.05, 1);
+                CHECK(rig.body.get<GroundState>()->lifecycle ==
+                      GroundImpactLifecycle::CrashedWreck);
+                const auto &force = *rig.body.get<ForceAccumulator>();
+                CHECK(-force.fy / (force.fz + 15000.0 * kG) >= 0.6 - 1e-9);
+            }
+        }
+    }
+
+    TEST_CASE("spawned parked false-gear state is not an airborne belly touchdown") {
+        for (double extension : {0.0, 1.0}) {
+            ContactRig rig(15000.0, 1.6, 1.6 * extension, {0.0, 0.0, 0.0}, {},
+                           pilot_input(0.0, 0.0));
+            rig.body.get_mut<LandingGear>()->extension_state = extension;
+            rig.body.get_mut<GearState>()->gear_down = false;
+            rig.step(0.05, 5);
+            REQUIRE(rig.body.get<GroundState>()->on_ground);
+            CHECK(rig.body.get<GroundState>()->lifecycle == GroundImpactLifecycle::LandedAirframe);
+            CHECK_FALSE(rig.body.get<GearState>()->collapsed);
+            CHECK(std::hypot(rig.velocity().vx, rig.velocity().vy) < 1e-9);
+        }
+    }
+
+    TEST_CASE("belly scraping ignores wheel brakes and nose wheel steering") {
+        std::array<Velocity, 2> results{};
+        std::array<double, 2> yaw_rates{};
+        for (int controls = 0; controls < 2; ++controls) {
+            ContactRig rig(15000.0, 1.6, 0.0, {0.0, 20.0, 0.0}, {},
+                           pilot_input(0.5, controls, controls));
+            rig.body.get_mut<LandingGear>()->extension_state = 0.0;
+            rig.body.get_mut<GearState>()->gear_down = false;
+            rig.step(0.05, 1);
+            results[controls] = rig.velocity();
+            yaw_rates[controls] = rig.rates().r;
+        }
+        CHECK(results[0].vx == doctest::Approx(results[1].vx));
+        CHECK(results[0].vy == doctest::Approx(results[1].vy));
+        CHECK(yaw_rates[0] == doctest::Approx(yaw_rates[1]));
+    }
+
     TEST_CASE("a parked aircraft stays put at the naval step size") {
         // S0-D measured an F/A-18E-class airframe placed at gear height being thrown
         // up by the first contact step at dt = 0.5 s under the explicit law.

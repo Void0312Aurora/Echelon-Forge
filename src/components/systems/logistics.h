@@ -104,4 +104,7 @@ struct GroundState {
     double impact_horizontal_speed_mps{0.0};
     double impact_sink_rate_mps{0.0};
     double impact_severity{0.0};
+    // Set by the maintained contact solver after observing free flight. Initial
+    // parked contact is not an airborne touchdown just because on_ground starts false.
+    bool has_been_airborne{false};
 };

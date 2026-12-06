@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "components/physics/dynamics.h"
+#include "components/physics/control_law.h"
+#include "components/physics/control_surface.h"
+#include "components/physics/instruments.h"
 #include "components/physics/physics_input_policy.h"
 #include "components/systems/logistics.h"
 #include "components/systems/sensor.h"
@@ -193,6 +196,135 @@ TEST_CASE("aerodynamic rate damping is invariant under uniform wind translation"
     CHECK(translated.torque_roll == doctest::Approx(still_air.torque_roll).epsilon(1.0e-12));
     CHECK(translated.torque_pitch == doctest::Approx(still_air.torque_pitch).epsilon(1.0e-12));
     CHECK(translated.torque_yaw == doctest::Approx(still_air.torque_yaw).epsilon(1.0e-12));
+}
+
+TEST_SUITE("flight_control_recovery") {
+    TEST_CASE("AoA protection is signed and preserves recovery demands") {
+        for (bool g_command : {false, true}) {
+            for (double alpha : {-22.0, -14.0, 14.0, 22.0}) {
+                for (double demand : {-0.5, 0.5}) {
+                    CAPTURE(g_command);
+                    CAPTURE(alpha);
+                    CAPTURE(demand);
+                    SimulationKernel kernel;
+                    auto lease = kernel.acquire_world_lease();
+                    auto &world = lease.world();
+                    PilotAction pilot{};
+                    pilot.active = true;
+                    pilot.stick_pitch = demand;
+                    AeroState aero{};
+                    aero.angle_of_attack = alpha;
+                    AeroTuning tuning = flight_dynamics::default_aero_tuning();
+                    tuning.fbw_g_command_enabled = g_command;
+                    ControlLawState law{};
+                    law.stick_pitch_filt = demand;
+                    InstrumentState instrument{};
+                    instrument.g_load_normal = tuning.fbw_g_command_neutral;
+                    auto body = world.entity()
+                                    .set<Velocity>({0.0, 200.0, 0.0})
+                                    .set<Transform>({0.0, 0.0, 5000.0, 0.0, 0.0, 0.0})
+                                    .set<FlightModel>({})
+                                    .set<MissionCommandControlState>({})
+                                    .set<ForceAccumulator>({})
+                                    .set<AngularVelocity>({})
+                                    .set<AeroState>(aero)
+                                    .set<AeroTuning>(tuning)
+                                    .set<InstrumentState>(instrument)
+                                    .set<ControlLawState>(law)
+                                    .set<PilotAction>(pilot);
+                    REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+                    const auto &result = *body.get<ControlLawState>();
+                    const double raw_q = g_command ? result.dbg_q_cmd : demand * 0.8;
+                    double expected = raw_q;
+                    if (alpha * raw_q > 0.0) {
+                        expected *= 1.0 - std::clamp((std::abs(alpha) - 10.0) / 8.0, 0.0, 1.0);
+                    }
+                    if (alpha > 18.0) expected = std::min(expected, -0.15);
+                    if (alpha < -18.0) expected = std::max(expected, 0.15);
+                    CHECK(result.dbg_q_cmd_final == doctest::Approx(expected));
+                    CHECK(body.get<ControlSurfaceState>()->elevator_cmd ==
+                          doctest::Approx(std::clamp(
+                              tuning.fbw_elevator_cmd_per_rate_err * expected, -1.0, 1.0)));
+                }
+            }
+        }
+    }
+
+    TEST_CASE("manual takeover persists through neutral and releases to command owners") {
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
+        MissionCommand mission{};
+        mission.active = true;
+        mission.cmd_heading_deg = 90.0;
+        mission.cmd_altitude_m = 6000.0;
+        PilotAction pilot{};
+        pilot.active = true;
+        pilot.jammer_transmit = true;
+        pilot.jammer_mode = 0;
+        AeroState aero{};
+        aero.sideslip_angle = 5.0;
+        auto body = world.entity()
+                        .set<Velocity>({0.0, 200.0, 0.0})
+                        .set<Transform>({0.0, 0.0, 5000.0, 0.0, 0.0, 0.0})
+                        .set<FlightModel>({})
+                        .set<MissionCommandControlState>({})
+                        .set<MissionCommand>(mission)
+                        .set<ForceAccumulator>({})
+                        .set<AngularVelocity>({})
+                        .set<AeroState>(aero)
+                        .set<PilotAction>(pilot);
+        // An initial EW-only / near-neutral action must not steal mission control.
+        for (double roll : {0.0, 0.01}) {
+            pilot.stick_roll = roll;
+            body.set<PilotAction>(pilot).set<ControlLawState>({});
+            REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+            CHECK(body.get<ControlLawState>()->stick_roll_filt < 0.0);
+        }
+        pilot.stick_roll = 0.6;
+        body.set<PilotAction>(pilot).set<ControlLawState>({});
+        REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+        CHECK(body.get<ControlLawState>()->stick_roll_filt > 0.0);
+        for (double roll : {0.01, 0.0}) {
+            pilot.stick_roll = roll;
+            body.set<PilotAction>(pilot);
+            const double before = body.get<ControlLawState>()->stick_roll_filt;
+            REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+            CHECK(body.get<ControlLawState>()->stick_roll_filt >= 0.0);
+            CHECK(body.get<ControlLawState>()->stick_roll_filt < before);
+        }
+        // Wait for filtering to settle: neutral remains a manual beta-correcting
+        // surface command, not the opposite-sign mission yaw/ARI path.
+        for (int step = 0; step < 160; ++step) {
+            REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+        }
+        CHECK(std::abs(body.get<ControlLawState>()->stick_roll_filt) < 1e-8);
+        CHECK(body.get<ControlSurfaceState>()->rudder_cmd > 0.0);
+        pilot.active = false;
+        body.set<PilotAction>(pilot);
+        REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+        CHECK(body.get<ControlLawState>()->stick_roll_filt < 0.0);
+        // Reactivating an EW-only action starts under mission ownership again.
+        pilot.active = true;
+        body.set<PilotAction>(pilot).set<ControlLawState>({});
+        REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+        CHECK(body.get<ControlLawState>()->stick_roll_filt < 0.0);
+        // Removal also relinquishes manual ownership to lagged command state.
+        pilot.stick_roll = 0.6;
+        body.set<PilotAction>(pilot);
+        REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+        body.remove<PilotAction>().remove<MissionCommand>();
+        body.set<MissionCommandControlState>(
+            make_mission_command_control_state(90.0, 200.0, 5000.0));
+        REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+        CHECK(body.get<ControlLawState>()->stick_roll_filt < 0.0);
+        // With no mission/lagged owner, an active neutral pilot is manual.
+        pilot.stick_roll = 0.0;
+        body.set<MissionCommandControlState>({}).set<ControlLawState>({}).set<PilotAction>(pilot);
+        REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+        CHECK(body.get<ControlLawState>()->manual_control_active);
+        CHECK(body.get<ControlSurfaceState>()->rudder_cmd > 0.0);
+    }
 }
 
 TEST_SUITE("missile_guidance_cadence") {

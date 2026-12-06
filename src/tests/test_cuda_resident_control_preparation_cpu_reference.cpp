@@ -68,6 +68,7 @@ void check_control_law_state(
               doctest::Approx(expected[world].stick_yaw_filt).epsilon(1e-12));
         CHECK(control->stick_yaw_cmd ==
               doctest::Approx(expected[world].stick_yaw_cmd).epsilon(1e-12));
+        CHECK(control->manual_control_active == expected[world].manual_takeover);
     }
 }
 
@@ -88,17 +89,61 @@ TEST_CASE("CPU reference pins the direct-pilot control-preparation stage trace")
     CHECK(entity_ids[0] != 0);
     CHECK(entity_ids[0] == entity_ids[1]);
 
-    runtime.set_pilot_actions_batch(
-        make_actions(entity_ids, kCudaResidentControlPreparationFirstInputs));
+    bool initially_neutral = false;
+    SUBCASE("axis takeover followed by neutral") {}
+    SUBCASE("first action neutral on unowned aircraft") {
+        initially_neutral = true;
+    }
+    if (initially_neutral) {
+        // The resident profile admits no mission/lagged command owner. Factory
+        // CPU aircraft seed idle compatibility owners; deactivate them for
+        // this unowned fixture while preserving FlightControl query admission.
+        for (std::size_t world = 0; world < entity_ids.size(); ++world) {
+            auto lease = runtime.world_raw_quarantine(world).acquire_world_lease();
+            auto entity = lease.world().entity(entity_ids[world]);
+            entity.remove<MissionCommand>();
+            entity.set<MissionCommandControlState>({});
+        }
+    }
+    runtime.set_pilot_actions_batch(make_actions(
+        entity_ids, initially_neutral ? kCudaResidentControlPreparationInitiallyNeutralInputs
+                                      : kCudaResidentControlPreparationFirstInputs));
     for (std::size_t world = 0; world < entity_ids.size(); ++world) {
         REQUIRE(runtime.world_raw_quarantine(world).run_exact_stage_direct("FlightControl"));
     }
-    check_control_law_state(runtime, entity_ids, kCudaResidentControlPreparationFirstExpected);
+    check_control_law_state(runtime, entity_ids,
+                            initially_neutral
+                                ? kCudaResidentControlPreparationInitiallyNeutralExpected
+                                : kCudaResidentControlPreparationFirstExpected);
+    if (initially_neutral) {
+        for (bool active : {false, true}) {
+            for (std::size_t world = 0; world < entity_ids.size(); ++world) {
+                auto &kernel = runtime.world_raw_quarantine(world);
+                auto lease = kernel.acquire_world_lease();
+                auto entity = lease.world().entity(entity_ids[world]);
+                PilotAction pilot{};
+                pilot.active = active;
+                entity.set<PilotAction>(pilot);
+                REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+                REQUIRE(entity.get<ControlLawState>() != nullptr);
+                CHECK(entity.get<ControlLawState>()->manual_control_active == active);
+            }
+        }
+        return;
+    }
 
     runtime.set_pilot_actions_batch(
         make_actions(entity_ids, kCudaResidentControlPreparationEdgeInputs));
     for (std::size_t world = 0; world < entity_ids.size(); ++world) {
         REQUIRE(runtime.world_raw_quarantine(world).run_exact_stage_direct("FlightControl"));
     }
+    // Both independent owners retain established manual ownership at the
+    // exact deadband boundary; do not substitute a CPU-only expected trace.
     check_control_law_state(runtime, entity_ids, kCudaResidentControlPreparationEdgeExpected);
+    runtime.set_pilot_actions_batch(
+        make_actions(entity_ids, kCudaResidentControlPreparationNeutralInputs));
+    for (std::size_t world = 0; world < entity_ids.size(); ++world) {
+        REQUIRE(runtime.world_raw_quarantine(world).run_exact_stage_direct("FlightControl"));
+    }
+    check_control_law_state(runtime, entity_ids, kCudaResidentControlPreparationNeutralExpected);
 }

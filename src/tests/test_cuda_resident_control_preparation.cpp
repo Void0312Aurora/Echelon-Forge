@@ -117,14 +117,44 @@ TEST_CASE("CUDA control preparation prepares direct pilot controls in a resident
     const auto setup = backend.setup(fixture.request());
     CHECK_THROWS_AS(backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch}),
                     std::runtime_error);
-    const auto first_actions =
-        make_actions(setup.entity_ids, kCudaResidentControlPreparationFirstInputs);
+    bool initially_neutral = false;
+    SUBCASE("axis takeover followed by neutral") {}
+    SUBCASE("first action neutral on unowned aircraft") {
+        initially_neutral = true;
+    }
+    const auto first_actions = make_actions(
+        setup.entity_ids, initially_neutral ? kCudaResidentControlPreparationInitiallyNeutralInputs
+                                            : kCudaResidentControlPreparationFirstInputs);
     backend.inject({.pilot_actions = first_actions});
     CudaWorldStore &store = testing::CudaResidentBackendTestAccess::world_store(backend);
     CHECK(store.publish_stage());
     check_prepared(testing::CudaWorldStoreTestAccess::read_state(store),
-                   kCudaResidentControlPreparationFirstExpected);
+                   initially_neutral ? kCudaResidentControlPreparationInitiallyNeutralExpected
+                                     : kCudaResidentControlPreparationFirstExpected);
     backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch});
+    if (initially_neutral) {
+        // Backend assignments intentionally activate controls, so exercise the
+        // private store's explicit inactive/reactivation primitive directly.
+        for (bool active : {false, true}) {
+            std::vector<CudaWorldFlightControlAssignment> controls;
+            for (std::size_t world = 0; world < setup.entity_ids.size(); ++world) {
+                CudaWorldFlightControlAssignment control{};
+                control.world_index = world;
+                control.entity_id = setup.entity_ids[world];
+                control.controls.active = active;
+                controls.push_back(control);
+            }
+            REQUIRE(store.inject_flight_controls(controls));
+            REQUIRE(store.publish_stage());
+            const auto state = testing::CudaWorldStoreTestAccess::read_state(store);
+            REQUIRE(state.worlds.size() == 2);
+            for (const auto &world : state.worlds) {
+                CHECK(world.prepared_controls.manual_takeover == active);
+            }
+            REQUIRE(store.advance_window());
+        }
+        return;
+    }
 
     const auto edge_actions =
         make_actions(setup.entity_ids, kCudaResidentControlPreparationEdgeInputs);
@@ -136,5 +166,12 @@ TEST_CASE("CUDA control preparation prepares direct pilot controls in a resident
         testing::CudaWorldStoreTestAccess::read_state(store);
     check_prepared(edge_state, kCudaResidentControlPreparationEdgeExpected);
     CHECK(edge_state.worlds[1].controls.active);
+    backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch});
+    const auto neutral_actions =
+        make_actions(setup.entity_ids, kCudaResidentControlPreparationNeutralInputs);
+    backend.inject({.pilot_actions = neutral_actions});
+    CHECK(store.publish_stage());
+    check_prepared(testing::CudaWorldStoreTestAccess::read_state(store),
+                   kCudaResidentControlPreparationNeutralExpected);
     backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch});
 }

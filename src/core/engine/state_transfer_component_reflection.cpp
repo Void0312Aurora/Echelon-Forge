@@ -419,7 +419,8 @@ void register_remaining_scalar_reflection(flecs::world &ecs) {
         .member<double>("dbg_q_cmd")
         .member<double>("dbg_q_cmd_final")
         .member<double>("dbg_elevator_cmd")
-        .member<double>("dbg_g_branch_active");
+        .member<double>("dbg_g_branch_active")
+        .member<bool>("manual_control_active");
     ecs.component<ControlSurfaceState>()
         .member<double>("elevator_cmd")
         .member<double>("aileron_cmd")
@@ -997,7 +998,8 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<std::int32_t>("lifecycle", 1, offsetof(GroundState, lifecycle))
         .member<double>("impact_horizontal_speed_mps")
         .member<double>("impact_sink_rate_mps")
-        .member<double>("impact_severity");
+        .member<double>("impact_severity")
+        .member<bool>("has_been_airborne");
     ecs.component<DataLink>()
         .member<bool>("active")
         .member<int>("network_id")

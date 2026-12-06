@@ -22,4 +22,8 @@ struct ControlLawState {
     double dbg_q_cmd_final = 0.0;
     double dbg_elevator_cmd = 0.0;
     double dbg_g_branch_active = 0.0;
+
+    // An axis takeover owns neutral stick until PilotAction becomes inactive or
+    // is removed. Fresh cockpit/EW-only actions do not seize command guidance.
+    bool manual_control_active = false;
 };

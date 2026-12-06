@@ -89,15 +89,19 @@ inline constexpr std::array<CudaResidentControlPreparationFixtureExpected, 2>
     kCudaResidentControlPreparationEdgeExpected = {
         CudaResidentControlPreparationFixtureExpected{
             control_preparation_lpf(kCudaResidentControlPreparationFirstExpected[0].stick_roll_filt,
-                                    0.0, kCudaResidentControlPreparationFixtureTimeSteps[0]),
+                                    kCudaResidentControlPreparationEdgeInputs[0].stick_roll,
+                                    kCudaResidentControlPreparationFixtureTimeSteps[0]),
             control_preparation_lpf(
-                kCudaResidentControlPreparationFirstExpected[0].stick_pitch_filt, 0.0,
+                kCudaResidentControlPreparationFirstExpected[0].stick_pitch_filt,
+                kCudaResidentControlPreparationEdgeInputs[0].stick_pitch,
                 kCudaResidentControlPreparationFixtureTimeSteps[0]),
             control_preparation_lpf(kCudaResidentControlPreparationFirstExpected[0].stick_yaw_filt,
-                                    0.0, kCudaResidentControlPreparationFixtureTimeSteps[0]),
+                                    -kCudaResidentControlPreparationEdgeInputs[0].rudder,
+                                    kCudaResidentControlPreparationFixtureTimeSteps[0]),
             control_preparation_lpf(kCudaResidentControlPreparationFirstExpected[0].stick_yaw_cmd,
-                                    0.0, kCudaResidentControlPreparationFixtureTimeSteps[0]),
-            false, 2},
+                                    -kCudaResidentControlPreparationEdgeInputs[0].rudder,
+                                    kCudaResidentControlPreparationFixtureTimeSteps[0]),
+            true, 2},
         CudaResidentControlPreparationFixtureExpected{
             control_preparation_lpf(kCudaResidentControlPreparationFirstExpected[1].stick_roll_filt,
                                     kCudaResidentControlPreparationEdgeInputs[1].stick_roll,
@@ -114,6 +118,46 @@ inline constexpr std::array<CudaResidentControlPreparationFixtureExpected, 2>
                                     kCudaResidentControlPreparationFixtureTimeSteps[1]),
             true, 2},
 };
+
+inline constexpr std::array<CudaResidentControlPreparationFixtureInput, 2>
+    kCudaResidentControlPreparationInitiallyNeutralInputs = {
+        CudaResidentControlPreparationFixtureInput{0.03, -0.02, 0.04, true},
+        CudaResidentControlPreparationFixtureInput{0, 0, 0, true},
+};
+inline constexpr auto kCudaResidentControlPreparationInitiallyNeutralExpected = [] {
+    auto expected = kCudaResidentControlPreparationFirstExpected;
+    for (std::size_t world = 0; world < expected.size(); ++world) {
+        const auto &input = kCudaResidentControlPreparationInitiallyNeutralInputs[world];
+        auto &value = expected[world];
+        const double dt = kCudaResidentControlPreparationFixtureTimeSteps[world];
+        value.stick_roll_filt = control_preparation_lpf(0, input.stick_roll, dt);
+        value.stick_pitch_filt = control_preparation_lpf(0, input.stick_pitch, dt);
+        value.stick_yaw_filt = control_preparation_lpf(0, -input.rudder, dt);
+        value.stick_yaw_cmd = value.stick_yaw_filt;
+    }
+    return expected;
+}();
+
+// A third centered, active sample must retain the acquired manual owner.
+inline constexpr std::array<CudaResidentControlPreparationFixtureInput, 2>
+    kCudaResidentControlPreparationNeutralInputs = {
+        CudaResidentControlPreparationFixtureInput{0, 0, 0, true},
+        CudaResidentControlPreparationFixtureInput{0, 0, 0, true},
+};
+inline constexpr auto kCudaResidentControlPreparationNeutralExpected = [] {
+    auto expected = kCudaResidentControlPreparationEdgeExpected;
+    for (std::size_t world = 0; world < expected.size(); ++world) {
+        auto &value = expected[world];
+        const double dt = kCudaResidentControlPreparationFixtureTimeSteps[world];
+        value.stick_roll_filt = control_preparation_lpf(value.stick_roll_filt, 0, dt);
+        value.stick_pitch_filt = control_preparation_lpf(value.stick_pitch_filt, 0, dt);
+        value.stick_yaw_filt = control_preparation_lpf(value.stick_yaw_filt, 0, dt);
+        value.stick_yaw_cmd = value.stick_yaw_filt;
+        value.manual_takeover = true;
+        value.control_version = 3;
+    }
+    return expected;
+}();
 
 static_assert(kCudaResidentControlPreparationFirstInputs.size() ==
               kCudaResidentControlPreparationFixtureTimeSteps.size());
