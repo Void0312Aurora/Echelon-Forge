@@ -372,13 +372,13 @@ class ScenarioLoaderExecutionStepRuntimeParityTests(unittest.TestCase):
     self.assertAlmostEqual(float(loader.mission_cmd["target_altitude"]), expected_altitude, places=6)
 
   def test_ground_profile_disables_aircraft_runway_and_flight_shaping(self) -> None:
-    scenario = _takeoff_shaping_scenario()
-    scenario["tasking_profile"] = "ground"
-
     sim = ef_py.SimulationKernel()
     self.assertTrue(sim.load_database(resolve_repo_path("examples", "config", "database")))
     loader = ScenarioLoader(sim)
-    agent_id = loader.load_scenario_data(scenario, seed=13)
+    agent_id = loader.load_scenario(
+      resolve_repo_path("scenarios", "ground", "ground_platoon_tasking_smoke_v1.json"),
+      seed=13,
+    )
     self.assertIsNotNone(agent_id)
 
     truth = sim.get_agent_observation(int(agent_id))
