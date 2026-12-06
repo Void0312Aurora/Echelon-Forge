@@ -81,8 +81,8 @@ TEST_SUITE("world_batch_runtime") {
         runtime.reset_batch({423});
 
         const auto shooter = runtime.world_raw_quarantine(0).spawn_unit(
-            Side::Blue, "DDG-51_Flight_I_USS_Arleigh_Burke", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-            0.0, 0.0, 0.0);
+            Side::Blue, "DDG-51_Flight_I_USS_Arleigh_Burke", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            0.0);
         const auto target = runtime.world_raw_quarantine(0).spawn_unit(
             Side::Red, "Aircraft", 0.0, 8000.0, 3000.0, 180.0, 0.0, 0.0, 0.0, -180.0, 0.0);
         REQUIRE(shooter.is_valid());
@@ -923,17 +923,17 @@ TEST_SUITE("world_batch_runtime") {
                     sensor.type = static_cast<int>(SensorType::Radar);
                     return sensor;
                 };
-                const auto target = lease.world().entity()
+                const auto target = lease.world()
+                                        .entity()
                                         .set<KeyEntity>({UnitType::Aircraft})
                                         .set<Transform>({5500.0, 0.0, 0.0, 0.0, 0.0, 0.0});
                 target_id = target.id();
-                mounted_only_id =
-                    lease.world()
-                        .entity()
-                        .set<KeyEntity>({UnitType::Aircraft})
-                        .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
-                        .set<MountedSensors>({{{make_sensor(6000.0), "mounted"}}})
-                        .id();
+                mounted_only_id = lease.world()
+                                      .entity()
+                                      .set<KeyEntity>({UnitType::Aircraft})
+                                      .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+                                      .set<MountedSensors>({{{make_sensor(6000.0), "mounted"}}})
+                                      .id();
                 mixed_id = lease.world()
                                .entity()
                                .set<KeyEntity>({UnitType::Aircraft})
@@ -943,8 +943,8 @@ TEST_SUITE("world_batch_runtime") {
                                .id();
             }
 
-            const auto mounted_candidates = runtime.get_sensor_candidate_ids_batch(
-                {{0, mounted_only_id}}, use_gpu);
+            const auto mounted_candidates =
+                runtime.get_sensor_candidate_ids_batch({{0, mounted_only_id}}, use_gpu);
             REQUIRE(mounted_candidates.size() == 1);
             CHECK(std::find(mounted_candidates.front().begin(), mounted_candidates.front().end(),
                             target_id) != mounted_candidates.front().end());
@@ -981,8 +981,7 @@ TEST_SUITE("world_batch_runtime") {
                                    .id();
             }
 
-            const auto candidates =
-                runtime.get_comm_candidate_ids_batch({{0, owner_id}}, use_gpu);
+            const auto candidates = runtime.get_comm_candidate_ids_batch({{0, owner_id}}, use_gpu);
             REQUIRE(candidates.size() == 1);
             CHECK(std::find(candidates.front().begin(), candidates.front().end(), candidate_id) ==
                   candidates.front().end());
