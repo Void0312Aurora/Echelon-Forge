@@ -653,6 +653,17 @@ export function updateFocusedTelemetry(uData) {
     dom.telemetryHdg.innerText = `${String(Math.round(((hdgVal % 360) + 360) % 360)).padStart(3, '0')}°`;
     dom.telemetryPitch.innerText = (uData.pitch || 0).toFixed(1);
     dom.telemetryRoll.innerText = (uData.roll || 0).toFixed(1);
+    if (dom.telemetryCombat) {
+        const hp = Number.isFinite(uData.hp) ? `${Math.round(uData.hp)}%` : '--';
+        const ammo = Number.isFinite(uData.ammo) && uData.ammo >= 0 ? `${uData.ammo}` : '--';
+        dom.telemetryCombat.innerText = `${hp} / ${ammo}`;
+    }
+    if (dom.telemetryEw) {
+        const ecm = uData.jammer_active ? 'ECM' : 'OFF';
+        const rwr = uData.rwr_active ? 'WARN' : 'CLR';
+        const chf = Number.isFinite(uData.chaff) && uData.chaff >= 0 ? ` · C${uData.chaff}` : '';
+        dom.telemetryEw.innerText = `${ecm} · ${rwr}${chf}`;
+    }
     if (dom.hud3dName && dom.hud3dMetrics) {
         dom.hud3dName.innerText = nameText;
         dom.hud3dMetrics.innerText = `HDG ${String(Math.round(((hdgVal % 360) + 360) % 360)).padStart(3, '0')}° · SPD ${gs.toFixed(1)} m/s · ALT ${altVal.toFixed(0)} m`;
@@ -668,6 +679,8 @@ export function resetTelemetryDisplay() {
     dom.telemetryHdg.innerText = '000°';
     dom.telemetryPitch.innerText = '0.0';
     dom.telemetryRoll.innerText = '0.0';
+    if (dom.telemetryCombat) dom.telemetryCombat.innerText = '--';
+    if (dom.telemetryEw) dom.telemetryEw.innerText = '--';
     if (dom.hud3dName) dom.hud3dName.innerText = '--';
     if (dom.hud3dMetrics) dom.hud3dMetrics.innerText = '--';
     updateHud3dChipVisibility();

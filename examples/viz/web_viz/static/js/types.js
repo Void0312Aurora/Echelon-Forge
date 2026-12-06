@@ -31,6 +31,12 @@
  * @property {string} [service_profile]
  * @property {number} [attacker_id]
  * @property {number} [target_id]
+ * @property {number} [ammo]
+ * @property {number} [fuel_kg]
+ * @property {number} [chaff]
+ * @property {number} [flare]
+ * @property {boolean} [jammer_active]
+ * @property {boolean} [rwr_active]
  */
 
 /**
