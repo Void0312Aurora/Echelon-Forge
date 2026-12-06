@@ -119,6 +119,25 @@ inline constexpr std::array<CudaResidentControlPreparationFixtureExpected, 2>
             true, 2},
 };
 
+inline constexpr std::array<CudaResidentControlPreparationFixtureInput, 2>
+    kCudaResidentControlPreparationInitiallyNeutralInputs = {
+        CudaResidentControlPreparationFixtureInput{0.03, -0.02, 0.04, true},
+        CudaResidentControlPreparationFixtureInput{0, 0, 0, true},
+};
+inline constexpr auto kCudaResidentControlPreparationInitiallyNeutralExpected = [] {
+    auto expected = kCudaResidentControlPreparationFirstExpected;
+    for (std::size_t world = 0; world < expected.size(); ++world) {
+        const auto &input = kCudaResidentControlPreparationInitiallyNeutralInputs[world];
+        auto &value = expected[world];
+        const double dt = kCudaResidentControlPreparationFixtureTimeSteps[world];
+        value.stick_roll_filt = control_preparation_lpf(0, input.stick_roll, dt);
+        value.stick_pitch_filt = control_preparation_lpf(0, input.stick_pitch, dt);
+        value.stick_yaw_filt = control_preparation_lpf(0, -input.rudder, dt);
+        value.stick_yaw_cmd = value.stick_yaw_filt;
+    }
+    return expected;
+}();
+
 // A third centered, active sample must retain the acquired manual owner.
 inline constexpr std::array<CudaResidentControlPreparationFixtureInput, 2>
     kCudaResidentControlPreparationNeutralInputs = {

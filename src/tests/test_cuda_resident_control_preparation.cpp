@@ -117,14 +117,22 @@ TEST_CASE("CUDA control preparation prepares direct pilot controls in a resident
     const auto setup = backend.setup(fixture.request());
     CHECK_THROWS_AS(backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch}),
                     std::runtime_error);
-    const auto first_actions =
-        make_actions(setup.entity_ids, kCudaResidentControlPreparationFirstInputs);
+    bool initially_neutral = false;
+    SUBCASE("axis takeover followed by neutral") {}
+    SUBCASE("first action neutral on unowned aircraft") {
+        initially_neutral = true;
+    }
+    const auto first_actions = make_actions(
+        setup.entity_ids, initially_neutral ? kCudaResidentControlPreparationInitiallyNeutralInputs
+                                            : kCudaResidentControlPreparationFirstInputs);
     backend.inject({.pilot_actions = first_actions});
     CudaWorldStore &store = testing::CudaResidentBackendTestAccess::world_store(backend);
     CHECK(store.publish_stage());
     check_prepared(testing::CudaWorldStoreTestAccess::read_state(store),
-                   kCudaResidentControlPreparationFirstExpected);
+                   initially_neutral ? kCudaResidentControlPreparationInitiallyNeutralExpected
+                                     : kCudaResidentControlPreparationFirstExpected);
     backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch});
+    if (initially_neutral) return;
 
     const auto edge_actions =
         make_actions(setup.entity_ids, kCudaResidentControlPreparationEdgeInputs);

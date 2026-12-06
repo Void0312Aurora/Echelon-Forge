@@ -89,12 +89,33 @@ TEST_CASE("CPU reference pins the direct-pilot control-preparation stage trace")
     CHECK(entity_ids[0] != 0);
     CHECK(entity_ids[0] == entity_ids[1]);
 
-    runtime.set_pilot_actions_batch(
-        make_actions(entity_ids, kCudaResidentControlPreparationFirstInputs));
+    bool initially_neutral = false;
+    SUBCASE("axis takeover followed by neutral") {}
+    SUBCASE("first action neutral on unowned aircraft") {
+        initially_neutral = true;
+    }
+    if (initially_neutral) {
+        // The resident profile admits no mission/lagged command owner. Factory
+        // CPU aircraft seed idle compatibility owners; deactivate them for
+        // this unowned fixture while preserving FlightControl query admission.
+        for (std::size_t world = 0; world < entity_ids.size(); ++world) {
+            auto lease = runtime.world_raw_quarantine(world).acquire_world_lease();
+            auto entity = lease.world().entity(entity_ids[world]);
+            entity.remove<MissionCommand>();
+            entity.set<MissionCommandControlState>({});
+        }
+    }
+    runtime.set_pilot_actions_batch(make_actions(
+        entity_ids, initially_neutral ? kCudaResidentControlPreparationInitiallyNeutralInputs
+                                      : kCudaResidentControlPreparationFirstInputs));
     for (std::size_t world = 0; world < entity_ids.size(); ++world) {
         REQUIRE(runtime.world_raw_quarantine(world).run_exact_stage_direct("FlightControl"));
     }
-    check_control_law_state(runtime, entity_ids, kCudaResidentControlPreparationFirstExpected);
+    check_control_law_state(runtime, entity_ids,
+                            initially_neutral
+                                ? kCudaResidentControlPreparationInitiallyNeutralExpected
+                                : kCudaResidentControlPreparationFirstExpected);
+    if (initially_neutral) return;
 
     runtime.set_pilot_actions_batch(
         make_actions(entity_ids, kCudaResidentControlPreparationEdgeInputs));
