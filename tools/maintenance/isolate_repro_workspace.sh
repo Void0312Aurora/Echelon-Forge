@@ -17,18 +17,22 @@ echo "[Plan] archive experiments -> $EXP_ARCHIVE"
 echo "[Plan] archive datasets    -> $DATA_ARCHIVE"
 
 EXP_CANDIDATES=()
-for d in experiments/wm_*; do
-  if [[ -d "$d" && ! -L "$d" ]]; then
-    EXP_CANDIDATES+=("$d")
-  fi
-done
+if [[ -d experiments && ! -L experiments ]]; then
+  for d in experiments/wm_*; do
+    if [[ -d "$d" && ! -L "$d" ]]; then
+      EXP_CANDIDATES+=("$d")
+    fi
+  done
+fi
 
 DATA_CANDIDATES=()
-for d in datasets/stable_flight_wm_* datasets/takeoff_*; do
-  if [[ -d "$d" && ! -L "$d" ]]; then
-    DATA_CANDIDATES+=("$d")
-  fi
-done
+if [[ -d datasets && ! -L datasets ]]; then
+  for d in datasets/stable_flight_wm_* datasets/takeoff_*; do
+    if [[ -d "$d" && ! -L "$d" ]]; then
+      DATA_CANDIDATES+=("$d")
+    fi
+  done
+fi
 
 echo "[Candidates] experiments: ${#EXP_CANDIDATES[@]}"
 for d in "${EXP_CANDIDATES[@]}"; do

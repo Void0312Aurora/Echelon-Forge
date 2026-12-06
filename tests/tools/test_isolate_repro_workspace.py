@@ -49,3 +49,28 @@ def test_isolate_repro_workspace_dry_run_and_apply(tmp_path: Path) -> None:
   assert "[Candidates] datasets: 0" in output
   assert not (tmp_path / "experiments").exists()
   assert not (tmp_path / "datasets").exists()
+
+  # A symlinked input root must not cause the glob to traverse or move
+  # directories that live outside the repository workspace.
+  external_experiments = tmp_path / "external_experiments"
+  external_datasets = tmp_path / "external_datasets"
+  (external_experiments / "wm_external").mkdir(parents=True)
+  (external_datasets / "takeoff_external").mkdir(parents=True)
+  (external_experiments / "wm_external/marker.txt").write_text("experiment", encoding="utf-8")
+  (external_datasets / "takeoff_external/marker.txt").write_text("dataset", encoding="utf-8")
+  (tmp_path / "experiments").symlink_to(external_experiments, target_is_directory=True)
+  (tmp_path / "datasets").symlink_to(external_datasets, target_is_directory=True)
+
+  output = run()
+  assert "[Candidates] experiments: 0" in output
+  assert "[Candidates] datasets: 0" in output
+  output = run("--apply")
+  assert "[Candidates] experiments: 0" in output
+  assert "[Candidates] datasets: 0" in output
+  assert "[Moved]" not in output
+  assert (tmp_path / "experiments").is_symlink()
+  assert (tmp_path / "datasets").is_symlink()
+  assert (external_experiments / "wm_external/marker.txt").read_text(encoding="utf-8") == "experiment"
+  assert (external_datasets / "takeoff_external/marker.txt").read_text(encoding="utf-8") == "dataset"
+  assert not list(external_experiments.glob("_archive_*"))
+  assert not list(external_datasets.glob("_archive_*"))
