@@ -35,13 +35,13 @@ TASKING_INSTRUMENT_READ_BLOCKER = (
 def _positive_finite_time_step(value: Any, default: float = 0.05) -> float:
     try:
         fallback = float(default)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         fallback = 0.05
     if not math.isfinite(fallback) or fallback <= 0.0:
         fallback = 0.05
     try:
         candidate = float(value)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return fallback
     return candidate if math.isfinite(candidate) and candidate > 0.0 else fallback
 
@@ -56,13 +56,13 @@ class MissionCommandView:
     def int_field(self, field_name: str, default: int = 0) -> int:
         try:
             return int(self.payload.get(field_name, default))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return int(default)
 
     def float_field(self, field_name: str, default: float = 0.0) -> float:
         try:
             return float(self.payload.get(field_name, default))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return float(default)
 
     def bool_field(self, field_name: str, default: bool = False) -> bool:
@@ -111,7 +111,7 @@ class LoaderOwnedRuntimeView:
             return default
         try:
             return method(*args)
-        except Exception:
+        except RuntimeError:
             return default
 
     def read_time_step_s(self, default: float = 0.05) -> float:
@@ -169,7 +169,7 @@ class LoaderOwnedRuntimeView:
     def fire_missile(self, entity_id: int, target_id: int) -> int:
         try:
             return int(self.call_optional("fire_missile", int(entity_id), int(target_id), default=0) or 0)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return 0
 
 
@@ -225,7 +225,7 @@ class LoaderOwnedScriptedOpponentKernelView:
     def fire_missile(self, entity_id: int, target_id: int) -> int:
         try:
             return int(self._call("fire_missile", int(entity_id), int(target_id), default=0) or 0)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return 0
 
 
@@ -280,20 +280,14 @@ def resolve_loader_time_step(loader: Any, default: float = 0.05) -> float:
                 "time_step_s",
                 None,
             )
-        try:
-            if time_step_s is not None:
-                return _positive_finite_time_step(time_step_s, default)
-        except Exception:
-            pass
+        if time_step_s is not None:
+            return _positive_finite_time_step(time_step_s, default)
 
     scenario_data = getattr(loader, "scenario_data", None)
     if isinstance(scenario_data, dict):
         env_cfg = scenario_data.get("environment", None)
         if isinstance(env_cfg, dict) and "time_step" in env_cfg:
-            try:
-                return _positive_finite_time_step(env_cfg["time_step"], default)
-            except Exception:
-                pass
+            return _positive_finite_time_step(env_cfg["time_step"], default)
 
     runtime_view = loader_owned_runtime_view(loader)
     if runtime_view.supports("get_time_step"):
@@ -365,7 +359,7 @@ def _read_loader_policy_state(
     if callable(maintained_reader):
         try:
             return maintained_reader(resolved_agent_id)
-        except Exception:
+        except RuntimeError:
             return None
 
     if caller == "maintained" and _loader_requires_maintained_policy_read_seam(loader):

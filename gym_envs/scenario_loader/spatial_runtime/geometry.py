@@ -29,7 +29,7 @@ def extract_ils_beacons(loader):
             width = float(zone.get("width", 0.0))
             length = float(zone.get("length", 0.0))
             heading = float(zone.get("heading", 0.0)) % 360.0
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             continue
 
         if length <= 1.0:

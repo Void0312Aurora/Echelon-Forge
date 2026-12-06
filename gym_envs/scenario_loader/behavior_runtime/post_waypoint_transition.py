@@ -48,14 +48,8 @@ def _declared_ils_observation(loader, x_m: float, y_m: float, alt_m: float, runw
 def landing_post_transition_terminal_ready(loader) -> bool:
     if loader.agent_id is None:
         return False
-    try:
-        truth = loader.get_policy_agent_observation(loader.agent_id)
-    except Exception:
-        truth = None
-    try:
-        inst = loader.get_policy_instrument_state(loader.agent_id)
-    except Exception:
-        inst = None
+    truth = loader.get_policy_agent_observation(loader.agent_id)
+    inst = loader.get_policy_instrument_state(loader.agent_id)
     if truth is None or inst is None:
         return False
 
@@ -71,7 +65,7 @@ def landing_post_transition_terminal_ready(loader) -> bool:
         valid_runway_frame, along_m, cross_m, runway_len_m, _rw_wid = _declared_runway_frame(
             loader, truth_x, truth_y, recovery_runway_id
         )
-    except Exception:
+    except RuntimeError:
         valid_runway_frame = False
     if not bool(valid_runway_frame):
         return False
@@ -86,10 +80,7 @@ def landing_post_transition_terminal_ready(loader) -> bool:
     if abs(float(cross_m)) > max_cross_m:
         return False
 
-    try:
-        beacon = select_ils_beacon(loader, truth_x, truth_y, runway_id=recovery_runway_id)
-    except Exception:
-        beacon = None
+    beacon = select_ils_beacon(loader, truth_x, truth_y, runway_id=recovery_runway_id)
     if beacon is None:
         return False
     runway_heading_err_deg = abs(
@@ -106,7 +97,7 @@ def landing_post_transition_terminal_ready(loader) -> bool:
             float(getattr(inst, "alt_baro", 0.0)),
             recovery_runway_id,
         )
-    except Exception:
+    except RuntimeError:
         return False
     if ils is None:
         return False
@@ -153,19 +144,13 @@ def apply_pending_landing_vector(loader, *, sync_to_kernel: bool = True) -> bool
         return False
     if loader.agent_id is None:
         return False
-    try:
-        truth = loader.get_policy_agent_observation(loader.agent_id)
-    except Exception:
-        truth = None
+    truth = loader.get_policy_agent_observation(loader.agent_id)
     if truth is None:
         return False
     recovery_runway_id = declared_runway_id(loader)
     truth_x = float(getattr(truth, "x", 0.0))
     truth_y = float(getattr(truth, "y", 0.0))
-    try:
-        beacon = select_ils_beacon(loader, truth_x, truth_y, runway_id=recovery_runway_id)
-    except Exception:
-        beacon = None
+    beacon = select_ils_beacon(loader, truth_x, truth_y, runway_id=recovery_runway_id)
     if not isinstance(beacon, dict):
         return False
 
@@ -258,42 +243,18 @@ def activate_post_waypoint_transition(loader, *, sync_to_kernel: bool = True) ->
     )
     leader_intent = getattr(loader, "leader_intent", None)
     if leader_intent is not None:
-        try:
-            leader_intent.command_code = int(loader.mission_cmd.get("command_code", 0))
-        except Exception:
-            pass
-        try:
-            leader_intent.cmd_heading_deg = float(loader.mission_cmd.get("target_heading", 0.0))
-        except Exception:
-            pass
-        try:
-            leader_intent.cmd_altitude_m = float(loader.mission_cmd.get("target_altitude", 0.0))
-        except Exception:
-            pass
-        try:
-            leader_intent.cmd_speed_mps = float(loader.mission_cmd.get("target_speed", 0.0))
-        except Exception:
-            pass
+        leader_intent.command_code = int(loader.mission_cmd.get("command_code", 0))
+        leader_intent.cmd_heading_deg = float(loader.mission_cmd.get("target_heading", 0.0))
+        leader_intent.cmd_altitude_m = float(loader.mission_cmd.get("target_altitude", 0.0))
+        leader_intent.cmd_speed_mps = float(loader.mission_cmd.get("target_speed", 0.0))
         if hasattr(leader_intent, "route_ref_id"):
-            try:
-                leader_intent.route_ref_id = int(loader.mission_cmd.get("route_ref_id", 0))
-            except Exception:
-                pass
+            leader_intent.route_ref_id = int(loader.mission_cmd.get("route_ref_id", 0))
         if hasattr(leader_intent, "recovery_base_id"):
-            try:
-                leader_intent.recovery_base_id = int(loader.mission_cmd.get("recovery_base_id", 0))
-            except Exception:
-                pass
+            leader_intent.recovery_base_id = int(loader.mission_cmd.get("recovery_base_id", 0))
         if hasattr(leader_intent, "recovery_runway_id"):
-            try:
-                leader_intent.recovery_runway_id = int(loader.mission_cmd.get("recovery_runway_id", 0))
-            except Exception:
-                pass
+            leader_intent.recovery_runway_id = int(loader.mission_cmd.get("recovery_runway_id", 0))
         if hasattr(leader_intent, "authorization_to_fire"):
-            try:
-                leader_intent.authorization_to_fire = bool(loader.mission_cmd.get("authorization_to_fire", False))
-            except Exception:
-                pass
+            leader_intent.authorization_to_fire = bool(loader.mission_cmd.get("authorization_to_fire", False))
     loader.waypoints = []
     loader.waypoint_idx = 0
     loader._waypoint_prev_dist_m = None

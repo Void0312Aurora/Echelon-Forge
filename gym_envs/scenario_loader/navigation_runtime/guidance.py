@@ -110,21 +110,17 @@ def query_route_guidance_result(loader, truth=None, inst=None):
         return None
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         cmd_code = 0
     if cmd_code != 3:
         return None
 
     if truth is None:
-        try:
-            truth = loader.get_policy_agent_observation(loader.agent_id)
-        except Exception:
+        truth = loader.get_policy_agent_observation(loader.agent_id)
+        if truth is None:
             return None
     if inst is None:
-        try:
-            inst = loader.get_policy_instrument_state(loader.agent_id)
-        except Exception:
-            inst = None
+        inst = loader.get_policy_instrument_state(loader.agent_id)
 
     speed_mps = float(getattr(truth, "speed", 0.0))
     if inst is not None:
@@ -132,7 +128,7 @@ def query_route_guidance_result(loader, truth=None, inst=None):
             ias = float(getattr(inst, "ias", speed_mps))
             if math.isfinite(ias) and ias > 1.0:
                 speed_mps = ias
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             pass
     cache_key = (
         int(cmd_code),
@@ -199,11 +195,11 @@ def current_route_target_altitude_m(loader, *, truth=None, inst=None) -> float |
 def command_tracking_error_deg(loader, inst, truth_heading_deg: float) -> float:
     try:
         tgt = float(loader.mission_cmd.get("target_heading", 0.0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         tgt = 0.0
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         cmd_code = 0
     ground_track = loader._instrument_scalar(inst, "ground_track", 30)
     return float(
@@ -298,7 +294,7 @@ def compute_waypoint_guidance_state(loader, truth=None, inst=None):
 def active_waypoint_arrival_products(loader):
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         cmd_code = 0
     if cmd_code != 3 or not loader.waypoints or loader.agent_id is None:
         return None
@@ -308,14 +304,10 @@ def active_waypoint_arrival_products(loader):
     wp = loader.waypoints[idx]
     mode = normalize_waypoint_mode(wp.get("waypoint_mode", loader.mission_cmd.get("waypoint_mode", "flyby")))
 
-    try:
-        truth = loader.get_policy_agent_observation(loader.agent_id)
-    except Exception:
+    truth = loader.get_policy_agent_observation(loader.agent_id)
+    if truth is None:
         return None
-    try:
-        inst = loader.get_policy_instrument_state(loader.agent_id)
-    except Exception:
-        inst = None
+    inst = loader.get_policy_instrument_state(loader.agent_id)
 
     gstate = compute_waypoint_guidance_state(loader, truth=truth, inst=inst)
     dist_m = float(
@@ -422,7 +414,7 @@ def active_waypoint_turn_relief_activation(loader, cfg: dict, truth=None, inst=N
         return 0.0
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         cmd_code = 0
     if cmd_code != 3:
         return 0.0
@@ -433,15 +425,11 @@ def active_waypoint_turn_relief_activation(loader, cfg: dict, truth=None, inst=N
         return 0.0
 
     if truth is None:
-        try:
-            truth = loader.get_policy_agent_observation(loader.agent_id)
-        except Exception:
+        truth = loader.get_policy_agent_observation(loader.agent_id)
+        if truth is None:
             return 0.0
     if inst is None:
-        try:
-            inst = loader.get_policy_instrument_state(loader.agent_id)
-        except Exception:
-            inst = None
+        inst = loader.get_policy_instrument_state(loader.agent_id)
 
     gstate = compute_waypoint_guidance_state(loader, truth=truth, inst=inst)
     if gstate is None:
@@ -483,7 +471,7 @@ def apply_waypoint_guidance_update(loader, *, truth=None, inst=None) -> None:
         return
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         cmd_code = 0
     if loader.waypoints and cmd_code == 3:
         idx = int(getattr(loader, "waypoint_idx", 0))
@@ -491,29 +479,17 @@ def apply_waypoint_guidance_update(loader, *, truth=None, inst=None) -> None:
             idx = 0
         if idx < len(loader.waypoints):
             if truth is None:
-                try:
-                    truth = loader.get_policy_agent_observation(loader.agent_id)
-                except Exception:
-                    truth = None
+                truth = loader.get_policy_agent_observation(loader.agent_id)
             if inst is None:
-                try:
-                    inst = loader.get_policy_instrument_state(loader.agent_id)
-                except Exception:
-                    inst = None
+                inst = loader.get_policy_instrument_state(loader.agent_id)
             if truth is not None:
                 gstate = compute_waypoint_guidance_state(loader, truth=truth, inst=inst)
                 if gstate is not None:
                     wp = gstate["wp"]
                     loader.mission_cmd["target_heading"] = float(gstate["cmd_track_deg"])
-                    try:
-                        loader.mission_cmd["target_altitude"] = float(
-                            slot_target_altitude_for_waypoint(loader, wp)
-                        )
-                    except Exception:
-                        pass
-                    try:
-                        loader.mission_cmd["target_speed"] = float(
-                            wp.get("speed_mps", loader.mission_cmd.get("target_speed", 0.0))
-                        )
-                    except Exception:
-                        pass
+                    loader.mission_cmd["target_altitude"] = float(
+                        slot_target_altitude_for_waypoint(loader, wp)
+                    )
+                    loader.mission_cmd["target_speed"] = float(
+                        wp.get("speed_mps", loader.mission_cmd.get("target_speed", 0.0))
+                    )

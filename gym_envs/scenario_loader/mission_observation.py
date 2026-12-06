@@ -152,15 +152,9 @@ def build_mission_observation_runtime_inputs(loader, mode: str, *, truth=None, i
         return inputs
 
     if truth is None:
-        try:
-            truth = loader.get_policy_agent_observation(loader.agent_id)
-        except Exception:
-            truth = None
+        truth = loader.get_policy_agent_observation(loader.agent_id)
     if inst is None:
-        try:
-            inst = loader.get_policy_instrument_state(loader.agent_id)
-        except Exception:
-            inst = None
+        inst = loader.get_policy_instrument_state(loader.agent_id)
     if truth is not None:
         route_result = loader._query_route_guidance_result(truth=truth, inst=inst)
         if route_result is not None:
@@ -185,15 +179,11 @@ def compute_mission_observation_products(loader, mode: str, *, truth=None, inst=
 
 def get_waypoint_nav_products(loader, *, truth=None, inst=None):
     if truth is None:
-        try:
-            truth = loader.get_policy_agent_observation(loader.agent_id)
-        except Exception:
+        truth = loader.get_policy_agent_observation(loader.agent_id)
+        if truth is None:
             return None
     if inst is None:
-        try:
-            inst = loader.get_policy_instrument_state(loader.agent_id)
-        except Exception:
-            inst = None
+        inst = loader.get_policy_instrument_state(loader.agent_id)
     return cached_waypoint_nav_products(loader, truth=truth, inst=inst)
 
 
@@ -250,7 +240,7 @@ def _truth_missiles_remaining(truth) -> int | None:
 def _air_combat_observed_release_count(loader, truth) -> int:
     try:
         reward_release_count = max(0, int(getattr(loader, "_air_combat_reward_release_count", 0) or 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         reward_release_count = 0
 
     current_missiles = _truth_missiles_remaining(truth)
@@ -262,14 +252,11 @@ def _air_combat_observed_release_count(loader, truth) -> int:
         initial_missiles = getattr(loader, "_air_combat_reward_prev_missiles", None)
     try:
         initial_missiles = int(initial_missiles)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         initial_missiles = int(current_missiles)
     if initial_missiles < int(current_missiles):
         initial_missiles = int(current_missiles)
-    try:
-        setattr(loader, "_air_combat_c2_roe_initial_missiles", int(initial_missiles))
-    except Exception:
-        pass
+    setattr(loader, "_air_combat_c2_roe_initial_missiles", int(initial_missiles))
 
     missile_delta_release_count = max(0, int(initial_missiles) - int(current_missiles))
     return max(int(reward_release_count), int(missile_delta_release_count))
@@ -308,11 +295,11 @@ def _air_combat_c2_roe_launch_window_open(target_track) -> bool:
         return False
     try:
         target_range_m = float(getattr(target_track, "range", 0.0))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         target_range_m = 0.0
     try:
         target_track_age_s = float(getattr(target_track, "time_since_update", 0.0))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         target_track_age_s = float("inf")
     return bool(
         np.isfinite(target_range_m)
@@ -331,27 +318,24 @@ def _air_combat_c2_roe_window_age(
 ) -> int:
     try:
         step = int(getattr(loader, "steps", 0) or 0)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         step = 0
     last_step = getattr(loader, step_attr_name, None)
     if last_step == step:
         try:
             return max(0, int(getattr(loader, attr_name, 0) or 0))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return 0
 
     previous_age = 0
     try:
         if last_step is not None and int(last_step) <= step:
             previous_age = max(0, int(getattr(loader, attr_name, 0) or 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         previous_age = 0
     age = previous_age + 1 if bool(open_now) else 0
-    try:
-        setattr(loader, attr_name, int(age))
-        setattr(loader, step_attr_name, int(step))
-    except Exception:
-        pass
+    setattr(loader, attr_name, int(age))
+    setattr(loader, step_attr_name, int(step))
     return int(age)
 
 
@@ -362,10 +346,7 @@ def _air_combat_c2_roe_age_norm(age_steps: int) -> float:
 def _air_combat_c2_roe_vector(loader, *, truth=None, inst=None, state_completion: bool = False) -> np.ndarray:
     _ = inst
     if truth is None:
-        try:
-            truth = loader.get_policy_agent_observation(loader.agent_id)
-        except Exception:
-            truth = None
+        truth = loader.get_policy_agent_observation(loader.agent_id)
     cmd_view = mission_command_view(loader)
 
     assigned_target_id = int(cmd_view.int_field("assigned_target_id", 0))
@@ -477,7 +458,7 @@ def _support_entity_ids(loader) -> list[int]:
             reference_id = int(getattr(member, "reference_entity_id", 0) or 0)
             if reference_id == agent_id or not bool(getattr(member, "is_agent", True)):
                 out.append(entity_id)
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             continue
     return out
 
@@ -488,7 +469,7 @@ def _support_has_target_track(runtime_view, support_ids: list[int], target_id: i
     for entity_id in support_ids:
         try:
             obs = observation_view.support_agent_observation(runtime_view, int(entity_id))
-        except Exception:
+        except RuntimeError:
             continue
         if _target_track(obs, int(target_id)) is not None:
             return True
@@ -504,7 +485,7 @@ def _support_received_target_report(runtime_view, support_ids: list[int], target
             try:
                 if int(getattr(msg, "entity_ref", 0)) == int(target_id):
                     return True
-            except Exception:
+            except (AttributeError, TypeError, ValueError, OverflowError):
                 continue
     return False
 
@@ -513,7 +494,7 @@ def _first_support_position(runtime_view, support_ids: list[int]) -> tuple[float
     for entity_id in support_ids:
         try:
             pos = observation_view.support_unit_position(runtime_view, int(entity_id))
-        except Exception:
+        except RuntimeError:
             continue
         if pos is None or len(pos) < 2:
             continue
@@ -524,10 +505,7 @@ def _first_support_position(runtime_view, support_ids: list[int]) -> tuple[float
 def _naval_screen_station_vector(loader, *, truth=None, inst=None) -> np.ndarray:
     _ = inst
     if truth is None:
-        try:
-            truth = loader.get_policy_agent_observation(loader.agent_id)
-        except Exception:
-            truth = None
+        truth = loader.get_policy_agent_observation(loader.agent_id)
     task = getattr(loader, "task_order", None)
     cmd_view = mission_command_view(loader)
     mission_cmd = getattr(loader, "mission_cmd", {}) if isinstance(getattr(loader, "mission_cmd", {}), dict) else {}
@@ -636,12 +614,9 @@ def _mission_observation_adapter_diagnostic(
 
 def _record_mission_observation_adapter(loader, *, mode: str, vector: np.ndarray) -> None:
     diagnostic = _mission_observation_adapter_diagnostic(mode=mode, vector=vector)
-    try:
-        setattr(loader, "_mission_observation_adapter", dict(diagnostic))
-        if str(mode).strip().lower() == MISSION_OBS_NAVAL_SCREEN_STATION_V1:
-            setattr(loader, "_naval_screen_station_v1_observation_adapter", dict(diagnostic))
-    except Exception:
-        pass
+    setattr(loader, "_mission_observation_adapter", dict(diagnostic))
+    if str(mode).strip().lower() == MISSION_OBS_NAVAL_SCREEN_STATION_V1:
+        setattr(loader, "_naval_screen_station_v1_observation_adapter", dict(diagnostic))
 
 
 def get_python_owned_mission_observation(loader, mode: str, *, truth=None, inst=None):

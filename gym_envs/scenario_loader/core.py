@@ -940,7 +940,7 @@ class ScenarioLoader:
             return None
         try:
             return self.sim.get_agent_observation(resolved_agent_id)
-        except Exception:
+        except RuntimeError:
             return None
 
     def get_policy_instrument_state(self, agent_id: int | None = None):
@@ -949,7 +949,7 @@ class ScenarioLoader:
             return None
         try:
             return self.sim.get_instrument_state(resolved_agent_id)
-        except Exception:
+        except RuntimeError:
             return None
 
     def _sync_kernel_mission_command(self) -> None:
