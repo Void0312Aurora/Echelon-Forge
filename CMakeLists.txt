@@ -938,6 +938,7 @@ set(EF_TEST_SOURCES
     src/tests/test_cuda_resident_fixed_air_cpu_reference.cpp
     src/tests/test_cuda_resident_control_preparation_cpu_reference.cpp
     src/tests/test_cuda_resident_flight_dynamics_cpu_reference.cpp
+    src/tests/test_cuda_propulsion_parity.cpp
     src/tests/test_world_batch_runtime.cpp
     src/tests/test_default_effects_model.cpp
     src/tests/test_stable_entity_identity.cpp
