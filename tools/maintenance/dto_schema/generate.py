@@ -32,9 +32,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable
-import difflib
 import functools
-import hashlib
 import importlib
 import json
 from pathlib import Path
@@ -47,6 +45,7 @@ if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
 from tools.maintenance.dto_schema import python_builder  # noqa: E402
+from tools.maintenance.generated_file_checks import diff_summary, uniform_line_ending  # noqa: E402
 from tools.maintenance.dto_schema.model import DtoSchema  # noqa: E402
 from tools.maintenance.dto_schema.schemas import SCHEMA_MODULES  # noqa: E402
 
@@ -249,40 +248,6 @@ def scan_generated_package(
   return classify_generated_files(owned, found)
 
 
-def _uniform_line_ending(content: bytes) -> str | None:
-  without_crlf = content.replace(b"\r\n", b"")
-  if b"\r" in without_crlf or b"\n" in without_crlf:
-    return None
-  return "\r\n" if b"\r\n" in content else "\n"
-
-
-def _diff_summary(path: str, actual: bytes, expected: bytes) -> str:
-  actual_lines = actual.decode("utf-8", errors="replace").splitlines()
-  expected_lines = expected.decode("utf-8", errors="replace").splitlines()
-  diff = list(
-    difflib.unified_diff(
-      actual_lines,
-      expected_lines,
-      fromfile=f"{path} (checked in)",
-      tofile=f"{path} (generated)",
-      lineterm="",
-      n=2,
-    )
-  )
-  if not diff:
-    actual_hash = hashlib.sha256(actual).hexdigest()[:12]
-    expected_hash = hashlib.sha256(expected).hexdigest()[:12]
-    return (
-      "  byte content differs (likely line endings or final newline): "
-      f"checked-in={actual_hash}, generated={expected_hash}"
-    )
-  limit = 80
-  summary = "\n".join(diff[:limit])
-  if len(diff) > limit:
-    summary += f"\n... {len(diff) - limit} additional diff lines omitted"
-  return summary
-
-
 def check_outputs(
   registrations: tuple[tuple[str, DtoSchema], ...],
   output_root: Path,
@@ -291,14 +256,14 @@ def check_outputs(
   for path, render in artifact_renderers(registrations):
     target = output_root / path
     actual = target.read_bytes() if target.is_file() else b""
-    line_ending = _uniform_line_ending(actual)
+    line_ending = uniform_line_ending(actual)
     expected = render(line_ending or "\n")
     if actual == expected:
       print(f"up-to-date: {path}")
       continue
     stale = True
     print(f"stale: {path}")
-    print(_diff_summary(path, actual, expected))
+    print(diff_summary(path, actual, expected))
   unexpected, case_mismatched = scan_generated_package(
     registrations, output_root
   )
@@ -326,7 +291,7 @@ def write_outputs(
   for path, render in artifact_renderers(registrations):
     target = output_root / path
     actual = target.read_bytes() if target.is_file() else b""
-    line_ending = _uniform_line_ending(actual)
+    line_ending = uniform_line_ending(actual)
     expected = render(line_ending or "\n")
     if target.is_file() and actual == expected:
       print(f"unchanged: {path}")
