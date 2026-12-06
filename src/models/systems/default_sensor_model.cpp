@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <numbers>
 
 namespace {
@@ -417,7 +418,7 @@ class DefaultSensorModel : public ISensorModel {
     void scan(flecs::world world, flecs::entity owner, const Transform &owner_transform,
               const Sensor &sensor, ContactList &out_contacts, double current_time) override {
 
-        auto target_query = world.query<const KeyEntity, const Transform>();
+        auto &target_query = target_query_for(world);
         const Alliance *owner_alliance = owner.get<Alliance>();
         // Environment Singleton Access
         const EnvironmentModelRef *env_ref = world.get<EnvironmentModelRef>();
@@ -693,6 +694,21 @@ class DefaultSensorModel : public ISensorModel {
             }
         });
     }
+
+  private:
+    flecs::query<const KeyEntity, const Transform> &target_query_for(flecs::world world) {
+        if (!target_query_world_ || target_query_world_->c_ptr() != world.c_ptr()) {
+            target_query_ = std::make_unique<flecs::query<const KeyEntity, const Transform>>(
+                world.query<const KeyEntity, const Transform>());
+            target_query_world_ = std::make_unique<flecs::world>(world);
+        }
+        return *target_query_;
+    }
+
+    // Keep the world alive for as long as its cached query. Member order is
+    // intentional: target_query_ is destroyed before target_query_world_.
+    std::unique_ptr<flecs::world> target_query_world_;
+    std::unique_ptr<flecs::query<const KeyEntity, const Transform>> target_query_;
 };
 
 } // namespace
