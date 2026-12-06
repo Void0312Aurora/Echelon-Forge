@@ -926,6 +926,7 @@ set(EF_TEST_SOURCES
     src/tests/test_control_surface_damage_coupling.cpp
     src/tests/test_acoustic_model.cpp
     src/tests/test_force_system.cpp
+    src/tests/test_propulsion_logistics.cpp
     src/tests/test_world_batch_backend_contract.cpp
     # Only the CUDA-resident suites without a second home stay here.  The
     # lifecycle, state, device-consumer, performance and replay translation
@@ -938,6 +939,7 @@ set(EF_TEST_SOURCES
     src/tests/test_cuda_resident_fixed_air_cpu_reference.cpp
     src/tests/test_cuda_resident_control_preparation_cpu_reference.cpp
     src/tests/test_cuda_resident_flight_dynamics_cpu_reference.cpp
+    src/tests/test_cuda_propulsion_parity.cpp
     src/tests/test_world_batch_runtime.cpp
     src/tests/test_default_effects_model.cpp
     src/tests/test_stable_entity_identity.cpp
