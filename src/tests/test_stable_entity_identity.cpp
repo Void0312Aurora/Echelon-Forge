@@ -6,6 +6,8 @@
 // bit-identity against the pre-existing private copies.
 
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/testing/simulation_kernel_composition_test_access.h"
+#include "components/combat/scoring.h"
 
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
@@ -738,10 +740,9 @@ TEST_SUITE("stable_entity_identity") {
         CHECK(control.fire_missile(control_shooter.id(), live_target.id()).is_valid());
     }
 
-    TEST_CASE("kernel: fire_naval_weapon at a dead target keeps main's accounting (P5 B1)") {
-        // Main handled a dead naval target after the draw: the shot is consumed and the call
-        // returns true with no effect. The package keeps that visible behaviour and only skips
-        // the draw, since draw_seed aborts on a non-live participant.
+    TEST_CASE("kernel: fire_naval_weapon rejects a dead target without side effects") {
+        // Track memory may retain dead ids. Admission now rejects before consuming a shot,
+        // starting cooldown, recording an event, or touching the random stream.
         auto fire_at = [](bool kill_target, int &ready_after) {
             SimulationKernel kernel;
             REQUIRE(kernel.load_database("examples/config/database"));
@@ -771,18 +772,32 @@ TEST_SUITE("stable_entity_identity") {
             if (kill_target) {
                 target.destruct();
             }
+            const auto rng_before =
+                SimulationKernelCompositionTestAccess::rng_state_for_testing(kernel);
+            const auto score_before = *shooter.get<Score>();
             const bool fired = kernel.fire_naval_weapon(shooter.id(), target_id,
                                                         static_cast<int>(NavalWeaponType::DeckGun));
             ready_after = shooter.get<NavalWeaponSystem>()->mounts.front().ready_count;
+            if (kill_target) {
+                CHECK(shooter.get<NavalWeaponSystem>()->mounts.front().last_fire_time == -1.0);
+                CHECK(shooter.get<Score>()->missiles_fired == score_before.missiles_fired);
+                CHECK(shooter.get<Score>()->hits_landed == score_before.hits_landed);
+                CHECK(shooter.get<Score>()->kills_confirmed == score_before.kills_confirmed);
+                CHECK(SimulationKernelCompositionTestAccess::rng_state_for_testing(kernel) ==
+                      rng_before);
+                const auto events = kernel.export_recent_engagement_events();
+                CHECK(events.launch_events.empty());
+                CHECK(events.effects_events.empty());
+                CHECK(events.component_damage_events.empty());
+            }
             return fired;
         };
         int ready_live = -1;
         int ready_dead = -1;
         CHECK(fire_at(false, ready_live));
-        CHECK(fire_at(true, ready_dead));
-        // The dead-target shot is consumed exactly like a live one.
-        CHECK(ready_dead == ready_live);
-        CHECK(ready_dead == 9);
+        CHECK_FALSE(fire_at(true, ready_dead));
+        CHECK(ready_live == 9);
+        CHECK(ready_dead == 10);
     }
 
     TEST_CASE("site 5 (radar detection) and site 6 (acoustic detection): seed composition "

@@ -6,23 +6,6 @@
 
 namespace naval_weapon_mounts {
 
-inline NavalWeaponMountDefinition *select_ready_vls_mount(NavalWeaponSystem *system,
-                                                          double current_time) {
-    if (!system) {
-        return nullptr;
-    }
-    for (auto &mount : system->mounts) {
-        if (mount.weapon_type != NavalWeaponType::VlsSam) continue;
-        if (mount.ready_count <= 0) continue;
-        if (mount.cooldown_s > 0.0 && mount.last_fire_time >= 0.0 &&
-            current_time - mount.last_fire_time < mount.cooldown_s) {
-            continue;
-        }
-        return &mount;
-    }
-    return nullptr;
-}
-
 inline NavalWeaponMountDefinition *
 select_ready_mount(NavalWeaponSystem *system, NavalWeaponType weapon_type, double current_time) {
     if (!system) {
@@ -39,6 +22,11 @@ select_ready_mount(NavalWeaponSystem *system, NavalWeaponType weapon_type, doubl
         return &mount;
     }
     return nullptr;
+}
+
+inline NavalWeaponMountDefinition *select_ready_vls_mount(NavalWeaponSystem *system,
+                                                          double current_time) {
+    return select_ready_mount(system, NavalWeaponType::VlsSam, current_time);
 }
 
 inline bool consume_mount_shot(NavalWeaponMountDefinition *mount, double current_time) {

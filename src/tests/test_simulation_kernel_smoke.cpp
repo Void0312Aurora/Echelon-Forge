@@ -1,11 +1,17 @@
-// Smoke tests for SimulationKernel lifecycle and basic operations.
+// Smoke tests for SimulationKernel lifecycle, basic operations, and release admission.
 //
-// These tests verify the kernel can be constructed, reset, stepped,
-// and can spawn / query units without crashing.  They are the minimum
-// safety net for the C++ engine and are intended to catch regressions
-// early — they do not attempt to validate physics or combat semantics.
+// These tests verify the kernel can be constructed, reset, stepped, and can spawn /
+// query units without crashing. Release-admission cases pin rejection ordering and
+// inventory side effects; they do not attempt to calibrate physics or combat outcomes.
 
 #include "core/engine/simulation_kernel.h"
+#include "components/basic/stable_identity.h"
+#include "components/combat/common/damage_common.h"
+#include "components/combat/common/weapon_common.h"
+#include "components/combat/health.h"
+#include "components/combat/scoring.h"
+#include "components/domains/ground/combat/weapon_ground.h"
+#include "core/interfaces/weapon_release_service.h"
 #include "core/engine/simulation_kernel_command_surface.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "runtime/composition/composition_error.h"
@@ -45,6 +51,134 @@ bool all_finite(const std::vector<double> &v) {
     }
     return true;
 }
+
+enum class ReleaseKind { AirMissile, Vls, DeckGun, Ciws, Ground };
+
+struct ReleaseAdmissionFixture {
+    SimulationKernel kernel;
+    flecs::entity shooter;
+    flecs::entity target;
+    ReleaseKind kind;
+    std::uint64_t target_id = 0;
+
+    explicit ReleaseAdmissionFixture(ReleaseKind release_kind) : kind(release_kind) {
+        REQUIRE(kernel.load_database("examples/config/database"));
+        kernel.reset(418420);
+        const bool ground = kind == ReleaseKind::Ground;
+        const bool air = kind == ReleaseKind::AirMissile;
+        if (ground) {
+            REQUIRE(kernel.load_arnis_terrain_bundle(
+                "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
+                "eastern_plain_infantry_phase1/expected"));
+        }
+        const char *unit =
+            ground ? "Ground_Infantry_Soldier_MVP" : (air ? "F-16C_Block50" : "Ship");
+        const double range = air ? 20000.0 : (ground ? 50.0 : 1000.0);
+        shooter = kernel.spawn_unit(Side::Blue, unit, 0.0, 0.0, air ? 5000.0 : 0.0, 0.0, 0.0, 0.0,
+                                    air ? 200.0 : 0.0, 0.0, 0.0);
+        target = kernel.spawn_unit(Side::Red, unit, 0.0, range, air ? 5000.0 : 0.0, 180.0, 0.0, 0.0,
+                                   0.0, 0.0, 0.0);
+        REQUIRE(shooter.is_alive());
+        REQUIRE(target.is_alive());
+        target_id = target.id();
+        shooter.set<Score>({12.0, 3, 2, 1});
+        shooter.set<Ammo>({4, 4});
+        shooter.set<WeaponCooldown>({5.0, -1.0});
+        Detection track{};
+        track.target_id = target_id;
+        track.range = range;
+        track.local_sensor_hit = true;
+        shooter.set<ContactList>({{track}});
+        if (!air && !ground) {
+            NavalWeaponMountDefinition mount{};
+            mount.mount_id = "release_test_mount";
+            mount.weapon_type = kind == ReleaseKind::Vls    ? NavalWeaponType::VlsSam
+                                : kind == ReleaseKind::Ciws ? NavalWeaponType::Ciws
+                                                            : NavalWeaponType::DeckGun;
+            mount.ready_count = 4;
+            mount.ammo_per_shot = 1;
+            mount.cooldown_s = 5.0;
+            mount.engagement_range_m = 10000.0;
+            mount.projectile_speed_mps = 800.0;
+            mount.hit_probability = 0.5;
+            mount.damage_per_hit = 10.0;
+            mount.can_intercept_missiles = kind == ReleaseKind::Ciws;
+            shooter.set<NavalWeaponSystem>({{mount}});
+        }
+    }
+
+    bool fire() {
+        switch (kind) {
+        case ReleaseKind::AirMissile:
+        case ReleaseKind::Vls:
+            return kernel.fire_missile(shooter.id(), target_id).is_alive();
+        case ReleaseKind::DeckGun:
+        case ReleaseKind::Ciws:
+            return kernel.fire_naval_weapon(shooter.id(), target_id,
+                                            static_cast<int>(kind == ReleaseKind::Ciws
+                                                                 ? NavalWeaponType::Ciws
+                                                                 : NavalWeaponType::DeckGun));
+        case ReleaseKind::Ground:
+            return kernel.fire_ground_weapon(shooter.id(), target_id,
+                                             static_cast<int>(GroundWeaponType::Rifle));
+        }
+        return false;
+    }
+
+    void check_rejected_without_side_effects() {
+        const auto rng = SimulationKernelCompositionTestAccess::rng_state_for_testing(kernel);
+        const auto score = *shooter.get<Score>();
+        const auto ammo = *shooter.get<Ammo>();
+        const auto cooldown = *shooter.get<WeaponCooldown>();
+        const auto *naval = shooter.get<NavalWeaponSystem>();
+        const auto mounts = naval ? naval->mounts : std::vector<NavalWeaponMountDefinition>{};
+        const auto *ground = shooter.get<GroundWeaponState>();
+        const auto weapons = ground ? ground->weapons : std::vector<GroundWeapon>{};
+        std::vector<std::pair<flecs::entity, bool>> stations;
+        shooter.children([&](flecs::entity child) {
+            if (const auto *munition = child.get<Munition>()) {
+                stations.emplace_back(child, munition->is_fired);
+            }
+        });
+        if (kind == ReleaseKind::AirMissile) {
+            REQUIRE_FALSE(stations.empty());
+        }
+        auto lease = kernel.acquire_world_lease();
+        const auto serial = lease.world().get<StableIdentityState>()->next_serial;
+        const auto missile_count = lease.world().count<Missile>();
+        CHECK_FALSE(fire());
+        CHECK(SimulationKernelCompositionTestAccess::rng_state_for_testing(kernel) == rng);
+        CHECK(shooter.get<Ammo>()->missiles_remaining == ammo.missiles_remaining);
+        CHECK(shooter.get<WeaponCooldown>()->last_fire_time == cooldown.last_fire_time);
+        CHECK(shooter.get<Score>()->total_reward == score.total_reward);
+        CHECK(shooter.get<Score>()->missiles_fired == score.missiles_fired);
+        CHECK(shooter.get<Score>()->hits_landed == score.hits_landed);
+        CHECK(shooter.get<Score>()->kills_confirmed == score.kills_confirmed);
+        for (std::size_t i = 0; i < mounts.size(); ++i) {
+            CHECK(shooter.get<NavalWeaponSystem>()->mounts[i].ready_count == mounts[i].ready_count);
+            CHECK(shooter.get<NavalWeaponSystem>()->mounts[i].last_fire_time ==
+                  mounts[i].last_fire_time);
+        }
+        for (std::size_t i = 0; i < weapons.size(); ++i) {
+            CHECK(shooter.get<GroundWeaponState>()->weapons[i].ammunition == weapons[i].ammunition);
+            CHECK(shooter.get<GroundWeaponState>()->weapons[i].last_fire_time_s ==
+                  weapons[i].last_fire_time_s);
+        }
+        for (const auto &[station, fired] : stations) {
+            CHECK(station.get<Munition>()->is_fired == fired);
+        }
+        CHECK(lease.world().get<StableIdentityState>()->next_serial == serial);
+        CHECK(lease.world().count<Missile>() == missile_count);
+        const auto events = kernel.export_recent_engagement_events();
+        CHECK(events.launch_events.empty());
+        CHECK(events.effects_events.empty());
+        CHECK(events.component_damage_events.empty());
+    }
+};
+
+constexpr ReleaseKind kReleaseKinds[] = {ReleaseKind::AirMissile, ReleaseKind::Vls,
+                                         ReleaseKind::DeckGun, ReleaseKind::Ciws,
+                                         ReleaseKind::Ground};
 
 } // namespace
 
@@ -571,6 +705,246 @@ TEST_SUITE("simulation_kernel_smoke") {
         CHECK(events.launch_events.front().accepted);
         CHECK(events.launch_events.front().ammo_delta == -1);
         CHECK(events.launch_events.front().spawned_munition.entity_id == launched.id());
+    }
+
+    TEST_CASE("release_admission rejects stale and unstamped tracks without side effects") {
+        for (const auto kind : kReleaseKinds) {
+            CAPTURE(static_cast<int>(kind));
+            for (bool dead : {false, true}) {
+                CAPTURE(dead);
+                ReleaseAdmissionFixture fixture(kind);
+                if (dead) {
+                    fixture.target.destruct();
+                } else {
+                    fixture.target.remove<StableEntitySerial>();
+                }
+                fixture.check_rejected_without_side_effects();
+            }
+        }
+    }
+
+    TEST_CASE("release_admission rejects self and known friendly targets") {
+        for (const auto kind : kReleaseKinds) {
+            CAPTURE(static_cast<int>(kind));
+            for (bool self : {false, true}) {
+                CAPTURE(self);
+                ReleaseAdmissionFixture fixture(kind);
+                if (self) {
+                    fixture.target_id = fixture.shooter.id();
+                    Detection track{};
+                    track.target_id = fixture.target_id;
+                    fixture.shooter.set<ContactList>({{track}});
+                } else {
+                    fixture.target.set<Alliance>({Side::Blue});
+                }
+                fixture.check_rejected_without_side_effects();
+            }
+        }
+    }
+
+    TEST_CASE("release_admission preserves neutral and unknown naval and air semantics") {
+        for (const auto kind :
+             {ReleaseKind::AirMissile, ReleaseKind::Vls, ReleaseKind::DeckGun, ReleaseKind::Ciws}) {
+            CAPTURE(static_cast<int>(kind));
+            for (const auto side : {Side::Neutral, Side::Unknown}) {
+                CAPTURE(static_cast<int>(side));
+                ReleaseAdmissionFixture fixture(kind);
+                fixture.shooter.set<Alliance>({side});
+                fixture.target.set<Alliance>({side});
+                CHECK(fixture.fire());
+            }
+        }
+    }
+
+    TEST_CASE("release_admission rejects destroyed shooters without events or random draws") {
+        for (const auto kind : kReleaseKinds) {
+            CAPTURE(static_cast<int>(kind));
+            ReleaseAdmissionFixture fixture(kind);
+            const auto rng =
+                SimulationKernelCompositionTestAccess::rng_state_for_testing(fixture.kernel);
+            fixture.shooter.destruct();
+            CHECK_FALSE(fixture.fire());
+            CHECK(SimulationKernelCompositionTestAccess::rng_state_for_testing(fixture.kernel) ==
+                  rng);
+            CHECK(fixture.kernel.export_recent_engagement_events().launch_events.empty());
+        }
+    }
+
+    TEST_CASE("release_admission consumes shared platform damage authority") {
+        for (const auto kind : kReleaseKinds) {
+            CAPTURE(static_cast<int>(kind));
+            for (int disable = 0; disable < 5; ++disable) {
+                CAPTURE(disable);
+                ReleaseAdmissionFixture fixture(kind);
+                PlatformDamageState damage{};
+                switch (disable) {
+                case 0:
+                    damage.mission_kill = true;
+                    break;
+                case 1:
+                    damage.loss_state = PlatformLossState::Lost;
+                    break;
+                case 2:
+                    damage.mission_capability = 0.25;
+                    break;
+                case 3:
+                    damage.mission_capability = std::numeric_limits<double>::quiet_NaN();
+                    break;
+                case 4:
+                    fixture.shooter.get_mut<Health>()->current_hp = 0.0;
+                    break;
+                }
+                fixture.shooter.set<PlatformDamageState>(damage);
+                fixture.check_rejected_without_side_effects();
+                // A sensor/mobility loss alone is not a firepower kill. Recover the shared
+                // release authority without changing inventory, then prove the fixture fires.
+                damage.mission_capability = 0.26;
+                damage.mission_kill = false;
+                damage.loss_state = PlatformLossState::MobilityKill;
+                damage.mobility_kill = true;
+                damage.sensor_kill = true;
+                fixture.shooter.set<PlatformDamageState>(damage);
+                fixture.shooter.get_mut<Health>()->current_hp = 100.0;
+                CHECK(fixture.fire());
+            }
+        }
+    }
+
+    TEST_CASE("release_admission VLS validates track and actual range before consumption") {
+        for (int invalid = 0; invalid < 8; ++invalid) {
+            CAPTURE(invalid);
+            ReleaseAdmissionFixture fixture(ReleaseKind::Vls);
+            auto *track = &fixture.shooter.get_mut<ContactList>()->contacts.front();
+            auto *mount = &fixture.shooter.get_mut<NavalWeaponSystem>()->mounts.front();
+            switch (invalid) {
+            case 0:
+                track->range = 10001.0;
+                break;
+            case 1:
+                fixture.target.get_mut<Transform>()->y = 10001.0;
+                break;
+            case 2:
+                track->range = std::numeric_limits<double>::quiet_NaN();
+                break;
+            case 3:
+                track->range = -1.0;
+                break;
+            case 4:
+                mount->engagement_range_m = 0.0;
+                break;
+            case 5:
+                mount->engagement_range_m = std::numeric_limits<double>::infinity();
+                break;
+            case 6:
+                fixture.target.remove<Transform>();
+                break;
+            case 7:
+                fixture.target.get_mut<Transform>()->z = std::numeric_limits<double>::quiet_NaN();
+                break;
+            }
+            fixture.check_rejected_without_side_effects();
+        }
+        ReleaseAdmissionFixture boundary(ReleaseKind::Vls);
+        boundary.target.get_mut<Transform>()->y = 10000.0;
+        boundary.shooter.get_mut<ContactList>()->contacts.front().range = 10000.0;
+        CHECK(boundary.fire());
+    }
+
+    TEST_CASE("release_admission VLS skips partial mounts and supports non-consuming mounts") {
+        for (bool consumes : {true, false}) {
+            CAPTURE(consumes);
+            ReleaseAdmissionFixture fixture(ReleaseKind::Vls);
+            auto *system = fixture.shooter.get_mut<NavalWeaponSystem>();
+            auto partial = system->mounts.front();
+            partial.mount_id = "partial";
+            partial.ready_count = 1;
+            partial.ammo_per_shot = 2;
+            auto backup = partial;
+            backup.mount_id = "backup";
+            backup.consumes_ready_count = consumes;
+            backup.ready_count = consumes ? 4 : 0;
+            system->mounts = {partial, backup};
+            REQUIRE(fixture.fire());
+            const auto &mounts = fixture.shooter.get<NavalWeaponSystem>()->mounts;
+            CHECK(mounts[0].ready_count == 1);
+            CHECK(mounts[0].last_fire_time == -1.0);
+            CHECK(mounts[1].ready_count == (consumes ? 2 : 0));
+            CHECK(mounts[1].last_fire_time == 0.0);
+            const auto events = fixture.kernel.export_recent_engagement_events();
+            REQUIRE(events.launch_events.size() == 1);
+            CHECK(events.launch_events.front().selected_launcher == "backup");
+            // The chosen mount still enforces cooldown even without counted ammunition.
+            CHECK_FALSE(fixture.fire());
+            CHECK(fixture.kernel.export_recent_engagement_events().launch_events.size() == 1);
+        }
+    }
+
+    TEST_CASE("release_admission naval auto-selection skips friendly self and stale contacts") {
+        for (bool ciws : {false, true}) {
+            CAPTURE(ciws);
+            ReleaseAdmissionFixture fixture(ciws ? ReleaseKind::Ciws : ReleaseKind::DeckGun);
+            auto &kernel = fixture.kernel;
+            const char *unit = ciws ? "Missile" : "Ship";
+            auto friendly =
+                kernel.spawn_unit(Side::Blue, unit, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            auto hostile =
+                kernel.spawn_unit(Side::Red, unit, 0.0, 1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            auto stale =
+                kernel.spawn_unit(Side::Red, unit, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            auto unstamped =
+                kernel.spawn_unit(Side::Red, unit, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            REQUIRE(friendly.is_alive());
+            REQUIRE(hostile.is_alive());
+            unstamped.remove<StableEntitySerial>();
+            std::vector<Detection> tracks;
+            for (const auto entity : {fixture.shooter, stale, unstamped, friendly, hostile}) {
+                Detection track{};
+                track.target_id = entity.id();
+                track.range = entity == hostile ? 1000.0 : 1.0;
+                tracks.push_back(track);
+            }
+            stale.destruct();
+            fixture.shooter.set<ContactList>({tracks});
+            MissionCommand mission{};
+            mission.active = true;
+            mission.authorization_to_fire = true;
+            mission.command_code = ciws ? kMissionCommandCodeNavalAutoCloseInDefense
+                                        : kMissionCommandCodeNavalSurfaceEngage;
+            fixture.shooter.set<MissionCommand>(mission);
+            const auto friendly_hp = friendly.get<Health>()->current_hp;
+            auto lease = kernel.acquire_world_lease();
+            auto *service = lease.world().get<WeaponReleaseServiceRef>()->service;
+            REQUIRE(service != nullptr);
+            CHECK(service->fire_naval_weapon_from_mission_command(fixture.shooter.id()));
+            CHECK(friendly.is_alive());
+            CHECK(friendly.get<Health>()->current_hp == friendly_hp);
+            CHECK(fixture.shooter.get<NavalWeaponSystem>()->mounts.front().ready_count == 3);
+            if (ciws) CHECK_FALSE(hostile.is_alive());
+        }
+    }
+
+    TEST_CASE("release_admission invalid explicit naval assignment does not retarget") {
+        ReleaseAdmissionFixture fixture(ReleaseKind::DeckGun);
+        fixture.target.set<Alliance>({Side::Blue});
+        auto hostile = fixture.kernel.spawn_unit(Side::Red, "Ship", 0.0, 2000.0, 0.0, 0.0, 0.0, 0.0,
+                                                 0.0, 0.0, 0.0);
+        REQUIRE(hostile.is_alive());
+        Detection track{};
+        track.target_id = hostile.id();
+        track.range = 2000.0;
+        fixture.shooter.get_mut<ContactList>()->contacts.push_back(track);
+        MissionCommand mission{};
+        mission.active = true;
+        mission.authorization_to_fire = true;
+        mission.command_code = kMissionCommandCodeNavalSurfaceEngage;
+        mission.assigned_target_id = fixture.target_id;
+        fixture.shooter.set<MissionCommand>(mission);
+        auto lease = fixture.kernel.acquire_world_lease();
+        auto *service = lease.world().get<WeaponReleaseServiceRef>()->service;
+        REQUIRE(service != nullptr);
+        CHECK_FALSE(service->fire_naval_weapon_from_mission_command(fixture.shooter.id()));
+        CHECK(fixture.kernel.export_recent_engagement_events().launch_events.empty());
+        CHECK(fixture.shooter.get<NavalWeaponSystem>()->mounts.front().ready_count == 4);
     }
 
     TEST_CASE("spawn_submarine_unit") {
