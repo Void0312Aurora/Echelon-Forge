@@ -24,8 +24,6 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-import difflib
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -43,6 +41,7 @@ from python.experiment.air_combat_matrix import (  # noqa: E402
   composed_config,
 )
 from python.experiment.matrix_projection import MatrixEntryBase  # noqa: E402
+from tools.maintenance.generated_file_checks import diff_summary, uniform_line_ending  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -190,54 +189,20 @@ def manifest_payload(matrix: str = DEFAULT_MATRIX) -> dict[str, object]:
   return payload
 
 
-def _uniform_line_ending(content: bytes) -> str | None:
-  without_crlf = content.replace(b"\r\n", b"")
-  if b"\r" in without_crlf or b"\n" in without_crlf:
-    return None
-  return "\r\n" if b"\r\n" in content else "\n"
-
-
-def _diff_summary(path: str, actual: bytes, expected: bytes) -> str:
-  actual_lines = actual.decode("utf-8", errors="replace").splitlines()
-  expected_lines = expected.decode("utf-8", errors="replace").splitlines()
-  diff = list(
-    difflib.unified_diff(
-      actual_lines,
-      expected_lines,
-      fromfile=f"{path} (checked in)",
-      tofile=f"{path} (generated)",
-      lineterm="",
-      n=2,
-    )
-  )
-  if not diff:
-    actual_hash = hashlib.sha256(actual).hexdigest()[:12]
-    expected_hash = hashlib.sha256(expected).hexdigest()[:12]
-    return (
-      "  byte content differs (likely line endings or final newline): "
-      f"checked-in={actual_hash}, generated={expected_hash}"
-    )
-  limit = 80
-  summary = "\n".join(diff[:limit])
-  if len(diff) > limit:
-    summary += f"\n... {len(diff) - limit} additional diff lines omitted"
-  return summary
-
-
 def check_outputs(output_root: Path, matrix: str = DEFAULT_MATRIX) -> int:
   spec = MATRIX_SPECS[matrix]
   stale = False
   for entry in spec.entries():
     target = output_root / entry.output_path
     actual = target.read_bytes() if target.is_file() else b""
-    line_ending = _uniform_line_ending(actual)
+    line_ending = uniform_line_ending(actual)
     expected = render_entry_bytes(entry, line_ending or "\n", spec.composed_config)
     if actual == expected:
       print(f"up-to-date: {entry.output_path}")
       continue
     stale = True
     print(f"stale: {entry.output_path}")
-    print(_diff_summary(entry.output_path, actual, expected))
+    print(diff_summary(entry.output_path, actual, expected))
   return 1 if stale else 0
 
 
@@ -246,7 +211,7 @@ def write_outputs(output_root: Path, matrix: str = DEFAULT_MATRIX) -> int:
   for entry in spec.entries():
     target = output_root / entry.output_path
     actual = target.read_bytes() if target.is_file() else b""
-    line_ending = _uniform_line_ending(actual)
+    line_ending = uniform_line_ending(actual)
     expected = render_entry_bytes(entry, line_ending or "\n", spec.composed_config)
     if target.is_file() and actual == expected:
       print(f"unchanged: {entry.output_path}")
