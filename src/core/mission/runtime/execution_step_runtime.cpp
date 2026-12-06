@@ -4,31 +4,29 @@
 
 namespace {
 
-void add_reward_term(double value, double* total) {
+void add_reward_term(double value, double *total) {
     if (total == nullptr) {
         return;
     }
     *total += value;
 }
 
-}  // namespace
+} // namespace
 
-ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepRuntimeInputs& inputs) {
+ExecutionStepRuntimeProducts
+compute_execution_step_runtime(const ExecutionStepRuntimeInputs &inputs) {
     ExecutionStepRuntimeProducts out{};
     out.valid = true;
 
     out.safety = compute_safety_runtime(inputs.safety);
-    if (out.safety.crash_penalty != 0.0) {
+    // Safety owns the terminal decision, independently of configured reward values.
+    out.terminated = out.safety.terminated;
+    out.status3 = out.safety.status_flag;
+    out.reason_code = out.safety.reason_code;
+    if (out.safety.early_return || out.safety.reason_code == TerminationReasonCode::CrashHealth) {
         add_reward_term(out.safety.crash_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
-        out.final_reason_code = finalize_termination_reason(
-            out.reason_code,
-            out.terminated,
-            inputs.truncated,
-            out.status3
-        );
+        out.final_reason_code = finalize_termination_reason(out.reason_code, out.terminated,
+                                                            inputs.truncated, out.status3);
         return out;
     }
 
@@ -42,15 +40,9 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
     }
     if (out.safety.failfast_penalty != 0.0) {
         add_reward_term(out.safety.failfast_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
     }
     if (out.safety.gear_collapse_penalty != 0.0) {
         add_reward_term(out.safety.gear_collapse_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
     }
     if (out.safety.off_runway_penalty != 0.0) {
         add_reward_term(out.safety.off_runway_penalty, &out.compiled_reward_total);
@@ -60,9 +52,6 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
     }
     if (out.safety.off_runway_terminate_penalty != 0.0) {
         add_reward_term(out.safety.off_runway_terminate_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
     }
 
     if (inputs.has_approach) {
@@ -99,10 +88,7 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
         out.objective_evaluated = true;
         for (size_t idx = 0; idx < inputs.objectives.size(); ++idx) {
             ConditionalObjectiveProducts products = evaluate_conditional_objective(
-                inputs.objectives[idx],
-                inputs.objective_inputs,
-                inputs.objective_shaping
-            );
+                inputs.objectives[idx], inputs.objective_inputs, inputs.objective_shaping);
             out.objective_status_count = products.status_count;
             if (products.status_count >= 1) {
                 out.status0 = products.status0;
@@ -119,7 +105,8 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
             out.objective = products;
             out.matched_objective_index = static_cast<int>(idx);
             add_reward_term(out.objective.success_runway_cross_penalty, &out.compiled_reward_total);
-            add_reward_term(out.objective.success_ground_track_error_penalty, &out.compiled_reward_total);
+            add_reward_term(out.objective.success_ground_track_error_penalty,
+                            &out.compiled_reward_total);
             add_reward_term(out.objective.objective_bonus, &out.compiled_reward_total);
             out.terminated = true;
             out.status3 = 1.0;
@@ -128,11 +115,7 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
         }
     }
 
-    out.final_reason_code = finalize_termination_reason(
-        out.reason_code,
-        out.terminated,
-        inputs.truncated,
-        out.status3
-    );
+    out.final_reason_code =
+        finalize_termination_reason(out.reason_code, out.terminated, inputs.truncated, out.status3);
     return out;
 }

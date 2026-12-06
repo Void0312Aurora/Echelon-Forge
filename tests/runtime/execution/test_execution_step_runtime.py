@@ -63,6 +63,124 @@ class ExecutionStepRuntimeTests(unittest.TestCase):
     self.assertFalse(bool(out.waypoint_evaluated))
     self.assertFalse(bool(out.objective_evaluated))
 
+  def test_gear_collapse_excludes_later_runway_terms(self) -> None:
+    for penalty in (-500.0, 0.0):
+      with self.subTest(gear_collapse_penalty=penalty):
+        inputs = ef_py.ExecutionStepRuntimeInputs()
+        inputs.safety.survival_reward = 0.02
+        inputs.safety.gear_collapsed = True
+        inputs.safety.gear_collapse_penalty = penalty
+        inputs.safety.runway_surface_phase = True
+        inputs.safety.on_runway_task = False
+        inputs.safety.off_runway_penalty = -1.0
+        inputs.safety.gear_stress = 0.5
+        inputs.safety.gear_stress_penalty_weight = -10.0
+        inputs.safety.speed_mps = 50.0
+        inputs.safety.off_runway_terminate_speed = 40.0
+        inputs.safety.off_runway_steps = 3
+        inputs.safety.off_runway_terminate_grace_s = 0.10
+        inputs.safety.time_step_s = 0.05
+        inputs.safety.off_runway_terminate_penalty = -200.0
+        inputs.has_waypoint = True
+        inputs.waypoint.valid = True
+        inputs.waypoint.dist_m = 0.0
+        inputs.waypoint.waypoint_radius_m = 100.0
+        inputs.waypoint_episode_success = True
+        inputs.waypoint_episode_success_bonus = 600.0
+        inputs.has_objectives = True
+
+        out = ef_py.compute_execution_step_runtime(inputs)
+        self.assertTrue(bool(out.terminated))
+        self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.GearCollapse)
+        self.assertEqual(out.final_reason_code, ef_py.TerminationReasonCode.GearCollapse)
+        self.assertEqual(float(out.status3), -1.0)
+        self.assertEqual(float(out.safety.gear_collapse_penalty), penalty)
+        self.assertEqual(float(out.safety.off_runway_penalty), 0.0)
+        self.assertEqual(float(out.safety.gear_stress_penalty), 0.0)
+        self.assertEqual(float(out.safety.off_runway_terminate_penalty), 0.0)
+        self.assertFalse(bool(out.waypoint_evaluated))
+        self.assertFalse(bool(out.objective_evaluated))
+        self.assertAlmostEqual(float(out.compiled_reward_total), penalty + 0.02, places=6)
+
+  def test_off_runway_terms_and_grace_window_survive_composition(self) -> None:
+    for penalty in (-200.0, 0.0):
+      for steps in (2, 3):
+        with self.subTest(off_runway_terminate_penalty=penalty, steps=steps):
+          inputs = ef_py.ExecutionStepRuntimeInputs()
+          inputs.safety.survival_reward = 0.02
+          inputs.safety.runway_surface_phase = True
+          inputs.safety.on_runway_task = False
+          inputs.safety.off_runway_penalty = -1.0
+          inputs.safety.gear_stress = 0.5
+          inputs.safety.gear_stress_penalty_weight = -10.0
+          inputs.safety.speed_mps = 50.0
+          inputs.safety.off_runway_terminate_speed = 40.0
+          inputs.safety.off_runway_steps = steps
+          inputs.safety.off_runway_terminate_grace_s = 0.10
+          inputs.safety.time_step_s = 0.05
+          inputs.safety.off_runway_terminate_penalty = penalty
+
+          out = ef_py.compute_execution_step_runtime(inputs)
+          terminated = steps > 2
+          reason = (ef_py.TerminationReasonCode.OffRunwayTerminate if terminated
+                    else ef_py.TerminationReasonCode.Running)
+          self.assertEqual(bool(out.terminated), terminated)
+          self.assertEqual(out.reason_code, reason)
+          self.assertEqual(out.final_reason_code, reason)
+          self.assertEqual(float(out.status3), -1.0 if terminated else 0.0)
+          self.assertEqual(float(out.safety.off_runway_penalty), -1.0)
+          self.assertEqual(float(out.safety.gear_stress_penalty), -5.0)
+          self.assertEqual(float(out.safety.off_runway_terminate_penalty),
+                           penalty if terminated else 0.0)
+          self.assertAlmostEqual(float(out.compiled_reward_total),
+                                 -5.98 + (penalty if terminated else 0.0), places=6)
+
+  def test_zero_safety_terminal_penalties_preserve_reason_and_skip_success(self) -> None:
+    cases = (
+      ("finite_state_valid", False, ef_py.TerminationReasonCode.NanGuard, False),
+      ("health", 0.0, ef_py.TerminationReasonCode.CrashHealth, False),
+      ("aoa_abs_deg", 60.0, ef_py.TerminationReasonCode.FailfastDeepStall, True),
+      ("roll_abs_deg", 140.0, ef_py.TerminationReasonCode.FailfastInvertedLowAlt, True),
+      ("pitch_abs_deg", 90.0, ef_py.TerminationReasonCode.FailfastExtremePitch, True),
+    )
+    for field, value, reason, approach_evaluated in cases:
+      with self.subTest(reason=reason):
+        inputs = ef_py.ExecutionStepRuntimeInputs()
+        inputs.safety.survival_reward = 0.02
+        inputs.safety.crash_penalty = 0.0
+        inputs.safety.failfast_penalty = 0.0
+        inputs.safety.airborne = True
+        inputs.safety.aoa_valid = True
+        inputs.safety.stall_penalty_weight = 0.0
+        setattr(inputs.safety, field, value)
+        inputs.has_approach = True
+        inputs.approach.valid = True
+        inputs.approach.ils_valid = True
+        inputs.approach.ils_loc_dev = 0.0
+        inputs.approach.ils_gs_dev = 0.0
+        inputs.approach.capture_bonus = 5.0
+        inputs.approach.capture_localizer_band = 0.2
+        inputs.approach.capture_glideslope_band = 0.2
+        inputs.has_waypoint = True
+        inputs.waypoint.valid = True
+        inputs.waypoint.dist_m = 0.0
+        inputs.waypoint.waypoint_radius_m = 100.0
+        inputs.waypoint_episode_success = True
+        inputs.waypoint_episode_success_bonus = 600.0
+        inputs.has_objectives = True
+        inputs.truncated = True
+
+        out = ef_py.compute_execution_step_runtime(inputs)
+        self.assertTrue(bool(out.terminated))
+        self.assertEqual(out.reason_code, reason)
+        self.assertEqual(out.final_reason_code, reason)
+        self.assertEqual(float(out.status3), -1.0)
+        self.assertEqual(bool(out.approach_evaluated), approach_evaluated)
+        self.assertFalse(bool(out.waypoint_evaluated))
+        self.assertFalse(bool(out.objective_evaluated))
+        self.assertAlmostEqual(float(out.compiled_reward_total),
+                               5.02 if approach_evaluated else 0.0, places=6)
+
   def test_waypoint_success_has_priority_over_objectives(self) -> None:
     inputs = ef_py.ExecutionStepRuntimeInputs()
     inputs.safety.finite_state_valid = True
@@ -421,6 +539,33 @@ class ObjectiveRuntimeTests(unittest.TestCase):
     self.assertTrue(bool(products.unknown_property))
     self.assertEqual(int(products.status_count), 0)
 
+  def test_empty_conditional_objective_is_inactive(self) -> None:
+    spec = ef_py.ConditionalObjectiveSpec()
+    spec.reward_bonus = 1500.0
+
+    products = ef_py.evaluate_conditional_objective(
+      spec, ef_py.ConditionalObjectiveInputs(), ef_py.ObjectiveShapingConfig())
+    self.assertTrue(bool(products.valid))
+    self.assertFalse(bool(products.matched))
+    self.assertEqual(int(products.status_count), 0)
+    self.assertAlmostEqual(float(products.objective_bonus), 0.0, places=6)
+
+  def test_empty_conditional_objective_does_not_terminate_execution_step(self) -> None:
+    inputs = ef_py.ExecutionStepRuntimeInputs()
+    inputs.safety.finite_state_valid = True
+    inputs.safety.health = 100.0
+    inputs.safety.survival_reward = 0.02
+    inputs.has_objectives = True
+    spec = ef_py.ConditionalObjectiveSpec()
+    spec.reward_bonus = 1500.0
+    inputs.objectives = [spec]
+
+    out = ef_py.compute_execution_step_runtime(inputs)
+    self.assertTrue(bool(out.objective_evaluated))
+    self.assertFalse(bool(out.terminated))
+    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.Running)
+    self.assertAlmostEqual(float(out.compiled_reward_total), 0.02, places=6)
+
 
 class TerminationRuntimeTests(unittest.TestCase):
   def test_nan_guard_returns_early_failure(self) -> None:
@@ -437,7 +582,7 @@ class TerminationRuntimeTests(unittest.TestCase):
     self.assertAlmostEqual(float(out.crash_penalty), -321.0, places=6)
     self.assertAlmostEqual(float(out.nan_guard_marker), 1.0, places=6)
 
-  def test_gear_collapse_overrides_failfast_reason_but_keeps_penalty_terms(self) -> None:
+  def test_first_terminal_reason_and_penalty_win_on_same_tick(self) -> None:
     inputs = ef_py.SafetyRuntimeInputs()
     inputs.finite_state_valid = True
     inputs.health = 100.0
@@ -448,14 +593,82 @@ class TerminationRuntimeTests(unittest.TestCase):
     inputs.failfast_penalty = -50.0
     inputs.gear_collapsed = True
     inputs.gear_collapse_penalty = -500.0
+    inputs.runway_surface_phase = True
+    inputs.on_runway_task = False
+    inputs.off_runway_penalty = -1.0
+    inputs.gear_stress = 0.5
+    inputs.gear_stress_penalty_weight = -10.0
+    inputs.off_runway_terminate_speed = 40.0
+    inputs.speed_mps = 50.0
+    inputs.off_runway_steps = 3
+    inputs.off_runway_terminate_grace_s = 0.10
+    inputs.time_step_s = 0.05
+    inputs.off_runway_terminate_penalty = -200.0
 
     out = ef_py.compute_safety_runtime(inputs)
     self.assertTrue(bool(out.valid))
     self.assertTrue(bool(out.terminated))
-    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.GearCollapse)
+    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.FailfastDeepStall)
     self.assertAlmostEqual(float(out.failfast_penalty), -50.0, places=6)
-    self.assertAlmostEqual(float(out.gear_collapse_penalty), -500.0, places=6)
+    self.assertAlmostEqual(float(out.gear_collapse_penalty), 0.0, places=6)
+    self.assertAlmostEqual(float(out.off_runway_penalty), 0.0, places=6)
+    self.assertAlmostEqual(float(out.gear_stress_penalty), 0.0, places=6)
+    self.assertAlmostEqual(float(out.off_runway_terminate_penalty), 0.0, places=6)
     self.assertAlmostEqual(float(out.survival), 0.02, places=6)
+
+  def test_execution_step_applies_only_first_terminal_penalty(self) -> None:
+    inputs = ef_py.ExecutionStepRuntimeInputs()
+    inputs.safety.finite_state_valid = True
+    inputs.safety.health = 100.0
+    inputs.safety.airborne = True
+    inputs.safety.aoa_valid = True
+    inputs.safety.aoa_abs_deg = 60.0
+    inputs.safety.stall_penalty_weight = 0.0
+    inputs.safety.off_runway_penalty = -1.0
+    inputs.safety.gear_stress = 0.5
+    inputs.safety.gear_stress_penalty_weight = -10.0
+    inputs.safety.failfast_penalty = -50.0
+    inputs.safety.gear_collapsed = True
+    inputs.safety.gear_collapse_penalty = -500.0
+    inputs.safety.runway_surface_phase = True
+    inputs.safety.on_runway_task = False
+    inputs.safety.off_runway_terminate_speed = 40.0
+    inputs.safety.speed_mps = 50.0
+    inputs.safety.off_runway_steps = 3
+    inputs.safety.off_runway_terminate_grace_s = 0.10
+    inputs.safety.time_step_s = 0.05
+    inputs.safety.off_runway_terminate_penalty = -200.0
+
+    out = ef_py.compute_execution_step_runtime(inputs)
+    self.assertTrue(bool(out.terminated))
+    self.assertEqual(out.reason_code, ef_py.TerminationReasonCode.FailfastDeepStall)
+    self.assertAlmostEqual(float(out.compiled_reward_total), -49.99, places=6)
+
+  def test_stall_and_overload_clips_are_symmetric(self) -> None:
+    inputs = ef_py.SafetyRuntimeInputs()
+    inputs.finite_state_valid = True
+    inputs.health = 100.0
+    inputs.airborne = True
+    inputs.aoa_valid = True
+    inputs.aoa_abs_deg = 25.0
+    inputs.stall_threshold_deg = 15.0
+    inputs.stall_penalty_weight = 2.0
+    inputs.stall_penalty_clip = 3.0
+    inputs.curr_alt_agl_m = 10.0
+    inputs.g_abs = 10.0
+    inputs.overload_g_threshold = 6.0
+    inputs.overload_penalty_weight = 2.0
+    inputs.overload_penalty_clip = 4.0
+
+    out = ef_py.compute_safety_runtime(inputs)
+    self.assertAlmostEqual(float(out.stall_penalty), 3.0, places=6)
+    self.assertAlmostEqual(float(out.overload_penalty), 4.0, places=6)
+
+    inputs.stall_penalty_weight = -2.0
+    inputs.overload_penalty_weight = -2.0
+    out = ef_py.compute_safety_runtime(inputs)
+    self.assertAlmostEqual(float(out.stall_penalty), -3.0, places=6)
+    self.assertAlmostEqual(float(out.overload_penalty), -4.0, places=6)
 
   def test_off_runway_termination_respects_grace_window(self) -> None:
     inputs = ef_py.SafetyRuntimeInputs()

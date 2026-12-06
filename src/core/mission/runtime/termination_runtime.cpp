@@ -38,8 +38,9 @@ SafetyRuntimeProducts compute_safety_runtime(const SafetyRuntimeInputs &inputs) 
     if (inputs.airborne && inputs.aoa_valid && inputs.aoa_abs_deg > inputs.stall_threshold_deg) {
         double stall_term =
             inputs.stall_penalty_weight * (inputs.aoa_abs_deg - inputs.stall_threshold_deg);
-        if (inputs.stall_penalty_clip > 0.0 && stall_term < -inputs.stall_penalty_clip) {
-            stall_term = -inputs.stall_penalty_clip;
+        if (inputs.stall_penalty_clip > 0.0) {
+            stall_term =
+                clamp_value(stall_term, -inputs.stall_penalty_clip, inputs.stall_penalty_clip);
         }
         out.stall_penalty = stall_term;
     }
@@ -48,8 +49,9 @@ SafetyRuntimeProducts compute_safety_runtime(const SafetyRuntimeInputs &inputs) 
         inputs.g_abs > inputs.overload_g_threshold) {
         double overload_term =
             inputs.overload_penalty_weight * (inputs.g_abs - inputs.overload_g_threshold);
-        if (inputs.overload_penalty_clip > 0.0 && overload_term < -inputs.overload_penalty_clip) {
-            overload_term = -inputs.overload_penalty_clip;
+        if (inputs.overload_penalty_clip > 0.0) {
+            overload_term = clamp_value(overload_term, -inputs.overload_penalty_clip,
+                                        inputs.overload_penalty_clip);
         }
         out.overload_penalty = overload_term;
     }
@@ -71,17 +73,22 @@ SafetyRuntimeProducts compute_safety_runtime(const SafetyRuntimeInputs &inputs) 
         out.reason_code = TerminationReasonCode::FailfastExtremePitch;
     }
 
-    if (inputs.gear_collapsed) {
+    // Terminal causes are evaluated in declaration order.  Once one has fired,
+    // leave its reason and penalty intact; a later cause on the same tick must
+    // not overwrite the reason or add a second terminal penalty.
+    if (!out.terminated && inputs.gear_collapsed) {
         out.gear_collapse_penalty = inputs.gear_collapse_penalty;
         out.terminated = true;
         out.status_flag = -1.0;
         out.reason_code = TerminationReasonCode::GearCollapse;
-    } else if (inputs.runway_surface_phase && (!inputs.on_runway_task)) {
+    }
+
+    if (!out.terminated && inputs.runway_surface_phase && (!inputs.on_runway_task)) {
         out.off_runway_penalty = inputs.off_runway_penalty;
         if (inputs.gear_stress > 0.1) {
             out.gear_stress_penalty = inputs.gear_stress * inputs.gear_stress_penalty_weight;
         }
-        if (inputs.off_runway_terminate_speed > 0.0 &&
+        if (!out.terminated && inputs.off_runway_terminate_speed > 0.0 &&
             inputs.speed_mps >= inputs.off_runway_terminate_speed) {
             const double dt = mission_runtime::resolve_termination_dt(inputs.time_step_s);
             const int grace_steps =
