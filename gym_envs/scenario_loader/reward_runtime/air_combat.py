@@ -500,7 +500,7 @@ def _header_event_id(value: Any) -> int:
             continue
         try:
             parsed = int(getattr(owner, field, 0) or 0)
-        except Exception:
+        except (TypeError, ValueError):
             parsed = 0
         if parsed > 0:
             return parsed
@@ -519,7 +519,7 @@ def _header_target_id(value: Any) -> int:
 def _finite_attr(value: Any, field: str, default: float = 0.0) -> float:
     try:
         parsed = float(getattr(value, field, default) or default)
-    except Exception:
+    except (TypeError, ValueError):
         return float(default)
     return parsed if math.isfinite(parsed) else float(default)
 
@@ -536,7 +536,7 @@ def _parse_platform_damage_delta(value: Any) -> dict[str, float]:
             continue
         try:
             parsed = float(raw)
-        except Exception:
+        except (TypeError, ValueError):
             continue
         if not math.isfinite(parsed):
             continue
@@ -680,7 +680,7 @@ def _float_state_map(values: Any, field_names: tuple[str, ...]) -> dict[str, flo
             break
         try:
             parsed = float(raw_values[idx])
-        except Exception:
+        except (IndexError, KeyError, TypeError, ValueError):
             continue
         if math.isfinite(parsed):
             out[field] = parsed
@@ -1040,7 +1040,7 @@ def _last_weapon_chain_state(loader: Any) -> dict[str, Any]:
     if len(values) > weapon_idx:
         try:
             weapon_select_id = max(0, int(round(float(values[weapon_idx]))))
-        except Exception:
+        except (IndexError, KeyError, TypeError, ValueError):
             weapon_select_id = 0
     return {
         "radar_active": _flag("radar_active"),
@@ -1322,7 +1322,7 @@ def _apply_damage_fact_shaping(
 
     try:
         system_delta = float(fact.get("system_health_delta", 0.0) or 0.0)
-    except Exception:
+    except (IndexError, KeyError, TypeError, ValueError):
         system_delta = 0.0
     if math.isfinite(system_delta):
         magnitude = max(0.0, -system_delta)
@@ -1480,7 +1480,7 @@ def combat_entity_terminal_state(loader: Any, sim: Any, entity_id: int) -> dict[
     if sim is not None and entity_id > 0 and hasattr(sim, "is_unit_active"):
         try:
             active = bool(observation_view.unit_active(sim, entity_id))
-        except Exception:
+        except (TypeError, ValueError):
             active = False
 
     state: dict[str, Any] = {

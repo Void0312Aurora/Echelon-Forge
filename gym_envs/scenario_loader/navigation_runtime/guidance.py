@@ -110,7 +110,7 @@ def query_route_guidance_result(loader, truth=None, inst=None):
         return None
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (IndexError, KeyError, TypeError, ValueError):
         cmd_code = 0
     if cmd_code != 3:
         return None
@@ -199,11 +199,11 @@ def current_route_target_altitude_m(loader, *, truth=None, inst=None) -> float |
 def command_tracking_error_deg(loader, inst, truth_heading_deg: float) -> float:
     try:
         tgt = float(loader.mission_cmd.get("target_heading", 0.0))
-    except Exception:
+    except (IndexError, KeyError, TypeError, ValueError):
         tgt = 0.0
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (IndexError, KeyError, TypeError, ValueError):
         cmd_code = 0
     ground_track = loader._instrument_scalar(inst, "ground_track", 30)
     return float(
@@ -298,7 +298,7 @@ def compute_waypoint_guidance_state(loader, truth=None, inst=None):
 def active_waypoint_arrival_products(loader):
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (IndexError, KeyError, TypeError, ValueError):
         cmd_code = 0
     if cmd_code != 3 or not loader.waypoints or loader.agent_id is None:
         return None
@@ -422,7 +422,7 @@ def active_waypoint_turn_relief_activation(loader, cfg: dict, truth=None, inst=N
         return 0.0
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (IndexError, KeyError, TypeError, ValueError):
         cmd_code = 0
     if cmd_code != 3:
         return 0.0
@@ -483,7 +483,7 @@ def apply_waypoint_guidance_update(loader, *, truth=None, inst=None) -> None:
         return
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (IndexError, KeyError, TypeError, ValueError):
         cmd_code = 0
     if loader.waypoints and cmd_code == 3:
         idx = int(getattr(loader, "waypoint_idx", 0))

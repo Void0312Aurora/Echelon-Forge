@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -245,6 +246,7 @@ struct UnitDefinition {
     HitboxConfig damage_model;
     bool has_aircraft_vulnerability = false;
     AircraftVulnerabilityProfile aircraft_vulnerability;
+    std::shared_ptr<const AircraftVulnerabilityProfile> shared_aircraft_vulnerability;
 
     // Legacy Inline Components (Backwards Compat)
     Health health;

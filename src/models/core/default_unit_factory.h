@@ -1609,7 +1609,11 @@ class DefaultUnitFactory : public IUnitFactory {
         if (!def.damage_model.hitboxes.empty()) {
             e.set<HitboxConfig>(def.damage_model);
             if (def.has_aircraft_vulnerability) {
-                e.set<AircraftVulnerabilityProfile>(def.aircraft_vulnerability);
+                e.set<AircraftVulnerabilityProfileRef>(
+                    {def.shared_aircraft_vulnerability
+                         ? def.shared_aircraft_vulnerability
+                         : std::make_shared<AircraftVulnerabilityProfile>(
+                               def.aircraft_vulnerability)});
             }
 
             SystemHealth initial_health;
@@ -1663,7 +1667,11 @@ class DefaultUnitFactory : public IUnitFactory {
             HitboxConfig generated = generate_default_hitboxes(def.airframe);
             e.set<HitboxConfig>(generated);
             if (def.has_aircraft_vulnerability) {
-                e.set<AircraftVulnerabilityProfile>(def.aircraft_vulnerability);
+                e.set<AircraftVulnerabilityProfileRef>(
+                    {def.shared_aircraft_vulnerability
+                         ? def.shared_aircraft_vulnerability
+                         : std::make_shared<AircraftVulnerabilityProfile>(
+                               def.aircraft_vulnerability)});
             }
 
             SystemHealth initial_health;

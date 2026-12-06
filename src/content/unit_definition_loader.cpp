@@ -1577,6 +1577,7 @@ void parse_aircraft_vulnerability_json_fields(
     const VulnerabilityEvidenceDescriptorMap *vulnerability_descriptors) {
     def.has_aircraft_vulnerability = false;
     def.aircraft_vulnerability = {};
+    def.shared_aircraft_vulnerability.reset();
     if (dm.contains("vulnerability") && dm["vulnerability"].is_object()) {
         const auto &vuln = dm["vulnerability"];
         def.has_aircraft_vulnerability = true;
@@ -1639,6 +1640,8 @@ void parse_aircraft_vulnerability_json_fields(
             vuln.value("near_miss_scale", def.aircraft_vulnerability.near_miss_scale);
         def.aircraft_vulnerability.direct_hit_scale =
             vuln.value("direct_hit_scale", def.aircraft_vulnerability.direct_hit_scale);
+        def.shared_aircraft_vulnerability =
+            std::make_shared<AircraftVulnerabilityProfile>(def.aircraft_vulnerability);
     }
 }
 
@@ -1890,7 +1893,8 @@ bool validate_jammer_json_fields(const nlohmann::json &jammer, std::string *erro
             "finite and greater than 0")) {
         return false;
     }
-    if (!validate_number("drfm_range_offset_m", [](double) { return true; }, "finite")) {
+    if (!validate_number(
+            "drfm_range_offset_m", [](double) { return true; }, "finite")) {
         return false;
     }
     if (jammer.contains("max_continuous_transmit_s") || jammer.contains("cooldown_s")) {

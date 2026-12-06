@@ -375,7 +375,12 @@ SimulationKernel::debug_get_aircraft_vulnerability_evidence_state(uint64_t entit
         return {};
     }
 
-    const AircraftVulnerabilityProfile *profile = e.get<AircraftVulnerabilityProfile>();
+    const AircraftVulnerabilityProfile *profile = nullptr;
+    if (const auto *ref = e.get<AircraftVulnerabilityProfileRef>(); ref && ref->profile) {
+        profile = ref->profile.get();
+    } else {
+        profile = e.get<AircraftVulnerabilityProfile>();
+    }
     if (!profile) {
         return {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     }
@@ -398,7 +403,12 @@ SimulationKernel::debug_get_aircraft_vulnerability_authority_state(uint64_t enti
         return {};
     }
 
-    const AircraftVulnerabilityProfile *profile = e.get<AircraftVulnerabilityProfile>();
+    const AircraftVulnerabilityProfile *profile = nullptr;
+    if (const auto *ref = e.get<AircraftVulnerabilityProfileRef>(); ref && ref->profile) {
+        profile = ref->profile.get();
+    } else {
+        profile = e.get<AircraftVulnerabilityProfile>();
+    }
     if (!profile) {
         return {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     }

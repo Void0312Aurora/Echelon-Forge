@@ -169,6 +169,31 @@ uint64_t spawn_from_request(SimulationKernel &world, const WorldSpawnRequest &re
     return entity.id();
 }
 
+void collect_broadphase_key_entities(const std::vector<std::unique_ptr<SimulationKernel>> &worlds,
+                                     std::vector<WorldBatchInteractionEntity> &entities,
+                                     std::vector<std::vector<uint64_t>> &ids_by_world,
+                                     double &max_entity_radius_m,
+                                     std::size_t &max_entities_per_world) {
+    for (std::size_t world_index = 0; world_index < worlds.size(); ++world_index) {
+        auto world_lease = worlds[world_index]->acquire_world_lease();
+        auto query = world_lease.world().query<const KeyEntity, const Transform>();
+        int local_index = 0;
+        query.each([&](flecs::entity entity, const KeyEntity &key, const Transform &transform) {
+            WorldBatchInteractionEntity packed{};
+            packed.world_index = static_cast<int>(world_index);
+            packed.local_index = local_index++;
+            packed.x = transform.x;
+            packed.y = transform.y;
+            packed.z = transform.z;
+            packed.bounding_radius_m = entity_bounding_radius_m(entity, key.type);
+            max_entity_radius_m = std::max(max_entity_radius_m, packed.bounding_radius_m);
+            entities.push_back(packed);
+            ids_by_world[world_index].push_back(entity.id());
+        });
+        max_entities_per_world = std::max(max_entities_per_world, ids_by_world[world_index].size());
+    }
+}
+
 } // namespace
 
 std::function<std::jthread(std::function<void()>)>
@@ -724,6 +749,7 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
                 event.event_time_s = recorded.event_time_s;
                 event.selected_launcher = recorded.selected_launcher;
                 event.selected_munition = recorded.selected_munition;
+                event.ammo_delta = recorded.ammo_delta;
                 event.cooldown_delta_s = recorded.cooldown_delta_s;
             }
             event.spawned_munition = EngagementEntityRef{
@@ -946,25 +972,8 @@ WorldBatchRuntime::get_sensor_candidate_ids_batch(const std::vector<WorldEntityR
     double range_hint_m = 5000.0;
     double max_entity_radius_m = 0.0;
     std::size_t max_entities_per_world = 0;
-    for (std::size_t world_index = 0; world_index < worlds_.size(); ++world_index) {
-        const auto &world = checked_world(world_index);
-        auto world_lease = world.acquire_world_lease();
-        auto query = world_lease.world().query<const KeyEntity, const Transform>();
-        int local_index = 0;
-        query.each([&](flecs::entity entity, const KeyEntity &key, const Transform &transform) {
-            WorldBatchInteractionEntity packed{};
-            packed.world_index = static_cast<int>(world_index);
-            packed.local_index = local_index++;
-            packed.x = transform.x;
-            packed.y = transform.y;
-            packed.z = transform.z;
-            packed.bounding_radius_m = entity_bounding_radius_m(entity, key.type);
-            max_entity_radius_m = std::max(max_entity_radius_m, packed.bounding_radius_m);
-            entities.push_back(packed);
-            ids_by_world[world_index].push_back(entity.id());
-        });
-        max_entities_per_world = std::max(max_entities_per_world, ids_by_world[world_index].size());
-    }
+    collect_broadphase_key_entities(worlds_, entities, ids_by_world, max_entity_radius_m,
+                                    max_entities_per_world);
 
     for (const auto &ref : refs) {
         WorldBatchInteractionQuery query{};
@@ -978,10 +987,17 @@ WorldBatchRuntime::get_sensor_candidate_ids_batch(const std::vector<WorldEntityR
                 query.y = transform->y;
                 query.z = transform->z;
             }
+            double max_sensor_range_m = 0.0;
             if (const auto *sensor = entity.get<Sensor>()) {
-                query.range_m = std::max(0.0, sensor->max_range);
-                range_hint_m = std::max(range_hint_m, query.range_m);
+                max_sensor_range_m = std::max(max_sensor_range_m, sensor->max_range);
             }
+            if (const auto *mounted = entity.get<MountedSensors>()) {
+                for (const auto &mount : mounted->mounts) {
+                    max_sensor_range_m = std::max(max_sensor_range_m, mount.sensor.max_range);
+                }
+            }
+            query.range_m = max_sensor_range_m;
+            range_hint_m = std::max(range_hint_m, query.range_m);
         }
         queries.push_back(query);
     }
@@ -1010,25 +1026,8 @@ WorldBatchRuntime::get_visual_candidate_ids_batch(const std::vector<WorldEntityR
     const double range_hint_m = std::max(1000.0, range_m);
     double max_entity_radius_m = 0.0;
     std::size_t max_entities_per_world = 0;
-    for (std::size_t world_index = 0; world_index < worlds_.size(); ++world_index) {
-        const auto &world = checked_world(world_index);
-        auto world_lease = world.acquire_world_lease();
-        auto query = world_lease.world().query<const KeyEntity, const Transform>();
-        int local_index = 0;
-        query.each([&](flecs::entity entity, const KeyEntity &key, const Transform &transform) {
-            WorldBatchInteractionEntity packed{};
-            packed.world_index = static_cast<int>(world_index);
-            packed.local_index = local_index++;
-            packed.x = transform.x;
-            packed.y = transform.y;
-            packed.z = transform.z;
-            packed.bounding_radius_m = entity_bounding_radius_m(entity, key.type);
-            max_entity_radius_m = std::max(max_entity_radius_m, packed.bounding_radius_m);
-            entities.push_back(packed);
-            ids_by_world[world_index].push_back(entity.id());
-        });
-        max_entities_per_world = std::max(max_entities_per_world, ids_by_world[world_index].size());
-    }
+    collect_broadphase_key_entities(worlds_, entities, ids_by_world, max_entity_radius_m,
+                                    max_entities_per_world);
 
     for (const auto &ref : refs) {
         WorldBatchInteractionQuery query{};
@@ -1127,7 +1126,8 @@ WorldBatchRuntime::get_comm_candidate_ids_batch(const std::vector<WorldEntityRef
         ids.erase(std::remove(ids.begin(), ids.end(), refs[idx].entity_id), ids.end());
         ids.erase(std::remove_if(ids.begin(), ids.end(),
                                  [&](uint64_t candidate_id) {
-                                     if (owner_link == nullptr || owner_alliance == nullptr) {
+                                     if (owner_link == nullptr || !owner_link->active ||
+                                         owner_alliance == nullptr) {
                                          return true;
                                      }
                                      const auto candidate = flecs_world.entity(candidate_id);

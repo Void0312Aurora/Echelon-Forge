@@ -11,6 +11,7 @@ namespace runtime::contracts {
 // Friend access carrier for SimulationKernel private state serialization.
 struct NativeWorldStateCodec {
     [[nodiscard]] static std::string serialize_world(SimulationKernel &kernel);
+    [[nodiscard]] static std::string serialize_world_locked(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_world(SimulationKernel &kernel,
                                             const std::vector<std::uint8_t> &payload);
     [[nodiscard]] static std::string serialize_rng(SimulationKernel &kernel);

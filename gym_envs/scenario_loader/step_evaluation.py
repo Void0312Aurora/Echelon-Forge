@@ -111,7 +111,7 @@ def build_step_evaluation_inputs(
     def _finite(x) -> bool:
         try:
             return math.isfinite(float(x))
-        except Exception:
+        except (TypeError, ValueError):
             return False
 
     finite_state_valid = all(
@@ -134,6 +134,18 @@ def build_step_evaluation_inputs(
             curr_aoa,
             curr_roll,
             curr_g,
+            *(
+                (
+                    getattr(inst_obj, "ias_mps", 0.0),
+                    getattr(inst_obj, "alt_baro_m", 0.0),
+                    getattr(inst_obj, "alt_radar_m", 0.0),
+                    getattr(inst_obj, "aoa_deg", 0.0),
+                    getattr(inst_obj, "roll_deg", 0.0),
+                    getattr(inst_obj, "g_load_normal", 1.0),
+                )
+                if inst_obj is not None
+                else ()
+            ),
         )
     )
 
@@ -190,19 +202,19 @@ def build_step_evaluation_inputs(
 
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (TypeError, ValueError):
         cmd_code = 0
     landing_mode = str(loader.mission_cmd.get("landing_mode", "")).strip().lower()
     is_landing_task = bool(is_landing_command_code(cmd_code) or landing_mode)
     # Deferred: profile dispatch stays python.rl-resident (see I24/I27).
     from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
 
-    naval_runtime_profile = tasking_profile_for_loader(loader) is resolve_tasking_profile("naval")
+    air_runtime_profile = tasking_profile_for_loader(loader) is resolve_tasking_profile("air")
     runway_surface_phase = bool(on_ground) if is_landing_task else bool(preliftoff)
     on_runway_task = bool(on_paved) if runway_surface_phase else False
     if on_runway_geom is not None:
         on_runway_task = bool(on_runway_geom) if runway_surface_phase else False
-    if naval_runtime_profile:
+    if not air_runtime_profile:
         runway_surface_phase = False
         on_runway_task = False
     next_off_runway_steps = int(getattr(loader, "off_runway_steps", 0)) + 1 if runway_surface_phase and (not on_runway_task) else 0
@@ -239,7 +251,7 @@ def build_step_evaluation_inputs(
             ils_loc = float(ils_vec[1])
             ils_gs = float(ils_vec[2])
             ils_dme = float(ils_vec[3])
-        except Exception:
+        except (IndexError, TypeError, ValueError):
             ils_valid = 0.0
             ils_loc = 0.0
             ils_gs = 0.0
@@ -266,7 +278,7 @@ def build_step_evaluation_inputs(
                 turn_relief_activation=float(waypoint_turn_relief_activation),
             )
 
-        if not naval_runtime_profile:
+        if air_runtime_profile:
             shaping_inputs = loader._build_flight_shaping_runtime_inputs(
                 cfg,
                 steps=int(steps),
@@ -332,7 +344,7 @@ def build_step_evaluation_inputs(
         "runway_surface_phase": bool(runway_surface_phase),
         "on_runway_task": bool(on_runway_task),
         "next_off_runway_steps": int(next_off_runway_steps),
-        "domain_flight_shaping_enabled": not bool(naval_runtime_profile),
+        "domain_flight_shaping_enabled": bool(air_runtime_profile),
         "waypoint_turn_relief_activation": float(waypoint_turn_relief_activation),
         "waypoint_state": waypoint_state,
         "objective_inputs": objective_inputs,

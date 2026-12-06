@@ -250,7 +250,7 @@ def _truth_missiles_remaining(truth) -> int | None:
 def _air_combat_observed_release_count(loader, truth) -> int:
     try:
         reward_release_count = max(0, int(getattr(loader, "_air_combat_reward_release_count", 0) or 0))
-    except Exception:
+    except (TypeError, ValueError):
         reward_release_count = 0
 
     current_missiles = _truth_missiles_remaining(truth)
@@ -262,7 +262,7 @@ def _air_combat_observed_release_count(loader, truth) -> int:
         initial_missiles = getattr(loader, "_air_combat_reward_prev_missiles", None)
     try:
         initial_missiles = int(initial_missiles)
-    except Exception:
+    except (TypeError, ValueError):
         initial_missiles = int(current_missiles)
     if initial_missiles < int(current_missiles):
         initial_missiles = int(current_missiles)
@@ -308,11 +308,11 @@ def _air_combat_c2_roe_launch_window_open(target_track) -> bool:
         return False
     try:
         target_range_m = float(getattr(target_track, "range", 0.0))
-    except Exception:
+    except (TypeError, ValueError):
         target_range_m = 0.0
     try:
         target_track_age_s = float(getattr(target_track, "time_since_update", 0.0))
-    except Exception:
+    except (TypeError, ValueError):
         target_track_age_s = float("inf")
     return bool(
         np.isfinite(target_range_m)
@@ -331,7 +331,7 @@ def _air_combat_c2_roe_window_age(
 ) -> int:
     try:
         step = int(getattr(loader, "steps", 0) or 0)
-    except Exception:
+    except (TypeError, ValueError):
         step = 0
     last_step = getattr(loader, step_attr_name, None)
     if last_step == step:
