@@ -18,11 +18,12 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
     out.valid = true;
 
     out.safety = compute_safety_runtime(inputs.safety);
-    if (out.safety.crash_penalty != 0.0) {
+    // Safety owns the terminal decision, independently of configured reward values.
+    out.terminated = out.safety.terminated;
+    out.status3 = out.safety.status_flag;
+    out.reason_code = out.safety.reason_code;
+    if (out.safety.early_return || out.safety.reason_code == TerminationReasonCode::CrashHealth) {
         add_reward_term(out.safety.crash_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
         out.final_reason_code = finalize_termination_reason(
             out.reason_code,
             out.terminated,
@@ -42,15 +43,9 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
     }
     if (out.safety.failfast_penalty != 0.0) {
         add_reward_term(out.safety.failfast_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
     }
     if (out.safety.gear_collapse_penalty != 0.0) {
         add_reward_term(out.safety.gear_collapse_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
     }
     if (out.safety.off_runway_penalty != 0.0) {
         add_reward_term(out.safety.off_runway_penalty, &out.compiled_reward_total);
@@ -60,9 +55,6 @@ ExecutionStepRuntimeProducts compute_execution_step_runtime(const ExecutionStepR
     }
     if (out.safety.off_runway_terminate_penalty != 0.0) {
         add_reward_term(out.safety.off_runway_terminate_penalty, &out.compiled_reward_total);
-        out.terminated = true;
-        out.status3 = out.safety.status_flag;
-        out.reason_code = out.safety.reason_code;
     }
 
     if (inputs.has_approach) {

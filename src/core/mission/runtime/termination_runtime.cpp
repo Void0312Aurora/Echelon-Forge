@@ -83,7 +83,7 @@ SafetyRuntimeProducts compute_safety_runtime(const SafetyRuntimeInputs &inputs) 
         out.reason_code = TerminationReasonCode::GearCollapse;
     }
 
-    if (inputs.runway_surface_phase && (!inputs.on_runway_task)) {
+    if (!out.terminated && inputs.runway_surface_phase && (!inputs.on_runway_task)) {
         out.off_runway_penalty = inputs.off_runway_penalty;
         if (inputs.gear_stress > 0.1) {
             out.gear_stress_penalty = inputs.gear_stress * inputs.gear_stress_penalty_weight;
