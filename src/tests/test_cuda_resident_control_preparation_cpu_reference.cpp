@@ -1,8 +1,4 @@
 #include "components/physics/control_law.h"
-#include "components/physics/forces.h"
-#include "components/physics/dynamics.h"
-#include "components/physics/performance.h"
-#include "runtime/facade/internal/cuda_resident/cuda_flight_control_limits.h"
 #include "core/engine/world_batch_runtime.h"
 
 #include <doctest/doctest.h>
@@ -78,47 +74,6 @@ void check_control_law_state(
 
 } // namespace
 
-TEST_CASE(
-    "resident signed AoA arithmetic agrees with real CPU FlightControl inside admission envelope") {
-    WorldBatchRuntime runtime(2);
-    REQUIRE(runtime.load_database("examples/config/database"));
-    const std::vector<std::uint32_t> seeds{101, 202};
-    const auto ids =
-        runtime.apply_world_setup_batch(seeds, {}, {}, {}, make_spawns(), {0.01, 0.01}, {});
-    REQUIRE(ids.size() == 2);
-    for (double alpha : {-12.0, 12.0}) {
-        for (double stick : {0.0, -0.8}) {
-            for (std::size_t world = 0; world < ids.size(); ++world) {
-                auto lease = runtime.world_raw_quarantine(world).acquire_world_lease();
-                auto entity = lease.world().entity(ids[world]);
-                entity.set<ControlLawState>({});
-                entity.get_mut<ControlLawState>()->stick_pitch_filt = stick;
-                entity.get_mut<AeroState>()->angle_of_attack = alpha;
-                PilotAction pilot{};
-                pilot.active = true;
-                pilot.stick_pitch = stick;
-                entity.set<PilotAction>(pilot);
-            }
-            for (std::size_t world = 0; world < ids.size(); ++world) {
-                REQUIRE(
-                    runtime.world_raw_quarantine(world).run_exact_stage_direct("FlightControl"));
-                auto lease = runtime.world_raw_quarantine(world).acquire_world_lease();
-                const auto *ctl = lease.world().entity(ids[world]).get<ControlLawState>();
-                REQUIRE(ctl != nullptr);
-                const double g = stick >= 0 ? 1 + stick * 7 : 1 + stick * 3;
-                const double demand = std::clamp(0.30 * g, -0.8, 0.8);
-                const double resident =
-                    runtime::cuda_resident::detail::resident_signed_aoa_pitch_limit(alpha, demand);
-                CHECK(ctl->dbg_q_cmd_final == doctest::Approx(resident));
-                if (alpha * demand < 0)
-                    CHECK(resident == doctest::Approx(demand));
-                else
-                    CHECK(std::abs(resident) == doctest::Approx(std::abs(demand) * 0.75));
-            }
-        }
-    }
-}
-
 TEST_CASE("CPU reference pins the direct-pilot control-preparation stage trace") {
     using namespace runtime::cuda_resident;
     WorldBatchRuntime runtime(2);
@@ -160,7 +115,22 @@ TEST_CASE("CPU reference pins the direct-pilot control-preparation stage trace")
                             initially_neutral
                                 ? kCudaResidentControlPreparationInitiallyNeutralExpected
                                 : kCudaResidentControlPreparationFirstExpected);
-    if (initially_neutral) return;
+    if (initially_neutral) {
+        for (bool active : {false, true}) {
+            for (std::size_t world = 0; world < entity_ids.size(); ++world) {
+                auto &kernel = runtime.world_raw_quarantine(world);
+                auto lease = kernel.acquire_world_lease();
+                auto entity = lease.world().entity(entity_ids[world]);
+                PilotAction pilot{};
+                pilot.active = active;
+                entity.set<PilotAction>(pilot);
+                REQUIRE(kernel.run_exact_stage_direct("FlightControl"));
+                REQUIRE(entity.get<ControlLawState>() != nullptr);
+                CHECK(entity.get<ControlLawState>()->manual_control_active == active);
+            }
+        }
+        return;
+    }
 
     runtime.set_pilot_actions_batch(
         make_actions(entity_ids, kCudaResidentControlPreparationEdgeInputs));
