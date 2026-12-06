@@ -39,8 +39,8 @@ SafetyRuntimeProducts compute_safety_runtime(const SafetyRuntimeInputs &inputs) 
         double stall_term =
             inputs.stall_penalty_weight * (inputs.aoa_abs_deg - inputs.stall_threshold_deg);
         if (inputs.stall_penalty_clip > 0.0) {
-            stall_term = clamp_value(
-                stall_term, -inputs.stall_penalty_clip, inputs.stall_penalty_clip);
+            stall_term =
+                clamp_value(stall_term, -inputs.stall_penalty_clip, inputs.stall_penalty_clip);
         }
         out.stall_penalty = stall_term;
     }
@@ -50,8 +50,8 @@ SafetyRuntimeProducts compute_safety_runtime(const SafetyRuntimeInputs &inputs) 
         double overload_term =
             inputs.overload_penalty_weight * (inputs.g_abs - inputs.overload_g_threshold);
         if (inputs.overload_penalty_clip > 0.0) {
-            overload_term = clamp_value(
-                overload_term, -inputs.overload_penalty_clip, inputs.overload_penalty_clip);
+            overload_term = clamp_value(overload_term, -inputs.overload_penalty_clip,
+                                        inputs.overload_penalty_clip);
         }
         out.overload_penalty = overload_term;
     }
