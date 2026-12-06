@@ -41,18 +41,21 @@ double saturate_flight_shaping_value(double value) {
 
 void saturate_flight_shaping_products(FlightShapingRuntimeProducts &products) {
     products.altitude_progress = saturate_flight_shaping_value(products.altitude_progress);
-    products.low_alt_descent_penalty = saturate_flight_shaping_value(products.low_alt_descent_penalty);
+    products.low_alt_descent_penalty =
+        saturate_flight_shaping_value(products.low_alt_descent_penalty);
     products.speed_progress = saturate_flight_shaping_value(products.speed_progress);
     products.speed_regress = saturate_flight_shaping_value(products.speed_regress);
     products.stationary_penalty = saturate_flight_shaping_value(products.stationary_penalty);
     products.liftoff_bonus = saturate_flight_shaping_value(products.liftoff_bonus);
     products.rotation_reward = saturate_flight_shaping_value(products.rotation_reward);
-    products.rotation_overpitch_penalty = saturate_flight_shaping_value(products.rotation_overpitch_penalty);
+    products.rotation_overpitch_penalty =
+        saturate_flight_shaping_value(products.rotation_overpitch_penalty);
     products.gear_up_bonus = saturate_flight_shaping_value(products.gear_up_bonus);
     products.roll_stability = saturate_flight_shaping_value(products.roll_stability);
     products.heading_error_penalty = saturate_flight_shaping_value(products.heading_error_penalty);
     products.heading_hold_bonus = saturate_flight_shaping_value(products.heading_hold_bonus);
-    products.altitude_error_penalty = saturate_flight_shaping_value(products.altitude_error_penalty);
+    products.altitude_error_penalty =
+        saturate_flight_shaping_value(products.altitude_error_penalty);
     products.altitude_hold_bonus = saturate_flight_shaping_value(products.altitude_hold_bonus);
     products.speed_error_penalty = saturate_flight_shaping_value(products.speed_error_penalty);
     products.speed_hold_bonus = saturate_flight_shaping_value(products.speed_hold_bonus);
@@ -62,13 +65,20 @@ void saturate_flight_shaping_products(FlightShapingRuntimeProducts &products) {
     products.beta_abs_penalty = saturate_flight_shaping_value(products.beta_abs_penalty);
     products.g_deviation_penalty = saturate_flight_shaping_value(products.g_deviation_penalty);
     products.speed_reward = saturate_flight_shaping_value(products.speed_reward);
-    products.runway_centerline_m_penalty = saturate_flight_shaping_value(products.runway_centerline_m_penalty);
-    products.runway_centerline_penalty = saturate_flight_shaping_value(products.runway_centerline_penalty);
-    products.runway_centerline_barrier = saturate_flight_shaping_value(products.runway_centerline_barrier);
-    products.departure_centerline_m_penalty = saturate_flight_shaping_value(products.departure_centerline_m_penalty);
-    products.departure_centerline_reward = saturate_flight_shaping_value(products.departure_centerline_reward);
-    products.departure_track_error_penalty = saturate_flight_shaping_value(products.departure_track_error_penalty);
-    products.departure_track_reward = saturate_flight_shaping_value(products.departure_track_reward);
+    products.runway_centerline_m_penalty =
+        saturate_flight_shaping_value(products.runway_centerline_m_penalty);
+    products.runway_centerline_penalty =
+        saturate_flight_shaping_value(products.runway_centerline_penalty);
+    products.runway_centerline_barrier =
+        saturate_flight_shaping_value(products.runway_centerline_barrier);
+    products.departure_centerline_m_penalty =
+        saturate_flight_shaping_value(products.departure_centerline_m_penalty);
+    products.departure_centerline_reward =
+        saturate_flight_shaping_value(products.departure_centerline_reward);
+    products.departure_track_error_penalty =
+        saturate_flight_shaping_value(products.departure_track_error_penalty);
+    products.departure_track_reward =
+        saturate_flight_shaping_value(products.departure_track_reward);
     products.alignment_reward = saturate_flight_shaping_value(products.alignment_reward);
 }
 
@@ -141,8 +151,8 @@ WaypointRewardProducts compute_waypoint_reward_terms(const WaypointRewardInputs 
             arrived = true;
         } else if (inputs.has_guidance && inputs.leg_len_m > 1.0e-6) {
             if ((!inputs.passed_fix) && inputs.dist_m <= inputs.sequence_gate_m &&
-                       std::abs(inputs.xtk_m) <= inputs.sequence_gate_m &&
-                       inputs.dtg_m <= std::max(inputs.lead_turn_m, 0.0)) {
+                std::abs(inputs.xtk_m) <= inputs.sequence_gate_m &&
+                inputs.dtg_m <= std::max(inputs.lead_turn_m, 0.0)) {
                 arrived = true;
             } else if (inputs.passed_fix &&
                        inputs.dist_m <=
