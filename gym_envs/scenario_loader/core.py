@@ -940,8 +940,10 @@ class ScenarioLoader:
             return None
         try:
             return self.sim.get_agent_observation(resolved_agent_id)
-        except RuntimeError:
-            return None
+        except RuntimeError as exc:
+            if str(exc) == "SimulationKernel::get_agent_observation cannot be used after shutdown":
+                return None
+            raise
 
     def get_policy_instrument_state(self, agent_id: int | None = None):
         resolved_agent_id = self.agent_id if agent_id is None else agent_id
@@ -949,8 +951,10 @@ class ScenarioLoader:
             return None
         try:
             return self.sim.get_instrument_state(resolved_agent_id)
-        except RuntimeError:
-            return None
+        except RuntimeError as exc:
+            if str(exc) == "SimulationKernel::get_instrument_state cannot be used after shutdown":
+                return None
+            raise
 
     def _sync_kernel_mission_command(self) -> None:
         _sync_kernel_mission_command_impl(self)
