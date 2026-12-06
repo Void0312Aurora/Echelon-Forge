@@ -26,7 +26,8 @@ struct Sensor {
     double range_noise_std;      // Range noise std-dev (m)
     double track_memory_s;       // Track memory retention (s)
     double aspect_influence;     // [0,1] influence of target aspect on detection
-    double doppler_notch_width;  // m/s relative velocity notch (0=disable)
+    double doppler_notch_width;  // m/s target radial ground-clutter notch, air look-down radar only
+                                 // (0=disable)
     double reference_snr_db;     // SNR at reference_range_m/reference_rcs_m2
     double reference_range_m;    // SNR calibration range
     double reference_rcs_m2;     // SNR calibration RCS

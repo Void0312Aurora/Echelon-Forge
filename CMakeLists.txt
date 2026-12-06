@@ -944,6 +944,7 @@ set(EF_TEST_SOURCES
     src/tests/test_air_ew_jamming.cpp
     src/tests/test_air_ew_rf_contract.cpp
     src/tests/test_air_ew_esm.cpp
+    src/tests/test_sensor_scan_boundaries.cpp
     src/tests/test_air_ew_native.cpp
     src/tests/test_simulation_kernel_rng_stream.cpp
     src/tests/test_native_world_state_codec.cpp

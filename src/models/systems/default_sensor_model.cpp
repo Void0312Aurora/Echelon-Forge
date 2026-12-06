@@ -425,7 +425,12 @@ class DefaultSensorModel : public ISensorModel {
         target_query.each([&](flecs::entity target_e, const KeyEntity & /*key*/,
                               const Transform &target_t) {
             if (target_e == owner) return;
-            if (sensor.max_range <= 0.0 || sensor.detection_prob <= 0.0) return;
+            if (sensor.max_range <= 0.0) return;
+            const auto *decoy = target_e.get<Decoy>();
+            if (sensor.type == static_cast<int>(SensorType::Radar) && decoy &&
+                decoy->kind == DecoyKind::Flare) {
+                return; // An IR flare has no modeled radar-scattering signature.
+            }
 
             if (owner_alliance) {
                 const Alliance *target_alliance = target_e.get<Alliance>();
@@ -448,7 +453,13 @@ class DefaultSensorModel : public ISensorModel {
             double effective_max_range = sensor.max_range + maritime_bonus_m;
             double max_sq = effective_max_range * effective_max_range;
 
-            if (dist_sq > max_sq) return;
+            const bool radar = sensor.type == static_cast<int>(SensorType::Radar);
+            // One-way illumination has its own envelope; a return/contact is
+            // still limited by the radar's two-way range below.
+            const double illumination_range_m = sensor.max_range * 1.5;
+            if (dist_sq >
+                std::max(max_sq, radar ? illumination_range_m * illumination_range_m : 0.0))
+                return;
             double dist = std::sqrt(dist_sq);
 
             if (!within_smooth_earth_horizon(sensor, owner_transform, target_e, target_t,
@@ -498,6 +509,12 @@ class DefaultSensorModel : public ISensorModel {
             double rel_bearing = normalize_angle_deg(bearing_nav_deg - owner_transform.heading);
 
             if (std::abs(rel_bearing) <= sensor.fov_deg / 2.0) {
+                if (radar) {
+                    // LOS, horizon and beam admission are shared, but neither
+                    // return probability nor self-protection jamming gates RWR.
+                    append_rwr_detection_from_radar(sensor, owner, target_e, dist, false);
+                }
+                if (dist_sq > max_sq || sensor.detection_prob <= 0.0) return;
                 double range_ratio =
                     std::clamp(dist / std::max(1.0, effective_max_range), 0.0, 1.0);
                 double range_power = (sensor.range_power > 0.0) ? sensor.range_power : 1.0;
@@ -533,10 +550,16 @@ class DefaultSensorModel : public ISensorModel {
                     double v_rel_z = target_v->vz - owner_v->vz;
 
                     v_closing = -(v_rel_x * rx + v_rel_y * ry + v_rel_z * rz);
-
-                    double notch_width =
-                        sensor.doppler_notch_width > 0.0 ? sensor.doppler_notch_width : 25.0;
-                    if (std::abs(v_closing) < notch_width) {
+                }
+                // The authored positive width admits an air look-down Doppler
+                // clutter notch. Zero disables it; maritime and non-RF sensors
+                // must never inherit a pulse-Doppler attenuation proxy.
+                if (radar &&
+                    sensor.environment_domain == static_cast<int>(SensorEnvironmentDomain::Air) &&
+                    sensor.doppler_notch_width > 0.0 && dz < 0.0 && target_v && dist > 1.0) {
+                    const double target_radial_ground_mps =
+                        (target_v->vx * dx + target_v->vy * dy + target_v->vz * dz) / dist;
+                    if (std::abs(target_radial_ground_mps) < sensor.doppler_notch_width) {
                         doppler_factor = 0.1;
                     }
                 }
@@ -654,9 +677,7 @@ class DefaultSensorModel : public ISensorModel {
 
                 const bool bearing_only =
                     sensor.bearing_only || sensor.type == static_cast<int>(SensorType::ESM);
-                if (sensor.type == static_cast<int>(SensorType::Radar)) {
-                    append_rwr_detection_from_radar(sensor, owner, target_e, dist, false);
-                } else if (sensor.type == static_cast<int>(SensorType::ESM)) {
+                if (sensor.type == static_cast<int>(SensorType::ESM)) {
                     if (!append_esm_detection_from_emitter(owner, target_e, sensor, dist,
                                                            normalize_angle_deg(noisy_bearing),
                                                            current_time)) {
