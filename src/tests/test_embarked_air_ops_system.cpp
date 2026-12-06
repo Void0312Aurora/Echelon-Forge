@@ -183,6 +183,29 @@ TEST_SUITE("embarked_air_ops_system") {
         CHECK_FALSE(rig.helo.get<NavalCommandIntent>()->active);
     }
 
+    TEST_CASE(
+        "small recovery envelope observes incoming deck approach before altitude maintenance") {
+        EmbarkedRig rig;
+        rig.airborne();
+        rig.order(32);
+        SUBCASE("legacy recovery") {}
+        SUBCASE("typed recovery") {
+            auto *command = rig.host.get_mut<NavalCommandIntent>();
+            command->command_code = 0;
+            command->recover_helo = true;
+        }
+        rig.host.get_mut<Transform>()->z = 0;
+        rig.host.get_mut<EmbarkedAirOps>()->recover_range_m = 50;
+        rig.helo.set<Transform>({100, 200, 51});
+        rig.step();
+        CHECK(rig.host.get<EmbarkedAirOps>()->helo_airborne);
+        rig.helo.set<Transform>({100, 200, 50});
+        rig.step();
+        CHECK_FALSE(rig.host.get<EmbarkedAirOps>()->helo_airborne);
+        CHECK(rig.helo.get<Transform>()->z == 0);
+        CHECK(rig.helo.get<GroundState>()->on_ground);
+    }
+
     TEST_CASE("invalid recovery envelopes do not snap the helicopter") {
         for (double range : {-1.0, std::numeric_limits<double>::quiet_NaN(),
                              std::numeric_limits<double>::infinity()}) {

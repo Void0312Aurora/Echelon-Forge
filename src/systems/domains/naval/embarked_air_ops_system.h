@@ -97,6 +97,9 @@ inline void register_embarked_air_ops_system(flecs::world &ecs) {
                         continue;
                     }
 
+                    // Admit recovery against guidance's incoming position,
+                    // before token airborne altitude maintenance changes it.
+                    const Transform incoming_helo_transform = *helo_transform;
                     if (state.helo_airborne) {
                         if (helo_transform->z < state.launch_altitude_m * 0.5) {
                             helo_transform->z = state.launch_altitude_m;
@@ -160,7 +163,7 @@ inline void register_embarked_air_ops_system(flecs::world &ecs) {
                         // waits until the aircraft enters the configured 3D host envelope.
                         if (!state.helo_airborne || !std::isfinite(state.recover_range_m) ||
                             state.recover_range_m < 0.0 ||
-                            !(embarked_distance_m(*helo_transform, host_transform[i]) <=
+                            !(embarked_distance_m(incoming_helo_transform, host_transform[i]) <=
                               state.recover_range_m)) {
                             continue;
                         }
