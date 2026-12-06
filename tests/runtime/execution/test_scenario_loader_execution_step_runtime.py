@@ -371,6 +371,74 @@ class ScenarioLoaderExecutionStepRuntimeParityTests(unittest.TestCase):
     loader.update_nonhierarchical_behaviors(truth=truth, inst=inst, sync_to_kernel=False)
     self.assertAlmostEqual(float(loader.mission_cmd["target_altitude"]), expected_altitude, places=6)
 
+  def test_ground_profile_disables_aircraft_runway_and_flight_shaping(self) -> None:
+    scenario = _takeoff_shaping_scenario()
+    scenario["tasking_profile"] = "ground"
+
+    sim = ef_py.SimulationKernel()
+    self.assertTrue(sim.load_database(resolve_repo_path("examples", "config", "database")))
+    loader = ScenarioLoader(sim)
+    agent_id = loader.load_scenario_data(scenario, seed=13)
+    self.assertIsNotNone(agent_id)
+
+    truth = sim.get_agent_observation(int(agent_id))
+    inst = sim.get_instrument_state(int(agent_id))
+    inst_vec, _contacts, _rwr = ef_py.compute_execution_observation_runtime_numpy(
+      inst, truth, 0.0, 0.0, 0.0, 0.0, 10, 4
+    )
+    step_inputs = loader._build_step_evaluation_inputs(
+      truth=truth,
+      inst_obj=inst,
+      inst_vec=np.asarray(inst_vec, dtype=np.float32),
+      ils_vec=np.zeros((4,), dtype=np.float32),
+      steps=1,
+      max_steps=loader.get_max_steps(),
+      mission_obs_mode=None,
+    )
+
+    self.assertFalse(bool(step_inputs["runway_surface_phase"]))
+    self.assertFalse(bool(step_inputs["on_runway_task"]))
+    self.assertFalse(bool(step_inputs["domain_flight_shaping_enabled"]))
+    self.assertIsNone(step_inputs["shaping_inputs"])
+
+  def test_nan_guard_checks_raw_instrument_state_before_observation_sanitization(self) -> None:
+    sim = ef_py.SimulationKernel()
+    self.assertTrue(sim.load_database(resolve_repo_path("examples", "config", "database")))
+    loader = ScenarioLoader(sim)
+    agent_id = loader.load_scenario_data(copy.deepcopy(_takeoff_shaping_scenario()), seed=29)
+    self.assertIsNotNone(agent_id)
+    truth = sim.get_agent_observation(int(agent_id))
+
+    instrument_fields = (
+      ("ias", 0),
+      ("alt_baro", 2),
+      ("alt_radar", 3),
+      ("aoa", 5),
+      ("roll", 8),
+      ("g_load", 10),
+    )
+    for field_name, vector_index in instrument_fields:
+      with self.subTest(field=field_name):
+        inst = sim.get_instrument_state(int(agent_id))
+        setattr(inst, field_name, math.nan)
+        inst_vec, _contacts, _rwr = ef_py.compute_execution_observation_runtime_numpy(
+          inst, truth, 0.0, 0.0, 0.0, 0.0, 10, 4
+        )
+        inst_vec = np.asarray(inst_vec, dtype=np.float32)
+        self.assertEqual(float(inst_vec[vector_index]), 0.0)
+
+        step_inputs = loader._build_step_evaluation_inputs(
+          truth=truth,
+          inst_obj=inst,
+          inst_vec=inst_vec,
+          ils_vec=np.zeros((4,), dtype=np.float32),
+          steps=1,
+          max_steps=loader.get_max_steps(),
+          mission_obs_mode=None,
+        )
+        self.assertFalse(bool(step_inputs["finite_state_valid"]))
+        self.assertFalse(bool(step_inputs["safety_inputs"].finite_state_valid))
+
   def test_prepare_step_evaluation_requires_compiled_episode_runtime(self) -> None:
     sim = ef_py.SimulationKernel()
     self.assertTrue(sim.load_database(resolve_repo_path("examples", "config", "database")))
