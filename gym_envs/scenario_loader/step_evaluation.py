@@ -114,6 +114,21 @@ def build_step_evaluation_inputs(
         except Exception:
             return False
 
+    raw_instrument_values = ()
+    if inst_obj is not None:
+        # The compiled observation projection replaces non-finite instrument
+        # values with zero. NanGuard must inspect the source state before that
+        # projection so sanitization cannot turn an invalid simulation state
+        # into an apparently healthy one.
+        raw_instrument_values = (
+            getattr(inst_obj, "ias", curr_ias),
+            getattr(inst_obj, "alt_baro", float(inst_vec[2])),
+            getattr(inst_obj, "alt_radar", float(inst_vec[3])),
+            getattr(inst_obj, "aoa", curr_aoa),
+            getattr(inst_obj, "roll", curr_roll),
+            getattr(inst_obj, "g_load", curr_g),
+        )
+
     finite_state_valid = all(
         _finite(v)
         for v in (
@@ -134,6 +149,7 @@ def build_step_evaluation_inputs(
             curr_aoa,
             curr_roll,
             curr_g,
+            *raw_instrument_values,
         )
     )
 
@@ -197,12 +213,12 @@ def build_step_evaluation_inputs(
     # Deferred: profile dispatch stays python.rl-resident (see I24/I27).
     from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
 
-    naval_runtime_profile = tasking_profile_for_loader(loader) is resolve_tasking_profile("naval")
+    air_runtime_profile = tasking_profile_for_loader(loader) is resolve_tasking_profile("air")
     runway_surface_phase = bool(on_ground) if is_landing_task else bool(preliftoff)
     on_runway_task = bool(on_paved) if runway_surface_phase else False
     if on_runway_geom is not None:
         on_runway_task = bool(on_runway_geom) if runway_surface_phase else False
-    if naval_runtime_profile:
+    if not air_runtime_profile:
         runway_surface_phase = False
         on_runway_task = False
     next_off_runway_steps = int(getattr(loader, "off_runway_steps", 0)) + 1 if runway_surface_phase and (not on_runway_task) else 0
@@ -266,7 +282,7 @@ def build_step_evaluation_inputs(
                 turn_relief_activation=float(waypoint_turn_relief_activation),
             )
 
-        if not naval_runtime_profile:
+        if air_runtime_profile:
             shaping_inputs = loader._build_flight_shaping_runtime_inputs(
                 cfg,
                 steps=int(steps),
@@ -332,7 +348,7 @@ def build_step_evaluation_inputs(
         "runway_surface_phase": bool(runway_surface_phase),
         "on_runway_task": bool(on_runway_task),
         "next_off_runway_steps": int(next_off_runway_steps),
-        "domain_flight_shaping_enabled": not bool(naval_runtime_profile),
+        "domain_flight_shaping_enabled": bool(air_runtime_profile),
         "waypoint_turn_relief_activation": float(waypoint_turn_relief_activation),
         "waypoint_state": waypoint_state,
         "objective_inputs": objective_inputs,
