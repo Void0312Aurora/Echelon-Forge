@@ -96,59 +96,124 @@ inline bool mat3inv(const double A[9], double Ainv[9]) {
     return true;
 }
 
-// ── process noise: white-jerk model, discrete-time Q(dt) ──
+// ── exact Singer model: dp = v dt, dv = a dt,
+//    da = -a/tau dt + sqrt(2 sigma_a²/tau) dW ──
+// sigma_a is the stationary acceleration standard deviation (m/s²), not a
+// white-jerk spectral density. Each Cartesian axis has independent noise.
+
+namespace detail {
+
+// Taylor coefficients for phi2 = (r - 1 + exp(-r))/r² and the three
+// cancellation-prone Q entries, normalized by sigma_a² * dt^power * r.
+// Eighteen terms at r <= 1/2 put truncation below double roundoff. Building
+// these at compile time leaves only Horner evaluation in the predict path.
+inline constexpr auto singer_series = [] {
+    std::array<std::array<double, 18>, 4> coefficients{};
+    double factorial = 2.0;
+    double power_of_two = 4.0;
+    double sign = 1.0;
+    for (int n = 0; n < 18; ++n) {
+        const double k = n + 3.0;
+        coefficients[0][n] = sign / factorial;
+        coefficients[1][n] = sign * (8.0 * power_of_two - 4.0 * (k + 2.0)) /
+                             (factorial * k * (k + 1.0) * (k + 2.0));                 // Qpp
+        coefficients[2][n] = sign * (2.0 * power_of_two - 4.0) / (factorial * k);     // Qvv
+        coefficients[3][n] = sign * (2.0 * power_of_two - 2.0 * k) / (factorial * k); // Qpa
+        factorial *= k;
+        power_of_two *= 2.0;
+        sign = -sign;
+    }
+    return coefficients;
+}();
+
+inline double singer_polynomial(double r, const std::array<double, 18> &coefficients) {
+    double value = coefficients.back();
+    for (int n = 16; n >= 0; --n)
+        value = value * r + coefficients[n];
+    return value;
+}
+
+// Nonpositive tau uses the zero-correlation-time limit. Positive tau is not
+// clipped: dt/tau may overflow to infinity, but tau/dt and exp(-dt/tau) remain
+// bounded. Infinite tau gives the deterministic constant-acceleration limit.
+inline double singer_ratio(double dt, double tau_m) {
+    return tau_m > 0.0 ? dt / tau_m : std::numeric_limits<double>::infinity();
+}
+
+} // namespace detail
 
 inline void singer_Q(double dt, double tau_m, double sigma_a, double Q[81]) {
-    (void)tau_m; // Reserved for a future full Singer transition model.
-    const double T = std::max(1.0e-6, dt);
-    const double T2 = T * T;
-    const double T3 = T2 * T;
-    const double T4 = T3 * T;
-    const double T5 = T4 * T;
-    const double q = std::max(0.0, sigma_a) * std::max(0.0, sigma_a);
+    std::fill_n(Q, 81, 0.0);
+    if (dt <= 0.0) return;
 
-    const double q11 = q * T5 / 20.0;
-    const double q12 = q * T4 / 8.0;
-    const double q13 = q * T3 / 6.0;
-    const double q22 = q * T3 / 3.0;
-    const double q23 = q * T2 / 2.0;
-    const double q33 = q * T;
+    const double r = detail::singer_ratio(dt, tau_m);
+    const double e = std::exp(-r);
+    const double u = -std::expm1(-r);
+    const double one_minus_e2 = -std::expm1(-2.0 * r);
+    double pp, pv, pa, vv, va;
+    if (r <= 0.5) {
+        const double phi1 = r == 0.0 ? 1.0 : u / r;
+        const double phi2 = detail::singer_polynomial(r, detail::singer_series[0]);
+        pp = r * detail::singer_polynomial(r, detail::singer_series[1]);
+        pv = r * phi2 * phi2;
+        pa = r * detail::singer_polynomial(r, detail::singer_series[3]);
+        vv = r * detail::singer_polynomial(r, detail::singer_series[2]);
+        va = r * phi1 * phi1;
+    } else {
+        const double z = std::max(0.0, tau_m) / dt; // 1/r, including tau -> 0
+        const double b = 1.0 - z * u;
+        // Exact integrated OU Gramian, scaled by dt rather than powers of tau
+        // or r to avoid overflow at either correlation-time extreme.
+        pp = z * (2.0 / 3.0 + z * (-2.0 + z * (2.0 - 4.0 * e + z * one_minus_e2)));
+        pv = z * b * b;
+        pa = z * (z * one_minus_e2 - 2.0 * e);
+        vv = z * (2.0 + z * (-3.0 + 4.0 * e - e * e));
+        va = z * u * u;
+    }
+    const double variance = sigma_a * sigma_a;
+    const double dt2 = dt * dt;
+    const double q11 = variance * dt2 * dt2 * pp;
+    const double q12 = variance * dt2 * dt * pv;
+    const double q13 = variance * dt2 * pa;
+    const double q22 = variance * dt2 * vv;
+    const double q23 = variance * dt * va;
+    const double q33 = variance * one_minus_e2;
 
-    for (int i = 0; i < 81; ++i)
-        Q[i] = 0.0;
     for (int axis = 0; axis < 3; ++axis) {
-        const int p = axis;      // position index
-        const int v = 3 + axis;  // velocity index
-        const int a_ = 6 + axis; // acceleration index
+        const int p = axis;
+        const int v = 3 + axis;
+        const int a = 6 + axis;
         Q[p * 9 + p] = q11;
-        Q[p * 9 + v] = q12;
-        Q[v * 9 + p] = q12;
-        Q[p * 9 + a_] = q13;
-        Q[a_ * 9 + p] = q13;
+        Q[p * 9 + v] = Q[v * 9 + p] = q12;
+        Q[p * 9 + a] = Q[a * 9 + p] = q13;
         Q[v * 9 + v] = q22;
-        Q[v * 9 + a_] = q23;
-        Q[a_ * 9 + v] = q23;
-        Q[a_ * 9 + a_] = q33;
+        Q[v * 9 + a] = Q[a * 9 + v] = q23;
+        Q[a * 9 + a] = q33;
     }
 }
 
-// ── state transition: constant-acceleration model, F(Δt) ──
+inline void state_transition_F(double dt, double tau_m, double F[81]) {
+    std::fill_n(F, 81, 0.0);
+    for (int axis = 0; axis < 9; ++axis)
+        F[axis * 9 + axis] = 1.0;
+    if (dt <= 0.0) return;
 
-inline void state_transition_F(double dt, double F[81]) {
-    const double T = std::max(1.0e-6, dt);
-    for (int i = 0; i < 81; ++i)
-        F[i] = 0.0;
-    for (int r = 0; r < 9; ++r)
-        F[r * 9 + r] = 1.0;
-    F[0 * 9 + 3] = T;
-    F[1 * 9 + 4] = T;
-    F[2 * 9 + 5] = T; // pos += vel * dt
-    F[0 * 9 + 6] = 0.5 * T * T;
-    F[1 * 9 + 7] = 0.5 * T * T;
-    F[2 * 9 + 8] = 0.5 * T * T; // pos += 0.5*acc*dt²
-    F[3 * 9 + 6] = T;
-    F[4 * 9 + 7] = T;
-    F[5 * 9 + 8] = T; // vel += acc * dt
+    const double r = detail::singer_ratio(dt, tau_m);
+    const double u = -std::expm1(-r);
+    double va, pa;
+    if (r <= 0.5) {
+        va = dt * (r == 0.0 ? 1.0 : u / r);
+        pa = dt * dt * detail::singer_polynomial(r, detail::singer_series[0]);
+    } else {
+        va = std::max(0.0, tau_m) * u;
+        pa = std::max(0.0, tau_m) * (dt - va);
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        F[axis * 9 + 3 + axis] = dt;
+        F[axis * 9 + 6 + axis] = pa;
+        F[(3 + axis) * 9 + 6 + axis] = va;
+        F[(6 + axis) * 9 + 6 + axis] = std::exp(-r);
+    }
 }
 
 // ── measurement Jacobian H: [bearing, elevation, range] w.r.t. [x,y,z, ...] ──
@@ -194,10 +259,10 @@ inline void measurement_jacobian_H(const double rel[3], double H[27]) {
 // ── core EKF step ──
 
 inline void ekf_predict(SeekerEkfState &s, const SeekerEkfParams &p, double dt) {
-    if (!s.initialized || dt <= 1.0e-9) return;
+    if (!s.initialized || dt <= 0.0) return;
 
     double F[81];
-    state_transition_F(dt, F);
+    state_transition_F(dt, p.maneuver_tau_s, F);
 
     // x_pred = F * x
     double x_pred[9];
