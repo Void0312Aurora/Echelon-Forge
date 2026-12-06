@@ -21,6 +21,7 @@
 #include "components/domains/naval/platform/ship_maneuvering.h"
 #include "components/domains/naval/platform/ship_platform.h"
 #include "components/physics/forces.h"
+#include "systems/domains/naval/naval_logistics_system.h"
 #include "systems/domains/naval/ship_motion_system.h"
 #include "systems/domains/naval/submarine_motion_system.h"
 #include "systems/combat/damage_system_naval.h"
@@ -102,6 +103,55 @@ struct ShipRig {
     double y() const { return ship.get<Transform>()->y; }
 };
 
+struct NavalLogisticsRig {
+    flecs::world world;
+    flecs::entity provider;
+    flecs::entity receiver;
+
+    NavalLogisticsRig() {
+        register_naval_logistics_system(world);
+        LogisticsNode node{};
+        node.underway_replenishment_enabled = true;
+        node.underway_min_separation_m = 20.0;
+        node.underway_max_separation_m = 100.0;
+        node.underway_max_relative_speed_mps = 0.5;
+        node.transfer_rate_fuel_units_per_s = 2.0;
+        node.transfer_rate_missile_units_per_s = 3.0;
+        node.transfer_rate_dry_cargo_units_per_s = 4.0;
+        provider = world.entity()
+                       .set<Transform>({0.0, 80.0, 0.0, 0.0, 0.0, 0.0})
+                       .set<Velocity>({0.0, 5.0, 0.0})
+                       .set<Alliance>({Side::Blue})
+                       .set<LogisticsNode>(node)
+                       .set<NavalStores>({100.0, 100.0, 100.0, 100.0, 100.0, 100.0});
+        receiver = world.entity()
+                       .set<Transform>({})
+                       .set<Velocity>({0.0, 5.0, 0.0})
+                       .set<Alliance>({Side::Blue})
+                       .set<NavalStores>({0.0, 20.0, 0.0, 30.0, 0.0, 40.0})
+                       .set<ResupplyState>({});
+    }
+
+    void step() { world.progress(1.0); }
+
+    void connect() {
+        step();
+        REQUIRE(receiver.get<ResupplyState>()->partner_entity_id == provider.id());
+        step();
+        REQUIRE(receiver.get<ResupplyState>()->naval_stage == NavalResupplyStage::Transferring);
+    }
+
+    void check_disconnected() const {
+        const auto *state = receiver.get<ResupplyState>();
+        CHECK(state->kind == ResupplyKind::BaseRefuel);
+        CHECK(state->partner_entity_id == 0);
+        CHECK(state->naval_stage == NavalResupplyStage::None);
+        CHECK(state->time_remaining_s == 0.0);
+        CHECK_FALSE(state->is_refueling);
+        CHECK_FALSE(state->is_rearming);
+    }
+};
+
 double heading_change_deg(double from_deg, double to_deg) {
     return std::remainder(to_deg - from_deg, 360.0);
 }
@@ -109,6 +159,45 @@ double heading_change_deg(double from_deg, double to_deg) {
 } // namespace
 
 TEST_SUITE("ship_maneuvering") {
+    TEST_CASE("head seas exclude following waves while beam response stays symmetric") {
+        for (const double heading : {0.0, 37.0, 350.0}) {
+            for (const double wrap : {-360.0, 0.0, 360.0}) {
+                for (const double relative :
+                     {0.0, 45.0, 90.0, 135.0, 180.0, -45.0, -90.0, -135.0, -180.0}) {
+                    INFO("heading=" << heading << ", wrap=" << wrap << ", relative=" << relative);
+                    const double wave = heading + relative + wrap;
+                    const double expected_head =
+                        std::abs(relative) < 90.0 ? std::cos(Math::to_radians(relative)) : 0.0;
+                    CHECK(ship_head_seas_factor(wave, heading) ==
+                          doctest::Approx(expected_head).epsilon(1.0e-12));
+                    CHECK(ship_beam_seas_factor(wave, heading) ==
+                          doctest::Approx(std::abs(std::sin(Math::to_radians(relative))))
+                              .epsilon(1.0e-12));
+                }
+            }
+        }
+    }
+
+    TEST_CASE("following seas do not impose the head-seas speed penalty") {
+        const auto speed_after = [](double sea_state, double wave_heading) {
+            auto platform = ddg51_flight_i();
+            platform.sea_state = sea_state;
+            platform.wave_heading_deg = wave_heading;
+            platform.added_resistance_fraction_sea_state_6 = 0.4;
+            ShipRig rig(platform, 0.0, platform.max_speed_mps);
+            rig.order(0.0, platform.max_speed_mps);
+            rig.step(1200);
+            return rig.speed();
+        };
+        const double calm = speed_after(0.0, 0.0);
+        const double head = speed_after(6.0, 0.0);
+        const double beam = speed_after(6.0, 90.0);
+        const double following = speed_after(6.0, 180.0);
+        CHECK(head < beam);
+        CHECK(beam < following);
+        CHECK(following == doctest::Approx(calm).epsilon(1.0e-6));
+    }
+
     TEST_CASE("resistance balances full ahead at the maximum speed") {
         const auto env = ship_maneuvering::make_envelope(ddg51_flight_i());
         CHECK(env.resistance_per_m * env.max_speed_mps * env.max_speed_mps ==
@@ -309,6 +398,140 @@ TEST_SUITE("ship_maneuvering") {
             0.0, 0.0, 0.0, 0.0, 90.0, 1000.0, 990.0, 0.0, 90.0, 2.0);
         CHECK(arrived.speed_mps == 0.0);
         CHECK(arrived.heading_deg == 90.0);
+    }
+}
+
+TEST_SUITE("naval_logistics") {
+    TEST_CASE("underway selection requires an explicit matching side including Neutral") {
+        for (const Side receiver_side : {Side::Unknown, Side::Blue, Side::Red, Side::Neutral}) {
+            for (const Side provider_side : {Side::Unknown, Side::Blue, Side::Red, Side::Neutral}) {
+                NavalLogisticsRig rig;
+                rig.receiver.set<Alliance>({receiver_side});
+                rig.provider.set<Alliance>({provider_side});
+                rig.step();
+                const bool friendly =
+                    receiver_side != Side::Unknown && receiver_side == provider_side;
+                CHECK((rig.receiver.get<ResupplyState>()->partner_entity_id == rig.provider.id()) ==
+                      friendly);
+                rig.step();
+                const auto *received = rig.receiver.get<NavalStores>();
+                const auto *provided = rig.provider.get<NavalStores>();
+                CHECK(received->fuel_units_current == (friendly ? 2.0 : 0.0));
+                CHECK(received->missile_units_current == (friendly ? 3.0 : 0.0));
+                CHECK(received->dry_cargo_units_current == (friendly ? 4.0 : 0.0));
+                CHECK(provided->fuel_units_current == (friendly ? 98.0 : 100.0));
+                CHECK(provided->missile_units_current == (friendly ? 97.0 : 100.0));
+                CHECK(provided->dry_cargo_units_current == (friendly ? 96.0 : 100.0));
+            }
+        }
+    }
+
+    TEST_CASE("missing affiliation excludes providers and receivers from selection") {
+        for (const bool missing_provider : {false, true}) {
+            NavalLogisticsRig rig;
+            (missing_provider ? rig.provider : rig.receiver).remove<Alliance>();
+            rig.step();
+            rig.check_disconnected();
+            CHECK(rig.receiver.get<NavalStores>()->fuel_units_current == 0.0);
+            CHECK(rig.provider.get<NavalStores>()->fuel_units_current == 100.0);
+        }
+    }
+
+    TEST_CASE("nearest hostile provider is skipped for a friendly provider") {
+        NavalLogisticsRig rig;
+        auto hostile = rig.world.entity()
+                           .set<Transform>({0.0, 40.0, 0.0, 0.0, 0.0, 0.0})
+                           .set<Velocity>(*rig.provider.get<Velocity>())
+                           .set<Alliance>({Side::Red})
+                           .set<LogisticsNode>(*rig.provider.get<LogisticsNode>())
+                           .set<NavalStores>(*rig.provider.get<NavalStores>());
+        rig.connect();
+        CHECK(hostile.get<NavalStores>()->fuel_units_current == 100.0);
+    }
+
+    TEST_CASE("affiliation changes abort ongoing transfer before any store mutation") {
+        for (const bool change_provider : {false, true}) {
+            for (const bool connected : {false, true}) {
+                for (const Side new_side : {Side::Unknown, Side::Red, Side::Neutral}) {
+                    NavalLogisticsRig rig;
+                    if (connected)
+                        rig.connect();
+                    else
+                        rig.step();
+                    const auto receiver_before = *rig.receiver.get<NavalStores>();
+                    const auto provider_before = *rig.provider.get<NavalStores>();
+                    (change_provider ? rig.provider : rig.receiver).set<Alliance>({new_side});
+                    rig.step();
+                    rig.check_disconnected();
+                    CHECK(rig.receiver.get<NavalStores>()->fuel_units_current ==
+                          receiver_before.fuel_units_current);
+                    CHECK(rig.receiver.get<NavalStores>()->missile_units_current ==
+                          receiver_before.missile_units_current);
+                    CHECK(rig.receiver.get<NavalStores>()->dry_cargo_units_current ==
+                          receiver_before.dry_cargo_units_current);
+                    CHECK(rig.provider.get<NavalStores>()->fuel_units_current ==
+                          provider_before.fuel_units_current);
+                    CHECK(rig.provider.get<NavalStores>()->missile_units_current ==
+                          provider_before.missile_units_current);
+                    CHECK(rig.provider.get<NavalStores>()->dry_cargo_units_current ==
+                          provider_before.dry_cargo_units_current);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("losing affiliation aborts an existing transfer") {
+        for (const bool missing_provider : {false, true}) {
+            NavalLogisticsRig rig;
+            rig.connect();
+            (missing_provider ? rig.provider : rig.receiver).remove<Alliance>();
+            rig.step();
+            rig.check_disconnected();
+            CHECK(rig.receiver.get<NavalStores>()->fuel_units_current == 2.0);
+            CHECK(rig.provider.get<NavalStores>()->fuel_units_current == 98.0);
+        }
+    }
+
+    TEST_CASE("destroyed and recycled provider handles abort without component lookup") {
+        for (const bool recycle_id : {false, true}) {
+            for (const bool connected : {false, true}) {
+                NavalLogisticsRig rig;
+                if (connected)
+                    rig.connect();
+                else
+                    rig.step();
+                const auto old_id = rig.provider.id();
+                const double fuel_before = rig.receiver.get<NavalStores>()->fuel_units_current;
+                rig.provider.destruct();
+                flecs::entity replacement;
+                if (recycle_id) {
+                    replacement = rig.world.entity()
+                                      .set<Transform>({0.0, 80.0, 0.0, 0.0, 0.0, 0.0})
+                                      .set<Velocity>({0.0, 5.0, 0.0})
+                                      .set<Alliance>({Side::Blue})
+                                      .set<NavalStores>({100.0, 100.0, 0.0, 0.0, 0.0, 0.0});
+                    CHECK(static_cast<std::uint32_t>(replacement.id()) ==
+                          static_cast<std::uint32_t>(old_id));
+                    CHECK(replacement.id() != old_id);
+                }
+                rig.step();
+                rig.check_disconnected();
+                CHECK(rig.receiver.get<NavalStores>()->fuel_units_current == fuel_before);
+                if (recycle_id) CHECK(replacement.get<NavalStores>()->fuel_units_current == 100.0);
+            }
+        }
+    }
+
+    TEST_CASE("underway selection still enforces the separation and relative speed window") {
+        for (const bool too_fast : {false, true}) {
+            NavalLogisticsRig rig;
+            if (too_fast)
+                rig.provider.set<Velocity>({0.0, 6.0, 0.0});
+            else
+                rig.provider.set<Transform>({0.0, 101.0, 0.0, 0.0, 0.0, 0.0});
+            rig.step();
+            rig.check_disconnected();
+        }
     }
 }
 

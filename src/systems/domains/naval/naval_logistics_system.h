@@ -9,6 +9,19 @@
 #include "components/basic/common.h"
 #include "components/systems/logistics.h"
 
+inline bool naval_resupply_same_side(flecs::entity receiver, flecs::entity provider) {
+    // Check generations before any component lookup, including Alliance.
+    if (!receiver.is_alive() || !provider.is_alive()) {
+        return false;
+    }
+    const auto *receiver_alliance = receiver.get<Alliance>();
+    const auto *provider_alliance = provider.get<Alliance>();
+    // Missing/Unknown affiliation is not friendship. Neutral is an explicit
+    // side and matches only Neutral; it is not a wildcard for Blue or Red.
+    return receiver_alliance && provider_alliance && receiver_alliance->side != Side::Unknown &&
+           receiver_alliance->side == provider_alliance->side;
+}
+
 inline void register_naval_logistics_system(flecs::world &ecs) {
     // Compile provider discovery once per world. The query remains uncached and
     // preserves iteration order.
@@ -92,13 +105,17 @@ inline void register_naval_logistics_system(flecs::world &ecs) {
                     if (state[i].kind == ResupplyKind::NavalUnderway &&
                         state[i].partner_entity_id != 0) {
                         auto provider = it.world().entity(state[i].partner_entity_id);
-                        const LogisticsNode *provider_node = provider.get<LogisticsNode>();
-                        const Transform *provider_pos = provider.get<Transform>();
-                        const Velocity *provider_vel = provider.get<Velocity>();
-                        NavalStores *provider_stores = provider.get_mut<NavalStores>();
-                        if (!provider.is_valid() || !provider_node || !provider_pos ||
-                            !provider_vel || !provider_stores ||
-                            !provider_node->underway_replenishment_enabled) {
+                        const bool eligible = naval_resupply_same_side(it.entity(i), provider);
+                        const LogisticsNode *provider_node =
+                            eligible ? provider.get<LogisticsNode>() : nullptr;
+                        const Transform *provider_pos =
+                            eligible ? provider.get<Transform>() : nullptr;
+                        const Velocity *provider_vel =
+                            eligible ? provider.get<Velocity>() : nullptr;
+                        NavalStores *provider_stores =
+                            eligible ? provider.get_mut<NavalStores>() : nullptr;
+                        if (!eligible || !provider_node || !provider_pos || !provider_vel ||
+                            !provider_stores || !provider_node->underway_replenishment_enabled) {
                             state[i].naval_stage = NavalResupplyStage::Aborted;
                         } else {
                             const double dx = pos[i].x - provider_pos->x;
@@ -180,7 +197,8 @@ inline void register_naval_logistics_system(flecs::world &ecs) {
                     flecs::entity selected_provider;
                     double best_separation = std::numeric_limits<double>::max();
                     for (const auto &provider : providers) {
-                        if (provider.entity == it.entity(i)) {
+                        if (provider.entity == it.entity(i) ||
+                            !naval_resupply_same_side(it.entity(i), provider.entity)) {
                             continue;
                         }
                         if (provider.fuel_units_current <= 1.0e-6 &&

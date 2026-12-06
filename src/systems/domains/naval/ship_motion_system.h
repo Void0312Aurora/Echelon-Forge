@@ -28,7 +28,9 @@ inline double ship_wave_heading_factor_deg(double wave_heading_deg, double ship_
 
 inline double ship_head_seas_factor(double wave_heading_deg, double ship_heading_deg) {
     const double abs_rel_deg = ship_wave_heading_factor_deg(wave_heading_deg, ship_heading_deg);
-    const double head_component = std::abs(std::cos(Math::to_radians(abs_rel_deg)));
+    // Wave direction is the incoming bearing: relative 0 is head seas,
+    // 180 is following seas. Only waves ahead of the beam contribute here.
+    const double head_component = std::cos(Math::to_radians(abs_rel_deg));
     return std::clamp(head_component, 0.0, 1.0);
 }
 
