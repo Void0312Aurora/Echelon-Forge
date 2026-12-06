@@ -153,6 +153,12 @@ inline void register_logistics_system(flecs::world &ecs) {
                     // Retain this marker while parked to avoid automatic restart/log
                     // loops; clear it on departure so a later visit can reconnect.
                     if (!state->is_refueling || state->time_remaining_s <= 0.0) {
+                        // NavalStores' idle partner-zero marker admits the
+                        // naval owner, both after spawn and after UNREP. It is
+                        // not a completed visit to an actual base provider.
+                        if (unit.has<NavalStores>() && state->partner_entity_id == 0) {
+                            continue;
+                        }
                         state->time_remaining_s = 0.0;
                         state->is_refueling = false;
                         state->is_rearming = false;

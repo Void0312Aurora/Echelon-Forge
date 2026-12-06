@@ -164,7 +164,7 @@ __device__ void window_phase_flight_dynamics_forces(
                                                                : kFlightDynamicsEngineSpoolDownTauS;
     throttle_state = flight_dynamics_clamp(
         flight_dynamics_first_order(throttle_state, throttle_target, dt, spool_tau), 0.0, 1.0);
-    const double dry_span = 1.0 - kFlightDynamicsEngineIdleBias;
+    const double dry_span = kFlightDynamicsEngineAbThreshold - kFlightDynamicsEngineIdleBias;
     const double dry_throttle = flight_dynamics_clamp(
         (throttle_state - kFlightDynamicsEngineIdleBias) / dry_span, 0.0, 1.0);
     const double dry_command = kFlightDynamicsMilThrustN * dry_throttle;

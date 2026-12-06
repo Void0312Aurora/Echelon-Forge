@@ -422,4 +422,49 @@ TEST_SUITE("propulsion_logistics") {
             CHECK(receiver.get<FuelSystem>()->external_fuel_kg == 10.0);
         }
     }
+    TEST_CASE("base owner preserves naval idle admission before and after underway completion") {
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
+        NavalStores receiver_stores{};
+        receiver_stores.fuel_units_max = 100;
+        receiver_stores.can_receive_underway = true;
+        auto receiver =
+            make_receiver(world).set<NavalStores>(receiver_stores).set<ResupplyState>({});
+        NavalStores provider_stores{};
+        provider_stores.fuel_units_current = provider_stores.fuel_units_max = 1000;
+        provider_stores.can_provide_underway = true;
+        LogisticsNode node{};
+        node.underway_replenishment_enabled = true;
+        node.underway_min_separation_m = 10;
+        node.underway_max_separation_m = 100;
+        node.underway_max_relative_speed_mps = 5;
+        node.transfer_rate_fuel_units_per_s = 10;
+        auto provider = world.entity()
+                            .set<Transform>({50, 0, 0})
+                            .set<Velocity>({})
+                            .set<LogisticsNode>(node)
+                            .set<NavalStores>(provider_stores)
+                            .set<Alliance>({Side::Blue});
+        run_stage(kernel, "ResupplyLogic");
+        REQUIRE(receiver.has<ResupplyState>());
+        CHECK(receiver.get<FuelSystem>()->internal_fuel_kg == 20);
+        run_stage(kernel, "NavalUnderwayResupply");
+        REQUIRE(receiver.get<ResupplyState>() != nullptr);
+        CHECK(receiver.get<ResupplyState>()->partner_entity_id == provider.id());
+        CHECK(receiver.get<ResupplyState>()->kind == ResupplyKind::NavalUnderway);
+        receiver_stores.fuel_units_current = 100;
+        receiver.set<NavalStores>(receiver_stores);
+        run_stage(kernel, "NavalUnderwayResupply");
+        REQUIRE(receiver.get<ResupplyState>() != nullptr);
+        CHECK(receiver.get<ResupplyState>()->partner_entity_id == 0);
+        CHECK(receiver.get<ResupplyState>()->kind == ResupplyKind::BaseRefuel);
+        run_stage(kernel, "ResupplyLogic");
+        REQUIRE(receiver.has<ResupplyState>());
+        receiver_stores.fuel_units_current = 0;
+        receiver.set<NavalStores>(receiver_stores);
+        run_stage(kernel, "NavalUnderwayResupply");
+        CHECK(receiver.get<ResupplyState>()->partner_entity_id == provider.id());
+        CHECK(receiver.get<ResupplyState>()->kind == ResupplyKind::NavalUnderway);
+    }
 } // TEST_SUITE
