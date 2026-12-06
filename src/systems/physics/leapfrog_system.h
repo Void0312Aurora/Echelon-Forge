@@ -75,14 +75,8 @@ inline void register_leapfrog_integration_system(flecs::world &ecs) {
                     velocity[i].vy = vy_half + ay * dt * 0.5;
                     velocity[i].vz = vz_half + az * dt * 0.5;
 
-                    // Ground clamp: Prevent falling through world (Fail-safe)
-                    // GroundContactSystem should handle normal physics above -5.0m
-                    if (transform[i].z < -5.0) {
-                        transform[i].z = -5.0;
-                        if (velocity[i].vz < 0.0) {
-                            velocity[i].vz = 0.0; // Hard Stop
-                        }
-                    }
+                    // Terrain/contact constraints belong to environment-aware domain owners
+                    // such as GroundContactSystem, not a global floor in this integrator.
 
                     // Update heading from velocity (Disabled for Physics Phase 2 - Allow
                     // Alpha/Beta)

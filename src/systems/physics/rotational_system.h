@@ -71,6 +71,7 @@ inline void register_rotational_integration_system(flecs::world &ecs) {
                     double Ixx = inertia[i].ixx;
                     double Iyy = inertia[i].iyy;
                     double Izz = inertia[i].izz;
+                    if (!physics_runtime::valid_inertia(Ixx, Iyy, Izz)) continue;
 
                     // Numeric stability guard: cap rates used in cross-coupling terms to
                     // prevent floating overflow when the sim enters an unrecoverable tumble.

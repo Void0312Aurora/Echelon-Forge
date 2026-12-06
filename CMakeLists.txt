@@ -911,6 +911,7 @@ set(EF_TEST_SOURCES
     src/tests/test_submarine_bathymetry.cpp
     src/tests/test_acoustic_active_mode.cpp
     src/tests/test_geodesy.cpp
+    src/tests/test_navigation_system.cpp
     src/tests/test_ground_contact_solver.cpp
     src/tests/test_ground_movement.cpp
     src/tests/test_sha256.cpp
