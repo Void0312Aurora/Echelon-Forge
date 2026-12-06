@@ -1496,7 +1496,7 @@ class DefaultGuidanceModel : public IGuidanceModel {
 
         const ecs_world_info_t *info = ecs_get_world_info(world.c_ptr());
         double current_time = info ? (double)info->world_time_total : 0.0;
-        if (missile.launch_time <= 0.0) {
+        if (!std::isfinite(missile.launch_time) || missile.launch_time < 0.0) {
             missile.launch_time = current_time;
         }
         if (missile.max_flight_time_s > 0.0 &&
@@ -1637,6 +1637,10 @@ class DefaultGuidanceModel : public IGuidanceModel {
                         missile.filtered_bearing_deg, missile.filtered_elevation_deg, transform));
                 const double range_m = std::max(150.0, missile.filtered_range_m);
                 const double closing_speed_mps = std::max(0.0, missile.filtered_closing_speed_mps);
+                // Compatibility guidance is a capture-capable PN hybrid: keep
+                // a speed-based steering floor during opening/tail-chase boost.
+                // Explicit mechanism-profile PN laws retain their own semantics.
+                const double pn_speed_mps = std::max(0.5 * speed_mps, closing_speed_mps);
                 const double nav_gain = missile.nav_gain > 0.0 ? missile.nav_gain : 3.0;
                 const double apn_gain = std::clamp(missile.apn_target_accel_gain, 0.0, 2.0);
                 const double lead_terminal_fraction =
@@ -1705,7 +1709,7 @@ class DefaultGuidanceModel : public IGuidanceModel {
                     const Vec3 los_rate_world =
                         world_los_rate_from_history(missile, los_world, current_time);
                     pn_world = missile_guidance::transverse_pn_acceleration(
-                        los_rate_world, velocity_dir, closing_speed_mps, nav_gain,
+                        los_rate_world, velocity_dir, pn_speed_mps, nav_gain,
                         MissileGuidanceDefaults::kPnGainScale);
                 } else {
                     missile.guidance_previous_world_los_valid = false;
@@ -1713,9 +1717,9 @@ class DefaultGuidanceModel : public IGuidanceModel {
                     const Math::Vector3 pn_body_world = Math::body_to_world(
                         {
                             0.0,
-                            -MissileGuidanceDefaults::kPnGainScale * nav_gain * closing_speed_mps *
+                            -MissileGuidanceDefaults::kPnGainScale * nav_gain * pn_speed_mps *
                                 Math::to_radians(missile.bearing_rate_deg_s),
-                            MissileGuidanceDefaults::kPnGainScale * nav_gain * closing_speed_mps *
+                            MissileGuidanceDefaults::kPnGainScale * nav_gain * pn_speed_mps *
                                 Math::to_radians(missile.elevation_rate_deg_s),
                         },
                         transform);

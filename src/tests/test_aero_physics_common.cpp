@@ -10,6 +10,8 @@
 #include "core/engine/simulation_kernel.h"
 #include "models/physics/aerodynamics_common.h"
 #include "models/weapons/missile_guidance_math.h"
+#include "components/combat/common/missile_guidance_mechanism_profile.h"
+#include "components/combat/common/missile_guidance_types.h"
 #include "systems/domains/air/aerodynamics_system.h"
 
 #include <limits>
@@ -579,3 +581,151 @@ TEST_SUITE("missile_guidance_coordinates") {
     }
 
 } // TEST_SUITE("missile_guidance_coordinates")
+
+TEST_SUITE("missile_guidance_boundaries") {
+    TEST_CASE("zero-time launch survives ticks and negative sentinel stamps once") {
+        for (double stamp : {0.0, -1.0}) {
+            SimulationKernel kernel;
+            kernel.set_time_step(0.05);
+            auto lease = kernel.acquire_world_lease();
+            Missile missile{};
+            missile.active = true;
+            missile.max_speed = 900;
+            missile.launch_time = stamp;
+            missile.guidance_delay_s = 100;
+            missile.last_guidance_time = -1;
+            auto entity = lease.world()
+                              .entity()
+                              .set<Transform>({0, 0, 3000})
+                              .set<Velocity>({300, 0, 0})
+                              .set<Missile>(missile);
+            lease.world().frame_begin(0.05);
+            REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
+            lease.world().frame_end();
+            REQUIRE(entity.is_alive());
+            const double first_stamp = entity.get<Missile>()->launch_time;
+            if (stamp == 0)
+                CHECK(first_stamp == 0);
+            else
+                CHECK(first_stamp > 0);
+            lease.world().frame_begin(0.05);
+            REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
+            lease.world().frame_end();
+            CHECK(entity.get<Missile>()->launch_time == first_stamp);
+        }
+    }
+
+    TEST_CASE("zero-time launch delay and hard timeout use the original clock") {
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
+        Missile missile{};
+        missile.active = true;
+        missile.max_speed = 900;
+        missile.launch_time = 0;
+        missile.guidance_delay_s = 0.075;
+        missile.last_guidance_time = -1;
+        bool timeout = false;
+        SUBCASE("guidance delay") {}
+        SUBCASE("hard timeout") {
+            timeout = true;
+            missile.max_flight_time_s = 0.075;
+        }
+        auto entity = world.entity()
+                          .set<Transform>({0, 0, 3000})
+                          .set<Velocity>({300, 0, 0})
+                          .set<Missile>(missile);
+        world.frame_begin(0.05);
+        REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
+        world.frame_end();
+        REQUIRE(entity.is_alive());
+        CHECK(entity.get<Missile>()->last_guidance_time == -1);
+        world.frame_begin(0.05);
+        REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
+        world.frame_end();
+        if (timeout)
+            CHECK_FALSE(entity.is_alive());
+        else {
+            REQUIRE(entity.is_alive());
+            CHECK(entity.get<Missile>()->launch_time == 0);
+            CHECK(entity.get<Missile>()->last_guidance_time == doctest::Approx(0.1));
+        }
+    }
+
+    TEST_CASE("compatibility PN steers opening tracks without changing explicit profile PN") {
+        for (int source : {0, 1}) {
+            for (double closing : {-100.0, 600.0}) {
+                std::array<double, 2> pn{};
+                for (bool profiled : {false, true}) {
+                    CAPTURE(source);
+                    CAPTURE(profiled);
+                    SimulationKernel kernel;
+                    kernel.set_time_step(0.05);
+                    auto lease = kernel.acquire_world_lease();
+                    auto &world = lease.world();
+                    auto target = world.entity()
+                                      .set<Transform>({1000, 10000, 3000})
+                                      .set<Alliance>({Side::Red});
+                    Missile missile{};
+                    missile.active = true;
+                    missile.target_id = target.id();
+                    missile.max_speed = 900;
+                    missile.seeker_fov_deg = 180;
+                    missile.seeker_lock_range = 100000;
+                    missile.last_guidance_time = -1;
+                    missile.launch_time = 0;
+                    missile.nav_gain = 3;
+                    missile.pn_los_rate_source = source;
+                    missile.capture_guidance_mode =
+                        static_cast<int>(MissileCaptureGuidanceMode::Disabled);
+                    missile.apn_target_accel_gain = 0;
+                    missile.guidance_boost_thrust_n = 0;
+                    missile.guidance_sustain_thrust_n = 0;
+                    missile.guidance_cd0_subsonic = 0;
+                    missile.guidance_cd0_supersonic = 0;
+                    missile.guidance_induced_drag_k = 0;
+                    auto entity = world.entity()
+                                      .set<Transform>({0, 0, 3000})
+                                      .set<Velocity>({0, 300, 0})
+                                      .set<Missile>(missile)
+                                      .set<Alliance>({Side::Blue});
+                    if (profiled) {
+                        MissileGuidanceMechanismProfile profile{};
+                        profile.active = true;
+                        profile.capture_mode = MissileGuidanceMechanismProfile::kCaptureOff;
+                        profile.lead_mode = MissileGuidanceMechanismProfile::kLeadOff;
+                        profile.apn_mode = MissileGuidanceMechanismProfile::kApnOff;
+                        profile.pn_mode = source == 0
+                                              ? MissileGuidanceMechanismProfile::kPnLegacyBodyRates
+                                              : MissileGuidanceMechanismProfile::kPnWorldLosHistory;
+                        entity.set<MissileGuidanceMechanismProfile>(profile);
+                    }
+                    for (int tick = 0; tick < 3; ++tick) {
+                        Detection track{};
+                        track.target_id = target.id();
+                        track.range = 10000;
+                        track.bearing = 10 + tick * 0.1;
+                        track.closing_speed = closing;
+                        track.signal_strength = 1;
+                        track.local_sensor_hit = true;
+                        entity.set<ContactList>({{track}});
+                        // Advance time without other systems moving or scanning this fixture.
+                        world.frame_begin(0.05);
+                        REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
+                        world.frame_end();
+                    }
+                    const auto *result = entity.get<Missile>();
+                    REQUIRE(result != nullptr);
+                    CHECK(result->seeker_has_valid_track);
+                    CHECK(result->filtered_closing_speed_mps == doctest::Approx(closing));
+                    pn[profiled] = result->guidance_acceleration_diagnostics.pn.magnitude_mps2;
+                    if (profiled && closing < 0)
+                        CHECK(pn[profiled] == 0);
+                    else
+                        CHECK(pn[profiled] > 0);
+                }
+                if (closing > 0) CHECK(pn[0] == doctest::Approx(pn[1]).epsilon(1e-8));
+            }
+        }
+    }
+}

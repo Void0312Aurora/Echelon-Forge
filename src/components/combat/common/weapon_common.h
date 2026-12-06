@@ -133,7 +133,7 @@ struct Missile {
     double guidance_delay_s;         // Delay before guidance starts (s)
     double guidance_update_period_s; // Guidance update period (s)
     double last_guidance_time;       // Last guidance update time (s)
-    double launch_time;              // Launch time (s)
+    double launch_time = -1.0;       // Launch time (s); negative means unstamped, zero is valid
     double max_flight_time_s;        // Hard self-destruct time (s)
     double nav_gain;                 // PN gain (dimensionless)
     bool active;                     // If false, missile is dead/inert
