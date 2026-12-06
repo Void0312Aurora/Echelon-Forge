@@ -13,9 +13,12 @@ def randomize_task_order(loader):
         if not isinstance(raw, (list, tuple)) or len(raw) < 2:
             return None
         try:
-            return float(loader.rng.uniform(float(raw[0]), float(raw[1])))
-        except Exception:
+            low, high = float(raw[0]), float(raw[1])
+        except (IndexError, TypeError, ValueError, OverflowError):
             return None
+        if high < low:
+            return None
+        return float(loader.rng.uniform(low, high))
 
     def _sample_int(name: str):
         raw = rand_cfg.get(name, None)
@@ -24,19 +27,16 @@ def randomize_task_order(loader):
         try:
             lo = int(raw[0])
             hi = int(raw[1])
-        except Exception:
+        except (IndexError, TypeError, ValueError, OverflowError):
             return None
         if hi < lo:
             lo, hi = hi, lo
-        try:
-            return int(loader.rng.randint(lo, hi + 1))
-        except Exception:
-            return None
+        return int(loader.rng.randint(lo, hi + 1))
 
     def _f(value, default: float = 0.0) -> float:
         try:
             return float(value)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return float(default)
 
     def _waypoint_anchor_from_mission():
@@ -51,7 +51,7 @@ def randomize_task_order(loader):
         else:
             try:
                 idx = int(raw_index)
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
                 return None
             if idx < 0:
                 idx += len(waypoints)
@@ -72,7 +72,7 @@ def randomize_task_order(loader):
                     ),
                 )
             )
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return None
         return idx, anchor_x, anchor_y, anchor_z
 
@@ -136,10 +136,7 @@ def randomize_task_order(loader):
     if isinstance(station_choices, list):
         station_choices = [str(x) for x in station_choices if str(x).strip()]
         if station_choices:
-            try:
-                idx = int(loader.rng.randint(0, len(station_choices)))
-            except Exception:
-                idx = 0
+            idx = int(loader.rng.randint(0, len(station_choices)))
             task_cfg["station_type"] = str(station_choices[idx])
 
     target_alt = _f(task_cfg.get("target_altitude_m", base_target_alt), base_target_alt)
