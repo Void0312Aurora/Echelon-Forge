@@ -63,6 +63,8 @@ constexpr double kHardLandingSinkRateMps = 9.0;
 constexpr double kSevereImpactSinkRateMps = 15.0;
 constexpr double kOffroadCrashSpeedMps = 45.0;
 constexpr double kPavedCrashSpeedMps = 95.0;
+constexpr double kWheelSupportExtension = 0.5; // Existing nose-wheel engagement threshold.
+constexpr double kFuselageScrapeFriction = 0.6;
 
 // Gear attitude constraints (torsional spring-dampers on pitch and roll while on the gear).
 // Pitch stiffness must exceed the aerodynamic control moment: ~60 * q * 0.8 @ q=3000 -> 144,000
@@ -188,6 +190,13 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                         gear_height = std::max(0.4, landing_gear->contact_height_m) * ext;
                     }
 
+                    GearState *gear = entity.get_mut<GearState>();
+                    // Physical extension wins over the compatibility boolean; a
+                    // collapsed gear cannot provide wheel support either.
+                    bool wheel_supported =
+                        landing_gear ? landing_gear->extension_state >= kWheelSupportExtension
+                                     : (!gear || gear->gear_down);
+                    wheel_supported = wheel_supported && (!gear || !gear->collapsed);
                     const double penetration = gear_height - (transform[i].z - terrain_z);
 
                     // 2. Normal Force: unilateral spring-damper, solved on the end-of-step
@@ -206,9 +215,11 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                         solver::solve_normal_contact(normal_in);
 
                     const bool is_touching = normal.active;
+                    const bool was_on_ground = ground[i].on_ground;
                     ground[i].on_ground = is_touching;
 
                     if (!is_touching) {
+                        ground[i].has_been_airborne = true;
                         if (ground[i].lifecycle != GroundImpactLifecycle::CrashedWreck &&
                             ground[i].lifecycle != GroundImpactLifecycle::DebrisFragmentResidue) {
                             ground[i].lifecycle = GroundImpactLifecycle::None;
@@ -274,12 +285,19 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                         is_offroad ? kOffroadCrashSpeedMps : kPavedCrashSpeedMps;
                     const double speed_severity = v_h / std::max(1.0, speed_reference);
                     const double impact_severity = std::max(sink_severity, speed_severity);
+                    const bool belly_touchdown =
+                        !wheel_supported && !was_on_ground &&
+                        (ground[i].has_been_airborne || sink_rate_mps > 0.0);
+                    const bool hazardous_surface =
+                        terrain.type == Surface::Water || terrain.type == Surface::Obstacle;
+                    const bool contact_damage = belly_touchdown || hazardous_surface;
                     const bool severe_impact =
-                        sink_rate_mps >= kSevereImpactSinkRateMps ||
+                        contact_damage || sink_rate_mps >= kSevereImpactSinkRateMps ||
                         (is_offroad && v_h >= kOffroadCrashSpeedMps && sink_rate_mps >= 2.0) ||
                         (!is_offroad && v_h >= kPavedCrashSpeedMps &&
                          sink_rate_mps >= kHardLandingSinkRateMps);
-                    ground[i].impact_severity = impact_severity;
+                    ground[i].impact_severity =
+                        contact_damage ? std::max(1.0, impact_severity) : impact_severity;
                     const GroundImpactLifecycle prior_lifecycle = ground[i].lifecycle;
                     if (ground[i].lifecycle != GroundImpactLifecycle::CrashedWreck &&
                         ground[i].lifecycle != GroundImpactLifecycle::DebrisFragmentResidue) {
@@ -299,13 +317,19 @@ inline void register_ground_contact_system(flecs::world &ecs) {
 
                     // --- Gear State Update ---
                     // Track whether on paved surface and accumulate stress if off-road at speed
-                    GearState *gear = entity.get_mut<GearState>();
                     if (gear) {
                         gear->on_runway = !is_offroad;
                         gear->stress_rate = 0.0; // Reset each frame
 
-                        // Stress accumulation only when gear down, off-road, and moving fast
-                        if (gear->gear_down && !gear->collapsed && is_offroad && v_h > 40.0) {
+                        if (contact_damage) {
+                            gear->stress = std::max(gear->stress, 1.0);
+                            gear->collapsed = true;
+                        }
+
+                        // Ordinary off-road wheel stress still accumulates over
+                        // time, but hazardous surfaces and belly impact above
+                        // are not gated by a commanded/legacy gear flag.
+                        if (wheel_supported && !gear->collapsed && is_offroad && v_h > 40.0) {
                             // Severity based on surface type
                             double severity = 1.0;
                             if (terrain.type == Surface::SoftDirt)
@@ -346,6 +370,13 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                         }
                     }
 
+                    wheel_supported =
+                        wheel_supported && !contact_damage && (!gear || !gear->collapsed);
+                    if (!wheel_supported) {
+                        mu_rolling = std::max(mu_rolling, kFuselageScrapeFriction);
+                        brake_amount = 0.0; // A fuselage contact has no wheel brakes.
+                    }
+
                     // 3.5 Nose Wheel Steering (NWS): rudder pedal -> steer angle (low speed,
                     // WoW). NOTE: Sign convention: PilotAction.rudder > 0 means "nose right".
                     // In our NAV heading convention, increasing heading is a right turn, which
@@ -353,7 +384,7 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                     // model steering via the wheel, so we set a negative steer angle for
                     // positive rudder.
                     double nws_steer_rad = 0.0;
-                    if (control_input.nose_wheel_steering.available) {
+                    if (wheel_supported && control_input.nose_wheel_steering.available) {
                         double yaw_cmd = control_input.nose_wheel_steering.yaw_command;
                         if (const ControlLawState *ctl = entity.get<ControlLawState>()) {
                             // Use the *filtered pedal* (not the yaw-rate-limited command) for
@@ -375,7 +406,8 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                         if (std::abs(steer) > 1e-6) {
                             bool gear_extended = true;
                             if (landing_gear) {
-                                gear_extended = (landing_gear->extension_state >= 0.5);
+                                gear_extended =
+                                    (landing_gear->extension_state >= kWheelSupportExtension);
                             }
                             if (gear_extended) {
                                 double speed_factor = std::clamp(v_h / kNwsMinSpeedMps, 0.0, 1.0);
@@ -400,7 +432,7 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                     }
 
                     // Auto-stop / parking brake when throttle is idle at low speed.
-                    if (ground_control.throttle_idle && v_h < 10.0) {
+                    if (wheel_supported && ground_control.throttle_idle && v_h < 10.0) {
                         brake_amount = std::max(brake_amount, 1.0);
                     }
 
@@ -473,7 +505,7 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                         wheel.steer_rad = steer_rad;
                         wheel.force_set.rolling_n = mu_roll * fn_w;
                         wheel.force_set.brake_n = mu_brake_w * fn_w;
-                        wheel.force_set.lateral_n = mu_lat * fn_w;
+                        wheel.force_set.lateral_n = (wheel_supported ? mu_lat : mu_roll) * fn_w;
                         // Slip-angle law as lateral compliance, from the start-of-step rolling
                         // speed of the wheel.
                         const double v_long_wheel =
@@ -481,7 +513,7 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                                      (v_lat + r0 * x_body_m) * std::sin(steer_rad));
                         const double c_alpha = kTireCorneringStiffnessPerFn * fn_w;
                         wheel.lateral_compliance_s_per_kg =
-                            (c_alpha > 0.0) ? v_long_wheel / c_alpha : 0.0;
+                            (wheel_supported && c_alpha > 0.0) ? v_long_wheel / c_alpha : 0.0;
                         return wheel;
                     };
                     const std::array<solver::Wheel, 2> wheels{
@@ -502,7 +534,7 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                     // 4. Gear attitude constraints, evaluated on the end-of-step pitch/roll and
                     // rate under RotationalIntegrate's update (Euler kinematics with the other
                     // body rates at their start-of-step values).
-                    if (has_rotation) {
+                    if (has_rotation && wheel_supported) {
                         const double phi = Math::to_radians(transform[i].roll);
                         const double theta = Math::to_radians(transform[i].pitch);
                         const double c_phi = std::cos(phi);

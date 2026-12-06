@@ -68,6 +68,7 @@ void check_control_law_state(
               doctest::Approx(expected[world].stick_yaw_filt).epsilon(1e-12));
         CHECK(control->stick_yaw_cmd ==
               doctest::Approx(expected[world].stick_yaw_cmd).epsilon(1e-12));
+        CHECK(control->manual_control_active == expected[world].manual_takeover);
     }
 }
 
@@ -100,5 +101,20 @@ TEST_CASE("CPU reference pins the direct-pilot control-preparation stage trace")
     for (std::size_t world = 0; world < entity_ids.size(); ++world) {
         REQUIRE(runtime.world_raw_quarantine(world).run_exact_stage_direct("FlightControl"));
     }
-    check_control_law_state(runtime, entity_ids, kCudaResidentControlPreparationEdgeExpected);
+    // The experimental CUDA v1 fixture freezes stateless deadband fallback.
+    // Maintained CPU FlightControl now retains the established manual owner at
+    // exactly +/-0.05, rather than filtering mission/autopilot zeros (#415).
+    auto cpu_edge_expected = kCudaResidentControlPreparationEdgeExpected;
+    const auto &first = kCudaResidentControlPreparationFirstExpected[0];
+    const auto &edge = kCudaResidentControlPreparationEdgeInputs[0];
+    const double dt = kCudaResidentControlPreparationFixtureTimeSteps[0];
+    cpu_edge_expected[0].stick_roll_filt =
+        control_preparation_lpf(first.stick_roll_filt, edge.stick_roll, dt);
+    cpu_edge_expected[0].stick_pitch_filt =
+        control_preparation_lpf(first.stick_pitch_filt, edge.stick_pitch, dt);
+    cpu_edge_expected[0].stick_yaw_filt =
+        control_preparation_lpf(first.stick_yaw_filt, -edge.rudder, dt);
+    cpu_edge_expected[0].stick_yaw_cmd = cpu_edge_expected[0].stick_yaw_filt;
+    cpu_edge_expected[0].manual_takeover = true;
+    check_control_law_state(runtime, entity_ids, cpu_edge_expected);
 }

@@ -1,6 +1,10 @@
 #include <doctest/doctest.h>
 
 #include "components/basic/common.h"
+#include "components/physics/control_law.h"
+#include "components/physics/dynamics.h"
+#include "components/physics/forces.h"
+#include "components/systems/logistics.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/systems/sensor.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
@@ -116,6 +120,47 @@ TEST_SUITE("native_world_state_codec") {
         }
         CHECK(json::parse(runtime::contracts::serialize_native_world_state(target)) ==
               json::parse(current));
+    }
+
+    TEST_CASE("flight recovery ownership and airborne contact history survive native restore") {
+        SimulationKernel source;
+        SimulationKernel target;
+        const auto unit = source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 5000.0, 0.0, 0.0, 0.0,
+                                            0.0, 200.0, 0.0);
+        REQUIRE(unit.is_valid());
+        {
+            auto lease = source.acquire_world_lease();
+            auto body = lease.world().entity(unit.id());
+            body.set_name("FlightRecoveryFixture");
+            PilotAction pilot{};
+            pilot.active = true;
+            pilot.stick_roll = 0.6;
+            body.set<PilotAction>(pilot);
+        }
+        REQUIRE(source.run_exact_stage_direct("FlightControl"));
+        REQUIRE(source.run_exact_stage_direct("GroundContact"));
+        const auto snapshot = runtime::contracts::serialize_native_world_state(source);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(snapshot)));
+        auto lease = target.acquire_world_lease();
+        auto body = lease.world().lookup("FlightRecoveryFixture");
+        REQUIRE(body.is_alive());
+        REQUIRE(body.get<ControlLawState>() != nullptr);
+        REQUIRE(body.get<GroundState>() != nullptr);
+        CHECK(body.get<ControlLawState>()->manual_control_active);
+        CHECK(body.get<GroundState>()->has_been_airborne);
+        PilotAction neutral{};
+        neutral.active = true;
+        body.set<PilotAction>(neutral);
+        REQUIRE(target.run_exact_stage_direct("FlightControl"));
+        CHECK(body.get<ControlLawState>()->manual_control_active);
+        // Zero sink at first contact still counts as airborne touchdown after restore.
+        body.get_mut<LandingGear>()->extension_state = 0.0;
+        body.set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+        body.set<Velocity>({0.0, 20.0, 0.0});
+        body.set<ForceAccumulator>({0.0, 0.0, -100000.0, 0.0, 0.0, 0.0});
+        REQUIRE(target.run_exact_stage_direct("GroundContact"));
+        CHECK(body.get<GroundState>()->lifecycle == GroundImpactLifecycle::CrashedWreck);
+        CHECK(body.get<GearState>()->collapsed);
     }
 
     TEST_CASE("Ground Endurance profile and state survive native world round-trip") {

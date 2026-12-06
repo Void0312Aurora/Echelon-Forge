@@ -112,6 +112,39 @@ Rollout-stop success should use `ground_speed`, not `speed`/IAS:
 - the ground-contact model now also applies a low-speed brake-hold / static
   stiction behavior so touchdown does not leave a long unrealistic creep tail
 
+### Native recovery-state semantics
+
+The maintained strict FBW AoA limiter attenuates only pitch-rate demands that
+increase the magnitude of AoA. Beyond the hard limit, positive AoA commands
+pitch-down recovery and negative AoA commands pitch-up recovery; a stronger
+pilot recovery demand is preserved. These protections also apply after the
+normal-load-factor command loop.
+
+A primary-axis input outside the existing 0.05 takeover deadband establishes
+manual ownership. While that `PilotAction` stays active, centering the stick
+retains manual FBW (including its yaw/beta and ARI signs); an inactive or removed
+action releases ownership. An initially neutral or near-neutral cockpit/EW-only
+action does not take an existing mission or lagged command owner away. An active
+pilot with no command owner is manual even at neutral.
+
+Ground contact uses `LandingGear.extension_state >= 0.5` for wheel support,
+matching the existing nose-wheel engagement threshold, with `GearState.gear_down`
+as the legacy fallback only when physical extension is absent. Collapsed gear
+provides no wheel support. A touchdown after observed free flight (or a directly
+observed descending contact) without wheel support enters `CrashedWreck`, and
+marks attached gear collapsed. Initially parked, non-descending paved contact
+is not classified as an airborne belly touchdown solely from a false gear flag.
+Water and obstacle contacts enter the same wreck/collapse path regardless of the
+gear flag or contact speed.
+
+Unsupported contact uses a generic fuselage scrape coefficient of at least 0.6
+in the existing semi-implicit contact solver, without tire slip compliance,
+wheel brakes, nose-wheel steering, or gear attitude springs. Ordinary supported
+landings retain the existing tire solver. Manual ownership and observed-airborne
+history are native world-state fields and survive state transfer. These are
+bounded recovery/lifecycle rules, not calibrated fuselage deformation, ditching,
+or gear-lock geometry models.
+
 Current training defaults also include:
 
 - runway-relative airborne spawn randomization for the landing agent
