@@ -48,8 +48,7 @@ namespace {
     X(max_speed)                                                                                                                           \
     X(turn_rate) X(fuse_distance) X(damage) X(seeker_fov_deg) X(seeker_lock_range) X(guidance_delay_s) X(                                  \
         guidance_update_period_s) X(last_guidance_time) X(launch_time) X(max_flight_time_s)                                                \
-        X(nav_gain) X(target_tracker_alpha) X(target_tracker_beta) X(target_tracker_gamma) X(                            \
-            proximity_min_dist_m) X(proximity_min_time_s) X(proximity_last_dist_m) X(                                  \
+        X(nav_gain) X(proximity_min_dist_m) X(proximity_min_time_s) X(proximity_last_dist_m) X(                                            \
             proximity_min_local_forward_m) X(proximity_min_local_right_m) X(proximity_min_local_up_m)                                      \
             X(proximity_last_sample_time_s) X(proximity_last_missile_x_m) X(proximity_last_missile_y_m) X(                                 \
                 proximity_last_missile_z_m) X(proximity_last_target_x_m) X(proximity_last_target_y_m)                                      \
@@ -62,10 +61,8 @@ namespace {
                             X(fuze_contact_surface_tolerance_m) X(fuze_sensor_opportunity_score) X(                                        \
                                 fuze_target_detection_confidence) X(fuze_target_detection_threshold) X(fuze_mechanism_coverage_score)      \
                                 X(filtered_bearing_deg) X(filtered_elevation_deg) X(filtered_range_m) X(                                   \
-                                    filtered_closing_speed_mps) X(bearing_rate_deg_s) X(elevation_rate_deg_s) X(                            \
-                                    guidance_previous_world_los_x) X(guidance_previous_world_los_y) X(                                  \
-                                    guidance_previous_world_los_z) X(guidance_previous_world_los_time_s) X(                              \
-                                    last_track_time_s) X(track_memory_timeout_s) X(current_speed_mps) X(                                 \
+                                    filtered_closing_speed_mps) X(bearing_rate_deg_s) X(elevation_rate_deg_s)                              \
+                                    X(last_track_time_s) X(track_memory_timeout_s) X(current_speed_mps) X(                                 \
                                         commanded_lateral_accel_mps2) X(commanded_lateral_accel_x_mps2)                                    \
                                         X(commanded_lateral_accel_y_mps2) X(commanded_lateral_accel_z_mps2) X(                             \
                                             achieved_lateral_accel_mps2) X(burnout_time_s) X(boost_duration_s)                             \
@@ -103,9 +100,7 @@ namespace {
     X(shared_launch_initialized) X(proximity_engaged) X(fuze_delay_armed)                          \
         X(fuze_contact_inside_hitbox) X(fuze_terminal_track_valid) X(fuze_target_detected)         \
             X(runtime_initialized) X(seeker_has_valid_track) X(seeker_has_range)                   \
-                X(guidance_previous_world_los_valid) X(apn_rate_history_valid)                  \
-                    X(target_kinematics_valid) X(target_measurement_fresh)                         \
-                    X(target_measurement_rejected_nonmonotonic) X(use_kalman_seeker)              \
+                X(apn_rate_history_valid) X(target_kinematics_valid) X(use_kalman_seeker)          \
                     X(midcourse_datalink_supported) X(terminal_seeker_active)
 
 #define EF_P4B_MISSILE_STRING_FIELDS(X)                                                            \
@@ -117,6 +112,38 @@ namespace {
     X(guidance_cd0_mach_breakpoints)                                                               \
     X(guidance_cd0_mach_values) X(guidance_induced_drag_k_mach_breakpoints)                        \
         X(guidance_induced_drag_k_mach_values)
+
+// v3/v4 tables above are frozen. These members first belong to v5; migrations
+// materialize their component defaults only after validating the exact old shape.
+#define EF_MISSILE_V5_DOUBLE_FIELDS(X)                                                            \
+    X(target_tracker_alpha) X(target_tracker_beta) X(target_tracker_gamma)                         \
+    X(guidance_previous_world_los_x) X(guidance_previous_world_los_y)                              \
+    X(guidance_previous_world_los_z) X(guidance_previous_world_los_time_s)                         \
+    X(target_measurement_age_s) X(target_estimator_update_dt_s)                                    \
+    X(target_measurement_x_m) X(target_measurement_y_m) X(target_measurement_z_m)                  \
+    X(target_prediction_x_m) X(target_prediction_y_m) X(target_prediction_z_m)                     \
+    X(target_residual_x_m) X(target_residual_y_m) X(target_residual_z_m) X(target_residual_norm_m)
+
+#define EF_MISSILE_V5_BOOL_FIELDS(X)                                                              \
+    X(guidance_previous_world_los_valid) X(target_measurement_fresh)                               \
+    X(target_measurement_rejected_nonmonotonic)
+
+#define EF_MISSILE_V5_INT_FIELDS(X)                                                               \
+    X(pn_los_rate_source) X(target_kinematics_estimator) X(capture_guidance_mode)
+
+#define EF_MISSILE_V5_OTHER_FIELDS(X)                                                             \
+    X(target_duplicate_measurement_count) X(world_cv_target_tracker) X(world_cva_target_tracker)   \
+    X(guidance_acceleration_diagnostics)
+
+#define EF_TRACKER_VECTOR_FIELDS(X)                                                              \
+    X(corrected_position_world_m) X(corrected_velocity_world_mps)                                  \
+    X(last_measurement_position_world_m) X(first_measurement_position_world_m)                     \
+    X(last_prediction_position_world_m) X(last_residual_world_m)
+
+#define EF_TRACKER_DOUBLE_FIELDS(X)                                                              \
+    X(correction_time_s) X(first_measurement_time_s) X(last_measurement_time_s) X(last_update_dt_s)
+
+#define EF_GUIDANCE_DIAGNOSTIC_FIELDS(X) X(capture) X(pn) X(apn) X(preclamp) X(postclamp)
 
 #define EF_P4B_VULNERABILITY_ROW_STRING_FIELDS(X)                                                  \
     X(row_id)                                                                                      \
@@ -259,18 +286,160 @@ bool decode_f64_vector(const nlohmann::json &encoded, std::vector<double> *value
     return true;
 }
 
+bool same_object_keys(const nlohmann::json &encoded, const nlohmann::json &expected) {
+    if (!encoded.is_object() || encoded.size() != expected.size()) return false;
+    for (const auto &[key, unused] : expected.items()) {
+        if (!encoded.contains(key)) return false;
+    }
+    return true;
+}
+
+template <typename Integer> bool decode_integer(const nlohmann::json &encoded, Integer *value) {
+    if (!encoded.is_number_integer()) return false;
+    if (encoded.is_number_unsigned()) {
+        const auto raw = encoded.get<std::uint64_t>();
+        if (raw > static_cast<std::uint64_t>(std::numeric_limits<Integer>::max())) return false;
+    } else {
+        const auto raw = encoded.get<std::int64_t>();
+        if constexpr (std::numeric_limits<Integer>::is_signed) {
+            if (raw < std::numeric_limits<Integer>::min() ||
+                raw > std::numeric_limits<Integer>::max())
+                return false;
+        } else {
+            if (raw < 0 || static_cast<std::uint64_t>(raw) > std::numeric_limits<Integer>::max())
+                return false;
+        }
+    }
+    *value = encoded.get<Integer>();
+    return true;
+}
+
+nlohmann::json encode_world_vector(const Math::Vector3 &value) {
+    return {f64_bits(value.x), f64_bits(value.y), f64_bits(value.z)};
+}
+
+bool decode_world_vector(const nlohmann::json &encoded, Math::Vector3 *value) {
+    return encoded.is_array() && encoded.size() == 3 &&
+           decode_f64_bits(encoded.at(0), &value->x) &&
+           decode_f64_bits(encoded.at(1), &value->y) &&
+           decode_f64_bits(encoded.at(2), &value->z);
+}
+
+template <typename Tracker>
+nlohmann::json encode_world_tracker(const Tracker &tracker) {
+    nlohmann::json encoded{{"position_valid", tracker.position_valid},
+                           {"velocity_valid", tracker.velocity_valid},
+                           {"accepted_measurement_count", tracker.accepted_measurement_count}};
+#define EF_ENCODE_TRACKER_VECTOR(name) encoded[#name] = encode_world_vector(tracker.name);
+    EF_TRACKER_VECTOR_FIELDS(EF_ENCODE_TRACKER_VECTOR)
+#undef EF_ENCODE_TRACKER_VECTOR
+#define EF_ENCODE_TRACKER_DOUBLE(name) encoded[#name] = f64_bits(tracker.name);
+    EF_TRACKER_DOUBLE_FIELDS(EF_ENCODE_TRACKER_DOUBLE)
+#undef EF_ENCODE_TRACKER_DOUBLE
+    if constexpr (requires { tracker.acceleration_valid; }) {
+        encoded["acceleration_valid"] = tracker.acceleration_valid;
+        encoded["corrected_acceleration_world_mps2"] =
+            encode_world_vector(tracker.corrected_acceleration_world_mps2);
+        encoded["measurement_history_count"] = tracker.measurement_history_count;
+        encoded["measurement_history_next"] = tracker.measurement_history_next;
+        encoded["measurement_history_positions"] = nlohmann::json::array();
+        encoded["measurement_history_times"] = nlohmann::json::array();
+        for (std::size_t i = 0; i < tracker.kMeasurementHistoryCapacity; ++i) {
+            encoded["measurement_history_positions"].push_back(
+                encode_world_vector(tracker.measurement_history_positions[i]));
+            encoded["measurement_history_times"].push_back(
+                f64_bits(tracker.measurement_history_times[i]));
+        }
+    }
+    return encoded;
+}
+
+template <typename Tracker>
+bool decode_world_tracker(const nlohmann::json &encoded, Tracker *tracker) {
+    static const auto expected = encode_world_tracker(Tracker{});
+    if (!same_object_keys(encoded, expected)) return false;
+    tracker->position_valid = encoded.at("position_valid").get<bool>();
+    tracker->velocity_valid = encoded.at("velocity_valid").get<bool>();
+    if (!decode_integer(encoded.at("accepted_measurement_count"),
+                        &tracker->accepted_measurement_count)) return false;
+#define EF_DECODE_TRACKER_VECTOR(name) \
+    if (!decode_world_vector(encoded.at(#name), &tracker->name)) return false;
+    EF_TRACKER_VECTOR_FIELDS(EF_DECODE_TRACKER_VECTOR)
+#undef EF_DECODE_TRACKER_VECTOR
+#define EF_DECODE_TRACKER_DOUBLE(name) \
+    if (!decode_f64_bits(encoded.at(#name), &tracker->name)) return false;
+    EF_TRACKER_DOUBLE_FIELDS(EF_DECODE_TRACKER_DOUBLE)
+#undef EF_DECODE_TRACKER_DOUBLE
+    if constexpr (requires { tracker->acceleration_valid; }) {
+        tracker->acceleration_valid = encoded.at("acceleration_valid").get<bool>();
+        if (!decode_world_vector(encoded.at("corrected_acceleration_world_mps2"),
+                                 &tracker->corrected_acceleration_world_mps2) ||
+            !decode_integer(encoded.at("measurement_history_count"),
+                            &tracker->measurement_history_count) ||
+            !decode_integer(encoded.at("measurement_history_next"),
+                            &tracker->measurement_history_next) ||
+            tracker->measurement_history_count > tracker->kMeasurementHistoryCapacity ||
+            tracker->measurement_history_next >= tracker->kMeasurementHistoryCapacity) return false;
+        const auto &positions = encoded.at("measurement_history_positions");
+        const auto &times = encoded.at("measurement_history_times");
+        if (!positions.is_array() || positions.size() != tracker->kMeasurementHistoryCapacity ||
+            !times.is_array() || times.size() != tracker->kMeasurementHistoryCapacity) return false;
+        for (std::size_t i = 0; i < tracker->kMeasurementHistoryCapacity; ++i) {
+            if (!decode_world_vector(positions.at(i), &tracker->measurement_history_positions[i]) ||
+                !decode_f64_bits(times.at(i), &tracker->measurement_history_times[i])) return false;
+        }
+    }
+    return true;
+}
+
+nlohmann::json encode_guidance_diagnostics(const MissileGuidanceAccelerationDiagnostics &value) {
+    nlohmann::json encoded = nlohmann::json::object();
+#define EF_ENCODE_DIAGNOSTIC(name) \
+    encoded[#name] = {f64_bits(value.name.x_mps2), f64_bits(value.name.y_mps2), \
+                      f64_bits(value.name.z_mps2), f64_bits(value.name.magnitude_mps2)};
+    EF_GUIDANCE_DIAGNOSTIC_FIELDS(EF_ENCODE_DIAGNOSTIC)
+#undef EF_ENCODE_DIAGNOSTIC
+    return encoded;
+}
+
+bool decode_guidance_diagnostics(const nlohmann::json &encoded,
+                                 MissileGuidanceAccelerationDiagnostics *value) {
+    static const auto expected = encode_guidance_diagnostics({});
+    if (!same_object_keys(encoded, expected)) return false;
+#define EF_DECODE_DIAGNOSTIC(name) \
+    { const auto &entry = encoded.at(#name); \
+      if (!entry.is_array() || entry.size() != 4 || \
+          !decode_f64_bits(entry.at(0), &value->name.x_mps2) || \
+          !decode_f64_bits(entry.at(1), &value->name.y_mps2) || \
+          !decode_f64_bits(entry.at(2), &value->name.z_mps2) || \
+          !decode_f64_bits(entry.at(3), &value->name.magnitude_mps2)) return false; }
+    EF_GUIDANCE_DIAGNOSTIC_FIELDS(EF_DECODE_DIAGNOSTIC)
+#undef EF_DECODE_DIAGNOSTIC
+    return true;
+}
+
 nlohmann::json encode_missile(const Missile &missile) {
     nlohmann::json encoded{
-        {"schema", "missile-runtime.v4"},     {"attacker_id", missile.attacker_id},
+        {"schema", "missile-runtime.v5"},     {"attacker_id", missile.attacker_id},
         {"target_id", missile.target_id},     {"rng_state", missile.rng_state},
         {"seeker_mode", missile.seeker_mode}, {"autopilot_order", missile.autopilot_order},
     };
 #define EF_ENCODE_DOUBLE(name) encoded[#name] = f64_bits(missile.name);
     EF_P4B_MISSILE_DOUBLE_FIELDS(EF_ENCODE_DOUBLE)
+    EF_MISSILE_V5_DOUBLE_FIELDS(EF_ENCODE_DOUBLE)
 #undef EF_ENCODE_DOUBLE
 #define EF_ENCODE_BOOL(name) encoded[#name] = missile.name;
     EF_P4B_MISSILE_BOOL_FIELDS(EF_ENCODE_BOOL)
+    EF_MISSILE_V5_BOOL_FIELDS(EF_ENCODE_BOOL)
 #undef EF_ENCODE_BOOL
+#define EF_ENCODE_INT(name) encoded[#name] = missile.name;
+    EF_MISSILE_V5_INT_FIELDS(EF_ENCODE_INT)
+#undef EF_ENCODE_INT
+    encoded["target_duplicate_measurement_count"] = missile.target_duplicate_measurement_count;
+    encoded["world_cv_target_tracker"] = encode_world_tracker(missile.world_cv_target_tracker);
+    encoded["world_cva_target_tracker"] = encode_world_tracker(missile.world_cva_target_tracker);
+    encoded["guidance_acceleration_diagnostics"] =
+        encode_guidance_diagnostics(missile.guidance_acceleration_diagnostics);
 #define EF_ENCODE_STRING(name) encoded[#name] = missile.name;
     EF_P4B_MISSILE_STRING_FIELDS(EF_ENCODE_STRING)
 #undef EF_ENCODE_STRING
@@ -337,32 +506,72 @@ nlohmann::json encode_missile(const Missile &missile) {
 }
 
 // ECS truth migration implementation: decode_missile
-bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
-    if (missile == nullptr || !encoded.is_object()) {
-        return false;
-    }
-    const std::string schema = encoded.value("schema", "");
+bool decode_missile(const nlohmann::json &payload, Missile *missile) {
+    if (missile == nullptr || !payload.is_object() || !payload.contains("schema") ||
+        !payload.at("schema").is_string()) return false;
+    const auto schema = payload.at("schema").get<std::string>();
     const bool legacy_v3 = schema == "missile-runtime.v3";
-    const bool current_v4 = schema == "missile-runtime.v4";
-    const std::size_t current_field_count = encode_missile(Missile{}).size();
-    const std::size_t expected_field_count = current_field_count - (legacy_v3 ? 3 : 0);
-    if ((!legacy_v3 && !current_v4) || encoded.size() != expected_field_count) {
-        return false;
+    const bool legacy_v4 = schema == "missile-runtime.v4";
+    if (!legacy_v3 && !legacy_v4 && schema != "missile-runtime.v5") return false;
+
+    static const auto defaults = encode_missile(Missile{});
+    static const auto v4_shape = [] {
+        auto expected = defaults;
+#define EF_REMOVE_V5_FIELD(name) expected.erase(#name);
+        EF_MISSILE_V5_DOUBLE_FIELDS(EF_REMOVE_V5_FIELD)
+        EF_MISSILE_V5_BOOL_FIELDS(EF_REMOVE_V5_FIELD)
+        EF_MISSILE_V5_INT_FIELDS(EF_REMOVE_V5_FIELD)
+        EF_MISSILE_V5_OTHER_FIELDS(EF_REMOVE_V5_FIELD)
+#undef EF_REMOVE_V5_FIELD
+        return expected;
+    }();
+    static const auto v3_shape = [] {
+        auto expected = v4_shape;
+        expected.erase("seeker_decoy_rejection");
+        expected.erase("seeker_resolution_cell_m");
+        expected.erase("evaluated_decoy_serials");
+        return expected;
+    }();
+    // Validate the frozen generation before filling defaults: a partial v5 or
+    // mixed old/new layout is malformed, not a legacy snapshot.
+    const auto &expected = legacy_v3 ? v3_shape : legacy_v4 ? v4_shape : defaults;
+    if (!same_object_keys(payload, expected)) return false;
+    nlohmann::json migrated;
+    if (legacy_v3 || legacy_v4) {
+        migrated = payload;
+        for (const auto &[key, value] : defaults.items()) {
+            if (!migrated.contains(key)) migrated[key] = value;
+        }
+        migrated["schema"] = "missile-runtime.v5";
     }
+    const auto &encoded = migrated.is_null() ? payload : migrated;
     Missile candidate{};
     try {
-        candidate.attacker_id = encoded.at("attacker_id").get<std::uint64_t>();
-        candidate.target_id = encoded.at("target_id").get<std::uint64_t>();
-        candidate.rng_state = encoded.at("rng_state").get<std::uint64_t>();
-        candidate.seeker_mode = encoded.at("seeker_mode").get<int>();
-        candidate.autopilot_order = encoded.at("autopilot_order").get<int>();
+#define EF_DECODE_INTEGER(name) \
+    if (!decode_integer(encoded.at(#name), &candidate.name)) return false;
+        EF_DECODE_INTEGER(attacker_id)
+        EF_DECODE_INTEGER(target_id)
+        EF_DECODE_INTEGER(rng_state)
+        EF_DECODE_INTEGER(seeker_mode)
+        EF_DECODE_INTEGER(autopilot_order)
+        EF_MISSILE_V5_INT_FIELDS(EF_DECODE_INTEGER)
+        EF_DECODE_INTEGER(target_duplicate_measurement_count)
+#undef EF_DECODE_INTEGER
 #define EF_DECODE_DOUBLE(name)                                                                     \
     if (!decode_f64_bits(encoded.at(#name), &candidate.name)) return false;
         EF_P4B_MISSILE_DOUBLE_FIELDS(EF_DECODE_DOUBLE)
+        EF_MISSILE_V5_DOUBLE_FIELDS(EF_DECODE_DOUBLE)
 #undef EF_DECODE_DOUBLE
 #define EF_DECODE_BOOL(name) candidate.name = encoded.at(#name).get<bool>();
         EF_P4B_MISSILE_BOOL_FIELDS(EF_DECODE_BOOL)
+        EF_MISSILE_V5_BOOL_FIELDS(EF_DECODE_BOOL)
 #undef EF_DECODE_BOOL
+        if (!decode_world_tracker(encoded.at("world_cv_target_tracker"),
+                                  &candidate.world_cv_target_tracker) ||
+            !decode_world_tracker(encoded.at("world_cva_target_tracker"),
+                                  &candidate.world_cva_target_tracker) ||
+            !decode_guidance_diagnostics(encoded.at("guidance_acceleration_diagnostics"),
+                                         &candidate.guidance_acceleration_diagnostics)) return false;
 #define EF_DECODE_STRING(name) candidate.name = encoded.at(#name).get<std::string>();
         EF_P4B_MISSILE_STRING_FIELDS(EF_DECODE_STRING)
 #undef EF_DECODE_STRING
@@ -434,8 +643,7 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
         EF_DECODE_EKF_PARAM(track_memory_timeout_s)
 #undef EF_DECODE_EKF_PARAM
         const auto &warhead = encoded.at("warhead_profile");
-        if (!warhead.is_object() ||
-            warhead.size() != encode_missile(Missile{}).at("warhead_profile").size()) {
+        if (!same_object_keys(warhead, defaults.at("warhead_profile"))) {
             return false;
         }
         candidate.warhead_profile.family = warhead.at("family").get<std::string>();
@@ -463,8 +671,7 @@ bool decode_missile(const nlohmann::json &encoded, Missile *missile) {
             warhead.at("damage_scalar_synthetic").get<bool>();
         candidate.warhead_profile.provenance = warhead.at("provenance").get<std::string>();
         const auto &fuze = encoded.at("fuze_profile");
-        if (!fuze.is_object() ||
-            fuze.size() != encode_missile(Missile{}).at("fuze_profile").size()) {
+        if (!same_object_keys(fuze, defaults.at("fuze_profile"))) {
             return false;
         }
         candidate.fuze_profile.type = fuze.at("type").get<std::string>();
