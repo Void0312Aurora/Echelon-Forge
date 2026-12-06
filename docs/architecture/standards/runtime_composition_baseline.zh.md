@@ -108,3 +108,34 @@ P8 closure record 是
 
 修改本基线需要相关 owner、重生成 closure evidence、Cordis/native vertical conformance、
 聚焦 native/Python test 与 documentation/link validation。
+
+## RFC #458：实体级机制组合（实施方向）
+
+[RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) 将实体级异构
+机制选择确定为目标架构。本节规定迁移边界，不启用其他生产 profile，也不改变上文已接受边界。
+
+- Runtime Composition 准入带版本的实现及共享资源；实体实例化从已准入集合选择解析后的机制计划。
+  Profile 是预设组合，不是所有合法计划的穷举。
+- 分离 provider/service 生命周期、实体绑定和可变状态。执行契约允许时共享不可变实现资源和
+  结构相同的解析计划；没有具体资源生命周期需求时不增加 entity provider scope。
+- 在发布前完成解析和绑定。原生 owner 校验实现、参数、依赖及后端兼容性；requested/resolved
+  identity 绑定实际选择及依赖。Cordis 不得代替 owner 准入 descriptor。
+- 原生 runtime 与实际 Flecs topology 保持权威。保留冻结默认 profile 的证据及 generation/rollback
+  规则；不引入 replacement setter、第二调度器或未准入机制图的解释执行。
+
+实体实例化遵循[平台蓝图 ADR](platform_blueprint_assembly_adr.zh.md)，端口、状态及时钟遵循
+[机制端口 ADR](typed_mechanism_ports_adr.zh.md)。贡献清单变更与 #392 协调；从准入注册表推导
+结构不变量，同时保留冻结 profile 的身份校验。
+
+### 迁移与准入顺序
+
+1. 评审三份协调修订的标准（P0）。
+2. 准入一个有界的 CPU reference 替代组合，并在现有实例化路径定义实体绑定（P1/P2）。
+3. 将所选类型化契约 lowering 到原生执行图（P3），证明实际顺序、发布及故障语义。
+4. 使用通用非交战合成 fixture 验证异构实体、参数/状态隔离、递归组合和环境输入（P4/P5）；
+   泛化前验证第二个非交战 consumer，并相对基线测量构造成本、步进成本、内存与吞吐量。
+5. 仅在具备 parity 证据时迁移默认路径，待 consumer 迁移后退役被替代的 adapter（P6）。
+
+更广泛的生产准入仍需独立 owner 决策。静态 frontend 或本实施方向不改变 CUDA、外部 artifact
+信任、运行中热替换或现有生产模型行为。若第二个 consumer 不足以证明抽象价值，保留有界证明，
+不增加通用执行框架。
