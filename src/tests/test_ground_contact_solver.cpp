@@ -39,11 +39,12 @@ constexpr double kG = 9.80665;
 
 struct ContactTestEnvironment final : IEnvironmentModel {
     SurfaceType surface = SurfaceType::Concrete;
+    double terrain_elevation_m = 0.0;
 
     AtmosphericData get_atmosphere_at(double, double, double) override {
         return {1.225, 340.0, 101325.0, 288.15, {0.0, 0.0, 0.0}};
     }
-    double get_terrain_elevation(double, double) override { return 0.0; }
+    double get_terrain_elevation(double, double) override { return terrain_elevation_m; }
     bool check_line_of_sight(double, double, double, double, double, double) override {
         return true;
     }
@@ -52,7 +53,7 @@ struct ContactTestEnvironment final : IEnvironmentModel {
     }
     Vec3 get_sun_direction() override { return {0.0, 0.0, 1.0}; }
     TerrainCell get_terrain_at(double, double) override {
-        return {0.0, surface, 1.0, 0.0, 0.0, 0.0};
+        return {terrain_elevation_m, surface, 1.0, 0.0, 0.0, 0.0};
     }
     void clear_zones() override {}
     void add_zone(const std::string &, double, double, double, double, double,
@@ -154,6 +155,76 @@ TEST_SUITE("ground_contact_solver") {
         CHECK(velocity.vx == doctest::Approx(3.5));
         CHECK(velocity.vy == doctest::Approx(-4.75));
         CHECK(velocity.vz == doctest::Approx(0.75));
+    }
+
+    TEST_CASE("linear integration preserves unconstrained motion below sea level") {
+        for (bool bind_environment : {false, true}) {
+            CAPTURE(bind_environment);
+            flecs::world world;
+            runtime::systems::register_default_component_contributions(world);
+            ContactTestEnvironment environment;
+            environment.terrain_elevation_m = -100.0;
+            if (bind_environment) world.set<EnvironmentModelRef>({&environment});
+            register_leapfrog_integration_system(world);
+            const auto body = world.entity()
+                                  .set<Transform>({1.0, -2.0, -20.0, 0.0, 0.0, 0.0})
+                                  .set<Velocity>({3.0, -4.0, -2.0})
+                                  .set<ForceAccumulator>({4.0, -6.0, -4.0, 0.0, 0.0, 0.0})
+                                  .set<Mass>({2.0, 0.0, 0.0});
+            world.progress(0.5f);
+            CHECK(body.get<Transform>()->z == doctest::Approx(-21.25));
+            CHECK(body.get<Velocity>()->vz == doctest::Approx(-3.0));
+        }
+    }
+
+    TEST_CASE("rotational integration skips the complete state update for invalid inertia") {
+        flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
+        register_rotational_integration_system(world);
+        const Transform initial_transform{1.0, 2.0, 3.0, 40.0, 5.0, -10.0};
+        const AngularVelocity initial_rates{0.1, -0.2, 0.3};
+        const auto body = world.entity()
+                              .set<Transform>(initial_transform)
+                              .set<AngularVelocity>(initial_rates)
+                              .set<ForceAccumulator>({0.0, 0.0, 0.0, 2.0, 3.0, 4.0});
+        for (int axis = 0; axis < 3; ++axis) {
+            for (double invalid : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                                   std::numeric_limits<double>::infinity(),
+                                   -std::numeric_limits<double>::infinity()}) {
+                CAPTURE(axis);
+                CAPTURE(invalid);
+                Inertia inertia{2.0, 3.0, 4.0};
+                if (axis == 0) inertia.ixx = invalid;
+                if (axis == 1) inertia.iyy = invalid;
+                if (axis == 2) inertia.izz = invalid;
+                body.set<Inertia>(inertia);
+                world.progress(0.25f);
+                const auto &transform = *body.get<Transform>();
+                const auto &rates = *body.get<AngularVelocity>();
+                CHECK(transform.heading == initial_transform.heading);
+                CHECK(transform.pitch == initial_transform.pitch);
+                CHECK(transform.roll == initial_transform.roll);
+                CHECK(rates.p == initial_rates.p);
+                CHECK(rates.q == initial_rates.q);
+                CHECK(rates.r == initial_rates.r);
+            }
+        }
+    }
+
+    TEST_CASE("positive sub-unit inertia retains the applied angular acceleration") {
+        flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
+        register_rotational_integration_system(world);
+        const auto body = world.entity()
+                              .set<Transform>({})
+                              .set<AngularVelocity>({})
+                              .set<Inertia>({0.25, 0.5, 0.75})
+                              .set<ForceAccumulator>({0.0, 0.0, 0.0, 0.5, 0.0, 0.0});
+        world.progress(0.25f);
+        CHECK(body.get<AngularVelocity>()->p == doctest::Approx(0.5));
+        CHECK(body.get<AngularVelocity>()->q == doctest::Approx(0.0));
+        CHECK(body.get<AngularVelocity>()->r == doctest::Approx(0.0));
+        CHECK(body.get<Transform>()->roll == doctest::Approx(Math::to_degrees(0.125)));
     }
 
     TEST_CASE("angle wrapping leaves non-finite inputs unchanged") {
@@ -307,6 +378,23 @@ TEST_SUITE("ground_contact_system") {
                 CHECK(std::abs(rig.velocity().vz) < 1e-6);
                 CHECK(rig.body.get<GroundState>()->on_ground);
             }
+        }
+    }
+
+    TEST_CASE("ground contact owns the surface at positive and negative terrain elevations") {
+        constexpr double mass = 15000.0;
+        constexpr double gear_height = 1.6;
+        for (double terrain : {-100.0, 480.0}) {
+            CAPTURE(terrain);
+            ContactRig rig(mass, gear_height, terrain + gear_height, {0.0, 0.0, 0.0}, {},
+                           pilot_input(0.0, 0.0));
+            rig.environment.terrain_elevation_m = terrain;
+            rig.step(0.5, 40);
+            const double equilibrium_z = terrain + gear_height - mass * kG / 2.0e6;
+            CHECK(rig.transform().z == doctest::Approx(equilibrium_z).epsilon(1e-8));
+            CHECK(std::abs(rig.velocity().vz) < 1e-6);
+            CHECK(rig.body.get<GroundState>()->on_ground);
+            CHECK(rig.body.get<GroundState>()->terrain_elevation == doctest::Approx(terrain));
         }
     }
 

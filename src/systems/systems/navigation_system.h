@@ -2,6 +2,7 @@
 
 #include <flecs.h>
 #include <algorithm>
+#include <cmath>
 #include "components/basic/common.h"
 #include "components/physics/dynamics.h"
 #include "components/systems/navigation.h"
@@ -14,7 +15,7 @@ inline void register_navigation_system(flecs::world &ecs) {
             // The world's geodetic anchor (Geodetic Frame P3-B); the documented
             // default anchor applies when no environment is bound.
             const EnvironmentModelRef *env_ref = it.world().get<EnvironmentModelRef>();
-            const IEnvironmentModel *env = env_ref ? env_ref->model : nullptr;
+            IEnvironmentModel *env = env_ref ? env_ref->model : nullptr;
             while (it.next()) {
                 auto egi = it.field<EGI>(0);
                 auto trans = it.field<const Transform>(1);
@@ -55,7 +56,9 @@ inline void register_navigation_system(flecs::world &ecs) {
                     egi[i].vd_mps = -vel[i].vz; // Z Up -> D Down
 
                     egi[i].alt_baro_m = nav_z;
-                    egi[i].alt_radar_m = std::max(0.0, nav_z); // Flat-ground fallback
+                    double ground_z = env ? env->get_terrain_elevation(nav_x, nav_y) : 0.0;
+                    if (!std::isfinite(ground_z)) ground_z = 0.0;
+                    egi[i].alt_radar_m = std::max(0.0, nav_z - ground_z);
 
                     // Attitude
                     egi[i].heading_deg = trans[i].heading;

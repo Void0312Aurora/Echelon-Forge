@@ -14,6 +14,11 @@ inline constexpr double kIntegratorFallbackMassKg = 15000.0;
     return std::isfinite(value) && value > 0.0;
 }
 
+[[nodiscard]] inline bool valid_inertia(double ixx, double iyy, double izz) noexcept {
+    return std::isfinite(ixx) && ixx > 0.0 && std::isfinite(iyy) && iyy > 0.0 &&
+           std::isfinite(izz) && izz > 0.0;
+}
+
 [[nodiscard]] inline bool valid_reference_area(double value) noexcept {
     return std::isfinite(value) && value > 0.0;
 }
