@@ -161,6 +161,91 @@ TEST_SUITE("ground_movement") {
         CHECK(sample.moved_distance_m == doctest::Approx(4.0));
     }
 
+    TEST_CASE("mobility kills stop translation with and without endurance") {
+        for (const bool with_endurance : {false, true}) {
+            for (int damage_case = 0; damage_case < 6; ++damage_case) {
+                CAPTURE(with_endurance);
+                CAPTURE(damage_case);
+                GroundMovementRig rig;
+                if (with_endurance) {
+                    GroundInfantryEnduranceProfile profile{};
+                    profile.recovery_rate_units_per_s = 0.0;
+                    rig.unit.set<GroundInfantryEnduranceProfile>(profile);
+                    rig.unit.set<GroundInfantryEnduranceState>(
+                        make_ground_infantry_endurance_state(profile));
+                    rig.unit.set<GroundInfantryWorkSample>({});
+                }
+                GroundPlatformDamageState ground_damage{};
+                PlatformDamageState platform_damage{};
+                if (damage_case == 0) {
+                    ground_damage.mobility_kill = true;
+                    rig.unit.set<GroundPlatformDamageState>(ground_damage);
+                } else if (damage_case == 1) {
+                    ground_damage.element_destroyed = true;
+                    rig.unit.set<GroundPlatformDamageState>(ground_damage);
+                } else if (damage_case == 2) {
+                    platform_damage.mobility_kill = true;
+                    rig.unit.set<PlatformDamageState>(platform_damage);
+                } else if (damage_case == 3) {
+                    platform_damage.mobility_capability = 0.25;
+                    rig.unit.set<PlatformDamageState>(platform_damage);
+                } else if (damage_case == 4) {
+                    platform_damage.loss_state = PlatformLossState::Lost;
+                    rig.unit.set<PlatformDamageState>(platform_damage);
+                } else {
+                    // An intact domain ledger must not mask the shared kill.
+                    platform_damage.mobility_kill = true;
+                    rig.unit.set<GroundPlatformDamageState>(ground_damage);
+                    rig.unit.set<PlatformDamageState>(platform_damage);
+                }
+                MissionCommand command{};
+                command.active = true;
+                command.cmd_heading_deg = 90.0;
+                command.cmd_speed_mps = 500.0;
+                command.ground_task_mode = GroundTaskMode::MoveStatic;
+                rig.unit.set<MissionCommand>(command);
+                rig.unit.set<Velocity>({10.0, 20.0, 30.0});
+
+                rig.world.progress(1.0);
+
+                CHECK(rig.unit.get<Transform>()->x == doctest::Approx(0.0));
+                CHECK(rig.unit.get<Transform>()->y == doctest::Approx(0.0));
+                CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(0.0));
+                CHECK(rig.unit.get<Velocity>()->vy == doctest::Approx(0.0));
+                CHECK(rig.unit.get<Velocity>()->vz == doctest::Approx(0.0));
+                if (with_endurance) {
+                    const auto &sample = *rig.unit.get<GroundInfantryWorkSample>();
+                    CHECK(sample.damage_mobility_scale == doctest::Approx(0.0));
+                    CHECK(sample.applied_speed_mps == doctest::Approx(0.0));
+                    CHECK(sample.moved_distance_m == doctest::Approx(0.0));
+                }
+            }
+        }
+    }
+
+    TEST_CASE("shared mobility capability constrains speed without compounding domain damage") {
+        GroundMovementRig rig;
+        GroundPlatformDamageState ground_damage{};
+        ground_damage.mobility_integrity = 0.8;
+        ground_damage.track_integrity = 0.5;
+        PlatformDamageState platform_damage{};
+        platform_damage.mobility_capability = 0.6;
+        rig.unit.set<GroundPlatformDamageState>(ground_damage);
+        rig.unit.set<PlatformDamageState>(platform_damage);
+        MissionCommand command{};
+        command.active = true;
+        command.cmd_heading_deg = 90.0;
+        command.cmd_speed_mps = 10.0;
+        command.ground_task_mode = GroundTaskMode::MoveStatic;
+        rig.unit.set<MissionCommand>(command);
+
+        rig.world.progress(1.0);
+        CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(4.0));
+        rig.unit.remove<GroundPlatformDamageState>();
+        rig.world.progress(1.0);
+        CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(6.0));
+    }
+
     TEST_CASE("recovery starts only after the configured delay") {
         GroundMovementRig rig;
         GroundInfantryEnduranceProfile profile{};

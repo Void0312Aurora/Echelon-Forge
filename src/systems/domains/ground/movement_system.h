@@ -49,7 +49,7 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
     ecs.system<Transform, Velocity, const KeyEntity, const MissionCommand,
                const GroundInfantryCapability, const GroundPlatformDamageState *,
                GroundInfantryEnduranceProfile *, GroundInfantryEnduranceState *,
-               GroundInfantryWorkSample *>("GroundInfantryMovement")
+               GroundInfantryWorkSample *, const PlatformDamageState *>("GroundInfantryMovement")
         .kind(flecs::OnUpdate)
         .run([](flecs::iter &it) {
             const EnvironmentModelRef *environment_ref = it.world().get<EnvironmentModelRef>();
@@ -62,11 +62,33 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
                 auto ground_damage = it.field<const GroundPlatformDamageState>(5);
                 auto endurance_state = it.field<GroundInfantryEnduranceState>(7);
                 auto work_sample = it.field<GroundInfantryWorkSample>(8);
+                auto platform_damage = it.field<const PlatformDamageState>(9);
 
                 for (auto i : it) {
                     const bool has_endurance = it.is_set(6) && it.is_set(7) && it.is_set(8);
-                    const double damage_mobility_scale =
+                    double damage_mobility_scale =
                         it.is_set(5) ? ground_mobility_availability(ground_damage[i]) : 1.0;
+                    // The domain ledger owns running-gear integrity; the shared
+                    // projection owns capability loss and terminal kill flags.
+                    // Either may constrain motion, including before the next
+                    // ground-damage tick refreshes the mirrored domain flags.
+                    if (it.is_set(5) &&
+                        (ground_damage[i].mobility_kill || ground_damage[i].element_destroyed)) {
+                        damage_mobility_scale = 0.0;
+                    }
+                    if (it.is_set(9)) {
+                        const auto &damage = platform_damage[i];
+                        const double capability =
+                            ground_infantry_movement_detail::finite_nonnegative(
+                                damage.mobility_capability);
+                        if (damage.mobility_kill || damage.loss_state == PlatformLossState::Lost ||
+                            capability <= 0.25) {
+                            damage_mobility_scale = 0.0;
+                        } else {
+                            damage_mobility_scale =
+                                std::min(damage_mobility_scale, std::min(capability, 1.0));
+                        }
+                    }
                     if (has_endurance) {
                         work_sample[i] = {};
                         work_sample[i].requested_speed_mps =
