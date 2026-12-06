@@ -79,6 +79,33 @@ void connect_base(SimulationKernel &kernel, flecs::entity receiver, flecs::entit
 } // namespace
 
 TEST_SUITE("propulsion_logistics") {
+    TEST_CASE("factory compatibility aircraft with zero authored fuel capacity retain propulsion") {
+        for (const char *type : {"Aircraft", "AWACS"}) {
+            CAPTURE(type);
+            SimulationKernel kernel;
+            kernel.set_time_step(kStep);
+            auto unit = kernel.spawn_unit(Side::Blue, type, 0, 0, 3000, 0, 0, 0, 0, 200, 0);
+            REQUIRE(unit.is_valid());
+            auto lease = kernel.acquire_world_lease();
+            auto entity = lease.world().entity(unit.id());
+            const auto *fuel = entity.get<FuelSystem>();
+            REQUIRE(fuel != nullptr);
+            CHECK(fuel->max_internal_fuel_kg == 0);
+            CHECK(fuel->max_external_fuel_kg == 0);
+            PilotAction pilot{};
+            pilot.active = true;
+            pilot.throttle = 0.8;
+            entity.set<PilotAction>(pilot);
+            run_stage(kernel, "ComputePropulsion", 50);
+            REQUIRE(entity.get<Propulsion>() != nullptr);
+            CHECK(entity.get<Propulsion>()->current_thrust_n > 0);
+            // Declaring a real empty reserve must still cut off the same engine.
+            entity.get_mut<FuelSystem>()->max_internal_fuel_kg = 100;
+            run_stage(kernel, "ComputePropulsion");
+            CHECK(entity.get<Propulsion>()->current_thrust_n == 0);
+        }
+    }
+
     TEST_CASE("ComputePropulsion scales resolved default fallback and attached engine ratings") {
         for (int mode = 0; mode < 4; ++mode) {
             CAPTURE(mode);

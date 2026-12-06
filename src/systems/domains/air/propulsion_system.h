@@ -125,12 +125,16 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
     throttle_command = std::clamp(throttle_command, 0.0, 1.0);
     propulsion.throttle_command = throttle_command;
 
-    // This air propulsion owner cuts combustion when an attached fuel model is empty.
-    // Missing FuelSystem retains the unmodelled-fuel compatibility path. Keep spool
+    // A positive tank capacity declares a modelled fuel reserve. Factory-built
+    // compatibility aircraft attach a zero-capacity FuelSystem (unmodelled fuel),
+    // so component presence alone must not turn them into exhausted aircraft.
+    // This owner cuts combustion when a modelled reserve is empty. Keep spool
     // rundown, but remove stored combustion thrust/AB so fuel exhaustion cannot
     // produce powered force for several more time constants. Refueling permits
     // automatic relight through the normal spool-up path (no new engine-start model).
-    if (fuel && !(fuel->internal_fuel_kg > 0.0 || fuel->external_fuel_kg > 0.0)) {
+    const bool fuel_modelled =
+        fuel && (fuel->max_internal_fuel_kg > 0.0 || fuel->max_external_fuel_kg > 0.0);
+    if (fuel_modelled && !(fuel->internal_fuel_kg > 0.0 || fuel->external_fuel_kg > 0.0)) {
         propulsion.throttle_state =
             first_order_step(propulsion.throttle_state, 0.0, dt, tuning.tau_spool_down_s);
         propulsion.dry_thrust_command_n = 0.0;
