@@ -6,6 +6,8 @@
 
 #include "components/basic/tags.h"
 #include "components/combat/scoring.h"
+#include "components/combat/common/damage_common.h"
+#include "components/combat/health.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/domains/naval/combat/weapon_naval.h"
 #include "components/domains/ground/combat/weapon_ground.h"
@@ -38,6 +40,26 @@
 #include <utility>
 
 namespace {
+// Weapon-release admission consumes the shared capability projection, not a
+// naval response profile or an ammunition-derived damage-control heuristic.
+bool platform_can_release_weapons(flecs::entity platform) {
+    if (const auto *health = platform.get<Health>(); health && health->current_hp <= 0.0) {
+        return false;
+    }
+    const auto *damage = platform.get<PlatformDamageState>();
+    return !damage ||
+           (!damage->mission_kill && damage->loss_state != PlatformLossState::Lost &&
+            std::isfinite(damage->mission_capability) && damage->mission_capability > 0.25);
+}
+
+bool same_known_combat_side(flecs::entity attacker, flecs::entity target) {
+    const auto *a = attacker.get<Alliance>();
+    const auto *b = target.get<Alliance>();
+    // Preserve the existing neutral/unknown admission behavior; neither is a
+    // positive friendly identification. Explicit self-targeting is separate.
+    return a && b && a->side != Side::Unknown && a->side != Side::Neutral && a->side == b->side;
+}
+
 bool contact_matches_target_id(const ContactList *contacts, uint64_t target_id) {
     if (!contacts || target_id == 0) {
         return false;
@@ -64,7 +86,7 @@ const Detection *find_contact_by_target_id(const ContactList *contacts, uint64_t
 
 bool entity_is_missile(flecs::world &world, uint64_t entity_id) {
     const auto entity = world.entity(entity_id);
-    if (!entity.is_valid()) {
+    if (!entity.is_alive()) {
         return false;
     }
     const KeyEntity *key = entity.get<KeyEntity>();
@@ -73,7 +95,7 @@ bool entity_is_missile(flecs::world &world, uint64_t entity_id) {
 
 bool entity_is_surface_target(flecs::world &world, uint64_t entity_id) {
     const auto entity = world.entity(entity_id);
-    if (!entity.is_valid()) {
+    if (!entity.is_alive()) {
         return false;
     }
     const KeyEntity *key = entity.get<KeyEntity>();
@@ -82,7 +104,7 @@ bool entity_is_surface_target(flecs::world &world, uint64_t entity_id) {
 
 bool entity_is_ground(flecs::world &world, uint64_t entity_id) {
     const auto entity = world.entity(entity_id);
-    if (!entity.is_valid()) {
+    if (!entity.is_alive()) {
         return false;
     }
     const KeyEntity *key = entity.get<KeyEntity>();
@@ -109,7 +131,13 @@ bool mission_explicit_release_target_available(const MissionCommand *mission,
     return contact_matches_target_id(contacts, mission->assigned_target_id);
 }
 
-uint64_t select_closest_matching_contact_id(flecs::world &world, const ContactList *contacts,
+bool release_target_available(flecs::entity shooter, flecs::entity target) {
+    return target.is_alive() && target.has<StableEntitySerial>() && shooter.id() != target.id() &&
+           !same_known_combat_side(shooter, target);
+}
+
+uint64_t select_closest_matching_contact_id(flecs::world &world, flecs::entity shooter,
+                                            const ContactList *contacts,
                                             bool (*predicate)(flecs::world &, uint64_t)) {
     if (!contacts || !predicate) {
         return 0;
@@ -117,7 +145,8 @@ uint64_t select_closest_matching_contact_id(flecs::world &world, const ContactLi
 
     const Detection *best = nullptr;
     for (const auto &c : contacts->contacts) {
-        if (c.target_id == 0 || !predicate(world, c.target_id)) {
+        if (c.target_id == 0 || !release_target_available(shooter, world.entity(c.target_id)) ||
+            !predicate(world, c.target_id)) {
             continue;
         }
         if (best == nullptr || c.range < best->range) {
@@ -127,29 +156,19 @@ uint64_t select_closest_matching_contact_id(flecs::world &world, const ContactLi
     return best ? best->target_id : 0;
 }
 
-uint64_t select_ciws_mission_target_id(flecs::world &world, const ContactList *contacts,
-                                       const MissionCommand *mission) {
+uint64_t select_naval_mission_target_id(flecs::world &world, flecs::entity shooter,
+                                        const ContactList *contacts, const MissionCommand *mission,
+                                        bool (*predicate)(flecs::world &, uint64_t)) {
     if (mission && mission->assigned_target_id != 0 &&
         find_contact_by_target_id(contacts, mission->assigned_target_id) != nullptr) {
         const auto assigned_target = world.entity(mission->assigned_target_id);
-        if (!assigned_target.is_valid() || entity_is_missile(world, mission->assigned_target_id)) {
-            return mission->assigned_target_id;
-        }
+        // An explicit tracked assignment is not permission to substitute a different target.
+        return release_target_available(shooter, assigned_target) &&
+                       predicate(world, mission->assigned_target_id)
+                   ? mission->assigned_target_id
+                   : 0;
     }
-    return select_closest_matching_contact_id(world, contacts, entity_is_missile);
-}
-
-uint64_t select_surface_gun_mission_target_id(flecs::world &world, const ContactList *contacts,
-                                              const MissionCommand *mission) {
-    if (mission && mission->assigned_target_id != 0 &&
-        find_contact_by_target_id(contacts, mission->assigned_target_id) != nullptr) {
-        const auto assigned_target = world.entity(mission->assigned_target_id);
-        if (!assigned_target.is_valid() ||
-            entity_is_surface_target(world, mission->assigned_target_id)) {
-            return mission->assigned_target_id;
-        }
-    }
-    return select_closest_matching_contact_id(world, contacts, entity_is_surface_target);
+    return select_closest_matching_contact_id(world, shooter, contacts, predicate);
 }
 
 double default_propellant_mass_kg(double total_mass_kg) {
@@ -515,7 +534,7 @@ SimulationKernelWeaponReleaseService::SimulationKernelWeaponReleaseService(
 std::optional<SimulationKernelWeaponReleaseService::ResolvedMissileLaunchDefinition>
 SimulationKernelWeaponReleaseService::resolve_missile_launch_definition(
     flecs::entity attacker, const PilotAction *pilot) const {
-    if (!attacker.is_valid()) {
+    if (!attacker.is_alive()) {
         return std::nullopt;
     }
 
@@ -584,8 +603,15 @@ SimulationKernelWeaponReleaseService::resolve_missile_launch_definition(
 flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attacker_id,
                                                                  uint64_t target_id) {
     auto attacker = ecs_.entity(attacker_id);
-    if (!attacker.is_valid()) {
-        spdlog::warn("Invalid attacker ID: {}", attacker_id);
+    if (!attacker.is_alive() || target_id == 0 || attacker_id == target_id) {
+        return flecs::entity::null();
+    }
+    // Track memory may outlive its target. Reject before inventory, mount,
+    // station, score, cooldown, or RNG state is touched.
+    const auto missile_release_target = ecs_.entity(target_id);
+    if (!missile_release_target.is_alive() || !missile_release_target.has<StableEntitySerial>() ||
+        same_known_combat_side(attacker, missile_release_target) ||
+        !platform_can_release_weapons(attacker)) {
         return flecs::entity::null();
     }
 
@@ -659,6 +685,17 @@ flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attack
         naval_weapon_mounts::select_ready_vls_mount(naval_weapons, current_time);
     const bool use_naval_vls = vls_mount != nullptr;
     if (use_naval_vls) {
+        const auto *target_pos = missile_release_target.get<Transform>();
+        if (!target_pos || !std::isfinite(vls_mount->engagement_range_m) ||
+            vls_mount->engagement_range_m <= 0.0 || !std::isfinite(det.range) || det.range < 0.0) {
+            return flecs::entity::null();
+        }
+        const double range =
+            std::hypot(target_pos->x - p->x, target_pos->y - p->y, target_pos->z - p->z);
+        if (!std::isfinite(range) || range > vls_mount->engagement_range_m ||
+            det.range > vls_mount->engagement_range_m) {
+            return flecs::entity::null();
+        }
         if (!naval_weapon_mounts::consume_mount_shot(vls_mount, current_time)) {
             return flecs::entity::null();
         }
@@ -684,7 +721,7 @@ flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attack
     if (resolved_launch_definition.has_value() &&
         resolved_launch_definition->munition_entity_id != 0) {
         auto munition = ecs_.entity(resolved_launch_definition->munition_entity_id);
-        if (munition.is_valid()) {
+        if (munition.is_alive()) {
             if (Munition *mun = munition.get_mut<Munition>()) {
                 mun->is_fired = true;
                 munition.modified<Munition>();
@@ -856,19 +893,6 @@ flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attack
     const double sustain_thrust_n =
         std::max(0.0, finite_or_default(resolved_tuning.sustain_thrust_n,
                                         default_sustain_thrust_n(boost_thrust_n)));
-
-    // The target is looked up by caller-supplied raw id with no KeyEntity gate. ContactList
-    // deliberately keeps dead ids for track memory (sensor_system.h), so firing at a target
-    // whose track outlived it is a reachable, normal-play path, not a caller bug. Reject it
-    // here, on the same invalid-target path as an invalid attacker, before either mt19937
-    // draw below: a rejected fire must not advance the rng_ stream (P5 review B1).
-    const auto missile_release_target = ecs_.entity(target_id);
-    if (!missile_release_target.is_alive() || !missile_release_target.has<StableEntitySerial>()) {
-        spdlog::warn("fire_missile rejected target {}: it is not alive or carries no stable "
-                     "entity serial",
-                     target_id);
-        return flecs::entity::null();
-    }
 
     // Site 2 (missile release): keeps its two mt19937 draws, in the same order, passed as
     // `words` alongside the entropy word they always mixed in, so the mt19937 stream position
@@ -1067,16 +1091,13 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon(uint64_t attacker_i
                                                              uint64_t target_id,
                                                              int weapon_type_code) {
     auto attacker = ecs_.entity(attacker_id);
-    if (!attacker.is_valid() || target_id == 0) {
+    if (!attacker.is_alive() || target_id == 0 || attacker_id == target_id) {
         return false;
     }
-    // The target is looked up by caller-supplied raw id with no KeyEntity gate, so a live
-    // entity without a stable serial (for example a debug synthetic missile) must be rejected
-    // here, on the invalid-target path, before it can reach a draw (P1 E9, Decision 4).
-    if (const auto requested_target = ecs_.entity(target_id);
-        requested_target.is_alive() && !requested_target.has<StableEntitySerial>()) {
-        spdlog::warn("fire_naval_weapon rejected target {}: it carries no stable entity serial",
-                     target_id);
+    const auto requested_target = ecs_.entity(target_id);
+    if (!requested_target.is_alive() || !requested_target.has<StableEntitySerial>() ||
+        same_known_combat_side(attacker, requested_target) ||
+        !platform_can_release_weapons(attacker)) {
         return false;
     }
 
@@ -1123,11 +1144,7 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon(uint64_t attacker_i
         current_time);
 
     double hit_probability = std::clamp(mount->hit_probability, 0.05, 0.99);
-    auto target = ecs_.entity(target_id);
-    // `is_alive()`, not `is_valid()`: the target may be a dead id that ContactList still
-    // carries for track memory (sensor_system.h), and that must be an explicit dead-target
-    // case here, not a silent pass-through into the draw below (P5 review B1).
-    const bool target_valid = target.is_alive();
+    auto target = requested_target;
     const bool target_is_missile = entity_is_missile(ecs_, target_id);
     if (weapon_type == NavalWeaponType::Ciws && mount->can_intercept_missiles &&
         target_is_missile) {
@@ -1136,23 +1153,15 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon(uint64_t attacker_i
             hit_probability = 1.0;
         }
     }
-    // A dead target must not reach `draw_seed`: `participant_serial` aborts on a
-    // non-`is_valid()` participant, and firing at a track whose target outlived it is a
-    // reachable, normal-play path (ContactList's deliberate track memory), not a defect. Only
-    // draw for a live target; a dead target falls through to the existing `!target_valid`
-    // return below, keeping main's ammo/cooldown accounting and `true` return unchanged.
-    bool hit = false;
-    if (target_valid) {
-        const uint64_t rng_state = stochastic_draw::draw_seed(
-            ecs_, stochastic_draw::DrawSite::naval_gun_ciws, current_time, {attacker, target},
-            {static_cast<uint64_t>(weapon_type_code)});
-        const double u = stochastic_draw::uniform01(rng_state);
-        hit = u <= hit_probability;
-    }
+    // Both participants were admitted before the shot was consumed.
+    const uint64_t rng_state =
+        stochastic_draw::draw_seed(ecs_, stochastic_draw::DrawSite::naval_gun_ciws, current_time,
+                                   {attacker, target}, {static_cast<uint64_t>(weapon_type_code)});
+    const bool hit = stochastic_draw::uniform01(rng_state) <= hit_probability;
 
     if (weapon_type == NavalWeaponType::Ciws && mount->can_intercept_missiles &&
         target_is_missile) {
-        if (hit && target_valid) {
+        if (hit) {
             const EngagementDamageStateSnapshot before =
                 damage_recorder_.capture_engagement_damage_state(target_id);
             target.destruct();
@@ -1185,7 +1194,7 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon(uint64_t attacker_i
         return true;
     }
 
-    if (!hit || !target_valid) {
+    if (!hit) {
         return true;
     }
 
@@ -1201,9 +1210,10 @@ bool SimulationKernelWeaponReleaseService::fire_ground_weapon(uint64_t attacker_
                                                               int weapon_type_code) {
     auto attacker = ecs_.entity(attacker_id);
     auto target = ecs_.entity(target_id);
-    if (!attacker.is_valid() || !target.is_valid() || !entity_is_ground(ecs_, attacker_id) ||
-        !entity_is_ground(ecs_, target_id) || !attacker.has<GroundInfantryCapability>() ||
-        !target.has<GroundInfantryCapability>() || attacker_id == target_id) {
+    if (!attacker.is_alive() || !target.is_alive() || !platform_can_release_weapons(attacker) ||
+        !entity_is_ground(ecs_, attacker_id) || !entity_is_ground(ecs_, target_id) ||
+        !attacker.has<GroundInfantryCapability>() || !target.has<GroundInfantryCapability>() ||
+        attacker_id == target_id) {
         return false;
     }
     if (!target.has<StableEntitySerial>()) {
@@ -1302,7 +1312,7 @@ bool SimulationKernelWeaponReleaseService::fire_ground_weapon(uint64_t attacker_
 bool SimulationKernelWeaponReleaseService::fire_ground_weapon_from_mission_command(
     uint64_t attacker_id) {
     auto attacker = ecs_.entity(attacker_id);
-    if (!attacker.is_valid() || !entity_is_ground(ecs_, attacker_id) ||
+    if (!attacker.is_alive() || !entity_is_ground(ecs_, attacker_id) ||
         !attacker.has<GroundInfantryCapability>()) {
         return false;
     }
@@ -1321,7 +1331,7 @@ bool SimulationKernelWeaponReleaseService::fire_ground_weapon_from_mission_comma
 bool SimulationKernelWeaponReleaseService::fire_naval_weapon_from_mission_command(
     uint64_t attacker_id) {
     auto attacker = ecs_.entity(attacker_id);
-    if (!attacker.is_valid()) {
+    if (!attacker.is_alive()) {
         return false;
     }
 
@@ -1341,11 +1351,13 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon_from_mission_comman
     int weapon_type_code = 0;
     switch (mission->command_code) {
     case kMissionCommandCodeNavalAutoCloseInDefense:
-        target_id = select_ciws_mission_target_id(ecs_, contacts, mission);
+        target_id =
+            select_naval_mission_target_id(ecs_, attacker, contacts, mission, entity_is_missile);
         weapon_type_code = static_cast<int>(NavalWeaponType::Ciws);
         break;
     case kMissionCommandCodeNavalSurfaceEngage:
-        target_id = select_surface_gun_mission_target_id(ecs_, contacts, mission);
+        target_id = select_naval_mission_target_id(ecs_, attacker, contacts, mission,
+                                                   entity_is_surface_target);
         weapon_type_code = static_cast<int>(NavalWeaponType::DeckGun);
         break;
     default:
@@ -1361,7 +1373,7 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon_from_mission_comman
 flecs::entity
 SimulationKernelWeaponReleaseService::fire_weapon_from_pilot_action(uint64_t attacker_id) {
     auto attacker = ecs_.entity(attacker_id);
-    if (!attacker.is_valid()) {
+    if (!attacker.is_alive()) {
         return flecs::entity::null();
     }
 
