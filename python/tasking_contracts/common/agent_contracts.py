@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Mapping
 
+from python.tasking_contracts.common._metadata import freeze_metadata
 from python.tasking_contracts.common.agency_registry import MERGE_POLICIES as _REGISTRY_MERGE_POLICIES
 
 
@@ -86,16 +87,6 @@ def _normalize_merge_policy(value: str) -> str:
     return normalized
 
 
-def _freeze_value(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return MappingProxyType({str(key): _freeze_value(item) for key, item in value.items()})
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze_value(item) for item in value)
-    if isinstance(value, (set, frozenset)):
-        return frozenset(_freeze_value(item) for item in value)
-    return value
-
-
 def _thaw_value(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {str(key): _thaw_value(item) for key, item in value.items()}
@@ -107,7 +98,7 @@ def _thaw_value(value: Any) -> Any:
 
 
 def _copy_mapping(value: Mapping[str, Any] | None) -> Mapping[str, Any]:
-    return _freeze_value(dict(value or {}))
+    return freeze_metadata(dict(value or {}))
 
 
 @dataclass(frozen=True)

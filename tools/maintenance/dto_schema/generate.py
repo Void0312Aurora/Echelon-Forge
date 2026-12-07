@@ -45,7 +45,7 @@ if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
 from tools.maintenance.dto_schema import python_builder  # noqa: E402
-from tools.maintenance.generated_file_checks import diff_summary, uniform_line_ending  # noqa: E402
+from tools.maintenance.generated_file_checks import diff_summary, encode_generated_text, uniform_line_ending  # noqa: E402
 from tools.maintenance.dto_schema.model import DtoSchema  # noqa: E402
 from tools.maintenance.dto_schema.schemas import SCHEMA_MODULES  # noqa: E402
 
@@ -114,8 +114,6 @@ def load_schemas() -> tuple[tuple[str, DtoSchema], ...]:
 
 
 def render_schema(schema: DtoSchema, line_ending: str = "\n") -> bytes:
-  if line_ending not in {"\n", "\r\n"}:
-    raise ValueError(f"unsupported line ending: {line_ending!r}")
   parts = [schema.file_header]
   for field in schema.fields:
     if field.comment:
@@ -124,10 +122,7 @@ def render_schema(schema: DtoSchema, line_ending: str = "\n") -> bytes:
       f"{field.group}({field.cpp_type}, {field.name}, {field.default})\n"
     )
   parts.append(schema.file_footer)
-  text = "".join(parts)
-  if line_ending != "\n":
-    text = text.replace("\n", line_ending)
-  return text.encode("utf-8")
+  return encode_generated_text("".join(parts), line_ending)
 
 
 def artifact_renderers(

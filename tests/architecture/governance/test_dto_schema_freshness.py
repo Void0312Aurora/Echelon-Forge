@@ -737,3 +737,14 @@ def test_registry_and_schema_directory_must_agree(
   monkeypatch.setattr(generate, "SCHEMA_MODULES", original + (phantom,))
   with pytest.raises(ValueError, match="missing on disk"):
     generate.load_schemas()
+
+
+@pytest.mark.parametrize(
+  ("content", "expected"),
+  [(b"a\nb\n", "\n"), (b"a\r\nb\r\n", "\r\n"),
+   (b"a\r\nb\n", None), (b"a\rb", None), (b"", "\n")],
+)
+def test_generated_line_ending_detection(content: bytes, expected: str | None) -> None:
+  from tools.maintenance.generated_file_checks import uniform_line_ending
+
+  assert uniform_line_ending(content) == expected
