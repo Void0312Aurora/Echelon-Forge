@@ -9,7 +9,7 @@ def sample_uniform(loader, value, default: float) -> float:
             low, high = float(value[0]), float(value[1])
         except (IndexError, TypeError, ValueError, OverflowError):
             return float(default)
-        if high < low:
+        if not math.isfinite(low) or not math.isfinite(high) or high < low:
             return float(default)
         return float(loader.rng.uniform(low, high))
     try:

@@ -16,7 +16,7 @@ def randomize_task_order(loader):
             low, high = float(raw[0]), float(raw[1])
         except (IndexError, TypeError, ValueError, OverflowError):
             return None
-        if high < low:
+        if not math.isfinite(low) or not math.isfinite(high) or high < low:
             return None
         return float(loader.rng.uniform(low, high))
 

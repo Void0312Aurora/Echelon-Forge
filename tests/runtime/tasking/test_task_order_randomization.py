@@ -35,6 +35,10 @@ def test_task_order_randomization_keeps_fallback_for_invalid_ranges() -> None:
     loader = _loader({"target_altitude_range_m": ["invalid", 2000]})
     randomize_task_order(loader)
     assert loader.scenario_data["task_order"]["target_altitude_m"] == 0.0
+    for bounds in ([0.0, float("inf")], [float("nan"), 1.0], [float("-inf"), float("inf")]):
+        loader = _loader({"target_altitude_range_m": bounds})
+        randomize_task_order(loader)
+        assert loader.scenario_data["task_order"]["target_altitude_m"] == 0.0
 
 
 @pytest.mark.parametrize(
