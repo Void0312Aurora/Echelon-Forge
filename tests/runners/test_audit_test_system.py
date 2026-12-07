@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tools.runners import audit_test_system
+import pytest
+
+from tools.runners import audit_test_authority, audit_test_system
 
 
 def _write(path: Path, text: str) -> None:
@@ -155,3 +157,49 @@ def test_markdown_report_includes_risk_and_contract_sections(tmp_path: Path) -> 
   assert "# Test System Audit" in markdown
   assert "## Top Risk Files" in markdown
   assert "## Contract Groups" in markdown
+
+
+@pytest.fixture
+def architecture_audit_fixture(tmp_path: Path) -> tuple[str, Path]:
+  test_path = "tests/architecture/test_example.py"
+  _write(tmp_path / test_path, "def test_example():\n  assert True\n")
+  manifest = tmp_path / "tests/suites/example.json"
+  _write(manifest, json.dumps({
+    "name": "example", "owner": "test", "failure_audience": "test",
+    "execution_strategy": "pytest", "paths": [test_path],
+  }))
+  return test_path, manifest
+
+
+@pytest.mark.parametrize(
+  ("smoke_payload", "expected"),
+  [(None, 0), ('{"paths": []}', 0),
+   ('{"paths": ["tests/architecture/test_example.py::test_example"]}', 1)],
+)
+def test_audits_agree_on_optional_smoke_membership(
+  tmp_path: Path, smoke_payload: str | None, expected: int,
+  architecture_audit_fixture: tuple[str, Path],
+) -> None:
+  test_path, manifest = architecture_audit_fixture
+  if smoke_payload is not None:
+    _write(tmp_path / "tests/smoke/ci_smoke_suite.json", smoke_payload)
+
+  system = audit_test_system.build_audit(root=tmp_path, test_files=[test_path])
+  authority = audit_test_authority.build_inventory(
+    root=tmp_path, manifest_paths=[manifest],
+  )
+  assert system["summary"]["pytest_smoke_entries"] == expected
+  assert authority["summary"]["smoke_selected_files"] == expected
+
+
+@pytest.mark.parametrize("payload", ["{", '{"paths": [42]}', '{"paths": "invalid"}'])
+def test_audits_reject_malformed_smoke_manifest(
+  tmp_path: Path, payload: str, architecture_audit_fixture: tuple[str, Path],
+) -> None:
+  test_path, manifest = architecture_audit_fixture
+  _write(tmp_path / "tests/smoke/ci_smoke_suite.json", payload)
+
+  with pytest.raises((ValueError, TypeError)):
+    audit_test_system.build_audit(root=tmp_path, test_files=[test_path])
+  with pytest.raises(audit_test_authority.AuthorityAuditError, match="invalid pytest smoke manifest"):
+    audit_test_authority.build_inventory(root=tmp_path, manifest_paths=[manifest])

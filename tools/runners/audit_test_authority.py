@@ -162,17 +162,6 @@ def _manifest_rows(
   return rows, path_index
 
 
-def _pytest_smoke_files(root: Path) -> set[str]:
-  smoke_path = root / "tests" / "smoke" / "ci_smoke_suite.json"
-  if not smoke_path.exists():
-    return set()
-  try:
-    manifest = load_pytest_suite_manifest(smoke_path, root, allow_empty=True)
-  except (OSError, TypeError, ValueError):
-    return set()
-  return {pytest_entry_path(entry.raw) for entry in manifest.entries}
-
-
 def _source_scan_row(stats: dict[str, Any]) -> dict[str, Any]:
   risk_flags = list(stats.get("risk_flags", []))
   return {
@@ -235,7 +224,11 @@ def build_inventory(
     for path in (live_test_files if live_test_files is not None else _live_architecture_test_files(root))
   }
   rows, _ = _manifest_rows(root, manifests, live_files)
-  smoke_files = _pytest_smoke_files(root)
+  smoke_path = audit_test_system.DEFAULT_PYTEST_SMOKE_SUITE
+  try:
+    smoke_files, _ = audit_test_system.load_pytest_smoke_files(root, smoke_path)
+  except (OSError, TypeError, ValueError) as exc:
+    raise AuthorityAuditError(f"invalid pytest smoke manifest {root / smoke_path}: {exc}") from exc
 
   report_rows: list[dict[str, Any]] = []
   for row in rows:
