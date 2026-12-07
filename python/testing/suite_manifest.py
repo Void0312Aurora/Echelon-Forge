@@ -79,6 +79,18 @@ def load_pytest_suite_manifest(
 ) -> SuiteManifest:
     suite_path = resolve_repo_or_abs(path, repo_root)
     suite = load_suite_object(suite_path)
+    return parse_pytest_suite_manifest(suite, suite_path, repo_root, allow_empty=allow_empty)
+
+
+def parse_pytest_suite_manifest(
+    suite: dict[str, Any],
+    suite_path: str | os.PathLike[str],
+    repo_root: str | os.PathLike[str],
+    *,
+    allow_empty: bool = False,
+) -> SuiteManifest:
+    """Resolve entries from an already-read manifest without reopening it."""
+    suite_path = resolve_repo_or_abs(suite_path, repo_root)
     raw_entries = _manifest_entries(
         suite,
         suite_path=suite_path,

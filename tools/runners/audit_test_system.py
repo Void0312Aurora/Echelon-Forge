@@ -17,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 from python.testing.suite_manifest import (
   load_contract_suite_manifest,
   load_pytest_suite_manifest,
+  parse_pytest_suite_manifest,
   pytest_entry_path,
 )
 
@@ -58,10 +59,16 @@ def _active_paths(paths: list[str]) -> list[str]:
   return [path for path in paths if not _is_archive_path(path)]
 
 
-def load_pytest_smoke_files(root: Path, suite_path: Path) -> tuple[set[str], int]:
+def load_pytest_smoke_files(
+  root: Path, suite_path: Path, *, payload: dict[str, Any] | None = None,
+) -> tuple[set[str], int]:
   path = _repo_path(suite_path, root)
   try:
-    manifest = load_pytest_suite_manifest(path, root, allow_empty=True)
+    manifest = (
+      load_pytest_suite_manifest(path, root, allow_empty=True)
+      if payload is None
+      else parse_pytest_suite_manifest(payload, path, root, allow_empty=True)
+    )
   except FileNotFoundError:
     return set(), 0
   files = {pytest_entry_path(entry.raw) for entry in manifest.entries}
@@ -70,9 +77,10 @@ def load_pytest_smoke_files(root: Path, suite_path: Path) -> tuple[set[str], int
 
 def _load_contract_smoke_specs(root: Path, suite_path: Path) -> set[str]:
   path = _repo_path(suite_path, root)
-  if not path.exists():
+  try:
+    manifest = load_contract_suite_manifest(path, root, allow_empty=True)
+  except FileNotFoundError:
     return set()
-  manifest = load_contract_suite_manifest(path, root, allow_empty=True)
   return {entry.raw.replace("\\", "/") for entry in manifest.entries}
 
 
