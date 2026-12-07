@@ -54,6 +54,7 @@
     "tests/architecture/information_state/test_g4_consumer_classification.py",
     "tests/architecture/tasking_contracts/test_tasking_contracts_boundary.py",
     "tests/architecture/tasking_contracts/test_scenario_loader_runtime_contract.py",
+    "tests/runtime/core/test_runtime_bootstrap_import_plan_cache.py",
     "tests/runtime/core/test_env_config.py",
     "tests/runtime/core/test_explicit_build_dir_fail_closed.py",
     "tests/runtime/core/test_kernel_observation_sanity.py",

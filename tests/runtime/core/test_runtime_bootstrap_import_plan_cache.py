@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -133,6 +134,8 @@ def test_an_artifact_that_moved_between_configurations_is_not_served_stale(
     import directories pointing at the old location (review finding,
     2026-08-13); the validity check must compare the derived directories.
     """
+    # Exercise the Windows-only multi-config search on every test host.
+    monkeypatch.setattr(runtime_bootstrap, "_is_windows", lambda: True)
     build = _fake_build(tmp_path, "build-moving")
     monkeypatch.setenv("CMO_BUILD_DIR", str(build))
     scans = _count_scans(monkeypatch)
@@ -211,3 +214,57 @@ def test_the_reset_hook_forces_a_fresh_scan(
     runtime_bootstrap.configure_repo_imports()
 
     assert len(scans) == 2, f"expected the reset hook to drop the memo, got {len(scans)}"
+
+
+@pytest.fixture
+def log_bootstrap(monkeypatch: pytest.MonkeyPatch) -> str:
+    root = runtime_bootstrap.repo_root()
+    monkeypatch.setattr(runtime_bootstrap, "ensure_repo_imports", lambda: root)
+    monkeypatch.setenv("CMO_SIM_LOG_LEVEL", "previous")
+    return root
+
+
+@pytest.mark.parametrize(("level", "expected"), [(" INFO ", "info"), ("", "warn")])
+def test_log_configuration_normalizes_and_applies_level(
+    monkeypatch: pytest.MonkeyPatch, log_bootstrap: str, level: str, expected: str
+) -> None:
+    applied = []
+
+    def set_log_level(value: str) -> None:
+        applied.append((value, os.environ["CMO_SIM_LOG_LEVEL"]))
+
+    monkeypatch.setitem(sys.modules, "ef_py", SimpleNamespace(set_log_level=set_log_level))
+
+    assert runtime_bootstrap.configure_sim_log_level(level) == log_bootstrap
+    assert applied == [(expected, expected)]
+
+
+def test_log_configuration_preserves_environment_only_fallback(
+    monkeypatch: pytest.MonkeyPatch, log_bootstrap: str
+) -> None:
+    monkeypatch.setitem(sys.modules, "ef_py", SimpleNamespace())
+
+    assert runtime_bootstrap.configure_sim_log_level("error") == log_bootstrap
+    assert os.environ["CMO_SIM_LOG_LEVEL"] == "error"
+
+
+def test_log_configuration_propagates_import_failure(
+    monkeypatch: pytest.MonkeyPatch, log_bootstrap: str
+) -> None:
+    monkeypatch.setitem(sys.modules, "ef_py", None)
+
+    with pytest.raises(ModuleNotFoundError):
+        runtime_bootstrap.configure_sim_log_level()
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, AttributeError, TypeError])
+def test_log_configuration_propagates_setter_failure(
+    monkeypatch: pytest.MonkeyPatch, log_bootstrap: str, error_type: type[Exception]
+) -> None:
+    def set_log_level(value: str) -> None:
+        raise error_type("log setter failed")
+
+    monkeypatch.setitem(sys.modules, "ef_py", SimpleNamespace(set_log_level=set_log_level))
+
+    with pytest.raises(error_type, match="log setter failed"):
+        runtime_bootstrap.configure_sim_log_level()
