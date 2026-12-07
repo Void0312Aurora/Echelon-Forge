@@ -13,6 +13,10 @@ from __future__ import annotations
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.ground.acceptance_matrix import (
     cached_rollout,
     difference_paths,

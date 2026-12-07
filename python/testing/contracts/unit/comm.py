@@ -6,7 +6,6 @@ import os
 from typing import Any
 
 from python.runtime_bootstrap import resolve_repo_path
-from python.scenario.runtime.csg_replay import CSG_REPLAY_SCHEMA, capture_csg_replay
 
 from ..common import _check_optional_range, _load_json_file, _materialize_scenario_path, _load_spec
 from .common import (
@@ -938,6 +937,8 @@ def _check_naval_csg_group_composition(spec: dict[str, Any]) -> tuple[bool, str]
 
 
 def _check_naval_csg_replay(spec: dict[str, Any]) -> tuple[bool, str]:
+    from python.scenario.runtime.csg_replay import CSG_REPLAY_SCHEMA, capture_csg_replay
+
     replay_ref = str(spec.get("replay", "")).strip()
     if not replay_ref:
         return False, "naval_csg_replay requires a replay path"

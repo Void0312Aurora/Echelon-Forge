@@ -1,8 +1,9 @@
 """Offline checks for the fixture-derived Ground infantry acceptance cases.
 
-These tests need no compiled runtime: they pin that the case set is derived
-from the verified Arnis bundle/overlay and fails closed when the fixture
-cannot populate a category.
+The assertions pin that the case set is derived from the verified Arnis
+bundle/overlay and fails closed when the fixture cannot populate a category.
+The current Ground package eagerly imports native command/probe owners, so
+collection still requires a local build even though these assertions use data.
 """
 
 from __future__ import annotations
@@ -13,6 +14,11 @@ import shutil
 from pathlib import Path
 
 import pytest
+
+from python.runtime_bootstrap import ensure_repo_imports
+
+# The current Ground package imports its native command/probe owners eagerly.
+ensure_repo_imports()
 
 from python.rl.ground.acceptance_matrix import CONTRACT_GOAL_RADIUS_M
 from python.rl.ground.fixture_cases import (

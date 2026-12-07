@@ -2,6 +2,33 @@
 
 This guide covers the maintained C++/Python test surfaces, the five CI lanes, and exact local build/verification commands on Linux and Windows.
 
+## Source-only and Native Test Setup
+
+Install the core Python test dependencies without triggering a CMake build:
+
+```bash
+python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+```
+
+The repository-level pytest configuration does not discover native artifacts.
+Source-only selections (for example, `tests/runners/test_suite_manifest.py`) run
+with this dependency input alone, even when `CMO_BUILD_DIR` names a missing build.
+Collecting the entire `tests` tree is not a source-only operation: some modules
+import native adapters or require the separately declared training extras.
+
+Before running native tests, build `ef_py` for the active interpreter and set
+`CMO_BUILD_DIR` to that local build. Each native test module calls
+`ensure_repo_imports()` before its first native-dependent import. Mixed modules
+defer that call and the native import to the relevant test or fixture, leaving
+their source-only cases independent of the build. A selected native case fails
+when the build is missing or unusable; it must not silently become a skip or
+fall back to an installed extension. Explicit opt-in sibling modules, benchmarks,
+and optional training dependencies keep their own stated availability conditions;
+use `-ra` to review skip reasons.
+
+Scenario-contract CLI parsing and manifest validation are source-only. The
+selected contract handler initializes its native runtime at execution time.
+
 ## 1. Five CI Lanes
 
 All CI lane routing is declared in [tests/suites/ci_lane_manifest.json](../../tests/suites/ci_lane_manifest.json) and checked by `tools/runners/audit_ci_lanes.py`:

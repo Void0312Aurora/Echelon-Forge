@@ -74,6 +74,9 @@ def leader_vec_env():
     pytest.importorskip("gymnasium")
     pytest.importorskip("torch")
     pytest.importorskip("stable_baselines3")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
     from gym_envs.leader_env import LeaderTrainingEnv
     from stable_baselines3.common.env_util import make_vec_env
     from stable_baselines3.common.vec_env import DummyVecEnv

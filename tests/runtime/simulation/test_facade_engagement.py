@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 import ef_py
 import pytest
 

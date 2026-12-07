@@ -4,23 +4,6 @@ import ast
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from python.runtime_bootstrap import ensure_repo_imports
-
-
-ensure_repo_imports()
-
-from gym_envs.scenario_loader.runtime_state import (
-  SCENARIO_LOADER_STATE_SHELL_ATTRS,
-  SCENARIO_LOADER_STATE_SHELL_BLOCKED_OWNER_CANDIDATE,
-  SCENARIO_LOADER_STATE_SHELL_CLASSIFICATION_BUCKETS,
-  SCENARIO_LOADER_STATE_SHELL_CLASSIFICATIONS,
-  SCENARIO_LOADER_STATE_SHELL_RUNTIME_MIRROR_ONLY,
-  SCENARIO_LOADER_STATE_SHELL_SCENARIO_CONTENT_ADAPTER,
-  SCENARIO_LOADER_STATE_SHELL_TRANSITIONAL_BEHAVIOR_MIRROR,
-  ScenarioLoaderStateShell,
-)
-
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORLD_BATCH_VEC_ENV = REPO_ROOT / "python" / "rl" / "runtime" / "world_batch_vec_env.py"
 WORLD_BATCH_VEC_ENV_IMPL = REPO_ROOT / "python" / "rl" / "runtime" / "world_batch"
@@ -275,48 +258,6 @@ SCOPED_ESCAPE_HATCH_ALLOWLIST = {
     world_batch_ctor_calls=1,
     classification="diagnostics_only",
     tier="test_only",
-  ),
-}
-
-
-EXPECTED_SCENARIO_LOADER_STATE_SHELL_CLASSIFICATION_BY_BUCKET = {
-  SCENARIO_LOADER_STATE_SHELL_SCENARIO_CONTENT_ADAPTER: frozenset(
-    {
-      "_cached_route_ref_id",
-      "waypoints",
-    }
-  ),
-  SCENARIO_LOADER_STATE_SHELL_RUNTIME_MIRROR_ONLY: frozenset(
-    {
-      "_waypoint_leg_origin_x",
-      "_waypoint_leg_origin_y",
-      "_waypoint_prev_dist_m",
-      "gear_bonus_awarded",
-      "last_reward_breakdown",
-      "last_termination_reason",
-      "liftoff_awarded",
-      "off_runway_steps",
-      "prev_alt",
-      "prev_speed",
-      "waypoint_idx",
-      "waypoint_total_route_length_m",
-    }
-  ),
-  SCENARIO_LOADER_STATE_SHELL_TRANSITIONAL_BEHAVIOR_MIRROR: frozenset(
-    {
-      "_approach_prev_dme_m",
-      "_approach_prev_gs_abs",
-      "_approach_prev_loc_abs",
-      "mission_phase_name",
-      "post_waypoint_transition",
-    }
-  ),
-  SCENARIO_LOADER_STATE_SHELL_BLOCKED_OWNER_CANDIDATE: frozenset(
-    {
-      "leader_intent",
-      "pilot_report",
-      "task_order",
-    }
   ),
 }
 

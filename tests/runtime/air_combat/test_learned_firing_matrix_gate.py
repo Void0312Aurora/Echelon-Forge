@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import unittest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from tools.diagnostics.launch_decision_learned_firing_matrix import (
   LEARNED_FIRING_EPISODES_PER_SEED,
   LEARNED_FIRING_REQUIRED_SEEDS,

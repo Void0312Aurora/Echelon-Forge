@@ -4,7 +4,10 @@ from argparse import Namespace
 
 import pytest
 
-from python.runtime_bootstrap import resolve_repo_path
+from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
+
+ensure_repo_imports()
+
 from python.simulation import create_scenario_backend
 from python.simulation.air import AirFacadeScenarioRuntime
 from examples.viz.runtime.viz_session import VizSession

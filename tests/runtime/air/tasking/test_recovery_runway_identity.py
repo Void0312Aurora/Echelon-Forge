@@ -1,5 +1,9 @@
 from types import SimpleNamespace
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from gym_envs.scenario_loader.behavior_runtime.post_waypoint_transition import (
     apply_pending_landing_vector,
     landing_post_transition_terminal_ready,

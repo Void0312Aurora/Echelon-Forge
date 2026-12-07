@@ -109,7 +109,10 @@ def _expand(blueprint, modules, plan, *, projection=None, source_type_name="Fixt
 
 
 def test_entity_mechanism_bindings_reach_native_dto_and_fail_closed_until_p3() -> None:
-    ef_py = pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
     blueprint, modules, base_plan = _fixture()
     graph = compile_mechanism_graph(
         "fixture.shared.aero",
@@ -692,7 +695,10 @@ def test_database_canonical_bridge_retires_repeated_resolution_and_projection(re
 
 @pytest.mark.parametrize("relative_path", _PARITY_UNITS)
 def test_database_blueprint_native_factory_state_and_loadout_parity(relative_path, tmp_path, monkeypatch) -> None:
-    ef_py = pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
     from python.content.capability_bundles.bindings_adapter import to_typed_platform_spawn_request
 
     original, blueprint, modules, plan, projection = _database_assembly(relative_path)
@@ -927,7 +933,10 @@ def _measure_blueprint_operation(operation, samples):
 @pytest.mark.parametrize("relative_path", _PARITY_UNITS)
 def test_blueprint_bridge_latency_and_memory_benchmark(relative_path, tmp_path) -> None:
     """Reproduce the ADR measurements with -s and BLUEPRINT_BRIDGE_BENCHMARK=1."""
-    ef_py = pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
     from python.content.capability_bundles.bindings_adapter import to_typed_platform_spawn_request
 
     def author(route):

@@ -6,6 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.experiment.definition import (
     ConfigComposition,
     EvaluationProtocol,
@@ -889,4 +893,3 @@ def test_native_topology_deduplicates_bytes_without_caching_across_calls(monkeyp
     result.cpu_scheduler_topology_json = [raw]
     with pytest.raises(InputLockError, match="native_topology_scope_incomplete"):
         project_native_composition_evidence(result)
-

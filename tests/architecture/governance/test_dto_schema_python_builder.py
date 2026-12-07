@@ -209,6 +209,9 @@ def test_products_schemas_stay_all_readonly() -> None:
 
 
 def test_safety_builder_call_path_unaffected() -> None:
+  from python.runtime_bootstrap import ensure_repo_imports
+
+  ensure_repo_imports()
   from gym_envs.scenario_loader._generated import safety_runtime_inputs_builder
   from gym_envs.scenario_loader.reward_runtime.safety import _CFG_FIELDS
 

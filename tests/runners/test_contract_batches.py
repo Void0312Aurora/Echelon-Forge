@@ -4,6 +4,7 @@ import importlib
 import json
 import os
 import sys
+from types import ModuleType
 
 import pytest
 
@@ -21,6 +22,27 @@ def test_contract_package_exports_contract_entrypoints() -> None:
   assert contracts.run_loader_command_chain_contract
   assert contracts.run_route_generator_contract
   assert contracts.run_unit_regression_contract
+
+
+@pytest.mark.parametrize(("module_name", "entrypoint"), [
+  ("loader_command_chain", "run_loader_command_chain_contract"),
+  ("route_generator", "run_route_generator_contract"),
+  ("unit", "run_unit_regression_contract"),
+])
+def test_contract_entrypoint_loads_and_delegates_on_call(monkeypatch, module_name, entrypoint):
+  contracts = importlib.import_module("python.testing.contracts")
+  module = ModuleType(f"python.testing.contracts.{module_name}")
+  calls = []
+
+  def run(path):
+    calls.append(path)
+    return True, "delegated contract"
+
+  setattr(module, entrypoint, run)
+  monkeypatch.setitem(sys.modules, module.__name__, module)
+
+  assert getattr(contracts, entrypoint)("selected.json") == (True, "delegated contract")
+  assert calls == ["selected.json"]
 
 
 def test_run_contract_entrypoint_dispatches_via_contract_package(tmp_path, monkeypatch) -> None:

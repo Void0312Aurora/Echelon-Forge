@@ -5,6 +5,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.mission_obs_taxonomy import mission_observation_field_index
 from python.simulation.air.engagement import AirEngagementFacts
 from python.simulation.air.observation import (

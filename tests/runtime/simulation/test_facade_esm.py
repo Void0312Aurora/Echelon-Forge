@@ -4,6 +4,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 import ef_py
 import pytest
 

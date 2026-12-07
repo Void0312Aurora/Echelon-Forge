@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -351,7 +350,10 @@ def test_second_air_mission_owner_mapping_rejects_unsupported_or_misaligned_path
 
 
 def test_bound_facade_branch_owner_runs_session_checkpoint_and_nested_fork() -> None:
-    ef_py = pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
     runtime = ef_py.RuntimeFacade(1)
     agent_ids = ("agent_0",)
 
@@ -461,12 +463,10 @@ def test_bound_facade_branch_owner_runs_session_checkpoint_and_nested_fork() -> 
 
 
 def test_takeoff_owner_real_facade_checkpoint_fork_nested_replay_continuation() -> None:
-    try:
-        import ef_py
-    except ModuleNotFoundError:
-        if os.environ.get("CI"):
-            pytest.fail("CI native host must provide the real ef_py fixture")
-        pytest.skip("local ef_py fixture is unavailable")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
 
     runtime = ef_py.RuntimeFacade(1)
     agent_ids = ("agent_0",)
@@ -593,7 +593,10 @@ def test_takeoff_owner_real_facade_checkpoint_fork_nested_replay_continuation() 
 
 @pytest.mark.parametrize("actual_seed", [0, 42])
 def test_bound_facade_seed_mismatch_leaves_setup_world_untouched(actual_seed: int) -> None:
-    ef_py = pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
     runtime = ef_py.RuntimeFacade(1)
     refs: dict[str, object] = {}
 

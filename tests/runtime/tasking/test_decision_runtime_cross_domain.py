@@ -9,6 +9,7 @@ from time import perf_counter_ns
 import numpy as np
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
 from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
 from python.tasking_contracts.air.engagement.model import (
@@ -37,6 +38,7 @@ from python.tasking_contracts.policy import (
 
 
 def _native_policy_worlds():
+    ensure_repo_imports()
     import ef_py
 
     facade = ef_py.RuntimeFacade(2)
@@ -74,6 +76,7 @@ def _native_policy_state(facade, ref):
 
 
 def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatch):
+    ensure_repo_imports()
     import ef_py
     from python.rl.runtime.air_policy import (
         AIR_EXECUTION_ARTIFACT, AIR_EXECUTION_CHECKPOINT,
@@ -234,6 +237,7 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
 
 
 def test_naval_policy_consumer_executes_native_station_hold_with_external_authority():
+    ensure_repo_imports()
     from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
     from python.tasking_contracts.policy import admit_policy
 

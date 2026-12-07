@@ -35,10 +35,6 @@ def main() -> int:
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
 
-    from python.runtime_bootstrap import ensure_repo_imports
-
-    ensure_repo_imports()
-
     parser = argparse.ArgumentParser(description="Run JSON-driven scenario contract checks")
     parser.add_argument("--spec", nargs="+", default=[], help="One or more JSON contract spec paths")
     parser.add_argument(

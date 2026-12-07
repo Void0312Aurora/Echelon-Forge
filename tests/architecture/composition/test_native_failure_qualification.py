@@ -9,6 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 import ef_py
 
 from python.rl.runtime.world_batch.adapter import RuntimeFacadeAdapter

@@ -15,18 +15,16 @@ from python.tasking_contracts.air.ew.model import (
 )
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
 from python.tasking_contracts.common.decision_registry import Policy
-try:
-    from gym_envs.universal_env_parts import (
-        AIR_EW_HYBRID_V1_ACTION_MODE,
-        build_pilot_action,
-        expected_action_dim,
-        make_action_space,
-    )
-except ModuleNotFoundError:
-    AIR_EW_HYBRID_V1_ACTION_MODE = None
-    build_pilot_action = None
-    expected_action_dim = None
-    make_action_space = None
+
+
+@pytest.fixture
+def native_actions():
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    from gym_envs import universal_env_parts
+
+    return universal_env_parts
 
 
 def _observation(*rows: list[float]) -> dict[str, np.ndarray]:
@@ -75,8 +73,11 @@ def test_ew_model_is_registered_in_the_aggregate_air_registry_as_adapter() -> No
     assert entries[0].status == "adapter"
 
 
-@pytest.mark.skipif(AIR_EW_HYBRID_V1_ACTION_MODE is None, reason="compiled ef_py action surface is unavailable")
-def test_ew_action_extension_maps_countermeasure_bits_without_changing_full_indices() -> None:
+def test_ew_action_extension_maps_countermeasure_bits_without_changing_full_indices(native_actions) -> None:
+    AIR_EW_HYBRID_V1_ACTION_MODE = native_actions.AIR_EW_HYBRID_V1_ACTION_MODE
+    expected_action_dim = native_actions.expected_action_dim
+    make_action_space = native_actions.make_action_space
+    build_pilot_action = native_actions.build_pilot_action
     assert expected_action_dim(AIR_EW_HYBRID_V1_ACTION_MODE) == AIR_EW_HYBRID_ACTION_DIM
     action_space = make_action_space(AIR_EW_HYBRID_V1_ACTION_MODE)
     action = np.zeros((AIR_EW_HYBRID_ACTION_DIM,), dtype=np.float32)
@@ -110,8 +111,8 @@ def test_ew_action_model_emits_versioned_extension_and_is_registered_as_adapter(
     assert entries[0].status == "adapter"
 
 
-def test_ew_hybrid_routes_combat_prefix_through_both_maintained_consumers() -> None:
-    pytest.importorskip("ef_py", reason="compiled ef_py action surface is unavailable")
+def test_ew_hybrid_routes_combat_prefix_through_both_maintained_consumers(native_actions) -> None:
+    AIR_EW_HYBRID_V1_ACTION_MODE = native_actions.AIR_EW_HYBRID_V1_ACTION_MODE
     from gym_envs.universal_env_parts.actions import (
         air_combat_hybrid_effective_action,
         is_air_combat_hybrid_action_mode,
@@ -258,8 +259,11 @@ def test_ew_burst_program_requires_declared_doctrine_parameters() -> None:
     model.close()
 
 
-@pytest.mark.skipif(AIR_EW_HYBRID_V1_ACTION_MODE is None, reason="compiled ef_py action surface is unavailable")
-def test_ew_v2_action_model_projects_jammer_tail_to_pilot_action() -> None:
+def test_ew_v2_action_model_projects_jammer_tail_to_pilot_action(native_actions) -> None:
+    AIR_EW_HYBRID_V1_ACTION_MODE = native_actions.AIR_EW_HYBRID_V1_ACTION_MODE
+    expected_action_dim = native_actions.expected_action_dim
+    make_action_space = native_actions.make_action_space
+    build_pilot_action = native_actions.build_pilot_action
     from gym_envs.universal_env_parts import AIR_EW_HYBRID_V2_ACTION_MODE
     from python.simulation.air.action import build_pilot_action as build_direct_pilot_action
     from python.tasking_contracts.air.ew.model import AIR_EW_HYBRID_V2_ACTION_DIM

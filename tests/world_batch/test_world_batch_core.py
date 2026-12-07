@@ -11,6 +11,10 @@ from unittest import mock
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.runtime.world_batch.core import (
     BATCH_STEP_STAGE_NAMES,
     BATCH_STEP_STAGES,

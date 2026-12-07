@@ -7,6 +7,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.ground import (
     GroundInfantryNativeEnv,
     GroundInfantryNativeProbe,

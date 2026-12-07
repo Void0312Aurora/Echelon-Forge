@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
 from python.testing.contracts.unit.comm import _check_task_order_common_core
+
+
+@pytest.fixture(autouse=True)
+def _local_native_runtime():
+    ensure_repo_imports()
 
 
 def fixture():

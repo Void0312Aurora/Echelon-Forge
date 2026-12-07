@@ -4,6 +4,10 @@ import json
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.scenario.compiler import ScenarioCompiler
 from python.scenario.compiler.common import _SURFACE_TYPE_MAP
 from python.scenario.runtime import BatchWorldApplyBuffer, build_compiled_world_layout, load_compiled_scenario_for_setup_target

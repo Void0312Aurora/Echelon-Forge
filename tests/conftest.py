@@ -1,7 +1,5 @@
-from __future__ import annotations
+"""Shared pytest configuration stays independent of native build artifacts.
 
-from python.runtime_bootstrap import ensure_repo_imports
-
-
-def pytest_configure() -> None:
-  ensure_repo_imports()
+Native tests initialize repository imports before their first native-dependent
+import. Source-only collection must not inspect or select an ``ef_py`` build.
+"""
