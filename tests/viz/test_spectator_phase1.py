@@ -48,3 +48,19 @@ def test_spectator_bilingual_keys_present() -> None:
     i18n_js = (WEB_VIZ / "static/js/i18n.js").read_text(encoding="utf-8")
     for key in ("ui.combatLog", "ui.noCombatEvents", "ui.live", "ui.goLive", "ui.hpAmmo", "ui.ewRwr"):
         assert i18n_js.count(f"'{key}'") >= 2, f"Expected EN + ZH entries for {key}"
+
+
+def test_restricted_perspective_uses_explicit_track_ownership() -> None:
+    spectator_js = (WEB_VIZ / "static/js/spectator.js").read_text(encoding="utf-8")
+    map_js = (WEB_VIZ / "static/js/tactical-map.js").read_text(encoding="utf-8")
+    assert "track?.observer_side === viewerSide" in spectator_js
+    assert "isTrackVisibleInPerspective(tr)" in spectator_js
+    assert "tactical.tracks.filter(isTrackVisibleInPerspective)" in map_js
+
+
+def test_global_weapon_overlays_are_disabled_in_restricted_views() -> None:
+    map_js = (WEB_VIZ / "static/js/tactical-map.js").read_text(encoding="utf-8")
+    assert "const showWeaponOverlays = vizState.spectator.perspective === 'GOD'" in map_js
+    assert "const plottedUnits = showWeaponOverlays" in map_js
+    assert map_js.count("if (showWeaponOverlays)") == 2
+    assert map_js.count("isTacticalDrawPhaseEnabled('weapons')") == 1

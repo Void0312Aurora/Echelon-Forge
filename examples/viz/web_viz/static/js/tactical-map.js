@@ -22,7 +22,7 @@ import {
     sceneGeometryBounds,
 } from './scene-geometry.js';
 import { refreshAutoLayout } from './layout.js';
-import { getUnitPerspectiveVisibility } from './spectator.js';
+import { getUnitPerspectiveVisibility, isTrackVisibleInPerspective } from './spectator.js';
 
 const tacticalCanvas = dom.tacticalCanvas;
 const tacticalCtx = tacticalCanvas.getContext('2d');
@@ -483,7 +483,9 @@ export function drawTacticalView(state) {
     const unitsList = Array.isArray(renderState.units) ? renderState.units : [];
     const tactical = renderState.tactical || {};
     const rings = Array.isArray(tactical.sensor_rings) ? tactical.sensor_rings : [];
-    const tracks = Array.isArray(tactical.tracks) ? tactical.tracks : [];
+    const tracks = Array.isArray(tactical.tracks)
+        ? tactical.tracks.filter(isTrackVisibleInPerspective)
+        : [];
     const links = Array.isArray(tactical.datalinks) ? tactical.datalinks : [];
     const navMarkers = Array.isArray(tactical.nav?.markers) ? tactical.nav.markers : [];
     const weapons = Array.isArray(tactical.weapons) ? tactical.weapons : [];
@@ -500,7 +502,11 @@ export function drawTacticalView(state) {
     const visibleUnits = unitsList.filter(
         (u) => !isStowedInventoryUnit(u) || Number(u.id) === Number(vizState.focusedId)
     );
-    const plottedUnits = isTacticalDrawPhaseEnabled('weapons')
+    // Global truth overlays lack a restricted-view authorization contract.
+    // Suppress the whole layer (including bounds and history) outside GOD.
+    const showWeaponOverlays = vizState.spectator.perspective === 'GOD'
+        && isTacticalDrawPhaseEnabled('weapons');
+    const plottedUnits = showWeaponOverlays
         ? visibleUnits
         : visibleUnits.filter((u) => String(u.type || '') !== 'Missile');
     const environmentEntries = getEnvironmentOverlayEntries();
@@ -551,7 +557,7 @@ export function drawTacticalView(state) {
             }
         });
     }
-    if (isTacticalDrawPhaseEnabled('weapons')) {
+    if (showWeaponOverlays) {
         for (const weapon of weapons) {
             minX = Math.min(minX, Number(weapon.x || 0));
             maxX = Math.max(maxX, Number(weapon.x || 0));
@@ -883,7 +889,7 @@ export function drawTacticalView(state) {
         }
     }
 
-    if (isTacticalDrawPhaseEnabled('weapons')) {
+    if (showWeaponOverlays) {
         const unitById = new Map(unitsList.map((u) => [Number(u.id), u]));
         tacticalTrailHistory.forEach((points) => {
             if (!Array.isArray(points) || points.length < 2 || String(points[0]?.type || '') !== 'Missile') return;

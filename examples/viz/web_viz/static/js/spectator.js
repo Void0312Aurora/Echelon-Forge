@@ -14,6 +14,19 @@ const MAX_REPLAY_FRAMES = 1800;
 const MAX_COMBAT_EVENTS = 250;
 
 /**
+ * Restrict track display to records with explicit viewer-side ownership.
+ * Missing ownership must not be treated as shared visibility.
+ * @param {any} track
+ * @returns {boolean}
+ */
+export function isTrackVisibleInPerspective(track) {
+    const mode = vizState.spectator.perspective;
+    if (mode === 'GOD') return true;
+    const viewerSide = mode === 'BLUE' ? 'Blue' : mode === 'RED' ? 'Red' : null;
+    return viewerSide !== null && track?.observer_side === viewerSide;
+}
+
+/**
  * Determine whether a unit is visible under the active FoW perspective.
  * @param {any} unit
  * @param {any} state
@@ -21,8 +34,11 @@ const MAX_COMBAT_EVENTS = 250;
  */
 export function getUnitPerspectiveVisibility(unit, state) {
     const mode = vizState.spectator.perspective;
-    if (mode === 'GOD' || !unit) {
+    if (mode === 'GOD') {
         return { visible: true, truth: true, track: null };
+    }
+    if (!unit || (mode !== 'BLUE' && mode !== 'RED')) {
+        return { visible: false, truth: false, track: null };
     }
     const viewerSide = mode === 'BLUE' ? 'Blue' : 'Red';
     if (String(unit.side || '') === viewerSide) {
@@ -30,24 +46,12 @@ export function getUnitPerspectiveVisibility(unit, state) {
     }
     const tracks = Array.isArray(state?.tactical?.tracks) ? state.tactical.tracks : [];
     const uid = Number(unit.id);
-    const matched = tracks.find((tr) => {
-        const ownerSide = String(tr?.owner_side || tr?.side || '');
-        const tid = Number(tr?.target_id ?? tr?.entity_id ?? -1);
-        return tid === uid && (!ownerSide || ownerSide === viewerSide);
-    });
+    const matched = tracks.find((tr) => (
+        isTrackVisibleInPerspective(tr)
+        && Number(tr?.target_id ?? tr?.entity_id ?? -1) === uid
+    ));
     if (matched) {
         return { visible: true, truth: false, track: matched };
-    }
-    // Also show incoming missiles targeting friendly units within warning range
-    if (String(unit.type || '') === 'Missile') {
-        const units = Array.isArray(state?.units) ? state.units : [];
-        const nearFriendly = units.some((f) => (
-            String(f.side || '') === viewerSide
-            && Math.hypot(Number(f.x || 0) - Number(unit.x || 0), Number(f.y || 0) - Number(unit.y || 0)) < 30000
-        ));
-        if (nearFriendly) {
-            return { visible: true, truth: true, track: null };
-        }
     }
     return { visible: false, truth: false, track: null };
 }
