@@ -313,15 +313,19 @@ def iter_build_dirs(root: str | None = None) -> Iterable[str]:
 
 
 def configure_sim_log_level(level: str = "warn") -> str:
+    """Set the environment and the optional legacy-compatible logging hook.
+
+    A missing hook leaves only the environment setting. Import and hook
+    execution failures propagate instead of silently reporting success.
+    """
     root = ensure_repo_imports()
     normalized = str(level or "warn").strip().lower() or "warn"
     os.environ["CMO_SIM_LOG_LEVEL"] = normalized
-    try:
-        import ef_py  # type: ignore
+    import ef_py  # type: ignore
 
-        ef_py.set_log_level(normalized)
-    except Exception:
-        pass
+    set_log_level = getattr(ef_py, "set_log_level", None)
+    if set_log_level is not None:
+        set_log_level(normalized)
     return root
 
 
