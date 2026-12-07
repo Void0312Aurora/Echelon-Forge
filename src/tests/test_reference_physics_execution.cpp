@@ -1,0 +1,325 @@
+#include <doctest/doctest.h>
+
+#include "components/basic/common.h"
+#include "components/physics/reference_physics.h"
+#include "core/interfaces/environment_model.h"
+#include "systems/physics/reference_physics_systems.h"
+#include "systems/system_contribution_registry.h"
+
+#include <flecs.h>
+
+#include <cmath>
+#include <limits>
+#include <new>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace reference = runtime::mechanisms::reference_physics;
+
+struct ReferenceEnvironment final : IEnvironmentModel {
+    double temperature_k = 293.15;
+    Vec3 wind{1.0, 0.0, 0.0};
+    bool invalid_second_room = false;
+    bool throw_on_sample = false;
+    bool throw_bad_alloc = false;
+    bool throw_nonstandard = false;
+    std::vector<Vec3> sampled_positions;
+
+    AtmosphericData get_atmosphere_at(double x, double y, double z) override {
+        sampled_positions.push_back({x, y, z});
+        if (throw_on_sample) {
+            throw std::runtime_error("synthetic environment child fault");
+        }
+        if (throw_bad_alloc) {
+            throw std::bad_alloc();
+        }
+        if (throw_nonstandard) {
+            throw 458;
+        }
+        const double temperature = invalid_second_room && x > 50.0
+                                       ? std::numeric_limits<double>::quiet_NaN()
+                                       : temperature_k;
+        return {1.225, 340.0, 101325.0, temperature, wind};
+    }
+    double get_terrain_elevation(double, double) override { return 0.0; }
+    bool check_line_of_sight(double, double, double, double, double, double) override {
+        return true;
+    }
+    double get_weather_attenuation(double, double, double, double, double, double, int) override {
+        return 0.0;
+    }
+    Vec3 get_sun_direction() override { return {0.0, 0.0, 1.0}; }
+    TerrainCell get_terrain_at(double, double) override {
+        return {0.0, SurfaceType::Concrete, 1.0, 0.0, 0.0, 0.0};
+    }
+    void clear_zones() override {}
+    void add_zone(const std::string &, double, double, double, double, double,
+                  SurfaceType) override {}
+};
+
+struct ReferenceRig {
+    flecs::world world;
+    ReferenceEnvironment environment;
+
+    ReferenceRig() {
+        // Maintain global Flecs type registration order before constructing a
+        // raw test world, just as the selected native profile does.
+        runtime::systems::register_selected_component_contributions(
+            world, runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1);
+        world.set<EnvironmentModelRef>({&environment});
+        reference::register_sample_environment(world);
+        reference::register_thermal_flow(world);
+        reference::register_thermal_integrate(world);
+        reference::register_motion_force(world);
+        reference::register_motion_integrate(world);
+        reference::register_publish(world);
+    }
+
+    flecs::entity room(double x, const reference::ThermalModel &model = {}) {
+        return world.entity()
+            .set<Transform>({x, 0.0, 0.0, 0.0, 0.0, 0.0})
+            .set<reference::ThermalModel>(model)
+            .set<reference::ThermalState>({model.initial_temperature_k, 0})
+            .set<reference::ThermalWorkspace>({});
+    }
+
+    flecs::entity motion(const reference::MotionModel &model = {}) {
+        return world.entity()
+            .set<Transform>({0.0, 0.0, 0.0, 37.0, 0.0, 0.0})
+            .set<Velocity>({5.0, 0.0, 0.0})
+            .set<reference::MotionModel>(model)
+            .set<reference::MotionState>({{0.0, 0.0, 0.0}, {5.0, 0.0, 0.0}, 0})
+            .set<reference::MotionWorkspace>({});
+    }
+
+    const reference::FailureState &failure() const { return *world.get<reference::FailureState>(); }
+};
+
+} // namespace
+
+TEST_SUITE("reference_physics_execution") {
+
+    TEST_CASE("fixed stage systems and phase dependency chain are realized") {
+        ReferenceRig rig;
+        for (const char *name : {"EFReferenceSampleEnvironment", "EFReferenceThermalFlow",
+                                 "EFReferenceThermalIntegrate", "EFReferenceMotionForce",
+                                 "EFReferenceMotionIntegrate", "EFReferencePublish"}) {
+            REQUIRE(rig.world.lookup(name).is_valid());
+            CHECK(rig.world.lookup(name).has(flecs::System));
+        }
+        const auto sample = rig.world.lookup("ReferencePhysicsSampleEnvironmentPhase");
+        const auto flow = rig.world.lookup("ReferencePhysicsThermalFlowPhase");
+        const auto thermal = rig.world.lookup("ReferencePhysicsThermalIntegratePhase");
+        const auto force = rig.world.lookup("ReferencePhysicsMotionForcePhase");
+        const auto motion = rig.world.lookup("ReferencePhysicsMotionIntegratePhase");
+        const auto publish = rig.world.lookup("ReferencePhysicsPublishPhase");
+        CHECK(sample.has(flecs::DependsOn, flecs::PostUpdate));
+        CHECK(flow.has(flecs::DependsOn, sample));
+        CHECK(thermal.has(flecs::DependsOn, flow));
+        CHECK(force.has(flecs::DependsOn, thermal));
+        CHECK(motion.has(flecs::DependsOn, force));
+        CHECK(publish.has(flecs::DependsOn, motion));
+        CHECK(rig.world.progress(0.5)); // An empty reference branch is valid.
+        CHECK(rig.failure().reason.empty());
+    }
+
+    TEST_CASE("same world room variants share implementation but isolate parameters and state") {
+        ReferenceRig rig;
+        auto first = rig.room(0.0);
+        reference::ThermalModel second_model;
+        second_model.thermal_capacity_j_per_k = 240000.0;
+        second_model.initial_temperature_k = 290.0;
+        second_model.heater_power_w = 100.0; // Exact heated-room child lowering.
+        auto second = rig.room(100.0, second_model);
+        REQUIRE(rig.world.progress(60.0));
+        REQUIRE(rig.failure().reason.empty());
+        CHECK(first.get<reference::ThermalState>()->temperature_k == doctest::Approx(287.15));
+        const double second_expected = 290.0 + 60.0 * (500.0 * (293.15 - 290.0) + 100.0) / 240000.0;
+        CHECK(second.get<reference::ThermalState>()->temperature_k ==
+              doctest::Approx(second_expected));
+        CHECK(first.get<reference::ThermalState>()->publication_index == 1);
+        CHECK(second.get<reference::ThermalState>()->publication_index == 1);
+        const auto retained_first = *first.get<reference::ThermalState>();
+        rig.environment.temperature_k = 303.15;
+        REQUIRE(rig.world.progress(60.0));
+        CHECK(first.get<reference::ThermalState>()->temperature_k == doctest::Approx(291.15));
+        CHECK(first.get<reference::ThermalState>()->publication_index == 2);
+        CHECK(retained_first.temperature_k == doctest::Approx(287.15));
+        CHECK(retained_first.publication_index == 1);
+        CHECK(rig.environment.sampled_positions.size() == 4);
+    }
+
+    TEST_CASE("thermal and ENU drag execute together with live wind and terminal projections") {
+        ReferenceRig rig;
+        auto room = rig.room(100.0);
+        auto moving = rig.motion();
+        REQUIRE(rig.world.progress(0.5));
+        REQUIRE(rig.failure().reason.empty());
+        // Independent first-step oracle: F=-2*(5-1)=-8 N, a=-0.8 m/s^2.
+        CHECK(moving.get<reference::MotionState>()->velocity.x == doctest::Approx(4.6));
+        CHECK(moving.get<reference::MotionState>()->position.x == doctest::Approx(2.3));
+        CHECK(moving.get<Transform>()->x == doctest::Approx(2.3));
+        CHECK(moving.get<Transform>()->heading == 37.0);
+        CHECK(moving.get<Velocity>()->vx == doctest::Approx(4.6));
+        CHECK(room.get<reference::ThermalState>()->publication_index == 1);
+        rig.environment.wind = {2.0, 0.0, 0.0};
+        REQUIRE(rig.world.progress(0.5));
+        CHECK(moving.get<reference::MotionState>()->velocity.x == doctest::Approx(4.34));
+        CHECK(moving.get<reference::MotionState>()->position.x == doctest::Approx(4.47));
+        CHECK(moving.get<reference::MotionState>()->publication_index == 2);
+        CHECK(rig.environment.sampled_positions.size() == 4);
+        CHECK(rig.environment.sampled_positions.back().x == doctest::Approx(2.3));
+    }
+
+    TEST_CASE("invalid second room withholds all publication and failure persists") {
+        ReferenceRig rig;
+        auto first = rig.room(0.0);
+        auto second = rig.room(100.0);
+        auto moving = rig.motion();
+        REQUIRE(rig.world.progress(0.5));
+        const auto before_first = *first.get<reference::ThermalState>();
+        const auto before_second = *second.get<reference::ThermalState>();
+        const auto before_motion = *moving.get<reference::MotionState>();
+        rig.environment.invalid_second_room = true;
+        REQUIRE(rig.world.progress(0.5));
+        CHECK_FALSE(rig.failure().reason.empty());
+        CHECK(rig.failure().failed_entity_id == second.id());
+        CHECK(first.get<reference::ThermalState>()->temperature_k == before_first.temperature_k);
+        CHECK(first.get<reference::ThermalState>()->publication_index ==
+              before_first.publication_index);
+        CHECK(second.get<reference::ThermalState>()->temperature_k == before_second.temperature_k);
+        CHECK(second.get<reference::ThermalState>()->publication_index ==
+              before_second.publication_index);
+        CHECK(moving.get<reference::MotionState>()->position.x == before_motion.position.x);
+        CHECK(moving.get<reference::MotionState>()->publication_index ==
+              before_motion.publication_index);
+        // A corrected child input does not silently clear the poisoned world.
+        rig.environment.invalid_second_room = false;
+        REQUIRE(rig.world.progress(0.5));
+        CHECK(first.get<reference::ThermalState>()->publication_index ==
+              before_first.publication_index);
+        CHECK(moving.get<reference::MotionState>()->publication_index ==
+              before_motion.publication_index);
+    }
+
+    TEST_CASE("late motion overflow withholds already integrated room candidates") {
+        ReferenceRig rig;
+        auto room = rig.room(0.0);
+        auto moving = rig.motion();
+        moving.get_mut<reference::MotionState>()->position.x = std::numeric_limits<double>::max();
+        moving.get_mut<reference::MotionState>()->velocity.x = std::numeric_limits<double>::max();
+        reference::MotionModel ballistic;
+        ballistic.drag_coefficient_kg_per_s = 0.0;
+        moving.set<reference::MotionModel>(ballistic);
+        REQUIRE(rig.world.progress(1.0));
+        CHECK_FALSE(rig.failure().reason.empty());
+        CHECK(rig.failure().failed_entity_id == moving.id());
+        CHECK(room.get<reference::ThermalWorkspace>()->candidate_ready);
+        CHECK(room.get<reference::ThermalState>()->publication_index == 0);
+        CHECK(room.get<reference::ThermalState>()->temperature_k == 285.15);
+        CHECK(moving.get<reference::MotionState>()->publication_index == 0);
+        CHECK(moving.get<Transform>()->x == 0.0);
+    }
+
+    TEST_CASE("environment child exceptions are recorded without escaping Flecs callbacks") {
+        ReferenceRig rig;
+        auto room = rig.room(0.0);
+        rig.environment.throw_on_sample = true;
+        CHECK_NOTHROW(rig.world.progress(0.5));
+        CHECK(rig.failure().reason.find("synthetic environment child fault") != std::string::npos);
+        CHECK(room.get<reference::ThermalState>()->publication_index == 0);
+    }
+
+    TEST_CASE("allocation and nonstandard child faults latch before publication") {
+        ReferenceRig rig;
+        auto first = rig.room(0.0);
+        auto second = rig.room(100.0);
+        auto moving = rig.motion();
+        REQUIRE(rig.world.progress(0.5));
+        const auto first_before = *first.get<reference::ThermalState>();
+        const auto second_before = *second.get<reference::ThermalState>();
+        const auto motion_before = *moving.get<reference::MotionState>();
+        SUBCASE("environment throws std::bad_alloc") {
+            rig.environment.throw_bad_alloc = true;
+        }
+        SUBCASE("environment throws a non-std exception") {
+            rig.environment.throw_nonstandard = true;
+        }
+        CHECK_NOTHROW(rig.world.progress(0.5));
+        CHECK(rig.failure().failed);
+        CHECK(first.get<reference::ThermalState>()->temperature_k == first_before.temperature_k);
+        CHECK(first.get<reference::ThermalState>()->publication_index ==
+              first_before.publication_index);
+        CHECK(second.get<reference::ThermalState>()->temperature_k == second_before.temperature_k);
+        CHECK(second.get<reference::ThermalState>()->publication_index ==
+              second_before.publication_index);
+        CHECK(moving.get<reference::MotionState>()->position.x == motion_before.position.x);
+        CHECK(moving.get<reference::MotionState>()->velocity.x == motion_before.velocity.x);
+        CHECK(moving.get<reference::MotionState>()->publication_index ==
+              motion_before.publication_index);
+        CHECK(moving.get<Transform>()->x == motion_before.position.x);
+        CHECK(moving.get<Velocity>()->vx == motion_before.velocity.x);
+    }
+
+    TEST_CASE(
+        "publication barrier rejects a late invalid candidate before committing another room") {
+        ReferenceRig rig;
+        auto first = rig.room(0.0);
+        auto second = rig.room(100.0);
+        const auto invalidate_phase =
+            rig.world.entity("ReferenceTestInvalidatePhase")
+                .add(flecs::Phase)
+                .depends_on(rig.world.lookup("ReferencePhysicsMotionIntegratePhase"));
+        rig.world.lookup("ReferencePhysicsPublishPhase").depends_on(invalidate_phase);
+        rig.world.system<>("ReferenceTestInvalidCandidate")
+            .kind(invalidate_phase)
+            .immediate()
+            .run([second](flecs::iter &) {
+                second.get_mut<reference::ThermalWorkspace>()->candidate_temperature_k =
+                    std::numeric_limits<double>::quiet_NaN();
+            });
+        REQUIRE(rig.world.progress(0.5));
+        CHECK(rig.failure().reason.find("thermal candidate") != std::string::npos);
+        CHECK(rig.failure().failed_entity_id == second.id());
+        CHECK(first.get<reference::ThermalState>()->publication_index == 0);
+        CHECK(first.get<reference::ThermalState>()->temperature_k == 285.15);
+        CHECK(second.get<reference::ThermalState>()->publication_index == 0);
+    }
+
+    TEST_CASE("missing native environment and exhausted state version do not publish") {
+        for (const bool exhausted : {false, true}) {
+            ReferenceRig rig;
+            auto room = rig.room(0.0);
+            if (exhausted) {
+                room.get_mut<reference::ThermalState>()->publication_index =
+                    std::numeric_limits<std::uint64_t>::max();
+            } else {
+                rig.world.set<EnvironmentModelRef>({nullptr});
+            }
+            REQUIRE(rig.world.progress(0.5));
+            CHECK_FALSE(rig.failure().reason.empty());
+            CHECK(room.get<reference::ThermalState>()->temperature_k == 285.15);
+            CHECK(room.get<reference::ThermalState>()->publication_index ==
+                  (exhausted ? std::numeric_limits<std::uint64_t>::max() : 0));
+        }
+    }
+
+    TEST_CASE("unstable thermal step and invalid heater fail before publication") {
+        for (const bool invalid_heater : {false, true}) {
+            ReferenceRig rig;
+            reference::ThermalModel model;
+            if (invalid_heater) {
+                model.heater_power_w = -1.0;
+            }
+            auto room = rig.room(0.0, model);
+            REQUIRE(rig.world.progress(invalid_heater ? 1.0 : 300.0));
+            CHECK_FALSE(rig.failure().reason.empty());
+            CHECK(room.get<reference::ThermalState>()->publication_index == 0);
+            CHECK(room.get<reference::ThermalState>()->temperature_k == 285.15);
+        }
+    }
+
+} // TEST_SUITE("reference_physics_execution")

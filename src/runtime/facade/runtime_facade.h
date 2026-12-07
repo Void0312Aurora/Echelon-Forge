@@ -33,6 +33,7 @@ class RuntimeFacadeTestAccess;
 class EF_RUNTIME_FACADE_API RuntimeFacade {
   public:
     explicit RuntimeFacade(std::size_t world_count = 0);
+    RuntimeFacade(std::size_t world_count, std::string resolved_execution_plan_json);
     explicit RuntimeFacade(const RuntimeBatchConfig &config);
     RuntimeFacade(RuntimeFacade &&) noexcept;
     RuntimeFacade &operator=(RuntimeFacade &&) noexcept;

@@ -2,6 +2,7 @@
 
 #include "runtime/composition/composition_error.h"
 #include "runtime/composition/provider_catalog.h"
+#include "runtime/contracts/builtin_execution_profile.h"
 
 #include <memory>
 #include <cstdint>
@@ -96,6 +97,12 @@ using DefaultSimulationCompositionResult =
 // production builder itself never interprets an empty manifest as fallback
 // authority.
 [[nodiscard]] std::string default_compatibility_resolved_manifest_json();
+
+// A distinct, immutable owner artifact; it never extends the default artifact
+// in place and does not admit arbitrary contribution rows or graph execution.
+[[nodiscard]] std::string mechanism_reference_resolved_manifest_json();
+[[nodiscard]] composition::CompositionResult<composition_contracts::BuiltinExecutionProfile>
+admit_simulation_composition_profile(std::string_view resolved_manifest_json);
 
 // Parse and bind an externally supplied resolved artifact to the exact native
 // executable graph before SimulationKernel registers anything into Flecs.

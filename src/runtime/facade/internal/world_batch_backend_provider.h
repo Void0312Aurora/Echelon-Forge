@@ -73,6 +73,8 @@ struct WorldBatchBackendProviderMaterialization {
 
 struct WorldBatchBackendProviderDescriptor {
     using Factory = std::function<std::unique_ptr<IWorldBatchBackend>(std::size_t)>;
+    using PlanFactory =
+        std::function<std::unique_ptr<IWorldBatchBackend>(std::size_t, std::string)>;
 
     std::string provider_id;
     std::string implementation_version;
@@ -80,6 +82,7 @@ struct WorldBatchBackendProviderDescriptor {
     std::string offered_service;
     std::vector<std::string> admitted_capabilities;
     Factory factory;
+    PlanFactory plan_factory;
 };
 
 class WorldBatchBackendProviderCatalog {
@@ -89,6 +92,9 @@ class WorldBatchBackendProviderCatalog {
 
     [[nodiscard]] WorldBatchBackendProviderMaterialization
     materialize(const WorldBatchBackendProviderRequest &request, std::size_t world_count) const;
+    [[nodiscard]] WorldBatchBackendProviderMaterialization
+    materialize(const WorldBatchBackendProviderRequest &request, std::size_t world_count,
+                const std::string &resolved_execution_plan_json) const;
 
   private:
     std::vector<WorldBatchBackendProviderDescriptor> descriptors_;
@@ -105,5 +111,8 @@ default_world_batch_backend_provider_request();
 
 [[nodiscard]] WorldBatchBackendProviderMaterialization
 materialize_default_world_batch_backend(std::size_t world_count);
+[[nodiscard]] WorldBatchBackendProviderMaterialization
+materialize_default_world_batch_backend(std::size_t world_count,
+                                        const std::string &resolved_execution_plan_json);
 
 } // namespace runtime::backend_provider

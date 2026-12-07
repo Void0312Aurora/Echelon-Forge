@@ -31,7 +31,7 @@ TypedPlatformSpawnResult materialize_type_name_projection_typed_platform_spawn_r
     TypedPlatformSpawnAdmission admission =
         make_typed_platform_spawn_admission(request_index, request);
     const TypedPlatformSpawnValidationResult validation =
-        validate_typed_platform_spawn_request(request);
+        validate_typed_platform_spawn_request_structure(request);
     const TypedPlatformSetupSurfaceEvidence surface =
         classify_typed_platform_spawn_setup_surface(request);
 
@@ -176,7 +176,7 @@ materialize_maintained_typed_platform_spawn_request(IWorldBatchBackend &runtime,
     const TypedPlatformSetupSurfaceEvidence surface =
         classify_typed_platform_spawn_setup_surface(request);
     const TypedPlatformSpawnValidationResult validation =
-        validate_maintained_typed_platform_spawn_request(request);
+        validate_maintained_typed_platform_spawn_request_structure(request);
 
     if (!validation.valid) {
         admission.reject(validation.rejection_reason.empty()

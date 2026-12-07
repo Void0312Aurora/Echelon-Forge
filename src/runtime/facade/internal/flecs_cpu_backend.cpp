@@ -54,6 +54,10 @@ const std::string &required_string(const std::string *value, const char *label) 
 FlecsCpuBackend::FlecsCpuBackend(std::size_t world_count)
     : runtime_(world_count), native_step_sequences_(world_count, 0) {}
 
+FlecsCpuBackend::FlecsCpuBackend(std::size_t world_count, std::string resolved_execution_plan_json)
+    : runtime_(world_count, std::move(resolved_execution_plan_json)),
+      native_step_sequences_(world_count, 0) {}
+
 runtime::backend::Configuration FlecsCpuBackend::configuration() const noexcept {
     return {
         .world_count = runtime_.world_count(),

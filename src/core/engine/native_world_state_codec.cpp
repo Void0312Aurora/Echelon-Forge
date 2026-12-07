@@ -1493,6 +1493,10 @@ static bool identity_covers_serials(const nlohmann::json &document,
 std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_world");
+    if (kernel.execution_profile_ !=
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        throw std::runtime_error("reference_physics.native_state_transfer_not_admitted");
+    }
     // Register transfer reflection lazily so the ordinary simulation path
     // keeps its stable entity-id allocation. State-transfer admission owns
     // this additional Flecs schema surface and is the first path that needs
@@ -1909,7 +1913,11 @@ static bool normalize_legacy_ecs_sensors(nlohmann::json &document) {
 }
 
 bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
-                                          const std::vector<std::uint8_t> &payload) {
+                                           const std::vector<std::uint8_t> &payload) {
+    if (kernel.execution_profile_ !=
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        return false;
+    }
     // Validate and stage the complete document before mutating the live ECS.
     // A defensive pre-image lets the fault-injection edges below restore the
     // exact source world if Flecs rejects a mutation after deletion/creation.

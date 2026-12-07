@@ -28,6 +28,9 @@ struct RuntimeFacadeHostContext {
 
 struct RuntimeFacadeIdentity {
     runtime::backend_provider::WorldBatchBackendProviderIdentity backend_identity;
+    // A projection of the immutable, owner-admitted closed plan, not a second
+    // execution authority. Realized world hashes must still match at export.
+    std::shared_ptr<const RuntimeCompositionEvidence> admitted_composition;
     RuntimeFacadeHostContext host_context;
     // Backend/world generations may restart after a world is destroyed. This
     // facade-owned incarnation makes shrink/regrow evidence identities ABA-safe.

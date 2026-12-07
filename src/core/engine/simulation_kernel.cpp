@@ -3,6 +3,7 @@
 
 #include "components/basic/stable_identity.h"
 #include "components/physics/instruments.h"
+#include "components/physics/reference_physics.h"
 #include "core/interfaces/acoustic_model.h"
 #include "core/interfaces/control_model.h"
 #include "core/interfaces/effects_model.h"
@@ -74,13 +75,14 @@ SimulationKernel::SimulationKernel(
         }
         resolved_manifest_json = *manifest;
     }
-    const auto admission = runtime::providers::validate_default_simulation_composition_manifest(
+    const auto admission = runtime::providers::admit_simulation_composition_profile(
         resolved_manifest_json);
     if (!admission) {
         const auto &error = admission.error();
         throw std::runtime_error("default simulation composition failed: " + error.code + ":" +
                                  error.subject + ":" + error.detail);
     }
+    execution_profile_ = admission.value();
     register_components_and_systems();
     auto composition = runtime::providers::build_default_simulation_composition(
         *this, ecs, missile_tuning_, rng, resolved_manifest_json, additional_provider_factories);
@@ -213,6 +215,10 @@ void SimulationKernel::reset(unsigned int seed) {
     // potential non-simulation entities (e.g., UI, config singletons)
     ecs.delete_with<SimObject>();
 
+    if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
+        ecs.set<runtime::mechanisms::reference_physics::FailureState>({});
+    }
+
     // Reset simulation time so resets are reproducible and episode-local.
     ecs_reset_clock(ecs.c_ptr());
 
@@ -239,6 +245,20 @@ void SimulationKernel::step() {
             "SimulationKernel::step cannot resume an unfinished native pipeline; "
             "recreate the host process");
     }
+    const auto require_reference_healthy = [&] {
+        if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
+            const auto *failure = ecs.get<runtime::mechanisms::reference_physics::FailureState>();
+            if (failure == nullptr || failure->failed) {
+                const std::string reason = failure != nullptr && !failure->reason.empty()
+                                               ? failure->reason
+                                               : "reference stage failure";
+                throw std::runtime_error("reference_physics execution failed: " + reason);
+            }
+        }
+    };
+    // Direct native callers share the batch fail-stop rule: a latched reference
+    // fault must not run legacy systems or advance the world clock on retry.
+    require_reference_healthy();
     // Fixed timestep update
     // We pass the fixed delta_time to progress
     // This overrides the internal clock measuring
@@ -253,6 +273,7 @@ void SimulationKernel::step() {
     }
     world_state_mutated_ = true;
     ecs.progress(time_step);
+    require_reference_healthy();
 }
 
 bool SimulationKernel::load_database(const std::string &path) {
@@ -306,8 +327,8 @@ SimulationKernel::spawn_typed_platform_unit(const TypedPlatformSpawnRequest &req
     ensure_active("spawn_typed_platform_unit");
     const auto surface = classify_typed_platform_spawn_setup_surface(request);
     const auto validation = surface.maintained_typed_setup
-                                ? validate_maintained_typed_platform_spawn_request(request)
-                                : validate_typed_platform_spawn_request(request);
+                                ? validate_maintained_typed_platform_spawn_request_structure(request)
+                                : validate_typed_platform_spawn_request_structure(request);
     if (!validation.valid) {
         throw PlatformSpawnAdmissionError(validation.rejection_reason);
     }

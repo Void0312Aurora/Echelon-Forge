@@ -195,8 +195,12 @@ def test_default_fixture_tracks_current_component_and_system_registration() -> N
   requested = _read_json(REQUESTED)
   engine_source = SYSTEM_REGISTRATION.read_text(encoding="utf-8")
   registry_source = SYSTEM_REGISTRY.read_text(encoding="utf-8")
-  assert "register_default_component_contributions(ecs)" in engine_source
-  assert "register_default_system_contributions(ecs, &installed_system_nodes_)" in engine_source
+  assert "register_selected_component_contributions(ecs, execution_profile_)" in engine_source
+  assert re.search(
+    r"register_selected_system_contributions\(ecs, execution_profile_,\s*&installed_system_nodes_\)",
+    engine_source,
+  )
+  assert "selected_contribution_view(execution_profile_)" in engine_source
   assert not re.search(r"ecs\.component<[^>]+>\(\);", engine_source)
   assert not re.search(r"ecs\.system<[^>]+>", engine_source)
   assert not re.search(r"register_(?!default_)[a-z0-9_]+\s*\(ecs\)", engine_source)
@@ -243,6 +247,34 @@ def test_default_fixture_tracks_current_component_and_system_registration() -> N
     ("builtin.kernel.system.esm_reset", "kernel.pre_update.01", "1"),
     ("builtin.kernel.system.maws_update", "kernel.pre_update.02", "2"),
   ]
+
+
+def test_reference_profile_artifacts_are_fresh_and_do_not_extend_default_in_place() -> None:
+  from tools.maintenance import mechanism_reference_composition as reference
+
+  for path, expected in reference.generated_artifacts().items():
+    assert path.read_text(encoding="utf-8") == expected, path
+  requested = reference.mechanism_reference_manifest()
+  assert contract.validate_manifest(requested) == []
+  resolved = contract.resolve_manifest(requested)
+  default = contract.default_compatibility_manifest()
+  assert len(default["component_contributions"]) == 94
+  assert len(default["system_contributions"]) == 37
+  assert len(requested["component_contributions"]) == 101
+  assert len(requested["system_contributions"]) == 43
+  assert requested["component_contributions"][:94] == default["component_contributions"]
+  assert requested["system_contributions"][:37] == default["system_contributions"]
+  assert resolved["system_registration_order"][:37] == _read_json(RESOLVED)["system_registration_order"]
+  assert resolved["requested_manifest_sha256"] != _read_json(RESOLVED)["requested_manifest_sha256"]
+  sample = next(row for row in requested["system_contributions"] if row["registration_factory_id"] == "register_sample_environment")
+  assert sample["required_services"] == ["simulation.environment.model"]
+  assert "EnvironmentModelRef" in sample["required_components"]
+  assert {
+    "consumer_kind": "system",
+    "consumer_id": sample["contribution_id"],
+    "service_key": "simulation.environment.model",
+    "provider_id": "builtin.environment.default",
+  } in requested["service_bindings"]
 
 
 def test_every_required_service_has_one_explicit_scope_safe_binding() -> None:

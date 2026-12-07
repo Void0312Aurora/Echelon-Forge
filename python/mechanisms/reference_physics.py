@@ -1,0 +1,375 @@
+"""Bounded, non-executing reference-physics authoring contracts for RFC #458.
+
+These descriptors and their generated identities do not grant native admission.
+The native owner must verify the closed package and lower its known stages into
+the existing execution path. There is no Python physics interpreter here.
+
+The existing compiler requires every ``per_second`` node to be ``stateful``.
+For sampling, algebra and the heater source this means entity-local step
+workspace, not a fabricated persistent state shard. Only ``publish`` owns the
+committed entity state. Explicit one-window edges read its previous snapshot;
+``thermal_integrate.initial_temperature_k`` initializes that snapshot, while
+the drag initial position/velocity belong to spawn placement.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from types import MappingProxyType
+from typing import Any, Mapping
+
+from python.mechanisms.ports import (
+    CompiledMechanismGraph,
+    GraphEdge,
+    MechanismGraphError,
+    MechanismSpec,
+    PortSpec,
+    _identity_payload,
+    compile_mechanism_graph,
+    compose_graph_as_mechanism,
+)
+
+BACKEND_REF = "cpu_exact.reference"
+ROOM_GRAPH_ID = "reference_physics.room_temperature.v1"
+DRAG_GRAPH_ID = "reference_physics.linear_drag.v1"
+HEATED_ROOM_GRAPH_ID = "reference_physics.heated_room.v1"
+ROOM_COMPOSITE_ID = "reference_physics.RoomComposite"
+
+# These mappings are the exact boundaries consumed by compose_graph_as_mechanism.
+# Its existing composite identity includes the child hash and all these bindings.
+ROOM_INPUT_BINDINGS = MappingProxyType(
+    {
+        "ambient_temperature": "sample_environment.ambient_temperature",
+        "heater_power": "thermal_integrate.heater_power",
+    }
+)
+ROOM_OUTPUT_BINDINGS = MappingProxyType({"temperature": "publish.temperature"})
+ROOM_NATIVE_STAGE_BINDINGS = MappingProxyType(
+    {
+        "sample_environment": "EFReferenceSampleEnvironment",
+        "wall_heat_flow": "EFReferenceThermalFlow",
+        "thermal_integrate": "EFReferenceThermalIntegrate",
+        "publish": "EFReferencePublish",
+    }
+)
+DRAG_NATIVE_STAGE_BINDINGS = MappingProxyType(
+    {
+        "sample_environment": "EFReferenceSampleEnvironment",
+        "linear_drag_force": "EFReferenceMotionForce",
+        "motion_integrate": "EFReferenceMotionIntegrate",
+        "publish": "EFReferencePublish",
+    }
+)
+_SCHEMAS = frozenset({"Temperature.v1", "HeatFlow.v1", "Position3.v1", "Velocity3.v1", "Force3.v1"})
+
+
+def _port(
+    name: str,
+    schema: str,
+    unit: str,
+    *,
+    frame: str = "scalar",
+    freshness: str = "per_step",
+) -> PortSpec:
+    return PortSpec(name, schema, unit, frame, visibility="truth", freshness=freshness)
+
+
+def _policy(*, parameter_units: Mapping[str, str] | None = None, **declarations: Any) -> dict:
+    return {
+        "numerical_rate": "per_second",
+        "time_unit": "second",
+        "dt_source": "world_time_step",
+        "sampling_epoch": "reference_package_step_start_after_post_update",
+        "state_scope": "stage_scratch",
+        "persistent_state_shards": [],
+        "parameter_units": dict(parameter_units or {}),
+        **declarations,
+    }
+
+
+def _node(
+    name: str,
+    *,
+    inputs: tuple[PortSpec, ...] = (),
+    outputs: tuple[PortSpec, ...] = (),
+    parameters: Mapping[str, Any] | None = None,
+    policy: Mapping[str, Any] | None = None,
+    delay_windows: int = 0,
+) -> MechanismSpec:
+    return MechanismSpec(
+        mechanism_id=f"reference_physics.{name}",
+        version="1",
+        inputs=inputs,
+        outputs=outputs,
+        stateful=True,
+        clock="per_second",
+        delay_windows=delay_windows,
+        implementation_ref=f"reference_physics::{name}",
+        parameters=parameters or {},
+        backend_ref=BACKEND_REF,
+        clock_policy=policy or _policy(),
+    )
+
+
+def room_temperature_graph() -> CompiledMechanismGraph:
+    """Describe an explicit ambient/heat input and one entity's heat balance.
+
+    Q_wall = conductance * (ambient - previous_published_temperature), and
+    T_next = T_previous + dt_seconds * (Q_wall + heater_power) / heat_capacity.
+    Even an unheated room supplies the explicit external heater input as 0 W;
+    it is not an overrideable parameter or an implicitly missing producer.
+    """
+    temperature = lambda name, **kw: _port(name, "Temperature.v1", "kelvin", **kw)
+    heat = lambda name: _port(name, "HeatFlow.v1", "watt")
+    return compile_mechanism_graph(
+        ROOM_GRAPH_ID,
+        {
+            "sample_environment": _node(
+                "sample_temperature",
+                inputs=(temperature("ambient_temperature"),),
+                outputs=(temperature("ambient_temperature"),),
+                policy=_policy(
+                    environment_owner="IEnvironmentModel::get_atmosphere_at",
+                    environment_field="AtmosphericData.temperature",
+                    sample_at="entity_position_local_enu",
+                    freshness="per_step",
+                ),
+            ),
+            "wall_heat_flow": _node(
+                "wall_heat_flow",
+                inputs=(
+                    temperature("ambient_temperature"),
+                    temperature("temperature", freshness="published"),
+                ),
+                outputs=(heat("heat_flow"),),
+                parameters={"conductance_w_per_k": 500.0},
+                policy=_policy(parameter_units={"conductance_w_per_k": "watt_per_kelvin"}),
+            ),
+            "thermal_integrate": _node(
+                "thermal_integrate",
+                inputs=(
+                    heat("wall_heat_flow"),
+                    heat("heater_power"),
+                    temperature("previous_temperature", freshness="published"),
+                ),
+                outputs=(temperature("temperature"),),
+                parameters={
+                    "thermal_capacity_j_per_k": 120000.0,
+                    "initial_temperature_k": 285.15,
+                },
+                policy=_policy(
+                    parameter_units={
+                        "thermal_capacity_j_per_k": "joule_per_kelvin",
+                        "initial_temperature_k": "kelvin",
+                    },
+                    state_initializer={
+                        "publish.temperature": "thermal_integrate.initial_temperature_k"
+                    },
+                    integration="explicit_euler_seconds",
+                    reads="previous_published_snapshot",
+                ),
+            ),
+            "publish": _node(
+                "publish_temperature",
+                inputs=(temperature("temperature"),),
+                outputs=(temperature("temperature", freshness="published"),),
+                delay_windows=1,
+                policy=_policy(
+                    state_scope="entity_published",
+                    persistent_state_shards=["temperature"],
+                    state_initializer="thermal_integrate.initial_temperature_k",
+                    publication="window_commit_after_all_candidates_validate",
+                    failure="retain_previous_published_snapshot",
+                ),
+            ),
+        },
+        (
+            GraphEdge(
+                "sample_environment", "ambient_temperature", "wall_heat_flow", "ambient_temperature"
+            ),
+            GraphEdge("wall_heat_flow", "heat_flow", "thermal_integrate", "wall_heat_flow"),
+            GraphEdge("thermal_integrate", "temperature", "publish", "temperature"),
+            GraphEdge(
+                "publish", "temperature", "wall_heat_flow", "temperature", True, 1, "publish"
+            ),
+            GraphEdge(
+                "publish",
+                "temperature",
+                "thermal_integrate",
+                "previous_temperature",
+                True,
+                1,
+                "publish",
+            ),
+        ),
+        external_inputs=frozenset(ROOM_INPUT_BINDINGS.values()),
+        known_schemas=_SCHEMAS,
+    )
+
+
+def linear_drag_graph() -> CompiledMechanismGraph:
+    """Describe ENU linear drag with wind sampled freshly through the environment.
+
+    F = -drag_coefficient * (previous_velocity - wind),
+    v_next = v_previous + dt_seconds * F / mass, and
+    x_next = x_previous + dt_seconds * v_next (semi-implicit Euler).
+    Spawn placement, not mechanism overrides, initializes position and velocity.
+    """
+
+    def velocity(name: str, **kw: Any) -> PortSpec:
+        return _port(name, "Velocity3.v1", "meter_per_second", frame="local_enu", **kw)
+
+    def position(name: str, **kw: Any) -> PortSpec:
+        return _port(name, "Position3.v1", "meter", frame="local_enu", **kw)
+
+    force = lambda name: _port(name, "Force3.v1", "newton", frame="local_enu")
+    return compile_mechanism_graph(
+        DRAG_GRAPH_ID,
+        {
+            "sample_environment": _node(
+                "sample_wind",
+                inputs=(velocity("wind"),),
+                outputs=(velocity("wind"),),
+                policy=_policy(
+                    environment_owner="IEnvironmentModel::get_atmosphere_at",
+                    environment_field="AtmosphericData.wind_velocity",
+                    sample_at="entity_position_local_enu",
+                    freshness="per_step",
+                ),
+            ),
+            "linear_drag_force": _node(
+                "linear_drag_force",
+                inputs=(velocity("wind"), velocity("velocity", freshness="published")),
+                outputs=(force("force"),),
+                parameters={"drag_coefficient_kg_per_s": 2.0},
+                policy=_policy(
+                    parameter_units={"drag_coefficient_kg_per_s": "kilogram_per_second"}
+                ),
+            ),
+            "motion_integrate": _node(
+                "motion_integrate",
+                inputs=(
+                    force("force"),
+                    position("previous_position", freshness="published"),
+                    velocity("previous_velocity", freshness="published"),
+                ),
+                outputs=(position("position"), velocity("velocity")),
+                parameters={"mass_kg": 10.0},
+                policy=_policy(
+                    parameter_units={"mass_kg": "kilogram"},
+                    integration="semi_implicit_euler_seconds",
+                    reads="previous_published_snapshot",
+                    state_initializer="spawn_placement.position_and_velocity",
+                ),
+            ),
+            "publish": _node(
+                "publish_motion",
+                inputs=(position("position"), velocity("velocity")),
+                outputs=(
+                    position("position", freshness="published"),
+                    velocity("velocity", freshness="published"),
+                ),
+                delay_windows=1,
+                policy=_policy(
+                    state_scope="entity_published",
+                    persistent_state_shards=["position", "velocity"],
+                    state_initializer="spawn_placement.position_and_velocity",
+                    publication="window_commit_after_all_candidates_validate",
+                    failure="retain_previous_published_snapshot",
+                ),
+            ),
+        },
+        (
+            GraphEdge("sample_environment", "wind", "linear_drag_force", "wind"),
+            GraphEdge("linear_drag_force", "force", "motion_integrate", "force"),
+            GraphEdge("motion_integrate", "position", "publish", "position"),
+            GraphEdge("motion_integrate", "velocity", "publish", "velocity"),
+            GraphEdge("publish", "velocity", "linear_drag_force", "velocity", True, 1, "publish"),
+            GraphEdge(
+                "publish", "position", "motion_integrate", "previous_position", True, 1, "publish"
+            ),
+            GraphEdge(
+                "publish", "velocity", "motion_integrate", "previous_velocity", True, 1, "publish"
+            ),
+        ),
+        external_inputs=frozenset({"sample_environment.wind"}),
+        known_schemas=_SCHEMAS,
+    )
+
+
+def _room_composite() -> MechanismSpec:
+    return compose_graph_as_mechanism(
+        room_temperature_graph(),
+        mechanism_id=ROOM_COMPOSITE_ID,
+        version="1",
+        inputs=(
+            _port("ambient_temperature", "Temperature.v1", "kelvin"),
+            _port("heater_power", "HeatFlow.v1", "watt"),
+        ),
+        outputs=(_port("temperature", "Temperature.v1", "kelvin", freshness="published"),),
+        input_bindings=ROOM_INPUT_BINDINGS,
+        output_bindings=ROOM_OUTPUT_BINDINGS,
+    )
+
+
+def heated_room_graph() -> CompiledMechanismGraph:
+    """Recursively bind a pure 100 W stage parameter to the closed room child.
+
+    The composite has no parent parameter bag; child defaults are fixed by the
+    child graph digest. Native lowering can statically flatten this exact package
+    to the room stages and one workspace/state. The heater adds no state shard
+    and no interpreter, and only its ``power_w`` is a parent binding override.
+    """
+    return compile_mechanism_graph(
+        HEATED_ROOM_GRAPH_ID,
+        {
+            "heater_source": _node(
+                "heater_source",
+                outputs=(_port("heater_power", "HeatFlow.v1", "watt"),),
+                parameters={"power_w": 100.0},
+                policy=_policy(
+                    parameter_units={"power_w": "watt"},
+                    value_source="immutable_stage_parameter",
+                    numerical_integration="none",
+                ),
+            ),
+            "room": _room_composite(),
+        },
+        (GraphEdge("heater_source", "heater_power", "room", "heater_power"),),
+        external_inputs=frozenset({"room.ambient_temperature"}),
+        known_schemas=_SCHEMAS,
+    )
+
+
+def graph_identity_payload(graph: CompiledMechanismGraph) -> dict[str, Any]:
+    """Return a detached compiler identity payload, not diagnostics/as_dict JSON.
+
+    Reuse the compiler's single identity definition and independently check its
+    bytes against the compiled digest. This bounded helper does not establish a
+    second canonicalization or accept graph data as native execution authority.
+    """
+    if not graph.valid:
+        raise MechanismGraphError("reference physics identity requires a valid graph")
+    if graph.schema_vocabulary_ref is not None or graph.freshness_vocabulary_ref is not None:
+        raise MechanismGraphError("reference physics graphs have no external vocabulary identity")
+    payload = _identity_payload(
+        graph.graph_id, dict(graph.nodes), graph.edges, external_inputs=graph.external_inputs
+    )
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode("utf-8")
+    if hashlib.sha256(encoded).hexdigest() != graph.identity_digest:
+        raise MechanismGraphError("reference physics compiler identity mismatch")
+    return payload
+
+
+def graph_identity_json(graph: CompiledMechanismGraph) -> str:
+    """Serialize the existing compiler payload as exact sorted UTF-8 JSON bytes."""
+    return json.dumps(
+        graph_identity_payload(graph),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )

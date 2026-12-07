@@ -56,6 +56,12 @@ WorldBatchBackendProviderCatalog::WorldBatchBackendProviderCatalog(
 WorldBatchBackendProviderMaterialization
 WorldBatchBackendProviderCatalog::materialize(const WorldBatchBackendProviderRequest &request,
                                               std::size_t world_count) const {
+    return materialize(request, world_count, {});
+}
+
+WorldBatchBackendProviderMaterialization WorldBatchBackendProviderCatalog::materialize(
+    const WorldBatchBackendProviderRequest &request, std::size_t world_count,
+    const std::string &resolved_execution_plan_json) const {
     if (request.schema_version != kBackendProviderRequestSchemaVersion) {
         return failure(kErrorInvalidRequestSchema, request.schema_version,
                        "backend provider request schema version is not admitted");
@@ -150,7 +156,14 @@ WorldBatchBackendProviderCatalog::materialize(const WorldBatchBackendProviderReq
     }
 
     try {
-        std::unique_ptr<IWorldBatchBackend> backend = provider->factory(world_count);
+        if (!resolved_execution_plan_json.empty() && !provider->plan_factory) {
+            return failure(kErrorConstructionFailed, provider->provider_id,
+                           "backend provider does not consume explicit closed execution plans");
+        }
+        std::unique_ptr<IWorldBatchBackend> backend =
+            resolved_execution_plan_json.empty()
+                ? provider->factory(world_count)
+                : provider->plan_factory(world_count, resolved_execution_plan_json);
         if (backend == nullptr) {
             return failure(kErrorConstructionFailed, provider->provider_id,
                            "backend provider factory returned no backend");
@@ -187,6 +200,10 @@ const WorldBatchBackendProviderCatalog &default_world_batch_backend_provider_cat
                 [](std::size_t world_count) {
                     return std::make_unique<FlecsCpuBackend>(world_count);
                 },
+            .plan_factory =
+                [](std::size_t world_count, std::string plan) {
+                    return std::make_unique<FlecsCpuBackend>(world_count, std::move(plan));
+                },
         },
     });
     return catalog;
@@ -201,6 +218,13 @@ WorldBatchBackendProviderMaterialization
 materialize_default_world_batch_backend(std::size_t world_count) {
     return default_world_batch_backend_provider_catalog().materialize(
         default_world_batch_backend_provider_request(), world_count);
+}
+
+WorldBatchBackendProviderMaterialization
+materialize_default_world_batch_backend(std::size_t world_count,
+                                        const std::string &resolved_execution_plan_json) {
+    return default_world_batch_backend_provider_catalog().materialize(
+        default_world_batch_backend_provider_request(), world_count, resolved_execution_plan_json);
 }
 
 } // namespace runtime::backend_provider
