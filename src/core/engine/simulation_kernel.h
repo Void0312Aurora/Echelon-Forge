@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <random>
@@ -46,6 +47,7 @@ class IGuidanceModel;
 struct UnitDefinition;
 class IEngagementEventStore;
 class SimulationKernelCompositionTestAccess;
+struct TypedPlatformSpawnRequest;
 
 namespace runtime::composition {
 class IProviderFactory;
@@ -186,6 +188,8 @@ class SimulationKernel {
     flecs::entity spawn_unit(Side side, const std::string &unit_name, double x, double y, double z,
                              double heading, double pitch, double roll, double vx, double vy,
                              double vz);
+    // Owner preflight and plan consumption share one composition operation.
+    flecs::entity spawn_typed_platform_unit(const TypedPlatformSpawnRequest &request);
 
     // Compatibility/quarantine access for systems and bindings that still require raw Flecs.
     // Rebuild and shutdown are serialized for the lease lifetime, and acquiring any raw-world
@@ -395,6 +399,7 @@ class SimulationKernel {
         return CompositionOperationLock(composition_lifecycle_mutex_);
     }
     void register_components_and_systems();
+    flecs::entity materialize_unit(const std::function<flecs::entity()> &spawn);
     [[nodiscard]] IEnvironmentModel *environment_model() const noexcept;
     [[nodiscard]] IUnitFactory *unit_factory() const noexcept;
     [[nodiscard]] IEffectsModel *effects_model() const noexcept;

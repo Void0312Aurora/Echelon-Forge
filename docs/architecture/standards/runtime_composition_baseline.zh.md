@@ -127,6 +127,22 @@ P8 closure record 是
 [机制端口 ADR](typed_mechanism_ports_adr.zh.md)。贡献清单变更与 #392 协调；从准入注册表推导
 结构不变量，同时保留冻结 profile 的身份校验。
 
+### 类型化实例化预检（P3 前置切片）
+
+两个类型化 facade setup surface 与直接原生类型化入口均将传入的解析计划送达现有工厂。
+序列化的 `admitted` 标记和内容摘要是声明，不是原生执行权威。工厂将完整 capability 语义
+与实际选择的 definition 对照，签发 owner-local 不可变快照；预检与消费位于同一次 kernel
+composition operation 内。内容 definition reference 保留 P2 的 provenance 含义；这项
+capability 对照不证明内容摘要对应当前已加载的原生 definition。
+
+预期的类型化预检失败发生在实体预留和 stable serial 分配前，batch 保持健康。实例化开始后，
+工厂、observer 与 callback 故障继续沿用现有 batch fault fence；在该阶段抛出 admission-error
+类型也按故障处理。Facade setup 在逐项检查类型化请求前可能已经 reset 或创建其他实体，
+因此这不是整个 world setup 的全有或全无保证。
+
+非空机制绑定继续 fail-closed，直至实现、参数、依赖、scheduler lowering 与 publication 获得
+owner 准入。此项前置切片不构成原生机制执行或 P3 完成的证据。
+
 ### 迁移与准入顺序
 
 1. 评审三份协调修订的标准（P0）。

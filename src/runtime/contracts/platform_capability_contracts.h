@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -99,6 +100,13 @@ inline constexpr std::string_view kResolvedPlatformSpawnPlanRejectionInvalidMech
     "resolved_spawn_plan_mechanism_binding_invalid";
 inline constexpr std::string_view kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted =
     "resolved_spawn_plan_mechanism_execution_not_admitted";
+
+// Only preflight may emit this expected rejection. Once mutation starts the
+// owner must propagate failures through its normal fail-stop contract instead.
+class PlatformSpawnAdmissionError : public std::invalid_argument {
+  public:
+    using std::invalid_argument::invalid_argument;
+};
 
 struct MechanismBindingDescriptor {
     std::string binding_id;

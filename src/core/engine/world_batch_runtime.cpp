@@ -371,17 +371,31 @@ WorldBatchRuntime::spawn_unit_from_world_spawn_request(const WorldSpawnRequest &
 
 std::uint64_t
 WorldBatchRuntime::spawn_typed_platform_unit(const TypedPlatformSpawnRequest &request) {
+    using runtime::platform_capabilities::PlatformSpawnAdmissionError;
     ensure_batch_healthy();
     const auto world_index = static_cast<size_t>(request.world_index);
     auto &world = checked_world(world_index);
+    flecs::entity entity;
     try {
-        const auto entity = world.spawn_unit(request.side, request.source_type_name, request.x,
-                                             request.y, request.z, request.heading, request.pitch,
-                                             request.roll, request.vx, request.vy, request.vz);
+        entity = world.spawn_typed_platform_unit(request);
+    } catch (const PlatformSpawnAdmissionError &) {
+        // Kernel preflight only; post-reservation errors are materialization faults.
+        throw;
+    } catch (...) {
+        record_batch_failure(std::current_exception());
+        throw;
+    }
+    try {
+        if (entity.is_valid() && request.is_agent && !world.has_command_link(entity.id())) {
+            world.set_command_link(entity.id(), 0.0, 0.0);
+        }
         if (mutation_hook_for_test_) {
             mutation_hook_for_test_();
         }
         return entity.id();
+    } catch (const PlatformSpawnAdmissionError &error) {
+        record_batch_failure(std::current_exception());
+        std::throw_with_nested(std::runtime_error(error.what()));
     } catch (...) {
         record_batch_failure(std::current_exception());
         throw;

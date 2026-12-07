@@ -7,41 +7,22 @@ namespace {
 
 using namespace runtime_facade_internal;
 
-WorldSpawnRequest
-world_spawn_request_from_type_name_projection(const TypedPlatformSpawnRequest &request) {
-    WorldSpawnRequest projection{};
-    projection.world_index = request.world_index;
-    projection.side = request.side;
-    projection.type_name = request.source_type_name;
-    projection.entity_name = request.entity_name;
-    projection.is_agent = request.is_agent;
-    projection.x = request.x;
-    projection.y = request.y;
-    projection.z = request.z;
-    projection.heading = request.heading;
-    projection.pitch = request.pitch;
-    projection.roll = request.roll;
-    projection.vx = request.vx;
-    projection.vy = request.vy;
-    projection.vz = request.vz;
-    return projection;
-}
-
-std::uint64_t spawn_world_request_through_type_name_projection(IWorldBatchBackend &runtime,
-                                                               const WorldSpawnRequest &request) {
-    const ::runtime::backend::SetupResult result = runtime.setup(::runtime::backend::SetupRequest{
-        .operation = ::runtime::backend::WorldSpawnSetup{.request = &request},
-    });
-    return result.entity_ids.empty() ? 0U : result.entity_ids.front();
-}
-
-std::uint64_t
+::runtime::backend::SetupResult
 spawn_typed_request_through_maintained_path(IWorldBatchBackend &runtime,
                                             const TypedPlatformSpawnRequest &request) {
-    const ::runtime::backend::SetupResult result = runtime.setup(::runtime::backend::SetupRequest{
+    return runtime.setup(::runtime::backend::SetupRequest{
         .operation = ::runtime::backend::TypedPlatformSpawnSetup{.request = &request},
     });
-    return result.entity_ids.empty() ? 0U : result.entity_ids.front();
+}
+
+void record_owner_preflight_rejection(TypedPlatformSpawnResult &result, const std::string &reason) {
+    result.admitted = false;
+    result.materialized = false;
+    result.fail_closed = true;
+    result.rejection_reason = std::string(kTypedPlatformSpawnRejectionInvalidResolvedPlan);
+    result.add_error("native factory preflight: " + reason);
+    append_runtime_evidence_ref(result.evidence_refs,
+                                "RuntimeFacade.apply_world_setup.native_owner_preflight_rejected");
 }
 
 TypedPlatformSpawnResult materialize_type_name_projection_typed_platform_spawn_request(
@@ -157,10 +138,13 @@ TypedPlatformSpawnResult materialize_type_name_projection_typed_platform_spawn_r
 
     TypedPlatformSpawnResult result = make_typed_platform_spawn_result(admission);
     result.setup_surface = surface.setup_surface;
-    WorldSpawnRequest projection_request = world_spawn_request_from_type_name_projection(request);
-    projection_request.type_name = request.resolved_spawn_plan.source_type_name;
+    const auto native_result = spawn_typed_request_through_maintained_path(runtime, request);
+    if (!native_result.typed_spawn_rejection_reason.empty()) {
+        record_owner_preflight_rejection(result, native_result.typed_spawn_rejection_reason);
+        return result;
+    }
     const std::uint64_t entity_id =
-        spawn_world_request_through_type_name_projection(runtime, projection_request);
+        native_result.entity_ids.empty() ? 0U : native_result.entity_ids.front();
     if (entity_id == 0U) {
         result.admitted = true;
         result.materialized = false;
@@ -281,7 +265,13 @@ materialize_maintained_typed_platform_spawn_request(IWorldBatchBackend &runtime,
 
     TypedPlatformSpawnResult result = make_typed_platform_spawn_result(admission);
     result.setup_surface = surface.setup_surface;
-    const std::uint64_t entity_id = spawn_typed_request_through_maintained_path(runtime, request);
+    const auto native_result = spawn_typed_request_through_maintained_path(runtime, request);
+    if (!native_result.typed_spawn_rejection_reason.empty()) {
+        record_owner_preflight_rejection(result, native_result.typed_spawn_rejection_reason);
+        return result;
+    }
+    const std::uint64_t entity_id =
+        native_result.entity_ids.empty() ? 0U : native_result.entity_ids.front();
     if (entity_id == 0U) {
         result.admitted = true;
         result.materialized = false;
