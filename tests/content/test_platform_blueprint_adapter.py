@@ -38,6 +38,7 @@ from python.content.platform_blueprint_adapter import (
     validate_factory_resolved_capability_plan,
 )
 from python.json_value import thaw_json_value
+from python.mechanisms.ports import MechanismBindingReference, MechanismSpec, PortSpec, compile_mechanism_graph
 
 
 def _fixture():
@@ -107,7 +108,58 @@ def _expand(blueprint, modules, plan, *, projection=None, source_type_name="Fixt
     )
 
 
-def test_native_typed_projection_is_deterministic_and_evidence_bound() -> None:
+def test_entity_mechanism_bindings_reach_native_dto_and_fail_closed_until_p3() -> None:
+    ef_py = pytest.importorskip("ef_py")
+    blueprint, modules, base_plan = _fixture()
+    graph = compile_mechanism_graph(
+        "fixture.shared.aero",
+        {
+            "aero": MechanismSpec(
+                "fixture.aerodynamics", "1",
+                outputs=(PortSpec("forces", "ForceMoment.v1", "newton", "body"),),
+                parameters={"drag_coefficient": 0.02},
+            )
+        },
+        (),
+    )
+    binding = MechanismBindingReference.from_graph(
+        "fixture.entity.aero", graph, {"aero": {"drag_coefficient": 0.024}}
+    )
+    plan = resolve_platform_assembly(
+        assembly_id=base_plan.assembly_id,
+        blueprint=blueprint,
+        selections=(ModuleSelection("propulsion", "engine"), ModuleSelection("primary_sensor", "sensor")),
+        modules=modules,
+        mechanism_bindings=(binding,),
+    )
+    expanded = to_expanded_typed_platform_request(
+        plan=plan,
+        blueprint=blueprint,
+        modules=modules,
+        projection=_projection(plan),
+        source_type_name="FixturePlatform",
+        request_id="fixture:mechanism-bound",
+        placement=SpawnPlacement(entity_name="MechanismBound"),
+    )
+    assert expanded.resolved_spawn_plan.mechanism_bindings == (binding.as_dict(),)
+    assert any(
+        item == f"platform.mechanism_binding:{binding.binding_id}:{binding.identity_digest}"
+        for item in expanded.resolved_spawn_plan.evidence_refs
+    )
+
+    from python.content.capability_bundles.bindings_adapter import to_typed_platform_spawn_request
+    request = to_typed_platform_spawn_request(ef_py, expanded)
+    descriptor = request.resolved_spawn_plan.mechanism_bindings[0]
+    assert descriptor.binding_id == binding.binding_id
+    assert descriptor.graph_identity_digest == graph.identity_digest
+    result = ef_py.validate_typed_platform_spawn_request(request)
+    assert not bool(result.valid)
+    assert bool(result.fail_closed)
+    assert result.rejection_reason == "typed_platform_spawn_resolved_plan_invalid"
+    assert any("mechanism execution" in error for error in result.errors)
+
+
+def test_native_typed_projection_is_deterministic_and_evidence_bound() -> None
     blueprint, modules, plan = _fixture()
     expanded = _expand(blueprint, modules, plan)
 

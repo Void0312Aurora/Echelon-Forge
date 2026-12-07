@@ -282,6 +282,10 @@ def to_expanded_typed_platform_request(
         f"platform.blueprint:{plan.blueprint_ref}",
         f"platform.assembly:{plan.assembly_id}",
         f"platform.identity:{plan.identity_digest}",
+        *(
+            f"platform.mechanism_binding:{binding.binding_id}:{binding.identity_digest}"
+            for binding in plan.mechanism_bindings
+        ),
         f"platform.definition:{source_type_name}:{definition_digest}",
         "platform.capability_vocabulary:"
         f"{capability_vocabulary.vocabulary_id}@{capability_vocabulary.version}:"
@@ -311,6 +315,7 @@ def to_expanded_typed_platform_request(
         type_name_projection_preserved=False,
         admitted=True,
         diagnostics_reason="platform_blueprint_to_native_typed_spawn_plan",
+        mechanism_bindings=tuple(binding.as_dict() for binding in plan.mechanism_bindings),
     )
     if factory_plan is not None:
         validate_factory_resolved_capability_plan(resolved_plan, factory_plan)

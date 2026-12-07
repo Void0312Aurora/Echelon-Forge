@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
 from python.json_value import freeze_json_mapping, freeze_json_value, thaw_json_value
+from python.mechanisms.ports import MechanismBindingReference, MechanismGraphError
 
 SCHEMA_VERSION = "echelon_forge.platform_assembly.v1"
 LEGACY_UNIT_PROJECTION_VERSION = "echelon_forge.legacy_unit_projection.v1"
@@ -218,6 +219,7 @@ class ResolvedPlatformSpawnPlan:
     loadout_physical_parameters: tuple[
         tuple[str, float | None, float | None, tuple[str, ...], int], ...
     ] = ()
+    mechanism_bindings: tuple[MechanismBindingReference, ...] = ()
     # Process-local resolver provenance. Construction/replace/import cannot
     # claim it; it is excluded from public identity and serialized documents.
     _resolution_digest: str = field(default="", init=False, repr=False, compare=False)
@@ -259,6 +261,7 @@ class ResolvedPlatformSpawnPlan:
                 }
                 for hardpoint, mass, power, mounts, quantity in self.loadout_physical_parameters
             ],
+            "mechanism_bindings": [binding.as_dict() for binding in self.mechanism_bindings],
         }
 
 
@@ -286,6 +289,7 @@ def resolve_platform_assembly(
     modules: Mapping[str, ModuleRecord],
     parameter_overrides: Mapping[str, Any] | None = None,
     loadout: Sequence[LoadoutSelection] = (),
+    mechanism_bindings: Sequence[MechanismBindingReference] = (),
 ) -> ResolvedPlatformSpawnPlan:
     """Resolve an assembly before publication to the native factory."""
 
@@ -426,6 +430,19 @@ def resolve_platform_assembly(
             )
         elif name in ranges and not ranges[name][0] <= value <= ranges[name][1]:
             errors.append(f"platform.override_out_of_bounds:parameter_overrides.{name}")
+    normalized_bindings = tuple(sorted(tuple(mechanism_bindings), key=lambda item: getattr(item, "binding_id", "")))
+    binding_ids = [binding.binding_id for binding in normalized_bindings if isinstance(binding, MechanismBindingReference)]
+    if len(binding_ids) != len(set(binding_ids)):
+        errors.append("platform.mechanism_binding_duplicate_id")
+    for binding in normalized_bindings:
+        if not isinstance(binding, MechanismBindingReference):
+            errors.append("platform.mechanism_binding_type_invalid")
+            continue
+        try:
+            binding.__post_init__()
+        except (MechanismGraphError, TypeError, ValueError) as error:
+            errors.append(f"platform.mechanism_binding_invalid:{error}")
+
     if errors:
         raise PlatformAssemblyError("; ".join(errors))
 
@@ -496,6 +513,7 @@ def resolve_platform_assembly(
         "loadout_module_digests": loadout_module_digests,
         "loadout_native_refs": loadout_native_refs,
         "loadout_physical_parameters": loadout_physical_parameters,
+        "mechanism_bindings": [binding.as_dict() for binding in normalized_bindings],
         "blueprint_contract": {
             "slots": sorted(blueprint.slots),
             "override_types": sorted(blueprint.override_types),
@@ -532,6 +550,7 @@ def resolve_platform_assembly(
         loadout_module_digests=loadout_module_digests,
         loadout_native_refs=loadout_native_refs,
         loadout_physical_parameters=loadout_physical_parameters,
+        mechanism_bindings=normalized_bindings,
     )
     indexed = {
         f"{module.module_id}@{module.version}": module
@@ -560,7 +579,7 @@ def _resolution_digest(
         key=lambda item: (item["hardpoint_id"], item["mount_class"]),
     )
     return _json_digest({
-        "plan": {item.name: getattr(plan, item.name) for item in fields(plan) if item.init},
+        "plan": plan.as_dict(),
         "blueprint": blueprint_data,
         "modules": [(ref, asdict(indexed_modules[ref])) for ref in sorted(refs)],
     })
@@ -593,6 +612,7 @@ def revalidate_resolved_platform_plan(
         modules=indexed_modules,
         parameter_overrides=dict(plan.parameter_overrides),
         loadout=tuple(LoadoutSelection(hp, ref, qty) for hp, ref, qty in plan.loadout),
+        mechanism_bindings=plan.mechanism_bindings,
     )
     if canonical != plan or canonical._resolution_digest != _resolution_digest(plan, blueprint, indexed_modules):
         raise PlatformAssemblyError("platform.native_plan_identity_mismatch")
@@ -689,6 +709,8 @@ def lower_to_legacy_unit_definition(
     This is a qualification authoring adapter. Native parsing, capability
     validation and DefaultUnitFactory still decide whether the unit may spawn.
     """
+    if plan.mechanism_bindings:
+        raise PlatformAssemblyError("platform.mechanism_binding_legacy_projection_unsupported")
     document = thaw_json_value(projection.definition)
     _project_legacy_unit_definition(plan, projection, modules, document, check_only=False)
     return document

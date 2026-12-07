@@ -19,8 +19,10 @@ from python.content.platform_blueprint import (
     bind_native_platform_definition,
     resolve_platform_assembly,
     lower_to_legacy_unit_definition,
+    revalidate_resolved_platform_plan,
     validate_legacy_unit_projection,
 )
+from python.mechanisms.ports import MechanismBindingReference, MechanismSpec, PortSpec, compile_mechanism_graph
 
 
 @pytest.fixture
@@ -76,6 +78,68 @@ def test_air_assembly_resolves_to_deterministic_native_plan(blueprint, modules) 
     assert plan.modules[0] == ("primary_sensor", "builtin.radar.apg@1")
     assert plan.capabilities == ("launching", "mobility", "sensing")
     assert len(plan.identity_digest) == 64
+
+
+def test_entity_mechanism_bindings_are_part_of_plan_identity_and_revalidation(blueprint, modules) -> None:
+    graph = compile_mechanism_graph(
+        "shared.airframe.aero",
+        {
+            "aero": MechanismSpec(
+                "community.aerodynamics", "2",
+                outputs=(PortSpec("forces", "ForceMoment.v1", "newton", "body"),),
+                parameters={"drag_coefficient": 0.021},
+            )
+        },
+        (),
+    )
+    first_binding = MechanismBindingReference.from_graph(
+        "entity.aero", graph, {"aero": {"drag_coefficient": 0.018}}
+    )
+    second_binding = MechanismBindingReference.from_graph(
+        "entity.aero", graph, {"aero": {"drag_coefficient": 0.026}}
+    )
+    first = resolve_platform_assembly(
+        assembly_id="same-entity.v1", blueprint=blueprint,
+        selections=_selections(), modules=modules, mechanism_bindings=(first_binding,),
+    )
+    second = resolve_platform_assembly(
+        assembly_id="same-entity.v1", blueprint=blueprint,
+        selections=_selections(), modules=modules, mechanism_bindings=(second_binding,),
+    )
+    assert first.modules == second.modules
+    assert first.mechanism_bindings == (first_binding,)
+    assert first.identity_digest != second.identity_digest
+    assert first.as_dict()["mechanism_bindings"] == [first_binding.as_dict()]
+    indexed_modules = {f"{module.module_id}@{module.version}": module for module in modules.values()}
+    assert revalidate_resolved_platform_plan(first, blueprint, indexed_modules) == first._resolution_digest
+
+    forged = replace(first, mechanism_bindings=(second_binding,))
+    with pytest.raises(PlatformAssemblyError, match="identity_mismatch"):
+        revalidate_resolved_platform_plan(forged, blueprint, indexed_modules)
+
+
+def test_mechanism_bindings_cannot_be_silently_lowered_to_legacy_unit_json(blueprint, modules) -> None:
+    graph = compile_mechanism_graph(
+        "legacy-boundary.aero",
+        {"aero": MechanismSpec("community.aero", "1", parameters={"cd": 0.02})},
+        (),
+    )
+    binding = MechanismBindingReference.from_graph("entity.aero", graph)
+    plan = resolve_platform_assembly(
+        assembly_id="legacy-boundary.v1", blueprint=blueprint,
+        selections=_selections(), modules=modules, mechanism_bindings=(binding,),
+    )
+    projection = LegacyUnitProjection(
+        plan.blueprint_ref,
+        {"name": "LegacyAircraft", "propulsion": "F110", "primary_sensor": "APG"},
+        slot_paths=(
+            ("propulsion", "propulsion"),
+            ("primary_sensor", "primary_sensor"),
+            ("station_1", "weapon"),
+        ),
+    )
+    with pytest.raises(PlatformAssemblyError, match="mechanism_binding_legacy_projection_unsupported"):
+        lower_to_legacy_unit_definition(plan, projection, modules=modules)
 
 
 def test_resolution_is_independent_of_selection_and_override_order(blueprint, modules) -> None:

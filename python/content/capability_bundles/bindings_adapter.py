@@ -57,6 +57,17 @@ def _to_capability_bundle(ef_py: Any, bundle: ExpandedCapabilityBundle) -> Any:
     return dto
 
 
+def _to_mechanism_binding(ef_py: Any, binding: Any) -> Any:
+    dto = ef_py.MechanismBindingDescriptor()
+    dto.binding_id = binding["binding_id"]
+    dto.graph_id = binding["graph_id"]
+    dto.graph_identity_digest = binding["graph_identity_digest"]
+    dto.parameter_overrides_json = binding["parameter_overrides_json"]
+    dto.parameter_overrides_sha256 = binding["parameter_overrides_sha256"]
+    dto.identity_digest = binding["identity_digest"]
+    return dto
+
+
 def _to_resolved_spawn_plan(ef_py: Any, plan: ExpandedResolvedSpawnPlan) -> Any:
     dto = ef_py.ResolvedPlatformSpawnPlan()
     dto.plan_id = plan.plan_id
@@ -71,6 +82,9 @@ def _to_resolved_spawn_plan(ef_py: Any, plan: ExpandedResolvedSpawnPlan) -> Any:
     dto.evidence_refs = list(plan.evidence_refs)
     dto.resolved_capabilities = [
         _to_capability(ef_py, capability) for capability in plan.resolved_capabilities
+    ]
+    dto.mechanism_bindings = [
+        _to_mechanism_binding(ef_py, binding) for binding in plan.mechanism_bindings
     ]
     dto.type_name_projection_preserved = plan.type_name_projection_preserved
     dto.admitted = plan.admitted

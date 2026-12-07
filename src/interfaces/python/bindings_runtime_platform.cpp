@@ -22,6 +22,16 @@ void bind_runtime_platform(nb::module_ &m) {
     capability_bundle_class.def_rw(#name, &runtime::platform_capabilities::CapabilityBundle::name);
 #include "runtime/contracts/detail/platform/capability_bundle.inc"
 
+    nb::class_<runtime::platform_capabilities::MechanismBindingDescriptor>
+        mechanism_binding_class(m, "MechanismBindingDescriptor");
+    mechanism_binding_class.def(nb::init<>())
+        .def_rw("binding_id", &runtime::platform_capabilities::MechanismBindingDescriptor::binding_id)
+        .def_rw("graph_id", &runtime::platform_capabilities::MechanismBindingDescriptor::graph_id)
+        .def_rw("graph_identity_digest", &runtime::platform_capabilities::MechanismBindingDescriptor::graph_identity_digest)
+        .def_rw("parameter_overrides_json", &runtime::platform_capabilities::MechanismBindingDescriptor::parameter_overrides_json)
+        .def_rw("parameter_overrides_sha256", &runtime::platform_capabilities::MechanismBindingDescriptor::parameter_overrides_sha256)
+        .def_rw("identity_digest", &runtime::platform_capabilities::MechanismBindingDescriptor::identity_digest);
+
     nb::class_<runtime::platform_capabilities::ResolvedPlatformSpawnPlan>
         resolved_platform_spawn_plan_class(m, "ResolvedPlatformSpawnPlan");
     resolved_platform_spawn_plan_class.def(nb::init<>());

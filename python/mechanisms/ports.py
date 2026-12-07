@@ -544,6 +544,139 @@ def _digest(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _parameter_kind(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, Mapping):
+        return "object"
+    if isinstance(value, (tuple, list)):
+        return "array"
+    return "unsupported"
+
+
+@dataclass(frozen=True)
+class MechanismBindingReference:
+    """Immutable entity-level reference to a qualified graph and parameter set.
+
+    The graph implementation/structure can be shared by many entities. Each
+    binding owns its own canonical parameter overrides and identity. This is a
+    qualification/materialization contract only; it does not grant native
+    mechanism execution admission.
+    """
+
+    binding_id: str
+    graph_id: str
+    graph_identity_digest: str
+    parameter_overrides_json: str
+    parameter_overrides_sha256: str
+    identity_digest: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.binding_id, str) or not self.binding_id.strip():
+            raise MechanismGraphError("mechanism.binding_id_required")
+        if not isinstance(self.graph_id, str) or not self.graph_id.strip():
+            raise MechanismGraphError("mechanism.binding_graph_id_required")
+        if not isinstance(self.graph_identity_digest, str) or len(self.graph_identity_digest) != 64 or any(
+            character not in "0123456789abcdef" for character in self.graph_identity_digest
+        ):
+            raise MechanismGraphError("mechanism.binding_graph_digest_invalid")
+        try:
+            parameters = json.loads(self.parameter_overrides_json)
+        except (TypeError, json.JSONDecodeError) as error:
+            raise MechanismGraphError("mechanism.binding_parameter_json_invalid") from error
+        if not isinstance(parameters, dict):
+            raise MechanismGraphError("mechanism.binding_parameter_object_required")
+        canonical_parameters = json.dumps(
+            parameters, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        )
+        if canonical_parameters != self.parameter_overrides_json:
+            raise MechanismGraphError("mechanism.binding_parameter_json_noncanonical")
+        parameter_digest = hashlib.sha256(canonical_parameters.encode("utf-8")).hexdigest()
+        if self.parameter_overrides_sha256 != parameter_digest:
+            raise MechanismGraphError("mechanism.binding_parameter_digest_mismatch")
+        identity_payload = {
+            "binding_id": self.binding_id,
+            "graph_id": self.graph_id,
+            "graph_identity_digest": self.graph_identity_digest,
+            "parameter_overrides_sha256": self.parameter_overrides_sha256,
+        }
+        if self.identity_digest != _digest(identity_payload):
+            raise MechanismGraphError("mechanism.binding_identity_mismatch")
+
+    @classmethod
+    def from_graph(
+        cls,
+        binding_id: str,
+        graph: CompiledMechanismGraph,
+        parameter_overrides: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> "MechanismBindingReference":
+        if not isinstance(graph, CompiledMechanismGraph) or not graph.valid:
+            raise MechanismGraphError("mechanism.binding_graph_not_qualified")
+        overrides = parameter_overrides or {}
+        if not isinstance(overrides, Mapping):
+            raise MechanismGraphError("mechanism.binding_parameter_object_required")
+        node_specs = dict(graph.nodes)
+        normalized: dict[str, dict[str, Any]] = {}
+        for node_id, values in sorted(overrides.items()):
+            spec = node_specs.get(node_id)
+            if spec is None:
+                raise MechanismGraphError(f"mechanism.binding_node_unknown:{node_id}")
+            if not isinstance(values, Mapping):
+                raise MechanismGraphError(f"mechanism.binding_node_parameters_invalid:{node_id}")
+            defaults = thaw_json_value(spec.parameters)
+            node_values: dict[str, Any] = {}
+            for name, value in sorted(values.items()):
+                if name not in defaults:
+                    raise MechanismGraphError(f"mechanism.binding_parameter_unknown:{node_id}.{name}")
+                default_kind = _parameter_kind(defaults[name])
+                override_kind = _parameter_kind(value)
+                compatible = default_kind == override_kind or (
+                    default_kind == "number" and override_kind == "integer"
+                )
+                if not compatible or override_kind == "unsupported":
+                    raise MechanismGraphError(f"mechanism.binding_parameter_type_mismatch:{node_id}.{name}")
+                node_values[name] = thaw_json_value(freeze_json_value(value))
+            normalized[node_id] = node_values
+        parameter_json = json.dumps(
+            normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        )
+        parameter_digest = hashlib.sha256(parameter_json.encode("utf-8")).hexdigest()
+        identity_payload = {
+            "binding_id": binding_id,
+            "graph_id": graph.graph_id,
+            "graph_identity_digest": graph.identity_digest,
+            "parameter_overrides_sha256": parameter_digest,
+        }
+        return cls(
+            binding_id=binding_id,
+            graph_id=graph.graph_id,
+            graph_identity_digest=graph.identity_digest,
+            parameter_overrides_json=parameter_json,
+            parameter_overrides_sha256=parameter_digest,
+            identity_digest=_digest(identity_payload),
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "binding_id": self.binding_id,
+            "graph_id": self.graph_id,
+            "graph_identity_digest": self.graph_identity_digest,
+            "parameter_overrides_json": self.parameter_overrides_json,
+            "parameter_overrides_sha256": self.parameter_overrides_sha256,
+            "identity_digest": self.identity_digest,
+        }
+
+
 def compile_mechanism_graph(
     graph_id: str,
     nodes: Mapping[str, MechanismSpec],

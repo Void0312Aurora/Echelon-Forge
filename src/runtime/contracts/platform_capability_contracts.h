@@ -95,6 +95,19 @@ inline constexpr std::string_view kResolvedPlatformSpawnPlanRejectionTypeNamePro
     "resolved_spawn_plan_requires_type_name_projection_path";
 inline constexpr std::string_view kResolvedPlatformSpawnPlanRejectionMissingRejectionReason =
     "rejected_resolved_spawn_plan_requires_reason";
+inline constexpr std::string_view kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding =
+    "resolved_spawn_plan_mechanism_binding_invalid";
+inline constexpr std::string_view kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted =
+    "resolved_spawn_plan_mechanism_execution_not_admitted";
+
+struct MechanismBindingDescriptor {
+    std::string binding_id;
+    std::string graph_id;
+    std::string graph_identity_digest;
+    std::string parameter_overrides_json = "{}";
+    std::string parameter_overrides_sha256;
+    std::string identity_digest;
+};
 
 struct Capability {
 #define EF_PLATFORM_CAPABILITY_FIELD(type, name, default_value) type name = default_value;
@@ -136,6 +149,14 @@ struct PlatformCapabilityValidationResult {
 [[nodiscard]] inline bool contains_blank_value(const std::vector<std::string> &values) {
     return std::any_of(values.begin(), values.end(),
                        [](const std::string &value) { return is_blank(value); });
+}
+
+[[nodiscard]] inline bool is_sha256_hex(std::string_view value) {
+    return value.size() == 64 &&
+           std::all_of(value.begin(), value.end(), [](unsigned char character) {
+               return (character >= '0' && character <= '9') ||
+                      (character >= 'a' && character <= 'f');
+           });
 }
 
 [[nodiscard]] inline std::vector<std::string_view> platform_capability_family_vocabulary() {
@@ -391,6 +412,36 @@ validate_resolved_platform_spawn_plan(const ResolvedPlatformSpawnPlan &plan) {
                              " (" + capability.unsupported_reason + ")");
             return result;
         }
+    }
+
+    if (!plan.mechanism_bindings.empty()) {
+        std::vector<std::string> binding_ids;
+        binding_ids.reserve(plan.mechanism_bindings.size());
+        for (const auto &binding : plan.mechanism_bindings) {
+            if (is_blank(binding.binding_id) || is_blank(binding.graph_id) ||
+                !is_sha256_hex(binding.graph_identity_digest) ||
+                is_blank(binding.parameter_overrides_json) ||
+                !is_sha256_hex(binding.parameter_overrides_sha256) ||
+                !is_sha256_hex(binding.identity_digest)) {
+                result.reject(std::string(kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding));
+                result.add_error("mechanism binding descriptor is incomplete or has invalid digests");
+                return result;
+            }
+            binding_ids.push_back(binding.binding_id);
+        }
+        std::sort(binding_ids.begin(), binding_ids.end());
+        if (std::adjacent_find(binding_ids.begin(), binding_ids.end()) != binding_ids.end()) {
+            result.reject(std::string(kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding));
+            result.add_error("mechanism binding ids must be unique within an entity plan");
+            return result;
+        }
+        // P2 carries an explicit entity-level binding contract, but P3 owns
+        // native graph lowering and execution. Never silently ignore bindings.
+        result.reject(
+            std::string(kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted));
+        result.add_error(
+            "entity mechanism bindings are qualification-only until native mechanism execution is admitted");
+        return result;
     }
 
     result.valid = true;
