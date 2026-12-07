@@ -50,6 +50,7 @@
 #include "core/interfaces/unit_factory.h"
 #include "runtime/contracts/platform_capability_contracts.h"
 #include "models/weapons/missile_guidance_types.h"
+#include "models/physics/reference_physics_admission.h"
 
 inline double default_factory_wrap_angle_360(double angle) {
     while (angle < 0.0)
@@ -177,7 +178,9 @@ class DefaultUnitFactory : public IUnitFactory {
         runtime::platform_capabilities::PlatformCapabilityValidationResult;
     using ResolvedPlatformSpawnPlan = runtime::platform_capabilities::ResolvedPlatformSpawnPlan;
 
-    explicit DefaultUnitFactory(const std::string &config_path = std::string()) {
+    explicit DefaultUnitFactory(const std::string &config_path = std::string(),
+                                bool reference_physics_enabled = false)
+        : reference_physics_enabled_(reference_physics_enabled) {
         UnitDefinition aircraft{};
         aircraft.type = UnitType::Aircraft;
         aircraft.name = "Aircraft";
@@ -334,6 +337,14 @@ class DefaultUnitFactory : public IUnitFactory {
         c2node.has_data_link = true;
         c2node.data_link_network_id = 0;
         definitions_.emplace(c2node.name, c2node);
+
+        if (reference_physics_enabled_) {
+            UnitDefinition reference_body{};
+            reference_body.type = UnitType::Facility;
+            reference_body.name = "ReferencePhysicsBody";
+            reference_body.health = {100.0, 100.0, false, false, false};
+            definitions_.emplace(reference_body.name, reference_body);
+        }
 
         if (!config_path.empty()) {
             std::string error;
@@ -650,6 +661,10 @@ class DefaultUnitFactory : public IUnitFactory {
 
     flecs::entity spawn(flecs::world &ecs, const std::string &unit_name,
                         const SpawnParams &params) override {
+        if (reference_physics_enabled_ && unit_name == "ReferencePhysicsBody") {
+            throw runtime::platform_capabilities::PlatformSpawnAdmissionError(
+                "reference_physics.explicit_entity_binding_required");
+        }
         const auto resolved_spawn_plan = resolve_platform_spawn_plan_for_type_name(unit_name);
         const auto plan_validation =
             runtime::platform_capabilities::validate_resolved_platform_spawn_plan(
@@ -664,6 +679,73 @@ class DefaultUnitFactory : public IUnitFactory {
             return flecs::entity::null();
         }
 
+        return materialize_spawn_plan(ecs, resolved_spawn_plan, params);
+    }
+
+    [[nodiscard]] AdmittedSpawnPlan
+    admit_spawn_plan(const ResolvedPlatformSpawnPlan &plan) const override {
+        namespace reference = runtime::mechanisms::reference_physics;
+        namespace platform = runtime::platform_capabilities;
+        if (!reference_physics_enabled_ || plan.source_type_name != "ReferencePhysicsBody") {
+            return IUnitFactory::admit_spawn_plan(plan);
+        }
+        const auto validation = platform::validate_resolved_platform_spawn_plan_structure(plan);
+        if (!validation.valid || !plan.admitted) {
+            throw platform::PlatformSpawnAdmissionError(
+                !validation.valid ? validation.rejection_reason : plan.rejection_reason);
+        }
+        require_factory_plan_semantics(plan);
+        // Only this definition has no legacy mass/force/flight systems. Binding
+        // motion onto an aircraft would create two writers and is not admitted.
+        auto lowered = reference::lower_reference_physics_bindings(plan.mechanism_bindings);
+        return mint_admitted_spawn_plan(
+            plan, std::make_shared<const reference::ReferencePhysicsSpawnPlan>(std::move(lowered)));
+    }
+
+    flecs::entity spawn(flecs::world &ecs, const AdmittedSpawnPlan &admission,
+                        const SpawnParams &params) override {
+        require_admission_owner(admission);
+        if (const auto *reference = admission.reference_physics()) {
+            return materialize_reference_physics(ecs, *reference, params);
+        }
+        return materialize_spawn_plan(ecs, admission.plan(), params);
+    }
+
+  private:
+    flecs::entity materialize_reference_physics(
+        flecs::world &ecs,
+        const runtime::mechanisms::reference_physics::ReferencePhysicsSpawnPlan &plan,
+        const SpawnParams &params) {
+        using namespace runtime::mechanisms::reference_physics;
+        const auto reserved = ecs.lookup("__echelon_forge_transfer_reflection_spawn_reservation");
+        auto entity = reserved.is_valid() ? reserved : ecs.entity();
+        entity
+            .set<Transform>(
+                {params.x, params.y, params.z, params.heading, params.pitch, params.roll})
+            .set<Velocity>({params.vx, params.vy, params.vz})
+            .set<Alliance>({params.side})
+            .set<KeyEntity>({UnitType::Facility})
+            .set<Health>({100.0, 100.0, false, false, false});
+        if (reserved.is_valid()) ecs_set_name(ecs.c_ptr(), entity.id(), nullptr);
+        stamp_stable_serial(entity);
+        if (plan.thermal) {
+            entity.set<ThermalModel>(*plan.thermal)
+                .set<ThermalState>({plan.thermal->initial_temperature_k, 0})
+                .set<ThermalWorkspace>({});
+        }
+        if (plan.motion) {
+            entity.set<MotionModel>(*plan.motion)
+                .set<MotionState>(
+                    {{params.x, params.y, params.z}, {params.vx, params.vy, params.vz}, 0})
+                .set<MotionWorkspace>({});
+        }
+        return entity;
+    }
+
+    flecs::entity materialize_spawn_plan(flecs::world &ecs,
+                                         const ResolvedPlatformSpawnPlan &resolved_spawn_plan,
+                                         const SpawnParams &params) {
+        const auto &unit_name = resolved_spawn_plan.source_type_name;
         auto it = definitions_.find(unit_name);
         if (it == definitions_.end()) {
             spdlog::error("Spawn gate admitted type_name {} but definition lookup failed during "
@@ -730,9 +812,18 @@ class DefaultUnitFactory : public IUnitFactory {
         return e;
     }
 
+  public:
     bool load_definitions(const std::string &path, std::string *error) override {
         std::vector<UnitDefinition> loaded;
         if (!load_unit_definitions_json(path, loaded, error)) {
+            return false;
+        }
+
+        if (reference_physics_enabled_ &&
+            std::any_of(loaded.begin(), loaded.end(), [](const UnitDefinition &definition) {
+                return definition.name == "ReferencePhysicsBody";
+            })) {
+            if (error) *error = "reference_physics.owner_definition_override_not_admitted";
             return false;
         }
 
@@ -744,7 +835,10 @@ class DefaultUnitFactory : public IUnitFactory {
     }
 
     [[nodiscard]] bool has_only_builtin_definitions() const noexcept override {
-        return only_builtin_definitions_;
+        // Native branch rehydration currently reconstructs only the frozen
+        // default profile. Do not silently clone a selected mechanism world
+        // into that default factory or omit its model state.
+        return only_builtin_definitions_ && !reference_physics_enabled_;
     }
 
   private:
@@ -818,6 +912,7 @@ class DefaultUnitFactory : public IUnitFactory {
 
     std::unordered_map<std::string, UnitDefinition> definitions_;
     bool only_builtin_definitions_ = true;
+    const bool reference_physics_enabled_ = false;
 
     static void resolve_spawn_orientation(const SpawnParams &params, double &heading_init,
                                           double &pitch_init, double roll_init) {

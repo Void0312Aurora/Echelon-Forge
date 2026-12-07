@@ -8,9 +8,14 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/platform_blueprint_assembly_adr.md`
 Owner: `architecture/content-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07`（有界 RFC #458 证据更新）
 
 **状态：** 待评审的资格验证设计；旧 unit JSON 和 native materialization 仍是权威。
+RFC #458 的有界原生 reference 例外复用同一 typed request 和 factory，不切换 database。
+其 `2026-12-07` `p3d` 直接验证及已记录正式成本证据完成有界 P3-P6 工程交付，并
+[单独记录](../work/issues/rfc458_native_reference_implementation.zh.md)。aggregate 验证**并非全绿**；
+继承的跨 owner guard 债务及原始 partial summary 仍为账本限制，与更广生产 owner 签字及本 ADR 的
+proposed 生命周期分别处理。
 
 采用可选的平台蓝图/组装 authoring 投影，并将其编译到现有 `UnitDefinition`、
 `CapabilityBundle` 与 `ResolvedPlatformSpawnPlan` 契约；受限的
@@ -283,3 +288,87 @@ internal governance（`--changed-from origin/main`）输出
 不得将旧 JSON converter 扩张为第二个生产机制解析器，也不得把静态 blueprint seal 当成可执行
 准入证据。有界证明须覆盖同一 world 中两种非交战异构选择、独立状态、配置绑定及失败时无部分发布。
 在 parity 与 caller 迁移证明足以退役旧路径前，维持旧默认行为。
+
+### ReferencePhysicsBody owner 准入（p3d 有界交付证据已记录）
+
+当前有界原生路径显式选择精确 generated `builtin.mechanism_reference.v1` closed plan
+（101 个 component / 43 个 resolved-system / 3 个 kernel-system contribution）。维护中的
+`builtin.default_compatibility` 路径保持 94/37/3，算法、database 和默认行为不变。
+facade/batch/kernel 默认构造共同委托显式 generated 默认 closed-plan 路径；同一已验证
+selected contribution view 拥有注册、executable graph hashing 和 facade evidence 对照的
+实际 identity。不引入第二个 content resolver、factory、service builder 或 registry。
+
+混合 profile 实例化使用统一 selected registry bootstrap：原样 default component/system、
+共同 state-transfer reflection、既有 `SimObject` cleanup tag 均在 reference-only 类型之前。
+`SimObject` 不是新增 component contribution。两种构造顺序与真实 motion spawn/step 均已通过
+新构建直接回归；default world kinematics 检查避免隐式注册 reference 类型。episode reset
+保留 composition/provider scope，即便 batch generation 推进；destroy/regrow 才创建新 scope
+instance，而非仅 reset。
+
+`ResolvedPlatformSpawnPlan.mechanism_bindings` 仍是 authoring data；结构验证、静态 blueprint
+seal、wire `admitted=true` 和正确 hash 均不授予执行权。仅在所选 reference profile 下，
+[`DefaultUnitFactory::admit_spawn_plan`](../../../src/models/core/default_unit_factory.h)
+对照实际 factory capability 语义，将一个完整受支持 binding lowering 为不可变 owner-local
+`AdmittedSpawnPlan`。kernel preflight 早于 reservation 和 stable serial 分配；工厂在同一次
+composition operation 的 materialization 阶段消费 token，不把传入请求重新解析为
+type-name default。通用/default validator 对非空机制绑定继续 fail-closed。
+
+仅准入 owner 提供的 `ReferencePhysicsBody` footprint：每 entity 恰好一个 room、heated-room
+或 drag binding，不可变参数、scratch 和 published state 独立。同一 world 中不同实体可以
+选择不同模型，不扩大 aircraft/legacy force ownership。该 body 的 type-name-only spawn
+失败；加载 definition 时禁止覆盖其 owner definition。legacy `try_set_entity_kinematics`
+对 reference model entity 在 mutation 前返回 false，避免 environment sampling placement
+与 model-owned motion state 分离。model/state/factory-definition 热替换尚未准入。
+
+递归 heated-room child 静态 lowering 为固定原生 room stage 和一次 terminal publication；
+parent 只允许覆盖 heater power。参数 hash 保留 author 传入字节，包括 integer/float lexical
+区别；native compact ordered-unique JSON 接受面不证明符合 Python author 更严格的
+canonical encoder。完整 graph SHA-256 owner pin 覆盖 port、dependency、state、clock 和
+default，而非仅名称/数量。
+
+同一 owner-selected stage catalog 保留三个 maintained default entry，为 reference 追加六个，
+包括 zero-world metadata。有界 Python qualification bridge 使用既有 projector、native DTO
+snapshot 及显式 native-system order；只有 terminal publisher 声明持久 business-state write，
+非 publisher scratch 使用 packet/reset barrier。heated-room 仅投影 pinned room child，不新增
+runtime heater system。该 projection 仍非执行；blueprint seal 和 stage qualification 仍不签发
+`AdmittedSpawnPlan` token。
+
+六个原生 reference phase node 在 `PostUpdate` 后串行运行，在自身采样 phase 新查询
+`IEnvironmentModel`（不是全局 pre-update snapshot），使用 thermal 显式 Euler 和 drag
+semi-implicit 更新及 timestep/stability guard。全部 reference candidate 先验证再 scalar/
+vector commit；这是 reference 包 publication 事务，不是此前 default system rollback，也
+不是 facade setup 全有或全无。Flecs callback 记录 `FailureState`，kernel 在 `progress`
+后报告到既有 batch fault fence 和 reset 路径。预期 preflight 失败保持 batch 健康；
+reservation 后 factory/observer/callback fault 沿用既有 fence。raw binding 不执行业务
+机制逻辑。manual exact trace/direct-stage/clock restore 和 native snapshot/fork 尚无
+reference 准入，保持 fail-closed。
+native world export/restore 有显式 profile gate。scenario serialization 则检查
+`factory->has_only_builtin_definitions()`（reference-enabled default factory 为 false）；
+`restore_scenario_settings` 没有对应 profile gate，仅恢复自身 environment/tuning payload。
+这些更窄的 surface 均不构成 reference state-complete replay。
+
+共同 default 构造路径及未使用 registry/provider validation helper 退役支撑有界 P6 整合，
+不调整算法。parity 由冻结 identity/注册、同 build 显式/隐式入口对照及 maintained 回归共同
+支撑，不仅凭共同构造，更不是旧二进制差分。仍被使用的 default component fixture helper 保名并委托，
+partial registration helper 留在 internal，而不是平行 factory 路径。
+
+`2026-12-07` 的 `p3d` 构建验证了不可变 code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`，source tree 为
+`99d640f3b019408c2a79597aad40a44713459e3f`。RFC #458 直接 native、Python binding、
+owner preflight/materialization、异构/递归/环境、publication/fault 及有界默认路径回归已通过；
+正式 shared-process 与 fresh-process construction/step/memory/throughput 运行均成功完成。
+这些记录完成有界 P3-P6 工程交付；
+[实现/证据账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)
+已记录 strict cost-summary 检查完成且零错误。同 build overhead 比较不是等价物理 workload
+的 speedup 或任意接受阈值。
+
+aggregate 验证**并非全绿**。隔离的实现前 baseline 与冻结源码运行在相关文件 byte-identical
+的条件下复现相同 binding-quarantine 失败；归类为继承的跨 owner contract/guard 债务，未通过
+放宽 guard、allowlist 或预期数量强行变绿。原始 `p3d` summary 也仍为 partial：header
+selector 包含已不存在的旧输入，并非 native build 失败；补充 proof 和精确处置留在账本。
+更广生产准入与显式 owner 签字分别处理，
+这些 ADR 继续 `proposed`。未宣称旧二进制差分、跨平台 replay、第三方替换或广泛物理标定。
+冻结 code revision 后的仅文档修改不代表重建 native artifact。此前失败/中断 HEI 尝试及失败
+cost smoke 仅保留为历史记录，不是新 `p3d` metric；前文 #293/#236 benchmark 也保留原
+build/fixture 范围。这项工程交付及 RFC issue closed 均不引发默认算法 retuning、生产 database
+切换或更广 Cordis profile 准入。

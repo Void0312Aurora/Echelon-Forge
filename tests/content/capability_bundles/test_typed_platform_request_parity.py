@@ -32,6 +32,9 @@ from python.content.capability_bundles import ( # noqa: E402
 from python.content.capability_bundles.bindings_adapter import ( # noqa: E402
   to_typed_platform_spawn_request,
 )
+from python.content.platform_blueprint_adapter import ( # noqa: E402
+  validate_factory_resolved_capability_plan,
+)
 import python.content.capability_bundles.submarine # noqa: E402,F401  (G5 opt-in)
 
 
@@ -121,6 +124,20 @@ def _build_parity_setup() -> ef_py.BatchWorldSetupRequest:
   setup.typed_platform_spawn_requests = [_expand_content_typed_request()]
   setup.time_steps = [0.05, 0.05]
   return setup
+
+
+def test_content_bundle_declares_complete_native_factory_capability_semantics() -> None:
+  # Unlike a partial authored module mapping, this bounded document declares
+  # all six native capabilities. Keep its content as the independent candidate
+  # rather than repairing it by copying the factory's capabilities into it.
+  typed = _expand_content_typed_request()
+  owner = ef_py.WorldBatchRuntime(1)
+  assert owner.load_database(resolve_repo_path("examples", "config", "database"))
+  factory_plan = owner.resolve_factory_platform_spawn_plan(0, "Kilo_Class_MVP")
+
+  assert bool(factory_plan.admitted)
+  assert len(factory_plan.resolved_capabilities) == 6
+  validate_factory_resolved_capability_plan(typed.resolved_spawn_plan, factory_plan)
 
 
 def test_content_bundle_materializes_kilo_with_entity_parity_against_spawn_unit() -> None:

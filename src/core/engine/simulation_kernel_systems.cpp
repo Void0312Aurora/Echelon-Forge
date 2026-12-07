@@ -48,8 +48,8 @@
 void SimulationKernel::register_components_and_systems() {
 
     // Components and systems are admitted through the owner-derived registry.
-    // The registry validates the frozen default artifact before touching Flecs.
-    runtime::systems::register_default_component_contributions(ecs);
+    // Constructor admission selects an immutable owner view before touching
+    // Flecs. The default view retains its exact registration bytes/order.
 
     // Service references are components too; they are installed by the same
     // contribution registry so the component graph has one admission path.
@@ -58,13 +58,20 @@ void SimulationKernel::register_components_and_systems() {
     // govern normal progress; a factory can install multiple executable nodes.
     // The manually selected exact-stage trace has its own direct ecs_run order.
     // Record actual installed nodes without altering either execution path.
-    runtime::systems::register_default_system_contributions(ecs, &installed_system_nodes_);
+    runtime::systems::register_selected_contributions(ecs, execution_profile_,
+                                                      &installed_system_nodes_);
+    if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
+        // The reference bootstrap installs the common reflection schema before
+        // appending its types. Do not register opaque/member metadata twice.
+        state_transfer_reflection_registered_ = true;
+    }
 }
 
 std::string SimulationKernel::executable_composition_graph_sha256() const {
     using Json = nlohmann::json;
+    const auto view = runtime::systems::selected_contribution_view(execution_profile_);
     Json components = Json::array();
-    for (const auto &row : runtime::systems::default_component_contributions()) {
+    for (const auto &row : view.components) {
         components.push_back({
             {"component_id", row.component_id},
             {"registration_id", row.registration_id},
@@ -72,7 +79,7 @@ std::string SimulationKernel::executable_composition_graph_sha256() const {
     }
 
     Json kernel_systems = Json::array();
-    for (const auto &row : runtime::systems::kernel_system_contributions()) {
+    for (const auto &row : view.kernel_systems) {
         kernel_systems.push_back({
             {"contribution_id", row.contribution_id},
             {"stage_id", row.stage_id},
@@ -81,7 +88,7 @@ std::string SimulationKernel::executable_composition_graph_sha256() const {
     }
 
     Json resolved_systems = Json::array();
-    for (const auto &row : runtime::systems::default_system_contributions()) {
+    for (const auto &row : view.systems) {
         resolved_systems.push_back({
             {"after_contribution_id", row.after_contribution_id},
             {"contribution_id", row.contribution_id},
@@ -138,7 +145,9 @@ std::string SimulationKernel::realized_cpu_scheduler_topology_json() const {
                 std::find_if(installed_system_nodes_.begin(), installed_system_nodes_.end(),
                              [&](const auto &entry) { return entry.first == path; });
             const auto *system = ecs_system_get(ecs.c_ptr(), id);
-            char *query = ecs_query_str(system->query);
+            // Fixed reference tasks use no-query run callbacks. Their absence
+            // of a query is evidence too, not a reason to call Flecs with null.
+            char *query = system->query == nullptr ? nullptr : ecs_query_str(system->query);
             nodes.push_back(
                 {{"path", path},
                  {"owner", owner == installed_system_nodes_.end() ? "unowned" : owner->second},

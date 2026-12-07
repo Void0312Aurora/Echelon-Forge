@@ -8,10 +8,17 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/platform_blueprint_assembly_adr.md`
 Owner: `architecture/content-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07` (bounded RFC #458 evidence update)
 
 **Status:** proposed qualification design; legacy unit JSON and native
 materialization remain authoritative.
+The bounded RFC #458 native reference exception uses the same typed request and
+factory, not a database cutover. Its `2026-12-07` `p3d` direct verification and
+recorded formal cost evidence complete bounded P3-P6 engineering delivery,
+recorded [separately](../work/issues/rfc458_native_reference_implementation.md).
+Aggregate validation is **not all green**; inherited cross-owner guard debt and
+the original partial summary remain ledger limitations, separate from broader
+production owner signoff and this proposed ADR's lifecycle.
 
 ## Decision
 
@@ -64,7 +71,7 @@ observation parity against `WorldSpawnRequest`. It must preserve
 profile until reviewed.
 
 This ADR does not define arbitrary plugins, a new behavior engine, or a mass
-rewrite of existing JSON. Mechanism behavior remains governed by RFC #229 and
+rewrite of existing JSON. Mechanism behavior remains governed by RFC #229, the bounded RFC #458 follow-up and
 the existing provider/model contracts.
 
 ## Option comparison and implementation checkpoint
@@ -404,3 +411,113 @@ blueprint seal as evidence of executable admission. The bounded proof must
 exercise two benign heterogeneous selections in one world, separate state,
 configuration binding, and failure before partial publication. Maintain the
 legacy default path until parity and caller migration justify retirement.
+
+### ReferencePhysicsBody owner admission (p3d bounded delivery evidence recorded)
+
+The current bounded native path explicitly selects the exact generated
+`builtin.mechanism_reference.v1` closed plan (101 component / 43 resolved-system /
+3 kernel-system contributions). The maintained `builtin.default_compatibility`
+path stays 94/37/3 with unchanged algorithms, database and default behavior.
+Default facade/batch/kernel constructors delegate to the explicit generated
+default closed-plan path. The same validated selected contribution view owns
+registration, executable-graph hashing and the realized identities checked by
+facade evidence; no second content resolver, factory, service builder or registry
+is introduced.
+
+Mixed-profile materialization uses the unified selected registry bootstrap:
+unchanged default components/systems, common state-transfer reflection, then the
+existing `SimObject` cleanup tag precede reference-only types. `SimObject` is not
+an extra component contribution. Both construction orders and real motion
+spawn/step passed the fresh direct regressions; default worlds avoid implicit
+reference-type registration during kinematics checks. Episode reset preserves composition and
+provider scopes even as batch generation advances; destruction/regrowth, not
+reset alone, creates a fresh scope instance.
+
+`ResolvedPlatformSpawnPlan.mechanism_bindings` remains authoring data. Structural
+validation, a static blueprint seal, wire `admitted=true` and correct hashes do
+not grant execution. Under the selected reference profile only,
+[`DefaultUnitFactory::admit_spawn_plan`](../../../src/models/core/default_unit_factory.h)
+checks the actual factory capability semantics and lowers one complete supported
+binding into an immutable owner-local `AdmittedSpawnPlan`. Kernel preflight occurs
+before reservation or stable-serial allocation; the factory consumes the token
+during materialization under that same composition operation, rather than resolving
+the supplied request back to a type-name default. Generic/default validation
+continues to fail closed on nonempty mechanism bindings.
+
+Only the owner-provided `ReferencePhysicsBody` footprint is admitted: exactly one
+room, heated-room or drag binding per entity, with independent immutable
+parameters, scratch and published state. Different entities may select different
+models in the same world. Aircraft/legacy force ownership is not widened.
+Type-name-only spawning of this body fails; loaded definitions may not overwrite
+its owner definition. Legacy `try_set_entity_kinematics` returns false before
+mutation for reference model entities so environment sampling placement cannot
+diverge from model-owned motion state. Model/state/factory-definition hot
+replacement is not admitted.
+
+The recursive heated-room child is statically lowered into the fixed native room
+stages and one terminal publication; only parent heater power is overridable.
+Parameter hashes preserve author-supplied bytes, including integer/float lexical
+distinctions; native compact ordered-unique JSON acceptance is not certification
+of the Python author's stricter canonical encoder. Complete graph SHA-256 owner
+pins cover ports, dependencies, state, clock and defaults, not just names/counts.
+
+The same owner-selected stage catalog keeps three maintained default entries and
+adds six for reference, including zero-world metadata. Its bounded Python
+qualification bridge uses the existing projector, native DTO snapshots and
+explicit native-system order; only the terminal publisher declares persistent
+business-state writes, while non-publisher scratch uses packets/reset barriers.
+Heated-room projects its pinned room child, not an additional runtime heater
+system. This projection remains non-executing; blueprint seals and stage
+qualification still do not mint `AdmittedSpawnPlan` tokens.
+
+The six native reference phase nodes run serially after `PostUpdate`, using fresh
+`IEnvironmentModel` queries in their own sampling phase (not a global pre-update
+snapshot), explicit-Euler thermal and semi-implicit drag updates with timestep/
+stability guards. All reference candidates validate before scalar/vector commit.
+This is a reference-package publication transaction, not rollback of earlier
+default systems or an all-or-nothing facade setup. Flecs callbacks record
+`FailureState`; kernel-after-`progress` reporting enters the existing batch fault
+fence and reset path. Expected preflight rejections leave the batch healthy;
+post-reservation factory/observer/callback faults keep their existing fence.
+No raw binding executes mechanism business logic. Manual exact trace/direct-stage/
+clock restore and native snapshot/fork have no reference admission and fail closed.
+Native world export/restore has an explicit profile gate. Scenario serialization
+instead checks `factory->has_only_builtin_definitions()` (false for the
+reference-enabled default factory); `restore_scenario_settings` has no equivalent
+profile gate and only restores its environment/tuning payload. None of these
+narrower surfaces establishes reference state-complete replay.
+
+Shared default construction and retirement of unused registry/provider validation
+helpers support bounded P6 consolidation without algorithm retuning. Parity rests
+on frozen identities/registration, same-build implicit/explicit entry-point checks
+and maintained regressions, not common construction alone or an old-binary
+differential.
+The still-consumed default component fixture helper retains its delegating name;
+partial registration helpers are internal rather than a parallel factory path.
+
+The `2026-12-07` `p3d` build verified immutable code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`, source tree
+`99d640f3b019408c2a79597aad40a44713459e3f`. RFC #458 direct native, Python-binding,
+owner preflight/materialization, heterogeneous/recursive/environment, publication/
+fault and bounded default-path regressions passed. Formal shared-process and
+fresh-process construction/step/memory/throughput runs completed successfully.
+Together these complete bounded P3-P6 engineering delivery;
+the [implementation/evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger)
+records strict cost-summary checks completed with zero errors. Same-build overhead
+comparisons are not equivalent-physics speedups or arbitrary acceptance thresholds.
+
+Aggregate validation is **not all green**. Isolated pre-implementation and frozen-source
+runs reproduced the same binding-quarantine failures with byte-identical relevant
+files; this is inherited cross-owner contract/guard debt. No guard, allowlist or
+expected count was weakened to force a pass. The original `p3d` summary also stays
+partial: its header selector includes an obsolete nonexistent input rather than a
+native build failure. Follow-up proof and exact dispositions remain in the ledger.
+Broader production admission and explicit owner signoff are separate, and these
+ADRs remain `proposed`.
+No old-binary differential, cross-platform replay, third-party replacement or broad
+physical calibration is claimed. Documentation-only changes after the frozen code
+revision do not represent a rebuilt native artifact. Earlier failed/interrupted HEI
+attempts and the failed cost smoke remain historical records, not new `p3d` metrics.
+The #293/#236 benchmarks above likewise retain their original build/fixture scope.
+No default algorithm retuning, production database cutover or broader Cordis profile
+admission follows from this engineering delivery or from RFC issue closure.

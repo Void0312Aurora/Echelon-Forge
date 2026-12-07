@@ -128,6 +128,9 @@ struct SetupRequest {
 
 struct SetupResult {
     std::vector<std::uint64_t> entity_ids;
+    // Expected typed owner preflight failure; no entity was reserved. Kept
+    // separate from materialization exceptions, which fence the native batch.
+    std::string typed_spawn_rejection_reason;
 };
 
 struct EntityKinematics {

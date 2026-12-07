@@ -42,6 +42,7 @@ struct WorldCompositionDiagnostics {
 class WorldBatchRuntime {
   public:
     explicit WorldBatchRuntime(size_t world_count = 0);
+    WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json);
     WorldBatchRuntime(const WorldBatchRuntime &) = delete;
     WorldBatchRuntime &operator=(const WorldBatchRuntime &) = delete;
     WorldBatchRuntime(WorldBatchRuntime &&) noexcept = default;
@@ -179,6 +180,11 @@ class WorldBatchRuntime {
     SimulationKernel &checked_world(size_t index);
     const SimulationKernel &checked_world(size_t index) const;
 
+    // Retained owner-admitted selection; grow/shrink never silently restores
+    // the default composition for newly materialized worlds.
+    std::string resolved_execution_plan_json_;
+    runtime::composition_contracts::BuiltinExecutionProfile execution_profile_ =
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility;
     std::vector<std::unique_ptr<SimulationKernel>> worlds_;
     size_t worker_threads_ = 1;
     mutable bool batch_healthy_ = true;

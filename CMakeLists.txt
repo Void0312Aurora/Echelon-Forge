@@ -233,6 +233,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/default_executable_composition_graph.cpp
     src/core/engine/system_contribution_registry.cpp
     src/systems/systems/data_link_system.cpp
+    src/systems/physics/reference_physics_systems.cpp
     src/core/engine/state_transfer_component_reflection.cpp
     src/core/engine/native_world_state_codec.cpp
     src/core/engine/native_scenario_settings_codec.cpp
@@ -923,6 +924,7 @@ set(EF_TEST_SOURCES
     src/tests/test_embarked_air_ops_system.cpp
     src/tests/test_world_cv_alpha_beta_tracker.cpp
     src/tests/test_air_perception_qualification.cpp
+    src/tests/test_reference_physics_execution.cpp
     src/tests/test_track_manager_system.cpp
     src/tests/test_kalman_seeker.cpp
     src/tests/test_structural_failure_system.cpp
@@ -945,6 +947,7 @@ set(EF_TEST_SOURCES
     src/tests/test_cuda_resident_flight_dynamics_cpu_reference.cpp
     src/tests/test_cuda_propulsion_parity.cpp
     src/tests/test_world_batch_runtime.cpp
+    src/tests/test_reference_physics_admission.cpp
     src/tests/test_default_effects_model.cpp
     src/tests/test_fuze_stage.cpp
     src/tests/test_stable_entity_identity.cpp
@@ -1065,6 +1068,8 @@ target_compile_definitions(ef_backend_provider_migration_test PRIVATE
 add_executable(ef_composition_evidence_test
     src/tests/test_main.cpp
     src/tests/test_composition_evidence.cpp
+    src/tests/test_mechanism_reference_composition.cpp
+    src/tests/test_reference_physics_facade.cpp
 )
 if (UNIX AND NOT APPLE)
     target_link_libraries(ef_composition_evidence_test PRIVATE
@@ -1155,6 +1160,10 @@ add_test(NAME structural_consequence COMMAND ef_test --test-suite=structural_con
 add_test(NAME aircraft_damage_lifecycle COMMAND ef_test --test-suite=aircraft_damage_lifecycle)
 add_test(NAME world_batch_runtime COMMAND ef_test --test-suite=world_batch_runtime)
 set_tests_properties(world_batch_runtime PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+add_test(NAME reference_physics_admission COMMAND ef_test --test-suite=reference_physics_admission)
+add_test(NAME reference_physics_execution COMMAND ef_test --test-suite=reference_physics_execution)
+set_tests_properties(reference_physics_admission reference_physics_execution
+    PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME cuda_resident_lifecycle COMMAND ef_cuda_resident_lifecycle_test)
 add_test(NAME cuda_resident_replay COMMAND ef_cuda_resident_replay_test)
 add_test(NAME cuda_resident_full_window COMMAND ef_cuda_resident_full_window_test)
@@ -1222,6 +1231,8 @@ set_tests_properties(
     backend_provider_migration
     composition_evidence
     cordis_runtime_conformance
+    reference_physics_admission
+    reference_physics_execution
     PROPERTIES LABELS "qualification;native;release"
 )
 set_tests_properties(

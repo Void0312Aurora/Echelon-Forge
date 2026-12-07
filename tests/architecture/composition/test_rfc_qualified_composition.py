@@ -231,14 +231,110 @@ def _f16_native_typed_request():
     return to_typed_platform_spawn_request(ef_py, _f16_native_expanded_request())
 
 
-def test_platform_assembly_projects_to_native_typed_spawn_and_preserves_observations():
+@pytest.mark.parametrize("projected", [False, True])
+def test_partial_platform_assembly_fails_closed_at_native_factory_preflight(projected):
     typed = _f16_native_typed_request()
     assert typed.resolved_spawn_plan.source_request_kind == "typed_platform_request"
     assert typed.resolved_spawn_plan.materialization_strategy == "resolved_spawn_plan_bridge"
-    assert not bool(typed.type_name_projection_preserved)
-    assert not bool(typed.capability_bundle.type_name_projection_preserved)
-    assert not bool(typed.resolved_spawn_plan.type_name_projection_preserved)
     assert len(typed.capability_bundle.capabilities) == 8
+    typed.type_name_projection_preserved = projected
+    typed.capability_bundle.type_name_projection_preserved = projected
+    typed.resolved_spawn_plan.type_name_projection_preserved = projected
+
+    facade = ef_py.RuntimeFacade(2)
+    assert facade.load_database(str(DATABASE))
+    setup = ef_py.BatchWorldSetupRequest()
+    setup.seeds = [123, 123]
+    setup.time_steps = [0.05, 0.05]
+    setup.typed_platform_spawn_requests = [typed]
+
+    # This authored mapping describes only selected modules/stations, not the
+    # factory's complete capability semantics. Serialized admitted=True must
+    # not make either facade surface silently spawn the type-name default.
+    result = facade.apply_world_setup(setup)
+    assert not list(result.entity_ids)
+    assert len(result.typed_platform_spawn_results) == 1
+    rejected = result.typed_platform_spawn_results[0]
+    assert not bool(rejected.admitted)
+    assert not bool(rejected.materialized)
+    assert bool(rejected.fail_closed)
+    assert int(rejected.entity_id) == 0
+    assert rejected.setup_surface == (
+        "mixed_typed_setup_type_name_projection_bridge" if projected else "maintained_typed_setup"
+    )
+    assert rejected.rejection_reason == "typed_platform_spawn_resolved_plan_invalid"
+    assert any("resolved_spawn_plan_factory_semantics_mismatch" in error for error in rejected.errors)
+    assert "RuntimeFacade.apply_world_setup.native_owner_preflight_rejected" in list(rejected.evidence_refs)
+    assert bool(facade.batch_failure_status().healthy)
+    facade.step_batch()
+    assert bool(facade.batch_failure_status().healthy)
+
+
+def _f16_complete_native_typed_request(factory_plan):
+    """Qualify a complete, unchanged F-16 definition against its native owner.
+
+    The ignored metadata maps whole-definition capability owners, not new
+    executable modules. Native loading and materialization retain the authored
+    airframe, sensor, station loadout and damage model without replacement.
+    """
+    legacy = json.loads((DATABASE / "aircraft/units/f16c_block50.json").read_text(encoding="utf-8"))
+    capability_families = {
+        "sensor_ref": "sensing",
+        "airframe": "mobility",
+        "landing_gear": "mobility",
+        "default_loadout": "launching",
+        "data_link": "communication",
+        "health_and_damage_model": "survivability",
+        "aircraft_vulnerability_synthetic_profile": "survivability",
+    }
+    native_owner = factory_plan.resolved_platform_definition_ref
+    assert native_owner == "platform.definition.f_16c_block50"
+    modules = {
+        key: ModuleRecord(
+            f"qualification.f16.complete.{key}", key, frozenset({family}),
+            evidence_refs=(f"legacy-content:F-16C_Block50:{key}",),
+            content_digest=_sha(legacy), native_ref=native_owner,
+        )
+        for key, family in capability_families.items()
+    }
+    blueprint = PlatformBlueprint(
+        "qualification.f16.complete", "1", legacy["type"],
+        slots=tuple((key, key) for key in capability_families),
+        required_capabilities=frozenset(capability_families.values()),
+    )
+    plan = resolve_platform_assembly(
+        assembly_id="qualification.f16.complete.assembly.v1", blueprint=blueprint,
+        selections=tuple(ModuleSelection(key, key) for key in capability_families),
+        modules=modules,
+    )
+    projection = LegacyUnitProjection(
+        plan.blueprint_ref,
+        {**legacy, "_qualification_native_owners": dict.fromkeys(capability_families, native_owner)},
+        slot_paths=tuple((key, f"_qualification_native_owners.{key}") for key in capability_families),
+    )
+    expanded = to_expanded_typed_platform_request(
+        plan=plan, blueprint=blueprint, modules=modules, projection=projection,
+        source_type_name=legacy["name"], request_id="platform-blueprint:f16c:complete-native",
+        placement=SpawnPlacement(
+            world_index=1, side="blue", entity_name="BlueprintF16",
+            x=100000.0, y=100000.0, z=1200.0, heading=90.0, vy=180.0,
+        ),
+        factory_plan=factory_plan,
+    )
+    return to_typed_platform_spawn_request(ef_py, expanded)
+
+
+def test_complete_platform_assembly_preserves_native_setup_and_step_observations():
+    owner = ef_py.WorldBatchRuntime(1)
+    assert owner.load_database(str(DATABASE))
+    factory_plan = owner.resolve_factory_platform_spawn_plan(0, "F-16C_Block50")
+    assert bool(factory_plan.admitted)
+    typed = _f16_complete_native_typed_request(factory_plan)
+    assert len(typed.resolved_spawn_plan.resolved_capabilities) == len(factory_plan.resolved_capabilities)
+    assert not bool(typed.type_name_projection_preserved)
+    # The adapter's content digest is provenance, not the factory's definition
+    # key. The owner validates the complete native capability semantics instead.
+    assert typed.resolved_spawn_plan.resolved_platform_definition_ref.startswith("F-16C_Block50#")
 
     facade = ef_py.RuntimeFacade(2)
     assert facade.load_database(str(DATABASE))
@@ -260,11 +356,14 @@ def test_platform_assembly_projects_to_native_typed_spawn_and_preserves_observat
 
     result = facade.apply_world_setup(setup)
     assert len(result.entity_ids) == 1
+    assert len(result.typed_platform_spawn_results) == 1
     typed_result = result.typed_platform_spawn_results[0]
     assert bool(typed_result.admitted)
     assert bool(typed_result.materialized)
+    assert not bool(typed_result.fail_closed)
     assert typed_result.setup_surface == "maintained_typed_setup"
     assert typed_result.rejection_reason == ""
+    assert list(typed_result.errors) == []
     assert "platform_blueprint.native_typed_plan_adapter" in list(typed_result.evidence_refs)
 
     reference_id = int(result.entity_ids[0])

@@ -12,7 +12,7 @@ Document kind: `standard`
 Lifecycle: `maintained`
 Canonical: `docs/architecture/standards/runtime_composition_baseline.md`
 Owner: `architecture/runtime-composition`
-Last verified: `2026-08-23`
+Last verified: `2026-12-07`（有界 RFC #458 证据更新；保留原基线范围）
 
 相关权威：
 
@@ -22,14 +22,22 @@ Last verified: `2026-08-23`
 
 ## 已接受边界
 
-维护中基线只接受仓库自有 `builtin.default_compatibility` profile 与
-`cpu_exact.reference` backend。Experiment intent 由仓库 Cordis producer lowering，
+维护中的默认基线是仓库自有 `builtin.default_compatibility` profile 与
+`cpu_exact.reference` backend，继续冻结 94 个 component、37 个 resolved system 和
+3 个 kernel system contribution。Experiment intent 由仓库 Cordis producer lowering，
 与 owner admission join，生成 canonical requested/resolved artifact，再由原生 C++
 重新校验并仅由原生 runtime 执行。Python 是该原生 runtime 的已接受 caller，不是第二个
 仿真 owner。
 
-本标准不准入更多 profile/provider、CUDA parity、Node host、外部 plugin distribution
-或 state-complete replay。
+RFC #458 的有界实现新增显式选择的 `builtin.mechanism_reference.v1` reference
+profile（当前 101/43/3），不是替换维护中默认值，也不是更广 Cordis 生产准入。其精确 generated
+closed plan 复用同一原生 owner 和 backend，详见
+[原生 reference 实现记录](../work/issues/rfc458_native_reference_implementation.zh.md)。
+`2026-12-07` 的 `p3d` 检查点已记录新构建直接 native/binding 验证及正式成本证据，
+完成有界 P3-P6 工程交付。aggregate 验证**并非全绿**：继承的跨 owner binding-quarantine
+guard 债务及原始 partial summary 仍为账本明确限制，不构成更广生产准入。
+除这个有界例外外，更多 profile/provider、
+CUDA parity、Node host、外部 plugin distribution 和 state-complete replay 继续 held。
 
 ## 权威链
 
@@ -42,23 +50,37 @@ Last verified: `2026-08-23`
    准入 model、system、backend、domain、evidence 或 security implementation。
 4. requested/resolved 低层 manifest 是 producer/native 交换面；原生代码重新解析、
    校验 identity 和 owner join。
-5. `build_default_simulation_composition` 是唯一准入的 production entry，
+5. `build_default_simulation_composition` 是唯一维护中的 production entry，
    `build_default_simulation_composition_impl` 是唯一原生 model/service realization function；
    已记录的 test-only publication-failure wrapper 委托该 realizer。
    `materialize_default_world_batch_backend` 是维护中的 backend-provider materializer。
+   有界 reference profile 在精确原生 owner 准入后也委托这些函数，不增加 service builder
+   或 system/implementation registry。
 6. `SimulationKernel::step` 与原生 stage/runtime owner 继续是唯一确定性执行权威。
    Cordis 与 binding 不执行 semantic stage callback。
 
 ## 构造与兼容规则
 
-- `SimulationKernel(std::string resolved_manifest_json)` 是显式原生 manifest bridge。
+- `SimulationKernel(std::string resolved_manifest_json)` 保留显式原生 manifest bridge，
+  并接受验证后的 closed execution plan。
+  closed-plan host 对两个 profile 都 pin 完整 generated built-in artifact；既有直接 native
+  manifest/additional-provider-factory seam 保留原 service-extension admission，不扩大 facade 准入。
 - `SimulationKernel()` 为既有 C++/Python diagnostics 与 compatibility caller 保留，但必须
-  把生成的默认 resolved artifact 显式交给同一个原生 builder。空输入不得表示“选择隐藏
-  default”。
+  把 generated 默认 closed execution plan 显式交给与显式默认计划 caller 相同的构造路径。
+  `RuntimeFacade` 和 `WorldBatchRuntime` 默认构造也如此。空输入不得表示“选择隐藏 default”。
+- 完整注册使用 `register_selected_contributions`。reference bootstrap 保留 default 的
+  94-component/40-system 前缀，随后注册共同 state-transfer reflection 与既有 `SimObject`
+  cleanup tag，再注册七个 reference component 类型。tag 不是新增 manifest contribution，
+  default 注册顺序及 94/37/3 identity 保持不变。raw reference fixture 使用同一 bootstrap；
+  default world 操作不得通过未加 profile guard 的 `has<T>` 隐式注册 reference 类型。
 - `WorldBatchRuntime` 是内部 native-backend wrapper。维护中的 host 代码通过
   `RuntimeFacade` 进入，concrete backend 只能由已准入 backend-provider catalog 选择。
 - constructor、setter、binding、package 或环境变量不得成为另一条 model/service/system/
   backend composition truth source。
+- facade 显式选择先验证 closed plan 及 owner join，再准入 resolved manifest，然后才实例化
+  world。同一份已校验的不可变 selected contribution view 决定注册及 executable graph
+  hashing；facade evidence 将实际 identity 与准入计划 anchor 对照。profile 名称或自洽的
+  caller hash 都不构成 admission。
 - test-only publication-failure seam 必须使用 generated 默认 artifact 与共享 native realizer；
   它只能注入具名 staged publication failure，不能成为 runtime configuration surface。
 - 已退场 model replacement setter 必须保持不存在。未来 replacement protocol 需要
@@ -109,10 +131,14 @@ P8 closure record 是
 修改本基线需要相关 owner、重生成 closure evidence、Cordis/native vertical conformance、
 聚焦 native/Python test 与 documentation/link validation。
 
-## RFC #458：实体级机制组合（实施方向）
+## RFC #458：实体级机制组合（有界实现检查点）
 
 [RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) 将实体级异构
-机制选择确定为目标架构。本节规定迁移边界，不启用其他生产 profile，也不改变上文已接受边界。
+机制选择确定为目标架构。本节保留迁移方向，并记录上文有界 reference 例外；不启用更广生产
+profile，不 retune 既有算法，不切换 unit database，也不扩大 Cordis profile 准入。
+有界 P3-P6 工程交付依据新构建直接验证及已记录成本证据完成，而非依据 issue closed。
+[双语实现/证据记录](../work/issues/rfc458_native_reference_implementation.zh.md)负责详细结果
+及继承的 aggregate guard 处置；更广生产准入仍是独立 owner 决策。
 
 - Runtime Composition 准入带版本的实现及共享资源；实体实例化从已准入集合选择解析后的机制计划。
   Profile 是预设组合，不是所有合法计划的穷举。
@@ -126,6 +152,76 @@ P8 closure record 是
 实体实例化遵循[平台蓝图 ADR](platform_blueprint_assembly_adr.zh.md)，端口、状态及时钟遵循
 [机制端口 ADR](typed_mechanism_ports_adr.zh.md)。贡献清单变更与 #392 协调；从准入注册表推导
 结构不变量，同时保留冻结 profile 的身份校验。
+
+### 类型化实例化预检（保留的历史 P3 前置切片）
+
+两个类型化 facade setup surface 与直接原生类型化入口均将传入的解析计划送达现有工厂。
+序列化的 `admitted` 标记和内容摘要是声明，不是原生执行权威。工厂将完整 capability 语义
+与实际选择的 definition 对照，签发 owner-local 不可变快照；预检与消费位于同一次 kernel
+composition operation 内。内容 definition reference 保留 P2 的 provenance 含义；这项
+capability 对照不证明内容摘要对应当前已加载的原生 definition。
+
+预期的类型化预检失败发生在实体预留和 stable serial 分配前，batch 保持健康。实例化开始后，
+工厂、observer 与 callback 故障继续沿用现有 batch fault fence；在该阶段抛出 admission-error
+类型也按故障处理。Facade setup 在逐项检查类型化请求前可能已经 reset 或创建其他实体，
+因此这不是整个 world setup 的全有或全无保证。
+
+该预检检查点的非空机制绑定保持 fail-closed。默认/通用 validator 仍保留此边界；只有精确选择
+的 reference owner 现按下文 lowering 其封闭包。历史预检证据不是原生机制执行或 P3 完成证据。
+
+### 有界 reference 交付（2026-12-07；p3d 直接验证已记录）
+
+- 显式 `builtin.mechanism_reference.v1` closed plan 选择未改变的默认 contribution 前缀，
+  追加七个 reference component 和六个 system；三个 kernel system 和 `cpu_exact.reference`
+  backend 共享。原生准入 pin 完整 reference resolved artifact，而非只检查名称、数量或重封存
+  的 caller identity。
+- 既有 `StageNodeManifest` catalog 增加 profile-selected maintained view：无参数/default
+  保持三个 entry，reference 追加六个，共九个；zero-world batch 也保留已准入 profile。
+  有界 owner projector 复用现有非执行 qualification adapter，使用 native DTO snapshot 及
+  显式 realized-order mapping，不授予执行准入。scratch flow 用 packet/reset obligation
+  表达，只有 terminal reference publisher 声明持久 business-state write。clock metadata
+  继续 advisory，不成为第二 scheduler。
+- 现有工厂负责 `ReferencePhysicsBody` 的准入与实例化。每个 entity footprint 恰好一个 room、
+  heated-room 或 drag binding；同一 world 中实体可以异构，参数和状态独立。raw-world Python
+  binding/callback 不执行业务机制逻辑。
+- heated-room 静态递归 lowering pin 完整 child/parent graph identity，只产生一次 terminal
+  publication。六个原生 system 以 phase chain 在 `PostUpdate` 后串行运行；每步新鲜环境输入
+  来自 `IEnvironmentModel`。thermal 显式 Euler 和 drag semi-implicit Euler 均有显式有限/正
+  timestep 及有界 stability guard。
+- 所有 reference candidate 验证完成后才提交现有 scalar/vector 字段；事务仅覆盖 reference 包，
+  不是此前 default system、后续 callback 或整个 world setup 的 rollback。`FailureState` 在
+  Flecs callback 内记录故障，由 kernel 在 `progress` 后报告，复用既有 batch fault fence
+  和 reset 契约。
+- batch reset 推进 episode/batch generation，但不重建 world composition/provider scope；
+  composition evidence 与 world-instance 记录保持相同是预期行为。shrink/destroy 后 regrow
+  才创建新 scope instance。
+- 源码清理退役五个无 caller 的 default registry API 和无 caller 的 provider-side
+  `validate_default_simulation_composition_manifest` validator。partial registration 保持
+  internal；13 个 native fixture 文件仍使用的 component helper 保名并委托 selected default
+  helper。此项移除未使用的重复表面，不调整算法或移除 maintained caller；共同 default
+  构造路径本身不是 P6 parity/cost 判定。
+- manual exact trace/direct-stage/replay-clock 路径与 native snapshot/fork 尚无 reference
+  准入，保持 fail-closed。model/state 热替换尚未准入。默认兼容行为及历史证据保持冻结；新的
+  native、binding、有界默认路径 parity 和成本记录在实现账本中保留各自 build/workload 范围。
+
+`2026-12-07` 的 `p3d` 构建验证了不可变 code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`，source tree 为
+`99d640f3b019408c2a79597aad40a44713459e3f`。RFC #458 直接 gate 已通过：native 正常/随机
+回归、composition/admission/execution/facade 与 binding 检查、实际 topology/qualification
+以及所选 CTest gate。正式 shared-process 和 fresh-process 成本运行均成功完成；construction、
+step、memory、throughput 记录比较同 build 基线，不表示等价物理 workload 的 speedup 或任意
+接受阈值。strict cost-summary 检查已完成且零错误；详细输入与结果归入
+[实现账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)。
+
+这完成有界 P3-P6 工程交付，不表示 aggregate pipeline 全绿。隔离的实现前 baseline 与冻结
+源码运行在相关文件 byte-identical 的条件下复现相同 binding-quarantine 失败；归类为继承的
+跨 owner contract/guard 债务，不以放宽 guard、allowlist 或预期数量来修成全绿。原始 `p3d`
+summary 仍为 partial，其中 header selector 引用了已不存在的旧输入，并非 native build
+失败；补充 proof 和精确处置由账本记录，不概括为全局通过。default parity 由冻结的 94/37/3
+identity 与注册前缀、同 build 显式/隐式入口对照及 maintained 回归共同支撑；未执行或暗示旧二进制差分、跨平台
+replay、第三方替换或广泛物理标定。后续仅文档修改不构成新的 native build。此前 `p3b` 失败、
+`p3c` 部分检查/中断及失败 cost smoke 保留为历史尝试，不作为此 code revision 的结果。
+更广生产签字仍单独处理。
 
 ### 迁移与准入顺序
 

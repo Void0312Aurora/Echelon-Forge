@@ -1,8 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 
 #include <flecs.h>
 
@@ -17,8 +22,39 @@ struct SpawnParams {
     double vx, vy, vz;
 };
 
+namespace runtime::mechanisms::reference_physics {
+struct ReferencePhysicsSpawnPlan;
+}
+
 class IUnitFactory {
   public:
+    class AdmittedSpawnPlan {
+      public:
+        [[nodiscard]] const runtime::platform_capabilities::ResolvedPlatformSpawnPlan &
+        plan() const noexcept {
+            return plan_;
+        }
+
+        [[nodiscard]] const runtime::mechanisms::reference_physics::ReferencePhysicsSpawnPlan *
+        reference_physics() const noexcept {
+            return reference_physics_.get();
+        }
+
+      private:
+        friend class IUnitFactory;
+        AdmittedSpawnPlan(
+            const IUnitFactory *owner,
+            runtime::platform_capabilities::ResolvedPlatformSpawnPlan plan,
+            std::shared_ptr<const runtime::mechanisms::reference_physics::ReferencePhysicsSpawnPlan>
+                reference_physics = {})
+            : owner_(owner), plan_(std::move(plan)),
+              reference_physics_(std::move(reference_physics)) {}
+        const IUnitFactory *owner_;
+        runtime::platform_capabilities::ResolvedPlatformSpawnPlan plan_;
+        std::shared_ptr<const runtime::mechanisms::reference_physics::ReferencePhysicsSpawnPlan>
+            reference_physics_;
+    };
+
     virtual ~IUnitFactory() = default;
 
     virtual const UnitDefinition *get_definition(const std::string &name) const = 0;
@@ -40,6 +76,28 @@ class IUnitFactory {
     virtual flecs::entity spawn(flecs::world &ecs, const std::string &unit_name,
                                 const SpawnParams &params) = 0;
 
+    // The wire `admitted` flag is a claim, not an owner-issued admission.
+    // Resolve against this factory while the caller holds its operation lock;
+    // the result must be consumed synchronously, not cached across lifecycle or
+    // definition changes. This base gate admits no mechanism execution; a
+    // selected native owner must explicitly lower supported bindings.
+    [[nodiscard]] virtual AdmittedSpawnPlan
+    admit_spawn_plan(const runtime::platform_capabilities::ResolvedPlatformSpawnPlan &plan) const {
+        namespace platform = runtime::platform_capabilities;
+        const auto validation = platform::validate_resolved_platform_spawn_plan(plan);
+        if (!validation.valid || !plan.admitted) {
+            throw platform::PlatformSpawnAdmissionError(
+                !validation.valid ? validation.rejection_reason : plan.rejection_reason);
+        }
+        require_factory_plan_semantics(plan);
+        return mint_admitted_spawn_plan(plan);
+    }
+
+    // No type-name fallback: providers must explicitly consume supplied plans.
+    virtual flecs::entity spawn(flecs::world &, const AdmittedSpawnPlan &, const SpawnParams &) {
+        throw std::logic_error("unit factory does not consume admitted entity plans");
+    }
+
     virtual bool load_definitions(const std::string & /*path*/, std::string *error) {
         if (error) *error = "UnitFactory does not support loading definitions.";
         return false;
@@ -49,4 +107,54 @@ class IUnitFactory {
     // must explicitly attest that this reproduces its definition state;
     // loaded catalogs require a content owner/rehydration contract first.
     [[nodiscard]] virtual bool has_only_builtin_definitions() const noexcept { return false; }
+
+  protected:
+    void require_factory_plan_semantics(
+        const runtime::platform_capabilities::ResolvedPlatformSpawnPlan &plan) const {
+        namespace platform = runtime::platform_capabilities;
+        const auto expected = resolve_platform_spawn_plan_for_type_name(plan.source_type_name);
+        if (!expected.admitted) {
+            throw platform::PlatformSpawnAdmissionError(expected.rejection_reason);
+        }
+        // The current native factory does not resolve capability dependencies.
+        // An authored edge must not be silently dropped during materialization.
+        for (const auto &capability : plan.resolved_capabilities) {
+            if (!capability.requires_capability_ids.empty()) {
+                throw platform::PlatformSpawnAdmissionError(
+                    "resolved_spawn_plan_factory_capability_dependencies_not_admitted");
+            }
+        }
+        // Content may use different capability IDs, evidence refs, and a
+        // content-owner definition digest. This checks the P2 adapter's complete
+        // native capability mapping, not equivalence of that content digest to
+        // the loaded UnitDefinition. Definition selection remains factory-owned.
+        const auto semantics = [](const std::vector<platform::Capability> &capabilities) {
+            std::vector<std::tuple<std::string, std::string, std::string, bool, bool>> result;
+            for (const auto &capability : capabilities) {
+                result.emplace_back(capability.family, capability.capability_type,
+                                    capability.implementation_ref, capability.required,
+                                    capability.supported);
+            }
+            std::sort(result.begin(), result.end());
+            return result;
+        };
+        if (semantics(plan.resolved_capabilities) != semantics(expected.resolved_capabilities)) {
+            throw platform::PlatformSpawnAdmissionError(
+                "resolved_spawn_plan_factory_semantics_mismatch");
+        }
+    }
+
+    [[nodiscard]] AdmittedSpawnPlan mint_admitted_spawn_plan(
+        const runtime::platform_capabilities::ResolvedPlatformSpawnPlan &plan,
+        std::shared_ptr<const runtime::mechanisms::reference_physics::ReferencePhysicsSpawnPlan>
+            reference_physics = {}) const {
+        return AdmittedSpawnPlan(this, plan, std::move(reference_physics));
+    }
+
+    void require_admission_owner(const AdmittedSpawnPlan &admission) const {
+        if (admission.owner_ != this) {
+            throw runtime::platform_capabilities::PlatformSpawnAdmissionError(
+                "resolved_spawn_plan_factory_owner_mismatch");
+        }
+    }
 };
