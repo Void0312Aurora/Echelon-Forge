@@ -2,6 +2,7 @@
 #include "core/engine/parallel_for_index.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "core/engine/testing/world_batch_runtime_test_access.h"
+#include "runtime/contracts/platform_capability_contracts.h"
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
 #include "components/command/common/mission_command_control_state.h"
@@ -25,6 +26,35 @@
 
 static_assert(!std::is_polymorphic_v<WorldBatchRuntime>,
               "WorldBatchRuntime compatibility ABI must remain non-polymorphic");
+
+namespace {
+TypedPlatformSpawnRequest owner_backed_typed_request(WorldBatchRuntime &runtime) {
+    namespace platform = runtime::platform_capabilities;
+    TypedPlatformSpawnRequest request{};
+    request.world_index = 0;
+    request.side = Side::Blue;
+    request.request_id = "owner-backed-typed-spawn";
+    request.source_type_name = "Aircraft";
+    request.z = 1000.0;
+    request.resolved_spawn_plan = runtime.resolve_factory_platform_spawn_plan(0, "Aircraft");
+    request.resolved_spawn_plan.source_request_kind =
+        std::string(platform::kPlatformSpawnRequestKindTypedPlatformRequest);
+    request.resolved_spawn_plan.materialization_strategy =
+        std::string(platform::kPlatformMaterializationStrategyResolvedSpawnBridge);
+    request.resolved_spawn_plan.type_name_projection_preserved = false;
+    auto &bundle = request.capability_bundle;
+    const auto &plan = request.resolved_spawn_plan;
+    bundle.bundle_id = plan.capability_bundle_id;
+    bundle.source_type_name = plan.source_type_name;
+    bundle.capabilities = plan.resolved_capabilities;
+    bundle.template_evidence_ref = plan.template_evidence_ref;
+    bundle.evidence_refs = plan.evidence_refs;
+    bundle.type_name_projection_preserved = false;
+    request.facade_evidence_refs = {"native.owner-backed-fixture"};
+    request.type_name_projection_preserved = false;
+    return request;
+}
+} // namespace
 
 TEST_SUITE("world_batch_runtime") {
 
@@ -845,13 +875,9 @@ TEST_SUITE("world_batch_runtime") {
 
     TEST_CASE("direct native spawn callback failure poisons the batch") {
         WorldBatchRuntime runtime(1);
-        TypedPlatformSpawnRequest request{};
-        request.world_index = 0;
-        request.side = Side::Blue;
+        auto request = owner_backed_typed_request(runtime);
         request.request_id = "direct-spawn-failure";
-        request.source_type_name = "Aircraft";
         request.entity_name = "DirectSpawnFailure";
-        request.z = 1000.0;
         WorldBatchRuntimeTestAccess::set_mutation_hook(
             runtime, [] { throw std::runtime_error("injected direct spawn callback failure"); });
         CHECK_THROWS_AS(runtime.spawn_typed_platform_unit(request), std::runtime_error);
@@ -860,6 +886,96 @@ TEST_SUITE("world_batch_runtime") {
               std::string::npos);
         CHECK_THROWS_AS(runtime.step_batch(), std::logic_error);
         WorldBatchRuntimeTestAccess::set_mutation_hook(runtime, {});
+    }
+
+    TEST_CASE("direct typed preflight rejection does not reserve an entity or poison the batch") {
+        using runtime::platform_capabilities::PlatformSpawnAdmissionError;
+        WorldBatchRuntime runtime(1);
+        auto request = owner_backed_typed_request(runtime);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        auto lease = kernel.acquire_world_lease();
+        const auto next_serial = lease.world().get<StableIdentityState>()->next_serial;
+        const auto generation = runtime.batch_generation();
+
+        SUBCASE("missing request id") {
+            request.request_id.clear();
+        }
+        SUBCASE("source name drift") {
+            request.source_type_name = "Ship";
+        }
+        SUBCASE("nonfinite placement") {
+            request.x = std::numeric_limits<double>::quiet_NaN();
+        }
+        SUBCASE("self-consistent authored capability is not owner admission") {
+            request.capability_bundle.capabilities.front().implementation_ref = "fictional";
+            request.resolved_spawn_plan.resolved_capabilities.front().implementation_ref =
+                "fictional";
+        }
+        SUBCASE("authored capability dependency is not silently dropped") {
+            request.capability_bundle.capabilities.front().requires_capability_ids = {"missing"};
+            request.resolved_spawn_plan.resolved_capabilities.front().requires_capability_ids =
+                {"missing"};
+        }
+        SUBCASE("unknown native mechanism") {
+            runtime::platform_capabilities::MechanismBindingDescriptor binding;
+            binding.binding_id = "unadmitted-binding";
+            binding.graph_id = "unadmitted-graph";
+            binding.graph_identity_digest = std::string(64, 'a');
+            binding.parameter_overrides_sha256 = std::string(64, 'b');
+            binding.identity_digest = std::string(64, 'c');
+            request.resolved_spawn_plan.mechanism_bindings = {binding};
+        }
+
+        CHECK_THROWS_AS(runtime.spawn_typed_platform_unit(request), PlatformSpawnAdmissionError);
+        CHECK(runtime.batch_healthy());
+        CHECK(runtime.batch_generation() == generation);
+        CHECK(lease.world().get<StableIdentityState>()->next_serial == next_serial);
+        CHECK_FALSE(lease.world()
+                        .lookup("__echelon_forge_transfer_reflection_spawn_reservation")
+                        .is_valid());
+        // No mutation hook runs during rejected preflight; a later valid spawn
+        // still succeeds without episode reset and receives the first serial.
+        const auto entity_id =
+            runtime.spawn_typed_platform_unit(owner_backed_typed_request(runtime));
+        REQUIRE(entity_id != 0);
+        CHECK(lease.world().entity(entity_id).get<StableEntitySerial>()->value == next_serial);
+    }
+
+    TEST_CASE("admission exception from a post-spawn callback still poisons the batch") {
+        using runtime::platform_capabilities::PlatformSpawnAdmissionError;
+        WorldBatchRuntime runtime(1);
+        auto request = owner_backed_typed_request(runtime);
+        WorldBatchRuntimeTestAccess::set_mutation_hook(
+            runtime, [] { throw PlatformSpawnAdmissionError("wrong-phase admission exception"); });
+        CHECK_THROWS_AS(runtime.spawn_typed_platform_unit(request), std::runtime_error);
+        CHECK_FALSE(runtime.batch_healthy());
+        CHECK_THROWS_AS(runtime.step_batch(), std::logic_error);
+        WorldBatchRuntimeTestAccess::set_mutation_hook(runtime, {});
+    }
+
+    TEST_CASE("maintained typed materialization preserves default state and agent command link") {
+        WorldBatchRuntime typed(1);
+        WorldBatchRuntime legacy(1);
+        auto request = owner_backed_typed_request(typed);
+        request.is_agent = true;
+        request.x = 15.0;
+        request.vx = 20.0;
+        const auto typed_id = typed.spawn_typed_platform_unit(request);
+        const auto legacy_entity = legacy.world_raw_quarantine(0).spawn_unit(
+            request.side, request.source_type_name, request.x, request.y, request.z,
+            request.heading, request.pitch, request.roll, request.vx, request.vy, request.vz);
+        REQUIRE(typed_id != 0);
+        REQUIRE(legacy_entity.is_valid());
+        auto &typed_kernel = typed.world_raw_quarantine(0);
+        CHECK(typed_kernel.has_command_link(typed_id));
+        WorldEntityKinematics actual{}, expected{};
+        REQUIRE(typed.try_get_entity_kinematics({0, typed_id}, &actual));
+        REQUIRE(legacy.try_get_entity_kinematics({0, legacy_entity.id()}, &expected));
+        CHECK(actual.x == expected.x);
+        CHECK(actual.z == expected.z);
+        CHECK(actual.vx == expected.vx);
+        CHECK(typed_kernel.executable_composition_graph_sha256() ==
+              legacy.world_raw_quarantine(0).executable_composition_graph_sha256());
     }
 
     TEST_CASE("complete world setup with missing wind resets calm") {

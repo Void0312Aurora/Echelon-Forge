@@ -151,7 +151,11 @@ FlecsCpuBackend::setup(const runtime::backend::SetupRequest &request) {
         if (typed_spawn->request == nullptr) {
             throw std::invalid_argument("backend typed platform spawn request is missing");
         }
-        result.entity_ids.push_back(runtime_.spawn_typed_platform_unit(*typed_spawn->request));
+        try {
+            result.entity_ids.push_back(runtime_.spawn_typed_platform_unit(*typed_spawn->request));
+        } catch (const runtime::platform_capabilities::PlatformSpawnAdmissionError &error) {
+            result.typed_spawn_rejection_reason = error.what();
+        }
         return result;
     }
     throw std::invalid_argument("unknown backend setup operation");

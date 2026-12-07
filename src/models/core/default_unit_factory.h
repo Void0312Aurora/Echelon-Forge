@@ -664,6 +664,20 @@ class DefaultUnitFactory : public IUnitFactory {
             return flecs::entity::null();
         }
 
+        return materialize_spawn_plan(ecs, resolved_spawn_plan, params);
+    }
+
+    flecs::entity spawn(flecs::world &ecs, const AdmittedSpawnPlan &admission,
+                        const SpawnParams &params) override {
+        require_admission_owner(admission);
+        return materialize_spawn_plan(ecs, admission.plan(), params);
+    }
+
+  private:
+    flecs::entity materialize_spawn_plan(flecs::world &ecs,
+                                         const ResolvedPlatformSpawnPlan &resolved_spawn_plan,
+                                         const SpawnParams &params) {
+        const auto &unit_name = resolved_spawn_plan.source_type_name;
         auto it = definitions_.find(unit_name);
         if (it == definitions_.end()) {
             spdlog::error("Spawn gate admitted type_name {} but definition lookup failed during "
@@ -730,6 +744,7 @@ class DefaultUnitFactory : public IUnitFactory {
         return e;
     }
 
+  public:
     bool load_definitions(const std::string &path, std::string *error) override {
         std::vector<UnitDefinition> loaded;
         if (!load_unit_definitions_json(path, loaded, error)) {

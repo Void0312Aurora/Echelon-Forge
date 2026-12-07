@@ -153,6 +153,28 @@ Port, state and clock semantics follow the [mechanism ports ADR](typed_mechanism
 Coordinate contribution-manifest changes with #392; derive structural invariants
 from the admitted registry without removing frozen-profile identity checks.
 
+### Typed materialization preflight (P3 prerequisite)
+
+Both typed facade setup surfaces and direct native typed setup carry the supplied
+resolved plan to the existing factory. Serialized `admitted` flags and content
+digests are claims, not native execution authority. The factory compares the
+complete capability semantics with its actual selected definition and issues an
+owner-local immutable snapshot; preflight and consumption remain inside one
+kernel composition operation. Content definition references retain their P2
+provenance meaning: this capability comparison does not attest that a content
+digest identifies the currently loaded native definition.
+
+Expected typed preflight rejection occurs before entity reservation or stable
+serial allocation and leaves the batch healthy. Once materialization begins,
+factory, observer and callback failures retain the existing batch fault fence,
+including an admission-error type thrown in that later phase. Facade setup may
+already have reset or populated the world before checking each typed request;
+this is not an all-or-nothing world setup guarantee.
+
+Nonempty mechanism bindings remain fail-closed until their implementations,
+parameters, dependencies, scheduler lowering and publication are owner-admitted.
+This prerequisite is not evidence of native mechanism execution or P3 completion.
+
 ### Migration and admission sequence
 
 1. Review these three coordinated standards (P0).

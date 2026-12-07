@@ -217,6 +217,77 @@ def test_typed_platform_spawn_request_fails_closed_for_missing_fields() -> None:
   assert result.rejection_reason == "typed_platform_spawn_evidence_required"
 
 
+def _owner_backed_request(*, projected: bool) -> object:
+  runtime = ef_py.WorldBatchRuntime(1)
+  plan = runtime.resolve_factory_platform_spawn_plan(0, "Aircraft")
+  plan.source_request_kind = "typed_platform_request"
+  plan.materialization_strategy = "resolved_spawn_plan_bridge"
+  plan.type_name_projection_preserved = projected
+  bundle = ef_py.CapabilityBundle()
+  bundle.bundle_id = plan.capability_bundle_id
+  bundle.source_type_name = plan.source_type_name
+  bundle.capabilities = plan.resolved_capabilities
+  bundle.template_evidence_ref = plan.template_evidence_ref
+  bundle.evidence_refs = plan.evidence_refs
+  bundle.type_name_projection_preserved = projected
+  request = ef_py.TypedPlatformSpawnRequest()
+  request.request_id = "native-owner-backed"
+  request.source_type_name = "Aircraft"
+  request.capability_bundle = bundle
+  request.resolved_spawn_plan = plan
+  request.type_name_projection_preserved = projected
+  request.facade_evidence_refs = ["fixture:native-owner-backed"]
+  request.is_agent = True
+  request.z = 1200.0
+  request.vx = 100.0
+  return request
+
+
+@pytest.mark.parametrize("projected", [True, False])
+def test_facade_typed_surfaces_consume_native_owner_qualified_plans(projected: bool) -> None:
+  request = _owner_backed_request(projected=projected)
+  setup = ef_py.BatchWorldSetupRequest()
+  setup.typed_platform_spawn_requests = [request]
+  runtime = ef_py.RuntimeFacade(1)
+  result = runtime.apply_world_setup(setup).typed_platform_spawn_results[0]
+
+  assert result.admitted
+  assert result.materialized
+  assert not result.fail_closed
+  assert result.entity_id != 0
+  assert runtime.batch_failure_status().healthy
+
+
+@pytest.mark.parametrize("projected", [True, False])
+def test_facade_rejects_self_consistent_but_fictional_native_capability(projected: bool) -> None:
+  request = _owner_backed_request(projected=projected)
+  # Both DTOs agree. Structural qualification alone must not authorize a
+  # factory implementation absent from the native definition.
+  request.capability_bundle.capabilities[0].implementation_ref = "fictional.native-model"
+  request.resolved_spawn_plan.resolved_capabilities[0].implementation_ref = "fictional.native-model"
+  setup = ef_py.BatchWorldSetupRequest()
+  setup.typed_platform_spawn_requests = [request]
+  runtime = ef_py.RuntimeFacade(1)
+  result = runtime.apply_world_setup(setup).typed_platform_spawn_results[0]
+
+  assert not result.admitted
+  assert not result.materialized
+  assert result.fail_closed
+  assert result.entity_id == 0
+  assert result.rejection_reason == "typed_platform_spawn_resolved_plan_invalid"
+  assert any("factory_semantics_mismatch" in error for error in result.errors)
+  assert runtime.batch_failure_status().healthy
+
+
+def test_native_definition_reference_is_content_provenance_not_an_admission_token() -> None:
+  request = _owner_backed_request(projected=False)
+  request.resolved_spawn_plan.resolved_platform_definition_ref = "Aircraft#content-owner-digest"
+  setup = ef_py.BatchWorldSetupRequest()
+  setup.typed_platform_spawn_requests = [request]
+  result = ef_py.RuntimeFacade(1).apply_world_setup(setup).typed_platform_spawn_results[0]
+  assert result.admitted and result.materialized
+
+
 @pytest.mark.parametrize("field,value", [
   ("implementation_ref", "drifted"),
   ("capability_type", "drifted"),

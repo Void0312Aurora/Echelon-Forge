@@ -16,6 +16,7 @@
 #include "runtime/providers/default_simulation_provider_catalog.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
+#include "runtime/contracts/world_batch_contracts.h"
 #include "systems/domains/ground/movement_effects.h"
 
 #include <spdlog/spdlog.h>
@@ -24,6 +25,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -287,52 +289,88 @@ flecs::entity SimulationKernel::spawn_unit(Side side, const std::string &unit_na
                                            double roll, double vx, double vy, double vz) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("spawn_unit");
-    world_state_mutated_ = true;
     IUnitFactory *factory = unit_factory();
     if (factory == nullptr) {
         spdlog::error("Unit factory not set; cannot spawn unit.");
         return flecs::entity::null();
     }
 
-    // Optional: Check existence first or trust spawn to handle it.
-    // The factory->spawn is responsible for lookup now.
     SpawnParams params{side, x, y, z, heading, pitch, roll, vx, vy, vz};
-    auto reserved_spawn_entity = ecs.lookup(kTransferReflectionSpawnReservation);
-    const bool created_reservation = !reserved_spawn_entity.is_valid();
-    if (created_reservation) {
-        reserved_spawn_entity = ecs.entity();
-        reserved_spawn_entity.set_name(kTransferReflectionSpawnReservation);
+    return materialize_unit([&] { return factory->spawn(ecs, unit_name, params); });
+}
+
+flecs::entity
+SimulationKernel::spawn_typed_platform_unit(const TypedPlatformSpawnRequest &request) {
+    using runtime::platform_capabilities::PlatformSpawnAdmissionError;
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("spawn_typed_platform_unit");
+    const auto surface = classify_typed_platform_spawn_setup_surface(request);
+    const auto validation = surface.maintained_typed_setup
+                                ? validate_maintained_typed_platform_spawn_request(request)
+                                : validate_typed_platform_spawn_request(request);
+    if (!validation.valid) {
+        throw PlatformSpawnAdmissionError(validation.rejection_reason);
     }
-    auto e = factory->spawn(ecs, unit_name, params);
-    if (e.is_valid()) {
-        if (e.id() == reserved_spawn_entity.id()) {
-            ecs_set_name(ecs.c_ptr(), e.id(), nullptr);
-        } else if (ecs_is_alive(ecs.c_ptr(), reserved_spawn_entity.id())) {
+    const double values[] = {request.x,    request.y,  request.z,  request.heading, request.pitch,
+                             request.roll, request.vx, request.vy, request.vz};
+    if (!std::all_of(std::begin(values), std::end(values),
+                     [](double value) { return std::isfinite(value); })) {
+        throw PlatformSpawnAdmissionError("typed_platform_spawn_nonfinite_placement");
+    }
+    IUnitFactory *factory = unit_factory();
+    if (factory == nullptr) {
+        throw PlatformSpawnAdmissionError("resolved_spawn_plan_unit_factory_unavailable");
+    }
+    const auto admission = factory->admit_spawn_plan(request.resolved_spawn_plan);
+    const SpawnParams params{request.side,  request.x,    request.y,  request.z,  request.heading,
+                             request.pitch, request.roll, request.vx, request.vy, request.vz};
+    return materialize_unit([&] { return factory->spawn(ecs, admission, params); });
+}
+
+flecs::entity SimulationKernel::materialize_unit(const std::function<flecs::entity()> &spawn) {
+    using runtime::platform_capabilities::PlatformSpawnAdmissionError;
+    try {
+        world_state_mutated_ = true;
+        auto reserved_spawn_entity = ecs.lookup(kTransferReflectionSpawnReservation);
+        const bool created_reservation = !reserved_spawn_entity.is_valid();
+        if (created_reservation) {
+            reserved_spawn_entity = ecs.entity();
+            reserved_spawn_entity.set_name(kTransferReflectionSpawnReservation);
+        }
+        auto e = spawn();
+        if (e.is_valid()) {
+            if (e.id() == reserved_spawn_entity.id()) {
+                ecs_set_name(ecs.c_ptr(), e.id(), nullptr);
+            } else if (ecs_is_alive(ecs.c_ptr(), reserved_spawn_entity.id())) {
+                reserved_spawn_entity.destruct();
+            }
+            e.add<SimObject>(); // Tag for cleanup
+            // Factory-owned ChildOf descendants (for example an embarked helo)
+            // are part of the native ECS truth closure.  Tag them after the
+            // factory returns so the same world/type registration is used as the
+            // parent and the transfer query cannot lose their state.
+            std::vector<ecs_entity_t> descendants;
+            e.children([&](flecs::entity child) { descendants.push_back(child.id()); });
+            for (std::size_t index = 0; index < descendants.size(); ++index) {
+                auto descendant = ecs.entity(descendants[index]);
+                descendant.children([&](flecs::entity child) {
+                    if (std::find(descendants.begin(), descendants.end(), child.id()) ==
+                        descendants.end()) {
+                        descendants.push_back(child.id());
+                    }
+                });
+                descendant.add<SimObject>();
+            }
+        }
+        if (!e.is_valid() && created_reservation &&
+            ecs_is_alive(ecs.c_ptr(), reserved_spawn_entity.id())) {
             reserved_spawn_entity.destruct();
         }
-        e.add<SimObject>(); // Tag for cleanup
-        // Factory-owned ChildOf descendants (for example an embarked helo)
-        // are part of the native ECS truth closure.  Tag them after the
-        // factory returns so the same world/type registration is used as the
-        // parent and the transfer query cannot lose their state.
-        std::vector<ecs_entity_t> descendants;
-        e.children([&](flecs::entity child) { descendants.push_back(child.id()); });
-        for (std::size_t index = 0; index < descendants.size(); ++index) {
-            auto descendant = ecs.entity(descendants[index]);
-            descendant.children([&](flecs::entity child) {
-                if (std::find(descendants.begin(), descendants.end(), child.id()) ==
-                    descendants.end()) {
-                    descendants.push_back(child.id());
-                }
-            });
-            descendant.add<SimObject>();
-        }
+        return e;
+    } catch (const PlatformSpawnAdmissionError &error) {
+        // Even this exception type is a fault once reservation/mutation began.
+        std::throw_with_nested(std::runtime_error(error.what()));
     }
-    if (!e.is_valid() && created_reservation &&
-        ecs_is_alive(ecs.c_ptr(), reserved_spawn_entity.id())) {
-        reserved_spawn_entity.destruct();
-    }
-    return e;
 }
 
 void SimulationKernel::clear_zones() {
