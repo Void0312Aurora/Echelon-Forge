@@ -154,6 +154,33 @@ def test_entity_mechanism_binding_descriptor_is_explicit_and_not_silently_ignore
   assert result.rejection_reason == "typed_platform_spawn_resolved_plan_invalid"
   assert any("mechanism execution" in error for error in result.errors)
 
+  # Both public setup surfaces must reject the unadmitted descriptor rather
+  # than silently materialize a default entity without its declared binding.
+  for projected in (True, False):
+    request.type_name_projection_preserved = projected
+    request.capability_bundle.type_name_projection_preserved = projected
+    request.resolved_spawn_plan.type_name_projection_preserved = projected
+    setup = ef_py.BatchWorldSetupRequest()
+    setup.seeds = [123]
+    setup.time_steps = [0.05]
+    setup.typed_platform_spawn_requests = [request]
+
+    outcome = ef_py.RuntimeFacade(1).apply_world_setup(setup)
+
+    assert not list(outcome.entity_ids)
+    assert len(outcome.typed_platform_spawn_results) == 1
+    rejected = outcome.typed_platform_spawn_results[0]
+    assert rejected.setup_surface == (
+      "mixed_typed_setup_type_name_projection_bridge" if projected else "maintained_typed_setup"
+    )
+    assert rejected.request_id == request.request_id
+    assert not rejected.admitted
+    assert not rejected.materialized
+    assert rejected.fail_closed
+    assert rejected.entity_id == 0
+    assert rejected.rejection_reason == "typed_platform_spawn_resolved_plan_invalid"
+    assert any("mechanism execution" in error for error in rejected.errors)
+
   malformed = _valid_typed_platform_spawn_request()
   bad_binding = ef_py.MechanismBindingDescriptor()
   bad_binding.binding_id = "entity.aero"
