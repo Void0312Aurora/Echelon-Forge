@@ -58,11 +58,12 @@ def _active_paths(paths: list[str]) -> list[str]:
   return [path for path in paths if not _is_archive_path(path)]
 
 
-def _load_pytest_smoke_files(root: Path, suite_path: Path) -> tuple[set[str], int]:
+def load_pytest_smoke_files(root: Path, suite_path: Path) -> tuple[set[str], int]:
   path = _repo_path(suite_path, root)
-  if not path.exists():
+  try:
+    manifest = load_pytest_suite_manifest(path, root, allow_empty=True)
+  except FileNotFoundError:
     return set(), 0
-  manifest = load_pytest_suite_manifest(path, root, allow_empty=True)
   files = {pytest_entry_path(entry.raw) for entry in manifest.entries}
   return files, len(manifest.entries)
 
@@ -332,7 +333,7 @@ def build_audit(
   if test_files is None:
     test_files = _git_ls_files(root, "tests")
   active_files = _active_paths(test_files)
-  pytest_smoke_files, pytest_smoke_entries = _load_pytest_smoke_files(
+  pytest_smoke_files, pytest_smoke_entries = load_pytest_smoke_files(
     root, pytest_smoke_suite
   )
   contract_smoke_specs = _load_contract_smoke_specs(root, contract_smoke_suite)

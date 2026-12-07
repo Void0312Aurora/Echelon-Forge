@@ -24,9 +24,10 @@ _ARTIFACT_ALIASES = {
 
 
 def _repo_relative(path: Path) -> str | None:
+    resolved = path.resolve()
     try:
-        return path.resolve().relative_to(_REPO_ROOT).as_posix()
-    except Exception:
+        return resolved.relative_to(_REPO_ROOT).as_posix()
+    except ValueError:
         return None
 
 

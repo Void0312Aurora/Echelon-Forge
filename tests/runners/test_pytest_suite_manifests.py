@@ -5,10 +5,11 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from tools.runners import run_pytest_suite, run_scenario_contract
+from python.testing.suite_manifest import resolve_pytest_entry
+from tools.runners import run_scenario_contract
 
 
-REPO_ROOT = Path(run_pytest_suite.REPO_ROOT)
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTEST_SUITE_MANIFESTS = (
   REPO_ROOT / "tests" / "smoke" / "ci_smoke_suite.json",
   REPO_ROOT / "tests" / "suites" / "architecture_guard_suite.json",
@@ -34,7 +35,7 @@ def test_pytest_suite_manifest_entries_resolve_to_existing_base_paths() -> None:
       assert isinstance(entry, str) and entry.strip(), (
         f"{manifest_path} contains an invalid pytest entry: {entry!r}"
       )
-      _, check_path = run_pytest_suite._resolve_pytest_entry(entry)
+      check_path = resolve_pytest_entry(entry, REPO_ROOT).check_path
       assert Path(check_path).exists(), (
         f"{manifest_path} contains a stale pytest entry: {entry}"
       )
@@ -81,7 +82,7 @@ def test_ci_smoke_uses_explicit_files_or_nodeids_not_directories() -> None:
   entries = _load_json(PYTEST_SUITE_MANIFESTS[0])["paths"]
   directory_entries = []
   for entry in entries:
-    _, check_path = run_pytest_suite._resolve_pytest_entry(entry)
+    check_path = resolve_pytest_entry(entry, REPO_ROOT).check_path
     if Path(check_path).is_dir():
       directory_entries.append(entry)
 

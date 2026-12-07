@@ -54,12 +54,14 @@
     "tests/architecture/information_state/test_g4_consumer_classification.py",
     "tests/architecture/tasking_contracts/test_tasking_contracts_boundary.py",
     "tests/architecture/tasking_contracts/test_scenario_loader_runtime_contract.py",
+    "tests/runtime/core/test_runtime_bootstrap_import_plan_cache.py",
     "tests/runtime/core/test_env_config.py",
     "tests/runtime/core/test_explicit_build_dir_fail_closed.py",
     "tests/runtime/core/test_kernel_observation_sanity.py",
     "tests/runtime/core/test_mass_component_boundary.py",
     "tests/runtime/core/test_runtime_teardown_stability.py",
     "tests/runtime/core/test_scalar_helper_owners.py",
+    "tests/runtime/core/test_scalar_coercion.py",
     "tests/runtime/core/test_world_setup_facade_contracts.py",
     "tests/runtime/bindings/test_bindings_command_surface.py",
     "tests/runtime/bindings/test_bindings_policy_surface.py",
@@ -99,6 +101,7 @@
     "tests/runners/test_pytest_suite_manifests.py::test_no_capitalized_archive_dir_under_contracts",
     "tests/runners/test_pytest_suite_manifests.py::test_ci_smoke_uses_explicit_files_or_nodeids_not_directories",
     "tests/runners/test_pytest_suite_manifests.py::test_architecture_tier_suites_partition_the_architecture_test_files",
+    "tests/runners/test_audit_test_system.py",
     "tests/runners/test_ci_lane_manifest.py",
     "tests/runners/test_suite_manifest.py",
     "tests/runners/test_run_pytest_suite.py",
@@ -118,6 +121,7 @@
     "tests/world_batch/test_world_batch_runtime_surface.py",
     "tests/world_batch/test_batch_scenario_runtime.py",
     "tests/scenario/test_scenario_side_validation.py",
+    "tests/support/test_artifact_paths.py",
     "tests/scenario/test_scenario_surface_validation.py"
   ]
 }

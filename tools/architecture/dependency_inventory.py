@@ -11,11 +11,12 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from tools.architecture import cmake_target_graph, cpp_include_graph
+from tools.architecture.graph_algorithms import strongly_connected_components
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_ROOTS = ("python", "gym_envs", "_world_model_train_impl", "tests", "tools", "examples", "scripts")
@@ -172,46 +173,6 @@ def build_inventory(root: Path = REPO_ROOT) -> Inventory:
     cmake_edges=cmake_edges,
     unresolved_python_imports=unresolved,
   )
-
-
-def strongly_connected_components(edges: tuple[DependencyEdge, ...]) -> list[list[str]]:
-  graph: dict[str, set[str]] = defaultdict(set)
-  for edge in edges:
-    graph[edge.source].add(edge.target)
-  index = 0
-  indices: dict[str, int] = {}
-  lowlinks: dict[str, int] = {}
-  stack: list[str] = []
-  active: set[str] = set()
-  components: list[list[str]] = []
-
-  def visit(node: str) -> None:
-    nonlocal index
-    indices[node] = lowlinks[node] = index
-    index += 1
-    stack.append(node)
-    active.add(node)
-    for target in sorted(graph[node]):
-      if target not in indices:
-        visit(target)
-        lowlinks[node] = min(lowlinks[node], lowlinks[target])
-      elif target in active:
-        lowlinks[node] = min(lowlinks[node], indices[target])
-    if lowlinks[node] == indices[node]:
-      component: list[str] = []
-      while True:
-        member = stack.pop()
-        active.remove(member)
-        component.append(member)
-        if member == node:
-          break
-      if len(component) > 1:
-        components.append(sorted(component))
-
-  for node in sorted(graph):
-    if node not in indices:
-      visit(node)
-  return sorted(components)
 
 
 def summary(inventory: Inventory) -> dict[str, object]:

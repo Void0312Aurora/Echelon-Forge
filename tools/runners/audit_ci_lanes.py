@@ -47,34 +47,24 @@ def _required_string(payload: dict[str, Any], key: str, path: Path) -> str:
   return value.strip()
 
 
-def _workflow_job_ids(workflow: Path) -> set[str]:
+def _workflow_sections(workflow: Path) -> tuple[set[str], dict[str, str]]:
+  """Read the repository's indented workflow format once per audit."""
   text = workflow.read_text(encoding="utf-8")
   try:
     jobs_text = text.split("\njobs:", 1)[1]
   except IndexError as exc:
     raise CiLaneAuditError(f"workflow has no jobs section: {workflow}") from exc
-  return set(re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", jobs_text, re.MULTILINE))
-
-
-def _workflow_job_text(workflow: Path, job: str) -> str:
-  text = workflow.read_text(encoding="utf-8")
-  jobs_text = text.split("\njobs:", 1)[1]
-  match = re.search(
-    rf"(?ms)^  {re.escape(job)}:\s*\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)",
+  jobs = {}
+  for match in re.finditer(
+    r"(?ms)^  (?P<job>[A-Za-z0-9_-]+):\s*\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)",
     jobs_text,
-  )
-  if match is None:
-    raise CiLaneAuditError(f"workflow job not found: {workflow}::{job}")
-  return match.group("body")
-
-
-def _workflow_events(workflow: Path) -> set[str]:
-  text = workflow.read_text(encoding="utf-8")
-  match = re.search(r"(?ms)^on:\s*\n(?P<body>.*?)(?=^jobs:\s*$)", text)
+  ):
+    jobs.setdefault(match.group("job"), match.group("body"))
+  match = re.search(r"(?ms)^on:[ \t]*\n(?P<body>.*?)(?=^[A-Za-z0-9_-]+:|\Z)", text)
   if match is None:
     raise CiLaneAuditError(f"workflow has no on section: {workflow}")
-  event_text = match.group("body")
-  return set(re.findall(r"^  ([A-Za-z0-9_-]+):", event_text, re.MULTILINE))
+  events = set(re.findall(r"^  ([A-Za-z0-9_-]+):", match.group("body"), re.MULTILINE))
+  return events, jobs
 
 
 def _entry_base(entry: str) -> str:
@@ -107,6 +97,7 @@ def build_report(*, root: Path = REPO_ROOT, manifest_path: Path = LANE_MANIFEST)
   if not isinstance(lanes, list) or not lanes:
     raise CiLaneAuditError(f"{manifest} must contain a non-empty lanes list")
 
+  workflow_sections: dict[Path, tuple[set[str], dict[str, str]]] = {}
   lane_rows: list[dict[str, Any]] = []
   seen_ids: set[str] = set()
   seen_jobs: dict[tuple[str, str], str] = {}
@@ -130,8 +121,10 @@ def build_report(*, root: Path = REPO_ROOT, manifest_path: Path = LANE_MANIFEST)
     jobs = lane.get("jobs")
     if not isinstance(jobs, list) or not jobs or not all(isinstance(job, str) and job.strip() for job in jobs):
       raise CiLaneAuditError(f"lane {lane_id} must declare a non-empty jobs list")
-    workflow_jobs = _workflow_job_ids(workflow)
-    missing_jobs = sorted(set(jobs) - workflow_jobs)
+    if workflow not in workflow_sections:
+      workflow_sections[workflow] = _workflow_sections(workflow)
+    workflow_events, workflow_jobs = workflow_sections[workflow]
+    missing_jobs = sorted(set(jobs) - workflow_jobs.keys())
     if missing_jobs:
       raise CiLaneAuditError(
         f"lane {lane_id} references missing jobs in {workflow}: {missing_jobs}"
@@ -139,7 +132,7 @@ def build_report(*, root: Path = REPO_ROOT, manifest_path: Path = LANE_MANIFEST)
     events = lane.get("trigger_events")
     if not isinstance(events, list) or not events or not all(isinstance(event, str) for event in events):
       raise CiLaneAuditError(f"lane {lane_id} must declare trigger_events")
-    missing_events = sorted(set(events) - _workflow_events(workflow))
+    missing_events = sorted(set(events) - workflow_events)
     if missing_events:
       raise CiLaneAuditError(
         f"lane {lane_id} references missing workflow events in {workflow}: {missing_events}"
@@ -190,7 +183,7 @@ def build_report(*, root: Path = REPO_ROOT, manifest_path: Path = LANE_MANIFEST)
     if lane_id == "research" and selected_ctest_labels:
       raise CiLaneAuditError("research compile-only lane must not select CTest labels")
     for job in jobs:
-      job_text = _workflow_job_text(workflow, job)
+      job_text = workflow_jobs[job]
       if not re.search(rf"(?m)^    runs-on:\s*{re.escape(lane_metadata['runner'])}\s*$", job_text):
         raise CiLaneAuditError(f"lane {lane_id} runner does not match workflow job {job}")
       if not re.search(rf"(?m)^    timeout-minutes:\s*{timeout}\s*$", job_text):
