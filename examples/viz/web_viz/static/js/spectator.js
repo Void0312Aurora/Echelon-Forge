@@ -7,7 +7,7 @@
 import { dom } from './dom.js';
 import { vizState } from './store.js';
 import { i18n } from './i18n.js';
-import { setFocus, isStowedInventoryUnit, updateFocusedTelemetry, renderUnitList } from './ui-shell.js';
+import { isStowedInventoryUnit } from './ui-shell.js';
 import { requestTacticalDraw } from './tactical-map.js';
 
 const MAX_REPLAY_FRAMES = 1800;
@@ -72,7 +72,7 @@ export function resetSpectatorState() {
     sp.prevUnitSnapshot = new Map();
     sp.prevMissileIds = new Set();
     sp.lastRenderedLogKey = '';
-    sp.lastRenderedMarkerCount = -1;
+    sp.lastRenderedMarkerKey = '';
     renderSpectatorUI(null);
 }
 
@@ -185,6 +185,8 @@ function pushEvent(ev) {
     if (sp.events.length > MAX_COMBAT_EVENTS) {
         sp.events.shift();
     }
+    sp.lastRenderedLogKey = '';
+    sp.lastRenderedMarkerKey = '';
 }
 
 /**
@@ -207,18 +209,22 @@ export function recordSpectatorFrame(state) {
     sp.frames.push(state);
     if (sp.frames.length > MAX_REPLAY_FRAMES) {
         sp.frames.shift();
+        sp.events = sp.events.filter((ev) => ev.frameIndex > 0);
         for (const ev of sp.events) {
-            ev.frameIndex = Math.max(0, ev.frameIndex - 1);
+            ev.frameIndex -= 1;
         }
-        if (sp.replayIndex > 0) sp.replayIndex -= 1;
+        sp.lastRenderedLogKey = '';
+        sp.lastRenderedMarkerKey = '';
+        if (sp.scrubbing && sp.replayIndex === 0) {
+            // A selected frame that no longer exists must not silently change.
+            sp.scrubbing = false;
+        } else if (sp.replayIndex > 0) {
+            sp.replayIndex -= 1;
+        }
     }
 
-    if (!sp.scrubbing) {
-        sp.replayIndex = sp.frames.length - 1;
-        renderSpectatorUI(state);
-    } else {
-        renderTimelineChrome(sp.frames[sp.replayIndex] || state);
-    }
+    if (!sp.scrubbing) sp.replayIndex = sp.frames.length - 1;
+    renderSpectatorUI(state);
 }
 
 export function jumpToReplayIndex(index) {
@@ -227,21 +233,8 @@ export function jumpToReplayIndex(index) {
     const clamped = Math.max(0, Math.min(sp.frames.length - 1, Math.round(index)));
     sp.replayIndex = clamped;
     sp.scrubbing = clamped < sp.frames.length - 1;
-    const frame = sp.frames[clamped];
-    if (!frame) return;
-    vizState.lastTacticalState = frame;
-    vizState.simTime = Number(frame.tick || 0);
-    if (dom.telemetryTime) {
-        dom.telemetryTime.innerText = `${vizState.simTime.toFixed(2)} s`;
-    }
-    const focused = Array.isArray(frame.units)
-        ? frame.units.find((u) => Number(u.id) === Number(vizState.focusedId))
-        : null;
-    if (focused) {
-        updateFocusedTelemetry(focused);
-    }
-    requestTacticalDraw();
-    renderSpectatorUI(frame);
+    // History selection is local to the timeline and event list.
+    renderSpectatorUI(sp.frames[sp.frames.length - 1]);
 }
 
 export function snapToLive() {
@@ -252,10 +245,12 @@ export function snapToLive() {
     }
 }
 
-export function renderSpectatorUI(frame) {
-    renderForceBalance(frame);
-    renderTimelineChrome(frame);
-    renderCombatLog(frame);
+export function renderSpectatorUI(liveFrame) {
+    const sp = vizState.spectator;
+    const previewFrame = sp.scrubbing ? sp.frames[sp.replayIndex] : liveFrame;
+    renderForceBalance(liveFrame);
+    renderTimelineChrome(previewFrame);
+    renderCombatLog(previewFrame);
 }
 
 function renderForceBalance(frame) {
@@ -293,7 +288,10 @@ function renderTimelineChrome(frame) {
     const maxTick = total > 0 ? Number(sp.frames[total - 1]?.tick || 0) : 0;
 
     if (dom.timelineReadout) {
-        dom.timelineReadout.textContent = `${formatClock(curTick)} / ${formatClock(maxTick)}`;
+        const clock = `${formatClock(curTick)} / ${formatClock(maxTick)}`;
+        dom.timelineReadout.textContent = sp.scrubbing
+            ? `${i18n('ui.historyPreview', 'History log preview; other panels live')} — ${clock}`
+            : clock;
     }
     const pct = total > 1 ? (curIdx / (total - 1)) * 100 : 0;
     if (dom.timelineFill) dom.timelineFill.style.width = `${pct}%`;
@@ -305,9 +303,10 @@ function renderTimelineChrome(frame) {
             : i18n('ui.live', 'LIVE');
     }
 
-    if (dom.timelineMarkers && sp.lastRenderedMarkerCount !== sp.events.length) {
-        sp.lastRenderedMarkerCount = sp.events.length;
-        dom.timelineMarkers.innerHTML = '';
+    const markerKey = `${total}|${vizState.uiLanguage}`;
+    if (dom.timelineMarkers && sp.lastRenderedMarkerKey !== markerKey) {
+        sp.lastRenderedMarkerKey = markerKey;
+        dom.timelineMarkers.replaceChildren();
         const denom = Math.max(1, total - 1);
         for (const ev of sp.events) {
             const tick = document.createElement('span');
@@ -316,8 +315,7 @@ function renderTimelineChrome(frame) {
             tick.title = `T+${ev.t.toFixed(1)}s — ${vizState.uiLanguage === 'zh' ? ev.zh : ev.en}`;
             tick.addEventListener('click', (e) => {
                 e.stopPropagation();
-                jumpToReplayIndex(ev.frameIndex);
-                if (ev.unitId) setFocus(ev.unitId);
+                if (sp.events.includes(ev)) jumpToReplayIndex(ev.frameIndex);
             });
             dom.timelineMarkers.appendChild(tick);
         }
@@ -337,7 +335,7 @@ function renderCombatLog(frame) {
     if (key === sp.lastRenderedLogKey) return;
     sp.lastRenderedLogKey = key;
 
-    container.innerHTML = '';
+    container.replaceChildren();
     if (visible.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'combat-log-empty';
@@ -351,13 +349,20 @@ function renderCombatLog(frame) {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = `combat-log-item type-${ev.type}`;
-        row.innerHTML = `<span class="combat-log-meta"><span class="combat-log-tag">${ev.type.toUpperCase()}</span><span>T+${ev.t.toFixed(1)}s</span></span><span class="combat-log-text"></span>`;
-        const textEl = row.querySelector('.combat-log-text');
-        if (textEl) textEl.textContent = vizState.uiLanguage === 'zh' ? ev.zh : ev.en;
+        const meta = document.createElement('span');
+        meta.className = 'combat-log-meta';
+        const tag = document.createElement('span');
+        tag.className = 'combat-log-tag';
+        tag.textContent = ev.type.toUpperCase();
+        const time = document.createElement('span');
+        time.textContent = `T+${ev.t.toFixed(1)}s`;
+        meta.append(tag, time);
+        const textEl = document.createElement('span');
+        textEl.className = 'combat-log-text';
+        textEl.textContent = vizState.uiLanguage === 'zh' ? ev.zh : ev.en;
+        row.append(meta, textEl);
         row.addEventListener('click', () => {
-            jumpToReplayIndex(ev.frameIndex);
-            if (ev.unitId) setFocus(ev.unitId);
-            renderUnitList();
+            if (sp.events.includes(ev)) jumpToReplayIndex(ev.frameIndex);
         });
         container.appendChild(row);
     }
@@ -384,7 +389,7 @@ export function initSpectatorControls() {
                 el.classList.toggle('active', el === btn);
             });
             sp.lastRenderedLogKey = '';
-            renderCombatLog(vizState.lastTacticalState);
+            renderSpectatorUI(sp.frames[sp.frames.length - 1]);
         });
     });
 

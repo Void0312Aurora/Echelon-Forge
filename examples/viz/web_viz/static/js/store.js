@@ -115,7 +115,7 @@ export const vizState = {
         prevUnitSnapshot: new Map(),
         prevMissileIds: new Set(),
         lastRenderedLogKey: '',
-        lastRenderedMarkerCount: -1,
+        lastRenderedMarkerKey: '',
     },
 
     // --- Keyboard input for the 3D free camera ---

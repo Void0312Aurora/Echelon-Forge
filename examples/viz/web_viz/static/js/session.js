@@ -360,10 +360,9 @@ export function initSession() {
             }
         });
 
-        if (!vizState.spectator.scrubbing) {
-            vizState.lastTacticalState = state;
-            requestTacticalDraw();
-        }
+        // History preview does not own shared live state.
+        vizState.lastTacticalState = state;
+        requestTacticalDraw();
         recordSpectatorFrame(state);
 
         Array.from(vizState.units.keys()).forEach((id) => {
