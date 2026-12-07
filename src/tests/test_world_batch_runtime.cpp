@@ -915,8 +915,8 @@ TEST_SUITE("world_batch_runtime") {
         }
         SUBCASE("authored capability dependency is not silently dropped") {
             request.capability_bundle.capabilities.front().requires_capability_ids = {"missing"};
-            request.resolved_spawn_plan.resolved_capabilities.front().requires_capability_ids =
-                {"missing"};
+            request.resolved_spawn_plan.resolved_capabilities.front().requires_capability_ids = {
+                "missing"};
         }
         SUBCASE("unknown native mechanism") {
             runtime::platform_capabilities::MechanismBindingDescriptor binding;
