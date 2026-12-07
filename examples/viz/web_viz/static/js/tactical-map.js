@@ -62,6 +62,27 @@ function worldToViewport(vp, wx, wy) {
     };
 }
 
+// Fit, draw and hit-test the same display-eligible units. Raw state remains
+// global spectator data; these filters are not a server permission gate.
+function isUnitPlottedInPerspective(unit, state) {
+    if (String(unit?.type || '') === 'Missile'
+        && (vizState.spectator.perspective !== 'GOD' || !isTacticalDrawPhaseEnabled('weapons'))) {
+        return false;
+    }
+    return getUnitPerspectiveVisibility(unit, state).visible;
+}
+
+function isTruthTrailVisibleInPerspective(points) {
+    if (!Array.isArray(points) || points.length < 2 || String(points[0]?.type || '') === 'Missile') {
+        return false;
+    }
+    const mode = vizState.spectator.perspective;
+    if (mode === 'GOD') return true;
+    const side = mode === 'BLUE' ? 'Blue' : mode === 'RED' ? 'Red' : null;
+    // A current contact does not admit its previously unobserved truth path.
+    return side !== null && points.every((point) => point?.side === side);
+}
+
 function updateRecenterButton() {
     const button = dom.btnMapRecenter;
     if (!button) return;
@@ -89,6 +110,7 @@ function pickUnitAt(px, py) {
     let bestId = null;
     let bestDist = 20.0;
     for (const u of ordered) {
+        if (!isUnitPlottedInPerspective(u, state)) continue;
         const p = worldToViewport(vp, Number(u.x || 0), Number(u.y || 0));
         const dist = Math.hypot(p.x - px, p.y - py);
         if (dist < bestDist) {
@@ -506,9 +528,7 @@ export function drawTacticalView(state) {
     // Suppress the whole layer (including bounds and history) outside GOD.
     const showWeaponOverlays = vizState.spectator.perspective === 'GOD'
         && isTacticalDrawPhaseEnabled('weapons');
-    const plottedUnits = showWeaponOverlays
-        ? visibleUnits
-        : visibleUnits.filter((u) => String(u.type || '') !== 'Missile');
+    const plottedUnits = visibleUnits.filter((u) => isUnitPlottedInPerspective(u, renderState));
     const environmentEntries = getEnvironmentOverlayEntries();
 
     const width = tacticalCanvas.clientWidth || window.innerWidth;
@@ -546,8 +566,7 @@ export function drawTacticalView(state) {
     }
     if (isTacticalDrawPhaseEnabled('trails')) {
         tacticalTrailHistory.forEach((points) => {
-            const isMissileTrail = String(points?.[0]?.type || '') === 'Missile';
-            if (isMissileTrail) return;
+            if (!isTruthTrailVisibleInPerspective(points)) return;
             const step = Math.max(1, Math.floor(Math.max(1, points.length) / 180));
             for (let i = 0; i < points.length; i += step) {
                 minX = Math.min(minX, Number(points[i].x || 0));
@@ -823,7 +842,7 @@ export function drawTacticalView(state) {
 
     if (isTacticalDrawPhaseEnabled('trails')) {
         tacticalTrailHistory.forEach((points) => {
-            if (!Array.isArray(points) || points.length < 2 || String(points[0]?.type || '') === 'Missile') return;
+            if (!isTruthTrailVisibleInPerspective(points)) return;
             const step = Math.max(1, Math.floor(points.length / 260));
             tacticalCtx.strokeStyle = tacticalAffiliationStyle(points[0]?.side).trailStroke;
             tacticalCtx.lineWidth = 1.5;
