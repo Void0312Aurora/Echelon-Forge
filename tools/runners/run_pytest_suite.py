@@ -12,28 +12,10 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from python.runtime_bootstrap import ensure_repo_imports
-from python.testing.suite_manifest import (
-    load_pytest_suite_manifest,
-    load_suite_object,
-    resolve_pytest_entry,
-    resolve_repo_or_abs,
-)
+from python.testing.suite_manifest import load_pytest_suite_manifest
 
 
 ensure_repo_imports()
-
-
-def _resolve_repo_or_abs(path: str) -> str:
-    return resolve_repo_or_abs(path, REPO_ROOT)
-
-
-def _resolve_pytest_entry(entry: str) -> tuple[str, str]:
-    resolved = resolve_pytest_entry(entry, REPO_ROOT)
-    return resolved.resolved, resolved.check_path
-
-
-def _load_suite(path: str) -> dict[str, object]:
-    return load_suite_object(path)
 
 
 def build_deselect_expression(markers: Sequence[str]) -> str:

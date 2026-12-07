@@ -17,6 +17,16 @@ def _write_manifest(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
+def test_pytest_entry_accepts_repo_relative_file(tmp_path: Path) -> None:
+    existing = tmp_path / "test_example.py"
+    existing.touch()
+
+    entry = resolve_pytest_entry("test_example.py", tmp_path)
+
+    assert entry.resolved == entry.check_path == str(existing)
+    assert not entry.missing
+
+
 def test_pytest_manifest_preserves_nodeid_and_tracks_missing_entries(
     tmp_path: Path,
 ) -> None:
