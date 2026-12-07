@@ -6,14 +6,14 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
 from tools.runners import audit_test_system
-from python.testing.suite_manifest import load_pytest_suite_manifest, pytest_entry_path
+from python.testing.suite_manifest import parse_pytest_suite_manifest, pytest_entry_path
 
 
 REPORT_AUTHORITY = "derived_non_authoritative"
@@ -78,20 +78,21 @@ def _manifest_rows(
   root: Path,
   manifest_paths: Sequence[Path],
   live_files: set[str],
+  load_payload: Callable[[Path], dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
   rows: list[dict[str, Any]] = []
   path_index: dict[str, dict[str, Any]] = {}
 
   for manifest_path in manifest_paths:
     resolved_manifest = manifest_path if manifest_path.is_absolute() else root / manifest_path
-    payload = _load_json(resolved_manifest)
+    payload = load_payload(resolved_manifest)
     metadata = _metadata(payload, resolved_manifest)
     raw_paths = payload.get("paths")
     if not isinstance(raw_paths, list) or not raw_paths:
       raise AuthorityAuditError(f"{resolved_manifest} must contain a non-empty paths list")
 
     try:
-      manifest = load_pytest_suite_manifest(resolved_manifest, root)
+      manifest = parse_pytest_suite_manifest(payload, resolved_manifest, root)
     except (OSError, TypeError, ValueError) as exc:
       raise AuthorityAuditError(f"invalid pytest suite manifest {resolved_manifest}: {exc}") from exc
 
@@ -174,11 +175,12 @@ def _source_scan_row(stats: dict[str, Any]) -> dict[str, Any]:
 def _runner_manifest_rows(
   root: Path,
   manifest_paths: Sequence[Path],
+  load_payload: Callable[[Path], dict[str, Any]],
 ) -> list[dict[str, Any]]:
   rows: list[dict[str, Any]] = []
   for manifest_path in manifest_paths:
     resolved = manifest_path if manifest_path.is_absolute() else root / manifest_path
-    payload = _load_json(resolved)
+    payload = load_payload(resolved)
     metadata = _metadata(payload, resolved)
     if isinstance(payload.get("paths"), list):
       entry_kind = "pytest"
@@ -215,15 +217,24 @@ def build_inventory(
 ) -> dict[str, Any]:
   root = root.resolve()
   manifests = tuple(manifest_paths or DEFAULT_MANIFESTS)
+  payloads: dict[Path, dict[str, Any]] = {}
+
+  def load_payload(path: Path) -> dict[str, Any]:
+    key = path.resolve()
+    if key not in payloads:
+      payloads[key] = _load_json(path)
+    return payloads[key]
+
   runner_manifests = _runner_manifest_rows(
     root,
     tuple(manifest_paths) if manifest_paths is not None else DEFAULT_RUNNER_MANIFESTS,
+    load_payload,
   )
   live_files = {
     Path(path).as_posix()
     for path in (live_test_files if live_test_files is not None else _live_architecture_test_files(root))
   }
-  rows, _ = _manifest_rows(root, manifests, live_files)
+  rows, _ = _manifest_rows(root, manifests, live_files, load_payload)
   smoke_path = audit_test_system.DEFAULT_PYTEST_SMOKE_SUITE
   try:
     smoke_files, _ = audit_test_system.load_pytest_smoke_files(root, smoke_path)
@@ -250,7 +261,7 @@ def build_inventory(
   suite_rows = []
   for manifest_path in manifests:
     resolved = manifest_path if manifest_path.is_absolute() else root / manifest_path
-    payload = _load_json(resolved)
+    payload = load_payload(resolved)
     metadata = _metadata(payload, resolved)
     suite_rows.append(
       {

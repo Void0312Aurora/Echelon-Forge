@@ -203,3 +203,22 @@ def test_audits_reject_malformed_smoke_manifest(
     audit_test_system.build_audit(root=tmp_path, test_files=[test_path])
   with pytest.raises(audit_test_authority.AuthorityAuditError, match="invalid pytest smoke manifest"):
     audit_test_authority.build_inventory(root=tmp_path, manifest_paths=[manifest])
+
+
+def test_authority_reads_required_manifest_once(
+  tmp_path: Path, architecture_audit_fixture: tuple[str, Path], monkeypatch,
+) -> None:
+  _, manifest = architecture_audit_fixture
+  read_text = Path.read_text
+  reads = 0
+
+  def count_read(path, *args, **kwargs):
+    nonlocal reads
+    if path == manifest:
+      reads += 1
+    return read_text(path, *args, **kwargs)
+
+  monkeypatch.setattr(Path, "read_text", count_read)
+  report = audit_test_authority.build_inventory(root=tmp_path, manifest_paths=[manifest])
+  assert report["summary"]["architecture_test_files"] == 1
+  assert reads == 1
