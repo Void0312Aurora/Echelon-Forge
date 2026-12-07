@@ -238,7 +238,9 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
         CHECK(lease.world().id<reference::ThermalModel>() == reference_id);
     }
     SUBCASE("destroyed reference then default then regrown reference") {
-        { SimulationKernel reference(reference_manifest_json()); }
+        {
+            SimulationKernel reference(reference_manifest_json());
+        }
         SimulationKernel baseline;
         SimulationKernel reference(reference_manifest_json());
         check_common_identity(baseline, reference);
