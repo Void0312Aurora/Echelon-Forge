@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -105,3 +106,111 @@ def test_python_module_tool_falls_back_to_current_interpreter(
   command = measure_test_coverage._python_module_tool("gcovr")
 
   assert command == [sys.executable, "-m", "gcovr"]
+
+
+@pytest.mark.parametrize("covered_lines,expected", [(0, 1), (1, 0)])
+def test_python_coverage_executes_pytest_and_requires_source_hits(tmp_path, monkeypatch, covered_lines, expected):
+  selected = tmp_path / "test_example.py"
+  selected.write_text("def test_example():\n  assert True\n", encoding="utf-8")
+  calls = []
+
+  def run(cmd, **kwargs):
+    calls.append(cmd)
+    if "json" in cmd:
+      (tmp_path / "reports/python-coverage.json").write_text(
+        json.dumps({"totals": {"covered_lines": covered_lines}}), encoding="utf-8",
+      )
+    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+  monkeypatch.setattr(measure_test_coverage, "_module_available", lambda name: True)
+  monkeypatch.setattr(measure_test_coverage, "_run", run)
+  results = measure_test_coverage._python_coverage(
+    suite_path=None, output_dir=tmp_path / "reports", sources=["python"],
+    pytest_paths=[str(selected) + "::test_example"], pytest_args=["-ra"],
+  )
+
+  cmd = calls[0]
+  assert cmd[:4] == [sys.executable, "-m", "coverage", "run"]
+  assert cmd[6:] == ["-m", "pytest", "-q", str(selected) + "::test_example", "-ra"]
+  assert max(result["returncode"] for result in results) == expected
+
+
+def test_coverage_selection_modes_are_exclusive(monkeypatch):
+  monkeypatch.setattr(sys, "argv", [
+    "coverage", "--suite", "smoke.json", "--pytest-paths", "tests/runners",
+  ])
+  with pytest.raises(SystemExit) as exc:
+    measure_test_coverage.parse_args()
+  assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("entry", ["missing.py", "test_example.py::"])
+def test_explicit_coverage_selection_rejects_stale_or_blank_nodes(tmp_path, monkeypatch, entry):
+  (tmp_path / "test_example.py").touch()
+  monkeypatch.setattr(measure_test_coverage, "REPO_ROOT", tmp_path)
+  monkeypatch.setattr(measure_test_coverage, "_module_available", lambda name: True)
+  with pytest.raises((FileNotFoundError, ValueError)):
+    measure_test_coverage._python_coverage(
+      suite_path=None, output_dir=tmp_path / "reports", sources=["python"],
+      pytest_paths=[entry], pytest_args=[],
+    )
+
+
+def test_cpp_report_without_instrumentation_is_unavailable(tmp_path, monkeypatch):
+  monkeypatch.setattr(measure_test_coverage, "_python_module_tool", lambda name: ["gcovr"])
+  with pytest.raises(measure_test_coverage.UnavailableCoverageReportError, match="instrumentation"):
+    measure_test_coverage._cpp_coverage(
+      object_dir=tmp_path, output_dir=tmp_path / "reports", filters=[], excludes=[],
+    )
+
+
+def test_missing_cpp_execution_data_fails_even_when_unavailable_reports_can_skip(tmp_path, monkeypatch):
+  (tmp_path / "example.gcno").touch()
+  monkeypatch.setattr(measure_test_coverage, "_python_module_tool", lambda name: ["gcovr"])
+  monkeypatch.setattr(sys, "argv", [
+    "coverage", "--skip-python", "--skip-unavailable-reports",
+    "--cpp-object-dir", str(tmp_path), "--output-dir", str(tmp_path / "reports"),
+  ])
+  assert measure_test_coverage.main() == 1
+  payload = json.loads((tmp_path / "reports/coverage-run-metadata.json").read_text(encoding="utf-8"))
+  result = payload["results"][0]
+  assert result["name"] == "cpp-coverage-data"
+  assert ".gcda" in result["reason"]
+  assert "skipped" not in result
+
+
+@pytest.mark.parametrize("lines,expected", [([], 1), ([{"count": 0}], 1), ([{"count": 1}], 0)])
+def test_cpp_formats_share_one_scan_and_require_executed_lines(tmp_path, monkeypatch, lines, expected):
+  objects = tmp_path / "build"
+  objects.mkdir()
+  (objects / "example.gcno").touch()
+  (objects / "example.gcda").touch()
+  output = tmp_path / "reports"
+  calls = []
+  monkeypatch.setattr(measure_test_coverage, "_python_module_tool", lambda name: ["gcovr"])
+
+  def run(cmd, **kwargs):
+    calls.append(cmd)
+    (output / "cpp-gcovr.json").write_text(json.dumps({"files": [{"lines": lines}]}), encoding="utf-8")
+    return subprocess.CompletedProcess(cmd, 0, stdout="summary", stderr="")
+
+  monkeypatch.setattr(measure_test_coverage, "_run", run)
+  results = measure_test_coverage._cpp_coverage(
+    object_dir=objects, output_dir=output, filters=["src/"], excludes=["src/tests/.*"],
+  )
+  assert len(calls) == 1
+  assert str(objects) in calls[0]
+  assert "--xml" in calls[0] and "--json" in calls[0] and "--txt-summary" in calls[0]
+  assert "--gcov-ignore-errors=all" not in calls[0]
+  assert max(result["returncode"] for result in results) == expected
+
+
+@pytest.mark.parametrize("pytest_status,expected", [(1, 0), (2, 1), (3, 1), (4, 1), (5, 1)])
+def test_allow_test_failures_does_not_mask_collection_or_no_tests(tmp_path, monkeypatch, pytest_status, expected):
+  monkeypatch.setattr(sys, "argv", [
+    "coverage", "--skip-cpp", "--allow-test-failures", "--output-dir", str(tmp_path),
+  ])
+  monkeypatch.setattr(measure_test_coverage, "_python_coverage", lambda **kwargs: [
+    {"name": "python-coverage-run", "returncode": pytest_status},
+  ])
+  assert measure_test_coverage.main() == expected

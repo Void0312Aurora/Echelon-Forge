@@ -70,13 +70,16 @@ jobs:
 
       - name: Run C++ tests for gcov data
         run: |
-          ctest --test-dir build-coverage -L nightly --output-on-failure
+          # The focused doctest suites are already included in ef_test_all.
+          ctest --test-dir build-coverage -L nightly -R '^ef_test_all$' --output-on-failure --no-tests=error
 
       - name: Generate retained coverage reports
         run: |
           source tools/maintenance/cmo_env.sh
           CMO_BUILD_DIR=build-coverage cmo_python tools/runners/measure_test_coverage.py \
-            --suite tests/smoke/ci_smoke_suite.json \
+            --pytest-paths tests/runners tests/runtime/core tests/content \
+              tests/architecture/information_state tests/architecture/runtime_facade \
+              tests/architecture/runtime_contracts \
             --output-dir coverage-reports \
             --cpp-object-dir build-coverage
 

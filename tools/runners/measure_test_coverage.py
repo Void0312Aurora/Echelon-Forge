@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from python.testing.suite_manifest import load_pytest_suite_manifest
+from python.testing.suite_manifest import load_pytest_suite_manifest, resolve_pytest_entry
 
 
 DEFAULT_PYTHON_SOURCES = ("gym_envs", "python")
@@ -99,10 +99,11 @@ def _write_captured(path: Path, proc: subprocess.CompletedProcess[str]) -> None:
 
 def _python_coverage(
     *,
-    suite_path: Path,
+    suite_path: Path | None,
     output_dir: Path,
     sources: list[str],
     pytest_args: list[str],
+    pytest_paths: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     if not _module_available("coverage"):
         raise UnavailableCoverageReportError(
@@ -111,7 +112,16 @@ def _python_coverage(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     data_file = output_dir / ".coverage"
-    resolved_paths = _load_suite_paths(suite_path)
+    if pytest_paths:
+        resolved_paths = []
+        for entry in pytest_paths:
+            resolved = resolve_pytest_entry(entry, REPO_ROOT)
+            if resolved.missing:
+                raise FileNotFoundError(f"pytest coverage path is missing: {entry}")
+            resolved_paths.append(resolved.resolved)
+    else:
+        assert suite_path is not None, "a suite or explicit pytest paths are required"
+        resolved_paths = _load_suite_paths(suite_path)
     source_arg = ",".join(sources)
     results: list[dict[str, Any]] = []
 
@@ -176,6 +186,14 @@ def _python_coverage(
     results.append(
         {"name": "python-coverage-json", "returncode": json_proc.returncode}
     )
+    if json_proc.returncode == 0:
+        payload = json.loads((output_dir / "python-coverage.json").read_text(encoding="utf-8"))
+        if int(payload.get("totals", {}).get("covered_lines", 0)) <= 0:
+            results.append({
+                "name": "python-coverage-data",
+                "returncode": 1,
+                "reason": "coverage reported no executed source lines for the selected sources",
+            })
     return results
 
 
@@ -195,6 +213,18 @@ def _cpp_coverage(
         raise UnavailableCoverageReportError(
             f"C++ coverage object directory is missing: {object_dir}"
         )
+    if not any(object_dir.rglob("*.gcno")):
+        raise UnavailableCoverageReportError(
+            f"C++ build has no coverage instrumentation (.gcno): {object_dir}"
+        )
+    if not any(object_dir.rglob("*.gcda")):
+        # An instrumented build without execution data is not an unavailable
+        # toolchain. Never turn a forgotten/empty test run into a skipped report.
+        return [{
+            "name": "cpp-coverage-data",
+            "returncode": 1,
+            "reason": f"C++ coverage has no execution data (.gcda): {object_dir}",
+        }]
 
     output_dir.mkdir(parents=True, exist_ok=True)
     base_cmd = [
@@ -203,35 +233,44 @@ def _cpp_coverage(
         str(REPO_ROOT),
         "--object-directory",
         str(object_dir),
-        "--gcov-ignore-errors=all",
         # GCC can emit negative branch counts for instrumented header-only
         # control flow (GCC bug 68080).  Keep the retained report usable while
         # preserving the parser diagnostic in gcovr's warning output.
         "--gcov-ignore-parse-errors=negative_hits.warn",
+        # CMake compiler-identification probes are not project objects. Their
+        # generated source lives outside gcov's project working directory.
+        "--gcov-exclude-directories",
+        r".*/CMakeFiles/[^/]+/CompilerId[^/]*(/.*)?$",
+        str(object_dir),
     ]
     for filter_pattern in filters:
         base_cmd.extend(["--filter", filter_pattern])
     for exclude_pattern in excludes:
         base_cmd.extend(["--exclude", exclude_pattern])
 
-    results: list[dict[str, Any]] = []
-    summary_proc = _run([*base_cmd, "--txt-summary"], capture=True)
-    _write_captured(output_dir / "cpp-gcovr-summary.txt", summary_proc)
-    if summary_proc.stdout:
-        print(summary_proc.stdout, end="")
-    if summary_proc.stderr:
-        print(summary_proc.stderr, end="", file=sys.stderr)
-    results.append({"name": "cpp-gcovr-summary", "returncode": summary_proc.returncode})
-
-    xml_proc = _run(
-        [*base_cmd, "--xml-pretty", "--xml", str(output_dir / "cpp-gcovr.xml")]
-    )
-    results.append({"name": "cpp-gcovr-xml", "returncode": xml_proc.returncode})
-
-    json_proc = _run(
-        [*base_cmd, "--json-pretty", "--json", str(output_dir / "cpp-gcovr.json")]
-    )
-    results.append({"name": "cpp-gcovr-json", "returncode": json_proc.returncode})
+    # Parse this build once; all formats must describe the same observation.
+    json_path = output_dir / "cpp-gcovr.json"
+    proc = _run([
+        *base_cmd,
+        "--txt-summary",
+        "--xml-pretty", "--xml", str(output_dir / "cpp-gcovr.xml"),
+        "--json-pretty", "--json", str(json_path),
+    ], capture=True)
+    _write_captured(output_dir / "cpp-gcovr-summary.txt", proc)
+    if proc.stdout:
+        print(proc.stdout, end="")
+    if proc.stderr:
+        print(proc.stderr, end="", file=sys.stderr)
+    results: list[dict[str, Any]] = [{"name": "cpp-gcovr", "returncode": proc.returncode}]
+    if proc.returncode == 0:
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        lines = [line for file in payload.get("files", []) for line in file.get("lines", [])]
+        if not lines or not any(int(line.get("count", 0)) > 0 for line in lines):
+            results.append({
+                "name": "cpp-coverage-data",
+                "returncode": 1,
+                "reason": "gcovr reported no executed source lines for the selected filters",
+            })
     return results
 
 
@@ -239,13 +278,18 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Generate retained Python coverage and optional C++ gcovr reports from "
-            "a checked-in pytest suite manifest."
+            "a suite manifest or an explicit pytest selection."
         )
     )
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
         "--suite",
-        default="tests/smoke/ci_smoke_suite.json",
-        help="Checked-in pytest suite manifest to run under Python coverage.",
+        help="Pytest suite manifest; defaults to the smoke suite if no selection is given.",
+    )
+    selection.add_argument(
+        "--pytest-paths",
+        nargs="+",
+        help="Files, directories or node IDs to pass directly to pytest; no new manifest.",
     )
     parser.add_argument(
         "--output-dir",
@@ -314,16 +358,22 @@ def main() -> int:
     args = parse_args()
     output_dir = _resolve_repo_or_abs(str(args.output_dir))
     output_dir.mkdir(parents=True, exist_ok=True)
+    suite_path = (
+        None if args.pytest_paths else _resolve_repo_or_abs(
+            str(args.suite or "tests/smoke/ci_smoke_suite.json")
+        )
+    )
 
     results: list[dict[str, Any]] = []
     if not args.skip_python:
         try:
             results.extend(
                 _python_coverage(
-                    suite_path=_resolve_repo_or_abs(str(args.suite)),
+                    suite_path=suite_path,
                     output_dir=output_dir,
                     sources=list(args.python_source or DEFAULT_PYTHON_SOURCES),
                     pytest_args=list(args.pytest_args or []),
+                    pytest_paths=args.pytest_paths,
                 )
             )
         except UnavailableCoverageReportError as exc:
@@ -361,7 +411,8 @@ def main() -> int:
             )
 
     metadata = {
-        "suite": str(_resolve_repo_or_abs(str(args.suite))),
+        "suite": str(suite_path) if suite_path is not None else None,
+        "pytest_paths": args.pytest_paths or [],
         "output_dir": str(output_dir),
         "python_sources": list(args.python_source or DEFAULT_PYTHON_SOURCES),
         "cpp_object_dir": str(_resolve_repo_or_abs(str(args.cpp_object_dir))),
@@ -379,6 +430,7 @@ def main() -> int:
         and not (
             args.allow_test_failures
             and str(result.get("name")) == "python-coverage-run"
+            and int(result.get("returncode", 0)) == 1
         )
     ]
     if failing:

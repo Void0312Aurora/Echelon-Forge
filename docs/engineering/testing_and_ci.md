@@ -78,8 +78,8 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-workshop --target ef_core ef_py ef_test -j$(nproc)
 
 # Native C++ tests
-ctest --test-dir build-workshop -L fast --output-on-failure
-ctest --test-dir build-workshop -R ef_test_all --output-on-failure
+ctest --test-dir build-workshop -L fast --output-on-failure --no-tests=error
+ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
 
 # Python smoke, contracts, architecture guards, and lint
 source tools/maintenance/cmo_env.sh
@@ -97,7 +97,7 @@ ruff check .
 .\.venv\Scripts\Activate.ps1
 cmake -S . -B build-local-win -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-local-win --target ef_core ef_py ef_test -j4
-ctest --test-dir build-local-win -L qualification --output-on-failure
+ctest --test-dir build-local-win -L qualification --output-on-failure --no-tests=error
 
 $env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
 .\tools\maintenance\cmo_env.ps1 validate
@@ -108,7 +108,48 @@ $env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
 ruff check .
 ```
 
-## 4. C++ Formatting & Code Hygiene
+## 4. Retained Coverage Evidence
+
+The scheduled coverage job uses the same core test requirements as smoke, plus
+`coverage` and `gcovr`. Its Python selection is a bounded behavioral/structural
+sample, not a second smoke manifest, a full-suite qualification, or a claim that
+all native/training dependencies are installed:
+
+```bash
+CMO_BUILD_DIR=build-coverage .venv/bin/python tools/runners/measure_test_coverage.py \
+  --pytest-paths tests/runners tests/runtime/core tests/content \
+    tests/architecture/information_state tests/architecture/runtime_facade \
+    tests/architecture/runtime_contracts \
+  --cpp-object-dir build-coverage --output-dir coverage-reports
+```
+
+Build the native targets with GCC coverage instrumentation first. The nightly
+CTest invocation selects `-L nightly -R '^ef_test_all$' --no-tests=error`: the
+focused doctest suites are already included in that complete native executable
+and are not executed again for the same report. The fast workflow builds only
+the three targets consumed by its label selection, not the full `ef_test` target.
+All CI CTest invocations fail when their selection is empty.
+
+The runner executes `coverage run -m pytest` with the active interpreter and
+direct paths, without routing through the smoke runner. Existing `--suite` usage
+remains supported and defaults to the smoke manifest when no selection is given;
+it is mutually exclusive with `--pytest-paths`. Put `--pytest-args` last.
+
+Python emits text/XML/JSON reports; C++ emits all three formats from one gcovr
+scan of the specified object directory. Metadata records selection and command
+statuses. Python must report executed source lines. C++ requires `.gcno`
+instrumentation, `.gcda` execution data, and executed lines after source filters.
+CMake compiler-identification probes are excluded from the raw-object scan;
+other gcov/tool errors remain failures rather than being suppressed wholesale.
+
+`--skip-unavailable-reports` is for explicit local diagnostics: missing tools or
+instrumentation are recorded as unavailable, not successful coverage. It does
+not turn missing execution data or zero-hit reports into success. Likewise,
+`--allow-test-failures` tolerates pytest assertion failures (exit 1) only, not
+collection errors, invocation errors, or zero collected tests. CI uses neither
+option. Review skip reasons for optional benchmarks separately from coverage.
+
+## 5. C++ Formatting & Code Hygiene
 
 - Run `clang-format --dry-run -Werror` on modified C++ files under `src/` before pushing.
 - Run `ruff check .` on modified Python files.

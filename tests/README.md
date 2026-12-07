@@ -174,6 +174,13 @@ If a smoke path is moved during a refactor, update
 reference the suite runner instead of duplicating its individual test-file paths.
 Focused local checks use direct pytest selections, not another registry.
 
+Coverage uses direct pytest selections, independently of smoke membership;
+the existing `--suite` mode remains available. Retained reports must contain
+executed source lines, not merely tool output. See the
+[coverage evidence guide](../docs/engineering/testing_and_ci.md#4-retained-coverage-evidence)
+for the scheduled selection, instrumentation, empty-run failures, and local
+diagnostic options.
+
 ## Test System Audit
 
 Use the audit runner before broad test-suite cleanup or promotion work:

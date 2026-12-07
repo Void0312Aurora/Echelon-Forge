@@ -155,6 +155,11 @@ CI smoke 应优先列显式文件或 node ID，而不是目录条目，避免新
 CI smoke 与顶层 smoke 命令应引用这条 suite runner，而不是重复书写其中的单个
 测试文件路径。局部本地检查直接选择 pytest 路径，不另建登记表。
 
+Coverage 直接选择 pytest 路径，与 smoke 成员资格相互独立；既有 `--suite`
+模式继续保留。留存报告须含实际执行的源码行，而非仅有工具输出。
+[覆盖率证据指南](../docs/engineering/testing_and_ci.md#4-retained-coverage-evidence)
+列出定时选择范围、插桩要求、空执行失败判定与本地诊断选项。
+
 ## 测试系统审计
 
 在大范围测试清理或提升覆盖前，用审计报告辅助分诊：
