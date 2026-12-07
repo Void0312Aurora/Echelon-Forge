@@ -51,7 +51,6 @@ jobs:
       - name: Run fast runner metadata audits
         run: |
           python tools/runners/audit_ci_lanes.py --format markdown
-          python tools/runners/audit_test_authority.py --format markdown --limit 1
 
   p5b-windows-qualification:
     name: qualification / Windows native

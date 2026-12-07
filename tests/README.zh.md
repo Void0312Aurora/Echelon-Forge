@@ -13,13 +13,11 @@
 - `runtime/`
   - 按能力域与共享 surface 分组的运行时契约测试，位于 `air_combat/`、`bindings/`、`core/`、`engagement/`、`execution/`、`facade/`、`ground/`、`link/`、`mission/`、`multi_agent/`、`naval/` 和 `navigation/` 下。
 - `architecture/`
-  - 源码/文档护栏和治理检查，与运行时行为测试有意分离。
-  - 拆分为默认守卫层与按需 `governance_audit` 审计层；见下文"架构测试分层"。
-  - 通过一层语义子目录显式标出 guard owner：`build_system/`、
-    `causal_runtime/`、`command_tasking/`、`compatibility_quarantine/`、
-    `damage_model/`、`governance/`、`ground/`、`platform_spawn/`、
-    `policy_execution/`、`runtime_facade/`、`runtime_profiles/`、
-    `runtime_spine/` 和 `structural_boundaries/`。
+  - 聚焦结构与行为不变量，通过语义子目录标出 owner：`build_system/`、
+    `causal_runtime/`、`composition/`、`governance/`、`information_state/`、
+    `mechanisms/`、`policy_execution/`、`runtime_contracts/`、`runtime_facade/`、
+    `runtime_profiles/`、`structural_boundaries/` 和 `tasking_contracts/`。
+  - 用 pytest 直接选择所属语义目录或具体文件；没有独立的架构测试登记 manifest。
   - 文件名应优先描述架构不变量。WP/A2 等历史工作包标签只在追溯必要时保留在
     测试名、注释或任务文档中；`RES`、`TP21`、`BECO` 这类残差/来源标签若属于
     被守护的领域契约，可以继续保留。
@@ -47,11 +45,11 @@
   - 仅为追溯保留的历史规范属于 `archive/contracts/`，不属于此维护根目录。
 - `archive/`
   - 仅为追溯保留的历史测试资产。
-  - 这些文件不属于活跃 pytest 或 JSON contract 覆盖；只有移回维护态测试 surface 并加入相关 matrix 或 suite 后，才应重新视为活跃覆盖。
+  - 这些文件不属于活跃 pytest 或 JSON contract 覆盖；只有移回维护态测试 surface 并被选中执行后，才应重新视为活跃覆盖。
 - `suites/`
-  - 建议性的 suite 治理元数据，以及签入的架构分层 manifest
-    （`architecture_guard_suite.json`、`governance_audit_suite.json`）。
-  - 这些文件本身不会改变 CI wiring。
+  - `ci_lane_manifest.json` 镜像 CI workflow/job 与原生 CTest lane 元数据；
+    它不负责选择或登记全部 pytest 测试。
+  - CI lane 与本地命令见 [测试与 CI 指南](../docs/engineering/testing_and_ci.md)。
 - `diagnostics/`
   - 仅用于临时探索性诊断。
   - 由 diagnostics 稳定下来的回归应进入拥有该能力的测试域，例如
@@ -66,7 +64,7 @@
 独立的 Python 测试现在应是例外，而非默认。
 
 手动的一次性探针不应位于 `tests/` 的顶层。
-如果文件主要用于人工检查而非自动回归，请优先使用 `tools/diagnostics/` 存放维护的诊断脚本；仅用于参考的遗留/手动探针应直接删除并在 `tools/README.md` 的退役登记中留一行（git 历史即归档）。
+如果文件主要用于人工检查而非自动回归，请优先使用 `tools/diagnostics/` 存放维护的诊断脚本；仅用于参考的遗留/手动探针应直接删除（git 历史即归档）。
 
 当需要独立测试时，优先考虑：
 
@@ -149,80 +147,62 @@ cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.
 ```
 
 Pytest suite manifest 可以列目录、文件，或
-`tests/architecture/runtime_facade/test_runtime_escape_hatches.py::test_runtime_facade_escape_hatch_is_documented`
+`tests/architecture/runtime_facade/test_runtime_facade_contract_boundaries.py::test_runtime_contract_headers_do_not_include_engine_headers`
 这类 pytest node ID。当一个宽 guard 文件里只有少量 smoke-safe 子集应进入 CI gate 时，优先使用 node ID。
 CI smoke 应优先列显式文件或 node ID，而不是目录条目，避免新增测试被意外提升进 CI。
 
-Suite tier 含义：
+如果某个 smoke 路径在重构中被移动，更新 `tests/smoke/ci_smoke_suite.json`。
+CI smoke 与顶层 smoke 命令应引用这条 suite runner，而不是重复书写其中的单个
+测试文件路径。局部本地检查直接选择 pytest 路径，不另建登记表。
 
-- `smoke`
-  - 快速、高信号、可以作为 CI gate 的检查。
-- `focused`
-  - 面向具体领域的小型套件，用于本地 pre-merge 检查和目标化 owner review。
-- `local`
-  - 开发者本地运行的套件，可能比 focused 更宽或更依赖环境。
-- `manual`
-  - 需要人工判断或特殊设置的人为触发检查、诊断或工作流。
-- `nightly`
-  - 稳定后可考虑进入定时自动化的长耗时或宽覆盖回归候选。
+## 测试系统审计
 
-`tests/suites/` 此前存放咨询性治理矩阵（`test_system_matrix.json`、`contract_system_matrix.json`）和草稿 `focused_runtime_suite.json`。这些文件已被移除：它们没有被任何 runner 或 CI 步骤引用，且跨文件一致性由元测试而非行为来保证。当前 CI 会运行维护态 pytest smoke 套件、C++ CTest smoke 目标，以及维护态 JSON 契约 smoke 套件。
-
-如果某个 smoke 路径在重构中被移动，先更新 `tests/smoke/ci_smoke_suite.json`。CI 和顶层文档应引用这条 suite runner，而不是重复书写单个测试文件路径。对于 node ID 条目，runner 会先检查基础文件路径，再把完整 node ID 交给 pytest。
-
-## 架构测试分层
-
-`tests/architecture/` 中混有两类失败受众不同的门禁，现通过 pytest marker
-拆分，使默认开发回归不再为证据审计买单：
-
-- **守卫层（默认，无标记）。** 普通代码变更就能破坏的代码结构性质：
-  include 方向、runtime facade 收口边界、分层/领域边界、information-state
-  truth-read 禁令、DTO/schema 与生成物一致性、census/inventory 棘轮，以及
-  在线门禁工具的 fail-closed 行为。这些测试在每次默认 pytest 调用中继续运行。
-- **治理审计层（`governance_audit` 标记）。** 证据与流程门禁：证据文档与
-  retained manifest、admission / signoff / provenance / release closeout
-  工作流、文档健康度（链接、双语一致、信息架构、内容 pin），以及仓库自动化
-  workflow pin。每个文件带有模块级
-  `pytestmark = pytest.mark.governance_audit`；marker 注册在
-  `pyproject.toml`。CUDA 证据模块退役后，不再需要 collection-time marker 例外。
-
-判定规则：测试对象是代码的结构性质（普通代码变更可使其变红）→ 守卫层；
-测试校验的是证据文档、签入清单、来源/签核/溯源记录或文档健康度 → 审计层。
-拿不准的文件默认归守卫层。
-
-默认回归入口 —— 通过 suite runner 运行签入的分层 manifest：
+在大范围测试清理或提升覆盖前，用审计报告辅助分诊：
 
 ```bash
 source tools/maintenance/cmo_env.sh
-
-# 开发回归（仅守卫层）
-cmo_python tools/runners/run_pytest_suite.py --suite tests/suites/architecture_guard_suite.json
-
-# 治理/证据审计层（按需）
-cmo_python tools/runners/run_pytest_suite.py --suite tests/suites/governance_audit_suite.json
+cmo_python tools/runners/audit_test_system.py --format markdown --limit 30
 ```
 
-默认循环请优先用守卫层 manifest，而不是 `-m "not governance_audit"`。marker
-反选并不能省下审计层的 import 开销：pytest 必须先 import 模块才能读到该模块的
-`pytestmark`，所以 `-m "not governance_audit"` 仍会收集审计层模块，只是跳过
-运行其中的测试。manifest 按文件路径选择，审计层模块根本不会被 import。
+审计会排除 `archive`/`Archive` 路径，报告活跃 pytest 文件、JSON 契约、smoke
+成员、mixin 隐藏测试、源码扫描检查与过大或字面量密集的测试。报告是分诊输入：
 
-marker 仍是层级归属的权威定义，需要在显式路径上按 marker 切片时继续使用：
+- `oversized_file`、`oversized_test_item`、`assert_heavy` 与 `literal_heavy`
+  提示应审查快照式断言，优先用小型不变量或数据契约表达。
+- `source_scan_guard` 标识结构检查；从所属架构目录运行，只有明确选中的小型
+  node-ID 子集才进入 smoke。
+- `hidden_mixin_tests` 与 `mixin_wrapper_file` 只有在 wrapper 让收集更清晰时
+  才有保留价值；否则优先语义化 `test_*.py` 与局部 helper。
+  `tests/runtime/air_combat/weapon_guidance_realism/` 是已记录的例外，在包级
+  runtime expectations 对齐前继续作为局部本地选择。
+- `not_smoke_gated` 本身不是缺陷；只有实际 workflow 或 smoke 选择执行的文件
+  才构成相应 CI gate 证据，本地 owner 归属不等于 CI 覆盖。
+
+## Tests、Checks 与 Audits
+
+- **Tests（测试）**：断言运行时、适配器或契约行为，位于所属能力目录，按需要
+  使用 pytest、原生 CTest 或 JSON 契约运行器。
+- **Checks（检查）**：断言源码结构、依赖方向、生成 schema 新鲜度等工程不变量。
+  架构检查位于 `tests/architecture/<owner 语义目录>/`，直接用 pytest 运行。
+- **Audits（审计）**：汇总测试系统或 CI 元数据供评审。保留
+  `tools/runners/audit_test_system.py` 用于分诊，以及
+  `tools/runners/audit_ci_lanes.py` 用于 workflow/lane 一致性检查。
+
+三类描述验证对象的用途，不是 pytest marker 分层或登记链。
+根 pytest 发现范围保持 `testpaths = ["tests"]`。局部架构检查选择语义 owner：
 
 ```bash
-# 仅守卫层
-pytest -m "not governance_audit" tests/architecture
-
-# 仅治理/证据审计层
-pytest -m governance_audit tests/architecture
+source tools/maintenance/cmo_env.sh
+cmo_python -m pytest tests/architecture/information_state -q
+cmo_python -m pytest tests/architecture/runtime_facade -q
 ```
 
-`tests/runners/test_pytest_suite_manifests.py` 中的元测试保证两份 manifest
-无重复条目、互斥、完整覆盖 `tests/architecture` 全部测试文件，并与真实的
-`pytest --collect-only -m governance_audit` 收集结果保持锁步，
-使层级归属变更必须通过显式的 manifest 编辑完成。CI smoke 套件列出显式文件
-与 node ID，不受 marker 拆分影响：已提升进 smoke 的条目即使所属文件位于审计
-层，也继续作为 CI gate 运行。
+按所选测试使用 source-only 或 native setup。只有显式选择的文件或 node ID
+进入 `tests/smoke/ci_smoke_suite.json`；runner 先检查基础文件存在，再将 node ID
+交给 pytest。宽源码扫描、包生成、artifact/admission 检查属于局部本地工作，
+除非 workflow 显式执行；整个架构目录不是默认 CI gate。
+
+五条 CI lane 与完整本地验证流程见 [测试与 CI 指南](../docs/engineering/testing_and_ci.md)。
 
 ## 依赖说明
 
@@ -275,8 +255,9 @@ pytest -m governance_audit tests/architecture
 `test_<capability>_<contract|governance|admission|guardrails|validation|artifacts>.py`
 这类形式。
 
-进入 CI 或 focused suite 应通过 suite manifest 或 pytest node ID 完成。不要
-为了方便 promotion/exclusion 而新建一个物理测试文件。
+进入 CI 应通过显式 workflow 选择或维护态 smoke manifest 完成。局部本地运行
+直接选择 owner 目录、文件或 node ID。不要为了方便 promotion/exclusion 而
+新建一个物理测试文件。
 
 ## 命名约定
 

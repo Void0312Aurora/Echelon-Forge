@@ -31,24 +31,37 @@ selected contract handler initializes its native runtime at execution time.
 
 ## 1. Five CI Lanes
 
-All CI lane routing is declared in [tests/suites/ci_lane_manifest.json](../../tests/suites/ci_lane_manifest.json) and checked by `tools/runners/audit_ci_lanes.py`:
+CI execution is selected by the workflows and CTest labels.
+[tests/suites/ci_lane_manifest.json](../../tests/suites/ci_lane_manifest.json)
+mirrors workflow/job metadata and is checked by `tools/runners/audit_ci_lanes.py`;
+it is not an execution router or an architecture-test registry:
 
-| Lane | Workflow / Job | Runner | CTest Label | What It Gates |
-| --- | --- | --- | --- | --- |
-| `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `ubuntu-latest` | `-L fast` | Fast native C++ tests, CI lane audit, test authority audit, Python dependency boundaries, `ruff` lint, `clang-format`. |
-| `qualification` | `.github/workflows/ci-smoke.yml` / `p5b-windows-qualification` | `windows-latest` | `-L qualification` | Windows native build (`MSVC` + `Ninja`), qualification CTest suite, `test_native_failure_qualification.py`. |
-| `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
-| `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `ubuntu-latest` | `-L nightly` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
-| `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
+| Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
+| --- | --- | --- | --- | --- | --- |
+| `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests and CI lane metadata audit. |
+| `qualification` | `.github/workflows/ci-smoke.yml` / `p5b-windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (`MSVC` + `Ninja`), qualification CTest suite, `test_native_failure_qualification.py`. |
+| `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
+| `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-L nightly` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
+| `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
 
-## 2. Core Maintained Test Manifests
+## 2. Maintained Test and Check Entry Points
 
 - **`tests/smoke/ci_smoke_suite.json`** — Explicit file/node-ID pytest gate executed via `tools/runners/run_pytest_suite.py`. Fails fast on missing paths.
 - **`tests/smoke/ci_contract_suite.json`** — Canonical JSON scenario & replay contracts (command chain, route generator, comm/tasking, config, replay, CSG S0/replay) executed via `tools/runners/run_scenario_contract.py`.
-- **`tests/suites/architecture_guard_suite.json`** — Structural/behavioral architecture guards (include direction, Python layer boundaries, G4 truth isolation, stochastic draw guard, runtime facade/composition contracts). Executed via `run_pytest_suite.py` and audited by `tools/runners/audit_test_authority.py`.
+- **`tests/architecture/<owner semantic directory>/`** — Structural/behavioral checks (include direction, Python layer boundaries, G4 truth isolation, stochastic draw guard, runtime facade/composition contracts). Select the owner directory, file, or node ID directly with pytest; there is no architecture-wide manifest or registration chain.
 - **C++ `ef_test` (`ctest -R ef_test_all`)** — Native kernel, mission, physics, sensing, damage, stable identity, and pure `native_world_state_codec` round-trip tests.
 
-> **Retired in PR #355 (2026-12):** `governance_audit_suite.json` and the `governance_audit` pytest marker were retired; `architecture_guard_suite.json` is the single architecture test manifest.
+Root pytest discovery remains `testpaths = ["tests"]`, without marker-based
+governance tiers. Only checks explicitly selected by a workflow or smoke manifest
+are CI gates; the full architecture tree is not covered by default. The shared
+suite parser still supports directories, files, and node IDs, while the CI smoke
+manifest deliberately uses explicit files/node IDs.
+
+Use `tools/runners/audit_test_system.py` for test-system triage and
+`tools/runners/audit_ci_lanes.py` for workflow/lane consistency. Actual configured
+CTest labels are checked by
+`tests/architecture/build_system/test_ctest_lane_labels.py`; metadata consistency
+does not replace that inventory check.
 
 ## 3. Local Build & Verification Commands
 
@@ -72,8 +85,7 @@ ctest --test-dir build-workshop -R ef_test_all --output-on-failure
 source tools/maintenance/cmo_env.sh
 cmo_env_validate
 cmo_python tools/runners/audit_ci_lanes.py
-cmo_python tools/runners/audit_test_authority.py
-cmo_python tools/runners/run_pytest_suite.py --suite tests/suites/architecture_guard_suite.json
+cmo_python -m pytest tests/architecture/information_state -q
 cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
 cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
 ruff check .
@@ -90,7 +102,7 @@ ctest --test-dir build-local-win -L qualification --output-on-failure
 $env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
 .\tools\maintenance\cmo_env.ps1 validate
 .\tools\maintenance\cmo_env.ps1 python tools\runners\audit_ci_lanes.py
-.\tools\maintenance\cmo_env.ps1 python tools\runners\audit_test_authority.py
+.\tools\maintenance\cmo_env.ps1 python -m pytest tests\architecture\information_state -q
 .\tools\maintenance\cmo_env.ps1 python tools\runners\run_pytest_suite.py --suite tests\smoke\ci_smoke_suite.json
 .\tools\maintenance\cmo_env.ps1 python tools\runners\run_scenario_contract.py --suite tests\smoke\ci_contract_suite.json
 ruff check .
