@@ -47,6 +47,11 @@ struct UnitDefinition;
 class IEngagementEventStore;
 class SimulationKernelCompositionTestAccess;
 
+namespace runtime::composition {
+class IProviderFactory;
+template <typename T> class ServiceHandle;
+} // namespace runtime::composition
+
 namespace runtime::providers {
 class DefaultSimulationComposition;
 }
@@ -149,6 +154,9 @@ class SimulationKernel {
 
     SimulationKernel();
     explicit SimulationKernel(std::string resolved_manifest_json);
+    SimulationKernel(std::string resolved_manifest_json,
+                     std::vector<std::shared_ptr<runtime::composition::IProviderFactory>>
+                         additional_provider_factories);
     ~SimulationKernel();
     SimulationKernel(const SimulationKernel &) = delete;
     SimulationKernel &operator=(const SimulationKernel &) = delete;
@@ -192,6 +200,16 @@ class SimulationKernel {
     [[nodiscard]] std::uint64_t world_composition_generation() const noexcept;
     [[nodiscard]] std::array<std::uint64_t, 5> composition_scope_generations() const noexcept;
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
+
+    // Retrieve an explicitly admitted provider/service pair. The returned
+    // handle is non-owning and generation checked; it is not a lease pinning the
+    // service across shutdown or rebuild. Serialize use with lifecycle operations
+    // and do not cache a raw pointer across them. Native callers must dereference
+    // within the owner operation boundary. Native callers include
+    // core/engine/simulation_kernel_provider_access.h for the definition.
+    template <typename T>
+    [[nodiscard]] runtime::composition::ServiceHandle<T>
+    provider_service(std::string_view provider_id, std::string_view service_key) const;
     [[nodiscard]] std::string realized_cpu_scheduler_topology_json() const;
     [[nodiscard]] runtime::platform_capabilities::ResolvedPlatformSpawnPlan
     resolve_platform_spawn_plan_for_type_name(const std::string &type_name) const;

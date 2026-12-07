@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/composition/composition_error.h"
+#include "runtime/composition/provider_catalog.h"
 
 #include <memory>
 #include <cstdint>
@@ -8,6 +9,8 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <typeinfo>
+#include <vector>
 
 namespace flecs {
 class world;
@@ -57,19 +60,30 @@ class DefaultSimulationComposition {
     [[nodiscard]] IGuidanceModel *guidance_model() const noexcept;
     [[nodiscard]] IEngagementEventStore *engagement_event_store() const noexcept;
     [[nodiscard]] IWeaponReleaseService *weapon_release_service() const noexcept;
+    template <typename T>
+    [[nodiscard]] composition::ServiceHandle<T>
+    provider_service(std::string_view provider_id, std::string_view service_key) const {
+        return composition::ServiceHandle<T>(
+            provider_service_handle(provider_id, service_key, typeid(T)));
+    }
+    [[nodiscard]] composition::detail::UntypedServiceHandle
+    provider_service_handle(std::string_view provider_id, std::string_view service_key,
+                            const std::type_info &requested_type) const noexcept;
 
     friend class ::SimulationKernel;
     friend composition::CompositionResult<std::unique_ptr<DefaultSimulationComposition>>
-    build_default_simulation_composition(SimulationKernel &kernel, flecs::world &world,
-                                         MissileTuning &missile_tuning,
-                                         SimulationKernelRngStream &rng,
-                                         std::string_view resolved_manifest_json);
+    build_default_simulation_composition(
+        SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
+        SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
+        const std::vector<std::shared_ptr<composition::IProviderFactory>>
+            &additional_provider_factories);
     friend composition::CompositionResult<std::unique_ptr<DefaultSimulationComposition>>
-    build_default_simulation_composition_impl(SimulationKernel &kernel, flecs::world &world,
-                                              MissileTuning &missile_tuning,
-                                              SimulationKernelRngStream &rng,
-                                              std::string_view resolved_manifest_json,
-                                              std::string_view fail_effect_provider);
+    build_default_simulation_composition_impl(
+        SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
+        SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
+        std::string_view fail_effect_provider,
+        const std::vector<std::shared_ptr<composition::IProviderFactory>>
+            &additional_provider_factories);
 
     std::unique_ptr<Impl> impl_;
 };
@@ -88,9 +102,10 @@ using DefaultSimulationCompositionResult =
 [[nodiscard]] composition::CompositionStatus
 validate_default_simulation_composition_manifest(std::string_view resolved_manifest_json);
 
-[[nodiscard]] DefaultSimulationCompositionResult
-build_default_simulation_composition(SimulationKernel &kernel, flecs::world &world,
-                                     MissileTuning &missile_tuning, SimulationKernelRngStream &rng,
-                                     std::string_view resolved_manifest_json);
+[[nodiscard]] DefaultSimulationCompositionResult build_default_simulation_composition(
+    SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
+    SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
+    const std::vector<std::shared_ptr<composition::IProviderFactory>>
+        &additional_provider_factories = {});
 
 } // namespace runtime::providers

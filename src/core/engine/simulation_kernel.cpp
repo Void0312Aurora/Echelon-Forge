@@ -54,7 +54,13 @@ SimulationKernel::SimulationKernel()
     : SimulationKernel(
           std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)) {}
 
-SimulationKernel::SimulationKernel(std::string resolved_manifest_json) {
+SimulationKernel::SimulationKernel(std::string resolved_manifest_json)
+    : SimulationKernel(std::move(resolved_manifest_json), {}) {}
+
+SimulationKernel::SimulationKernel(
+    std::string resolved_manifest_json,
+    std::vector<std::shared_ptr<runtime::composition::IProviderFactory>>
+        additional_provider_factories) {
     require_fixed_builtin_physics_environment();
     if (runtime::authority_contracts::validate_resolved_execution_plan_json(resolved_manifest_json)
             .valid) {
@@ -75,7 +81,7 @@ SimulationKernel::SimulationKernel(std::string resolved_manifest_json) {
     }
     register_components_and_systems();
     auto composition = runtime::providers::build_default_simulation_composition(
-        *this, ecs, missile_tuning_, rng, resolved_manifest_json);
+        *this, ecs, missile_tuning_, rng, resolved_manifest_json, additional_provider_factories);
     if (!composition) {
         const auto &error = composition.error();
         throw std::runtime_error("default simulation composition failed: " + error.code + ":" +
