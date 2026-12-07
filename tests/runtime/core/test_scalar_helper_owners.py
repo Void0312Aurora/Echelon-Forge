@@ -56,15 +56,6 @@ def _removed_naval_heading_error_deg(target_deg: float, current_deg: float) -> f
   return float(delta)
 
 
-def _removed_coerce_nonnegative_int_returning_zero(raw_value) -> int:
-  # air_profile/ground_profile/leader_tasking family (no default parameter).
-  try:
-    value = int(raw_value)
-  except Exception:
-    return 0
-  return value if value >= 0 else 0
-
-
 def _angle_gap_deg(a: float, b: float) -> float:
   return abs((float(a) - float(b) + 180.0) % 360.0 - 180.0)
 
@@ -237,28 +228,24 @@ class HeadingErrorParityTests(unittest.TestCase):
         self.assertEqual(heading_error_deg(t, c), _removed_naval_heading_error_deg(t, c))
 
 
-class CoerceNonnegativeIntParityTests(unittest.TestCase):
-  def test_basic_coercion_and_default(self) -> None:
-    self.assertEqual(coerce_nonnegative_int(5), 5)
-    self.assertEqual(coerce_nonnegative_int("7"), 7)
-    self.assertEqual(coerce_nonnegative_int(3.9), 3)
-    self.assertEqual(coerce_nonnegative_int(True), 1)
-    self.assertEqual(coerce_nonnegative_int(-1), 0)
-    self.assertEqual(coerce_nonnegative_int(None), 0)
-    self.assertEqual(coerce_nonnegative_int("garbage"), 0)
-    self.assertEqual(coerce_nonnegative_int(float("nan")), 0)
-    self.assertEqual(coerce_nonnegative_int(-1, default=9), 9)
-    self.assertEqual(coerce_nonnegative_int("garbage", default=4), 4)
-    self.assertEqual(coerce_nonnegative_int(11, default=4), 11)
+class JsonBoundaryTests(unittest.TestCase):
+  def test_optional_json_object_parsing(self) -> None:
+    from gym_envs.scenario_loader.common import safe_json_dict_loads
 
-  def test_matches_removed_zero_returning_variant(self) -> None:
-    samples = (5, "7", 3.9, -1, -7.5, None, "garbage", float("nan"), float("inf"), 0, True, False, [], {})
-    for raw in samples:
-      self.assertEqual(
-        coerce_nonnegative_int(raw),
-        _removed_coerce_nonnegative_int_returning_zero(raw),
-        f"mismatch for {raw!r}",
-      )
+    self.assertEqual(safe_json_dict_loads('{"value": 3}'), {"value": 3})
+    for raw in (None, "", "not-json", "[]", "null", "1", "[" * 2000):
+      with self.subTest(raw=raw):
+        self.assertIsNone(safe_json_dict_loads(raw))
+
+  def test_unexpected_string_conversion_failure_propagates(self) -> None:
+    from gym_envs.scenario_loader.common import safe_json_dict_loads
+
+    class BrokenString:
+      def __str__(self):
+        raise RuntimeError("string conversion failed")
+
+    with self.assertRaisesRegex(RuntimeError, "string conversion failed"):
+      safe_json_dict_loads(BrokenString())
 
 
 class OwnerReexportSurfaceTests(unittest.TestCase):

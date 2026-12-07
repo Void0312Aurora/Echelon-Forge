@@ -14,13 +14,12 @@ from typing import Any
 def coerce_nonnegative_int(value: Any, default: int = 0) -> int:
     """Coerce ``value`` to a non-negative int, falling back to ``default``.
 
-    ``default`` is returned both when ``int(value)`` raises and when the
-    coerced value is negative, matching all migrated call sites (the
-    no-default variants used ``default=0`` semantics).
+    ``default`` is returned for invalid numeric conversions and negative
+    results. Unexpected failures from custom conversion code propagate.
     """
     try:
         out = int(value)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return int(default)
     return out if out >= 0 else int(default)
 
