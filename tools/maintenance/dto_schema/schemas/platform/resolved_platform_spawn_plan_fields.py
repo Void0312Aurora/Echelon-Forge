@@ -36,6 +36,7 @@ SCHEMA = DtoSchema(
         Field(name='materialization_evidence_ref', cpp_type='std::string', default='{}', group='EF_RESOLVED_PLATFORM_SPAWN_PLAN_FIELD'),
         Field(name='evidence_refs', cpp_type='std::vector<std::string>', default='{}', group='EF_RESOLVED_PLATFORM_SPAWN_PLAN_FIELD'),
         Field(name='resolved_capabilities', cpp_type='std::vector<Capability>', default='{}', group='EF_RESOLVED_PLATFORM_SPAWN_PLAN_FIELD'),
+        Field(name='mechanism_bindings', cpp_type='std::vector<MechanismBindingDescriptor>', default='{}', group='EF_RESOLVED_PLATFORM_SPAWN_PLAN_FIELD'),
         Field(name='rejected_capability_ids', cpp_type='std::vector<std::string>', default='{}', group='EF_RESOLVED_PLATFORM_SPAWN_PLAN_FIELD'),
         Field(name='type_name_projection_preserved', cpp_type='bool', default='true', group='EF_RESOLVED_PLATFORM_SPAWN_PLAN_FIELD'),
         Field(name='admitted', cpp_type='bool', default='false', group='EF_RESOLVED_PLATFORM_SPAWN_PLAN_FIELD'),

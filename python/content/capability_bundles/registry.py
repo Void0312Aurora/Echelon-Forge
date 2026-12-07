@@ -100,6 +100,7 @@ class ExpandedResolvedSpawnPlan:
     admitted: bool = True
     rejection_reason: str = ""
     diagnostics_reason: str = ""
+    mechanism_bindings: Tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)

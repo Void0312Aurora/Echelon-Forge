@@ -11,6 +11,7 @@ from python.mechanisms.ports import (
     FreshnessVocabularyEntry,
     GraphEdge,
     MechanismGraphError,
+    MechanismBindingReference,
     MechanismSchemaVocabulary,
     MechanismSchemaVocabularyRegistry,
     MechanismSpec,
@@ -39,6 +40,53 @@ def _tracker() -> MechanismSpec:
         inputs=(PortSpec("measurements", "Measurement3D.v1", "meter", "enu"),),
         outputs=(PortSpec("tracks", "TrackCollection.v1", None, "enu"),),
     )
+
+
+def test_entity_binding_shares_graph_but_isolates_parameter_sets_and_identity() -> None:
+    graph = compile_mechanism_graph(
+        "shared.airframe.aero",
+        {
+            "aero": MechanismSpec(
+                "community.aerodynamics",
+                "2",
+                outputs=(PortSpec("forces", "ForceMoment.v1", "newton", "body"),),
+                parameters={"drag_coefficient": 0.021, "enabled": True},
+            )
+        },
+        (),
+    )
+    assert graph.valid
+
+    light_airframe = MechanismBindingReference.from_graph(
+        "airframe.light.aero", graph, {"aero": {"drag_coefficient": 0.018}}
+    )
+    heavy_airframe = MechanismBindingReference.from_graph(
+        "airframe.heavy.aero", graph, {"aero": {"drag_coefficient": 0.026}}
+    )
+
+    assert light_airframe.graph_id == heavy_airframe.graph_id == graph.graph_id
+    assert light_airframe.graph_identity_digest == heavy_airframe.graph_identity_digest
+    assert light_airframe.parameter_overrides_sha256 != heavy_airframe.parameter_overrides_sha256
+    assert light_airframe.identity_digest != heavy_airframe.identity_digest
+    assert light_airframe.parameter_overrides_json == '{"aero":{"drag_coefficient":0.018}}'
+    assert MechanismBindingReference(**light_airframe.as_dict()) == light_airframe
+
+    with pytest.raises(MechanismGraphError, match="node_unknown"):
+        MechanismBindingReference.from_graph(
+            "bad.node", graph, {"missing": {"drag_coefficient": 0.02}}
+        )
+    with pytest.raises(MechanismGraphError, match="parameter_unknown"):
+        MechanismBindingReference.from_graph(
+            "bad.parameter", graph, {"aero": {"unknown": 0.02}}
+        )
+    with pytest.raises(MechanismGraphError, match="parameter_type_mismatch"):
+        MechanismBindingReference.from_graph(
+            "bad.type", graph, {"aero": {"enabled": 0}}
+        )
+    with pytest.raises(MechanismGraphError, match="parameter_digest_mismatch"):
+        MechanismBindingReference(
+            **{**light_airframe.as_dict(), "parameter_overrides_sha256": "0" * 64}
+        )
 
 
 def test_valid_graph_is_deterministic_and_recursive_composition_preserves_external_ports() -> None:

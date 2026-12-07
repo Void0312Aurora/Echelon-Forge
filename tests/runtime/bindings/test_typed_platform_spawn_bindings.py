@@ -135,6 +135,40 @@ def test_valid_typed_platform_spawn_request_validates_in_python() -> None:
   assert list(result.errors) == []
 
 
+def test_entity_mechanism_binding_descriptor_is_explicit_and_not_silently_ignored() -> None:
+  assert hasattr(ef_py, "MechanismBindingDescriptor")
+  request = _valid_typed_platform_spawn_request()
+  binding = ef_py.MechanismBindingDescriptor()
+  binding.binding_id = "entity.aero"
+  binding.graph_id = "shared.aero.graph"
+  binding.graph_identity_digest = "a" * 64
+  binding.parameter_overrides_json = '{"aero":{"drag_coefficient":0.024}}'
+  binding.parameter_overrides_sha256 = "b" * 64
+  binding.identity_digest = "c" * 64
+  request.resolved_spawn_plan.mechanism_bindings = [binding]
+
+  result = ef_py.validate_typed_platform_spawn_request(request)
+
+  assert not bool(result.valid)
+  assert bool(result.fail_closed)
+  assert result.rejection_reason == "typed_platform_spawn_resolved_plan_invalid"
+  assert any("mechanism execution" in error for error in result.errors)
+
+  malformed = _valid_typed_platform_spawn_request()
+  bad_binding = ef_py.MechanismBindingDescriptor()
+  bad_binding.binding_id = "entity.aero"
+  bad_binding.graph_id = "shared.aero.graph"
+  bad_binding.graph_identity_digest = "not-a-digest"
+  bad_binding.parameter_overrides_json = "{}"
+  bad_binding.parameter_overrides_sha256 = "b" * 64
+  bad_binding.identity_digest = "c" * 64
+  malformed.resolved_spawn_plan.mechanism_bindings = [bad_binding]
+  invalid = ef_py.validate_typed_platform_spawn_request(malformed)
+  assert not bool(invalid.valid)
+  assert bool(invalid.fail_closed)
+  assert any("invalid digests" in error for error in invalid.errors)
+
+
 def test_typed_platform_spawn_request_fails_closed_for_missing_fields() -> None:
   missing_request_id = _valid_typed_platform_spawn_request()
   missing_request_id.request_id = ""

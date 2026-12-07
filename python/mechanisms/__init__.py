@@ -5,6 +5,7 @@ from .ports import (
     GraphDiagnostic,
     GraphEdge,
     MechanismGraphError,
+    MechanismBindingReference,
     MechanismSchemaVocabularyRegistry,
     MechanismSpec,
     NativeStageContractProjection,
