@@ -6,12 +6,15 @@ import numpy as np
 def sample_uniform(loader, value, default: float) -> float:
     if isinstance(value, (list, tuple)) and len(value) >= 2:
         try:
-            return float(loader.rng.uniform(float(value[0]), float(value[1])))
-        except Exception:
+            low, high = float(value[0]), float(value[1])
+        except (IndexError, TypeError, ValueError, OverflowError):
             return float(default)
+        if not math.isfinite(low) or not math.isfinite(high) or high < low:
+            return float(default)
+        return float(loader.rng.uniform(low, high))
     try:
         return float(value)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return float(default)
 
 
@@ -20,14 +23,14 @@ def sample_int(loader, value, default: int) -> int:
         try:
             lo = int(math.floor(float(value[0])))
             hi = int(math.floor(float(value[1])))
-            if hi < lo:
-                lo, hi = hi, lo
-            return int(loader.rng.randint(lo, hi + 1))
-        except Exception:
+        except (IndexError, TypeError, ValueError, OverflowError):
             return int(default)
+        if hi < lo:
+            lo, hi = hi, lo
+        return int(loader.rng.randint(lo, hi + 1))
     try:
         return int(value)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return int(default)
 
 
@@ -60,12 +63,12 @@ def sample_entity_spawn(loader, ent_cfg: dict) -> tuple[list[float], list[float]
         pos[0] = float(pos[0]) + along_off * fwd_x + cross_off * right_x
         pos[1] = float(pos[1]) + along_off * fwd_y + cross_off * right_y
         pos[2] = float(pos[2]) + alt_off
-    except Exception:
+    except (IndexError, TypeError, ValueError, OverflowError):
         pass
 
     try:
         base_horiz_speed = math.sqrt(float(vel[0]) * float(vel[0]) + float(vel[1]) * float(vel[1]))
-    except Exception:
+    except (IndexError, TypeError, ValueError, OverflowError):
         base_horiz_speed = 0.0
     speed_scale = sample_uniform(loader, rand_cfg.get("speed_scale_range", [1.0, 1.0]), 1.0)
     speed_off = sample_uniform(loader, rand_cfg.get("speed_offset_mps_range", [0.0, 0.0]), 0.0)
@@ -153,11 +156,11 @@ def generate_route_waypoints(loader, cfg: dict) -> list[dict]:
                 if len(value) >= 2:
                     return float(min(value[0], value[1]))
                 return float(value[0])
-            except Exception:
+            except (IndexError, TypeError, ValueError, OverflowError):
                 return float(default)
         try:
             return float(value)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return float(default)
 
     spawn = None
@@ -178,7 +181,7 @@ def generate_route_waypoints(loader, cfg: dict) -> list[dict]:
         x = float(spawn_pos[0])
         y = float(spawn_pos[1])
         spawn_alt = float(spawn_pos[2])
-    except Exception:
+    except (IndexError, TypeError, ValueError, OverflowError):
         x = 0.0
         y = 0.0
         spawn_alt = float(loader.mission_cmd.get("target_altitude", 1200.0))
@@ -187,7 +190,7 @@ def generate_route_waypoints(loader, cfg: dict) -> list[dict]:
         base_heading = float(
             loader.mission_cmd.get("target_heading", spawn.get("heading", 90.0) if isinstance(spawn, dict) else 90.0)
         )
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         base_heading = 90.0
     if loader.rotate_mission_heading_with_world and abs(float(loader.world_yaw_deg)) > 1.0e-6:
         base_heading = (float(base_heading) + float(loader.world_yaw_deg)) % 360.0
@@ -287,7 +290,7 @@ def generate_route_waypoints(loader, cfg: dict) -> list[dict]:
     try:
         alt_lo = float(min(altitude_range[0], altitude_range[1]))
         alt_hi = float(max(altitude_range[0], altitude_range[1]))
-    except Exception:
+    except (IndexError, TypeError, ValueError, OverflowError):
         alt_lo = alt_hi = float(loader.mission_cmd.get("target_altitude", spawn_alt))
     altitude = float(
         np.clip(
