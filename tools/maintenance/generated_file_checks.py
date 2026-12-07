@@ -8,9 +8,16 @@ import hashlib
 
 def uniform_line_ending(content: bytes) -> str | None:
   without_crlf = content.replace(b"\r\n", b"")
-  if b"\r" in without_crlf or b"\n" in without_crlf:
+  has_crlf = b"\r\n" in content
+  if b"\r" in without_crlf or (has_crlf and b"\n" in without_crlf):
     return None
-  return "\r\n" if b"\r\n" in content else "\n"
+  return "\r\n" if has_crlf else "\n"
+
+
+def encode_generated_text(text: str, line_ending: str) -> bytes:
+  if line_ending not in {"\n", "\r\n"}:
+    raise ValueError(f"unsupported line ending: {line_ending!r}")
+  return text.replace("\n", line_ending).encode("utf-8")
 
 
 def diff_summary(path: str, actual: bytes, expected: bytes) -> str:

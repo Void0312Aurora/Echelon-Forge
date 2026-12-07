@@ -23,6 +23,7 @@ Rendering rules:
 from __future__ import annotations
 
 from tools.maintenance.dto_schema.model import DtoSchema
+from tools.maintenance.generated_file_checks import encode_generated_text
 
 
 GENERATED_PACKAGE_DIR = "gym_envs/scenario_loader/_generated"
@@ -150,17 +151,9 @@ def render_builder_text(schema: DtoSchema) -> str:
   return "".join(parts)
 
 
-def _encode(text: str, line_ending: str) -> bytes:
-  if line_ending not in {"\n", "\r\n"}:
-    raise ValueError(f"unsupported line ending: {line_ending!r}")
-  if line_ending != "\n":
-    text = text.replace("\n", line_ending)
-  return text.encode("utf-8")
-
-
 def render_builder_bytes(schema: DtoSchema, line_ending: str = "\n") -> bytes:
-  return _encode(render_builder_text(schema), line_ending)
+  return encode_generated_text(render_builder_text(schema), line_ending)
 
 
 def render_package_init_bytes(line_ending: str = "\n") -> bytes:
-  return _encode(_PACKAGE_INIT_TEXT, line_ending)
+  return encode_generated_text(_PACKAGE_INIT_TEXT, line_ending)
