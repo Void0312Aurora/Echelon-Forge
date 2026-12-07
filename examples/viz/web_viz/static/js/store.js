@@ -104,6 +104,20 @@ export const vizState = {
     // --- 3D chase camera ---
     chaseTargetPrev: null,
 
+    // --- Phase 1 Spectator UX (replay ring buffer, FoW perspective, combat log) ---
+    spectator: {
+        perspective: 'GOD', // GOD | BLUE | RED
+        frames: [],
+        events: [],
+        scrubbing: false,
+        replayIndex: -1,
+        logFilter: 'all',
+        prevUnitSnapshot: new Map(),
+        prevMissileIds: new Set(),
+        lastRenderedLogKey: '',
+        lastRenderedMarkerKey: '',
+    },
+
     // --- Keyboard input for the 3D free camera ---
     keys: { w: false, a: false, s: false, d: false, q: false, e: false, Shift: false },
 };
