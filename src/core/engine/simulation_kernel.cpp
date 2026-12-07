@@ -724,12 +724,3 @@ IEngagementEventStore *SimulationKernel::engagement_event_store() const noexcept
 IWeaponReleaseService *SimulationKernel::weapon_release_service() const noexcept {
     return composition_ ? composition_->weapon_release_service() : nullptr;
 }
-
-runtime::composition::detail::UntypedServiceHandle
-SimulationKernel::lookup_composition_provider_service(
-    std::string_view provider_id, std::string_view service_key,
-    const std::type_info &requested_type) const noexcept {
-    return composition_
-               ? composition_->provider_service_handle(provider_id, service_key, requested_type)
-               : runtime::composition::detail::UntypedServiceHandle{};
-}

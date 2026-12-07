@@ -60,6 +60,12 @@ class DefaultSimulationComposition {
     [[nodiscard]] IGuidanceModel *guidance_model() const noexcept;
     [[nodiscard]] IEngagementEventStore *engagement_event_store() const noexcept;
     [[nodiscard]] IWeaponReleaseService *weapon_release_service() const noexcept;
+    template <typename T>
+    [[nodiscard]] composition::ServiceHandle<T>
+    provider_service(std::string_view provider_id, std::string_view service_key) const {
+        return composition::ServiceHandle<T>(
+            provider_service_handle(provider_id, service_key, typeid(T)));
+    }
     [[nodiscard]] composition::detail::UntypedServiceHandle
     provider_service_handle(std::string_view provider_id, std::string_view service_key,
                             const std::type_info &requested_type) const noexcept;

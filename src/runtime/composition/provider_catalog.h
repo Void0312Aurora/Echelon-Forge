@@ -12,8 +12,6 @@
 #include <utility>
 #include <vector>
 
-class SimulationKernel;
-
 namespace runtime::providers {
 class DefaultSimulationComposition;
 }
@@ -72,7 +70,7 @@ template <typename T> class ServiceHandle {
   private:
     friend class ProviderConstructionContext;
     friend class CompositionRuntime;
-    friend class ::SimulationKernel;
+    friend class runtime::providers::DefaultSimulationComposition;
 
     explicit ServiceHandle(detail::UntypedServiceHandle handle)
         : control_(std::move(handle.control)), service_(handle.service), type_(handle.type) {}

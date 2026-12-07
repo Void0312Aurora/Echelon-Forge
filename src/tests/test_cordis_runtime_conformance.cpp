@@ -1,4 +1,5 @@
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/simulation_kernel_provider_access.h"
 #include "core/interfaces/control_model.h"
 #include "core/engine/default_executable_composition_graph.h"
 #include "runtime/composition/composition_identity.h"
