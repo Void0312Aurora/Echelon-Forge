@@ -1,6 +1,7 @@
 #include "systems/system_contribution_registry.h"
 
 #include "simulation_kernel.h"
+#include "state_transfer_component_reflection.h"
 
 #include "components/basic/stable_identity.h"
 #include "components/combat/health.h"
@@ -583,12 +584,12 @@ void register_default_system_contributions(
                                            installed_nodes);
 }
 
-void register_selected_system_contributions(
-    flecs::world &ecs, BuiltinExecutionProfile profile,
-    std::vector<std::pair<std::string, std::string>> *installed_nodes) {
-    std::string error;
-    if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
-    const auto view = selected_contribution_view(profile);
+namespace {
+
+void register_system_rows(flecs::world &ecs,
+                          std::span<const KernelSystemContribution> kernel_systems,
+                          std::span<const SystemContribution> systems,
+                          std::vector<std::pair<std::string, std::string>> *installed_nodes) {
     std::unordered_set<ecs_entity_t> known;
     if (installed_nodes != nullptr) {
         installed_nodes->clear();
@@ -610,13 +611,55 @@ void register_selected_system_contributions(
         }
     };
     capture({});
-    for (const auto &contribution : view.kernel_systems) {
+    for (const auto &contribution : kernel_systems) {
         contribution.register_system(ecs);
         capture(contribution.contribution_id);
     }
-    for (const auto &contribution : view.systems) {
+    for (const auto &contribution : systems) {
         contribution.register_system(ecs);
         capture(contribution.contribution_id);
+    }
+}
+
+} // namespace
+
+void register_selected_system_contributions(
+    flecs::world &ecs, BuiltinExecutionProfile profile,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes) {
+    std::string error;
+    if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
+    const auto view = selected_contribution_view(profile);
+    register_system_rows(ecs, view.kernel_systems, view.systems, installed_nodes);
+}
+
+void register_selected_contributions(
+    flecs::world &ecs, BuiltinExecutionProfile profile,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes) {
+    std::string error;
+    if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
+    constexpr auto common = BuiltinExecutionProfile::DefaultCompatibility;
+    register_selected_component_contributions(ecs, common);
+    register_selected_system_contributions(ecs, common, installed_nodes);
+    if (profile == common) {
+        return;
+    }
+
+    // C++ component ids are cached process-wide by Flecs. A reference-only
+    // type must not consume a low id before the common value schema (string,
+    // vector and nested reflected types) has reclaimed its cached ids in this
+    // world. Preserve the entire default registration prefix, then append the
+    // reference branch; no fixed ids or second type registry are introduced.
+    register_state_transfer_component_reflection(ecs);
+    const auto view = selected_contribution_view(profile);
+    for (const auto &row : view.components.subspan(std::size(kDefaultComponents))) {
+        row.register_component(ecs);
+    }
+    std::vector<std::pair<std::string, std::string>> extension_nodes;
+    register_system_rows(ecs, {}, view.systems.subspan(std::size(kDefaultSystems)),
+                         installed_nodes != nullptr ? &extension_nodes : nullptr);
+    if (installed_nodes != nullptr) {
+        installed_nodes->insert(installed_nodes->end(), extension_nodes.begin(),
+                                extension_nodes.end());
     }
 }
 

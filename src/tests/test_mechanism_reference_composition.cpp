@@ -2,6 +2,7 @@
 
 #include "core/engine/default_executable_composition_graph.h"
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/state_transfer_component_reflection.h"
 #include "components/physics/reference_physics.h"
 #include "runtime/composition/composition_identity.h"
 #include "runtime/composition/composition_json.h"
@@ -197,4 +198,50 @@ TEST_CASE("reference failure latch survives missing diagnostics without advancin
     REQUIRE(lease.world().get<reference::FailureState>() != nullptr);
     CHECK_FALSE(lease.world().get<reference::FailureState>()->failed);
     CHECK_NOTHROW(kernel.step());
+}
+
+TEST_CASE("mixed profile worlds preserve common C++ type identity in either construction order") {
+    namespace reference = runtime::mechanisms::reference_physics;
+    const auto check_common_identity = [](SimulationKernel &first, SimulationKernel &second) {
+        auto left = first.acquire_world_lease();
+        auto right = second.acquire_world_lease();
+        const auto left_string = left.world().id<std::string>();
+        const auto right_string = right.world().id<std::string>();
+        CHECK(left_string == right_string);
+        CHECK(std::string(ecs_get_symbol(left.world().c_ptr(), left_string)) ==
+              ecs_get_symbol(right.world().c_ptr(), right_string));
+        CHECK(left.world().id<Transform>() == right.world().id<Transform>());
+    };
+    SUBCASE("default then reference, both live") {
+        SimulationKernel baseline;
+        SimulationKernel reference(reference_manifest_json());
+        check_common_identity(baseline, reference);
+        CHECK_NOTHROW(baseline.step());
+        CHECK_NOTHROW(reference.step());
+    }
+    SUBCASE("reference then default, both live") {
+        SimulationKernel reference(reference_manifest_json());
+        SimulationKernel baseline;
+        check_common_identity(reference, baseline);
+        CHECK_NOTHROW(reference.step());
+        CHECK_NOTHROW(baseline.step());
+    }
+    SUBCASE("raw selected bootstrap then default then reference") {
+        flecs::world raw;
+        runtime::systems::register_selected_contributions(raw, Profile::MechanismReferenceV1);
+        const auto reference_id = raw.id<reference::ThermalModel>();
+        CHECK(reference_id != raw.id<std::string>());
+        SimulationKernel baseline;
+        SimulationKernel reference(reference_manifest_json());
+        check_common_identity(baseline, reference);
+        auto lease = reference.acquire_world_lease();
+        CHECK(lease.world().id<reference::ThermalModel>() == reference_id);
+    }
+    SUBCASE("destroyed reference then default then regrown reference") {
+        { SimulationKernel reference(reference_manifest_json()); }
+        SimulationKernel baseline;
+        SimulationKernel reference(reference_manifest_json());
+        check_common_identity(baseline, reference);
+        CHECK_NOTHROW(reference.step());
+    }
 }

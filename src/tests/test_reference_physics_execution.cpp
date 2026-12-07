@@ -3,7 +3,6 @@
 #include "components/basic/common.h"
 #include "components/physics/reference_physics.h"
 #include "core/interfaces/environment_model.h"
-#include "systems/physics/reference_physics_systems.h"
 #include "systems/system_contribution_registry.h"
 
 #include <flecs.h>
@@ -13,6 +12,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -65,17 +65,21 @@ struct ReferenceRig {
     ReferenceEnvironment environment;
 
     ReferenceRig() {
-        // Maintain global Flecs type registration order before constructing a
-        // raw test world, just as the selected native profile does.
-        runtime::systems::register_selected_component_contributions(
-            world, runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1);
+        // Use the same complete registration sequence as a selected kernel:
+        // default components/systems and transfer reflection precede reference
+        // types, preserving Flecs' process-global C++ type ID cache ordering.
+        std::vector<std::pair<std::string, std::string>> installed_nodes;
+        runtime::systems::register_selected_contributions(
+            world, runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1,
+            &installed_nodes);
+        // This isolated execution fixture supplies only an environment service.
+        // Keep the real phase graph but disable all unrelated installed tasks.
+        for (const auto &[node, owner] : installed_nodes) {
+            if (!owner.starts_with("builtin.system.reference.")) {
+                world.lookup(node.c_str()).disable();
+            }
+        }
         world.set<EnvironmentModelRef>({&environment});
-        reference::register_sample_environment(world);
-        reference::register_thermal_flow(world);
-        reference::register_thermal_integrate(world);
-        reference::register_motion_force(world);
-        reference::register_motion_integrate(world);
-        reference::register_publish(world);
     }
 
     flecs::entity room(double x, const reference::ThermalModel &model = {}) {
@@ -172,6 +176,67 @@ TEST_SUITE("reference_physics_execution") {
         CHECK(moving.get<reference::MotionState>()->publication_index == 2);
         CHECK(rig.environment.sampled_positions.size() == 4);
         CHECK(rig.environment.sampled_positions.back().x == doctest::Approx(2.3));
+    }
+
+    TEST_CASE(
+        "package samples PostUpdate environment and preserves old state until terminal publish") {
+        ReferenceRig rig;
+        auto room = rig.room(100.0);
+        auto moving = rig.motion();
+        const auto room_before = *room.get<reference::ThermalState>();
+        const auto motion_before = *moving.get<reference::MotionState>();
+        bool environment_changed = false;
+        bool observed_before_publish = false;
+        rig.world.system<>("ReferenceTestPostUpdateEnvironment")
+            .kind(flecs::PostUpdate)
+            .immediate()
+            .run([&](flecs::iter &) {
+                rig.environment.temperature_k = 303.15;
+                rig.environment.wind = {2.0, 0.0, 0.0};
+                environment_changed = true;
+            });
+        const auto inspect_phase =
+            rig.world.entity("ReferenceTestInspectBeforePublishPhase")
+                .add(flecs::Phase)
+                .depends_on(rig.world.lookup("ReferencePhysicsMotionIntegratePhase"));
+        rig.world.lookup("ReferencePhysicsPublishPhase").depends_on(inspect_phase);
+        rig.world.system<>("ReferenceTestInspectBeforePublish")
+            .kind(inspect_phase)
+            .immediate()
+            .run([&](flecs::iter &) {
+                observed_before_publish = true;
+                CHECK(environment_changed);
+                const auto &thermal = *room.get<reference::ThermalWorkspace>();
+                const auto &motion = *moving.get<reference::MotionWorkspace>();
+                CHECK(thermal.sample_ready);
+                CHECK(thermal.candidate_ready);
+                CHECK(thermal.ambient_temperature_k == 303.15);
+                CHECK(thermal.dt_seconds == 0.5);
+                CHECK(motion.candidate_ready);
+                CHECK(motion.wind_velocity_mps.x == 2.0);
+                CHECK(motion.dt_seconds == 0.5);
+                CHECK(room.get<reference::ThermalState>()->temperature_k ==
+                      room_before.temperature_k);
+                CHECK(room.get<reference::ThermalState>()->publication_index ==
+                      room_before.publication_index);
+                CHECK(moving.get<reference::MotionState>()->position.x == motion_before.position.x);
+                CHECK(moving.get<reference::MotionState>()->velocity.x == motion_before.velocity.x);
+                CHECK(moving.get<reference::MotionState>()->publication_index ==
+                      motion_before.publication_index);
+                CHECK(moving.get<Transform>()->x == motion_before.position.x);
+                CHECK(moving.get<Velocity>()->vx == motion_before.velocity.x);
+            });
+        REQUIRE(rig.world.progress(0.5));
+        CHECK(observed_before_publish);
+        CHECK_FALSE(rig.failure().failed);
+        CHECK(room.get<reference::ThermalState>()->temperature_k ==
+              doctest::Approx(285.15 + 0.5 * 500.0 * (303.15 - 285.15) / 120000.0));
+        CHECK(room.get<reference::ThermalState>()->publication_index == 1);
+        CHECK(moving.get<reference::MotionState>()->velocity.x == doctest::Approx(4.7));
+        CHECK(moving.get<reference::MotionState>()->position.x == doctest::Approx(2.35));
+        CHECK(moving.get<reference::MotionState>()->publication_index == 1);
+        CHECK(moving.get<Transform>()->x == doctest::Approx(2.35));
+        CHECK(moving.get<Velocity>()->vx == doctest::Approx(4.7));
     }
 
     TEST_CASE("invalid second room withholds all publication and failure persists") {

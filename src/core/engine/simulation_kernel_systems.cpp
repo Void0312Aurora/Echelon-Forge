@@ -50,7 +50,6 @@ void SimulationKernel::register_components_and_systems() {
     // Components and systems are admitted through the owner-derived registry.
     // Constructor admission selects an immutable owner view before touching
     // Flecs. The default view retains its exact registration bytes/order.
-    runtime::systems::register_selected_component_contributions(ecs, execution_profile_);
 
     // Service references are components too; they are installed by the same
     // contribution registry so the component graph has one admission path.
@@ -59,8 +58,13 @@ void SimulationKernel::register_components_and_systems() {
     // govern normal progress; a factory can install multiple executable nodes.
     // The manually selected exact-stage trace has its own direct ecs_run order.
     // Record actual installed nodes without altering either execution path.
-    runtime::systems::register_selected_system_contributions(ecs, execution_profile_,
-                                                             &installed_system_nodes_);
+    runtime::systems::register_selected_contributions(ecs, execution_profile_,
+                                                      &installed_system_nodes_);
+    if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
+        // The reference bootstrap installs the common reflection schema before
+        // appending its types. Do not register opaque/member metadata twice.
+        state_transfer_reflection_registered_ = true;
+    }
 }
 
 std::string SimulationKernel::executable_composition_graph_sha256() const {

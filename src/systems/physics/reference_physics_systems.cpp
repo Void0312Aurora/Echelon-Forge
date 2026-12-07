@@ -49,12 +49,13 @@ void entity_stage(FailureState &failure, flecs::entity entity, const char *stage
 template <typename Function>
 auto stage_callback(flecs::world &world, const char *stage, Function &&function) {
     const auto failure_id = world.id<FailureState>();
-    return [stage, failure_id, callback = std::forward<Function>(function)](flecs::iter &it) noexcept {
+    return [stage, failure_id,
+            callback = std::forward<Function>(function)](flecs::iter &it) noexcept {
         // The singleton is installed before callbacks are registered. Resolve
         // its existing storage through the C API without allocating a world or
         // looking up/registering a C++ component type on an exception path.
-        auto *failure = static_cast<FailureState *>(
-            ecs_get_mut_id(it.c_ptr()->world, failure_id, failure_id));
+        auto *failure =
+            static_cast<FailureState *>(ecs_get_mut_id(it.c_ptr()->world, failure_id, failure_id));
         if (failure == nullptr || failure->failed) {
             return;
         }

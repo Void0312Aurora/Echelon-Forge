@@ -87,6 +87,18 @@ explicitly delegate to the generated default closed execution plan and the same
 path as an explicit default-plan caller. This is shared-path construction, not
 default physics retuning, database migration or Cordis production-profile cutover.
 
+Flecs caches C++ component IDs across worlds. The reference bootstrap therefore
+installs the unchanged default component/system prefix and its common reflection
+schema before appending reference-only types and systems. Default registration
+keeps its existing order; no fixed component IDs or parallel type registry are
+introduced. Mixed-profile construction in either order and destruction/recreation
+are explicit regression cases, with fresh HEI execution still pending here.
+
+This is exact-artifact native lowering through closed contribution metadata and
+native phase dependencies. It does not admit arbitrary authored graphs through a
+general mechanism-to-`StageNodeManifest` qualification adapter, arbitrary sampling
+epochs, query-cache sharing, or third-party model substitution.
+
 ## Entity admission and the unique footprint
 
 The [Python author](../../../../python/mechanisms/reference_physics.py) defines

@@ -70,6 +70,15 @@ Python 仅 author data 并调用维护中原生 facade；raw-world binding/callb
 generated default closed execution plan，与显式 default-plan caller 走共同路径。这是构造
 共享路径，不是默认 physics retuning、database migration 或 Cordis production-profile cutover。
 
+Flecs 跨 world 缓存 C++ component ID。reference bootstrap 因而先安装原样的 default
+component/system 前缀和共同 reflection schema，再追加 reference-only 类型与 system。
+default 注册保持既有顺序；没有固定 component ID 或平行类型注册表。两种 profile 创建顺序及
+销毁后重建均有显式 regression case，此处新 HEI 执行证据仍 pending。
+
+这是经 closed contribution metadata 和 native phase dependency 的 exact-artifact native
+lowering，不表示任意 authored graph 已通过通用 mechanism-to-`StageNodeManifest`
+qualification adapter，也不扩大到任意 sampling epoch、query-cache 共享或第三方模型替换。
+
 ## 实体准入与唯一 footprint
 
 [Python author](../../../../python/mechanisms/reference_physics.py) 定义三个封闭非交战 graph：

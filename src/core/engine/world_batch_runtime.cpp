@@ -213,7 +213,8 @@ std::function<void()> WorldBatchRuntime::mutation_hook_for_test_{};
 
 WorldBatchRuntime::WorldBatchRuntime(size_t world_count)
     : WorldBatchRuntime(
-          world_count, std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)) {}
+          world_count,
+          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)) {}
 
 WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json)
     : resolved_execution_plan_json_(std::move(resolved_execution_plan_json)) {
@@ -225,7 +226,8 @@ WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_ex
     const auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
         resolved_execution_plan_json_);
     if (!manifest || !runtime::engine::admit_builtin_execution_profile(*manifest, nullptr)) {
-        throw std::invalid_argument("closed plan does not select an exact native owner composition");
+        throw std::invalid_argument(
+            "closed plan does not select an exact native owner composition");
     }
     resize(world_count);
 }
@@ -238,8 +240,7 @@ void WorldBatchRuntime::resize(size_t world_count) {
     } else if (world_count > existing_count) {
         worlds_.reserve(world_count);
         for (size_t i = existing_count; i < world_count; ++i) {
-            worlds_.push_back(std::make_unique<SimulationKernel>(
-                resolved_execution_plan_json_));
+            worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_));
         }
     }
 }
@@ -454,7 +455,7 @@ bool WorldBatchRuntime::try_get_entity_kinematics(const WorldEntityRef &ref,
 }
 
 bool WorldBatchRuntime::try_set_entity_kinematics(const WorldEntityRef &ref,
-                                                   const WorldEntityKinematics &state) {
+                                                  const WorldEntityKinematics &state) {
     ensure_batch_healthy();
     const auto world_index = static_cast<size_t>(ref.world_index);
     auto &world = checked_world(world_index);

@@ -227,10 +227,12 @@ TEST_SUITE("reference_physics_facade") {
         BatchWorldSetupRequest setup;
         setup.seeds = {42, 43};
         setup.time_steps = {0.25, 0.25};
+        setup.wind_assignments = {{.world_index = 0, .speed_mps = 0.0, .shear_mps_per_km = 0.0},
+                                  {.world_index = 1, .speed_mps = 0.0, .shear_mps_per_km = 0.0}};
         setup.typed_platform_spawn_requests = {drag_request(0, 2.0), drag_request(0, 4.0),
                                                drag_request(1, 2.0)};
         const auto spawned = selected.apply_world_setup(setup);
-        REQUIRE(spawned.entity_ids.size() == 3);
+        CHECK(spawned.entity_ids.empty()); // Legacy spawn projection remains separate.
         REQUIRE(spawned.typed_platform_spawn_results.size() == 3);
         std::vector<WorldEntityRef> refs;
         for (std::size_t i = 0; i < spawned.typed_platform_spawn_results.size(); ++i) {
@@ -267,11 +269,13 @@ TEST_SUITE("reference_physics_facade") {
         BatchWorldSetupRequest setup;
         setup.seeds = {42};
         setup.time_steps = {0.25};
+        setup.wind_assignments = {{.world_index = 0, .speed_mps = 0.0, .shear_mps_per_km = 0.0}};
         // This finite positive model passes owner preflight; dt*c/m > 1
         // breaches the runtime's bounded nonoscillating integration contract.
         setup.typed_platform_spawn_requests = {drag_request(0, 100.0)};
         const auto spawned = selected.apply_world_setup(setup);
-        REQUIRE(spawned.entity_ids.size() == 1);
+        CHECK(spawned.entity_ids.empty());
+        REQUIRE(spawned.typed_platform_spawn_results.size() == 1);
         REQUIRE(spawned.typed_platform_spawn_results.front().materialized);
         CHECK(selected.batch_failure_status().healthy);
         CHECK_THROWS_AS(selected.step_batch(), std::runtime_error);
@@ -291,10 +295,13 @@ TEST_SUITE("reference_physics_facade") {
             if (populated) {
                 BatchWorldSetupRequest setup;
                 setup.typed_platform_spawn_requests = {drag_request(0)};
-                REQUIRE(selected.apply_world_setup(setup).entity_ids.size() == 1);
+                const auto spawned = selected.apply_world_setup(setup);
+                CHECK(spawned.entity_ids.empty());
+                REQUIRE(spawned.typed_platform_spawn_results.size() == 1);
+                REQUIRE(spawned.typed_platform_spawn_results.front().materialized);
             }
-            CHECK_THROWS(selected.native_snapshot_facts(0));
-            CHECK_THROWS(selected.fork_native_branch(0, std::string(64, 'a')));
+            CHECK_THROWS((void)selected.native_snapshot_facts(0));
+            CHECK_THROWS((void)selected.fork_native_branch(0, std::string(64, 'a')));
             CHECK(selected.batch_failure_status().healthy);
             CHECK_NOTHROW(selected.step_batch());
             check_reference_identity(selected.export_composition_evidence(), 1);

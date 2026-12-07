@@ -337,7 +337,8 @@ validate_typed_platform_spawn_request_structure(const TypedPlatformSpawnRequest 
 }
 
 [[nodiscard]] inline TypedPlatformSpawnValidationResult
-validate_maintained_typed_platform_spawn_request_structure(const TypedPlatformSpawnRequest &request) {
+validate_maintained_typed_platform_spawn_request_structure(
+    const TypedPlatformSpawnRequest &request) {
     TypedPlatformSpawnValidationResult result =
         validate_typed_platform_spawn_request_common_structure(request);
     if (!result.valid) {
@@ -377,8 +378,9 @@ validate_typed_platform_spawn_request_common(const TypedPlatformSpawnRequest &re
     const auto strict = runtime::platform_capabilities::validate_resolved_platform_spawn_plan(
         request.resolved_spawn_plan);
     if (result.valid && !strict.valid) {
-        result = reject_typed_platform_spawn_request(kTypedPlatformSpawnRejectionInvalidResolvedPlan,
-                                                    "resolved_spawn_plan failed validation");
+        result =
+            reject_typed_platform_spawn_request(kTypedPlatformSpawnRejectionInvalidResolvedPlan,
+                                                "resolved_spawn_plan failed validation");
         result.add_error("plan rejection: " + strict.rejection_reason);
         result.errors.insert(result.errors.end(), strict.errors.begin(), strict.errors.end());
     }
@@ -394,7 +396,8 @@ validate_typed_platform_spawn_request(const TypedPlatformSpawnRequest &request) 
 [[nodiscard]] inline TypedPlatformSpawnValidationResult
 validate_maintained_typed_platform_spawn_request(const TypedPlatformSpawnRequest &request) {
     const auto common = validate_typed_platform_spawn_request_common(request);
-    return common.valid ? validate_maintained_typed_platform_spawn_request_structure(request) : common;
+    return common.valid ? validate_maintained_typed_platform_spawn_request_structure(request)
+                        : common;
 }
 
 [[nodiscard]] inline std::vector<std::string>

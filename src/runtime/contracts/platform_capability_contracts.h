@@ -459,7 +459,7 @@ validate_resolved_platform_spawn_plan(const ResolvedPlatformSpawnPlan &plan) {
     if (result.valid && plan.admitted && !plan.mechanism_bindings.empty()) {
         result.reject(
             std::string(kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted));
-        result.add_error("entity mechanism bindings require selected native owner admission");
+        result.add_error("entity mechanism execution requires selected native owner admission");
     }
     return result;
 }

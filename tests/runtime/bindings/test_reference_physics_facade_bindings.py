@@ -83,6 +83,14 @@ def _setup(drag: float = 2.0) -> object:
     setup = ef_py.BatchWorldSetupRequest()
     setup.seeds = [42, 43]
     setup.time_steps = [0.25, 0.25]
+    winds = []
+    for world in (0, 1):
+        wind = ef_py.WorldWindAssignment()
+        wind.world_index = world
+        wind.speed_mps = 0.0
+        wind.shear_mps_per_km = 0.0
+        winds.append(wind)
+    setup.wind_assignments = winds
     setup.typed_platform_spawn_requests = [_request(0, drag), _request(0, 4.0), _request(1, drag)]
     return setup
 
@@ -92,7 +100,7 @@ def test_python_graph_binding_executes_native_selected_facade_not_default() -> N
     closed_plan = json.loads(closed_bytes)
     runtime = ef_py.RuntimeFacade(2, closed_bytes)
     result = runtime.apply_world_setup(_setup())
-    assert len(result.entity_ids) == 3
+    assert not list(result.entity_ids)  # This field projects only legacy spawns.
     assert len(result.typed_platform_spawn_results) == 3
     refs = []
     for world, admitted in zip((0, 0, 1), result.typed_platform_spawn_results, strict=True):
@@ -140,7 +148,9 @@ def test_python_closed_plan_selection_survives_zero_world_resize() -> None:
 def test_python_finite_admitted_model_runtime_failure_closes_batch_until_reset() -> None:
     runtime = ef_py.RuntimeFacade(2, PLAN_PATH.read_text(encoding="utf-8"))
     spawned = runtime.apply_world_setup(_setup(100.0))
-    assert len(spawned.entity_ids) == 3
+    assert not list(spawned.entity_ids)
+    assert len(spawned.typed_platform_spawn_results) == 3
+    assert all(value.materialized and value.admitted for value in spawned.typed_platform_spawn_results)
     assert runtime.batch_failure_status().healthy
     with pytest.raises(RuntimeError, match="stability contract"):
         runtime.step_batch()

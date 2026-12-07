@@ -1913,7 +1913,7 @@ static bool normalize_legacy_ecs_sensors(nlohmann::json &document) {
 }
 
 bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
-                                           const std::vector<std::uint8_t> &payload) {
+                                          const std::vector<std::uint8_t> &payload) {
     if (kernel.execution_profile_ !=
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
         return false;

@@ -58,6 +58,12 @@ struct SelectedContributionView {
 [[nodiscard]] SelectedContributionView selected_contribution_view(BuiltinExecutionProfile profile);
 [[nodiscard]] bool validate_selected_contribution_graph(BuiltinExecutionProfile profile,
                                                         std::string *error = nullptr) noexcept;
+// Registers the complete native owner view. The reference profile first
+// bootstraps the common schema before appending its types, so Flecs' process-
+// global C++ type ids agree across default and reference worlds.
+void register_selected_contributions(
+    flecs::world &ecs, BuiltinExecutionProfile profile,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
 void register_selected_component_contributions(flecs::world &ecs, BuiltinExecutionProfile profile);
 void register_selected_system_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile,

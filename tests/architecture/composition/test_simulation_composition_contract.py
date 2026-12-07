@@ -195,11 +195,12 @@ def test_default_fixture_tracks_current_component_and_system_registration() -> N
   requested = _read_json(REQUESTED)
   engine_source = SYSTEM_REGISTRATION.read_text(encoding="utf-8")
   registry_source = SYSTEM_REGISTRY.read_text(encoding="utf-8")
-  assert "register_selected_component_contributions(ecs, execution_profile_)" in engine_source
   assert re.search(
-    r"register_selected_system_contributions\(ecs, execution_profile_,\s*&installed_system_nodes_\)",
+    r"register_selected_contributions\(ecs, execution_profile_,\s*&installed_system_nodes_\)",
     engine_source,
   )
+  assert "register_selected_component_contributions(ecs, common)" in registry_source
+  assert "register_selected_system_contributions(ecs, common, installed_nodes)" in registry_source
   assert "selected_contribution_view(execution_profile_)" in engine_source
   assert not re.search(r"ecs\.component<[^>]+>\(\);", engine_source)
   assert not re.search(r"ecs\.system<[^>]+>", engine_source)
@@ -275,6 +276,23 @@ def test_reference_profile_artifacts_are_fresh_and_do_not_extend_default_in_plac
     "service_key": "simulation.environment.model",
     "provider_id": "builtin.environment.default",
   } in requested["service_bindings"]
+
+
+def test_reference_registration_bootstraps_common_type_ids_before_extension() -> None:
+  registry_source = SYSTEM_REGISTRY.read_text(encoding="utf-8")
+  bootstrap = registry_source.split("void register_selected_contributions(", 1)[1]
+  assert bootstrap.index("register_selected_component_contributions(ecs, common)") < (
+    bootstrap.index("register_selected_system_contributions(ecs, common, installed_nodes)")
+  )
+  assert bootstrap.index("if (profile == common)") < (
+    bootstrap.index("register_state_transfer_component_reflection(ecs)")
+  )
+  assert bootstrap.index("register_state_transfer_component_reflection(ecs)") < (
+    bootstrap.index("view.components.subspan(std::size(kDefaultComponents))")
+  )
+  assert bootstrap.index("view.components.subspan(std::size(kDefaultComponents))") < (
+    bootstrap.index("view.systems.subspan(std::size(kDefaultSystems))")
+  )
 
 
 def test_every_required_service_has_one_explicit_scope_safe_binding() -> None:

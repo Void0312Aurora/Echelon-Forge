@@ -16,10 +16,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 namespace {
 namespace reference = runtime::mechanisms::reference_physics;
@@ -279,6 +282,136 @@ TEST_SUITE("reference_physics_admission") {
         CHECK(restarted.get<reference::ThermalState>()->publication_index == 1);
     }
 
+    TEST_CASE("selected native publications repeat exactly after reset and reordered allocation") {
+        const auto run = [](SimulationKernel &kernel, bool reverse_allocation) {
+            kernel.reset(42);
+            kernel.set_time_step(0.25);
+            std::vector<platform::MechanismBindingDescriptor> descriptors = {
+                binding(reference::kRoomGraphId, reference::kRoomGraphSha256, "{}", "room.a"),
+                binding(
+                    reference::kRoomGraphId, reference::kRoomGraphSha256,
+                    R"({"thermal_integrate":{"initial_temperature_k":290,"thermal_capacity_j_per_k":240000}})",
+                    "room.b"),
+                binding(reference::kHeatedRoomGraphId, reference::kHeatedRoomGraphSha256,
+                        R"({"heater_source":{"power_w":200}})", "heated"),
+                binding(reference::kDragGraphId, reference::kDragGraphSha256, "{}", "drag.a"),
+                binding(
+                    reference::kDragGraphId, reference::kDragGraphSha256,
+                    R"({"linear_drag_force":{"drag_coefficient_kg_per_s":4},"motion_integrate":{"mass_kg":20}})",
+                    "drag.b"),
+            };
+            if (reverse_allocation) std::reverse(descriptors.begin(), descriptors.end());
+            std::map<std::string, flecs::entity> entities;
+            for (const auto &descriptor : descriptors) {
+                auto typed = request(kernel, descriptor);
+                typed.request_id = descriptor.binding_id;
+                typed.x = descriptor.binding_id == "drag.b" ? 100.0 : 0.0;
+                typed.z = 100.0;
+                if (descriptor.graph_id == reference::kDragGraphId) {
+                    typed.vx = 5.0;
+                    typed.vy = -2.0;
+                    typed.vz = 0.25;
+                }
+                entities.emplace(descriptor.binding_id, kernel.spawn_typed_platform_unit(typed));
+            }
+            Json snapshots = Json::array();
+            for (std::uint64_t step = 0; step < 16; ++step) {
+                kernel.set_wind(1.0 + static_cast<double>(step % 4), step % 2 ? 90.0 : 270.0);
+                kernel.step();
+                Json frame = Json::object();
+                for (const auto &[key, entity] : entities) {
+                    const auto &pose = *entity.get<Transform>();
+                    const auto &velocity = *entity.get<Velocity>();
+                    Json record = {
+                        {"pose", {pose.x, pose.y, pose.z, pose.heading, pose.pitch, pose.roll}},
+                        {"velocity", {velocity.vx, velocity.vy, velocity.vz}}};
+                    if (const auto *thermal = entity.get<reference::ThermalState>()) {
+                        CHECK(thermal->publication_index == step + 1);
+                        record["thermal"] = {thermal->temperature_k, thermal->publication_index};
+                    }
+                    if (const auto *motion = entity.get<reference::MotionState>()) {
+                        CHECK(motion->publication_index == step + 1);
+                        record["motion"] = {motion->position.x,       motion->position.y,
+                                            motion->position.z,       motion->velocity.x,
+                                            motion->velocity.y,       motion->velocity.z,
+                                            motion->publication_index};
+                        CHECK(pose.x == motion->position.x);
+                        CHECK(pose.y == motion->position.y);
+                        CHECK(pose.z == motion->position.z);
+                        CHECK(velocity.vx == motion->velocity.x);
+                        CHECK(velocity.vy == motion->velocity.y);
+                        CHECK(velocity.vz == motion->velocity.z);
+                    }
+                    frame[key] = std::move(record);
+                }
+                snapshots.push_back(std::move(frame));
+            }
+            return snapshots;
+        };
+        SimulationKernel first(reference_manifest());
+        const auto expected = run(first, false);
+        CHECK(run(first, false) == expected);
+        CHECK(run(first, true) == expected);
+        SimulationKernel fresh(reference_manifest());
+        CHECK(run(fresh, true) == expected);
+    }
+
+    TEST_CASE(
+        "authored reference node closure matches selected installed and active native order") {
+        SimulationKernel kernel(reference_manifest());
+        kernel.set_time_step(0.25);
+        kernel.spawn_typed_platform_unit(request(kernel));
+        kernel.spawn_typed_platform_unit(request(
+            kernel, binding(reference::kHeatedRoomGraphId, reference::kHeatedRoomGraphSha256)));
+        kernel.spawn_typed_platform_unit(
+            request(kernel, binding(reference::kDragGraphId, reference::kDragGraphSha256)));
+        kernel.step();
+        const std::vector<std::string> suffixes = {"sample_environment", "thermal_flow",
+                                                   "thermal_integrate",  "motion_force",
+                                                   "motion_integrate",   "publish"};
+        const std::vector<std::string> names = {
+            "EFReferenceSampleEnvironment", "EFReferenceThermalFlow",
+            "EFReferenceThermalIntegrate",  "EFReferenceMotionForce",
+            "EFReferenceMotionIntegrate",   "EFReferencePublish"};
+        const auto manifest = Json::parse(reference_manifest());
+        const auto topology = Json::parse(kernel.realized_cpu_scheduler_topology_json());
+        std::vector<std::string> expected_paths;
+        for (std::size_t index = 0; index < names.size(); ++index) {
+            const std::string owner = "builtin.system.reference." + suffixes[index];
+            const auto &rows = manifest.at("manifest").at("system_contributions");
+            const auto row = std::find_if(rows.begin(), rows.end(), [&](const Json &candidate) {
+                return candidate.at("contribution_id") == owner;
+            });
+            REQUIRE(row != rows.end());
+            CHECK(row->at("executable_node_ids") == Json::array({names[index]}));
+            if (index > 0) {
+                CHECK(row->at("after") ==
+                      Json::array({"builtin.system.reference." + suffixes[index - 1]}));
+            }
+            const auto path = "::" + names[index];
+            expected_paths.push_back(path);
+            const auto &installed = topology.at("topology").at("installed_factory_nodes");
+            CHECK(std::count_if(installed.begin(), installed.end(), [&](const Json &node) {
+                      return node.at("node") == path && node.at("owner") == owner;
+                  }) == 1);
+        }
+        const auto filter_reference = [](const Json &paths) {
+            std::vector<std::string> filtered;
+            for (const auto &value : paths) {
+                const auto path = value.get<std::string>();
+                if (path.starts_with("::EFReference")) filtered.push_back(path);
+            }
+            return filtered;
+        };
+        CHECK(filter_reference(topology.at("topology").at("pipeline_candidate_order")) ==
+              expected_paths);
+        CHECK(filter_reference(topology.at("active_pipeline_order")) == expected_paths);
+        const auto &nodes = topology.at("topology").at("nodes");
+        CHECK(std::count_if(nodes.begin(), nodes.end(), [](const Json &node) {
+                  return node.at("path").get<std::string>().starts_with("::EFReference");
+              }) == 6);
+    }
+
     TEST_CASE("default-only manual trace cannot silently omit selected reference stages") {
         SimulationKernel kernel(reference_manifest());
         auto room = kernel.spawn_typed_platform_unit(request(kernel));
@@ -297,6 +430,7 @@ TEST_SUITE("reference_physics_admission") {
             1, std::string(
                    runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
         auto &kernel = runtime.world_raw_quarantine(0);
+        kernel.set_wind(0.0, 0.0);
         auto drag = request(kernel, binding(reference::kDragGraphId, reference::kDragGraphSha256));
         drag.vx = 5.0;
         const auto moving = runtime.spawn_typed_platform_unit(drag);

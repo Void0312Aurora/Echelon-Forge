@@ -28,7 +28,8 @@ bool admit_builtin_execution_profile(std::string_view resolved_manifest_json,
     // native provider extension seam retains its existing admission behavior.
     std::string expected_bytes;
     const auto append = [&](const auto &chunks) {
-        for (const auto chunk : chunks) expected_bytes.append(chunk);
+        for (const auto chunk : chunks)
+            expected_bytes.append(chunk);
     };
     if (admission.value() == composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
         append(composition_contracts::generated::kDefaultCompatibilityResolvedJsonChunks);
@@ -36,7 +37,8 @@ bool admit_builtin_execution_profile(std::string_view resolved_manifest_json,
         append(composition_contracts::generated::kMechanismReferenceResolvedJsonChunks);
     }
     if (nlohmann::json::parse(resolved_manifest_json) != nlohmann::json::parse(expected_bytes)) {
-        if (error != nullptr) *error = "closed execution plan does not select the exact built-in owner artifact";
+        if (error != nullptr)
+            *error = "closed execution plan does not select the exact built-in owner artifact";
         return false;
     }
     if (profile != nullptr) *profile = admission.value();

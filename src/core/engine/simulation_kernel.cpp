@@ -75,8 +75,8 @@ SimulationKernel::SimulationKernel(
         }
         resolved_manifest_json = *manifest;
     }
-    const auto admission = runtime::providers::admit_simulation_composition_profile(
-        resolved_manifest_json);
+    const auto admission =
+        runtime::providers::admit_simulation_composition_profile(resolved_manifest_json);
     if (!admission) {
         const auto &error = admission.error();
         throw std::runtime_error("default simulation composition failed: " + error.code + ":" +
@@ -326,9 +326,10 @@ SimulationKernel::spawn_typed_platform_unit(const TypedPlatformSpawnRequest &req
     auto composition_lock = acquire_composition_operation();
     ensure_active("spawn_typed_platform_unit");
     const auto surface = classify_typed_platform_spawn_setup_surface(request);
-    const auto validation = surface.maintained_typed_setup
-                                ? validate_maintained_typed_platform_spawn_request_structure(request)
-                                : validate_typed_platform_spawn_request_structure(request);
+    const auto validation =
+        surface.maintained_typed_setup
+            ? validate_maintained_typed_platform_spawn_request_structure(request)
+            : validate_typed_platform_spawn_request_structure(request);
     if (!validation.valid) {
         throw PlatformSpawnAdmissionError(validation.rejection_reason);
     }
