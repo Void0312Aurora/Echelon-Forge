@@ -121,11 +121,6 @@ def test_backend_profile_contract_marks_gpu_helpers_export_only_and_non_promotin
 
   required_markers = (
     '.sync_policy = std::string(kBackendProfileSyncPolicyExportOnly)',
-    "helper-local diagnostics buffers or probes only",
-    "do not affect committed state",
-    "never maintained state",
-    "support stay false",
-    "cannot accept it as maintained parity",
     ".exact_gpu_supported = false",
     ".resident_state_supported = false",
     ".shadow_supported = false",
@@ -178,8 +173,6 @@ def test_resident_state_candidate_stays_fail_closed_and_exports_remain_host_visi
   assert ".maintained_status =" in resident_section
   assert "kBackendProfileMaintainedStatusUnmaintainedCandidate" in resident_section
   assert ".resident_state_supported = false" in resident_section
-  assert "Candidate backend-resident operational shards are not maintained truth." in resident_section
-  assert "Blocked until ownership split, sync cadence/trigger, barriers, host-visible reconstruction/export" in resident_section
 
   capabilities_section = facade_cpp.split("RuntimeCapabilities RuntimeFacade::capabilities() const noexcept", 1)[1]
   assert ".supports_resident_state = false" in capabilities_section

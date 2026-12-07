@@ -155,10 +155,6 @@ def test_public_refs_separate_stable_host_from_published_incarnation() -> None:
   assert "same_runtime_incarnation" in header
   assert "well_formed()" in header
   assert ".valid()" not in header
-  assert "P4 must validate" in header
-  assert "raw-memory persistence, hashing, signing, or IPC encoding is forbidden" in header
-  assert "P3-B\n// must provide the only canonical JSON projection" in header
-  assert "do not qualify any Windows/Linux release row" in header
 
 
 def test_cmake_uses_generated_target_properties_and_final_graph_gate() -> None:

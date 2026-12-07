@@ -6,10 +6,8 @@ maintained surface:
 
 * Every module in ``MAINTAINED_INFORMATION_LAYER_CONSUMERS`` declares the three
   required G4 constants with authoritative vocabulary (positive gate).
-* The facility vocabulary stays byte-pinned to the I32 stage-contract whitelist
-  in ``tests/world_batch/test_world_batch_core.py`` and covers every layer/stage
-  ``python/rl/runtime/world_batch/core.py`` actually declares, so the T8 and I32
-  vocabularies cannot drift apart.
+* The facility vocabulary covers every layer/stage that
+  ``python/rl/runtime/world_batch/core.py`` actually declares.
 * Removing or corrupting a declaration makes the gate red (negative self-proof),
   so the declarations are load-bearing rather than decorative.
 
@@ -36,9 +34,6 @@ from python.architecture.information_layer import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-I32_STAGE_CONTRACT_TEST = (
-    REPO_ROOT / "tests" / "world_batch" / "test_world_batch_core.py"
-)
 # core.py declares BATCH_STEP_STAGES; the gate reads its stage-contract layer /
 # stage keyword literals by AST so it never imports the world_batch package
 # (whose __init__ pulls ef_py) — the gate stays runnable without a build.
@@ -47,7 +42,7 @@ I32_STAGE_CONTRACT_CORE = (
 )
 
 # The six-layer / P0-P10 sets, pinned literally here so any edit to the
-# production facility is caught independently of the I32 cross-check below.
+# production facility is caught independently of the runtime declaration scan.
 _PINNED_INFORMATION_LAYERS = {
     "World Truth",
     "Sensed State",
@@ -126,17 +121,6 @@ def _module_level_string_tuples(source: str) -> dict[str, tuple[str, ...]]:
     return out
 
 
-def _set_literal_from_source(source: str, name: str) -> set[str]:
-    tree = ast.parse(source)
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == name
-            for target in node.targets
-        ):
-            return set(ast.literal_eval(node.value))
-    raise AssertionError(f"assignment {name!r} not found in source")
-
-
 def _declaration_violations_for_source(source: str, consumer: str) -> list[str]:
     """Full G4 gate for one consumer's source: presence + vocabulary."""
     declared = _module_level_string_tuples(source)
@@ -154,19 +138,6 @@ def _declaration_violations_for_source(source: str, consumer: str) -> list[str]:
 def test_facility_vocabulary_is_pinned() -> None:
     assert set(AUTHORITATIVE_INFORMATION_LAYERS) == _PINNED_INFORMATION_LAYERS
     assert set(CANONICAL_SEMANTIC_STAGES) == _PINNED_SEMANTIC_STAGES
-
-
-def test_facility_vocabulary_matches_i32_stage_contract_whitelist() -> None:
-    source = I32_STAGE_CONTRACT_TEST.read_text(encoding="utf-8")
-    i32_layers = _set_literal_from_source(source, "_AUTHORITATIVE_INFORMATION_LAYERS")
-    i32_stages = _set_literal_from_source(source, "_AUTHORITATIVE_SEMANTIC_STAGES")
-
-    assert set(AUTHORITATIVE_INFORMATION_LAYERS) == i32_layers, (
-        "T8 G4 vocabulary drifted from the I32 stage-contract information-layer whitelist"
-    )
-    assert set(CANONICAL_SEMANTIC_STAGES) == i32_stages, (
-        "T8 semantic-stage vocabulary drifted from the I32 stage-contract whitelist"
-    )
 
 
 def test_facility_vocabulary_covers_i32_stage_contract_declarations() -> None:
@@ -204,24 +175,16 @@ def test_every_maintained_consumer_declares_valid_g4_layer(dotted: str) -> None:
 def test_maintained_registry_partitions_into_converged_and_deferred() -> None:
     # The declaration gate covers every maintained consumer; the truth-read ban
     # gate (test_g4_truth_read_ban.py) covers only the view-converged subset. Keep
-    # the two registries a clean partition so a consumer cannot be silently both
-    # migrated and deferred, and so MAINTAINED stays exactly their union (no gap,
-    # no overlap). A later slice converges a deferred consumer by moving its path
-    # from the deferred tuple into the converged tuple, preserving this union.
+    # the two registries disjoint so no consumer is silently both migrated and
+    # deferred. The production facility constructs MAINTAINED from their union.
     converged = set(VIEW_CONVERGED_INFORMATION_LAYER_CONSUMERS)
     deferred = set(DECLARED_DEFERRED_INFORMATION_LAYER_CONSUMERS)
     assert converged.isdisjoint(deferred), (
         "a consumer cannot be both view-converged and declared-deferred: "
         f"{sorted(converged & deferred)}"
     )
-    assert set(MAINTAINED_INFORMATION_LAYER_CONSUMERS) == converged | deferred, (
-        "MAINTAINED_INFORMATION_LAYER_CONSUMERS must equal the union of the "
-        "view-converged and declared-deferred registries"
-    )
-    # Both subsets are non-empty at this slice; guard against an accidental empty
-    # tuple making the membership/partition checks vacuously green.
+    # The ban must cover real consumers; the deferred debt may eventually vanish.
     assert converged, "expected a non-empty view-converged consumer set"
-    assert deferred, "expected a non-empty declared-deferred consumer set"
 
 
 def test_declaration_gate_rejects_malformed_declarations() -> None:

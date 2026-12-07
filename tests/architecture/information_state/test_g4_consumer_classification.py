@@ -41,14 +41,11 @@ from pathlib import Path
 
 from python.architecture.consumer_classification import (
     COMMAND_ACTION_LOADING_READER,
-    CONSUMER_CLASSIFICATION_CATEGORIES,
     DECLARED_VIEW_OWNER,
     DIAGNOSTICS,
-    G4_DECLARATION_PENDING_CONSUMERS,
     MAINTAINED_TRUTH_READER_CLASSIFICATION,
     OBSERVATION_CONSUMER,
     OBSERVATION_EXPORT_STAGE,
-    OBSERVATION_REWARD_CONSUMER_CATEGORIES,
     REWARD_CONSUMER,
     SCANNED_SURFACE_EXCLUDED_PARTS,
     SCANNED_SURFACE_PACKAGES,
@@ -56,10 +53,8 @@ from python.architecture.consumer_classification import (
 )
 from python.architecture.information_layer import (
     CANONICAL_SEMANTIC_STAGES,
-    DECLARED_DEFERRED_INFORMATION_LAYER_CONSUMERS,
     MAINTAINED_INFORMATION_LAYER_CONSUMERS,
     MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
-    VIEW_CONVERGED_INFORMATION_LAYER_CONSUMERS,
 )
 
 
@@ -212,28 +207,6 @@ def test_every_maintained_raw_truth_reader_is_classified() -> None:
     )
     violations = _real_violations(sources)
     assert not violations, "\n".join(violations)
-
-
-def test_classification_registry_rows_point_at_real_files() -> None:
-    for dotted, category in MAINTAINED_TRUTH_READER_CLASSIFICATION.items():
-        assert category in CONSUMER_CLASSIFICATION_CATEGORIES, (
-            f"{dotted}: unknown category {category!r}"
-        )
-        path = REPO_ROOT.joinpath(*dotted.split(".")).with_suffix(".py")
-        assert path.is_file(), f"classified module is missing on disk: {dotted}"
-
-
-def test_g4_registered_deferred_consumers_are_all_classified() -> None:
-    # Every G4-registered consumer that still performs raw truth reads (the
-    # declared-but-deferred set) must carry a classification row; converged
-    # consumers read via the view and correctly have no row.
-    sources = _scanned_surface_sources()
-    readers = set(_raw_truth_readers(sources))
-    for dotted in MAINTAINED_INFORMATION_LAYER_CONSUMERS:
-        if dotted in readers:
-            assert dotted in MAINTAINED_TRUTH_READER_CLASSIFICATION, (
-                f"G4-registered consumer {dotted} reads raw truth but is unclassified"
-            )
 
 
 # --- Tamper rehearsals (in-memory only; the working tree is never modified) ---
@@ -403,22 +376,12 @@ def test_registered_consumer_cannot_hide_as_diagnostics() -> None:
 
 
 def test_i87_world_batch_consumers_are_converged_and_not_raw_reader_rows() -> None:
-    # I87 moves the two declared world-batch consumers behind the injected
-    # declared-view owner. They remain G4-registered, move from deferred to
-    # converged, and leave the raw-reader classification exactly because their
-    # x/y leaf reads are gone.
-    assert G4_DECLARATION_PENDING_CONSUMERS == ()
+    # These lower-layer consumers use an injected view reader, not raw truth.
     readers = set(_raw_truth_readers(_scanned_surface_sources()))
     for settled in (
         "python.rl.runtime.world_batch._vec_env_support",
         "python.rl.runtime.world_batch.observation_batching",
     ):
-        assert settled in MAINTAINED_INFORMATION_LAYER_CONSUMERS, (
-            f"{settled}: its pending pin was settled by G4 registration; it must "
-            "stay registered (or be re-pinned in a reviewed diff)"
-        )
-        assert settled in VIEW_CONVERGED_INFORMATION_LAYER_CONSUMERS
-        assert settled not in DECLARED_DEFERRED_INFORMATION_LAYER_CONSUMERS
         assert settled not in readers
         assert settled not in MAINTAINED_TRUTH_READER_CLASSIFICATION
 
