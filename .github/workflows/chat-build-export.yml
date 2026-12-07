@@ -1,0 +1,128 @@
+name: chat-build-export
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - chat-build-export
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python matching Linux CI
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Resolve Python smoke and build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ef-python-wheelhouse"
+          verify="$RUNNER_TEMP/ef-python-wheelhouse-verify"
+          mkdir -p "$out/wheels"
+          python -m pip download --disable-pip-version-check --only-binary=:all: \
+            -c requirements/constraints-smoke.txt \
+            --dest "$out/wheels" \
+            pip setuptools wheel pytest numpy gymnasium jsonschema ruff coverage gcovr \
+            scikit-build-core nanobind
+
+          python -m venv "$verify"
+          "$verify/bin/python" -m pip install --disable-pip-version-check --upgrade \
+            --no-index --find-links="$out/wheels" \
+            -c requirements/constraints-smoke.txt \
+            pip setuptools wheel pytest numpy gymnasium jsonschema ruff coverage gcovr \
+            scikit-build-core nanobind
+          "$verify/bin/python" -m pytest --version
+          "$verify/bin/python" -m ruff --version
+          "$verify/bin/python" -c 'import numpy, gymnasium, jsonschema, coverage, gcovr, scikit_build_core, nanobind'
+          "$verify/bin/python" -m pip freeze --all | sort > "$out/requirements-smoke.lock"
+          clean="$RUNNER_TEMP/ef-python-wheelhouse-clean"
+          python -m venv "$clean"
+          "$clean/bin/python" -m pip install --disable-pip-version-check \
+            --no-index --find-links="$out/wheels" \
+            -r "$out/requirements-smoke.lock"
+          "$clean/bin/python" -m pytest --version
+          "$clean/bin/python" -m ruff --version
+          "$clean/bin/python" -c 'import numpy, gymnasium, jsonschema, coverage, gcovr, scikit_build_core, nanobind, packaging'
+          cp requirements/constraints-smoke.txt "$out/constraints-smoke.txt"
+          {
+            python -VV
+            python -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX")); print(sysconfig.get_platform())'
+            "$verify/bin/python" -c 'from packaging.tags import sys_tags; print("\n".join(str(tag) for tag in list(sys_tags())[:10]))'
+            uname -m
+          } > "$out/python-abi.txt"
+          (
+            cd "$out"
+            find wheels -type f -name '*.whl' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+            sha256sum requirements-smoke.lock constraints-smoke.txt python-abi.txt >> SHA256SUMS
+          )
+      - name: Upload Python wheelhouse
+        uses: actions/upload-artifact@v4
+        with:
+          name: echelon-forge-python-wheelhouse
+          path: ${{ runner.temp }}/ef-python-wheelhouse/
+          retention-days: 3
+          if-no-files-found: error
+      - name: Configure and resolve pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-export -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python)"
+      - name: Package resolved dependency sources and interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ef-offline-dependencies"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-revision.txt"
+          for name in flecs spdlog nanobind nlohmann_json doctest; do
+            src="build-export/_deps/${name}-src"
+            test -d "$src"
+            printf '%s %s\n' "$name" "$(git -C "$src" rev-parse HEAD)"
+          done > "$out/dependency-revisions.txt"
+          tar --exclude=.git -czf "$out/dependency-sources.tar.gz" -C build-export/_deps flecs-src spdlog-src nanobind-src nlohmann_json-src doctest-src
+          tar -czf "$out/python-3.11-linux-x86_64.tar.gz" -C "$pythonLocation" .
+          {
+            python -VV
+            python -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))'
+            uname -m
+            ldd --version | head -n 1
+            g++ --version | head -n 1
+          } > "$out/abi.txt"
+          (cd "$out" && sha256sum dependency-sources.tar.gz python-3.11-linux-x86_64.tar.gz > SHA256SUMS)
+      - name: Upload offline dependency bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: echelon-forge-offline-dependencies
+          path: ${{ runner.temp }}/ef-offline-dependencies/
+          retention-days: 3
+          if-no-files-found: error
+      - name: Build baseline native extension and composition contract tests
+        run: cmake --build build-export --target ef_py ef_runtime_contracts_compile_test ef_composition_lifecycle_test -j2
+      - name: Package baseline binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ef-baseline-binaries"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/ef-offline-dependencies/"{source-revision.txt,abi.txt} "$out/"
+          find build-export -maxdepth 1 -type f \( -name 'ef_py*.so' -o -name 'libef_facade_backend.so*' -o -name 'ef_runtime_contracts_compile_test' -o -name 'ef_composition_lifecycle_test' \) -exec cp {} "$out/" \;
+          test -n "$(find "$out" -maxdepth 1 -name 'ef_py*.so' -print -quit)"
+          (cd "$out" && sha256sum ef_py*.so > SHA256SUMS)
+      - name: Upload baseline binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: echelon-forge-linux-cp311-baseline
+          path: ${{ runner.temp }}/ef-baseline-binaries/
+          retention-days: 3
+          if-no-files-found: error
