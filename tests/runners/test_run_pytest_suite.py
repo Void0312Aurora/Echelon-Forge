@@ -27,3 +27,14 @@ def test_main_reports_stale_manifest_entries_with_exit_code_2(
   stderr = capsys.readouterr().err
   assert "[pytest-suite] stale: stale path entries detected:" in stderr
   assert "tests/runners/missing.py" in stderr
+
+
+def test_help_is_available_without_native_bootstrap() -> None:
+  import subprocess
+
+  script = Path(run_pytest_suite.__file__)
+  result = subprocess.run(
+    [sys.executable, str(script), "--help"], capture_output=True, text=True,
+  )
+  assert result.returncode == 0, result.stderr
+  assert "--suite" in result.stdout
