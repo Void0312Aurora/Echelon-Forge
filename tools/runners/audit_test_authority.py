@@ -237,7 +237,9 @@ def build_inventory(
   rows, _ = _manifest_rows(root, manifests, live_files, load_payload)
   smoke_path = audit_test_system.DEFAULT_PYTEST_SMOKE_SUITE
   try:
-    smoke_files, _ = audit_test_system.load_pytest_smoke_files(root, smoke_path)
+    smoke_files, _ = audit_test_system.load_pytest_smoke_files(
+      root, smoke_path, payload=payloads.get((root / smoke_path).resolve()),
+    )
   except (OSError, TypeError, ValueError) as exc:
     raise AuthorityAuditError(f"invalid pytest smoke manifest {root / smoke_path}: {exc}") from exc
 

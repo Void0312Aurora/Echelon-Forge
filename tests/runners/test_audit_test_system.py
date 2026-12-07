@@ -222,3 +222,33 @@ def test_authority_reads_required_manifest_once(
   report = audit_test_authority.build_inventory(root=tmp_path, manifest_paths=[manifest])
   assert report["summary"]["architecture_test_files"] == 1
   assert reads == 1
+
+
+def test_authority_reuses_required_smoke_snapshot(
+  tmp_path: Path, architecture_audit_fixture: tuple[str, Path], monkeypatch,
+) -> None:
+  _, manifest = architecture_audit_fixture
+  smoke = tmp_path / audit_test_system.DEFAULT_PYTEST_SMOKE_SUITE
+  _write(smoke, manifest.read_text(encoding="utf-8"))
+  load_json = audit_test_authority._load_json
+
+  def read_then_remove(path):
+    payload = load_json(path)
+    if path == smoke:
+      smoke.unlink()
+    return payload
+
+  monkeypatch.setattr(audit_test_authority, "DEFAULT_RUNNER_MANIFESTS", (smoke, manifest))
+  monkeypatch.setattr(audit_test_authority, "DEFAULT_MANIFESTS", (manifest,))
+  monkeypatch.setattr(audit_test_authority, "_load_json", read_then_remove)
+  report = audit_test_authority.build_inventory(root=tmp_path)
+  assert report["summary"]["smoke_selected_files"] == 1
+
+
+def test_optional_contract_manifest_propagates_permission_error(tmp_path: Path, monkeypatch) -> None:
+  def denied(*args, **kwargs):
+    raise PermissionError("denied")
+
+  monkeypatch.setattr(audit_test_system, "load_contract_suite_manifest", denied)
+  with pytest.raises(PermissionError, match="denied"):
+    audit_test_system.build_audit(root=tmp_path, test_files=[])
