@@ -149,8 +149,9 @@ def stable_json_dumps(value) -> str:
 def safe_json_dict_loads(raw: str | None) -> dict | None:
     if raw is None:
         return None
+    text = str(raw)
     try:
-        data = json.loads(str(raw))
-    except Exception:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None

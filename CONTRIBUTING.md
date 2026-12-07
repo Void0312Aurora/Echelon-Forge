@@ -48,6 +48,27 @@ If a pull request is invited or clearly in-scope, keep it focused:
 - add or adjust tests when contracts or maintained behavior change
 - avoid mixing unrelated cleanup into the same change
 
+## Maintenance and defensive boundaries
+
+- Validate required external inputs at their owning ingress boundary. Use an
+  explicit error for invalid required data and documented defaults only for
+  optional inputs. Do not repeat the same validation in downstream helpers.
+- Catch only the failures a fallback is meant to handle, in the smallest
+  practical scope. Unexpected implementation failures must remain observable.
+  A top-level CLI that reports failures and exits unsuccessfully is a separate
+  error-reporting boundary, not a silent fallback.
+- Validate raw values before lossy formatting, clipping, or sanitization. Tests
+  should assert observable contracts and invariants rather than duplicate an
+  implementation or pin incidental internal structure.
+- Retire obsolete maintenance tools after checking imports, direct CLI use,
+  documented runbooks, tests, and workflows. Prefer Git history over in-tree
+  archives for retired scripts. Preserve active and intentionally supported
+  standalone tools.
+- Keep temporary worktree logs, review-recovery reports, local paths, and
+  transient audit output out of commits. Record validation evidence in the
+  corresponding issue/PR; keep reusable tests and maintained documentation
+  in the repository. Review the staged diff before committing.
+
 ## Local Validation
 
 Use the repository-local environment and maintained helpers described in
