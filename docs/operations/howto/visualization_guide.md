@@ -1,43 +1,130 @@
-# How to View Visualizations Remotely (Web Real-Time)
+# View the Spectator Visualization Remotely
 
-Since we run on a headless server, we need to use **SSH port forwarding** to forward the web visualization page from the server to your local browser.
+Viz is an **observer/spectator presentation product** for following a scenario,
+not primarily a debugger. Global spectator viewing is a normal presentation
+mode; platform state, the tactical map, and 3D inspection are not inherently
+debug-only features.
 
-## 1. Establish SSH Tunnel
-Assume the server address is `server_ip`, run on **your local computer** terminal:
+The [spectator presentation boundary ADR](../../architecture/standards/spectator_presentation_boundary_adr.md)
+([中文](../../architecture/standards/spectator_presentation_boundary_adr.zh.md))
+is **Proposed, doc-only** under #492. It describes intended responsibility
+boundaries, not an already implemented presentation/diagnostics separation.
+The limits below describe the current UI.
+
+## 1. Establish an SSH Tunnel
+
+For a headless server at `server_ip`, run on **your local computer**:
 
 ```bash
 ssh -L 5000:127.0.0.1:5000 void0312@server_ip
 ```
-*(If already connected via VSCode Remote, also add port 5000 forwarding)*
 
-## 2. Start the Visualization Service
-Run on the server terminal:
+Replace the login and host as appropriate. With VSCode Remote, forward port
+`5000` through its Ports view instead. If choosing another service port,
+change both the tunnel and browser URL accordingly.
+
+## 2. Prepare the Server Environment
+
+Run commands from the **repository root** on the server, using an environment
+with the viz Python dependencies and a compatible local `ef_py` build available.
+The native profile below steps the simulation without constructing a training
+environment; shared imports still carry dependencies, so it is not a promise
+of a dependency-free spectator installation.
 
 ```bash
-# Activate environment (if not already activated)
+# If this checkout uses a virtual environment and it is not active:
 source .venv/bin/activate
-export PYTHONPATH=$PYTHONPATH:$(pwd)/build
-# [Important] Resolve version conflict between Conda and system GCC libraries
-export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6
 
-# Run the maintained visualization entrypoint
+# Optional: select an existing local build containing ef_py explicitly.
+# export CMO_BUILD_DIR=/absolute/path/to/your/build-output
+
+# Only if your import setup needs it: use the actual ef_py output directory.
+# export PYTHONPATH="/absolute/path/to/ef_py-output${PYTHONPATH:+:$PYTHONPATH}"
+
+# Only for a diagnosed Conda/system libstdc++ mismatch; verify this host's path.
+# export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6
+```
+
+The repository bootstrap discovers supported local build layouts; `build/`
+is not the universal extension location. `PYTHONPATH` and `LD_PRELOAD` are
+environment-specific options, not required setup for every Linux host.
+
+## 3. Start a Source
+
+Use the maintained [unified entrypoint](../../../examples/viz/run_viz.py), which
+supports `--profile` and `--scenario`. These examples are **statically checked**
+against the current parser, profile loader, and checked-in profile/artifact
+paths; they are not a server-start or build validation.
+
+**Native spectator source** — agent-free Ford versus Fujian CSG-S0:
+
+```bash
+python3 examples/viz/run_viz.py \
+  --profile examples/viz/profiles/naval_csg_s0_ford_vs_fujian_spectator.json
+```
+
+This profile selects `session.mode: spectator` and seed `20260930`; it advances
+native scenario state rather than requiring a learned-model checkpoint.
+
+**Recorded source** — the checked-in state frames for the same scenario:
+
+```bash
+python3 examples/viz/run_viz.py \
+  --profile examples/viz/profiles/naval_csg_s0_ford_vs_fujian_replay.json
+```
+
+This profile selects `session.mode: replay` and its recorded artifact. The CSG
+loader validates the scenario hash; keep the matching scenario and artifact.
+Both example profiles have `auto_start: false`; press **START** after loading.
+
+For an existing scenario workflow, retain the usual command:
+
+```bash
 python3 examples/viz/run_viz.py --scenario <path-to-scenario.json>
 ```
 
-If you want the legacy single-session runner instead of the session manager UI,
-you can also use:
+The [legacy single-session runner](../../../examples/viz/viz_runner.py) remains
+available for scenario-based sessions (its parser requires `--scenario`, and
+does not accept `--profile`):
 
 ```bash
 python3 examples/viz/viz_runner.py --scenario <path-to-scenario.json>
 ```
 
-Both entrypoints serve the web UI on port `5000` by default. `run_viz.py` is
-the preferred maintained entrypoint because it routes through the current
-unified visualization app and can load scenarios or profiles at startup.
+Both entrypoints default to port `5000`; use `--port` to change it. Open
+**http://localhost:5000** in your local browser through the tunnel.
 
-## 3. View Locally
-Open a browser and visit:
-*   **http://localhost:5000**
+## 4. Interpret the Current Display Boundaries
 
-You will see the current web visualization UI, including real-time platform
-state and sensor/track overlays for the loaded scenario.
+| Surface/control | Current meaning |
+| --- | --- |
+| Global spectator (`GOD`) | Normal global presentation of source-provided state, not a debug privilege. |
+| `BLUE` / `RED` | Local **2D map** visibility gates for units, viewer-owned tracks, and truth trails; not a unified observer perspective across the app. |
+| Weapons in `BLUE` / `RED` | The 2D map conservatively hides **all weapons, including friendly weapons**, missile markers and weapon overlays/trails; this is not a new side-specific weapon-visibility design. |
+| 3D, unit list, focus telemetry, force balance, combat log | Not uniformly filtered by the 2D perspective selector; do not treat them as a side-restricted picture. |
+| History selection | A **timeline/combat-log preview** only. Map, 3D, list, focus, force balance, mission state and the main clock stay at the **current source time**. |
+
+These are client presentation controls, not backend authorization or a change
+to simulation visibility rules. #492's proposed boundaries add no runtime
+guarantee in this documentation PR.
+
+Existing CSG and Air **recorded-source playback** feeds frames through the viz
+source path. It is distinct from selecting UI history: neither that preview
+nor the presence of a playback source promises arbitrary UI seek or a
+whole-scene rewind. For a recording, “current” means its current playback frame,
+not wall-clock live simulation.
+
+## 5. Read Data According to Source Capability
+
+Overlays and telemetry depend on what the selected source actually publishes;
+loading a scene does not guarantee sensor, track, EW, weapon or datalink data.
+The CSG-S0 native/recorded paths above currently supply unit state and empty
+tactical-overlay arrays, not complete sensor/datalink telemetry.
+
+Missing telemetry or an empty layer is **not evidence of no activity**. Older
+projections and current legacy display paths can substitute `0`, `OFF` or `CLR`
+for unavailable fields; do not infer a measured zero, inactive jammer, or clear
+warning receiver from those fallbacks. Check source capability and provenance
+before interpreting values, inferred events, or derived/preset overlays as
+simulation evidence. The proposed ADR calls for clearer availability semantics;
+this guide does not claim that migration has shipped.
