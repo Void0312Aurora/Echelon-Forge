@@ -220,10 +220,10 @@ def test_view_owner_reads_truth_and_is_excluded_from_ban() -> None:
 _VIEW_OWNER_DOTTED = MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS[0]
 _VIEW_OWNER_LEAF = _VIEW_OWNER_DOTTED.rsplit(".", 1)[-1]
 
-# I87 C3/C20 are ``python.rl`` consumers. G2 forbids those lower modules from
+# The world-batch readers below are ``python.rl`` consumers. G2 forbids them from
 # importing the ``gym_envs`` owner laterally, so the positive convergence gate
 # for these two entries is an explicit injected-reader wiring check below.
-_I87_INJECTED_VIEW_CONSUMERS = frozenset(
+_INJECTED_VIEW_CONSUMERS = frozenset(
     {
         "python.rl.runtime.world_batch.observation_batching",
         "python.rl.runtime.world_batch._vec_env_support",
@@ -232,7 +232,7 @@ _I87_INJECTED_VIEW_CONSUMERS = frozenset(
 _DIRECT_VIEW_CONSUMERS = tuple(
     dotted
     for dotted in VIEW_CONVERGED_INFORMATION_LAYER_CONSUMERS
-    if dotted not in _I87_INJECTED_VIEW_CONSUMERS
+    if dotted not in _INJECTED_VIEW_CONSUMERS
 )
 
 
@@ -297,24 +297,24 @@ def _uses_injected_own_ship_reader(source: str) -> bool:
     )
 
 
-@pytest.mark.parametrize("dotted", sorted(_I87_INJECTED_VIEW_CONSUMERS))
-def test_i87_world_batch_consumers_use_injected_view_reader_without_lower_import(
+@pytest.mark.parametrize("dotted", sorted(_INJECTED_VIEW_CONSUMERS))
+def test_world_batch_consumers_use_injected_view_reader_without_lower_import(
     dotted: str,
 ) -> None:
     source = _module_source(dotted)
     assert not _view_owner_import_bindings(source), (
-        f"{dotted}: lower I87 consumer must not import {_VIEW_OWNER_DOTTED}; "
+        f"{dotted}: lower-layer consumer must not import {_VIEW_OWNER_DOTTED}; "
         "the declared owner is injected from a higher layer"
     )
     assert "own_ship_field_reader" in source, (
-        f"{dotted}: I87 consumer must expose the injected own-ship reader seam"
+        f"{dotted}: injected-view consumer must expose the own-ship reader seam"
     )
     assert _uses_injected_own_ship_reader(source), (
-        f"{dotted}: I87 consumer must actually call the injected reader"
+        f"{dotted}: injected-view consumer must actually call the injected reader"
     )
 
 
-def test_i87_injected_reader_wiring_resolves_to_declared_owner() -> None:
+def test_injected_reader_wiring_resolves_to_declared_owner() -> None:
     providers = (
         "python.rl.runtime.world_batch.vec_env",
         "python.rl.runtime.cooperative_world_batch_vec_env",
@@ -333,7 +333,7 @@ def test_i87_injected_reader_wiring_resolves_to_declared_owner() -> None:
         source = _module_source(dotted)
         assert "own_ship_field_reader=" in source, dotted
 
-    for dotted in sorted(_I87_INJECTED_VIEW_CONSUMERS):
+    for dotted in sorted(_INJECTED_VIEW_CONSUMERS):
         source = _module_source(dotted)
         assert 'own_ship_field_reader(truth, "x")' in source, dotted
         assert 'own_ship_field_reader(truth, "y")' in source, dotted

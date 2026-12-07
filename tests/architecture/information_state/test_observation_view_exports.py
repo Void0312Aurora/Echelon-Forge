@@ -76,7 +76,7 @@ def test_observation_view_all_matches_its_implementation() -> None:
     )
 
 
-def test_inventory_consistency_gate_is_load_bearing() -> None:
+def test_observation_view_export_check_is_load_bearing() -> None:
     # An added public function must not disappear from the export check.
     source = _module_path(_VIEW_OWNER_DOTTED).read_text(encoding="utf-8")
     assert set(_module_all(source)) == (

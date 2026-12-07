@@ -80,7 +80,7 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 ## 5. Where to Go Next
 
 - Technical contracts & ADRs: [docs/architecture/standards/README.md](standards/README.md)
-- G4 truth-leak reference inventory (documentation, not a live test authority): [docs/architecture/reference/t8_g4_truth_leak_inventory.md](reference/t8_g4_truth_leak_inventory.md)
+- G4 truth-leak reference inventory (documentation, not a live test authority): [docs/architecture/reference/g4_truth_leak_inventory.md](reference/g4_truth_leak_inventory.md)
 - Domain maturity & roadmap: [docs/domains/status_and_roadmap.md](../domains/status_and_roadmap.md)
 - Build, testing & CI lanes: [docs/engineering/testing_and_ci.md](../engineering/testing_and_ci.md)
 - Detailed C++ directory boundaries: [src/README.md](../../src/README.md)

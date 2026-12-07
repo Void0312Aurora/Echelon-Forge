@@ -24,7 +24,7 @@ from gym_envs.scenario_loader.reward_runtime.air_combat import (
 # produces no P9 effects, so this module declares P10 only. As an orchestrator its
 # own-ship reads are declared here (T8 third slice, I56) but kept rather than
 # routed through the observation view: it is declared-but-open
-# (t8_g4_truth_leak_inventory.md §7) and NOT ban-gated. Pure metadata; no runtime
+# (g4_truth_leak_inventory.md §7) and NOT ban-gated. Pure metadata; no runtime
 # cost.
 INFORMATION_LAYER_CONSUMED = ("World Truth",)
 INFORMATION_LAYER_PRODUCED = ()

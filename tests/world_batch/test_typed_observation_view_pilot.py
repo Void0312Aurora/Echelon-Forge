@@ -1,4 +1,4 @@
-"""Focused I87 C3/C20 typed-observation pilot gates.
+"""Focused world-batch typed-observation admission and parity tests.
 
 The pilot's spec data source is the pure Python static declaration in
 ``python/rl/runtime/world_batch/typed_observation_view.py``

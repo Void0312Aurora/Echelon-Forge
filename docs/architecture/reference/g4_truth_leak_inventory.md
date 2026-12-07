@@ -1,18 +1,24 @@
-# T8 G4 Truth-Leak Inventory (2026-07-26)
+# G4 Truth-Leak Inventory (2026-07-26)
 
 Language:
-- English canonical: `t8_g4_truth_leak_inventory.md`
-- Chinese companion: [t8_g4_truth_leak_inventory.zh.md](t8_g4_truth_leak_inventory.zh.md)
+- English canonical: `g4_truth_leak_inventory.md`
+- Chinese companion: [g4_truth_leak_inventory.zh.md](g4_truth_leak_inventory.zh.md)
 
 Document kind: `reference`
 Lifecycle: `maintained`
-Canonical: `docs/architecture/reference/t8_g4_truth_leak_inventory.md`
+Canonical: `docs/architecture/reference/g4_truth_leak_inventory.md`
 Owner: `architecture/information-state`
 Last verified: `2026-08-08`
 Verification boundary: owner route, lifecycle, current verdict summary, and
 named gate routes were rechecked; dated code citations retain their recorded
 baseline boundaries.
 Baseline commit: `dd292f4b`
+
+> **Current effect:** reference inventory documentation, not a live gate. Dated
+> sections retain their historical paths, commands, and evidence; tests no longer
+> assert prose/code synchronization. Live checks cover [information-layer declarations](../../../tests/architecture/information_state/test_g4_layer_declarations.py),
+> [truth-read bans](../../../tests/architecture/information_state/test_g4_truth_read_ban.py), and
+> [observation-view exports](../../../tests/architecture/information_state/test_observation_view_exports.py).
 
 Status: owner-local maintained information-state register. It originated as
 the T8 (information-state architecture) slice of the completed Unified
@@ -722,6 +728,5 @@ The accepted implementation is intentionally limited to C3/C20:
 - Structural-fact export: `RuntimeFacade::describe_maintained_observation_view`
   (`src/runtime/facade/runtime_facade.h` / `runtime_facade_query.cpp`)
 - Gates: `tests/architecture/information_state/test_g4_layer_declarations.py`,
-  `tests/architecture/information_state/test_g4_truth_read_ban.py`,
-  `tests/architecture/information_state/test_g4_observation_view_export.py`,
-  `tests/architecture/information_state/test_g4_inventory_consistency.py`
+   `tests/architecture/information_state/test_g4_truth_read_ban.py`,
+   `tests/architecture/information_state/test_observation_view_exports.py`

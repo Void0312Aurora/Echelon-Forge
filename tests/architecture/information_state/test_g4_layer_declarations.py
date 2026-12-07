@@ -1,4 +1,4 @@
-"""G4 information-state layer declaration gate (Unified Architecture Program T8).
+"""G4 information-state layer declaration check.
 
 Enforces Kernel Invariant G4 ("every observation/reward consumer declares its
 information-state layer", architecture design doc §15) on the Python-owned
@@ -37,7 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 # core.py declares BATCH_STEP_STAGES; the gate reads its stage-contract layer /
 # stage keyword literals by AST so it never imports the world_batch package
 # (whose __init__ pulls ef_py) — the gate stays runnable without a build.
-I32_STAGE_CONTRACT_CORE = (
+WORLD_BATCH_STAGE_CONTRACT_CORE = (
     REPO_ROOT / "python" / "rl" / "runtime" / "world_batch" / "core.py"
 )
 
@@ -140,8 +140,8 @@ def test_facility_vocabulary_is_pinned() -> None:
     assert set(CANONICAL_SEMANTIC_STAGES) == _PINNED_SEMANTIC_STAGES
 
 
-def test_facility_vocabulary_covers_i32_stage_contract_declarations() -> None:
-    source = I32_STAGE_CONTRACT_CORE.read_text(encoding="utf-8")
+def test_facility_vocabulary_covers_world_batch_stage_contract_declarations() -> None:
+    source = WORLD_BATCH_STAGE_CONTRACT_CORE.read_text(encoding="utf-8")
     used_layers = _keyword_string_tuple_values(
         source, {"information_layer_consumed", "information_layer_produced"}
     )

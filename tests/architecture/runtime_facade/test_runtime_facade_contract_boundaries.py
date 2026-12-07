@@ -128,7 +128,7 @@ def test_backend_profile_contract_marks_gpu_helpers_export_only_and_non_promotin
   )
   missing = [marker for marker in required_markers if marker not in diagnostics_only_profile]
   assert not missing, (
-    "GPU helper diagnostics-only backend profile drifted away from the WP19-C non-promotion "
+    "GPU helper diagnostics-only backend profile drifted away from the export-only non-promotion "
     f"boundary: {missing}"
   )
 

@@ -375,7 +375,7 @@ def test_registered_consumer_cannot_hide_as_diagnostics() -> None:
     )
 
 
-def test_i87_world_batch_consumers_are_converged_and_not_raw_reader_rows() -> None:
+def test_world_batch_consumers_are_converged_and_not_raw_reader_rows() -> None:
     # These lower-layer consumers use an injected view reader, not raw truth.
     readers = set(_raw_truth_readers(_scanned_surface_sources()))
     for settled in (

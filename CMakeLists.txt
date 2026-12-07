@@ -337,7 +337,7 @@ set(EF_CORE_SOURCES
     ${EF_MODEL_DEFAULT_SOURCES}
 )
 
-# --- Public Runtime Contracts Foundation (P3-A) ---
+# --- Public Runtime Contracts Foundation ---
 # This target owns same-build, engine-independent value contracts for future
 # host publication. It does not claim a cross-release ABI or wire format, export
 # src/, link the engine/facade/composition graph, or activate a caller cutover.
@@ -853,7 +853,7 @@ target_link_libraries(ef_gpu_visual_candidate_phase0_probe PRIVATE
 # 5. doctest (C++ unit test framework)
 include(CTest)
 if (BUILD_TESTING)
-# P3-A focused native target. It intentionally links only the public contracts
+# Focused native consumer. It intentionally links only the public contracts
 # target; a passing build proves the identity DTO shell has no engine, facade,
 # Flecs, binding-runtime, JSON, or Cordis compile/link dependency.
 add_executable(ef_runtime_contracts_compile_test
@@ -1292,9 +1292,9 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/agents" DESTINATION exam
 )
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scenarios" DESTINATION .)
 
-# P3-A temporary no-caller gate. P4-A/P4-B replace it only with the explicit
-# dark/shadow host/authority candidate; production facade/binding consumers
-# remain forbidden until the unique P5-D cutover. Keeping this at the end
+# Public-contract consumer boundary. Only the explicit focused native consumer
+# is admitted; production facade/binding consumers remain outside this boundary.
+# Any future caller cutover requires a separately reviewed change. Keeping this at the end
 # observes the complete final directory/target graph rather than a hand-picked
 # root-only CMake text region.
 function(ef_collect_directory_targets directory output)
@@ -1308,7 +1308,7 @@ function(ef_collect_directory_targets directory output)
     set(${output} ${collected} PARENT_SCOPE)
 endfunction()
 
-function(ef_assert_p3a_runtime_contract_boundary)
+function(ef_assert_runtime_contract_boundary)
     get_target_property(contract_links ef_runtime_contracts LINK_LIBRARIES)
     get_target_property(contract_interface_links ef_runtime_contracts INTERFACE_LINK_LIBRARIES)
     get_target_property(contract_includes ef_runtime_contracts INCLUDE_DIRECTORIES)
@@ -1316,17 +1316,17 @@ function(ef_assert_p3a_runtime_contract_boundary)
     get_target_property(contract_sources ef_runtime_contracts SOURCES)
 
     if (contract_links OR contract_interface_links)
-        message(FATAL_ERROR "P3-A ef_runtime_contracts must not link another target")
+        message(FATAL_ERROR "ef_runtime_contracts must not link another target")
     endif()
 
     set(expected_include "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
     if (NOT "${contract_includes}" STREQUAL "${expected_include}" OR
         NOT "${contract_interface_includes}" STREQUAL "${expected_include}")
-        message(FATAL_ERROR "P3-A ef_runtime_contracts must expose only the public include root")
+        message(FATAL_ERROR "ef_runtime_contracts must expose only the public include root")
     endif()
 
     if (NOT "${contract_sources}" STREQUAL "${EF_RUNTIME_CONTRACTS_SOURCES}")
-        message(FATAL_ERROR "P3-A ef_runtime_contracts source ownership drifted")
+        message(FATAL_ERROR "ef_runtime_contracts source ownership drifted")
     endif()
 
     set(allowed_consumers ef_runtime_contracts_compile_test)
@@ -1341,9 +1341,9 @@ function(ef_assert_p3a_runtime_contract_boundary)
         string(FIND "${candidate_edges}" "ef_runtime_contracts" contract_edge)
         if (NOT contract_edge EQUAL -1 AND NOT candidate IN_LIST allowed_consumers)
             message(FATAL_ERROR
-                "P3-A target ${candidate} consumes ef_runtime_contracts before its phase gate")
+                "target ${candidate} consumes ef_runtime_contracts outside its allowed consumer boundary")
         endif()
     endforeach()
 endfunction()
 
-ef_assert_p3a_runtime_contract_boundary()
+ef_assert_runtime_contract_boundary()
