@@ -8,6 +8,7 @@
 #include "components/basic/common.h"
 #include "components/domains/air/command/control_input_resolution.h"
 #include "components/command/pilot_action.h"
+#include "components/command/legacy_command_bridge.h"
 #include "components/physics/dynamics.h"
 #include "components/physics/propulsion_readouts.h"
 #include "components/systems/logistics.h"
