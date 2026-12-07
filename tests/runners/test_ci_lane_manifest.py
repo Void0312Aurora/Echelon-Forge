@@ -76,3 +76,27 @@ def test_ci_lane_audit_rejects_a_partially_used_selector_set(tmp_path: Path) -> 
 
   with pytest.raises(audit_ci_lanes.CiLaneAuditError, match="does not select its CTest label"):
     audit_ci_lanes.build_report(root=REPO_ROOT, manifest_path=manifest)
+
+
+def test_ci_lane_audit_rejects_non_trigger_workflow_keys(tmp_path: Path) -> None:
+  payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
+  payload["lanes"][0]["trigger_events"].append("group")
+  manifest = tmp_path / "ci_lane_manifest.json"
+  manifest.write_text(json.dumps(payload), encoding="utf-8")
+
+  with pytest.raises(audit_ci_lanes.CiLaneAuditError, match="missing workflow events.*group"):
+    audit_ci_lanes.build_report(root=REPO_ROOT, manifest_path=manifest)
+
+
+def test_ci_lane_audit_reads_each_workflow_once(monkeypatch) -> None:
+  original = Path.read_text
+  reads = []
+
+  def read_text(path, *args, **kwargs):
+    if path.suffix == ".yml":
+      reads.append(path)
+    return original(path, *args, **kwargs)
+
+  monkeypatch.setattr(Path, "read_text", read_text)
+  report = audit_ci_lanes.build_report()
+  assert len(reads) == len(set(reads)) == report["summary"]["workflow_count"]
