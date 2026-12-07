@@ -277,3 +277,32 @@ Lifecycle stays `proposed`; projections remain `qualification_only=true` and
 `executable=false`.
 
 See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
+
+## RFC #458: entity-scoped mechanism contracts and bounded native lowering
+
+This follow-up to #229 uses the existing graph authoring/qualification frontend
+and [Runtime Composition baseline](runtime_composition_baseline.md), with entity
+bindings carried by the [platform blueprint ADR](platform_blueprint_assembly_adr.md).
+It does not turn qualification projections into executable admission.
+
+Distinguish immutable implementation configuration, entity properties, external
+inputs, mutable state and outputs. Environmental samples are runtime inputs
+owned by the environment service, with declared location, simulation time,
+units/frame and freshness semantics where relevant. Identical queries may share
+a sample; differing sampling contracts must not be silently coalesced.
+
+State-write ownership is resolved over the actual state instance and scope, not
+only a global shard name: independent entity instances may have independent
+writers; a shared state instance needs an explicit owner or aggregation contract.
+Composite boundaries preserve their typed ports and internal state/effect/clock
+obligations. Delayed feedback and publication barriers retain the existing
+semantics; advisory clock metadata is not proof of realized multirate execution.
+
+Resolve bindings at construction and lower admitted contracts to existing
+StageNodeManifest/system contribution and native state owners. Do not create a
+second graph interpreter, untyped mechanism ABI, or parallel schema/identity
+registry. Structural plan sharing must not erase parameter or state-instance
+identity in the actual resolved evidence. A bounded native proof must compare
+realized topology, timing, state publications and fault behavior against the
+owner contract using generic non-combat fixtures. Until the required evidence
+and owner admission exist, the frontend remains qualification-only.
