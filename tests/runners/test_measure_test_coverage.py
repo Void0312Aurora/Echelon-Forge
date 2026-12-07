@@ -21,15 +21,15 @@ def test_load_suite_paths_preserves_pytest_nodeids(tmp_path: Path) -> None:
   _write_suite(
     suite_path,
     [
-      "tests/runners/test_run_pytest_suite.py::test_resolve_pytest_entry_accepts_repo_relative_file"
+      "tests/runners/test_suite_manifest.py::test_pytest_entry_accepts_repo_relative_file"
     ],
   )
 
   resolved = measure_test_coverage._load_suite_paths(suite_path)
 
   assert len(resolved) == 1
-  assert "::test_resolve_pytest_entry_accepts_repo_relative_file" in resolved[0]
-  assert "tests/runners/test_run_pytest_suite.py" in resolved[0].replace("\\", "/")
+  assert "::test_pytest_entry_accepts_repo_relative_file" in resolved[0]
+  assert "tests/runners/test_suite_manifest.py" in resolved[0].replace("\\", "/")
 
 
 def test_load_suite_paths_fails_on_stale_manifest_entries(tmp_path: Path) -> None:
