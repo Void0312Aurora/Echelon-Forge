@@ -12,6 +12,7 @@ import {
 import { animateUnits, camera, controls, render3D, resize3D, scene, updateCameraForFrame } from './scene3d.js';
 import { renderTacticalLayerControls, updateLanguageUi } from './ui-shell.js';
 import { initSession } from './session.js';
+import { initSpectatorControls } from './spectator.js';
 import { loadUiPrefs } from './storage.js';
 
 // Expose shared state for DevTools debugging (read-only usage intended).
@@ -50,6 +51,7 @@ const startupWorkspace = tacticalWorkspaceDefinitions[uiPrefs.activeWorkspace]
 resizeTacticalCanvas();
 initTacticalMapInteractions();
 initSession();
+initSpectatorControls();
 
 renderTacticalLayerControls();
 window.setTacticalWorkspace(startupWorkspace, { skipCapture: true });

@@ -33,6 +33,7 @@ import {
     updateUnit,
 } from './scene3d.js';
 import { ensureSceneGeometry } from './scene-geometry.js';
+import { recordSpectatorFrame, resetSpectatorState } from './spectator.js';
 import { applyIllumination } from './illumination.js';
 import {
     clearErrorBanner,
@@ -322,6 +323,7 @@ export function initSession() {
         checkContractVersion('map_setup', data?.contract_version, 'examples.viz.map_setup.v1');
         const zones = Array.isArray(data?.zones) ? data.zones : [];
         console.log(`Map setup received: ${zones.length} zones`);
+        resetSpectatorState();
         vizState.environmentOverlays = data.environment_overlays || null;
         applyIllumination(data?.illumination);
         requestTacticalDraw();
@@ -358,8 +360,11 @@ export function initSession() {
             }
         });
 
-        vizState.lastTacticalState = state;
-        requestTacticalDraw();
+        if (!vizState.spectator.scrubbing) {
+            vizState.lastTacticalState = state;
+            requestTacticalDraw();
+        }
+        recordSpectatorFrame(state);
 
         Array.from(vizState.units.keys()).forEach((id) => {
             if (!activeIds.has(id)) {
