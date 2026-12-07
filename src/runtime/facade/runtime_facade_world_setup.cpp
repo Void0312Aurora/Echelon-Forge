@@ -21,6 +21,10 @@ void record_owner_preflight_rejection(TypedPlatformSpawnResult &result, const st
     result.fail_closed = true;
     result.rejection_reason = std::string(kTypedPlatformSpawnRejectionInvalidResolvedPlan);
     result.add_error("native factory preflight: " + reason);
+    if (reason == ::runtime::platform_capabilities::
+                      kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted) {
+        result.add_error("entity mechanism execution requires selected native owner admission");
+    }
     append_runtime_evidence_ref(result.evidence_refs,
                                 "RuntimeFacade.apply_world_setup.native_owner_preflight_rejected");
 }

@@ -76,6 +76,13 @@ The maintained direction is singular:
   `RuntimeFacade` and `WorldBatchRuntime` default constructors do likewise.
   Empty input must never mean
   "select a hidden default."
+- Complete registration uses `register_selected_contributions`. Reference
+  bootstrap preserves the default 94-component/40-system prefix, then registers
+  common state-transfer reflection and the existing `SimObject` cleanup tag
+  before the seven reference component types. The tag is not a new manifest
+  contribution; default registration order and 94/37/3 identity stay unchanged.
+  Raw reference fixtures use this same bootstrap, and default-world operations
+  must not implicitly register reference types through an unguarded `has<T>`.
 - `WorldBatchRuntime` is an internal native-backend wrapper. Maintained host
   code enters through `RuntimeFacade`, whose concrete backend is selected only
   by the admitted backend-provider catalog.
@@ -205,6 +212,14 @@ preflight evidence is not native mechanism execution or P3 completion evidence.
   the three kernel systems and `cpu_exact.reference` backend are shared. Native
   admission pins the complete reference resolved artifact, not merely its name,
   contribution count or resealed caller identity.
+- The existing `StageNodeManifest` catalog has a profile-selected maintained
+  view: no-argument/default remains three entries, reference appends six for
+  nine. The admitted profile is retained even in a zero-world batch. The bounded
+  owner projector reuses the existing non-executing qualification adapter with
+  native DTO snapshots and an explicit realized-order mapping; it grants no
+  execution admission. Scratch flows are packets/reset obligations, and only
+  the terminal reference publisher declares persistent business-state writes.
+  Clock metadata remains advisory, not a second scheduler.
 - The existing factory owns admission and materialization of `ReferencePhysicsBody`.
   Exactly one room, heated-room or drag binding owns each entity footprint;
   heterogeneous entities coexist in one world with independent parameters/state.
@@ -219,10 +234,24 @@ preflight evidence is not native mechanism execution or P3 completion evidence.
   later callbacks or all-world setup rollback. `FailureState` records faults inside
   Flecs callbacks; the kernel reports them after `progress`, preserving the
   existing batch fault fence and reset contract.
+- Batch reset advances its episode/batch generation without recreating world
+  composition/provider scopes; unchanged composition evidence and world-instance
+  records are expected. Shrink/destruction and regrowth create new scope instances.
+- Source cleanup retires five unused default registry APIs and the unused
+  provider-side `validate_default_simulation_composition_manifest` validator.
+  Partial registration stays internal; the component helper still consumed by
+  13 native fixture files keeps its name and delegates to the selected default
+  helper. This removes unused duplicate surfaces, not algorithms or maintained
+  callers. Shared default construction alone is not a P6 parity/cost verdict.
 - Manual exact trace/direct-stage/replay-clock paths and native snapshot/fork have
   no reference admission and remain fail-closed. Model/state hot replacement is
   not admitted. Default compatibility behavior and its historical evidence remain
   frozen; fresh native, binding, parity and cost results must be recorded separately.
+
+The next reviewed source/HEI checkpoint is pending. Earlier `p3b` failure,
+`p3c` partial checks/interruption and the failed cost smoke remain historical
+attempts in the [implementation ledger](../work/issues/rfc458_native_reference_implementation.md),
+not aggregate success or accepted metrics for this source.
 
 ### Migration and admission sequence
 

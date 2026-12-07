@@ -1,8 +1,11 @@
 #pragma once
 
+#include "runtime/contracts/builtin_execution_profile.h"
+
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -379,6 +382,192 @@ inline std::vector<const StageNodeManifest *> enumerate_maintained_stage_node_ma
         }
     }
     return manifests;
+}
+
+// The default seed and its maintained three-node view stay frozen. This is an
+// owner-selected extension of that same catalog, not a second manifest registry
+// or an execution permit. Only a previously admitted reference profile selects
+// these six native systems; clock-domain declarations remain advisory here.
+inline const std::vector<StageNodeManifest> &
+stage_node_manifest_registry_for_profile(composition_contracts::BuiltinExecutionProfile profile) {
+    using Profile = composition_contracts::BuiltinExecutionProfile;
+    if (profile == Profile::DefaultCompatibility) {
+        return stage_node_manifest_registry_seed();
+    }
+    if (profile != Profile::MechanismReferenceV1) {
+        throw std::invalid_argument("unknown stage manifest execution profile");
+    }
+    static const std::vector<StageNodeManifest> registry = [] {
+        auto entries = stage_node_manifest_registry_seed();
+        // write_state_shards describes persistent business publication. Scratch
+        // flows through these typed packets and read snapshots; sampling resets
+        // the entire entity-local workspace at reference_step_reset. Scratch is
+        // not assigned fictitious exclusive shard writers. The shared fail-stop
+        // latch is diagnostic control state, not a second business publisher.
+        entries.insert(
+            entries.end(),
+            {
+                StageNodeManifest{
+                    .node_id = "reference.sample_environment.v1",
+                    .semantic_stage = {"reference.sample_environment.v1"},
+                    .owner_module = "src/systems/physics/reference_physics_systems.cpp",
+                    .input_packets = {"Temperature.v1", "Velocity3.v1", "Position3.v1"},
+                    .output_packets = {"Temperature.v1", "Velocity3.v1"},
+                    .read_state_shards = {"environment", "transform", "reference.thermal.state",
+                                          "reference.motion.state"},
+                    .write_state_shards = {},
+                    .read_snapshot_policy = std::string(kReadSnapshotPolicyCommitted),
+                    .write_commit_policy = "scratch_only",
+                    .clock_domain = "reference_fixed_step_seconds",
+                    .latency_policy = "same_window_after_post_update_and_workspace_reset",
+                    .sync_policy = "serial_native_phase_dependency",
+                    .allowed_same_window_edges =
+                        {"reference.sample_environment.v1->reference.thermal_flow.v1",
+                         "reference.sample_environment.v1->reference.motion_force.v1"},
+                    .required_barriers = {"native_fixed_step", "reference_step_reset"},
+                    .event_families_emitted = {},
+                    .diagnostic_trace_obligations = {"failed", "failed_entity_id", "reason"},
+                    .facade_visibility = std::string(kFacadeVisibilityInternal),
+                    .adapter_projection_allowed = false,
+                },
+                StageNodeManifest{
+                    .node_id = "reference.thermal_flow.v1",
+                    .semantic_stage = {"reference.thermal_flow.v1"},
+                    .owner_module = "src/systems/physics/reference_physics_systems.cpp",
+                    .input_packets = {"Temperature.v1"},
+                    .output_packets = {"HeatFlow.v1"},
+                    .read_state_shards = {"reference.thermal.state", "reference.workspace.sample"},
+                    .write_state_shards = {},
+                    .read_snapshot_policy = std::string(kReadSnapshotPolicySameWindow),
+                    .write_commit_policy = "scratch_only",
+                    .clock_domain = "reference_fixed_step_seconds",
+                    .latency_policy = "same_window_after_environment_sample",
+                    .sync_policy = "serial_native_phase_dependency",
+                    .allowed_same_window_edges =
+                        {"reference.thermal_flow.v1->reference.thermal_integrate.v1"},
+                    .required_barriers = {"native_fixed_step"},
+                    .event_families_emitted = {},
+                    .diagnostic_trace_obligations = {"failed", "failed_entity_id", "reason"},
+                    .facade_visibility = std::string(kFacadeVisibilityInternal),
+                    .adapter_projection_allowed = false,
+                },
+                StageNodeManifest{
+                    .node_id = "reference.thermal_integrate.v1",
+                    .semantic_stage = {"reference.thermal_integrate.v1"},
+                    .owner_module = "src/systems/physics/reference_physics_systems.cpp",
+                    .input_packets = {"HeatFlow.v1", "Temperature.v1"},
+                    .output_packets = {"Temperature.v1"},
+                    .read_state_shards = {"reference.thermal.state",
+                                          "reference.workspace.thermal_flow"},
+                    .write_state_shards = {},
+                    .read_snapshot_policy = std::string(kReadSnapshotPolicySameWindow),
+                    .write_commit_policy = "scratch_only",
+                    .clock_domain = "reference_fixed_step_seconds",
+                    .latency_policy = "same_window_explicit_euler_candidate_only",
+                    .sync_policy = "serial_native_phase_dependency",
+                    .allowed_same_window_edges =
+                        {"reference.thermal_integrate.v1->reference.publish.v1"},
+                    .required_barriers = {"native_fixed_step"},
+                    .event_families_emitted = {},
+                    .diagnostic_trace_obligations = {"failed", "failed_entity_id", "reason"},
+                    .facade_visibility = std::string(kFacadeVisibilityInternal),
+                    .adapter_projection_allowed = false,
+                },
+                StageNodeManifest{
+                    .node_id = "reference.motion_force.v1",
+                    .semantic_stage = {"reference.motion_force.v1"},
+                    .owner_module = "src/systems/physics/reference_physics_systems.cpp",
+                    .input_packets = {"Velocity3.v1"},
+                    .output_packets = {"Force3.v1"},
+                    .read_state_shards = {"reference.motion.state", "reference.workspace.sample"},
+                    .write_state_shards = {},
+                    .read_snapshot_policy = std::string(kReadSnapshotPolicySameWindow),
+                    .write_commit_policy = "scratch_only",
+                    .clock_domain = "reference_fixed_step_seconds",
+                    .latency_policy = "same_window_after_environment_sample",
+                    .sync_policy = "serial_native_phase_dependency",
+                    .allowed_same_window_edges =
+                        {"reference.motion_force.v1->reference.motion_integrate.v1"},
+                    .required_barriers = {"native_fixed_step"},
+                    .event_families_emitted = {},
+                    .diagnostic_trace_obligations = {"failed", "failed_entity_id", "reason"},
+                    .facade_visibility = std::string(kFacadeVisibilityInternal),
+                    .adapter_projection_allowed = false,
+                },
+                StageNodeManifest{
+                    .node_id = "reference.motion_integrate.v1",
+                    .semantic_stage = {"reference.motion_integrate.v1"},
+                    .owner_module = "src/systems/physics/reference_physics_systems.cpp",
+                    .input_packets = {"Force3.v1", "Position3.v1", "Velocity3.v1"},
+                    .output_packets = {"Position3.v1", "Velocity3.v1"},
+                    .read_state_shards = {"reference.motion.state",
+                                          "reference.workspace.motion_force"},
+                    .write_state_shards = {},
+                    .read_snapshot_policy = std::string(kReadSnapshotPolicySameWindow),
+                    .write_commit_policy = "scratch_only",
+                    .clock_domain = "reference_fixed_step_seconds",
+                    .latency_policy = "same_window_semi_implicit_euler_candidate_only",
+                    .sync_policy = "serial_native_phase_dependency",
+                    .allowed_same_window_edges =
+                        {"reference.motion_integrate.v1->reference.publish.v1"},
+                    .required_barriers = {"native_fixed_step"},
+                    .event_families_emitted = {},
+                    .diagnostic_trace_obligations = {"failed", "failed_entity_id", "reason"},
+                    .facade_visibility = std::string(kFacadeVisibilityInternal),
+                    .adapter_projection_allowed = false,
+                },
+                StageNodeManifest{
+                    .node_id = "reference.publish.v1",
+                    .semantic_stage = {"reference.publish.v1"},
+                    .owner_module = "src/systems/physics/reference_physics_systems.cpp",
+                    .input_packets = {"Temperature.v1", "Position3.v1", "Velocity3.v1"},
+                    .output_packets = {"Temperature.v1", "Position3.v1", "Velocity3.v1"},
+                    .read_state_shards = {"reference.thermal.state", "reference.motion.state",
+                                          "reference.workspace.thermal_candidate",
+                                          "reference.workspace.motion_candidate"},
+                    .write_state_shards = {"reference.thermal.state", "reference.motion.state",
+                                           "transform", "velocity"},
+                    .read_snapshot_policy = std::string(kReadSnapshotPolicySameWindow),
+                    .write_commit_policy = std::string(kWriteCommitPolicyStagePublish),
+                    .clock_domain = "reference_fixed_step_seconds",
+                    .latency_policy = "same_window_after_all_reference_candidates_validate",
+                    .sync_policy = "serial_native_phase_dependency",
+                    .allowed_same_window_edges =
+                        {"reference.thermal_integrate.v1->reference.publish.v1",
+                         "reference.motion_integrate.v1->reference.publish.v1"},
+                    .required_barriers = {"native_fixed_step", "all_reference_candidates_validated",
+                                          "stage_publish"},
+                    .event_families_emitted = {},
+                    .diagnostic_trace_obligations = {"failed", "failed_entity_id", "reason",
+                                                     "publication_index"},
+                    .facade_visibility = std::string(kFacadeVisibilityInternal),
+                    .adapter_projection_allowed = false,
+                },
+            });
+        return entries;
+    }();
+    return registry;
+}
+
+inline std::vector<const StageNodeManifest *>
+enumerate_maintained_stage_node_manifests(composition_contracts::BuiltinExecutionProfile profile) {
+    std::vector<const StageNodeManifest *> manifests;
+    for (const auto &manifest : stage_node_manifest_registry_for_profile(profile)) {
+        if (is_maintained_scheduler_truth(manifest)) {
+            manifests.push_back(&manifest);
+        }
+    }
+    return manifests;
+}
+
+inline const StageNodeManifest *
+find_stage_node_manifest(std::string_view node_id,
+                         composition_contracts::BuiltinExecutionProfile profile) {
+    const auto &registry = stage_node_manifest_registry_for_profile(profile);
+    const auto it = std::find_if(
+        registry.begin(), registry.end(),
+        [node_id](const StageNodeManifest &manifest) { return manifest.node_id == node_id; });
+    return it == registry.end() ? nullptr : &(*it);
 }
 
 inline const StageNodeManifest *find_stage_node_manifest(std::string_view node_id) {

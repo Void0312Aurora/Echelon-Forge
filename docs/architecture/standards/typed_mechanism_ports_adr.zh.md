@@ -199,6 +199,22 @@ heated-room 将精确 room child 与不可变 heater source 静态 lowering；pa
 `heater_source.power_w`，child default 由 hash 绑定，只产生一次 terminal publication，
 不是递归 runtime callback。
 
+既有 [StageNodeManifest catalog](../../../src/runtime/contracts/stage_node_manifest_registry.h)
+新增 owner-selected reference view，不是平行 registry。无参数/default maintained view
+保留三个 entry；reference 追加六个，共九个。`WorldBatchRuntime` 保存已准入 profile，
+因此 zero-world metadata 也使用 selected view，但不宣称 realized world。既有内部 Python
+wrapper 的 closed-plan overload 用于 metadata inspection；机制业务执行仍走 maintained facade。
+
+有界 [reference qualification projector](../../../python/mechanisms/reference_physics.py)
+复用 `project_stage_manifest_qualification`：检查精确 closed graph、native DTO owner/packet
+契约及显式传入的 native-system pipeline order。结果保持
+`qualification_only=true, executable=false`，不是任意 graph adapter 或新 admission owner。
+只有 `reference.publish.v1` 声明持久 thermal/motion/pose/velocity write；五个非 publisher
+用 typed packet/read snapshot 描述 scratch，在 `reference_step_reset` 重置完整 workspace，
+不虚构持久 scratch writer。heated-room qualification 在静态折叠 heater 后标识精确 pinned
+room child，不虚构第七个原生 system 或已执行的 parent graph。catalog/projection 源码存在
+不等于新的 realized-order 证据。
+
 binding identity 对传入参数字节计算 hash。Python author 使用自身的 sorted、compact UTF-8
 JSON encoder；native parse 检查 compact ordered-unique object 及允许的有限 model number，
 **不证明**参数符合 Python encoder 完全相同的 lexical canonical form。`750`、`750.0` 和
@@ -221,6 +237,7 @@ raw binding 不执行这些 stage。manual exact trace/direct execution/clock re
 snapshot/fork 尚未获得 reference 准入，保持 fail-closed；model/state 热替换也在准入之外。
 
 前文 Air/Ground 实测和 failure 检查点保留为历史资格证据，不是新 reference profile 的执行
-或成本结果。HEI clean build 已启动，此检查点尚无完成的新构建证据；native/Python test、scheduler/fault 证据、
+或成本结果。下一次经评审 source freeze/HEI 检查点仍 pending；此前失败及中断的尝试单独保留，
+不是 aggregate success。native/Python test、scheduler/fault 证据、
 成本和默认路径 parity 在[证据账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)
 中均为 **pending**。RFC issue closed 和这份源码说明均不表示 P3-P6 完成。

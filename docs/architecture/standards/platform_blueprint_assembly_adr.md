@@ -420,6 +420,15 @@ registration, executable-graph hashing and the realized identities checked by
 facade evidence; no second content resolver, factory, service builder or registry
 is introduced.
 
+Mixed-profile materialization uses the unified selected registry bootstrap:
+unchanged default components/systems, common state-transfer reflection, then the
+existing `SimObject` cleanup tag precede reference-only types. `SimObject` is not
+an extra component contribution. Both construction orders and real motion
+spawn/step are regression targets; default worlds avoid implicit reference-type
+registration during kinematics checks. Episode reset preserves composition and
+provider scopes even as batch generation advances; destruction/regrowth, not
+reset alone, creates a fresh scope instance.
+
 `ResolvedPlatformSpawnPlan.mechanism_bindings` remains authoring data. Structural
 validation, a static blueprint seal, wire `admitted=true` and correct hashes do
 not grant execution. Under the selected reference profile only,
@@ -448,6 +457,15 @@ distinctions; native compact ordered-unique JSON acceptance is not certification
 of the Python author's stricter canonical encoder. Complete graph SHA-256 owner
 pins cover ports, dependencies, state, clock and defaults, not just names/counts.
 
+The same owner-selected stage catalog keeps three maintained default entries and
+adds six for reference, including zero-world metadata. Its bounded Python
+qualification bridge uses the existing projector, native DTO snapshots and
+explicit native-system order; only the terminal publisher declares persistent
+business-state writes, while non-publisher scratch uses packets/reset barriers.
+Heated-room projects its pinned room child, not an additional runtime heater
+system. This projection remains non-executing; blueprint seals and stage
+qualification still do not mint `AdmittedSpawnPlan` tokens.
+
 The six native reference phase nodes run serially after `PostUpdate`, using fresh
 `IEnvironmentModel` queries in their own sampling phase (not a global pre-update
 snapshot), explicit-Euler thermal and semi-implicit drag updates with timestep/
@@ -459,11 +477,22 @@ fence and reset path. Expected preflight rejections leave the batch healthy;
 post-reservation factory/observer/callback faults keep their existing fence.
 No raw binding executes mechanism business logic. Manual exact trace/direct-stage/
 clock restore and native snapshot/fork have no reference admission and fail closed.
+Native world export/restore has an explicit profile gate. Scenario serialization
+instead checks `factory->has_only_builtin_definitions()` (false for the
+reference-enabled default factory); `restore_scenario_settings` has no equivalent
+profile gate and only restores its environment/tuning payload. None of these
+narrower surfaces establishes reference state-complete replay.
+
+Shared default construction and retirement of unused registry/provider validation
+helpers are source cleanup, not algorithm retuning or completed P6 migration.
+The still-consumed default component fixture helper retains its delegating name;
+partial registration helpers are internal rather than a parallel factory path.
 
 The [implementation/evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger)
 retains fresh native, Python-binding, parity and construction/step/memory/throughput
-results as **pending**; the clean HEI build has started, with no completed fresh-build
-evidence recorded here. The historical
+results as **pending** for the next reviewed source/HEI checkpoint. Earlier failed
+and interrupted HEI attempts and the failed cost smoke remain historical records,
+not accepted metrics. The historical
 #293/#236 benchmarks above remain evidence for their original build and fixtures,
 not this reference implementation. There is no default algorithm retuning,
 production database cutover or broader Cordis profile admission. RFC issue closure

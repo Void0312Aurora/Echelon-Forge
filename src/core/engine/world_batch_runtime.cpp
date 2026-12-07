@@ -225,7 +225,8 @@ WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_ex
     }
     const auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
         resolved_execution_plan_json_);
-    if (!manifest || !runtime::engine::admit_builtin_execution_profile(*manifest, nullptr)) {
+    if (!manifest ||
+        !runtime::engine::admit_builtin_execution_profile(*manifest, &execution_profile_)) {
         throw std::invalid_argument(
             "closed plan does not select an exact native owner composition");
     }
@@ -344,7 +345,8 @@ std::vector<runtime::scheduler::StageNodeManifest>
 WorldBatchRuntime::maintained_stage_node_manifests() const {
     ensure_batch_healthy();
     std::vector<runtime::scheduler::StageNodeManifest> manifests;
-    for (const auto *manifest : runtime::scheduler::enumerate_maintained_stage_node_manifests()) {
+    for (const auto *manifest :
+         runtime::scheduler::enumerate_maintained_stage_node_manifests(execution_profile_)) {
         manifests.push_back(*manifest);
     }
     return manifests;
@@ -470,7 +472,11 @@ bool WorldBatchRuntime::try_set_entity_kinematics(const WorldEntityRef &ref,
     // while retaining the old model state, then silently overwrite the write.
     // No state replacement protocol is admitted for this bounded package.
     namespace reference = runtime::mechanisms::reference_physics;
-    if (entity.has<reference::ThermalModel>() || entity.has<reference::MotionModel>()) {
+    // A default world must never implicitly register reference-only C++ types:
+    // their process-global cached ids may name unrelated entities in that world.
+    if (execution_profile_ ==
+            runtime::composition_contracts::BuiltinExecutionProfile::MechanismReferenceV1 &&
+        (entity.has<reference::ThermalModel>() || entity.has<reference::MotionModel>())) {
         return false;
     }
 

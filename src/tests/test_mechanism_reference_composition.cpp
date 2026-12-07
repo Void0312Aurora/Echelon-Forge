@@ -3,12 +3,17 @@
 #include "core/engine/default_executable_composition_graph.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/engine/state_transfer_component_reflection.h"
+#include "core/engine/world_batch_runtime.h"
+#include "components/basic/tags.h"
 #include "components/physics/reference_physics.h"
 #include "runtime/composition/composition_identity.h"
 #include "runtime/composition/composition_json.h"
 #include "runtime/contracts/composition/default_compatibility_manifest.v1.generated.h"
 #include "runtime/contracts/composition/mechanism_reference_manifest.v1.generated.h"
 #include "runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
+#include "runtime/contracts/mechanisms/reference_physics.v1.generated.h"
+#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "runtime/contracts/world_batch_contracts.h"
 #include "systems/system_contribution_registry.h"
 
 #include <nlohmann/json.hpp>
@@ -211,6 +216,59 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
         CHECK(std::string(ecs_get_symbol(left.world().c_ptr(), left_string)) ==
               ecs_get_symbol(right.world().c_ptr(), right_string));
         CHECK(left.world().id<Transform>() == right.world().id<Transform>());
+        CHECK(left.world().id<SimObject>() == right.world().id<SimObject>());
+    };
+    const auto check_populated_motion = [](SimulationKernel &kernel) {
+        TypedPlatformSpawnRequest request;
+        request.side = Side::Blue;
+        request.source_type_name = "ReferencePhysicsBody";
+        request.request_id = "mixed-profile-motion";
+        request.vx = 10.0;
+        request.z = 100.0;
+        request.type_name_projection_preserved = false;
+        request.facade_evidence_refs = {"fixture.mixed_profile_cleanup_identity"};
+        auto &plan = request.resolved_spawn_plan;
+        plan = kernel.resolve_platform_spawn_plan_for_type_name(request.source_type_name);
+        plan.source_request_kind = "typed_platform_request";
+        plan.materialization_strategy = "resolved_spawn_plan_bridge";
+        plan.type_name_projection_preserved = false;
+        runtime::platform_capabilities::MechanismBindingDescriptor binding;
+        binding.binding_id = "mixed-profile.drag";
+        binding.graph_id = reference::kDragGraphId;
+        binding.graph_identity_digest = reference::kDragGraphSha256;
+        binding.parameter_overrides_json = "{}";
+        binding.parameter_overrides_sha256 =
+            runtime::projection_contracts::canonical_sha256_hex(binding.parameter_overrides_json);
+        binding.identity_digest = runtime::projection_contracts::canonical_sha256_hex(Json{
+            {"binding_id", binding.binding_id},
+            {"graph_id", binding.graph_id},
+            {"graph_identity_digest", binding.graph_identity_digest},
+            {"parameter_overrides_sha256", binding.parameter_overrides_sha256}}.dump());
+        plan.mechanism_bindings = {std::move(binding)};
+        auto &bundle = request.capability_bundle;
+        bundle.bundle_id = plan.capability_bundle_id;
+        bundle.source_type_name = plan.source_type_name;
+        bundle.capabilities = plan.resolved_capabilities;
+        bundle.template_evidence_ref = plan.template_evidence_ref;
+        bundle.evidence_refs = plan.evidence_refs;
+        bundle.type_name_projection_preserved = false;
+        kernel.set_wind(0.0, 0.0);
+        const auto moving = kernel.spawn_typed_platform_unit(request);
+        REQUIRE(moving.is_valid());
+        REQUIRE(moving.has<SimObject>());
+        CHECK(moving.has<reference::MotionModel>());
+        CHECK_FALSE(moving.has<reference::ThermalModel>());
+        CHECK_FALSE(moving.has<reference::ThermalState>());
+        CHECK_FALSE(moving.has<reference::ThermalWorkspace>());
+        {
+            auto lease = kernel.acquire_world_lease();
+            CHECK(lease.world().id<SimObject>() != lease.world().id<reference::ThermalModel>());
+        }
+        CHECK_NOTHROW(kernel.step());
+        REQUIRE(moving.get<reference::MotionState>() != nullptr);
+        CHECK(moving.get<reference::MotionState>()->publication_index == 1);
+        CHECK(moving.get<reference::MotionState>()->velocity.x < 10.0);
+        CHECK_FALSE(moving.has<reference::ThermalModel>());
     };
     SUBCASE("default then reference, both live") {
         SimulationKernel baseline;
@@ -218,6 +276,7 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
         check_common_identity(baseline, reference);
         CHECK_NOTHROW(baseline.step());
         CHECK_NOTHROW(reference.step());
+        check_populated_motion(reference);
     }
     SUBCASE("reference then default, both live") {
         SimulationKernel reference(reference_manifest_json());
@@ -225,6 +284,7 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
         check_common_identity(reference, baseline);
         CHECK_NOTHROW(reference.step());
         CHECK_NOTHROW(baseline.step());
+        check_populated_motion(reference);
     }
     SUBCASE("raw selected bootstrap then default then reference") {
         flecs::world raw;
@@ -234,8 +294,11 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
         SimulationKernel baseline;
         SimulationKernel reference(reference_manifest_json());
         check_common_identity(baseline, reference);
-        auto lease = reference.acquire_world_lease();
-        CHECK(lease.world().id<reference::ThermalModel>() == reference_id);
+        {
+            auto lease = reference.acquire_world_lease();
+            CHECK(lease.world().id<reference::ThermalModel>() == reference_id);
+        }
+        check_populated_motion(reference);
     }
     SUBCASE("destroyed reference then default then regrown reference") {
         {
@@ -245,5 +308,37 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
         SimulationKernel reference(reference_manifest_json());
         check_common_identity(baseline, reference);
         CHECK_NOTHROW(reference.step());
+        check_populated_motion(reference);
+    }
+    SUBCASE("destroyed reference does not make default kinematics register reference types") {
+        {
+            SimulationKernel reference(reference_manifest_json());
+            check_populated_motion(reference);
+        }
+        WorldBatchRuntime baseline(1);
+        auto &kernel = baseline.world_raw_quarantine(0);
+        const auto check_no_reference_symbol = [&] {
+            auto lease = kernel.acquire_world_lease();
+            CHECK(ecs_lookup_symbol(lease.world().c_ptr(),
+                                    "runtime.mechanisms.reference_physics.ThermalModel", false,
+                                    false) == 0);
+            CHECK(ecs_lookup_symbol(lease.world().c_ptr(),
+                                    "runtime.mechanisms.reference_physics.MotionModel", false,
+                                    false) == 0);
+        };
+        check_no_reference_symbol();
+        const auto entity =
+            kernel.spawn_unit(Side::Blue, "Facility", 1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 4.0, 5.0, 6.0);
+        REQUIRE(entity.is_valid());
+        const WorldEntityRef ref{0, entity.id()};
+        WorldEntityKinematics replacement{};
+        replacement.x = 123.0;
+        replacement.vx = 7.0;
+        CHECK(baseline.try_set_entity_kinematics(ref, replacement));
+        WorldEntityKinematics actual{};
+        REQUIRE(baseline.try_get_entity_kinematics(ref, &actual));
+        CHECK(actual.x == replacement.x);
+        CHECK(actual.vx == replacement.vx);
+        check_no_reference_symbol();
     }
 }

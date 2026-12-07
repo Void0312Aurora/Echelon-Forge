@@ -412,6 +412,52 @@ TEST_SUITE("reference_physics_admission") {
               }) == 6);
     }
 
+    TEST_CASE("owner-selected stage manifests survive zero worlds and preserve default catalog") {
+        const std::string plan(
+            runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson);
+        WorldBatchRuntime selected(0, plan);
+        WorldBatchRuntime baseline(0);
+        const auto check_catalog = [&] {
+            const auto actual = selected.maintained_stage_node_manifests();
+            REQUIRE(actual.size() == 9);
+            const auto validation =
+                runtime::scheduler::validate_stage_node_manifest_registry(actual);
+            REQUIRE(validation.valid);
+            const auto defaults = baseline.maintained_stage_node_manifests();
+            REQUIRE(defaults.size() == 3);
+            for (const auto &entry : defaults) {
+                CHECK_FALSE(entry.node_id.starts_with("reference."));
+                CHECK(std::count_if(actual.begin(), actual.end(), [&](const auto &candidate) {
+                          return candidate.node_id == entry.node_id;
+                      }) == 1);
+            }
+            std::size_t reference_nodes = 0;
+            for (const auto &entry : actual) {
+                if (!entry.node_id.starts_with("reference.")) continue;
+                ++reference_nodes;
+                CHECK(entry.owner_module == "src/systems/physics/reference_physics_systems.cpp");
+                CHECK_FALSE(entry.adapter_projection_allowed);
+                if (entry.node_id == "reference.publish.v1") {
+                    CHECK(entry.write_state_shards.size() == 4);
+                    CHECK(entry.write_commit_policy ==
+                          runtime::scheduler::kWriteCommitPolicyStagePublish);
+                } else {
+                    CHECK(entry.write_state_shards.empty());
+                }
+            }
+            CHECK(reference_nodes == 6);
+        };
+        check_catalog();
+        selected.resize(2);
+        selected.reset_batch();
+        check_catalog();
+        selected.resize(0);
+        check_catalog();
+        selected.resize(1);
+        selected.reset_batch();
+        check_catalog();
+    }
+
     TEST_CASE("default-only manual trace cannot silently omit selected reference stages") {
         SimulationKernel kernel(reference_manifest());
         auto room = kernel.spawn_typed_platform_unit(request(kernel));

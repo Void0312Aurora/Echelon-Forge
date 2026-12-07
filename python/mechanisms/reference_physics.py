@@ -25,9 +25,12 @@ from python.mechanisms.ports import (
     MechanismGraphError,
     MechanismSpec,
     PortSpec,
+    StageManifestQualificationProjection,
     _identity_payload,
     compile_mechanism_graph,
     compose_graph_as_mechanism,
+    project_stage_manifest_qualification,
+    validate_realized_order,
 )
 
 BACKEND_REF = "cpu_exact.reference"
@@ -373,3 +376,82 @@ def graph_identity_json(graph: CompiledMechanismGraph) -> str:
         ensure_ascii=False,
         allow_nan=False,
     )
+
+
+def project_reference_physics_qualification(
+    graph: CompiledMechanismGraph,
+    stage_manifests: Mapping[str, Any],
+    *,
+    pipeline_order: tuple[str, ...] = (),
+    expected_manifest_registry_digest: str | None = None,
+) -> StageManifestQualificationProjection:
+    """Qualify only the pinned reference package against native owner snapshots.
+
+    This reuses the existing non-executing projector; it installs nothing and
+    grants no entity admission. Heated-room constant-folds its heater into the
+    exact room child, so its result explicitly identifies that child, not a
+    fabricated seventh native system or a parent execution projection. Graph
+    identity and parent/child boundary checks remain the existing compiler's.
+    Native DTOs have no system-name field: realized order uses the separately
+    owner-pinned mapping above, never a guessed owner-module path.
+    """
+    factories = {
+        ROOM_GRAPH_ID: room_temperature_graph,
+        DRAG_GRAPH_ID: linear_drag_graph,
+        HEATED_ROOM_GRAPH_ID: heated_room_graph,
+    }
+    factory = factories.get(graph.graph_id)
+    if factory is None or graph_identity_json(graph) != graph_identity_json(factory()):
+        raise MechanismGraphError("reference physics qualification requires the closed owner graph")
+    if graph.graph_id == HEATED_ROOM_GRAPH_ID:
+        graph = room_temperature_graph()
+    native_systems = (
+        DRAG_NATIVE_STAGE_BINDINGS if graph.graph_id == DRAG_GRAPH_ID else ROOM_NATIVE_STAGE_BINDINGS
+    )
+    stage_ids = {
+        "EFReferenceSampleEnvironment": "reference.sample_environment.v1",
+        "EFReferenceThermalFlow": "reference.thermal_flow.v1",
+        "EFReferenceThermalIntegrate": "reference.thermal_integrate.v1",
+        "EFReferenceMotionForce": "reference.motion_force.v1",
+        "EFReferenceMotionIntegrate": "reference.motion_integrate.v1",
+        "EFReferencePublish": "reference.publish.v1",
+    }
+    bindings = {node: stage_ids[system] for node, system in native_systems.items()}
+    for node_id, spec in graph.nodes:
+        stage_id = bindings[node_id]
+        manifest = stage_manifests.get(stage_id)
+        if manifest is None:
+            continue  # The strict shared projector reports a missing owner.
+
+        def owner_field(name: str) -> Any:
+            return manifest.get(name) if isinstance(manifest, Mapping) else getattr(manifest, name, None)
+
+        if owner_field("owner_module") != "src/systems/physics/reference_physics_systems.cpp":
+            raise MechanismGraphError(f"mechanism.native_stage_owner_mismatch: {stage_id}")
+        for ports, field in ((spec.inputs, "input_packets"), (spec.outputs, "output_packets")):
+            packets = owner_field(field)
+            if not isinstance(packets, (list, tuple)) or not {port.schema for port in ports} <= set(packets):
+                raise MechanismGraphError(f"mechanism.native_stage_packet_mismatch: {stage_id}.{field}")
+        writes = owner_field("write_state_shards")
+        if node_id != "publish" and writes:
+            raise MechanismGraphError(f"mechanism.native_stage_write_shard_conflict: {stage_id}")
+        if node_id == "publish" and set(writes or ()) != {
+            "reference.thermal.state", "reference.motion.state", "transform", "velocity"
+        }:
+            raise MechanismGraphError(f"mechanism.native_stage_publication_mismatch: {stage_id}")
+    projection = project_stage_manifest_qualification(
+        graph,
+        node_stage_bindings=bindings,
+        stage_manifests=stage_manifests,
+        expected_manifest_registry_digest=expected_manifest_registry_digest,
+    )
+    if pipeline_order:
+        normalized_order = tuple(name.removeprefix("::") for name in pipeline_order)
+        if any(normalized_order.count(system) != 1 for system in native_systems.values()):
+            raise MechanismGraphError("mechanism.realized_order_unresolved: reference node missing or duplicated")
+        diagnostics = validate_realized_order(
+            graph, node_systems=native_systems, pipeline_order=normalized_order
+        )
+        if diagnostics:
+            raise MechanismGraphError("mechanism.realized_order_mismatch: reference stage dependency")
+    return projection

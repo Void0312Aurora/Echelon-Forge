@@ -65,6 +65,11 @@ CUDA parity、Node host、外部 plugin distribution 和 state-complete replay �
 - `SimulationKernel()` 为既有 C++/Python diagnostics 与 compatibility caller 保留，但必须
   把 generated 默认 closed execution plan 显式交给与显式默认计划 caller 相同的构造路径。
   `RuntimeFacade` 和 `WorldBatchRuntime` 默认构造也如此。空输入不得表示“选择隐藏 default”。
+- 完整注册使用 `register_selected_contributions`。reference bootstrap 保留 default 的
+  94-component/40-system 前缀，随后注册共同 state-transfer reflection 与既有 `SimObject`
+  cleanup tag，再注册七个 reference component 类型。tag 不是新增 manifest contribution，
+  default 注册顺序及 94/37/3 identity 保持不变。raw reference fixture 使用同一 bootstrap；
+  default world 操作不得通过未加 profile guard 的 `has<T>` 隐式注册 reference 类型。
 - `WorldBatchRuntime` 是内部 native-backend wrapper。维护中的 host 代码通过
   `RuntimeFacade` 进入，concrete backend 只能由已准入 backend-provider catalog 选择。
 - constructor、setter、binding、package 或环境变量不得成为另一条 model/service/system/
@@ -166,6 +171,12 @@ capability 对照不证明内容摘要对应当前已加载的原生 definition�
   追加七个 reference component 和六个 system；三个 kernel system 和 `cpu_exact.reference`
   backend 共享。原生准入 pin 完整 reference resolved artifact，而非只检查名称、数量或重封存
   的 caller identity。
+- 既有 `StageNodeManifest` catalog 增加 profile-selected maintained view：无参数/default
+  保持三个 entry，reference 追加六个，共九个；zero-world batch 也保留已准入 profile。
+  有界 owner projector 复用现有非执行 qualification adapter，使用 native DTO snapshot 及
+  显式 realized-order mapping，不授予执行准入。scratch flow 用 packet/reset obligation
+  表达，只有 terminal reference publisher 声明持久 business-state write。clock metadata
+  继续 advisory，不成为第二 scheduler。
 - 现有工厂负责 `ReferencePhysicsBody` 的准入与实例化。每个 entity footprint 恰好一个 room、
   heated-room 或 drag binding；同一 world 中实体可以异构，参数和状态独立。raw-world Python
   binding/callback 不执行业务机制逻辑。
@@ -177,9 +188,21 @@ capability 对照不证明内容摘要对应当前已加载的原生 definition�
   不是此前 default system、后续 callback 或整个 world setup 的 rollback。`FailureState` 在
   Flecs callback 内记录故障，由 kernel 在 `progress` 后报告，复用既有 batch fault fence
   和 reset 契约。
+- batch reset 推进 episode/batch generation，但不重建 world composition/provider scope；
+  composition evidence 与 world-instance 记录保持相同是预期行为。shrink/destroy 后 regrow
+  才创建新 scope instance。
+- 源码清理退役五个无 caller 的 default registry API 和无 caller 的 provider-side
+  `validate_default_simulation_composition_manifest` validator。partial registration 保持
+  internal；13 个 native fixture 文件仍使用的 component helper 保名并委托 selected default
+  helper。此项移除未使用的重复表面，不调整算法或移除 maintained caller；共同 default
+  构造路径本身不是 P6 parity/cost 判定。
 - manual exact trace/direct-stage/replay-clock 路径与 native snapshot/fork 尚无 reference
   准入，保持 fail-closed。model/state 热替换尚未准入。默认兼容行为及历史证据保持冻结；新的
   native、binding、parity 和成本结果须单独记录。
+
+下一次经评审 source/HEI 检查点仍 pending。此前 `p3b` 失败、`p3c` 部分检查/中断及失败的
+cost smoke 在[实现账本](../work/issues/rfc458_native_reference_implementation.zh.md)中保留为
+历史尝试，不构成当前源码的 aggregate success 或被接受 metric。
 
 ### 迁移与准入顺序
 

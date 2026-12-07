@@ -33,6 +33,7 @@ from python.mechanisms.reference_physics import (
     graph_identity_payload,
     heated_room_graph,
     linear_drag_graph,
+    project_reference_physics_qualification,
     room_temperature_graph,
 )
 from tools.maintenance import generate_reference_physics
@@ -545,3 +546,102 @@ def test_reference_test_is_registered_once_in_the_maintained_architecture_manife
         (ROOT / "tests/suites/architecture_guard_suite.json").read_text(encoding="utf-8")
     )
     assert manifest["paths"].count("tests/architecture/mechanisms/test_reference_physics.py") == 1
+
+
+def _qualification_owner_snapshots(graph):
+    # Deliberately synthetic shape tests. The binding test separately consumes
+    # the real native catalog; these values never claim runtime evidence.
+    systems = DRAG_NATIVE_STAGE_BINDINGS if graph.graph_id == DRAG_GRAPH_ID else ROOM_NATIVE_STAGE_BINDINGS
+    stages = {
+        "EFReferenceSampleEnvironment": "reference.sample_environment.v1",
+        "EFReferenceThermalFlow": "reference.thermal_flow.v1",
+        "EFReferenceThermalIntegrate": "reference.thermal_integrate.v1",
+        "EFReferenceMotionForce": "reference.motion_force.v1",
+        "EFReferenceMotionIntegrate": "reference.motion_integrate.v1",
+        "EFReferencePublish": "reference.publish.v1",
+    }
+    return {
+        stages[systems[node_id]]: {
+            "node_id": stages[systems[node_id]],
+            "semantic_stage": [stages[systems[node_id]]],
+            "owner_module": "src/systems/physics/reference_physics_systems.cpp",
+            "input_packets": sorted({port.schema for port in spec.inputs}),
+            "output_packets": sorted({port.schema for port in spec.outputs}),
+            "read_state_shards": ["reference.workspace"],
+            "write_state_shards": ["reference.thermal.state", "reference.motion.state", "transform", "velocity"]
+            if node_id == "publish" else [],
+            "read_snapshot_policy": "same_window",
+            "write_commit_policy": "stage_publish" if node_id == "publish" else "scratch_only",
+            "clock_domain": "reference_fixed_step_seconds",
+            "latency_policy": "same_window",
+            "sync_policy": "serial_native_phase_dependency",
+            "allowed_same_window_edges": ["fixture.explicit_edge"],
+            "required_barriers": ["stage_publish"] if node_id == "publish" else ["native_fixed_step"],
+            "event_families_emitted": [],
+            "diagnostic_trace_obligations": ["failed", "failed_entity_id", "reason"],
+            "facade_visibility": "internal",
+            "adapter_projection_allowed": False,
+        }
+        for node_id, spec in graph.nodes
+    }
+
+
+@pytest.mark.parametrize("factory", (room_temperature_graph, linear_drag_graph))
+def test_reference_owner_projection_uses_existing_strict_qualification(factory):
+    graph = factory()
+    snapshots = _qualification_owner_snapshots(graph)
+    systems = DRAG_NATIVE_STAGE_BINDINGS if graph.graph_id == DRAG_GRAPH_ID else ROOM_NATIVE_STAGE_BINDINGS
+    order = tuple("::" + system for system in systems.values())
+    projected = project_reference_physics_qualification(graph, snapshots, pipeline_order=order)
+    assert projected.qualification_only and not projected.executable
+    assert projected.graph_identity_digest == graph.identity_digest
+    assert len(projected.node_contracts) == 4
+    assert all("native_system" not in item.owner_contract for item in projected.node_contracts)
+    with pytest.raises(MechanismGraphError, match="native_stage_manifest_missing"):
+        project_reference_physics_qualification(graph, {})
+    with pytest.raises(MechanismGraphError, match="realized_order_mismatch"):
+        project_reference_physics_qualification(graph, snapshots, pipeline_order=tuple(reversed(order)))
+    with pytest.raises(MechanismGraphError, match="realized_order_unresolved"):
+        project_reference_physics_qualification(graph, snapshots, pipeline_order=order[:-1])
+    next(iter(snapshots.values()))["read_snapshot_policy"] = "pre_window"
+    with pytest.raises(MechanismGraphError, match="native_stage_manifest_stale"):
+        project_reference_physics_qualification(
+            graph, snapshots, expected_manifest_registry_digest=projected.manifest_registry_digest
+        )
+
+
+@pytest.mark.parametrize("mutation,match", [
+    ("owner", "native_stage_owner_mismatch"),
+    ("packet", "native_stage_packet_mismatch"),
+    ("scratch_writer", "native_stage_write_shard_conflict"),
+    ("publisher", "native_stage_publication_mismatch"),
+])
+def test_reference_owner_projection_rejects_wrong_owner_packets_and_publication(mutation, match):
+    graph = room_temperature_graph()
+    snapshots = _qualification_owner_snapshots(graph)
+    sample = snapshots["reference.sample_environment.v1"]
+    if mutation == "owner":
+        sample["owner_module"] = "other.owner"
+    elif mutation == "packet":
+        sample["output_packets"] = ["WrongPacket.v1"]
+    elif mutation == "scratch_writer":
+        sample["write_state_shards"] = ["reference.thermal.state"]
+    else:
+        snapshots["reference.publish.v1"]["write_state_shards"] = []
+    with pytest.raises(MechanismGraphError, match=match):
+        project_reference_physics_qualification(graph, snapshots)
+
+
+def test_heated_room_projection_identifies_only_the_exact_lowered_child():
+    child = room_temperature_graph()
+    snapshots = _qualification_owner_snapshots(child)
+    projected = project_reference_physics_qualification(heated_room_graph(), snapshots)
+    assert projected.graph_identity_digest == child.identity_digest
+    assert len(projected.node_contracts) == 4
+    assert "heater_source" not in {item.node_id for item in projected.node_contracts}
+    changed = _recompile(child, nodes={
+        node: replace(spec, parameters={"conductance_w_per_k": 501.0})
+        if node == "wall_heat_flow" else spec for node, spec in child.nodes
+    })
+    with pytest.raises(MechanismGraphError, match="closed owner graph"):
+        project_reference_physics_qualification(changed, snapshots)

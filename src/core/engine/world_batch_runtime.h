@@ -183,6 +183,8 @@ class WorldBatchRuntime {
     // Retained owner-admitted selection; grow/shrink never silently restores
     // the default composition for newly materialized worlds.
     std::string resolved_execution_plan_json_;
+    runtime::composition_contracts::BuiltinExecutionProfile execution_profile_ =
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility;
     std::vector<std::unique_ptr<SimulationKernel>> worlds_;
     size_t worker_threads_ = 1;
     mutable bool batch_healthy_ = true;

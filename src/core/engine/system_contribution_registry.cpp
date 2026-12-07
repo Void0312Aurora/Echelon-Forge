@@ -4,6 +4,7 @@
 #include "state_transfer_component_reflection.h"
 
 #include "components/basic/stable_identity.h"
+#include "components/basic/tags.h"
 #include "components/combat/health.h"
 #include "components/combat/scoring.h"
 #include "components/combat/structural_failure.h"
@@ -500,18 +501,6 @@ void require_valid_registry() {
 
 } // namespace
 
-std::span<const ComponentContribution> default_component_contributions() noexcept {
-    return kDefaultComponents;
-}
-
-std::span<const SystemContribution> default_system_contributions() noexcept {
-    return kDefaultSystems;
-}
-
-std::span<const KernelSystemContribution> kernel_system_contributions() noexcept {
-    return kKernelSystems;
-}
-
 SelectedContributionView selected_contribution_view(BuiltinExecutionProfile profile) {
     switch (profile) {
     case BuiltinExecutionProfile::DefaultCompatibility:
@@ -563,6 +552,10 @@ bool validate_selected_contribution_graph(BuiltinExecutionProfile profile,
     }
 }
 
+namespace {
+
+// Partial registration is internal: reference callers must use the complete
+// bootstrap so common reflection and lifecycle tags precede extension types.
 void register_selected_component_contributions(flecs::world &ecs, BuiltinExecutionProfile profile) {
     std::string error;
     if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
@@ -570,21 +563,6 @@ void register_selected_component_contributions(flecs::world &ecs, BuiltinExecuti
         row.register_component(ecs);
     }
 }
-
-void register_default_component_contributions(flecs::world &ecs) {
-    require_valid_registry();
-    for (const auto &contribution : kDefaultComponents) {
-        contribution.register_component(ecs);
-    }
-}
-
-void register_default_system_contributions(
-    flecs::world &ecs, std::vector<std::pair<std::string, std::string>> *installed_nodes) {
-    register_selected_system_contributions(ecs, BuiltinExecutionProfile::DefaultCompatibility,
-                                           installed_nodes);
-}
-
-namespace {
 
 void register_system_rows(flecs::world &ecs,
                           std::span<const KernelSystemContribution> kernel_systems,
@@ -621,8 +599,6 @@ void register_system_rows(flecs::world &ecs,
     }
 }
 
-} // namespace
-
 void register_selected_system_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile,
     std::vector<std::pair<std::string, std::string>> *installed_nodes) {
@@ -630,6 +606,12 @@ void register_selected_system_contributions(
     if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
     const auto view = selected_contribution_view(profile);
     register_system_rows(ecs, view.kernel_systems, view.systems, installed_nodes);
+}
+
+} // namespace
+
+void register_default_component_contributions(flecs::world &ecs) {
+    register_selected_component_contributions(ecs, BuiltinExecutionProfile::DefaultCompatibility);
 }
 
 void register_selected_contributions(
@@ -650,6 +632,12 @@ void register_selected_contributions(
     // world. Preserve the entire default registration prefix, then append the
     // reference branch; no fixed ids or second type registry are introduced.
     register_state_transfer_component_reflection(ecs);
+    // Default reset implicitly registers this kernel lifecycle cleanup tag
+    // after reflection. Reclaim its shared C++ id before reference types: an
+    // implicit add/delete otherwise accepts an occupied id without validating
+    // its symbol, silently tagging spawned motion entities as ThermalModel.
+    // This is not a manifest component contribution or a new default row.
+    ecs.component<SimObject>();
     const auto view = selected_contribution_view(profile);
     for (const auto &row : view.components.subspan(std::size(kDefaultComponents))) {
         row.register_component(ecs);
@@ -661,14 +649,6 @@ void register_selected_contributions(
         installed_nodes->insert(installed_nodes->end(), extension_nodes.begin(),
                                 extension_nodes.end());
     }
-}
-
-bool validate_default_contribution_graph(std::string *error) noexcept {
-    const auto &result = cached_validation();
-    if (!result.ok && error != nullptr) {
-        *error = result.error;
-    }
-    return result.ok;
 }
 
 } // namespace runtime::systems

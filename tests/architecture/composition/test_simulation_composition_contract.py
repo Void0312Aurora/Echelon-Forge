@@ -288,6 +288,9 @@ def test_reference_registration_bootstraps_common_type_ids_before_extension() ->
     bootstrap.index("register_state_transfer_component_reflection(ecs)")
   )
   assert bootstrap.index("register_state_transfer_component_reflection(ecs)") < (
+    bootstrap.index("ecs.component<SimObject>()")
+  )
+  assert bootstrap.index("ecs.component<SimObject>()") < (
     bootstrap.index("view.components.subspan(std::size(kDefaultComponents))")
   )
   assert bootstrap.index("view.components.subspan(std::size(kDefaultComponents))") < (

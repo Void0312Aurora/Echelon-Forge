@@ -295,6 +295,13 @@ facade/batch/kernel 默认构造共同委托显式 generated 默认 closed-plan 
 selected contribution view 拥有注册、executable graph hashing 和 facade evidence 对照的
 实际 identity。不引入第二个 content resolver、factory、service builder 或 registry。
 
+混合 profile 实例化使用统一 selected registry bootstrap：原样 default component/system、
+共同 state-transfer reflection、既有 `SimObject` cleanup tag 均在 reference-only 类型之前。
+`SimObject` 不是新增 component contribution。两种构造顺序与真实 motion spawn/step 均为
+regression target；default world kinematics 检查避免隐式注册 reference 类型。episode reset
+保留 composition/provider scope，即便 batch generation 推进；destroy/regrow 才创建新 scope
+instance，而非仅 reset。
+
 `ResolvedPlatformSpawnPlan.mechanism_bindings` 仍是 authoring data；结构验证、静态 blueprint
 seal、wire `admitted=true` 和正确 hash 均不授予执行权。仅在所选 reference profile 下，
 [`DefaultUnitFactory::admit_spawn_plan`](../../../src/models/core/default_unit_factory.h)
@@ -316,6 +323,13 @@ parent 只允许覆盖 heater power。参数 hash 保留 author 传入字节，�
 canonical encoder。完整 graph SHA-256 owner pin 覆盖 port、dependency、state、clock 和
 default，而非仅名称/数量。
 
+同一 owner-selected stage catalog 保留三个 maintained default entry，为 reference 追加六个，
+包括 zero-world metadata。有界 Python qualification bridge 使用既有 projector、native DTO
+snapshot 及显式 native-system order；只有 terminal publisher 声明持久 business-state write，
+非 publisher scratch 使用 packet/reset barrier。heated-room 仅投影 pinned room child，不新增
+runtime heater system。该 projection 仍非执行；blueprint seal 和 stage qualification 仍不签发
+`AdmittedSpawnPlan` token。
+
 六个原生 reference phase node 在 `PostUpdate` 后串行运行，在自身采样 phase 新查询
 `IEnvironmentModel`（不是全局 pre-update snapshot），使用 thermal 显式 Euler 和 drag
 semi-implicit 更新及 timestep/stability guard。全部 reference candidate 先验证再 scalar/
@@ -325,9 +339,18 @@ vector commit；这是 reference 包 publication 事务，不是此前 default s
 reservation 后 factory/observer/callback fault 沿用既有 fence。raw binding 不执行业务
 机制逻辑。manual exact trace/direct-stage/clock restore 和 native snapshot/fork 尚无
 reference 准入，保持 fail-closed。
+native world export/restore 有显式 profile gate。scenario serialization 则检查
+`factory->has_only_builtin_definitions()`（reference-enabled default factory 为 false）；
+`restore_scenario_settings` 没有对应 profile gate，仅恢复自身 environment/tuning payload。
+这些更窄的 surface 均不构成 reference state-complete replay。
+
+共同 default 构造路径及未使用 registry/provider validation helper 退役属于源码清理，不是
+算法 retuning 或 P6 迁移完成。仍被使用的 default component fixture helper 保名并委托，
+partial registration helper 留在 internal，而不是平行 factory 路径。
 
 [实现/证据账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)
 中的新 native、Python binding、parity 及 construction/step/memory/throughput 结果均为
-**pending**；HEI clean build 已启动，此处尚无完成的新构建证据。前文 #293/#236 benchmark 仅保留为原构建/fixture 的历史
+**pending**，等待下一次经评审 source/HEI 检查点。此前失败及中断的 HEI 尝试和失败的 cost smoke
+仅保留为历史记录，不形成被接受 metric。前文 #293/#236 benchmark 仅保留为原构建/fixture 的历史
 证据，不是本次 reference 实现结果。不 retune 默认算法，不切换生产 database，不扩大 Cordis
 profile 准入。RFC issue closed 不表示 P3-P6 完成；这些 ADR 继续 proposed，等待 owner 评审。

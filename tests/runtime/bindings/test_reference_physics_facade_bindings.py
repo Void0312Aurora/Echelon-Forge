@@ -13,8 +13,15 @@ ensure_repo_imports()
 
 import ef_py  # noqa: E402
 
-from python.mechanisms.ports import MechanismBindingReference  # noqa: E402
-from python.mechanisms.reference_physics import linear_drag_graph  # noqa: E402
+from python.mechanisms.ports import MechanismBindingReference, MechanismGraphError  # noqa: E402
+from python.mechanisms.reference_physics import (  # noqa: E402
+    DRAG_NATIVE_STAGE_BINDINGS,
+    ROOM_NATIVE_STAGE_BINDINGS,
+    heated_room_graph,
+    linear_drag_graph,
+    project_reference_physics_qualification,
+    room_temperature_graph,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 PLAN_PATH = ROOT / "tests/fixtures/mechanisms/mechanism_reference_execution_plan.v1.json"
@@ -184,3 +191,61 @@ def test_fully_rehashed_default_closure_with_owner_drift_is_rejected(change: str
     for worlds in (0, 1):
         with pytest.raises(ValueError, match="exact owner manifest"):
             ef_py.RuntimeFacade(worlds, canonical_bytes)
+
+
+def test_reference_native_owner_snapshot_qualifies_actual_profile_pipeline() -> None:
+    closed_bytes = PLAN_PATH.read_text(encoding="utf-8")
+    # A zero-world native batch supplies detached owner catalog DTOs. A separate
+    # facade executes the same pinned profile and exports its realized order;
+    # this compares same-profile instances, not one shared-world scheduler.
+    owner = ef_py.WorldBatchRuntime(0, closed_bytes)
+    snapshots = {item.node_id: item for item in owner.maintained_stage_node_manifests()}
+    assert len(snapshots) == 9
+    assert sum(key.startswith("reference.") for key in snapshots) == 6
+    defaults = {item.node_id: item for item in ef_py.WorldBatchRuntime(0).maintained_stage_node_manifests()}
+    assert len(defaults) == 3 and not any(key.startswith("reference.") for key in defaults)
+    runtime = ef_py.RuntimeFacade(2, closed_bytes)
+    setup = _setup()
+    requests = list(setup.typed_platform_spawn_requests)
+    for graph in (room_temperature_graph(), heated_room_graph()):
+        request = _request(0, 2.0)
+        authored = MechanismBindingReference.from_graph("python." + graph.graph_id, graph)
+        descriptor = ef_py.MechanismBindingDescriptor()
+        for key, value in authored.as_dict().items():
+            setattr(descriptor, key, value)
+        request.request_id = authored.binding_id
+        plan = request.resolved_spawn_plan
+        plan.mechanism_bindings = [descriptor]
+        request.resolved_spawn_plan = plan
+        requests.append(request)
+    setup.typed_platform_spawn_requests = requests
+    result = runtime.apply_world_setup(setup)
+    assert len(result.typed_platform_spawn_results) == 5
+    assert all(item.materialized for item in result.typed_platform_spawn_results)
+    runtime.step_batch()
+    evidence = runtime.export_composition_evidence()
+    assert evidence.available
+    assert evidence.evidence.requested_profile_id == "builtin.mechanism_reference.v1"
+    topology = json.loads(evidence.cpu_scheduler_topology_json[0])
+    order = tuple(topology["active_pipeline_order"])
+    expected_systems = set(ROOM_NATIVE_STAGE_BINDINGS.values()) | set(DRAG_NATIVE_STAGE_BINDINGS.values())
+    assert {name.removeprefix("::") for name in order if name.startswith("::EFReference")} == expected_systems
+    for graph in (room_temperature_graph(), linear_drag_graph(), heated_room_graph()):
+        projection = project_reference_physics_qualification(graph, snapshots, pipeline_order=order)
+        assert projection.qualification_only and not projection.executable
+        assert len(projection.node_contracts) == 4
+        assert all("native_system" not in node.owner_contract for node in projection.node_contracts)
+        with pytest.raises(MechanismGraphError, match="native_stage_manifest_missing"):
+            project_reference_physics_qualification(graph, defaults, pipeline_order=order)
+        with pytest.raises(MechanismGraphError, match="realized_order_mismatch"):
+            project_reference_physics_qualification(graph, snapshots, pipeline_order=tuple(reversed(order)))
+    graph = room_temperature_graph()
+    projected = project_reference_physics_qualification(graph, snapshots)
+    snapshots["reference.sample_environment.v1"].read_snapshot_policy = "pre_window"
+    with pytest.raises(MechanismGraphError, match="native_stage_manifest_stale"):
+        project_reference_physics_qualification(
+            graph, snapshots, expected_manifest_registry_digest=projected.manifest_registry_digest
+        )
+    fresh = {item.node_id: item for item in owner.maintained_stage_node_manifests()}
+    assert fresh["reference.sample_environment.v1"].read_snapshot_policy == "committed"
+    assert project_reference_physics_qualification(graph, fresh).identity_digest == projected.identity_digest

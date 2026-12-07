@@ -104,11 +104,6 @@ using DefaultSimulationCompositionResult =
 [[nodiscard]] composition::CompositionResult<composition_contracts::BuiltinExecutionProfile>
 admit_simulation_composition_profile(std::string_view resolved_manifest_json);
 
-// Parse and bind an externally supplied resolved artifact to the exact native
-// executable graph before SimulationKernel registers anything into Flecs.
-[[nodiscard]] composition::CompositionStatus
-validate_default_simulation_composition_manifest(std::string_view resolved_manifest_json);
-
 [[nodiscard]] DefaultSimulationCompositionResult build_default_simulation_composition(
     SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
     SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,

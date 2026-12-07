@@ -840,15 +840,6 @@ admit_simulation_composition_profile(std::string_view resolved_manifest_json) {
     return admit_executable_profile(parsed.value());
 }
 
-composition::CompositionStatus
-validate_default_simulation_composition_manifest(std::string_view resolved_manifest_json) {
-    auto parsed = composition::parse_resolved_composition_json(resolved_manifest_json);
-    if (!parsed) {
-        return composition::CompositionStatus::failure(parsed.error());
-    }
-    return admit_default_executable_graph(parsed.value());
-}
-
 #if defined(EF_RUNTIME_COMPOSITION_TESTING)
 DefaultSimulationCompositionResult
 build_default_simulation_composition_for_testing(SimulationKernel &kernel, flecs::world &world,

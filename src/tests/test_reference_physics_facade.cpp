@@ -194,7 +194,10 @@ TEST_SUITE("reference_physics_facade") {
         selected.reset_batch();
         const auto reset = selected.export_composition_evidence();
         check_reference_identity(reset, 2);
-        CHECK(reset.evidence.evidence_sha256 != before.evidence.evidence_sha256);
+        // Episode reset preserves the selected composition and realized owners;
+        // only destruction/recreation advances provider scope generations.
+        CHECK(reset.evidence.world_instances == before.evidence.world_instances);
+        CHECK(reset.evidence.evidence_sha256 == before.evidence.evidence_sha256);
         selected.resize(0);
         CHECK_FALSE(selected.export_composition_evidence().available);
         selected.resize(3);
@@ -301,7 +304,9 @@ TEST_SUITE("reference_physics_facade") {
                 REQUIRE(spawned.typed_platform_spawn_results.front().materialized);
             }
             CHECK_THROWS((void)selected.native_snapshot_facts(0));
-            CHECK_THROWS((void)selected.fork_native_branch(0, std::string(64, 'a')));
+            // A valid request reaches the native clone path, whose expected
+            // admission failure is projected as an empty branch, not a throw.
+            CHECK(selected.fork_native_branch(0, std::string(64, 'a'), 1) == nullptr);
             CHECK(selected.batch_failure_status().healthy);
             CHECK_NOTHROW(selected.step_batch());
             check_reference_identity(selected.export_composition_evidence(), 1);

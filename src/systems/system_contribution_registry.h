@@ -64,25 +64,9 @@ struct SelectedContributionView {
 void register_selected_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
-void register_selected_component_contributions(flecs::world &ecs, BuiltinExecutionProfile profile);
-void register_selected_system_contributions(
-    flecs::world &ecs, BuiltinExecutionProfile profile,
-    std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
 
-// This is the native admission surface for the built-in graph.  Cordis or a
-// host may describe a candidate package, but only this owner-derived registry
-// can install components and systems into the Flecs world.
-[[nodiscard]] std::span<const ComponentContribution> default_component_contributions() noexcept;
-[[nodiscard]] std::span<const SystemContribution> default_system_contributions() noexcept;
-[[nodiscard]] std::span<const KernelSystemContribution> kernel_system_contributions() noexcept;
-
-// Both functions fail closed if the registry no longer matches the frozen
-// default compatibility artifact. These remain the default-compatibility
-// entry points; opt-in profiles use the selected wrappers.
+// Compatibility entry for existing raw component fixtures; delegates to the
+// same selected registry rather than maintaining a second registration loop.
 void register_default_component_contributions(flecs::world &ecs);
-void register_default_system_contributions(
-    flecs::world &ecs, std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
-
-[[nodiscard]] bool validate_default_contribution_graph(std::string *error = nullptr) noexcept;
 
 } // namespace runtime::systems

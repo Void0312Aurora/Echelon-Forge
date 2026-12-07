@@ -333,6 +333,26 @@ Heated-room statically lowers its exact room child plus immutable heater source;
 only `heater_source.power_w` is parent-overridable, child defaults stay hash-bound,
 and there is one terminal publication, not a recursive runtime callback.
 
+The existing [StageNodeManifest catalog](../../../src/runtime/contracts/stage_node_manifest_registry.h)
+now exposes an owner-selected reference view, not a parallel registry. Its
+no-argument/default maintained view keeps three entries; reference appends six
+for nine. `WorldBatchRuntime` stores the admitted profile, so even zero-world
+metadata uses the selected view without claiming a realized world. The existing
+internal Python wrapper's closed-plan overload is a metadata inspection seam;
+mechanism business execution remains through the maintained facade.
+
+The bounded [reference qualification projector](../../../python/mechanisms/reference_physics.py)
+reuses `project_stage_manifest_qualification`: it checks the exact closed graph,
+native DTO owner/packet contracts and an explicitly supplied native-system
+pipeline order. It remains `qualification_only=true, executable=false`, not an
+arbitrary graph adapter or a new admission owner. Only `reference.publish.v1`
+declares persistent thermal/motion/pose/velocity writes. The five non-publishers
+describe scratch as typed packets/read snapshots, with whole-workspace reset at
+`reference_step_reset`; no fictitious persistent scratch writer is introduced.
+Heated-room qualification identifies the exact pinned room child after static
+heater folding, not a seventh native system or an executed parent graph. Catalog
+and projection source presence is not fresh realized-order evidence.
+
 Binding identity hashes supplied parameter bytes. The Python author uses its
 sorted, compact UTF-8 JSON encoder; native parsing checks compact ordered-unique
 objects and finite allowed model numbers, but does **not** certify the Python
@@ -363,8 +383,9 @@ model/state hot replacement is also outside admission.
 
 The preceding Air/Ground measurements and failure checkpoints remain historical
 qualification evidence. They are not fresh reference-profile execution or cost
-results. A clean HEI build has been launched, but no completed fresh-build evidence
-is recorded for this checkpoint; native/Python
+results. The next reviewed source freeze/HEI checkpoint is pending; prior failed
+and interrupted attempts remain recorded separately, not aggregate success.
+Native/Python
 tests, scheduler/fault evidence, costs and default-path parity are **pending** in
 the [evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger).
 Neither RFC issue closure nor this source description marks P3-P6 complete.
