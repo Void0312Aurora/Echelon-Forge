@@ -10,7 +10,10 @@ Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
 Last verified: `2026-12-03`
 
-**Status:** proposed qualification design; no production activation.
+**Status:** proposed general qualification design; no broader production activation.
+The bounded RFC #458 native reference exception is source-implemented separately
+from qualification projections; fresh-build evidence and P3-P6 signoff are pending
+in the [implementation record](../work/issues/rfc458_native_reference_implementation.md).
 
 ## Decision
 
@@ -205,6 +208,8 @@ admission remain separate gates.
 
 ## Second-Domain Consumer Evaluation
 
+This section retains the historical qualification checkpoint, not new reference-profile evidence.
+
 The executable Ground evaluation is maintained in
 `python/mechanisms/ground_effects.py` and
 `tests/architecture/mechanisms/test_ground_effects_qualification.py`. It selects
@@ -305,4 +310,61 @@ registry. Structural plan sharing must not erase parameter or state-instance
 identity in the actual resolved evidence. A bounded native proof must compare
 realized topology, timing, state publications and fault behavior against the
 owner contract using generic non-combat fixtures. Until the required evidence
-and owner admission exist, the frontend remains qualification-only.
+and owner admission exist for a selection, the frontend remains qualification-only.
+
+### Closed reference package, not general authored-graph execution
+
+The current bounded exception is the explicit `builtin.mechanism_reference.v1`
+profile on `cpu_exact.reference`; `builtin.default_compatibility` remains frozen
+at 94/37/3 component/resolved-system/kernel-system contributions, while reference
+currently selects 101/43/3. Its exact generated closed plan reaches the same owner
+admission, service builder, factory and native Flecs system authority. It does not
+turn `qualification_only=true, executable=false` projections into dispatchers or
+add a graph interpreter, scheduler, schema registry or implementation registry.
+
+The [reference package and admission owner](../../../src/models/physics/reference_physics_admission.h)
+pin the complete room, drag and recursive heated-room graph SHA-256 values,
+including edges, ports, schemas, units/frames, freshness, state, clocks and defaults.
+Regeneration or a matching implementation name alone grants no native execution
+right. `ReferencePhysicsBody` has exactly one complete room/heated-room/drag
+binding per entity. Structures may be shared; effective model parameters,
+workspace, published state and binding identities remain entity-local.
+Heated-room statically lowers its exact room child plus immutable heater source;
+only `heater_source.power_w` is parent-overridable, child defaults stay hash-bound,
+and there is one terminal publication, not a recursive runtime callback.
+
+Binding identity hashes supplied parameter bytes. The Python author uses its
+sorted, compact UTF-8 JSON encoder; native parsing checks compact ordered-unique
+objects and finite allowed model numbers, but does **not** certify the Python
+encoder's exact lexical canonical form. `750`, `750.0` and `7.5e+02` can lower to
+the same numeric value while retaining different parameter/binding digests.
+Booleans are not numbers. This does not change the existing composition-v1
+configuration contract or its integer-only canonicalization.
+
+The [native systems](../../../src/systems/physics/reference_physics_systems.cpp)
+realize six serial phase nodes after `PostUpdate`: sample environment, thermal
+flow, thermal integration, motion force, motion integration and publish.
+`IEnvironmentModel::get_atmosphere_at` supplies fresh per-step temperature/wind
+at entity local-ENU placement in that package sampling phase, not a global
+pre-update snapshot or cached configuration. The epoch is
+`reference_package_step_start_after_post_update`. Thermal integration is explicit
+Euler in seconds; drag uses explicit velocity update and semi-implicit position
+update. Both validate finite positive `dt` and bounded stability coefficients
+(`dt*conductance/capacity <= 1`, `dt*drag/mass <= 1`); these are not calibration,
+multirate or timestep-invariance claims.
+
+Every reference candidate validates before any reference scalar/vector commit.
+The publication transaction covers this package only, not default-world rollback.
+`FailureState` catches child/query faults within Flecs callbacks; after `progress`
+the kernel raises into the existing batch fault fence, and reset owns clearing it.
+No raw binding executes these stages. Manual exact trace/direct execution/clock
+restore and native snapshot/fork remain outside reference admission and fail closed;
+model/state hot replacement is also outside admission.
+
+The preceding Air/Ground measurements and failure checkpoints remain historical
+qualification evidence. They are not fresh reference-profile execution or cost
+results. A clean HEI build has been launched, but no completed fresh-build evidence
+is recorded for this checkpoint; native/Python
+tests, scheduler/fault evidence, costs and default-path parity are **pending** in
+the [evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger).
+Neither RFC issue closure nor this source description marks P3-P6 complete.

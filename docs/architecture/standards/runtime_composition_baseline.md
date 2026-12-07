@@ -23,14 +23,21 @@ Related authority:
 ## Accepted Boundary
 
 The maintained baseline is the repository-owned `builtin.default_compatibility`
-profile on the `cpu_exact.reference` backend. Experiment intent is lowered by
+profile on the `cpu_exact.reference` backend, retaining its frozen 94 component,
+37 resolved-system and 3 kernel-system contributions. Experiment intent is lowered by
 the repository Cordis producer, joined to owner admission, emitted as canonical
 requested/resolved artifacts, revalidated by native C++, and executed only by
 the native runtime. Python is an admitted caller of that native runtime; it is
 not a second simulation owner.
 
-This standard does not admit additional profiles, providers, CUDA parity, a
-Node host, external plugin distribution, or state-complete replay.
+The bounded RFC #458 source implementation adds an explicitly selected
+`builtin.mechanism_reference.v1` reference profile (currently 101/43/3), not a
+replacement maintained default or broader Cordis production admission. Its exact
+generated closed plan reuses the same native owners and backend; see the
+[native reference implementation record](../work/issues/rfc458_native_reference_implementation.md).
+Fresh-build execution and cost evidence for that checkpoint is pending.
+Outside this bounded exception, additional profiles/providers, CUDA parity, a
+Node host, external plugin distribution and state-complete replay remain held.
 
 ## Authority Chain
 
@@ -45,28 +52,40 @@ The maintained direction is singular:
 4. The requested and resolved low-level manifests are the producer/native
    interchange. Native code reparses and revalidates their identities and
    owner joins.
-5. `build_default_simulation_composition` is the single admitted production
+5. `build_default_simulation_composition` is the single maintained production
    entry and `build_default_simulation_composition_impl` is the single native
    model/service realization function. The documented test-only publication-
    failure wrapper delegates to that realizer. `materialize_default_world_batch_backend`
-   is the maintained backend-provider materializer.
+   is the maintained backend-provider materializer. The bounded reference profile
+   also delegates to these same functions after exact native owner admission; it
+   adds neither a service builder nor a system/implementation registry.
 6. `SimulationKernel::step` and the native stage/runtime owners remain the only
    deterministic execution authority. Cordis and bindings never execute a
    semantic stage callback.
 
 ## Construction And Compatibility Rules
 
-- `SimulationKernel(std::string resolved_manifest_json)` is the explicit native
-  manifest bridge.
+- `SimulationKernel(std::string resolved_manifest_json)` retains the explicit
+  native manifest bridge and also accepts a validated closed execution plan.
+  Closed-plan hosts pin the complete generated built-in artifact for both
+  profiles. The existing direct native manifest/additional-provider-factory seam
+  retains its prior service-extension admission; it is not broader facade admission.
 - `SimulationKernel()` is retained for established C++/Python diagnostics and
-  compatibility callers, but it must explicitly supply the generated default
-  resolved artifact to the same native builder. Empty input must never mean
+  compatibility callers, but explicitly supplies the generated default closed
+  execution plan to the same construction path as an explicit default-plan caller.
+  `RuntimeFacade` and `WorldBatchRuntime` default constructors do likewise.
+  Empty input must never mean
   "select a hidden default."
 - `WorldBatchRuntime` is an internal native-backend wrapper. Maintained host
   code enters through `RuntimeFacade`, whose concrete backend is selected only
   by the admitted backend-provider catalog.
 - A constructor, setter, binding, package, or environment variable must not
   become another model/service/system/backend composition truth source.
+- Explicit facade selection validates the closed plan and its owner joins, then
+  admits its resolved manifest before materializing worlds. The same validated
+  immutable selected contribution view governs registration and executable-graph
+  hashing; facade evidence checks those realized identities against its admitted
+  plan anchors. A profile name or self-consistent caller hash is not admission.
 - The test-only publication-failure seam must use the generated default
   artifact and the shared native realizer. It may inject only the named staged
   publication failure and must not become a runtime configuration surface.
@@ -126,12 +145,15 @@ Changes to this baseline require the relevant owner, regenerated closure
 evidence, Cordis/native vertical conformance, focused native/Python tests, and
 documentation/link validation.
 
-## RFC #458: Entity-level mechanism composition (implementation direction)
+## RFC #458: Entity-level mechanism composition (bounded implementation checkpoint)
 
 [RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) adopts
 entity-level heterogeneous mechanism selection as the target architecture. This
-section specifies the migration boundary; it does not activate an alternative
-production profile or change the accepted boundary above.
+section retains the migration direction and records the bounded reference
+exception above. It does not activate a broader production profile, retune
+existing algorithms, cut over the unit database, or extend Cordis profile admission.
+Issue closure is not implementation completion; P3-P6 verification remains pending
+in the [bilingual implementation/evidence record](../work/issues/rfc458_native_reference_implementation.md).
 
 - Runtime Composition admits versioned implementations and shared resources;
   entity materialization selects a resolved mechanism plan from that admitted
@@ -153,7 +175,7 @@ Port, state and clock semantics follow the [mechanism ports ADR](typed_mechanism
 Coordinate contribution-manifest changes with #392; derive structural invariants
 from the admitted registry without removing frozen-profile identity checks.
 
-### Typed materialization preflight (P3 prerequisite)
+### Typed materialization preflight (historical P3 prerequisite, retained)
 
 Both typed facade setup surfaces and direct native typed setup carry the supplied
 resolved plan to the existing factory. Serialized `admitted` flags and content
@@ -171,9 +193,36 @@ including an admission-error type thrown in that later phase. Facade setup may
 already have reset or populated the world before checking each typed request;
 this is not an all-or-nothing world setup guarantee.
 
-Nonempty mechanism bindings remain fail-closed until their implementations,
-parameters, dependencies, scheduler lowering and publication are owner-admitted.
-This prerequisite is not evidence of native mechanism execution or P3 completion.
+At that preflight checkpoint, nonempty mechanism bindings remained fail-closed.
+That remains the default/generic validator boundary; only the exact selected
+reference owner now lowers its closed package as described below. The historical
+preflight evidence is not native mechanism execution or P3 completion evidence.
+
+### Bounded reference source boundary (2026-12-07; verification pending)
+
+- The explicit `builtin.mechanism_reference.v1` closed plan selects the unchanged
+  default contribution prefix plus seven reference components and six systems;
+  the three kernel systems and `cpu_exact.reference` backend are shared. Native
+  admission pins the complete reference resolved artifact, not merely its name,
+  contribution count or resealed caller identity.
+- The existing factory owns admission and materialization of `ReferencePhysicsBody`.
+  Exactly one room, heated-room or drag binding owns each entity footprint;
+  heterogeneous entities coexist in one world with independent parameters/state.
+  No raw-world Python binding or callback executes the mechanism business logic.
+- Static recursive heated-room lowering pins the complete child/parent graph
+  identity and yields one terminal publication. Six native systems are serially
+  phase-chained after `PostUpdate`; fresh environment inputs come from
+  `IEnvironmentModel`. Thermal explicit Euler and drag semi-implicit Euler have
+  explicit finite/positive timestep and bounded stability guards.
+- All reference candidates validate before existing scalar/vector fields commit.
+  This transaction covers the reference package, not earlier default systems,
+  later callbacks or all-world setup rollback. `FailureState` records faults inside
+  Flecs callbacks; the kernel reports them after `progress`, preserving the
+  existing batch fault fence and reset contract.
+- Manual exact trace/direct-stage/replay-clock paths and native snapshot/fork have
+  no reference admission and remain fail-closed. Model/state hot replacement is
+  not admitted. Default compatibility behavior and its historical evidence remain
+  frozen; fresh native, binding, parity and cost results must be recorded separately.
 
 ### Migration and admission sequence
 

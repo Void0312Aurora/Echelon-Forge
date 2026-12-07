@@ -22,14 +22,19 @@ Last verified: `2026-08-23`
 
 ## 已接受边界
 
-维护中基线只接受仓库自有 `builtin.default_compatibility` profile 与
-`cpu_exact.reference` backend。Experiment intent 由仓库 Cordis producer lowering，
+维护中的默认基线是仓库自有 `builtin.default_compatibility` profile 与
+`cpu_exact.reference` backend，继续冻结 94 个 component、37 个 resolved system 和
+3 个 kernel system contribution。Experiment intent 由仓库 Cordis producer lowering，
 与 owner admission join，生成 canonical requested/resolved artifact，再由原生 C++
 重新校验并仅由原生 runtime 执行。Python 是该原生 runtime 的已接受 caller，不是第二个
 仿真 owner。
 
-本标准不准入更多 profile/provider、CUDA parity、Node host、外部 plugin distribution
-或 state-complete replay。
+RFC #458 的有界源码实现新增显式选择的 `builtin.mechanism_reference.v1` reference
+profile（当前 101/43/3），不是替换维护中默认值，也不是更广 Cordis 生产准入。其精确 generated
+closed plan 复用同一原生 owner 和 backend，详见
+[原生 reference 实现记录](../work/issues/rfc458_native_reference_implementation.zh.md)。
+该检查点的新构建执行及成本证据均为 pending。除这个有界例外外，更多 profile/provider、
+CUDA parity、Node host、外部 plugin distribution 和 state-complete replay 继续 held。
 
 ## 权威链
 
@@ -42,23 +47,32 @@ Last verified: `2026-08-23`
    准入 model、system、backend、domain、evidence 或 security implementation。
 4. requested/resolved 低层 manifest 是 producer/native 交换面；原生代码重新解析、
    校验 identity 和 owner join。
-5. `build_default_simulation_composition` 是唯一准入的 production entry，
+5. `build_default_simulation_composition` 是唯一维护中的 production entry，
    `build_default_simulation_composition_impl` 是唯一原生 model/service realization function；
    已记录的 test-only publication-failure wrapper 委托该 realizer。
    `materialize_default_world_batch_backend` 是维护中的 backend-provider materializer。
+   有界 reference profile 在精确原生 owner 准入后也委托这些函数，不增加 service builder
+   或 system/implementation registry。
 6. `SimulationKernel::step` 与原生 stage/runtime owner 继续是唯一确定性执行权威。
    Cordis 与 binding 不执行 semantic stage callback。
 
 ## 构造与兼容规则
 
-- `SimulationKernel(std::string resolved_manifest_json)` 是显式原生 manifest bridge。
+- `SimulationKernel(std::string resolved_manifest_json)` 保留显式原生 manifest bridge，
+  并接受验证后的 closed execution plan。
+  closed-plan host 对两个 profile 都 pin 完整 generated built-in artifact；既有直接 native
+  manifest/additional-provider-factory seam 保留原 service-extension admission，不扩大 facade 准入。
 - `SimulationKernel()` 为既有 C++/Python diagnostics 与 compatibility caller 保留，但必须
-  把生成的默认 resolved artifact 显式交给同一个原生 builder。空输入不得表示“选择隐藏
-  default”。
+  把 generated 默认 closed execution plan 显式交给与显式默认计划 caller 相同的构造路径。
+  `RuntimeFacade` 和 `WorldBatchRuntime` 默认构造也如此。空输入不得表示“选择隐藏 default”。
 - `WorldBatchRuntime` 是内部 native-backend wrapper。维护中的 host 代码通过
   `RuntimeFacade` 进入，concrete backend 只能由已准入 backend-provider catalog 选择。
 - constructor、setter、binding、package 或环境变量不得成为另一条 model/service/system/
   backend composition truth source。
+- facade 显式选择先验证 closed plan 及 owner join，再准入 resolved manifest，然后才实例化
+  world。同一份已校验的不可变 selected contribution view 决定注册及 executable graph
+  hashing；facade evidence 将实际 identity 与准入计划 anchor 对照。profile 名称或自洽的
+  caller hash 都不构成 admission。
 - test-only publication-failure seam 必须使用 generated 默认 artifact 与共享 native realizer；
   它只能注入具名 staged publication failure，不能成为 runtime configuration surface。
 - 已退场 model replacement setter 必须保持不存在。未来 replacement protocol 需要
@@ -109,10 +123,13 @@ P8 closure record 是
 修改本基线需要相关 owner、重生成 closure evidence、Cordis/native vertical conformance、
 聚焦 native/Python test 与 documentation/link validation。
 
-## RFC #458：实体级机制组合（实施方向）
+## RFC #458：实体级机制组合（有界实现检查点）
 
 [RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) 将实体级异构
-机制选择确定为目标架构。本节规定迁移边界，不启用其他生产 profile，也不改变上文已接受边界。
+机制选择确定为目标架构。本节保留迁移方向，并记录上文有界 reference 例外；不启用更广生产
+profile，不 retune 既有算法，不切换 unit database，也不扩大 Cordis profile 准入。
+issue closed 不代表实现完成；P3-P6 验证在
+[双语实现/证据记录](../work/issues/rfc458_native_reference_implementation.zh.md)中仍为 pending。
 
 - Runtime Composition 准入带版本的实现及共享资源；实体实例化从已准入集合选择解析后的机制计划。
   Profile 是预设组合，不是所有合法计划的穷举。
@@ -127,7 +144,7 @@ P8 closure record 是
 [机制端口 ADR](typed_mechanism_ports_adr.zh.md)。贡献清单变更与 #392 协调；从准入注册表推导
 结构不变量，同时保留冻结 profile 的身份校验。
 
-### 类型化实例化预检（P3 前置切片）
+### 类型化实例化预检（保留的历史 P3 前置切片）
 
 两个类型化 facade setup surface 与直接原生类型化入口均将传入的解析计划送达现有工厂。
 序列化的 `admitted` 标记和内容摘要是声明，不是原生执行权威。工厂将完整 capability 语义
@@ -140,8 +157,29 @@ capability 对照不证明内容摘要对应当前已加载的原生 definition�
 类型也按故障处理。Facade setup 在逐项检查类型化请求前可能已经 reset 或创建其他实体，
 因此这不是整个 world setup 的全有或全无保证。
 
-非空机制绑定继续 fail-closed，直至实现、参数、依赖、scheduler lowering 与 publication 获得
-owner 准入。此项前置切片不构成原生机制执行或 P3 完成的证据。
+该预检检查点的非空机制绑定保持 fail-closed。默认/通用 validator 仍保留此边界；只有精确选择
+的 reference owner 现按下文 lowering 其封闭包。历史预检证据不是原生机制执行或 P3 完成证据。
+
+### 有界 reference 源码边界（2026-12-07；验证 pending）
+
+- 显式 `builtin.mechanism_reference.v1` closed plan 选择未改变的默认 contribution 前缀，
+  追加七个 reference component 和六个 system；三个 kernel system 和 `cpu_exact.reference`
+  backend 共享。原生准入 pin 完整 reference resolved artifact，而非只检查名称、数量或重封存
+  的 caller identity。
+- 现有工厂负责 `ReferencePhysicsBody` 的准入与实例化。每个 entity footprint 恰好一个 room、
+  heated-room 或 drag binding；同一 world 中实体可以异构，参数和状态独立。raw-world Python
+  binding/callback 不执行业务机制逻辑。
+- heated-room 静态递归 lowering pin 完整 child/parent graph identity，只产生一次 terminal
+  publication。六个原生 system 以 phase chain 在 `PostUpdate` 后串行运行；每步新鲜环境输入
+  来自 `IEnvironmentModel`。thermal 显式 Euler 和 drag semi-implicit Euler 均有显式有限/正
+  timestep 及有界 stability guard。
+- 所有 reference candidate 验证完成后才提交现有 scalar/vector 字段；事务仅覆盖 reference 包，
+  不是此前 default system、后续 callback 或整个 world setup 的 rollback。`FailureState` 在
+  Flecs callback 内记录故障，由 kernel 在 `progress` 后报告，复用既有 batch fault fence
+  和 reset 契约。
+- manual exact trace/direct-stage/replay-clock 路径与 native snapshot/fork 尚无 reference
+  准入，保持 fail-closed。model/state 热替换尚未准入。默认兼容行为及历史证据保持冻结；新的
+  native、binding、parity 和成本结果须单独记录。
 
 ### 迁移与准入顺序
 

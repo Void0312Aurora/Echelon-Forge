@@ -12,6 +12,9 @@ Last verified: `2026-12-03`
 
 **Status:** proposed qualification design; legacy unit JSON and native
 materialization remain authoritative.
+The bounded RFC #458 native reference exception uses the same typed request and
+factory, not a database cutover. Its source boundary and pending fresh-build
+evidence are recorded [separately](../work/issues/rfc458_native_reference_implementation.md).
 
 ## Decision
 
@@ -64,7 +67,7 @@ observation parity against `WorldSpawnRequest`. It must preserve
 profile until reviewed.
 
 This ADR does not define arbitrary plugins, a new behavior engine, or a mass
-rewrite of existing JSON. Mechanism behavior remains governed by RFC #229 and
+rewrite of existing JSON. Mechanism behavior remains governed by RFC #229, the bounded RFC #458 follow-up and
 the existing provider/model contracts.
 
 ## Option comparison and implementation checkpoint
@@ -404,3 +407,64 @@ blueprint seal as evidence of executable admission. The bounded proof must
 exercise two benign heterogeneous selections in one world, separate state,
 configuration binding, and failure before partial publication. Maintain the
 legacy default path until parity and caller migration justify retirement.
+
+### ReferencePhysicsBody owner admission (source checkpoint; evidence pending)
+
+The current bounded native path explicitly selects the exact generated
+`builtin.mechanism_reference.v1` closed plan (101 component / 43 resolved-system /
+3 kernel-system contributions). The maintained `builtin.default_compatibility`
+path stays 94/37/3 with unchanged algorithms, database and default behavior.
+Default facade/batch/kernel constructors delegate to the explicit generated
+default closed-plan path. The same validated selected contribution view owns
+registration, executable-graph hashing and the realized identities checked by
+facade evidence; no second content resolver, factory, service builder or registry
+is introduced.
+
+`ResolvedPlatformSpawnPlan.mechanism_bindings` remains authoring data. Structural
+validation, a static blueprint seal, wire `admitted=true` and correct hashes do
+not grant execution. Under the selected reference profile only,
+[`DefaultUnitFactory::admit_spawn_plan`](../../../src/models/core/default_unit_factory.h)
+checks the actual factory capability semantics and lowers one complete supported
+binding into an immutable owner-local `AdmittedSpawnPlan`. Kernel preflight occurs
+before reservation or stable-serial allocation; the factory consumes the token
+during materialization under that same composition operation, rather than resolving
+the supplied request back to a type-name default. Generic/default validation
+continues to fail closed on nonempty mechanism bindings.
+
+Only the owner-provided `ReferencePhysicsBody` footprint is admitted: exactly one
+room, heated-room or drag binding per entity, with independent immutable
+parameters, scratch and published state. Different entities may select different
+models in the same world. Aircraft/legacy force ownership is not widened.
+Type-name-only spawning of this body fails; loaded definitions may not overwrite
+its owner definition. Legacy `try_set_entity_kinematics` returns false before
+mutation for reference model entities so environment sampling placement cannot
+diverge from model-owned motion state. Model/state/factory-definition hot
+replacement is not admitted.
+
+The recursive heated-room child is statically lowered into the fixed native room
+stages and one terminal publication; only parent heater power is overridable.
+Parameter hashes preserve author-supplied bytes, including integer/float lexical
+distinctions; native compact ordered-unique JSON acceptance is not certification
+of the Python author's stricter canonical encoder. Complete graph SHA-256 owner
+pins cover ports, dependencies, state, clock and defaults, not just names/counts.
+
+The six native reference phase nodes run serially after `PostUpdate`, using fresh
+`IEnvironmentModel` queries in their own sampling phase (not a global pre-update
+snapshot), explicit-Euler thermal and semi-implicit drag updates with timestep/
+stability guards. All reference candidates validate before scalar/vector commit.
+This is a reference-package publication transaction, not rollback of earlier
+default systems or an all-or-nothing facade setup. Flecs callbacks record
+`FailureState`; kernel-after-`progress` reporting enters the existing batch fault
+fence and reset path. Expected preflight rejections leave the batch healthy;
+post-reservation factory/observer/callback faults keep their existing fence.
+No raw binding executes mechanism business logic. Manual exact trace/direct-stage/
+clock restore and native snapshot/fork have no reference admission and fail closed.
+
+The [implementation/evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger)
+retains fresh native, Python-binding, parity and construction/step/memory/throughput
+results as **pending**; the clean HEI build has started, with no completed fresh-build
+evidence recorded here. The historical
+#293/#236 benchmarks above remain evidence for their original build and fixtures,
+not this reference implementation. There is no default algorithm retuning,
+production database cutover or broader Cordis profile admission. RFC issue closure
+does not certify P3-P6 completion; these ADRs remain proposed pending owner review.
