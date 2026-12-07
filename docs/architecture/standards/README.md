@@ -30,6 +30,7 @@ This directory retains the active cross-domain technical contracts and Architect
 
 ## Architecture Decision Records (ADRs)
 
+- [Spectator Presentation & Diagnostic Boundaries (#492)](spectator_presentation_boundary_adr.md) ([中文](spectator_presentation_boundary_adr.zh.md)) — proposed logical separation, current/target view and time semantics, availability and incremental work packages; documentation only, not a runtime cutover.
 - [Typed Mechanism Ports ADR (#229)](typed_mechanism_ports_adr.md) ([中文](typed_mechanism_ports_adr.zh.md))
 - [Platform Blueprint Assembly ADR (#236)](platform_blueprint_assembly_adr.md) ([中文](platform_blueprint_assembly_adr.zh.md))
 - [Force Package Composition ADR (#237)](force_package_composition_adr.md) ([中文](force_package_composition_adr.zh.md))
