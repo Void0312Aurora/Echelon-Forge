@@ -41,7 +41,11 @@ from python.experiment.air_combat_matrix import (  # noqa: E402
   composed_config,
 )
 from python.experiment.matrix_projection import MatrixEntryBase  # noqa: E402
-from tools.maintenance.generated_file_checks import diff_summary, uniform_line_ending  # noqa: E402
+from tools.maintenance.generated_file_checks import (  # noqa: E402
+  diff_summary,
+  encode_generated_text,
+  uniform_line_ending,
+)
 
 
 @dataclass(frozen=True)
@@ -144,12 +148,8 @@ def render_entry_bytes(
   line_ending: str = "\n",
   compose: Callable[[MatrixEntryBase], dict[str, Any]] = composed_config,
 ) -> bytes:
-  if line_ending not in {"\n", "\r\n"}:
-    raise ValueError(f"unsupported line ending: {line_ending!r}")
   text = _render_value(compose(entry), 0, entry, ()) + "\n"
-  if line_ending != "\n":
-    text = text.replace("\n", line_ending)
-  return text.encode("utf-8")
+  return encode_generated_text(text, line_ending)
 
 
 def manifest_payload(matrix: str = DEFAULT_MATRIX) -> dict[str, object]:
