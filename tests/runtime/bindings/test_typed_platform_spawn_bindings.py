@@ -169,7 +169,7 @@ def test_entity_mechanism_binding_descriptor_is_explicit_and_not_silently_ignore
   assert any("invalid digests" in error for error in invalid.errors)
 
 
-def test_typed_platform_spawn_request_fails_closed_for_missing_fields() -> None
+def test_typed_platform_spawn_request_fails_closed_for_missing_fields() -> None:
   missing_request_id = _valid_typed_platform_spawn_request()
   missing_request_id.request_id = ""
 

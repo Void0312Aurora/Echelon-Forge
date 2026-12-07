@@ -321,12 +321,11 @@ make_factory(std::string_view provider_id, contracts::CompositionScope scope,
 }
 
 composition::CompositionStatus
-register_default_factories(
-    composition::ProviderCatalog &catalog, SimulationKernel &kernel, flecs::world &world,
-    MissileTuning &missile_tuning, SimulationKernelRngStream &rng,
-    std::string_view fail_effect_provider,
-    const std::vector<std::shared_ptr<composition::IProviderFactory>> &
-        additional_provider_factories) {
+register_default_factories(composition::ProviderCatalog &catalog, SimulationKernel &kernel,
+                           flecs::world &world, MissileTuning &missile_tuning,
+                           SimulationKernelRngStream &rng, std::string_view fail_effect_provider,
+                           const std::vector<std::shared_ptr<composition::IProviderFactory>>
+                               &additional_provider_factories) {
     const auto register_factory = [&](std::shared_ptr<composition::IProviderFactory> factory) {
         return catalog.register_factory(std::move(factory));
     };
@@ -499,9 +498,9 @@ register_default_factories(
         }));
     if (!status) return status;
 
-    // Extension factories are native owner implementations. Their exact
-    // descriptors must also appear in the resolved manifest; CompositionKernel
-    // rejects missing, extra, or metadata-mismatched factories at realization.
+    // Extension factories are native owner implementations. Only providers listed
+    // in the resolved manifest are realized; their factories must exist and match
+    // the manifest metadata. An unlisted factory grants no admitted service.
     for (const auto &factory : additional_provider_factories) {
         status = register_factory(factory);
         if (!status) return status;
@@ -647,8 +646,7 @@ IWeaponReleaseService *DefaultSimulationComposition::weapon_release_service() co
     return impl_->weapon_release_service.try_get();
 }
 
-composition::detail::UntypedServiceHandle
-DefaultSimulationComposition::provider_service_handle(
+composition::detail::UntypedServiceHandle DefaultSimulationComposition::provider_service_handle(
     std::string_view provider_id, std::string_view service_key,
     const std::type_info &requested_type) const noexcept {
     if (!impl_) return {};
@@ -722,12 +720,12 @@ DefaultSimulationCompositionResult build_default_simulation_composition_impl(
     SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
     SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
     std::string_view fail_effect_provider,
-    const std::vector<std::shared_ptr<composition::IProviderFactory>> &
-        additional_provider_factories) {
+    const std::vector<std::shared_ptr<composition::IProviderFactory>>
+        &additional_provider_factories) {
     composition::ProviderCatalog catalog;
-    auto catalog_status = register_default_factories(
-        catalog, kernel, world, missile_tuning, rng, fail_effect_provider,
-        additional_provider_factories);
+    auto catalog_status =
+        register_default_factories(catalog, kernel, world, missile_tuning, rng,
+                                   fail_effect_provider, additional_provider_factories);
     if (!catalog_status) {
         return DefaultSimulationCompositionResult::failure(catalog_status.error());
     }
@@ -760,15 +758,14 @@ DefaultSimulationCompositionResult build_default_simulation_composition_impl(
             new DefaultSimulationComposition(std::move(impl))));
 }
 
-DefaultSimulationCompositionResult
-build_default_simulation_composition(
+DefaultSimulationCompositionResult build_default_simulation_composition(
     SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
     SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
-    const std::vector<std::shared_ptr<composition::IProviderFactory>> &
-        additional_provider_factories) {
-    return build_default_simulation_composition_impl(
-        kernel, world, missile_tuning, rng, resolved_manifest_json, {},
-        additional_provider_factories);
+    const std::vector<std::shared_ptr<composition::IProviderFactory>>
+        &additional_provider_factories) {
+    return build_default_simulation_composition_impl(kernel, world, missile_tuning, rng,
+                                                     resolved_manifest_json, {},
+                                                     additional_provider_factories);
 }
 
 std::string default_compatibility_resolved_manifest_json() {

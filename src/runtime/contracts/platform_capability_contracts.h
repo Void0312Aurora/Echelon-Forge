@@ -423,8 +423,10 @@ validate_resolved_platform_spawn_plan(const ResolvedPlatformSpawnPlan &plan) {
                 is_blank(binding.parameter_overrides_json) ||
                 !is_sha256_hex(binding.parameter_overrides_sha256) ||
                 !is_sha256_hex(binding.identity_digest)) {
-                result.reject(std::string(kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding));
-                result.add_error("mechanism binding descriptor is incomplete or has invalid digests");
+                result.reject(
+                    std::string(kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding));
+                result.add_error(
+                    "mechanism binding descriptor is incomplete or has invalid digests");
                 return result;
             }
             binding_ids.push_back(binding.binding_id);
@@ -439,8 +441,8 @@ validate_resolved_platform_spawn_plan(const ResolvedPlatformSpawnPlan &plan) {
         // native graph lowering and execution. Never silently ignore bindings.
         result.reject(
             std::string(kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted));
-        result.add_error(
-            "entity mechanism bindings are qualification-only until native mechanism execution is admitted");
+        result.add_error("entity mechanism bindings are qualification-only until native mechanism "
+                         "execution is admitted");
         return result;
     }
 

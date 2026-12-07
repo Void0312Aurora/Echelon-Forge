@@ -261,7 +261,8 @@ class ResolvedPlatformSpawnPlan:
                 }
                 for hardpoint, mass, power, mounts, quantity in self.loadout_physical_parameters
             ],
-            "mechanism_bindings": [binding.as_dict() for binding in self.mechanism_bindings],
+            **({"mechanism_bindings": [binding.as_dict() for binding in self.mechanism_bindings]}
+               if self.mechanism_bindings else {}),
         }
 
 
@@ -513,7 +514,6 @@ def resolve_platform_assembly(
         "loadout_module_digests": loadout_module_digests,
         "loadout_native_refs": loadout_native_refs,
         "loadout_physical_parameters": loadout_physical_parameters,
-        "mechanism_bindings": [binding.as_dict() for binding in normalized_bindings],
         "blueprint_contract": {
             "slots": sorted(blueprint.slots),
             "override_types": sorted(blueprint.override_types),
@@ -533,6 +533,9 @@ def resolve_platform_assembly(
             ],
         },
     }
+    # Preserve the pre-P2 v1 identity for plans without mechanism bindings.
+    if normalized_bindings:
+        identity_payload["mechanism_bindings"] = [binding.as_dict() for binding in normalized_bindings]
     digest = _json_digest(identity_payload)
     plan = ResolvedPlatformSpawnPlan(
         schema_version=SCHEMA_VERSION,
@@ -578,8 +581,10 @@ def _resolution_digest(
         blueprint_data["hardpoints"],
         key=lambda item: (item["hardpoint_id"], item["mount_class"]),
     )
+    plan_fields = {item.name: getattr(plan, item.name) for item in fields(plan) if item.init}
+    plan_fields["mechanism_bindings"] = tuple(binding.as_dict() for binding in plan.mechanism_bindings)
     return _json_digest({
-        "plan": plan.as_dict(),
+        "plan": plan_fields,
         "blueprint": blueprint_data,
         "modules": [(ref, asdict(indexed_modules[ref])) for ref in sorted(refs)],
     })

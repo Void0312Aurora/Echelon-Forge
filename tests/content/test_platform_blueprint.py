@@ -157,7 +157,11 @@ def test_resolution_is_independent_of_selection_and_override_order(blueprint, mo
         modules=modules,
         parameter_overrides={"fuel_fraction": 0.8},
     )
-    assert left.identity_digest == right.identity_digest
+    # Captured from the same fixture at the pre-P2 base (4321c4e9).
+    assert left.identity_digest == right.identity_digest == (
+        "c97a15c2e90945eb7ea696d58c4bcc3f2701ae4f2191227fa68bb9f61c48db63"
+    )
+    assert "mechanism_bindings" not in left.as_dict()
 
 
 @pytest.mark.parametrize(

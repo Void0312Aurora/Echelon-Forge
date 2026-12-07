@@ -564,12 +564,15 @@ def _parameter_kind(value: Any) -> str:
 
 @dataclass(frozen=True)
 class MechanismBindingReference:
-    """Immutable entity-level reference to a qualified graph and parameter set.
+    """Immutable authoring reference to a mechanism graph and parameter set.
 
     The graph implementation/structure can be shared by many entities. Each
-    binding owns its own canonical parameter overrides and identity. This is a
-    qualification/materialization contract only; it does not grant native
-    mechanism execution admission.
+    binding owns its own canonical parameter overrides and identity. Serialized
+    references and diagnostic-free graphs are untrusted authoring data; hashes
+    establish self-consistency, not owner qualification. Before native admission,
+    the owner must resolve the actual graph, implementation versions, dependency
+    closure and effective parameters using the existing compiler/resolver.
+    P2 does not grant native mechanism execution admission.
     """
 
     binding_id: str

@@ -159,12 +159,18 @@ def test_entity_mechanism_bindings_reach_native_dto_and_fail_closed_until_p3() -
     assert any("mechanism execution" in error for error in result.errors)
 
 
-def test_native_typed_projection_is_deterministic_and_evidence_bound() -> None
+def test_native_typed_projection_is_deterministic_and_evidence_bound() -> None:
     blueprint, modules, plan = _fixture()
     expanded = _expand(blueprint, modules, plan)
 
-    assert expanded.capability_bundle.bundle_id.startswith("platform.bundle.")
-    assert expanded.resolved_spawn_plan.plan_id.startswith("platform.spawn.")
+    # Exact pre-P2 fixture identities, not just consistency within this version.
+    assert plan.identity_digest == "723d8918700f648cf238a0f88b2ea622dd12a009731f8ec0aad6773f44c0f493"
+    assert expanded.capability_bundle.bundle_id == (
+        "platform.bundle.5e47457166198af18eee8abd365a25bb1b6f3d3675d95fd8f6ca86178eec651f"
+    )
+    assert expanded.resolved_spawn_plan.plan_id == (
+        "platform.spawn.5e47457166198af18eee8abd365a25bb1b6f3d3675d95fd8f6ca86178eec651f"
+    )
     assert expanded.capability_bundle.bundle_id != f"platform.bundle.{plan.identity_digest}"
     assert [cap.family for cap in expanded.capability_bundle.capabilities] == [
         "sensing",
@@ -505,12 +511,23 @@ def test_native_typed_projection_rejects_multi_store_but_keeps_legacy_import() -
 
 
 @pytest.mark.parametrize("owner_change", [
-    "plan", "physical", "evidence", "capabilities", "blueprint", "hardpoint",
+    "plan", "physical", "evidence", "capabilities", "blueprint", "hardpoint", "duplicate_override",
 ])
 def test_canonical_plan_rejects_stale_owner_records(owner_change) -> None:
     blueprint, modules, plan = _fixture()
     if owner_change == "plan":
         object.__setattr__(plan, "assembly_id", "mutated-in-place")
+    elif owner_change == "duplicate_override":
+        blueprint = replace(blueprint, override_types=(("max_speed_mps", "float"),))
+        plan = resolve_platform_assembly(
+            assembly_id=plan.assembly_id, blueprint=blueprint, modules=modules,
+            selections=(ModuleSelection("propulsion", "engine"), ModuleSelection("primary_sensor", "sensor")),
+            parameter_overrides={"max_speed_mps": 300.0},
+        )
+        _expand(blueprint, modules, plan)
+        original_document = plan.as_dict()
+        object.__setattr__(plan, "parameter_overrides", (("max_speed_mps", 100.0), ("max_speed_mps", 300.0)))
+        assert plan.as_dict() == original_document
     elif owner_change == "blueprint":
         blueprint = replace(blueprint, mass_limit_kg=1.0)
     elif owner_change == "hardpoint":

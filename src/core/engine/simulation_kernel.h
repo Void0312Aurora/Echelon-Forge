@@ -150,10 +150,9 @@ class SimulationKernel {
 
     SimulationKernel();
     explicit SimulationKernel(std::string resolved_manifest_json);
-    SimulationKernel(
-        std::string resolved_manifest_json,
-        std::vector<std::shared_ptr<runtime::composition::IProviderFactory>>
-            additional_provider_factories);
+    SimulationKernel(std::string resolved_manifest_json,
+                     std::vector<std::shared_ptr<runtime::composition::IProviderFactory>>
+                         additional_provider_factories);
     ~SimulationKernel();
     SimulationKernel(const SimulationKernel &) = delete;
     SimulationKernel &operator=(const SimulationKernel &) = delete;
@@ -199,8 +198,10 @@ class SimulationKernel {
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
 
     // Retrieve an explicitly admitted provider/service pair. The returned
-    // handle is generation checked and becomes invalid when its provider is
-    // retired; this does not create a second provider registry.
+    // handle is non-owning and generation checked; it is not a lease pinning the
+    // service across shutdown or rebuild. Serialize use with lifecycle operations
+    // and do not cache a raw pointer across them. Native callers must dereference
+    // within the owner operation boundary.
     template <typename T>
     [[nodiscard]] runtime::composition::ServiceHandle<T>
     provider_service(std::string_view provider_id, std::string_view service_key) const {
@@ -404,8 +405,7 @@ class SimulationKernel {
     [[nodiscard]] IEngagementEventStore *engagement_event_store() const noexcept;
     [[nodiscard]] IWeaponReleaseService *weapon_release_service() const noexcept;
     [[nodiscard]] runtime::composition::detail::UntypedServiceHandle
-    lookup_composition_provider_service(std::string_view provider_id,
-                                        std::string_view service_key,
+    lookup_composition_provider_service(std::string_view provider_id, std::string_view service_key,
                                         const std::type_info &requested_type) const noexcept;
 
     flecs::world ecs;

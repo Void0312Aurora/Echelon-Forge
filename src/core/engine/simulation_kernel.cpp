@@ -81,8 +81,7 @@ SimulationKernel::SimulationKernel(
     }
     register_components_and_systems();
     auto composition = runtime::providers::build_default_simulation_composition(
-        *this, ecs, missile_tuning_, rng, resolved_manifest_json,
-        additional_provider_factories);
+        *this, ecs, missile_tuning_, rng, resolved_manifest_json, additional_provider_factories);
     if (!composition) {
         const auto &error = composition.error();
         throw std::runtime_error("default simulation composition failed: " + error.code + ":" +
@@ -730,7 +729,7 @@ runtime::composition::detail::UntypedServiceHandle
 SimulationKernel::lookup_composition_provider_service(
     std::string_view provider_id, std::string_view service_key,
     const std::type_info &requested_type) const noexcept {
-    return composition_ ? composition_->provider_service_handle(provider_id, service_key,
-                                                                requested_type)
-                        : runtime::composition::detail::UntypedServiceHandle{};
+    return composition_
+               ? composition_->provider_service_handle(provider_id, service_key, requested_type)
+               : runtime::composition::detail::UntypedServiceHandle{};
 }
