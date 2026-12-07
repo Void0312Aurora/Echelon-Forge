@@ -1,3 +1,6 @@
+import math
+
+
 def randomize_task_order(loader):
     """Randomize top-level C2 task parameters when ranges are specified in scenario.task_order."""
     task_cfg = loader.scenario_data.get("task_order", None)
