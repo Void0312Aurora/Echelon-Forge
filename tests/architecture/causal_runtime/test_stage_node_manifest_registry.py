@@ -296,3 +296,50 @@ def test_event_emitting_nodes_declare_event_family_and_diagnostics_obligations()
   )
   result = _compile_and_run(source)
   assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_reference_profile_extends_the_same_catalog_without_changing_default_seed() -> None:
+  source = textwrap.dedent(
+    r"""
+    #include <set>
+    #include <stdexcept>
+    #include "runtime/contracts/stage_node_manifest_registry.h"
+
+    int main() {
+      using namespace runtime::scheduler;
+      using Profile = runtime::composition_contracts::BuiltinExecutionProfile;
+      const auto& baseline = stage_node_manifest_registry_seed();
+      const auto& reference = stage_node_manifest_registry_for_profile(Profile::MechanismReferenceV1);
+      if (baseline.size() != 5 || reference.size() != 11 ||
+          &stage_node_manifest_registry_for_profile(Profile::DefaultCompatibility) != &baseline ||
+          enumerate_maintained_stage_node_manifests().size() != 3 ||
+          enumerate_maintained_stage_node_manifests(Profile::DefaultCompatibility).size() != 3 ||
+          enumerate_maintained_stage_node_manifests(Profile::MechanismReferenceV1).size() != 9 ||
+          enumerate_selected_slice_strict_clock_domain_manifests().size() != 3 ||
+          !kClockDomainAdvisoryOnly || !validate_stage_node_manifest_registry(reference).valid) return 1;
+      std::set<std::string> writers;
+      for (const auto& manifest : reference) {
+        if (!manifest.node_id.starts_with("reference.")) continue;
+        if (find_stage_node_manifest(manifest.node_id) != nullptr ||
+            find_stage_node_manifest(manifest.node_id, Profile::MechanismReferenceV1) != &manifest)
+          return 2;
+        if (manifest.node_id != "reference.publish.v1" && !manifest.write_state_shards.empty()) return 3;
+        for (const auto& shard : manifest.write_state_shards) {
+          if (!writers.insert(shard).second) return 4;
+        }
+      }
+      if (writers != std::set<std::string>{"reference.thermal.state", "reference.motion.state",
+                                          "transform", "velocity"}) return 5;
+      const auto* sample = find_stage_node_manifest("reference.sample_environment.v1",
+                                                   Profile::MechanismReferenceV1);
+      if (!sample || !contains_value(sample->required_barriers, "reference_step_reset")) return 6;
+      try {
+        (void)stage_node_manifest_registry_for_profile(static_cast<Profile>(99));
+        return 7;
+      } catch (const std::invalid_argument&) {}
+      return 0;
+    }
+    """
+  )
+  result = _compile_and_run(source)
+  assert result.returncode == 0, result.stderr + result.stdout

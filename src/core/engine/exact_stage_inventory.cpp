@@ -367,6 +367,11 @@ SimulationKernel::exact_gpu_migration_stage_contract_inventory() const {
 void SimulationKernel::begin_exact_stage_trace_frame() {
     auto composition_lock = acquire_composition_operation();
     ensure_active("begin_exact_stage_trace_frame");
+    if (execution_profile_ !=
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        throw std::logic_error(
+            "manual exact-stage tracing is admitted only for the default profile");
+    }
     world_state_mutated_ = true;
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error("exact-stage trace frame already active");
@@ -388,6 +393,11 @@ void SimulationKernel::end_exact_stage_trace_frame() {
 bool SimulationKernel::run_exact_stage_trace_stage(const std::string &stage_name) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("run_exact_stage_trace_stage");
+    if (execution_profile_ !=
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        throw std::logic_error(
+            "manual exact-stage tracing is admitted only for the default profile");
+    }
     const auto *descriptor = find_exact_gpu_stage_descriptor(stage_name);
     if (descriptor == nullptr || !descriptor->manual_trace_supported) {
         return false;
@@ -407,6 +417,10 @@ bool SimulationKernel::run_exact_stage_trace_stage(const std::string &stage_name
 bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("run_exact_stage_direct");
+    if (execution_profile_ !=
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        throw std::logic_error("direct stage execution is admitted only for the default profile");
+    }
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error(
             "run_exact_stage_direct cannot execute while an exact-stage trace frame is active");
@@ -423,6 +437,10 @@ bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
 void SimulationKernel::restore_exact_replay_world_time(double world_time_s) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("restore_exact_replay_world_time");
+    if (execution_profile_ !=
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        throw std::logic_error("manual exact replay is admitted only for the default profile");
+    }
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error(
             "restore_exact_replay_world_time cannot run during an exact-stage trace frame");

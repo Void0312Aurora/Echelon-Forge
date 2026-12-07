@@ -1,7 +1,5 @@
 #include "runtime/facade/runtime_facade_internal.h"
 
-#include "runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
-
 #include <algorithm>
 #include <array>
 #include <string>
@@ -11,7 +9,6 @@
 namespace {
 
 namespace evidence = runtime::composition_evidence_contracts;
-namespace generated = runtime::composition_evidence_contracts::generated;
 
 RuntimeCompositionEvidenceResult unavailable(std::string code, std::string detail) {
     return {
@@ -28,7 +25,7 @@ constexpr std::array<std::string_view, 5> kScopeNames = {"application", "backend
 } // namespace
 
 RuntimeCompositionEvidenceResult RuntimeFacade::export_composition_evidence() const {
-    if (runtime_ == nullptr || identity_ == nullptr) {
+    if (runtime_ == nullptr || identity_ == nullptr || !identity_->admitted_composition) {
         return unavailable("composition_evidence.runtime_unavailable",
                            "facade runtime identity is not available");
     }
@@ -43,47 +40,26 @@ RuntimeCompositionEvidenceResult RuntimeFacade::export_composition_evidence() co
                            "backend diagnostics omitted a realized world");
     }
     const auto &backend_identity = identity_->backend_identity;
-    const bool backend_capabilities_match =
-        backend_identity.admitted_capabilities.size() == generated::kBackendCapabilities.size() &&
-        std::equal(backend_identity.admitted_capabilities.begin(),
-                   backend_identity.admitted_capabilities.end(),
-                   generated::kBackendCapabilities.begin(), generated::kBackendCapabilities.end());
-    if (backend_identity.provider_id != generated::kBackendProviderId ||
-        backend_identity.implementation_version != generated::kBackendImplementationVersion ||
-        backend_identity.backend_profile_id != generated::kBackendProfileId ||
-        !backend_capabilities_match) {
+    const auto &anchors = *identity_->admitted_composition;
+    if (backend_identity.provider_id != anchors.backend.provider_id ||
+        backend_identity.implementation_version != anchors.backend.implementation_version ||
+        backend_identity.backend_profile_id != anchors.backend.backend_profile_id ||
+        backend_identity.admitted_capabilities != anchors.backend.admitted_capabilities) {
         return unavailable(
             "composition_evidence.backend_identity_mismatch",
-            "materialized backend identity does not match the generated owner anchor: " +
+            "materialized backend identity does not match the admitted plan owner anchor: " +
                 backend_identity.provider_id + "@" + backend_identity.implementation_version + "/" +
                 backend_identity.backend_profile_id +
                 "/capabilities=" + std::to_string(backend_identity.admitted_capabilities.size()));
     }
 
-    RuntimeCompositionEvidence value;
-    value.composition_id = std::string(generated::kCompositionId);
-    value.requested_profile_id = std::string(generated::kRequestedProfileId);
-    value.requested_profile_version = std::string(generated::kRequestedProfileVersion);
-    value.runtime_request_sha256 = std::string(generated::kRuntimeRequestSha256);
-    value.requested_manifest_sha256 = std::string(generated::kRequestedManifestSha256);
-    value.resolved_manifest_sha256 = std::string(generated::kResolvedManifestSha256);
-    value.catalog_lock_sha256 = std::string(generated::kCatalogLockSha256);
-    value.profile_projection_sha256 = std::string(generated::kProfileProjectionSha256);
-    value.resolver_contract_version = std::string(generated::kResolverContractVersion);
-    for (const auto &provider : generated::kProviderVersions) {
-        value.provider_versions.push_back({
-            .provider_id = std::string(provider.provider_id),
-            .implementation_version = std::string(provider.implementation_version),
-        });
-    }
+    RuntimeCompositionEvidence value = anchors;
     value.backend = {
         .provider_id = backend_identity.provider_id,
         .implementation_version = backend_identity.implementation_version,
         .backend_profile_id = backend_identity.backend_profile_id,
         .admitted_capabilities = backend_identity.admitted_capabilities,
     };
-    value.executable_graph_sha256 = std::string(generated::kExecutableGraphSha256);
-    value.stage_contract_version = std::string(generated::kStageContractVersion);
     value.host_mode = identity_->host_context.host_mode;
     value.binding_version = identity_->host_context.binding_version;
     std::vector<std::string> topology;
@@ -93,8 +69,9 @@ RuntimeCompositionEvidenceResult RuntimeFacade::export_composition_evidence() co
         if (world.requested_manifest_sha256 != value.requested_manifest_sha256 ||
             world.resolved_manifest_sha256 != value.resolved_manifest_sha256 ||
             world.executable_graph_sha256 != value.executable_graph_sha256) {
-            return unavailable("composition_evidence.runtime_identity_mismatch",
-                               "realized world identity does not match the generated owner anchor");
+            return unavailable(
+                "composition_evidence.runtime_identity_mismatch",
+                "realized world identity does not match the admitted plan owner anchor");
         }
         evidence::WorldInstanceEvidence world_evidence;
         world_evidence.world_index = world.world_index;

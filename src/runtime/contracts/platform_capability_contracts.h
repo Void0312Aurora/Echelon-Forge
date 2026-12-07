@@ -312,7 +312,7 @@ validate_capability_bundle(const CapabilityBundle &bundle) {
 }
 
 [[nodiscard]] inline PlatformCapabilityValidationResult
-validate_resolved_platform_spawn_plan(const ResolvedPlatformSpawnPlan &plan) {
+validate_resolved_platform_spawn_plan_structure(const ResolvedPlatformSpawnPlan &plan) {
     PlatformCapabilityValidationResult result{};
 
     if (is_blank(plan.plan_id)) {
@@ -445,16 +445,22 @@ validate_resolved_platform_spawn_plan(const ResolvedPlatformSpawnPlan &plan) {
             result.add_error("mechanism binding ids must be unique within an entity plan");
             return result;
         }
-        // P2 carries an explicit entity-level binding contract, but P3 owns
-        // native graph lowering and execution. Never silently ignore bindings.
-        result.reject(
-            std::string(kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted));
-        result.add_error("entity mechanism bindings are qualification-only until native mechanism "
-                         "execution is admitted");
-        return result;
     }
 
     result.valid = true;
+    return result;
+}
+
+// Structural qualification is not an execution permit. Callers without an
+// owner-selected native lowering path retain the original fail-closed gate.
+[[nodiscard]] inline PlatformCapabilityValidationResult
+validate_resolved_platform_spawn_plan(const ResolvedPlatformSpawnPlan &plan) {
+    auto result = validate_resolved_platform_spawn_plan_structure(plan);
+    if (result.valid && plan.admitted && !plan.mechanism_bindings.empty()) {
+        result.reject(
+            std::string(kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted));
+        result.add_error("entity mechanism execution requires selected native owner admission");
+    }
     return result;
 }
 

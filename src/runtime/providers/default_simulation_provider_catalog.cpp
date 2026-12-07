@@ -25,6 +25,7 @@
 #include "runtime/composition/composition_runtime.h"
 #include "runtime/composition/provider_catalog.h"
 #include "runtime/contracts/composition/default_compatibility_manifest.v1.generated.h"
+#include "runtime/contracts/composition/mechanism_reference_manifest.v1.generated.h"
 #include "runtime/contracts/backend_profile_contracts.h"
 #include "runtime/contracts/simulation_composition_contract.h"
 #include "runtime/contracts/world_batch_backend_provider_contract.h"
@@ -324,6 +325,7 @@ composition::CompositionStatus
 register_default_factories(composition::ProviderCatalog &catalog, SimulationKernel &kernel,
                            flecs::world &world, MissileTuning &missile_tuning,
                            SimulationKernelRngStream &rng, std::string_view fail_effect_provider,
+                           contracts::BuiltinExecutionProfile profile,
                            const std::vector<std::shared_ptr<composition::IProviderFactory>>
                                &additional_provider_factories) {
     const auto register_factory = [&](std::shared_ptr<composition::IProviderFactory> factory) {
@@ -449,11 +451,21 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
         }));
     if (!status) return status;
 
-    status = register_factory(make_factory(
-        kUnitFactoryProviderId, contracts::CompositionScope::world,
-        {{std::string(contracts::kServiceUnitFactory), &typeid(IUnitFactory)}},
-        [](composition::ProviderConstructionContext &) {
-            std::unique_ptr<IUnitFactory> service = std::make_unique<DefaultUnitFactory>();
+    auto unit_factory_metadata =
+        builtin_factory_metadata(kUnitFactoryProviderId, contracts::CompositionScope::world);
+    const bool reference_physics_enabled =
+        profile == contracts::BuiltinExecutionProfile::MechanismReferenceV1;
+    if (reference_physics_enabled) {
+        unit_factory_metadata.canonical_configuration_json =
+            R"({"execution_profile":"builtin.mechanism_reference.v1"})";
+    }
+    status = register_factory(std::make_shared<LambdaProviderFactory>(
+        std::move(unit_factory_metadata),
+        std::map<std::string, const std::type_info *, std::less<>>{
+            {std::string(contracts::kServiceUnitFactory), &typeid(IUnitFactory)}},
+        [reference_physics_enabled](composition::ProviderConstructionContext &) {
+            std::unique_ptr<IUnitFactory> service =
+                std::make_unique<DefaultUnitFactory>(std::string(), reference_physics_enabled);
             return single_service_instance(contracts::kServiceUnitFactory, std::move(service));
         }));
     if (!status) return status;
@@ -539,6 +551,41 @@ admit_default_executable_graph(const contracts::ResolvedSimulationComposition &r
         });
     }
     return composition::CompositionStatus::success();
+}
+
+composition::CompositionResult<contracts::BuiltinExecutionProfile>
+admit_executable_profile(const contracts::ResolvedSimulationComposition &resolved) {
+    using Profile = contracts::BuiltinExecutionProfile;
+    using Result = composition::CompositionResult<Profile>;
+    const auto &requested = resolved.manifest.requested_profile;
+    if (requested.profile_id == contracts::kDefaultCompatibilityProfileId &&
+        requested.profile_version == "1.0.0") {
+        const auto admitted = admit_default_executable_graph(resolved);
+        return admitted ? Result::success(Profile::DefaultCompatibility)
+                        : Result::failure(admitted.error());
+    }
+    if (requested.profile_id != contracts::kMechanismReferenceProfileId ||
+        requested.profile_version != "1.0.0") {
+        return Result::failure({std::string(composition::kErrorExecutableGraphMismatch),
+                                requested.profile_id, "native execution profile is not admitted"});
+    }
+    const auto expected =
+        composition::parse_resolved_composition_json(mechanism_reference_resolved_manifest_json());
+    // Pin the complete reference artifact, not just its profile string or
+    // self-consistent caller hashes. The default provider-extension seam stays
+    // separate and retains its existing admission behavior.
+    if (!expected || resolved != expected.value()) {
+        return Result::failure({std::string(composition::kErrorExecutableGraphMismatch),
+                                requested.profile_id,
+                                "reference composition is not the exact owner artifact"});
+    }
+    std::string graph_error;
+    if (!runtime::engine::validate_executable_composition_graph(
+            resolved, Profile::MechanismReferenceV1, &graph_error)) {
+        return Result::failure({std::string(composition::kErrorExecutableGraphMismatch),
+                                requested.profile_id, std::move(graph_error)});
+    }
+    return Result::success(Profile::MechanismReferenceV1);
 }
 
 } // namespace
@@ -722,22 +769,21 @@ DefaultSimulationCompositionResult build_default_simulation_composition_impl(
     std::string_view fail_effect_provider,
     const std::vector<std::shared_ptr<composition::IProviderFactory>>
         &additional_provider_factories) {
-    composition::ProviderCatalog catalog;
-    auto catalog_status =
-        register_default_factories(catalog, kernel, world, missile_tuning, rng,
-                                   fail_effect_provider, additional_provider_factories);
-    if (!catalog_status) {
-        return DefaultSimulationCompositionResult::failure(catalog_status.error());
-    }
-
     const std::string resolved_json(resolved_manifest_json);
     auto parsed = composition::parse_resolved_composition_json(resolved_json);
     if (!parsed) {
         return DefaultSimulationCompositionResult::failure(parsed.error());
     }
-    const auto graph_admission = admit_default_executable_graph(parsed.value());
+    const auto graph_admission = admit_executable_profile(parsed.value());
     if (!graph_admission) {
         return DefaultSimulationCompositionResult::failure(graph_admission.error());
+    }
+    composition::ProviderCatalog catalog;
+    auto catalog_status = register_default_factories(catalog, kernel, world, missile_tuning, rng,
+                                                     fail_effect_provider, graph_admission.value(),
+                                                     additional_provider_factories);
+    if (!catalog_status) {
+        return DefaultSimulationCompositionResult::failure(catalog_status.error());
     }
     auto realized = composition::CompositionKernel::realize(std::move(parsed).value(), catalog);
     if (!realized) {
@@ -776,13 +822,22 @@ std::string default_compatibility_resolved_manifest_json() {
     return resolved_json;
 }
 
-composition::CompositionStatus
-validate_default_simulation_composition_manifest(std::string_view resolved_manifest_json) {
+std::string mechanism_reference_resolved_manifest_json() {
+    std::string resolved_json;
+    for (const auto chunk : contracts::generated::kMechanismReferenceResolvedJsonChunks) {
+        resolved_json.append(chunk);
+    }
+    return resolved_json;
+}
+
+composition::CompositionResult<contracts::BuiltinExecutionProfile>
+admit_simulation_composition_profile(std::string_view resolved_manifest_json) {
     auto parsed = composition::parse_resolved_composition_json(resolved_manifest_json);
     if (!parsed) {
-        return composition::CompositionStatus::failure(parsed.error());
+        return composition::CompositionResult<contracts::BuiltinExecutionProfile>::failure(
+            parsed.error());
     }
-    return admit_default_executable_graph(parsed.value());
+    return admit_executable_profile(parsed.value());
 }
 
 #if defined(EF_RUNTIME_COMPOSITION_TESTING)

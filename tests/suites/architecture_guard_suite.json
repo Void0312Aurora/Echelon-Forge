@@ -53,6 +53,7 @@
     "tests/architecture/mechanisms/test_air_perception_qualification.py",
     "tests/architecture/mechanisms/test_ground_effects_qualification.py",
     "tests/architecture/mechanisms/test_ports.py",
+    "tests/architecture/mechanisms/test_reference_physics.py",
     "tests/architecture/policy_execution/test_action_hold_policy_contract.py",
     "tests/architecture/policy_execution/test_agent_role_authority.py",
     "tests/architecture/policy_execution/test_belief_and_read_side_boundaries.py",

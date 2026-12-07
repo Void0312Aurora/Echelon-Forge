@@ -21,6 +21,10 @@ void record_owner_preflight_rejection(TypedPlatformSpawnResult &result, const st
     result.fail_closed = true;
     result.rejection_reason = std::string(kTypedPlatformSpawnRejectionInvalidResolvedPlan);
     result.add_error("native factory preflight: " + reason);
+    if (reason == ::runtime::platform_capabilities::
+                      kResolvedPlatformSpawnPlanRejectionMechanismExecutionNotAdmitted) {
+        result.add_error("entity mechanism execution requires selected native owner admission");
+    }
     append_runtime_evidence_ref(result.evidence_refs,
                                 "RuntimeFacade.apply_world_setup.native_owner_preflight_rejected");
 }
@@ -31,7 +35,7 @@ TypedPlatformSpawnResult materialize_type_name_projection_typed_platform_spawn_r
     TypedPlatformSpawnAdmission admission =
         make_typed_platform_spawn_admission(request_index, request);
     const TypedPlatformSpawnValidationResult validation =
-        validate_typed_platform_spawn_request(request);
+        validate_typed_platform_spawn_request_structure(request);
     const TypedPlatformSetupSurfaceEvidence surface =
         classify_typed_platform_spawn_setup_surface(request);
 
@@ -176,7 +180,7 @@ materialize_maintained_typed_platform_spawn_request(IWorldBatchBackend &runtime,
     const TypedPlatformSetupSurfaceEvidence surface =
         classify_typed_platform_spawn_setup_surface(request);
     const TypedPlatformSpawnValidationResult validation =
-        validate_maintained_typed_platform_spawn_request(request);
+        validate_maintained_typed_platform_spawn_request_structure(request);
 
     if (!validation.valid) {
         admission.reject(validation.rejection_reason.empty()
