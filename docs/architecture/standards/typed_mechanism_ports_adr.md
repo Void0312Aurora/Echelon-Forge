@@ -8,9 +8,16 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07` (bounded RFC #458 evidence update)
 
-**Status:** proposed qualification design; no production activation.
+**Status:** proposed general qualification design; no broader production activation.
+The bounded RFC #458 native reference exception is implemented separately from
+qualification projections. Its `2026-12-07` `p3d` direct native/binding verification
+and recorded formal cost evidence complete bounded P3-P6 engineering delivery.
+Aggregate validation is **not all green**; inherited cross-owner guard debt and
+the original partial summary remain explicit in the
+[implementation record](../work/issues/rfc458_native_reference_implementation.md).
+Broader production owner signoff and this proposed ADR's lifecycle remain separate.
 
 ## Decision
 
@@ -205,6 +212,8 @@ admission remain separate gates.
 
 ## Second-Domain Consumer Evaluation
 
+This section retains the historical qualification checkpoint, not new reference-profile evidence.
+
 The executable Ground evaluation is maintained in
 `python/mechanisms/ground_effects.py` and
 `tests/architecture/mechanisms/test_ground_effects_qualification.py`. It selects
@@ -305,4 +314,105 @@ registry. Structural plan sharing must not erase parameter or state-instance
 identity in the actual resolved evidence. A bounded native proof must compare
 realized topology, timing, state publications and fault behavior against the
 owner contract using generic non-combat fixtures. Until the required evidence
-and owner admission exist, the frontend remains qualification-only.
+and owner admission exist for a selection, the frontend remains qualification-only.
+
+### Closed reference package, not general authored-graph execution
+
+The current bounded exception is the explicit `builtin.mechanism_reference.v1`
+profile on `cpu_exact.reference`; `builtin.default_compatibility` remains frozen
+at 94/37/3 component/resolved-system/kernel-system contributions, while reference
+currently selects 101/43/3. Its exact generated closed plan reaches the same owner
+admission, service builder, factory and native Flecs system authority. It does not
+turn `qualification_only=true, executable=false` projections into dispatchers or
+add a graph interpreter, scheduler, schema registry or implementation registry.
+
+The [reference package and admission owner](../../../src/models/physics/reference_physics_admission.h)
+pin the complete room, drag and recursive heated-room graph SHA-256 values,
+including edges, ports, schemas, units/frames, freshness, state, clocks and defaults.
+Regeneration or a matching implementation name alone grants no native execution
+right. `ReferencePhysicsBody` has exactly one complete room/heated-room/drag
+binding per entity. Structures may be shared; effective model parameters,
+workspace, published state and binding identities remain entity-local.
+Heated-room statically lowers its exact room child plus immutable heater source;
+only `heater_source.power_w` is parent-overridable, child defaults stay hash-bound,
+and there is one terminal publication, not a recursive runtime callback.
+
+The existing [StageNodeManifest catalog](../../../src/runtime/contracts/stage_node_manifest_registry.h)
+now exposes an owner-selected reference view, not a parallel registry. Its
+no-argument/default maintained view keeps three entries; reference appends six
+for nine. `WorldBatchRuntime` stores the admitted profile, so even zero-world
+metadata uses the selected view without claiming a realized world. The existing
+internal Python wrapper's closed-plan overload is a metadata inspection seam;
+mechanism business execution remains through the maintained facade.
+
+The bounded [reference qualification projector](../../../python/mechanisms/reference_physics.py)
+reuses `project_stage_manifest_qualification`: it checks the exact closed graph,
+native DTO owner/packet contracts and an explicitly supplied native-system
+pipeline order. It remains `qualification_only=true, executable=false`, not an
+arbitrary graph adapter or a new admission owner. Only `reference.publish.v1`
+declares persistent thermal/motion/pose/velocity writes. The five non-publishers
+describe scratch as typed packets/read snapshots, with whole-workspace reset at
+`reference_step_reset`; no fictitious persistent scratch writer is introduced.
+Heated-room qualification identifies the exact pinned room child after static
+heater folding, not a seventh native system or an executed parent graph. The
+`p3d` native/binding checks join owner snapshots and actual active pipeline order;
+catalog or projection source presence alone is still not realized-order evidence.
+
+Binding identity hashes supplied parameter bytes. The Python author uses its
+sorted, compact UTF-8 JSON encoder; native parsing checks compact ordered-unique
+objects and finite allowed model numbers, but does **not** certify the Python
+encoder's exact lexical canonical form. `750`, `750.0` and `7.5e+02` can lower to
+the same numeric value while retaining different parameter/binding digests.
+Booleans are not numbers. This does not change the existing composition-v1
+configuration contract or its integer-only canonicalization.
+
+The [native systems](../../../src/systems/physics/reference_physics_systems.cpp)
+realize six serial phase nodes after `PostUpdate`: sample environment, thermal
+flow, thermal integration, motion force, motion integration and publish.
+`IEnvironmentModel::get_atmosphere_at` supplies fresh per-step temperature/wind
+at entity local-ENU placement in that package sampling phase, not a global
+pre-update snapshot or cached configuration. The epoch is
+`reference_package_step_start_after_post_update`. Thermal integration is explicit
+Euler in seconds; drag uses explicit velocity update and semi-implicit position
+update. Both validate finite positive `dt` and bounded stability coefficients
+(`dt*conductance/capacity <= 1`, `dt*drag/mass <= 1`); these are not calibration,
+multirate or timestep-invariance claims.
+
+Every reference candidate validates before any reference scalar/vector commit.
+The publication transaction covers this package only, not default-world rollback.
+`FailureState` catches child/query faults within Flecs callbacks; after `progress`
+the kernel raises into the existing batch fault fence, and reset owns clearing it.
+No raw binding executes these stages. Manual exact trace/direct execution/clock
+restore and native snapshot/fork remain outside reference admission and fail closed;
+model/state hot replacement is also outside admission.
+
+The `2026-12-07` `p3d` build verified immutable code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`, source tree
+`99d640f3b019408c2a79597aad40a44713459e3f`. RFC #458 direct native/Python,
+realized-order, publication/time/fault, deterministic and bounded default-path
+regressions passed. They provide fresh evidence for bounded P3-P6 engineering
+delivery: two distinct thermal/drag models, independent parameter/state bindings,
+the exact recursive heated-room child and observable fresh environment inputs.
+No interchangeable second solver behind identical ports is added as a gate.
+Formal shared-process and fresh-process construction/step/memory/throughput runs
+completed successfully, and strict cost-summary checks completed with zero errors.
+The exact evidence remains in the
+[evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger).
+These same-build overhead baselines imply neither algorithm speedup nor an
+arbitrary performance threshold.
+
+Bounded P3-P6 engineering delivery is complete; aggregate validation is **not all
+green**. Isolated pre-implementation and frozen-source runs reproduced the same
+binding-quarantine failures with byte-identical relevant files, establishing
+inherited cross-owner contract/guard debt. Guard rules, allowlists and expected
+counts were not weakened. The original `p3d` summary also remains partial because
+its header selector includes an obsolete nonexistent input, not a native build
+failure; follow-up proof and exact dispositions stay in the ledger. Broader
+production owner admission and the ADR's `proposed` lifecycle are separate.
+Default parity uses frozen identities/registration, same-build entry-point
+comparison and maintained regressions, not an old-binary differential. No
+cross-platform replay, third-party replacement or broad calibration is claimed.
+Documentation-only edits after the frozen code revision are not a rebuilt native
+artifact. Earlier Air/Ground measurements, failed/interrupted HEI attempts and
+the failed cost smoke retain their historical scope; they are not the new `p3d`
+results. Engineering status derives from the recorded evidence, not issue closure.
