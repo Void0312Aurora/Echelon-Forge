@@ -62,6 +62,8 @@ LIMITATIONS = (
     "--counts value per invocation for isolated comparisons. No thresholds or speedup claims.",
     "Facade admission, composition evidence and healthy completion are checked; this script "
     "does not inspect raw thermal state and is not a replacement for physics correctness tests.",
+    "Git HEAD/worktree status, source hashes, and extension location/hash are diagnostic snapshots; "
+    "they do not attest that the loaded binary was built from the recorded source.",
 )
 
 
@@ -127,12 +129,12 @@ def memory_snapshot() -> dict[str, Any]:
     }
 
 
-def git_revision() -> str | None:
+def _git_output(*args: str) -> str | None:
     # File-backed stdout works in hosts which restrict captured stdio pipes.
     try:
         with tempfile.TemporaryFile() as output:
             result = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
+                ["git", *args],
                 cwd=ROOT,
                 stdout=output,
                 stderr=subprocess.DEVNULL,
@@ -140,10 +142,22 @@ def git_revision() -> str | None:
             )
             if result.returncode == 0:
                 output.seek(0)
-                return output.read().decode("ascii").strip()
+                return output.read().decode("utf-8", errors="replace").strip()
     except OSError:
         pass
     return None
+
+
+def git_revision() -> str | None:
+    return _git_output("rev-parse", "HEAD")
+
+
+def git_worktree_status() -> str:
+    """Snapshot tracked/staged and untracked changes; ignored files are excluded."""
+    status = _git_output("status", "--porcelain=v1", "--untracked-files=normal")
+    if status is None:
+        return "unknown"
+    return "dirty" if status else "clean"
 
 
 def load_runtime() -> Any:
@@ -520,6 +534,7 @@ def main(argv: list[str] | None = None) -> int:
             "machine": platform.machine(),
             "cpu_count": os.cpu_count(),
             "git_head": git_revision(),
+            "git_worktree_status": git_worktree_status(),
             "repo_root": str(ROOT),
             "ef_py_path": str(extension),
             "ef_py_sha256": sha256_file(extension),
