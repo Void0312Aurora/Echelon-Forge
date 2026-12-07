@@ -895,6 +895,8 @@ TEST_SUITE("world_batch_runtime") {
         auto &kernel = runtime.world_raw_quarantine(0);
         auto lease = kernel.acquire_world_lease();
         const auto next_serial = lease.world().get<StableIdentityState>()->next_serial;
+        const auto reservation_id =
+            lease.world().lookup("__echelon_forge_transfer_reflection_spawn_reservation").id();
         const auto generation = runtime.batch_generation();
 
         SUBCASE("missing request id") {
@@ -930,9 +932,8 @@ TEST_SUITE("world_batch_runtime") {
         CHECK(runtime.batch_healthy());
         CHECK(runtime.batch_generation() == generation);
         CHECK(lease.world().get<StableIdentityState>()->next_serial == next_serial);
-        CHECK_FALSE(lease.world()
-                        .lookup("__echelon_forge_transfer_reflection_spawn_reservation")
-                        .is_valid());
+        CHECK(lease.world().lookup("__echelon_forge_transfer_reflection_spawn_reservation").id() ==
+              reservation_id);
         // No mutation hook runs during rejected preflight; a later valid spawn
         // still succeeds without episode reset and receives the first serial.
         const auto entity_id =
