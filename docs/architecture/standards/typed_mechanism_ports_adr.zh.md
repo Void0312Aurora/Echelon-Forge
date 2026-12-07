@@ -8,9 +8,14 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07`（有界 RFC #458 证据更新）
 
-**状态：** 待评审的资格验证设计；不启用生产路径。
+**状态：** 通用资格验证设计仍待评审；不扩大生产启用。RFC #458 的有界原生 reference
+例外独立于 qualification projection 实现，`2026-12-07` `p3d` 直接 native/binding 验证及
+已记录正式成本证据完成有界 P3-P6 工程交付。aggregate 验证**并非全绿**；继承的跨 owner
+guard 债务及原始 partial summary 见
+[实现记录](../work/issues/rfc458_native_reference_implementation.zh.md)。更广生产 owner
+签字与本 ADR 的 proposed 生命周期分别处理。
 
 ## 决策
 
@@ -103,6 +108,8 @@ manifest machinery 产出的 artifact 不会自动变成可执行机制。
 
 ## 第二领域消费者评估（Second-Domain Consumer Evaluation）
 
+本节保留历史资格检查点，不作为新 reference profile 的证据。
+
 可执行评估位于 `python/mechanisms/ground_effects.py` 和
 `tests/architecture/mechanisms/test_ground_effects_qualification.py`。本次选择 Ground
 消费者的共享 native effects/damage → observation 边界。native fixture 生成
@@ -174,5 +181,82 @@ stage manifest、owner 评审的 runtime graph lowering，以及 scheduler、clo
 在构造阶段解析绑定，将已准入契约 lowering 到现有 StageNodeManifest/system contribution 及
 原生状态 owner。不创建第二个机制图解释器、无类型机制 ABI 或平行 schema/identity registry。
 共享结构计划不得抹除实际解析证据中的参数或状态实例身份。有界原生证明须使用通用非交战 fixture，
-依据 owner 契约比较实际 topology、时间、状态发布及故障行为。在具备所需证据及 owner 准入之前，
-frontend 仍仅用于资格验证。
+依据 owner 契约比较实际 topology、时间、状态发布及故障行为。每个 selection 在具备所需证据及
+owner 准入之前，frontend 仍仅用于资格验证。
+
+### 封闭 reference 包，不是通用 authored graph 执行
+
+当前有界例外是 `cpu_exact.reference` 上显式选择的 `builtin.mechanism_reference.v1`
+profile；`builtin.default_compatibility` 的 component/resolved-system/kernel-system
+contribution 继续冻结为 94/37/3，reference 当前为 101/43/3。精确 generated closed plan
+进入同一 owner admission、service builder、factory 和原生 Flecs system 权威。不将
+`qualification_only=true, executable=false` 投影变为 dispatcher，不增加 graph interpreter、
+scheduler、schema registry 或 implementation registry。
+
+[reference 包准入 owner](../../../src/models/physics/reference_physics_admission.h) pin 完整
+room、drag 和递归 heated-room graph SHA-256，覆盖 edge、port、schema、单位/坐标系、
+freshness、state、clock 和 default。重生成或同名 implementation 都不单独授予原生执行权。
+`ReferencePhysicsBody` 每个实体恰好一个完整 room/heated-room/drag binding。结构可以共享；
+有效模型参数、workspace、published state 和 binding identity 仍为 entity-local。
+heated-room 将精确 room child 与不可变 heater source 静态 lowering；parent 只允许覆盖
+`heater_source.power_w`，child default 由 hash 绑定，只产生一次 terminal publication，
+不是递归 runtime callback。
+
+既有 [StageNodeManifest catalog](../../../src/runtime/contracts/stage_node_manifest_registry.h)
+新增 owner-selected reference view，不是平行 registry。无参数/default maintained view
+保留三个 entry；reference 追加六个，共九个。`WorldBatchRuntime` 保存已准入 profile，
+因此 zero-world metadata 也使用 selected view，但不宣称 realized world。既有内部 Python
+wrapper 的 closed-plan overload 用于 metadata inspection；机制业务执行仍走 maintained facade。
+
+有界 [reference qualification projector](../../../python/mechanisms/reference_physics.py)
+复用 `project_stage_manifest_qualification`：检查精确 closed graph、native DTO owner/packet
+契约及显式传入的 native-system pipeline order。结果保持
+`qualification_only=true, executable=false`，不是任意 graph adapter 或新 admission owner。
+只有 `reference.publish.v1` 声明持久 thermal/motion/pose/velocity write；五个非 publisher
+用 typed packet/read snapshot 描述 scratch，在 `reference_step_reset` 重置完整 workspace，
+不虚构持久 scratch writer。heated-room qualification 在静态折叠 heater 后标识精确 pinned
+room child，不虚构第七个原生 system 或已执行的 parent graph。`p3d` native/binding 检查已
+join owner snapshot 和实际 active pipeline order；仅有 catalog/projection 源码仍不等于
+realized-order 证据。
+
+binding identity 对传入参数字节计算 hash。Python author 使用自身的 sorted、compact UTF-8
+JSON encoder；native parse 检查 compact ordered-unique object 及允许的有限 model number，
+**不证明**参数符合 Python encoder 完全相同的 lexical canonical form。`750`、`750.0` 和
+`7.5e+02` 可 lowering 为相同数值，但保留不同 parameter/binding digest；boolean 不算 number。
+这不改变现有 composition-v1 configuration 契约及其 integer-only canonicalization。
+
+[原生 system](../../../src/systems/physics/reference_physics_systems.cpp) 在 `PostUpdate`
+后实现六个串行 phase node：sample environment、thermal flow、thermal integration、
+motion force、motion integration、publish。`IEnvironmentModel::get_atmosphere_at` 每步
+在本包采样 phase 按实体 local-ENU placement 重新查询 temperature/wind，不是全局 pre-update
+snapshot 或缓存配置；epoch 为 `reference_package_step_start_after_post_update`。thermal
+按秒 explicit Euler；drag 显式更新速度，再用新速度 semi-implicit 更新位置。两者均验证
+有限正 `dt` 及有界 stability coefficient（`dt*conductance/capacity <= 1`、
+`dt*drag/mass <= 1`）；不据此宣称标定、多频率或 timestep 不变性。
+
+全部 reference candidate 验证完成后才执行任何 reference scalar/vector commit。publication
+事务仅覆盖本包，不是 default world rollback。`FailureState` 在 Flecs callback 内捕获
+child/query 故障；kernel 在 `progress` 后抛入既有 batch fault fence，reset 负责清理。
+raw binding 不执行这些 stage。manual exact trace/direct execution/clock restore 和 native
+snapshot/fork 尚未获得 reference 准入，保持 fail-closed；model/state 热替换也在准入之外。
+
+`2026-12-07` 的 `p3d` 构建验证了不可变 code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`，source tree 为
+`99d640f3b019408c2a79597aad40a44713459e3f`。RFC #458 直接 native/Python、实际顺序、
+publication/time/fault、确定性及有界默认路径回归已通过，为有界 P3-P6 工程交付提供新构建实证：
+thermal/drag 两个不同模型、独立参数/状态绑定、精确递归 heated-room child 及可观察的新鲜环境
+输入。不额外增加同端口可互换第二 solver 门槛。正式 shared-process 与 fresh-process 的
+construction/step/memory/throughput 运行均成功完成，strict cost-summary 检查已完成且零错误；
+精确证据归入[证据账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)。
+这些同 build overhead 基线不表示算法 speedup 或任意性能阈值。
+
+有界 P3-P6 工程交付已完成；aggregate 验证**并非全绿**。隔离的实现前 baseline 与冻结源码
+运行在相关文件 byte-identical 的条件下复现相同 binding-quarantine 失败，确认为继承的跨
+owner contract/guard 债务；未放宽 guard、allowlist 或预期数量。原始 `p3d` summary 还因
+header selector 包含已不存在的旧输入而保持 partial，并非 native build 失败；补充 proof 和
+精确处置留在账本。更广生产 owner 准入及 ADR 的
+`proposed` 生命周期分别处理。default parity 依赖冻结 identity/注册、同 build 入口比较及
+maintained 回归，不是旧二进制差分。未宣称跨平台 replay、第三方替换或广泛标定。冻结 code
+revision 后的仅文档修改不构成重建 native artifact。此前 Air/Ground 实测、失败/中断的 HEI
+尝试及失败 cost smoke 保留各自历史范围，不是新的 `p3d` 结果。工程状态来自记录的实证，
+而非 issue closed。
