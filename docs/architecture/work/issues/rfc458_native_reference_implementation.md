@@ -324,9 +324,10 @@ restarts episode clock/serial identity; it does not claim rollback of failed wor
 ### Frozen build and artifact identity
 
 The [tracked manifest](rfc458_native_reference_evidence_manifest.json) is the portable
-record; raw logs, strict summaries and supplemental collections remain local
-ignored artifacts. Its hashes retain their evidence identity even when those
-large archives are not distributed with the repository.
+record. The original raw logs and the allowlisted post-run supplement are retained
+as [checksum-pinned release assets](https://github.com/Void0312Aurora/Echelon-Forge/releases/tag/rfc458-hei-evidence-20261207),
+not committed bulk data. This retrieval location does not change their historical
+build identity or turn partial qualification into a pass.
 
 | Anchor | Recorded value |
 | --- | --- |
@@ -343,6 +344,70 @@ The post-run host record reports two Xeon E5-2696 v4 sockets, 44 physical cores 
 88 logical CPUs. It is a later metadata snapshot, not a timing-period load,
 frequency or affinity measurement. Later doc-only revisions do not change which
 source/module was built and measured.
+
+### Durable retrieval and independent integrity checks
+
+The evidence release tag points to documentation commit `5e9e917dc`, which contains
+the frozen manifest; the native build remains `4401e4941`, not that tag's commit.
+Assets were downloaded again from their public URLs and byte/digest checked:
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ef458-hei-p3d-logs-20261207.tar.gz` | 459,818 | `4a8d09a011409486f5a4b772d5aaf9f96c71745e3d518688e119bf77e7686f19` |
+| `ef458-hei-p3d-postrun-supplement-20261207.zip` | 83,458 | `2b06f32625887be32061c61fd6b1e287b9ae396be0a306bcaff186ce5926fcba` |
+| `SHA256SUMS.txt` | 215 | `16851becb445d707fcd2cec43bf0f248f6ddc851e6ed5fcb2813c7db9706be03` |
+
+The unchanged original archive contains all 20 formal raw cost reports (19 shared
+and 19 isolated case rows), the isolated index, smoke report, stage logs, source
+manifest and actual run script. The separate 15-file supplement contains the four
+strict summaries, their checker, Guard 52 comparison/replay logs, post-run header
+proof and host/compiler metadata. No native binaries, expanded source bundles or
+pytest temporary trees are distributed; module paths/hashes are identity records,
+not a promise of a downloadable binary. Synthetic checker fixtures are unnecessary
+for readback and are not included. The original manifest and archived bytes are
+not rewritten by later review fixes or diagnostic-tool metadata additions.
+
+From a checkout containing this manifest, use an initially empty scratch directory:
+
+```bash
+repo="$PWD"
+scratch="$(mktemp -d)"
+cd "$scratch"
+base=https://github.com/Void0312Aurora/Echelon-Forge/releases/download/rfc458-hei-evidence-20261207
+for asset in ef458-hei-p3d-logs-20261207.tar.gz ef458-hei-p3d-postrun-supplement-20261207.zip SHA256SUMS.txt; do
+  curl --fail --location --output "$asset" "$base/$asset"
+done
+echo '16851becb445d707fcd2cec43bf0f248f6ddc851e6ed5fcb2813c7db9706be03  SHA256SUMS.txt' | sha256sum --check -
+sha256sum --check SHA256SUMS.txt
+mkdir -p artifacts/hei-preflight
+cp ef458-hei-p3d-logs-20261207.tar.gz artifacts/hei-preflight/
+tar -xzf ef458-hei-p3d-logs-20261207.tar.gz -C artifacts/hei-preflight
+python -m zipfile -e ef458-hei-p3d-postrun-supplement-20261207.zip .
+python - "$repo/docs/architecture/work/issues/rfc458_native_reference_evidence_manifest.json" <<'PY'
+import hashlib, json, pathlib, sys
+m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+rows = m["artifacts"] + m["cost"]["raw_report_files"]
+for row in rows:
+    data = pathlib.Path(row["path"]).read_bytes()
+    assert len(data) == row["bytes"] and hashlib.sha256(data).hexdigest() == row["sha256"], row["path"]
+for row in m["qualification"]["stage_observations"]:
+    data = (pathlib.Path("artifacts/hei-preflight/hei-p3d") / row["log"]).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == row["log_sha256"], row["log"]
+print(len(rows), "artifact/report references and", len(m["qualification"]["stage_observations"]), "stage logs verified")
+PY
+```
+
+This reconstructs all **39** artifact/report size-and-digest references and **120**
+stage logs without executing the archive's scripts or importing a native module.
+For strict summary recomputation, run `summarize_p3d.py` only in a disposable copy
+of the extracted tree: its CLI writes summaries and intentionally returns exit 1
+for the preserved four qualification findings; cost validation remains complete.
+
+Retention is repository-owner controlled: retain the original and supplement under
+these names, mirror checksum-pinned bytes if needed, and use a separately named
+asset for later additions rather than replacing this evidence. GitHub platform
+immutability is not asserted. This release is evidence retention, not runtime
+artifact distribution, an admission token or broader owner acceptance.
 
 ### Observed execution, with overlaps explicit
 
@@ -378,8 +443,9 @@ uses source-only bundles at `b84d717c1737ce06543b2b88b6ac3c080695774c` and the f
 `4401e4941…` source under the same Python 3.12.4 / pytest 7.4.3 environment. Both
 reproduce the same 2 failures / 7 passes; the guard, helper and parsed binding
 source are byte-identical. The maintained binding TU also has no diff for this
-slice. Ground-owner boundary/allowlist review remains **pending**; no guard is
-disabled or declared accepted here.
+slice. Ground-owner boundary/allowlist review is tracked in
+[issue #490](https://github.com/Void0312Aurora/Echelon-Forge/issues/490) and remains
+**pending**; no guard is disabled or declared accepted here.
 
 The original header selector asked for nonexistent
 `bindings_runtime_contracts_platform.cpp.o`; 12 actual selected object dependency

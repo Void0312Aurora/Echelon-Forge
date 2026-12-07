@@ -256,9 +256,9 @@ identity，不宣称回滚失败时已完成的工作。
 
 ### 冻结构建与 artifact identity
 
-[tracked manifest](rfc458_native_reference_evidence_manifest.json) 是可移植记录；raw log、strict
-summary 及补证仍为本地 ignored artifact。即使大型 archive 不随仓库分发，其 hash 仍保存
-证据身份。
+[tracked manifest](rfc458_native_reference_evidence_manifest.json) 是可移植记录；原 raw log 和
+allowlist 后置补证已保存在[固定摘要的 Release 附件](https://github.com/Void0312Aurora/Echelon-Forge/releases/tag/rfc458-hei-evidence-20261207)，
+不作为大批数据提交入库。该取回入口不改变历史 build 身份，也不把 partial qualification 变成通过。
 
 | Anchor | 记录值 |
 | --- | --- |
@@ -274,6 +274,63 @@ summary 及补证仍为本地 ignored artifact。即使大型 archive 不随仓�
 post-run host record 为双路 Xeon E5-2696 v4、44 physical core / 88 logical CPU；它是之后的
 metadata snapshot，不是测量时 load、frequency 或 affinity 证据。后续 doc-only revision 不改变
 实际构建和测量的 source/module 身份。
+
+### 持久取回与独立完整性校验
+
+证据 Release tag 指向含 frozen manifest 的文档提交 `5e9e917dc`；实际 native build 仍为
+`4401e4941`，不是 tag 对应提交。三份附件均已从公开 URL 再次下载并核对字节数及摘要：
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ef458-hei-p3d-logs-20261207.tar.gz` | 459,818 | `4a8d09a011409486f5a4b772d5aaf9f96c71745e3d518688e119bf77e7686f19` |
+| `ef458-hei-p3d-postrun-supplement-20261207.zip` | 83,458 | `2b06f32625887be32061c61fd6b1e287b9ae396be0a306bcaff186ce5926fcba` |
+| `SHA256SUMS.txt` | 215 | `16851becb445d707fcd2cec43bf0f248f6ddc851e6ed5fcb2813c7db9706be03` |
+
+原包保持原字节，包含全部 20 份正式 cost 原始报告（shared/isolated 各 19 行）、isolated
+索引、smoke 报告、阶段日志、source manifest 及实际 run script。独立的 15-file 补证包仅加入
+四份 strict summary、checker、Guard 52 比较/重放日志、后置 header proof 及主机/编译器记录。
+不分发 native binary、展开的源码 bundle 或 pytest 临时目录；module 路径/摘要只记录身份，
+不承诺提供可下载二进制。取回校验无需 synthetic checker fixture，因此未包含它们。后续审阅
+修复或 diagnostic metadata 新字段不重写原 manifest 和归档字节。
+
+在含本文 manifest 的 checkout 根目录，用全新的临时目录执行：
+
+```bash
+repo="$PWD"
+scratch="$(mktemp -d)"
+cd "$scratch"
+base=https://github.com/Void0312Aurora/Echelon-Forge/releases/download/rfc458-hei-evidence-20261207
+for asset in ef458-hei-p3d-logs-20261207.tar.gz ef458-hei-p3d-postrun-supplement-20261207.zip SHA256SUMS.txt; do
+  curl --fail --location --output "$asset" "$base/$asset"
+done
+echo '16851becb445d707fcd2cec43bf0f248f6ddc851e6ed5fcb2813c7db9706be03  SHA256SUMS.txt' | sha256sum --check -
+sha256sum --check SHA256SUMS.txt
+mkdir -p artifacts/hei-preflight
+cp ef458-hei-p3d-logs-20261207.tar.gz artifacts/hei-preflight/
+tar -xzf ef458-hei-p3d-logs-20261207.tar.gz -C artifacts/hei-preflight
+python -m zipfile -e ef458-hei-p3d-postrun-supplement-20261207.zip .
+python - "$repo/docs/architecture/work/issues/rfc458_native_reference_evidence_manifest.json" <<'PY'
+import hashlib, json, pathlib, sys
+m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+rows = m["artifacts"] + m["cost"]["raw_report_files"]
+for row in rows:
+    data = pathlib.Path(row["path"]).read_bytes()
+    assert len(data) == row["bytes"] and hashlib.sha256(data).hexdigest() == row["sha256"], row["path"]
+for row in m["qualification"]["stage_observations"]:
+    data = (pathlib.Path("artifacts/hei-preflight/hei-p3d") / row["log"]).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == row["log_sha256"], row["log"]
+print(len(rows), "artifact/report references and", len(m["qualification"]["stage_observations"]), "stage logs verified")
+PY
+```
+
+以上恢复并核对全部 **39** 条 artifact/report 路径、大小、摘要及 **120** 份阶段日志，
+不执行归档脚本或导入 native module。若需重算 strict summary，仅在解压树的可丢弃副本中
+运行 `summarize_p3d.py`：其 CLI 会写 summary，并因保留的四项 qualification finding 返回
+exit 1；cost 校验仍为 complete。
+
+保留由仓库 owner 管理：继续保留上述名称和字节，需要时镜像固定摘要的文件；后续新增证据
+使用新附件名，不替换本次证据。不宣称 GitHub 平台提供不可变性保证。该 Release 只是证据
+保留，不是 runtime artifact distribution、准入 token 或更广 owner acceptance。
 
 ### 已观察执行与重复计数边界
 
@@ -305,7 +362,8 @@ guard 52 为 **2 failed、7 passed**：maintained binding surface 含
 使用 `b84d717c1737ce06543b2b88b6ac3c080695774c` 与 frozen `4401e4941…` source-only bundle，
 在同 Python 3.12.4 / pytest 7.4.3 环境均复现相同 2 failure / 7 pass；guard、helper、被解析
 binding source 三份输入 byte-identical。maintained binding TU 本轮也无 diff。Ground owner
-boundary/allowlist 评审仍 **pending**；此处不禁用 guard，也不宣布 owner 接受该债。
+boundary/allowlist 评审由 [issue #490](https://github.com/Void0312Aurora/Echelon-Forge/issues/490)
+跟踪，仍 **pending**；此处不禁用 guard，也不宣布 owner 接受该债。
 
 原 header selector 选了不存在的 `bindings_runtime_contracts_platform.cpp.o`；12 份实际
 selected object dependency record 存在，两份关键 world-batch/runtime-engine 的
