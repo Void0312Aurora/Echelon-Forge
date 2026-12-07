@@ -93,34 +93,40 @@ class AlternateControlProviderFactory final : public composition::IProviderFacto
 
 std::string resolved_manifest_with_alternate_control_provider(std::string_view baseline) {
     Json document = Json::parse(baseline);
-    document.at("manifest").at("plugins").push_back({
-        {"artifact", {{"identity", "echelon-forge-test-provider"},
-                       {"kind", "repository_builtin"}, {"sha256", nullptr}}},
-        {"composition_contract_range", ">=1.0.0 <2.0.0"},
-        {"configuration", Json::object()},
-        {"conflicts", Json::array()},
-        {"determinism_class", "truth_affecting_deterministic"},
-        {"host_support", Json::array({"native"})},
-        {"implementation_id", "echelon_forge.test_provider"},
-        {"plugin_id", kTestPluginId},
-        {"plugin_version", "1.0.0"},
-        {"required_capabilities", Json::array()},
-    });
-    document.at("manifest").at("providers").push_back({
-        {"after_provider_ids", Json::array()},
-        {"cardinality", "one_per_scope"},
-        {"configuration", Json::object()},
-        {"conflicts", Json::array()},
-        {"implementation_version", "1.0.0"},
-        {"offered_services", Json::array({kControlServiceKey})},
-        {"plugin_id", kTestPluginId},
-        {"provider_id", kAlternateControlProviderId},
-        {"required_capabilities", Json::array()},
-        {"required_services", Json::array()},
-        {"restart_policy", "rebuild_scope_generation"},
-        {"scope", "world"},
-        {"teardown_policy", "reverse_dependency_order"},
-    });
+    document.at("manifest")
+        .at("plugins")
+        .push_back({
+            {"artifact",
+             {{"identity", "echelon-forge-test-provider"},
+              {"kind", "repository_builtin"},
+              {"sha256", nullptr}}},
+            {"composition_contract_range", ">=1.0.0 <2.0.0"},
+            {"configuration", Json::object()},
+            {"conflicts", Json::array()},
+            {"determinism_class", "truth_affecting_deterministic"},
+            {"host_support", Json::array({"native"})},
+            {"implementation_id", "echelon_forge.test_provider"},
+            {"plugin_id", kTestPluginId},
+            {"plugin_version", "1.0.0"},
+            {"required_capabilities", Json::array()},
+        });
+    document.at("manifest")
+        .at("providers")
+        .push_back({
+            {"after_provider_ids", Json::array()},
+            {"cardinality", "one_per_scope"},
+            {"configuration", Json::object()},
+            {"conflicts", Json::array()},
+            {"implementation_version", "1.0.0"},
+            {"offered_services", Json::array({kControlServiceKey})},
+            {"plugin_id", kTestPluginId},
+            {"provider_id", kAlternateControlProviderId},
+            {"required_capabilities", Json::array()},
+            {"required_services", Json::array()},
+            {"restart_policy", "rebuild_scope_generation"},
+            {"scope", "world"},
+            {"teardown_policy", "reverse_dependency_order"},
+        });
     document.at("provider_construction_order").push_back(kAlternateControlProviderId);
 
     auto parsed = composition::parse_resolved_composition_json(document.dump());
@@ -560,20 +566,41 @@ int main(int argc, char **argv) {
         // second registry or changing the default FlightControl binding.
         const auto extended_manifest =
             resolved_manifest_with_alternate_control_provider(resolved_manifest);
-        SimulationKernel extended_kernel(
-            extended_manifest,
-            {std::make_shared<AlternateControlProviderFactory>()});
+        bool missing_factory_rejected = false;
+        try {
+            SimulationKernel missing_factory_kernel(extended_manifest);
+        } catch (const std::runtime_error &error) {
+            const std::string_view message(error.what());
+            missing_factory_rejected =
+                message.find(composition::kErrorFactoryNotFound) != std::string_view::npos &&
+                message.find(kAlternateControlProviderId) != std::string_view::npos;
+        }
+        if (!missing_factory_rejected) {
+            std::cerr << "manifest requiring a missing provider factory was not rejected\n";
+            return 1;
+        }
+        {
+            SimulationKernel unlisted_kernel(resolved_manifest,
+                                             {std::make_shared<AlternateControlProviderFactory>()});
+            if (unlisted_kernel.provider_service<IControlModel>(kAlternateControlProviderId,
+                                                                kControlServiceKey)) {
+                std::cerr << "unlisted provider factory exposed an admitted service\n";
+                return 1;
+            }
+        }
+        SimulationKernel extended_kernel(extended_manifest,
+                                         {std::make_shared<AlternateControlProviderFactory>()});
         auto alternate_control = extended_kernel.provider_service<IControlModel>(
             kAlternateControlProviderId, kControlServiceKey);
         if (!alternate_control || alternate_control.provider_id() != kAlternateControlProviderId ||
             alternate_control.scope() != contracts::CompositionScope::world) {
-            std::cerr << "admitted alternate control provider service is unavailable\\n";
+            std::cerr << "admitted alternate control provider service is unavailable\n";
             return 1;
         }
         extended_kernel.step();
         extended_kernel.shutdown();
         if (alternate_control.valid()) {
-            std::cerr << "alternate provider service handle survived provider shutdown\\n";
+            std::cerr << "alternate provider service handle survived provider shutdown\n";
             return 1;
         }
 
