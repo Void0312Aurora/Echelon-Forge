@@ -20,6 +20,8 @@ void bind_runtime_facade(nb::module_ &m) {
 
     nb::class_<RuntimeFacade>(m, "RuntimeFacade")
         .def(nb::init<size_t>(), nb::arg("world_count") = 0)
+        .def(nb::init<size_t, std::string>(), nb::arg("world_count"),
+             nb::arg("resolved_execution_plan_json"))
         .def(nb::init<const RuntimeBatchConfig &>(), nb::arg("config"))
         .def("batch_config", &RuntimeFacade::batch_config)
         .def("batch_failure_status", &RuntimeFacade::batch_failure_status)

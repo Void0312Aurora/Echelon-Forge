@@ -36,6 +36,7 @@
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "systems/system_contribution_registry.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 
 class IUnitFactory;
@@ -411,6 +412,8 @@ class SimulationKernel {
     [[nodiscard]] IWeaponReleaseService *weapon_release_service() const noexcept;
 
     flecs::world ecs;
+    runtime::systems::BuiltinExecutionProfile execution_profile_ =
+        runtime::systems::BuiltinExecutionProfile::DefaultCompatibility;
     std::vector<std::pair<std::string, std::string>> installed_system_nodes_;
     double time_step = kDefaultTimeStepS;
 

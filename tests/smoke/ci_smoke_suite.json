@@ -67,6 +67,7 @@
     "tests/runtime/bindings/test_bindings_policy_surface.py",
     "tests/runtime/bindings/test_lazy_binding_resolution.py",
     "tests/runtime/bindings/test_typed_platform_spawn_bindings.py",
+    "tests/runtime/bindings/test_reference_physics_facade_bindings.py",
     "tests/runtime/bindings/test_command_api_entity_guards.py",
     "tests/runtime/engagement/test_air_launch_adapter.py",
     "tests/runtime/engagement/test_diagnostics_trace_contract.py",

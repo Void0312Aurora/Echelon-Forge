@@ -1,8 +1,10 @@
 #include "systems/system_contribution_registry.h"
 
 #include "simulation_kernel.h"
+#include "state_transfer_component_reflection.h"
 
 #include "components/basic/stable_identity.h"
+#include "components/basic/tags.h"
 #include "components/combat/health.h"
 #include "components/combat/scoring.h"
 #include "components/combat/structural_failure.h"
@@ -24,6 +26,7 @@
 #include "components/physics/forces.h"
 #include "components/physics/instruments.h"
 #include "components/physics/performance.h"
+#include "components/physics/reference_physics.h"
 #include "components/systems/comm.h"
 #include "components/systems/data_link.h"
 #include "components/systems/ew.h"
@@ -59,6 +62,7 @@
 #include "systems/physics/instrument_system.h"
 #include "systems/physics/leapfrog_system.h"
 #include "systems/physics/rotational_system.h"
+#include "systems/physics/reference_physics_systems.h"
 #include "systems/systems/command_link_system.h"
 #include "systems/systems/data_link_system.h"
 #include "systems/systems/ew_system.h"
@@ -380,6 +384,62 @@ const KernelSystemContribution kKernelSystems[] = {
     EF_KERNEL_SYSTEM_CONTRIBUTIONS(EF_KERNEL_SYSTEM_ROW)};
 #undef EF_KERNEL_SYSTEM_ROW
 
+namespace reference = runtime::mechanisms::reference_physics;
+
+const ComponentContribution kReferenceComponents[] = {
+    {"ReferenceThermalModel", "flecs.component.reference_physics.thermal_model",
+     &register_component<reference::ThermalModel>},
+    {"ReferenceThermalState", "flecs.component.reference_physics.thermal_state",
+     &register_component<reference::ThermalState>},
+    {"ReferenceThermalWorkspace", "flecs.component.reference_physics.thermal_workspace",
+     &register_component<reference::ThermalWorkspace>},
+    {"ReferenceMotionModel", "flecs.component.reference_physics.motion_model",
+     &register_component<reference::MotionModel>},
+    {"ReferenceMotionState", "flecs.component.reference_physics.motion_state",
+     &register_component<reference::MotionState>},
+    {"ReferenceMotionWorkspace", "flecs.component.reference_physics.motion_workspace",
+     &register_component<reference::MotionWorkspace>},
+    {"ReferenceFailureState", "flecs.component.reference_physics.failure_state",
+     &register_component<reference::FailureState>},
+};
+
+const SystemContribution kReferenceSystems[] = {
+    {"builtin.system.reference.sample_environment", "register_sample_environment", "common",
+     "reference.stage.00", 37, "builtin.system.ground_infantry_endurance_commit",
+     &reference::register_sample_environment},
+    {"builtin.system.reference.thermal_flow", "register_thermal_flow", "common",
+     "reference.stage.01", 38, "builtin.system.reference.sample_environment",
+     &reference::register_thermal_flow},
+    {"builtin.system.reference.thermal_integrate", "register_thermal_integrate", "common",
+     "reference.stage.02", 39, "builtin.system.reference.thermal_flow",
+     &reference::register_thermal_integrate},
+    {"builtin.system.reference.motion_force", "register_motion_force", "common",
+     "reference.stage.03", 40, "builtin.system.reference.thermal_integrate",
+     &reference::register_motion_force},
+    {"builtin.system.reference.motion_integrate", "register_motion_integrate", "common",
+     "reference.stage.04", 41, "builtin.system.reference.motion_force",
+     &reference::register_motion_integrate},
+    {"builtin.system.reference.publish", "register_publish", "common", "reference.stage.05", 42,
+     "builtin.system.reference.motion_integrate", &reference::register_publish},
+};
+
+template <typename Row, std::size_t N, std::size_t M>
+std::vector<Row> append_rows(const Row (&prefix)[N], const Row (&extension)[M]) {
+    std::vector<Row> rows(std::begin(prefix), std::end(prefix));
+    rows.insert(rows.end(), std::begin(extension), std::end(extension));
+    return rows;
+}
+
+const std::vector<ComponentContribution> &reference_components() {
+    static const auto rows = append_rows(kDefaultComponents, kReferenceComponents);
+    return rows;
+}
+
+const std::vector<SystemContribution> &reference_systems() {
+    static const auto rows = append_rows(kDefaultSystems, kReferenceSystems);
+    return rows;
+}
+
 struct ValidationResult {
     bool ok;
     std::string error;
@@ -441,28 +501,73 @@ void require_valid_registry() {
 
 } // namespace
 
-std::span<const ComponentContribution> default_component_contributions() noexcept {
-    return kDefaultComponents;
+SelectedContributionView selected_contribution_view(BuiltinExecutionProfile profile) {
+    switch (profile) {
+    case BuiltinExecutionProfile::DefaultCompatibility:
+        return {profile, kDefaultCompatibilityProfileId, kDefaultComponents, kDefaultSystems,
+                kKernelSystems};
+    case BuiltinExecutionProfile::MechanismReferenceV1:
+        return {profile, kMechanismReferenceProfileId, reference_components(), reference_systems(),
+                kKernelSystems};
+    }
+    throw std::invalid_argument("unknown native contribution profile");
 }
 
-std::span<const SystemContribution> default_system_contributions() noexcept {
-    return kDefaultSystems;
-}
-
-std::span<const KernelSystemContribution> kernel_system_contributions() noexcept {
-    return kKernelSystems;
-}
-
-void register_default_component_contributions(flecs::world &ecs) {
-    require_valid_registry();
-    for (const auto &contribution : kDefaultComponents) {
-        contribution.register_component(ecs);
+bool validate_selected_contribution_graph(BuiltinExecutionProfile profile,
+                                          std::string *error) noexcept {
+    try {
+        require_valid_registry();
+        const auto view = selected_contribution_view(profile);
+        if (profile == BuiltinExecutionProfile::DefaultCompatibility) return true;
+        if (view.components.size() != 101 || view.systems.size() != 43 ||
+            view.kernel_systems.size() != 3) {
+            throw std::logic_error("reference contribution count mismatch");
+        }
+        std::unordered_set<std::string_view> components;
+        for (const auto &row : view.components) {
+            if (row.component_id.empty() || row.registration_id.empty() ||
+                row.register_component == nullptr || !components.insert(row.component_id).second) {
+                throw std::logic_error("invalid or duplicated selected component contribution");
+            }
+        }
+        std::unordered_set<std::string_view> systems;
+        for (std::size_t index = 0; index < view.systems.size(); ++index) {
+            const auto &row = view.systems[index];
+            if (row.stage_order != index || row.contribution_id.empty() ||
+                row.registration_factory_id.empty() || row.stage_id.empty() || row.domain.empty() ||
+                row.register_system == nullptr ||
+                (!row.after_contribution_id.empty() &&
+                 !systems.contains(row.after_contribution_id)) ||
+                !systems.insert(row.contribution_id).second) {
+                throw std::logic_error("invalid selected system contribution or dependency");
+            }
+        }
+        return true;
+    } catch (const std::exception &exception) {
+        if (error != nullptr) *error = exception.what();
+        return false;
+    } catch (...) {
+        if (error != nullptr) *error = "unknown selected contribution validation failure";
+        return false;
     }
 }
 
-void register_default_system_contributions(
-    flecs::world &ecs, std::vector<std::pair<std::string, std::string>> *installed_nodes) {
-    require_valid_registry();
+namespace {
+
+// Partial registration is internal: reference callers must use the complete
+// bootstrap so common reflection and lifecycle tags precede extension types.
+void register_selected_component_contributions(flecs::world &ecs, BuiltinExecutionProfile profile) {
+    std::string error;
+    if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
+    for (const auto &row : selected_contribution_view(profile).components) {
+        row.register_component(ecs);
+    }
+}
+
+void register_system_rows(flecs::world &ecs,
+                          std::span<const KernelSystemContribution> kernel_systems,
+                          std::span<const SystemContribution> systems,
+                          std::vector<std::pair<std::string, std::string>> *installed_nodes) {
     std::unordered_set<ecs_entity_t> known;
     if (installed_nodes != nullptr) {
         installed_nodes->clear();
@@ -484,22 +589,66 @@ void register_default_system_contributions(
         }
     };
     capture({});
-    for (const auto &contribution : kKernelSystems) {
+    for (const auto &contribution : kernel_systems) {
         contribution.register_system(ecs);
         capture(contribution.contribution_id);
     }
-    for (const auto &contribution : kDefaultSystems) {
+    for (const auto &contribution : systems) {
         contribution.register_system(ecs);
         capture(contribution.contribution_id);
     }
 }
 
-bool validate_default_contribution_graph(std::string *error) noexcept {
-    const auto &result = cached_validation();
-    if (!result.ok && error != nullptr) {
-        *error = result.error;
+void register_selected_system_contributions(
+    flecs::world &ecs, BuiltinExecutionProfile profile,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes) {
+    std::string error;
+    if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
+    const auto view = selected_contribution_view(profile);
+    register_system_rows(ecs, view.kernel_systems, view.systems, installed_nodes);
+}
+
+} // namespace
+
+void register_default_component_contributions(flecs::world &ecs) {
+    register_selected_component_contributions(ecs, BuiltinExecutionProfile::DefaultCompatibility);
+}
+
+void register_selected_contributions(
+    flecs::world &ecs, BuiltinExecutionProfile profile,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes) {
+    std::string error;
+    if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
+    constexpr auto common = BuiltinExecutionProfile::DefaultCompatibility;
+    register_selected_component_contributions(ecs, common);
+    register_selected_system_contributions(ecs, common, installed_nodes);
+    if (profile == common) {
+        return;
     }
-    return result.ok;
+
+    // C++ component ids are cached process-wide by Flecs. A reference-only
+    // type must not consume a low id before the common value schema (string,
+    // vector and nested reflected types) has reclaimed its cached ids in this
+    // world. Preserve the entire default registration prefix, then append the
+    // reference branch; no fixed ids or second type registry are introduced.
+    register_state_transfer_component_reflection(ecs);
+    // Default reset implicitly registers this kernel lifecycle cleanup tag
+    // after reflection. Reclaim its shared C++ id before reference types: an
+    // implicit add/delete otherwise accepts an occupied id without validating
+    // its symbol, silently tagging spawned motion entities as ThermalModel.
+    // This is not a manifest component contribution or a new default row.
+    ecs.component<SimObject>();
+    const auto view = selected_contribution_view(profile);
+    for (const auto &row : view.components.subspan(std::size(kDefaultComponents))) {
+        row.register_component(ecs);
+    }
+    std::vector<std::pair<std::string, std::string>> extension_nodes;
+    register_system_rows(ecs, {}, view.systems.subspan(std::size(kDefaultSystems)),
+                         installed_nodes != nullptr ? &extension_nodes : nullptr);
+    if (installed_nodes != nullptr) {
+        installed_nodes->insert(installed_nodes->end(), extension_nodes.begin(),
+                                extension_nodes.end());
+    }
 }
 
 } // namespace runtime::systems

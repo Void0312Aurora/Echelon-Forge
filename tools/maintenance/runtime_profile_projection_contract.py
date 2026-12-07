@@ -33,6 +33,11 @@ PROFILE_DEFINITIONS: dict[tuple[str, str], dict[str, Any]] = {
     "required_policies": ["native_step_authority", "no_mid_episode_truth_reconfiguration"],
     "required_categories": list(projection.CATEGORIES),
   },
+  ("builtin.mechanism_reference.v1", "1.0.0"): {
+    "required_capabilities": ["deterministic.step", "runtime.world_batch.cpu"],
+    "required_policies": ["native_step_authority", "no_mid_episode_truth_reconfiguration"],
+    "required_categories": list(projection.CATEGORIES),
+  },
 }
 
 PROJECTION_FIXTURE_PATH = REPO_ROOT / (

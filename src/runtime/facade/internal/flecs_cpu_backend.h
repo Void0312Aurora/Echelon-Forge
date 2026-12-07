@@ -17,6 +17,7 @@ make_runtime_facade_native_branch(SimulationKernel &source, std::uint64_t step,
 class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompatibilityPort {
   public:
     explicit FlecsCpuBackend(std::size_t world_count = 0);
+    FlecsCpuBackend(std::size_t world_count, std::string resolved_execution_plan_json);
 
     runtime::backend::Configuration configuration() const noexcept override;
     runtime::backend::BatchFailureStatus failure_status() const override;

@@ -40,6 +40,8 @@ void bind_runtime_engine(nb::module_ &m) {
 
     nb::class_<WorldBatchRuntime>(m, "WorldBatchRuntime")
         .def(nb::init<size_t>(), nb::arg("world_count") = 0)
+        .def(nb::init<size_t, std::string>(), nb::arg("world_count"),
+             nb::arg("resolved_execution_plan_json"))
         .def("world_count", &WorldBatchRuntime::world_count)
         .def("resize", &WorldBatchRuntime::resize, nb::arg("world_count"))
         .def("set_worker_threads", &WorldBatchRuntime::set_worker_threads,
