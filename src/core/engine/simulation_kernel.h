@@ -35,7 +35,6 @@
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
-#include "runtime/composition/provider_catalog.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 
 class IUnitFactory;
@@ -47,6 +46,11 @@ class IGuidanceModel;
 struct UnitDefinition;
 class IEngagementEventStore;
 class SimulationKernelCompositionTestAccess;
+
+namespace runtime::composition {
+class IProviderFactory;
+template <typename T> class ServiceHandle;
+} // namespace runtime::composition
 
 namespace runtime::providers {
 class DefaultSimulationComposition;
@@ -201,15 +205,11 @@ class SimulationKernel {
     // handle is non-owning and generation checked; it is not a lease pinning the
     // service across shutdown or rebuild. Serialize use with lifecycle operations
     // and do not cache a raw pointer across them. Native callers must dereference
-    // within the owner operation boundary.
+    // within the owner operation boundary. Native callers include
+    // core/engine/simulation_kernel_provider_access.h for the definition.
     template <typename T>
     [[nodiscard]] runtime::composition::ServiceHandle<T>
-    provider_service(std::string_view provider_id, std::string_view service_key) const {
-        auto composition_lock = acquire_composition_operation();
-        ensure_active("provider_service");
-        return runtime::composition::ServiceHandle<T>(
-            lookup_composition_provider_service(provider_id, service_key, typeid(T)));
-    }
+    provider_service(std::string_view provider_id, std::string_view service_key) const;
     [[nodiscard]] std::string realized_cpu_scheduler_topology_json() const;
     [[nodiscard]] runtime::platform_capabilities::ResolvedPlatformSpawnPlan
     resolve_platform_spawn_plan_for_type_name(const std::string &type_name) const;
@@ -404,9 +404,6 @@ class SimulationKernel {
     [[nodiscard]] IGuidanceModel *guidance_model() const noexcept;
     [[nodiscard]] IEngagementEventStore *engagement_event_store() const noexcept;
     [[nodiscard]] IWeaponReleaseService *weapon_release_service() const noexcept;
-    [[nodiscard]] runtime::composition::detail::UntypedServiceHandle
-    lookup_composition_provider_service(std::string_view provider_id, std::string_view service_key,
-                                        const std::type_info &requested_type) const noexcept;
 
     flecs::world ecs;
     std::vector<std::pair<std::string, std::string>> installed_system_nodes_;

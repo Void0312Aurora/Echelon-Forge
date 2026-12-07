@@ -89,7 +89,7 @@ EXPECTED_REGISTRATIONS = {
   ),
   "tools/maintenance/dto_schema/schemas/platform/resolved_platform_spawn_plan_fields.py": (
     "src/runtime/contracts/detail/platform/resolved_platform_spawn_plan.inc",
-    16,
+    17,
   ),
   "tools/maintenance/dto_schema/schemas/platform/typed_platform_spawn_request_fields.py": (
     "src/runtime/contracts/detail/platform/typed_platform_spawn_request.inc",
