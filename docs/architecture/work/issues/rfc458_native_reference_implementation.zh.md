@@ -296,6 +296,7 @@ metadata snapshot，不是测量时 load、frequency 或 affinity 证据。后�
 在含本文 manifest 的 checkout 根目录，用全新的临时目录执行：
 
 ```bash
+set -euo pipefail
 repo="$PWD"
 scratch="$(mktemp -d)"
 cd "$scratch"

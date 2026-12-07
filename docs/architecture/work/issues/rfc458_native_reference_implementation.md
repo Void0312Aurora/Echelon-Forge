@@ -370,6 +370,7 @@ not rewritten by later review fixes or diagnostic-tool metadata additions.
 From a checkout containing this manifest, use an initially empty scratch directory:
 
 ```bash
+set -euo pipefail
 repo="$PWD"
 scratch="$(mktemp -d)"
 cd "$scratch"
