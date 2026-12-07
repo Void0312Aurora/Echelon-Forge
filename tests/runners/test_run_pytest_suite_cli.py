@@ -1,11 +1,4 @@
-"""CLI-surface tests for ``tools/runners/run_pytest_suite.py``.
-
-These pin the ``--deselect-marker`` tier filter for local and explicit suite
-invocations, and pin that an invocation without the flag keeps the historical
-command shape byte for byte. CI smoke itself does not pass the flag: its
-protection against wholesale audit-tier entries is the static manifest
-meta-test ``test_ci_smoke_takes_no_governance_audit_files_wholesale``.
-"""
+"""Observable CLI contracts for the pytest suite runner."""
 
 from __future__ import annotations
 
@@ -19,192 +12,97 @@ import pytest
 from tools.runners import run_pytest_suite
 
 
-SUITE_ENTRY = "tests/runners/test_run_pytest_suite_cli.py"
-
-
-def _write_suite(tmp_path: Path, *entries: str) -> Path:
+@pytest.fixture
+def suite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+  monkeypatch.setattr(run_pytest_suite, "REPO_ROOT", str(tmp_path))
+  for name in ("alpha.py", "beta.py"):
+    (tmp_path / name).touch()
   suite_path = tmp_path / "suite.json"
   suite_path.write_text(
-    json.dumps({"name": "cli_fixture", "paths": list(entries) or [SUITE_ENTRY]}),
+    json.dumps({"name": "cli_fixture", "paths": ["alpha.py", "beta.py::test_case"]}),
     encoding="utf-8",
   )
   return suite_path
 
 
-def _capture_command(monkeypatch) -> list[list[str]]:
-  commands: list[list[str]] = []
+@pytest.mark.parametrize(
+  "flags, marker_args, pytest_args, returncode",
+  [
+    pytest.param([], [], [], 0, id="historical-command"),
+    pytest.param(
+      ["--deselect-marker", "governance_audit"],
+      ["-m", "not (governance_audit)"],
+      [],
+      0,
+      id="single-marker",
+    ),
+    pytest.param(
+      ["--deselect-marker", "governance_audit", "--deselect-marker", " slow or flaky "],
+      ["-m", "not (governance_audit) and not (slow or flaky)"],
+      [],
+      0,
+      id="repeated-markers",
+    ),
+    pytest.param(
+      ["--deselect-marker", "slow or flaky"],
+      ["-m", "not (slow or flaky)"],
+      [],
+      0,
+      id="compound-marker",
+    ),
+    pytest.param(
+      ["--deselect-marker", "governance_audit"],
+      ["-m", "not (governance_audit)"],
+      ["-x", "-m", "governance_audit"],
+      5,
+      id="explicit-override-and-exit-code",
+    ),
+  ],
+)
+def test_cli_invokes_pytest(
+  suite: Path,
+  monkeypatch: pytest.MonkeyPatch,
+  flags: list[str],
+  marker_args: list[str],
+  pytest_args: list[str],
+  returncode: int,
+) -> None:
+  calls = []
 
-  def _fake_run(cmd, **kwargs):
-    commands.append(list(cmd))
-    return subprocess.CompletedProcess(args=cmd, returncode=0)
+  def fake_run(cmd, **kwargs):
+    calls.append((cmd, kwargs))
+    return subprocess.CompletedProcess(args=cmd, returncode=returncode)
 
-  monkeypatch.setattr(run_pytest_suite.subprocess, "run", _fake_run)
-  return commands
-
-
-def test_command_without_deselect_markers_keeps_the_historical_shape() -> None:
-  cmd = run_pytest_suite.build_pytest_command(["alpha.py", "beta.py::test_case"])
-
-  assert cmd == [sys.executable, "-m", "pytest", "-q", "alpha.py", "beta.py::test_case"]
-
-
-def test_single_deselect_marker_becomes_a_negated_marker_expression() -> None:
-  cmd = run_pytest_suite.build_pytest_command(
-    ["alpha.py"],
-    deselect_markers=["governance_audit"],
+  monkeypatch.setattr(run_pytest_suite.subprocess, "run", fake_run)
+  extra = ["--pytest-args", *pytest_args] if pytest_args else []
+  monkeypatch.setattr(
+    sys, "argv", ["run_pytest_suite.py", "--suite", str(suite), *flags, *extra]
   )
 
-  assert cmd == [
-    sys.executable,
-    "-m",
-    "pytest",
-    "-q",
-    "-m",
-    "not (governance_audit)",
-    "alpha.py",
+  assert run_pytest_suite.main() == returncode
+  assert calls == [
+    (
+      [
+        sys.executable, "-m", "pytest", "-q", *marker_args,
+        str(suite.parent / "alpha.py"), f"{suite.parent / 'beta.py'}::test_case",
+        *pytest_args,
+      ],
+      {"cwd": str(suite.parent), "check": False},
+    )
   ]
 
 
-def test_repeated_deselect_markers_combine_with_and() -> None:
-  expression = run_pytest_suite.build_deselect_expression(
-    ["governance_audit", "slow or flaky"]
-  )
+def test_cli_rejects_blank_marker_before_invoking_pytest(
+  suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  def unexpected_run(*args, **kwargs):
+    pytest.fail("invalid CLI arguments must not launch pytest")
 
-  assert expression == "not (governance_audit) and not (slow or flaky)"
-
-
-def test_deselect_expression_parenthesizes_compound_expressions() -> None:
-  # Without the parentheses, "not slow or flaky" would re-select every flaky
-  # test that is not slow, inverting the intended filter.
-  assert run_pytest_suite.build_deselect_expression(["slow or flaky"]) == (
-    "not (slow or flaky)"
-  )
-
-
-def test_deselect_expression_is_empty_when_no_markers_are_requested() -> None:
-  assert run_pytest_suite.build_deselect_expression([]) == ""
-
-
-def test_pytest_args_stay_after_the_suite_paths() -> None:
-  cmd = run_pytest_suite.build_pytest_command(
-    ["alpha.py"],
-    deselect_markers=["governance_audit"],
-    pytest_args=["-x", "-m", "governance_audit"],
-  )
-
-  assert cmd[-3:] == ["-x", "-m", "governance_audit"]
-  assert cmd.index("not (governance_audit)") < cmd.index("alpha.py")
-
-
-def test_parse_args_defaults_to_no_deselect_markers(monkeypatch) -> None:
+  monkeypatch.setattr(run_pytest_suite.subprocess, "run", unexpected_run)
   monkeypatch.setattr(
-    sys,
-    "argv",
-    ["run_pytest_suite.py", "--suite", "tests/smoke/ci_smoke_suite.json"],
-  )
-
-  args = run_pytest_suite.parse_args()
-
-  assert args.deselect_markers == []
-
-
-def test_parse_args_collects_repeated_deselect_markers(monkeypatch) -> None:
-  monkeypatch.setattr(
-    sys,
-    "argv",
-    [
-      "run_pytest_suite.py",
-      "--suite",
-      "tests/smoke/ci_smoke_suite.json",
-      "--deselect-marker",
-      "governance_audit",
-      "--deselect-marker",
-      " slow ",
-    ],
-  )
-
-  args = run_pytest_suite.parse_args()
-
-  assert args.deselect_markers == ["governance_audit", "slow"]
-
-
-def test_parse_args_rejects_a_blank_deselect_marker(monkeypatch) -> None:
-  monkeypatch.setattr(
-    sys,
-    "argv",
-    [
-      "run_pytest_suite.py",
-      "--suite",
-      "tests/smoke/ci_smoke_suite.json",
-      "--deselect-marker",
-      "   ",
-    ],
+    sys, "argv", ["run_pytest_suite.py", "--suite", str(suite), "--deselect-marker", "   "]
   )
 
   with pytest.raises(SystemExit) as excinfo:
-    run_pytest_suite.parse_args()
-
+    run_pytest_suite.main()
   assert excinfo.value.code == 2
-
-
-def test_main_without_the_flag_runs_pytest_without_a_marker_filter(
-  tmp_path: Path,
-  monkeypatch,
-) -> None:
-  suite_path = _write_suite(tmp_path)
-  commands = _capture_command(monkeypatch)
-  monkeypatch.setattr(
-    sys,
-    "argv",
-    ["run_pytest_suite.py", "--suite", str(suite_path)],
-  )
-
-  assert run_pytest_suite.main() == 0
-  assert len(commands) == 1
-  assert "-m" not in commands[0][3:]
-  assert Path(commands[0][-1]).name == "test_run_pytest_suite_cli.py"
-
-
-def test_main_forwards_the_deselect_expression_to_pytest(
-  tmp_path: Path,
-  monkeypatch,
-) -> None:
-  suite_path = _write_suite(tmp_path)
-  commands = _capture_command(monkeypatch)
-  monkeypatch.setattr(
-    sys,
-    "argv",
-    [
-      "run_pytest_suite.py",
-      "--suite",
-      str(suite_path),
-      "--deselect-marker",
-      "governance_audit",
-    ],
-  )
-
-  assert run_pytest_suite.main() == 0
-  marker_index = commands[0].index("-m", 3)
-  assert commands[0][marker_index + 1] == "not (governance_audit)"
-
-
-def test_main_returns_the_pytest_exit_code(tmp_path: Path, monkeypatch) -> None:
-  suite_path = _write_suite(tmp_path)
-
-  def _fake_run(cmd, **kwargs):
-    return subprocess.CompletedProcess(args=cmd, returncode=5)
-
-  monkeypatch.setattr(run_pytest_suite.subprocess, "run", _fake_run)
-  monkeypatch.setattr(
-    sys,
-    "argv",
-    [
-      "run_pytest_suite.py",
-      "--suite",
-      str(suite_path),
-      "--deselect-marker",
-      "governance_audit",
-    ],
-  )
-
-  assert run_pytest_suite.main() == 5
