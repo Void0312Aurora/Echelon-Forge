@@ -1,0 +1,6 @@
+# Core source, contract, and native Python test dependencies.
+# Resolve with: -c requirements/constraints-smoke.txt
+pytest
+numpy
+gymnasium
+jsonschema

@@ -12,6 +12,7 @@ requires-python = ">=3.10"
 [project.optional-dependencies]
 test = [
   "gymnasium",
+  "jsonschema",
   "numpy",
   "pytest",
 ]
@@ -42,6 +43,7 @@ geometry = [
 ]
 dev = [
   "gymnasium",
+  "jsonschema",
   "numpy",
   "pytest",
   "ruff",
