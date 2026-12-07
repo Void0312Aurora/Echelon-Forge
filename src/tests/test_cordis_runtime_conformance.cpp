@@ -1,7 +1,9 @@
 #include "core/engine/simulation_kernel.h"
+#include "core/interfaces/control_model.h"
 #include "core/engine/default_executable_composition_graph.h"
 #include "runtime/composition/composition_identity.h"
 #include "runtime/composition/composition_json.h"
+#include "runtime/composition/provider_catalog.h"
 #include "runtime/contracts/runtime_composition_projection_contract.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 
@@ -23,6 +25,118 @@
 namespace {
 
 using Json = nlohmann::json;
+namespace composition = runtime::composition;
+namespace contracts = runtime::composition_contracts;
+
+constexpr std::string_view kAlternateControlProviderId = "test.control.alternate";
+constexpr std::string_view kControlServiceKey = "simulation.control.model";
+constexpr std::string_view kTestPluginId = "test.mechanism.provider";
+
+class AlternateControlModel final : public IControlModel {
+  public:
+    void update(flecs::world, flecs::entity, Velocity &, Transform &, const FlightModel &, double,
+                IEnvironmentModel *) override {}
+};
+
+class AlternateControlProviderInstance final : public composition::IProviderInstance {
+  public:
+    void *query_service(std::string_view service_key,
+                        const std::type_info &requested_type) noexcept override {
+        if (service_key != kControlServiceKey || requested_type != typeid(IControlModel)) {
+            return nullptr;
+        }
+        return &model_;
+    }
+
+  private:
+    AlternateControlModel model_;
+};
+
+contracts::CompositionPluginDescriptor alternate_control_plugin_descriptor() {
+    return {
+        std::string(kTestPluginId),
+        "echelon_forge.test_provider",
+        "1.0.0",
+        ">=1.0.0 <2.0.0",
+        {"native"},
+        "truth_affecting_deterministic",
+        {"repository_builtin", "echelon-forge-test-provider", std::nullopt},
+        {},
+        {},
+        "{}",
+    };
+}
+
+class AlternateControlProviderFactory final : public composition::IProviderFactory {
+  public:
+    composition::ProviderFactoryMetadata metadata() const override {
+        composition::ProviderFactoryMetadata value;
+        value.provider_id = std::string(kAlternateControlProviderId);
+        value.plugin_id = std::string(kTestPluginId);
+        value.implementation_version = "1.0.0";
+        value.scope = contracts::CompositionScope::world;
+        value.canonical_configuration_json = "{}";
+        value.plugin = alternate_control_plugin_descriptor();
+        return value;
+    }
+
+    const std::type_info *service_type(std::string_view service_key) const noexcept override {
+        return service_key == kControlServiceKey ? &typeid(IControlModel) : nullptr;
+    }
+
+    composition::ProviderInstanceResult
+    construct(composition::ProviderConstructionContext &) override {
+        return composition::ProviderInstanceResult::success(
+            std::make_unique<AlternateControlProviderInstance>());
+    }
+};
+
+std::string resolved_manifest_with_alternate_control_provider(std::string_view baseline) {
+    Json document = Json::parse(baseline);
+    document.at("manifest").at("plugins").push_back({
+        {"artifact", {{"identity", "echelon-forge-test-provider"},
+                       {"kind", "repository_builtin"}, {"sha256", nullptr}}},
+        {"composition_contract_range", ">=1.0.0 <2.0.0"},
+        {"configuration", Json::object()},
+        {"conflicts", Json::array()},
+        {"determinism_class", "truth_affecting_deterministic"},
+        {"host_support", Json::array({"native"})},
+        {"implementation_id", "echelon_forge.test_provider"},
+        {"plugin_id", kTestPluginId},
+        {"plugin_version", "1.0.0"},
+        {"required_capabilities", Json::array()},
+    });
+    document.at("manifest").at("providers").push_back({
+        {"after_provider_ids", Json::array()},
+        {"cardinality", "one_per_scope"},
+        {"configuration", Json::object()},
+        {"conflicts", Json::array()},
+        {"implementation_version", "1.0.0"},
+        {"offered_services", Json::array({kControlServiceKey})},
+        {"plugin_id", kTestPluginId},
+        {"provider_id", kAlternateControlProviderId},
+        {"required_capabilities", Json::array()},
+        {"required_services", Json::array()},
+        {"restart_policy", "rebuild_scope_generation"},
+        {"scope", "world"},
+        {"teardown_policy", "reverse_dependency_order"},
+    });
+    document.at("provider_construction_order").push_back(kAlternateControlProviderId);
+
+    auto parsed = composition::parse_resolved_composition_json(document.dump());
+    if (!parsed) {
+        throw std::runtime_error("alternate provider manifest did not parse: " +
+                                 parsed.error().code + ": " + parsed.error().detail);
+    }
+    const auto identity = composition::compute_composition_identity(parsed.value());
+    if (!identity) {
+        throw std::runtime_error("alternate provider manifest identity failed: " +
+                                 identity.error().code + ": " + identity.error().detail);
+    }
+    document["requested_manifest_sha256"] = identity.value().requested_manifest_sha256;
+    document["resolved_manifest_sha256"] = identity.value().resolved_manifest_sha256;
+    return document.dump();
+}
 
 std::string read_file(const char *path) {
     std::ifstream stream(path, std::ios::binary);
@@ -439,6 +553,30 @@ int main(int argc, char **argv) {
             return 1;
         }
         kernel.step();
+
+        // P1 bounded extension proof: one additional native owner factory may
+        // coexist with the frozen default executable graph. Its service is
+        // available by the admitted provider/service pair, without creating a
+        // second registry or changing the default FlightControl binding.
+        const auto extended_manifest =
+            resolved_manifest_with_alternate_control_provider(resolved_manifest);
+        SimulationKernel extended_kernel(
+            extended_manifest,
+            {std::make_shared<AlternateControlProviderFactory>()});
+        auto alternate_control = extended_kernel.provider_service<IControlModel>(
+            kAlternateControlProviderId, kControlServiceKey);
+        if (!alternate_control || alternate_control.provider_id() != kAlternateControlProviderId ||
+            alternate_control.scope() != contracts::CompositionScope::world) {
+            std::cerr << "admitted alternate control provider service is unavailable\\n";
+            return 1;
+        }
+        extended_kernel.step();
+        extended_kernel.shutdown();
+        if (alternate_control.valid()) {
+            std::cerr << "alternate provider service handle survived provider shutdown\\n";
+            return 1;
+        }
+
         std::cout << "native projection and low-level manifest conformance passed; providers="
                   << resolved.value().manifest.providers.size()
                   << "; production_generation=" << kernel.world_composition_generation()

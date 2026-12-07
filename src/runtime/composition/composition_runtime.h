@@ -9,6 +9,10 @@
 #include <string_view>
 #include <typeinfo>
 
+namespace runtime::providers {
+class DefaultSimulationComposition;
+}
+
 namespace runtime::composition {
 
 [[nodiscard]] composition_contracts::CompositionValidationResult
@@ -61,6 +65,7 @@ class CompositionRuntime {
   private:
     struct Impl;
     friend class CompositionKernel;
+    friend class runtime::providers::DefaultSimulationComposition;
 
     explicit CompositionRuntime(std::shared_ptr<Impl> impl) noexcept;
 

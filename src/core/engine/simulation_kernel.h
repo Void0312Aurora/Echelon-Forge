@@ -35,6 +35,7 @@
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/composition/provider_catalog.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 
 class IUnitFactory;
@@ -149,6 +150,10 @@ class SimulationKernel {
 
     SimulationKernel();
     explicit SimulationKernel(std::string resolved_manifest_json);
+    SimulationKernel(
+        std::string resolved_manifest_json,
+        std::vector<std::shared_ptr<runtime::composition::IProviderFactory>>
+            additional_provider_factories);
     ~SimulationKernel();
     SimulationKernel(const SimulationKernel &) = delete;
     SimulationKernel &operator=(const SimulationKernel &) = delete;
@@ -192,6 +197,18 @@ class SimulationKernel {
     [[nodiscard]] std::uint64_t world_composition_generation() const noexcept;
     [[nodiscard]] std::array<std::uint64_t, 5> composition_scope_generations() const noexcept;
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
+
+    // Retrieve an explicitly admitted provider/service pair. The returned
+    // handle is generation checked and becomes invalid when its provider is
+    // retired; this does not create a second provider registry.
+    template <typename T>
+    [[nodiscard]] runtime::composition::ServiceHandle<T>
+    provider_service(std::string_view provider_id, std::string_view service_key) const {
+        auto composition_lock = acquire_composition_operation();
+        ensure_active("provider_service");
+        return runtime::composition::ServiceHandle<T>(
+            lookup_composition_provider_service(provider_id, service_key, typeid(T)));
+    }
     [[nodiscard]] std::string realized_cpu_scheduler_topology_json() const;
     [[nodiscard]] runtime::platform_capabilities::ResolvedPlatformSpawnPlan
     resolve_platform_spawn_plan_for_type_name(const std::string &type_name) const;
@@ -386,6 +403,10 @@ class SimulationKernel {
     [[nodiscard]] IGuidanceModel *guidance_model() const noexcept;
     [[nodiscard]] IEngagementEventStore *engagement_event_store() const noexcept;
     [[nodiscard]] IWeaponReleaseService *weapon_release_service() const noexcept;
+    [[nodiscard]] runtime::composition::detail::UntypedServiceHandle
+    lookup_composition_provider_service(std::string_view provider_id,
+                                        std::string_view service_key,
+                                        const std::type_info &requested_type) const noexcept;
 
     flecs::world ecs;
     std::vector<std::pair<std::string, std::string>> installed_system_nodes_;
