@@ -8,12 +8,16 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07` (bounded RFC #458 evidence update)
 
 **Status:** proposed general qualification design; no broader production activation.
-The bounded RFC #458 native reference exception is source-implemented separately
-from qualification projections; fresh-build evidence and P3-P6 signoff are pending
-in the [implementation record](../work/issues/rfc458_native_reference_implementation.md).
+The bounded RFC #458 native reference exception is implemented separately from
+qualification projections. Its `2026-12-07` `p3d` direct native/binding verification
+and recorded formal cost evidence complete bounded P3-P6 engineering delivery.
+Aggregate validation is **not all green**; inherited cross-owner guard debt and
+the original partial summary remain explicit in the
+[implementation record](../work/issues/rfc458_native_reference_implementation.md).
+Broader production owner signoff and this proposed ADR's lifecycle remain separate.
 
 ## Decision
 
@@ -350,8 +354,9 @@ declares persistent thermal/motion/pose/velocity writes. The five non-publishers
 describe scratch as typed packets/read snapshots, with whole-workspace reset at
 `reference_step_reset`; no fictitious persistent scratch writer is introduced.
 Heated-room qualification identifies the exact pinned room child after static
-heater folding, not a seventh native system or an executed parent graph. Catalog
-and projection source presence is not fresh realized-order evidence.
+heater folding, not a seventh native system or an executed parent graph. The
+`p3d` native/binding checks join owner snapshots and actual active pipeline order;
+catalog or projection source presence alone is still not realized-order evidence.
 
 Binding identity hashes supplied parameter bytes. The Python author uses its
 sorted, compact UTF-8 JSON encoder; native parsing checks compact ordered-unique
@@ -381,11 +386,33 @@ No raw binding executes these stages. Manual exact trace/direct execution/clock
 restore and native snapshot/fork remain outside reference admission and fail closed;
 model/state hot replacement is also outside admission.
 
-The preceding Air/Ground measurements and failure checkpoints remain historical
-qualification evidence. They are not fresh reference-profile execution or cost
-results. The next reviewed source freeze/HEI checkpoint is pending; prior failed
-and interrupted attempts remain recorded separately, not aggregate success.
-Native/Python
-tests, scheduler/fault evidence, costs and default-path parity are **pending** in
-the [evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger).
-Neither RFC issue closure nor this source description marks P3-P6 complete.
+The `2026-12-07` `p3d` build verified immutable code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`, source tree
+`99d640f3b019408c2a79597aad40a44713459e3f`. RFC #458 direct native/Python,
+realized-order, publication/time/fault, deterministic and bounded default-path
+regressions passed. They provide fresh evidence for bounded P3-P6 engineering
+delivery: two distinct thermal/drag models, independent parameter/state bindings,
+the exact recursive heated-room child and observable fresh environment inputs.
+No interchangeable second solver behind identical ports is added as a gate.
+Formal shared-process and fresh-process construction/step/memory/throughput runs
+completed successfully, and strict cost-summary checks completed with zero errors.
+The exact evidence remains in the
+[evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger).
+These same-build overhead baselines imply neither algorithm speedup nor an
+arbitrary performance threshold.
+
+Bounded P3-P6 engineering delivery is complete; aggregate validation is **not all
+green**. Isolated pre-implementation and frozen-source runs reproduced the same
+binding-quarantine failures with byte-identical relevant files, establishing
+inherited cross-owner contract/guard debt. Guard rules, allowlists and expected
+counts were not weakened. The original `p3d` summary also remains partial because
+its header selector includes an obsolete nonexistent input, not a native build
+failure; follow-up proof and exact dispositions stay in the ledger. Broader
+production owner admission and the ADR's `proposed` lifecycle are separate.
+Default parity uses frozen identities/registration, same-build entry-point
+comparison and maintained regressions, not an old-binary differential. No
+cross-platform replay, third-party replacement or broad calibration is claimed.
+Documentation-only edits after the frozen code revision are not a rebuilt native
+artifact. Earlier Air/Ground measurements, failed/interrupted HEI attempts and
+the failed cost smoke retain their historical scope; they are not the new `p3d`
+results. Engineering status derives from the recorded evidence, not issue closure.

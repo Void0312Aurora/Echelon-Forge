@@ -12,7 +12,7 @@ Document kind: `standard`
 Lifecycle: `maintained`
 Canonical: `docs/architecture/standards/runtime_composition_baseline.md`
 Owner: `architecture/runtime-composition`
-Last verified: `2026-08-23`
+Last verified: `2026-12-07` (bounded RFC #458 evidence update; original baseline scope retained)
 
 Related authority:
 
@@ -30,12 +30,16 @@ requested/resolved artifacts, revalidated by native C++, and executed only by
 the native runtime. Python is an admitted caller of that native runtime; it is
 not a second simulation owner.
 
-The bounded RFC #458 source implementation adds an explicitly selected
+The bounded RFC #458 implementation adds an explicitly selected
 `builtin.mechanism_reference.v1` reference profile (currently 101/43/3), not a
 replacement maintained default or broader Cordis production admission. Its exact
 generated closed plan reuses the same native owners and backend; see the
 [native reference implementation record](../work/issues/rfc458_native_reference_implementation.md).
-Fresh-build execution and cost evidence for that checkpoint is pending.
+The `2026-12-07` `p3d` checkpoint records fresh direct native/binding verification
+and formal cost evidence, completing the bounded P3-P6 engineering
+delivery. Aggregate validation is **not all green**: inherited cross-owner
+binding-quarantine guard debt and the original partial summary remain explicit
+ledger limitations, not broader production admission.
 Outside this bounded exception, additional profiles/providers, CUDA parity, a
 Node host, external plugin distribution and state-complete replay remain held.
 
@@ -159,8 +163,11 @@ entity-level heterogeneous mechanism selection as the target architecture. This
 section retains the migration direction and records the bounded reference
 exception above. It does not activate a broader production profile, retune
 existing algorithms, cut over the unit database, or extend Cordis profile admission.
-Issue closure is not implementation completion; P3-P6 verification remains pending
-in the [bilingual implementation/evidence record](../work/issues/rfc458_native_reference_implementation.md).
+Bounded P3-P6 engineering delivery is complete on fresh direct verification and
+recorded cost evidence, not issue closure. The
+[bilingual implementation/evidence record](../work/issues/rfc458_native_reference_implementation.md)
+owns detailed results and the inherited aggregate guard disposition;
+broader production admission remains a separate owner decision.
 
 - Runtime Composition admits versioned implementations and shared resources;
   entity materialization selects a resolved mechanism plan from that admitted
@@ -205,7 +212,7 @@ That remains the default/generic validator boundary; only the exact selected
 reference owner now lowers its closed package as described below. The historical
 preflight evidence is not native mechanism execution or P3 completion evidence.
 
-### Bounded reference source boundary (2026-12-07; verification pending)
+### Bounded reference delivery (2026-12-07; p3d direct verification recorded)
 
 - The explicit `builtin.mechanism_reference.v1` closed plan selects the unchanged
   default contribution prefix plus seven reference components and six systems;
@@ -246,12 +253,34 @@ preflight evidence is not native mechanism execution or P3 completion evidence.
 - Manual exact trace/direct-stage/replay-clock paths and native snapshot/fork have
   no reference admission and remain fail-closed. Model/state hot replacement is
   not admitted. Default compatibility behavior and its historical evidence remain
-  frozen; fresh native, binding, parity and cost results must be recorded separately.
+  frozen; the fresh native, binding, bounded default-path parity and cost records
+  retain their own build/workload scope in the implementation ledger.
 
-The next reviewed source/HEI checkpoint is pending. Earlier `p3b` failure,
-`p3c` partial checks/interruption and the failed cost smoke remain historical
-attempts in the [implementation ledger](../work/issues/rfc458_native_reference_implementation.md),
-not aggregate success or accepted metrics for this source.
+The `2026-12-07` `p3d` build verified immutable code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`, source tree
+`99d640f3b019408c2a79597aad40a44713459e3f`. RFC #458 direct gates passed:
+native normal/randomized regressions, composition/admission/execution/facade and
+binding checks, realized topology/qualification, and the selected CTest gates.
+Formal shared-process and fresh-process cost runs completed successfully;
+construction, step, memory and throughput records compare same-build baselines,
+not equivalent-physics speedups or arbitrary acceptance thresholds. Strict
+cost-summary checks completed with zero errors; detailed inputs/results belong in the
+[implementation ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger).
+
+This completes bounded P3-P6 engineering delivery, not an all-green aggregate
+pipeline. Isolated pre-implementation and frozen-source runs reproduced the same
+binding-quarantine failures against byte-identical relevant files; they are
+inherited cross-owner contract/guard debt, not repaired by weakening a guard,
+allowlist or expected count. The original `p3d` summary remains partial, including
+an obsolete nonexistent header-selector input rather than a native build failure;
+follow-up proof and exact dispositions belong in the ledger, not a global pass claim.
+Default parity combines the frozen 94/37/3 identities and registration prefix,
+same-build implicit/explicit entry-point checks, and maintained regressions;
+no old-binary differential, cross-platform replay, third-party replacement or
+broad physical calibration was performed or implied. Subsequent documentation-only
+edits do not constitute a fresh native build. Earlier `p3b` failure, `p3c` partial
+checks/interruption and the failed cost smoke remain historical attempts, not
+results for this code revision. Broader production signoff is still separate.
 
 ### Migration and admission sequence
 

@@ -8,11 +8,14 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/typed_mechanism_ports_adr.md`
 Owner: `architecture/mechanism-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07`（有界 RFC #458 证据更新）
 
 **状态：** 通用资格验证设计仍待评审；不扩大生产启用。RFC #458 的有界原生 reference
-例外独立于 qualification projection 实现；新构建证据及 P3-P6 签字在
-[实现记录](../work/issues/rfc458_native_reference_implementation.zh.md)中仍为 pending。
+例外独立于 qualification projection 实现，`2026-12-07` `p3d` 直接 native/binding 验证及
+已记录正式成本证据完成有界 P3-P6 工程交付。aggregate 验证**并非全绿**；继承的跨 owner
+guard 债务及原始 partial summary 见
+[实现记录](../work/issues/rfc458_native_reference_implementation.zh.md)。更广生产 owner
+签字与本 ADR 的 proposed 生命周期分别处理。
 
 ## 决策
 
@@ -212,8 +215,9 @@ wrapper 的 closed-plan overload 用于 metadata inspection；机制业务执行
 只有 `reference.publish.v1` 声明持久 thermal/motion/pose/velocity write；五个非 publisher
 用 typed packet/read snapshot 描述 scratch，在 `reference_step_reset` 重置完整 workspace，
 不虚构持久 scratch writer。heated-room qualification 在静态折叠 heater 后标识精确 pinned
-room child，不虚构第七个原生 system 或已执行的 parent graph。catalog/projection 源码存在
-不等于新的 realized-order 证据。
+room child，不虚构第七个原生 system 或已执行的 parent graph。`p3d` native/binding 检查已
+join owner snapshot 和实际 active pipeline order；仅有 catalog/projection 源码仍不等于
+realized-order 证据。
 
 binding identity 对传入参数字节计算 hash。Python author 使用自身的 sorted、compact UTF-8
 JSON encoder；native parse 检查 compact ordered-unique object 及允许的有限 model number，
@@ -236,8 +240,23 @@ child/query 故障；kernel 在 `progress` 后抛入既有 batch fault fence，r
 raw binding 不执行这些 stage。manual exact trace/direct execution/clock restore 和 native
 snapshot/fork 尚未获得 reference 准入，保持 fail-closed；model/state 热替换也在准入之外。
 
-前文 Air/Ground 实测和 failure 检查点保留为历史资格证据，不是新 reference profile 的执行
-或成本结果。下一次经评审 source freeze/HEI 检查点仍 pending；此前失败及中断的尝试单独保留，
-不是 aggregate success。native/Python test、scheduler/fault 证据、
-成本和默认路径 parity 在[证据账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)
-中均为 **pending**。RFC issue closed 和这份源码说明均不表示 P3-P6 完成。
+`2026-12-07` 的 `p3d` 构建验证了不可变 code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`，source tree 为
+`99d640f3b019408c2a79597aad40a44713459e3f`。RFC #458 直接 native/Python、实际顺序、
+publication/time/fault、确定性及有界默认路径回归已通过，为有界 P3-P6 工程交付提供新构建实证：
+thermal/drag 两个不同模型、独立参数/状态绑定、精确递归 heated-room child 及可观察的新鲜环境
+输入。不额外增加同端口可互换第二 solver 门槛。正式 shared-process 与 fresh-process 的
+construction/step/memory/throughput 运行均成功完成，strict cost-summary 检查已完成且零错误；
+精确证据归入[证据账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)。
+这些同 build overhead 基线不表示算法 speedup 或任意性能阈值。
+
+有界 P3-P6 工程交付已完成；aggregate 验证**并非全绿**。隔离的实现前 baseline 与冻结源码
+运行在相关文件 byte-identical 的条件下复现相同 binding-quarantine 失败，确认为继承的跨
+owner contract/guard 债务；未放宽 guard、allowlist 或预期数量。原始 `p3d` summary 还因
+header selector 包含已不存在的旧输入而保持 partial，并非 native build 失败；补充 proof 和
+精确处置留在账本。更广生产 owner 准入及 ADR 的
+`proposed` 生命周期分别处理。default parity 依赖冻结 identity/注册、同 build 入口比较及
+maintained 回归，不是旧二进制差分。未宣称跨平台 replay、第三方替换或广泛标定。冻结 code
+revision 后的仅文档修改不构成重建 native artifact。此前 Air/Ground 实测、失败/中断的 HEI
+尝试及失败 cost smoke 保留各自历史范围，不是新的 `p3d` 结果。工程状态来自记录的实证，
+而非 issue closed。

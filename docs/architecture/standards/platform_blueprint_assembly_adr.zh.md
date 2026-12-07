@@ -8,11 +8,14 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/platform_blueprint_assembly_adr.md`
 Owner: `architecture/content-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07`（有界 RFC #458 证据更新）
 
 **状态：** 待评审的资格验证设计；旧 unit JSON 和 native materialization 仍是权威。
 RFC #458 的有界原生 reference 例外复用同一 typed request 和 factory，不切换 database。
-其源码边界及 pending 的新构建证据[单独记录](../work/issues/rfc458_native_reference_implementation.zh.md)。
+其 `2026-12-07` `p3d` 直接验证及已记录正式成本证据完成有界 P3-P6 工程交付，并
+[单独记录](../work/issues/rfc458_native_reference_implementation.zh.md)。aggregate 验证**并非全绿**；
+继承的跨 owner guard 债务及原始 partial summary 仍为账本限制，与更广生产 owner 签字及本 ADR 的
+proposed 生命周期分别处理。
 
 采用可选的平台蓝图/组装 authoring 投影，并将其编译到现有 `UnitDefinition`、
 `CapabilityBundle` 与 `ResolvedPlatformSpawnPlan` 契约；受限的
@@ -286,7 +289,7 @@ internal governance（`--changed-from origin/main`）输出
 准入证据。有界证明须覆盖同一 world 中两种非交战异构选择、独立状态、配置绑定及失败时无部分发布。
 在 parity 与 caller 迁移证明足以退役旧路径前，维持旧默认行为。
 
-### ReferencePhysicsBody owner 准入（源码检查点；证据 pending）
+### ReferencePhysicsBody owner 准入（p3d 有界交付证据已记录）
 
 当前有界原生路径显式选择精确 generated `builtin.mechanism_reference.v1` closed plan
 （101 个 component / 43 个 resolved-system / 3 个 kernel-system contribution）。维护中的
@@ -297,8 +300,8 @@ selected contribution view 拥有注册、executable graph hashing 和 facade ev
 
 混合 profile 实例化使用统一 selected registry bootstrap：原样 default component/system、
 共同 state-transfer reflection、既有 `SimObject` cleanup tag 均在 reference-only 类型之前。
-`SimObject` 不是新增 component contribution。两种构造顺序与真实 motion spawn/step 均为
-regression target；default world kinematics 检查避免隐式注册 reference 类型。episode reset
+`SimObject` 不是新增 component contribution。两种构造顺序与真实 motion spawn/step 均已通过
+新构建直接回归；default world kinematics 检查避免隐式注册 reference 类型。episode reset
 保留 composition/provider scope，即便 batch generation 推进；destroy/regrow 才创建新 scope
 instance，而非仅 reset。
 
@@ -344,13 +347,28 @@ native world export/restore 有显式 profile gate。scenario serialization 则�
 `restore_scenario_settings` 没有对应 profile gate，仅恢复自身 environment/tuning payload。
 这些更窄的 surface 均不构成 reference state-complete replay。
 
-共同 default 构造路径及未使用 registry/provider validation helper 退役属于源码清理，不是
-算法 retuning 或 P6 迁移完成。仍被使用的 default component fixture helper 保名并委托，
+共同 default 构造路径及未使用 registry/provider validation helper 退役支撑有界 P6 整合，
+不调整算法。parity 由冻结 identity/注册、同 build 显式/隐式入口对照及 maintained 回归共同
+支撑，不仅凭共同构造，更不是旧二进制差分。仍被使用的 default component fixture helper 保名并委托，
 partial registration helper 留在 internal，而不是平行 factory 路径。
 
+`2026-12-07` 的 `p3d` 构建验证了不可变 code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`，source tree 为
+`99d640f3b019408c2a79597aad40a44713459e3f`。RFC #458 直接 native、Python binding、
+owner preflight/materialization、异构/递归/环境、publication/fault 及有界默认路径回归已通过；
+正式 shared-process 与 fresh-process construction/step/memory/throughput 运行均成功完成。
+这些记录完成有界 P3-P6 工程交付；
 [实现/证据账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)
-中的新 native、Python binding、parity 及 construction/step/memory/throughput 结果均为
-**pending**，等待下一次经评审 source/HEI 检查点。此前失败及中断的 HEI 尝试和失败的 cost smoke
-仅保留为历史记录，不形成被接受 metric。前文 #293/#236 benchmark 仅保留为原构建/fixture 的历史
-证据，不是本次 reference 实现结果。不 retune 默认算法，不切换生产 database，不扩大 Cordis
-profile 准入。RFC issue closed 不表示 P3-P6 完成；这些 ADR 继续 proposed，等待 owner 评审。
+已记录 strict cost-summary 检查完成且零错误。同 build overhead 比较不是等价物理 workload
+的 speedup 或任意接受阈值。
+
+aggregate 验证**并非全绿**。隔离的实现前 baseline 与冻结源码运行在相关文件 byte-identical
+的条件下复现相同 binding-quarantine 失败；归类为继承的跨 owner contract/guard 债务，未通过
+放宽 guard、allowlist 或预期数量强行变绿。原始 `p3d` summary 也仍为 partial：header
+selector 包含已不存在的旧输入，并非 native build 失败；补充 proof 和精确处置留在账本。
+更广生产准入与显式 owner 签字分别处理，
+这些 ADR 继续 `proposed`。未宣称旧二进制差分、跨平台 replay、第三方替换或广泛物理标定。
+冻结 code revision 后的仅文档修改不代表重建 native artifact。此前失败/中断 HEI 尝试及失败
+cost smoke 仅保留为历史记录，不是新 `p3d` metric；前文 #293/#236 benchmark 也保留原
+build/fixture 范围。这项工程交付及 RFC issue closed 均不引发默认算法 retuning、生产 database
+切换或更广 Cordis profile 准入。

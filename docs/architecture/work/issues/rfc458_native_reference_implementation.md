@@ -5,27 +5,35 @@ Language:
 - Chinese companion: [rfc458_native_reference_implementation.zh.md](rfc458_native_reference_implementation.zh.md)
 
 Document kind: `implementation-checkpoint`
-Lifecycle: `in-progress`
+Lifecycle: `implementation-complete`
 Canonical: `docs/architecture/work/issues/rfc458_native_reference_implementation.md`
 Owner: `architecture/runtime-composition` with mechanism/content/runtime owners
-Source review: `2026-12-07`, current worktree; not a fresh-build verification date
+Source review and bounded HEI evidence: `2026-12-07`; built source identity is pinned below
 
 ## Status and authority
 
-This record describes the current source boundary for
-[RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458), not completed
-P3-P6 admission or measured results. The next reviewed source freeze and HEI
-checkpoint (`p3d`) are pending; `57067f8c2` is a historical build target, not the
-current verification identity. Native execution, bindings, compatibility and costs below are
-**pending**. A closed RFC issue is not implementation completion or owner signoff.
-Do not promote source tests, old binaries or historical qualification measurements
-to evidence for this implementation.
+The bounded P3-P6 engineering delivery for
+[RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) is complete:
+the explicitly admitted reference package now has fresh native/binding execution,
+maintained default-path regression evidence and recorded construction, step,
+memory and throughput observations. This is **not broader production admission or
+owner signoff**, nor an all-green aggregate qualification claim. The original
+`p3d` runner finished with exit 1: 119 of 120 stages returned zero, while guard 52
+retained two inherited Ground binding failures. Its header selector also requested
+one nonexistent object; read-only supplemental evidence documents the correct TU.
+Both findings remain visible below and in the unmodified raw archive.
+
+The [portable evidence manifest](rfc458_native_reference_evidence_manifest.json)
+retains frozen identities, command/log hashes, stage observations and all 38 cost
+rows. The native build is source `4401e4941f99b762629b4968d821cc20b9327d80`, not a
+later documentation-only commit. A closed RFC issue, static validator or agent
+report never substitutes for the still-separate broader-production owner decision.
 
 Historical attempts remain separate: `p3b` failed; `p3c` recorded 77 staged checks
 (70 green, 7 red) before a `BrokenPipe` interruption. Its cost smoke also failed
 and produced no accepted formal metrics. These partial records do not verify the
-current source or close a phase. The next source/build identity and final
-native/binding/cost records must be recorded before changing the pending gates.
+current source or close a phase. `57067f8c2` remains a historical build target;
+only the separately identified `p3d` evidence supports the bounded disposition here.
 
 The coordinated standards remain authoritative:
 [runtime composition baseline](../../standards/runtime_composition_baseline.md),
@@ -79,8 +87,8 @@ shrunk and recreated, or reset. `reset_batch` advances the batch generation but
 retains each world's composition/provider scope: equal composition evidence
 hashes and `world_instances` before/after reset are expected. Shrink/destruction
 and regrowth instead create new provider-scope instance IDs. Zero-world evidence
-still reports no realized worlds. The source includes coverage for these
-boundaries; fresh execution is pending.
+still reports no realized worlds. These boundaries passed in the fresh reference
+facade and full composition-evidence runs recorded below.
 There is no new interpreter, mechanism dispatcher, scheduler, provider scope,
 schema/implementation registry, or second execution owner. Python only authors
 data and invokes the maintained native facade; a raw-world binding/callback is
@@ -103,8 +111,9 @@ The raw execution fixture uses the same complete bootstrap and disables unrelate
 installed tasks, retaining the real phase chain. Mixed-profile tests exercise both
 construction orders, destruction/recreation and real typed motion spawn/step.
 Default-world kinematics checks guard by admitted profile before any reference
-`has<T>` lookup, avoiding implicit reference-type registration. These source
-regressions still require fresh aggregate HEI verification.
+`has<T>` lookup, avoiding implicit reference-type registration. These regressions
+passed in both normal and randomized full composition-evidence runs; the separate
+inherited architecture failure is not converted into a native pass or hidden.
 
 P6 source cleanup removes five unused default registry helpers
 (`default_component_contributions`, `default_system_contributions`,
@@ -114,8 +123,10 @@ P6 source cleanup removes five unused default registry helpers
 helpers are implementation-internal. The still-used
 `register_default_component_contributions` keeps its name for 13 native fixture
 files and delegates to the selected default component helper, not a duplicate
-registration loop. This cleanup and shared default construction do not retune
-algorithms or establish P6 parity, cost acceptance or phase completion.
+registration loop. This cleanup does not retune algorithms. Shared-entry parity,
+fresh maintained normal/randomized regressions and same-build cost records jointly
+support bounded P6 consolidation; no old-binary differential or production cutover
+is claimed.
 
 This remains exact-artifact native lowering. The bounded six-node qualification
 bridge described below does not admit arbitrary authored graphs, arbitrary
@@ -229,8 +240,8 @@ child after static heater folding, not a seventh runtime system or an executed
 parent graph. The binding test obtains detached native catalog DTOs from a
 zero-world batch and realized order from a separately executing facade with the
 same admitted profile; it does not claim that both share one world instance.
-Native catalog freshness and realized order still need the new checkpoint's
-runtime tests; advisory clock declarations alone prove neither.
+The six fresh binding tests include native catalog freshness and realized-order
+checks; advisory clock declarations alone still prove neither.
 
 Source tests compare 16 fixed steps with changing wind after seed-42 reset,
 reversed entity allocation and fresh-kernel construction, keyed by binding rather
@@ -239,8 +250,9 @@ indices and pose/velocity projections exactly. A separate selected-kernel test
 joins the resolved six-node owner mapping to unique installed nodes and filtered
 candidate/active pipeline order. Raw execution tests mutate the environment in
 `PostUpdate` and inspect ready candidates before publish while prior state remains
-visible. These are executable source oracles, not claims that the next aggregate
-HEI run has passed them or that cross-platform floating-point replay is proven.
+visible. These oracles passed in the frozen build's native suites. They are bounded
+same-build deterministic evidence, not cross-platform floating-point replay proof
+or an assertion that every architecture stage is green.
 
 Sampling epoch is `reference_package_step_start_after_post_update`: the sampling
 phase makes fresh `IEnvironmentModel::get_atmosphere_at` queries at each entity's
@@ -309,38 +321,146 @@ restarts episode clock/serial identity; it does not claim rollback of failed wor
 
 ## Verification and cost evidence ledger
 
-Source implementation is not a completed phase gate:
+### Frozen build and artifact identity
 
-| Phase | Source-implemented bounded slice | Fresh HEI evidence / phase decision |
-| --- | --- | --- |
-| P3 | Exact profile/closed-plan admission, factory-owned entity lowering, six Flecs systems and reference publication/fault fence. | **pending** — build, realized topology, equations and fault tests; no P3 completion claim. |
-| P4 | Heterogeneous reference entities in one world, independent parameters/state and spawn placement. | **pending** — native/facade execution and owner review. |
-| P5 | Static recursive heated-room lowering with one publisher; second benign drag consumer; fresh environment input and runtime guards. | **pending** — recursive/consumer qualification, native behavior, costs and owner review. |
-| P6 | Default constructors use the explicit generated default closed-plan path and selected-view registration/hash/evidence. No algorithm retuning or database/Cordis cutover. | **pending** — fresh default-path parity, maintained callers, cost comparison and retirement decision. |
+The [tracked manifest](rfc458_native_reference_evidence_manifest.json) is the portable
+record; raw logs, strict summaries and supplemental collections remain local
+ignored artifacts. Its hashes retain their evidence identity even when those
+large archives are not distributed with the repository.
 
-Update this table only from a fresh build of the reviewed source, keeping old
-checkpoint records intact. At this source review every row is **pending**;
-no pass count, speedup, cost or P3-P6 completion is inferred.
+| Anchor | Recorded value |
+| --- | --- |
+| Built source / tree | `4401e4941f99b762629b4968d821cc20b9327d80` / `99d640f3b019408c2a79597aad40a44713459e3f` |
+| Source manifest | 3,302 tracked files; recomputed SHA-256 `fe5303a09e231d3f645e2ac40d3d4f27e4c7318a2e3c4da1bd315c077a21c16b`; before/after identical |
+| Source/main checkout integrity | Before/after source status empty; main-checkout status unchanged (not a claim the unrelated main checkout was clean) |
+| Build | Linux x86-64, GNU C++ 15.2.0, CMake 4.2.3, Ninja, Release; all 12 requested targets built with `--clean-first` |
+| Native module | `/home/void0312/Workshop/CMO/.worktrees/458-p3-p6/build-hei-p3-p6/ef_py.cpython-313-x86_64-linux-gnu.so` |
+| Native module SHA-256 | `83ec3f4053cb71b6a875d27afacbd585cf3ebc704b91db57f3d66c5cfd3d58c6`; identical in provenance and all formal cost reports |
+| Original run archive SHA-256 | `4a8d09a011409486f5a4b772d5aaf9f96c71745e3d518688e119bf77e7686f19` |
+| Original run outcome | 120 stages, 119 return-code zero, 1 nonzero, completion exit 1, no fatal exception; strict qualification summary **partial**, independent formal-cost summary **complete** |
 
-| Evidence item | Required record / source coverage | Current status |
-| --- | --- | --- |
-| Source/build identity | Commit plus dirty diff/artifact digests, host/compiler/options, fresh build directory and build log. | **pending — next source freeze / HEI checkpoint `p3d` not yet recorded** |
-| Generated freshness/identity | Graph, reference composition/closed-plan freshness checks; default artifact diff; complete native graph pins. | **pending** |
-| P3 exact selection/topology | [Composition tests](../../../../src/tests/test_mechanism_reference_composition.cpp): default prefix, 94/37/3 vs 101/43/3, exact manifest rejection, graph hash and installed topology. | **pending — tests present, execution unverified** |
-| P3 owner preflight/materialization | [Admission tests](../../../../src/tests/test_reference_physics_admission.cpp): binding/parameter/hash faults, unique footprint, no serial/entity mutation on expected failure, replacement guards. | **pending — tests present, execution unverified** |
-| P3/P4/P5 runtime semantics | [Execution tests](../../../../src/tests/test_reference_physics_execution.cpp): fresh environment, independent state/parameters, equations, guards, validate-all publication and child faults. | **pending — tests present, execution unverified** |
-| P4/P5 facade/native fault fence | [Facade tests](../../../../src/tests/test_reference_physics_facade.cpp): explicit closed-plan selection, resize/reset/evidence, default rejection, snapshot gates and batch failure. | **pending — tests present, execution unverified** |
-| Python author → native facade | [Binding tests](../../../../tests/runtime/bindings/test_reference_physics_facade_bindings.py), native module absolute path/source-build identity and load freshness. | **pending — tests present, fresh module unverified** |
-| P1/P2 authoring qualification | [Reference authoring tests](../../../../tests/architecture/mechanisms/test_reference_physics.py), including complete graph/composite/parameter identity. | **pending for this source checkpoint** |
-| P6 default common-path parity | Default ctor versus explicit generated default closed plan; unchanged identity, behavior, publication/fault contract and maintained caller regressions. | **pending** |
-| Construction cost | Same-build default/reference, worlds/entities/parameter variants, warmup/repetitions, distribution and absolute times. | **pending — no measurements** |
-| Step cost and throughput | Fixed scenario/dt/entity/world counts, backend/thread policy, distributions, absolute per-step and entity/world throughput. | **pending — no measurements** |
-| Memory | Same workload/build, measurement method, baseline/reference and incremental model/workspace/plan overhead. | **pending — no measurements** |
-| Owner/phase disposition | Reviewed evidence links and individual P3/P4/P5/P6 gate decisions by the relevant owners; neither issue status nor an agent report substitutes for signoff. | **pending — no completion claim** |
+The post-run host record reports two Xeon E5-2696 v4 sockets, 44 physical cores /
+88 logical CPUs. It is a later metadata snapshot, not a timing-period load,
+frequency or affinity measurement. Later doc-only revisions do not change which
+source/module was built and measured.
 
-Evidence update fields: `source_revision = pending (next reviewed freeze / p3d)`, `dirty_diff_digest = pending`,
-`HEI_build_identity = pending`, `native_module_path = pending`,
-`commands_and_logs = pending`, `test_counts = pending`, `cost_artifacts = pending`,
-`owner_decisions = pending`. Replace only the corresponding fields/rows after
-verification and synchronize the Chinese companion; do not erase historical
-Air/Ground/blueprint or preflight evidence.
+### Observed execution, with overlaps explicit
+
+| Stage | Observed result |
+| --- | --- |
+| Native reference admission | 11 test cases / 1,350 assertions passed |
+| Native reference execution | 11 / 141 passed |
+| Native reference facade | 7 / 263 passed |
+| Full composition evidence, normal and randomized | Each 22 / 1,043 passed |
+| Whole native suite, normal and seed-458 randomized | Each 527 / 237,025 passed, with 1 skipped test case |
+| Native world batch | 36 / 697 passed |
+| CTest fast / qualification / release | 3 / 8 / 8 passed; release executable preflight complete |
+| Reference Python binding / typed bindings | 6 / 22 passed |
+| Qualified composition / typed platform parity / blueprint / facade evidence | 22 / 4 / 58 / 5 passed; blueprint had 3 opt-in skips |
+| Generators and architecture guards | Both freshness commands returned zero; 63 of 64 guard stages returned zero, including reference authoring and native manifest qualification |
+| Suite/CI/test-system regression and audits | Three runner-test stages and three audits returned zero |
+
+These are **overlapping stage observations, not unique test totals**. Repeated
+normal/random, filtered/full, standalone/CTest and pytest selections intentionally
+overlap; native assertion counts also vary by fixture repetitions. The raw stage
+commands and parsed counts remain in the manifest, not a manufactured aggregate
+coverage score.
+
+### Preserved failure and supplemental audit evidence
+
+Guard 52 reported **2 failed, 7 passed**: the maintained binding surface contains
+`get_ground_infantry_endurance_state`, `get_ground_infantry_work_sample` and
+`has_ground_infantry_endurance`, and the broad-surface count is correspondingly
+three above its pinned value. This debt originates in Ground change
+`b4eb9a1cc90b1f6c03630aa76505dc58b7f9fd7e`, not this reference slice.
+The [isolated baseline replay](../../../../artifacts/hei-preflight/guard52-baseline/comparison.json)
+uses source-only bundles at `b84d717c1737ce06543b2b88b6ac3c080695774c` and the frozen
+`4401e4941…` source under the same Python 3.12.4 / pytest 7.4.3 environment. Both
+reproduce the same 2 failures / 7 passes; the guard, helper and parsed binding
+source are byte-identical. The maintained binding TU also has no diff for this
+slice. Ground-owner boundary/allowlist review remains **pending**; no guard is
+disabled or declared accepted here.
+
+The original header selector asked for nonexistent
+`bindings_runtime_contracts_platform.cpp.o`; 12 actual selected object dependency
+records were present, and both critical world-batch/runtime-engine
+`stage_node_manifest_registry.h` proofs passed. The
+[read-only supplement](../../../../artifacts/hei-preflight/hei-p3d-supplement/objects-existing.json)
+at `2026-12-07T08:27:50Z` checks the real `bindings_runtime_platform.cpp.o`, whose
+dependency on `platform_capability_contracts.h` is present (`ninja -t deps` rc 0).
+It does not directly include the reference admission header. No other platform TU
+is claimed as additionally inspected. Source remained clean at the frozen SHA and
+the module hash was unchanged; there was no rebuild, benchmark rerun or raw-archive
+rewrite. The strict summary preserves its original missing-object finding.
+
+### RFC §5 acceptance matrix and bounded phase disposition
+
+| §5 item | Bounded evidence and disposition |
+| --- | --- |
+| 1 — Same-world heterogeneity and independent instances | Thermal room, parameter variants, heated room and drag execute together; native numerical/isolation and facade tests passed. **Delivered.** |
+| 2 — Recursive boundary/state/effect/clock contracts | Exact child/hash closure, one publisher, package sampling epoch and existing manifest qualification passed. Advisory clock remains advisory. **Delivered.** |
+| 3 — Pre-publication admission and fault lifecycle | Binding/closure/ownership negatives, no reservation/serial mutation on expected rejection, validate-all commit and fault/reset tests passed. **Delivered.** |
+| 4 — Default behavior/provenance and identity | Frozen default artifacts/prefix, same-build implicit/explicit entry parity and full maintained normal/randomized regressions passed. No old-binary differential claimed. **Delivered within supported fixtures.** |
+| 5 — Authored versus realized evidence | Six-node installed/candidate/active order, native DTO qualification, 16-step reset/reordered-allocation/fresh-kernel determinism and pre-publish state/epoch probes passed. Python graph validity alone is not native proof. **Delivered.** |
+| 6 — Construction/step/memory/throughput | 19 shared-process plus 19 fresh-case-process measurements, preserved identities/settings and untimed memory observations. **Recorded**, diagnostic with no thresholds. |
+| 7 — Single authority/factory and retirement | Existing factory/kernel/catalog remain owners, shared default path and unused-API retirement verified; live fixture delegates retained. **Delivered.** |
+| 8 — Broader production admission | Exact bounded profile only; no general graph dispatch, third-party replacement, replay/snapshot, database/Cordis cutover or CUDA parity promotion. **Owner signoff remains pending.** |
+
+| Phase | Engineering disposition from this evidence |
+| --- | --- |
+| P3 | **Complete, bounded**: native lowering/admission, installed/active order, publication and fault behavior executed. |
+| P4 | **Complete, bounded**: thermal and drag are two distinct benign models/domains, with same-world heterogeneity, independent variants and one composite; no extra same-port solver requirement is invented. |
+| P5 | **Complete, bounded**: explicit fresh environment dependency, package sampling epoch and configuration/state ownership executed and documented. |
+| P6 | **Complete, bounded**: shared admitted default construction, unchanged frozen identity/prefix, maintained normal/randomized regressions, retired redundant helpers and recorded cost baseline. |
+
+This engineering disposition does not turn the original exit-1 run into all-green
+qualification or sign for production owners. Broader admission, Ground debt
+disposition and any formal performance acceptance remain separate owner decisions.
+
+### Recorded diagnostic costs
+
+All 38 rows use one world, one requested/effective worker thread,
+`cpu_exact.reference` / `builtin.backend.flecs_cpu`, seed 458 and `dt=0.05 s`.
+Each case has three repeats, each with 20 warmups and 200 timed `step_batch` calls
+(600 timed calls/case). Five memory-only steps run separately after timing.
+The 19 pairs per mode cover two empty profiles, Facility/room/room-variants/drag/
+heated-room at 1/32/256 entities per world, and mixed room/drag at 32/256.
+
+Numbers below are medians of existing repeat statistics, not pooled quantiles;
+construction/setup/step columns are microseconds. Full settings, repeat anchors,
+per-report SHA-256 and all rows are in the [tracked manifest](rfc458_native_reference_evidence_manifest.json).
+
+| Process | Case | Entities/world | Construct µs | Typed setup µs | Step p50 µs | Step p95 µs | World steps/s | Entity steps/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| shared | default.empty | 0 | 134710.452 | 10.657 | 1.002 | 1.026 | 992851.469 | — |
+| shared | reference.empty | 0 | 149035.943 | 9.556 | 15.444 | 16.646 | 62260.046 | — |
+| shared | default.facility | 256 | 132887.419 | 14142.571 | 372.747 | 390.587 | 2064.598 | 528537.058 |
+| shared | reference.room | 256 | 148914.303 | 8843.093 | 150.158 | 156.749 | 6593.418 | 1687914.944 |
+| shared | reference.room_variants | 256 | 148611.134 | 10182.744 | 150.506 | 157.710 | 6570.542 | 1682058.764 |
+| shared | reference.drag | 256 | 148816.979 | 8718.126 | 194.071 | 200.658 | 5108.688 | 1307824.021 |
+| shared | reference.mixed | 256 | 148896.792 | 8985.445 | 174.816 | 181.857 | 5671.043 | 1451786.936 |
+| shared | reference.heated_room | 256 | 149062.441 | 8464.002 | 149.553 | 156.133 | 6636.289 | 1698889.941 |
+| fresh case | default.empty | 0 | 134591.365 | 10.469 | 1.012 | 1.081 | 976266.950 | — |
+| fresh case | reference.empty | 0 | 151045.213 | 9.495 | 15.381 | 15.616 | 64648.366 | — |
+| fresh case | reference.mixed | 256 | 162010.963 | 9919.541 | 176.844 | 195.437 | 5560.932 | 1423598.684 |
+
+Facility has existing sensor/data-link/health components unlike ReferencePhysicsBody;
+these are same-build construction/system-overhead baselines, not equal-physics
+workloads, an old/new binary comparison or algorithm speedup. No threshold is applied.
+
+Memory passes are untimed and include allocator/page/cache effects; fresh case
+means one invocation per case/count, not a cold process per repeat/memory pass.
+For 256 entities the recorded shared and isolated typed-setup RSS delta is 0 B;
+that **does not mean zero native allocation or zero entity memory**. Python-traced
+setup delta is 29,043 B for room/drag/mixed/heated-room, versus 875 B for Facility;
+room-variants is 29,955 B shared / 29,896 B isolated. Isolated heated-room/mixed
+construction RSS deltas are 286,720 / 344,064 B. Tracemalloc describes Python only;
+RSS is inclusive process memory, and `ru_maxrss` is process-cumulative. These
+observations do not isolate exact native model/workspace allocation sizes.
+
+All cost reports declare `diagnostic_non_authoritative`, `thresholds=null`, the
+same frozen source/module/plan/source-file digests and healthy timed repeats.
+The pinned benchmark also checks health during its untimed memory path; that
+health check is implied by successful report/stage completion, not fabricated as
+a separately logged Boolean. Historical Air/Ground/blueprint and `p3b`/`p3c`
+records retain their original scope and are not overwritten by this ledger.

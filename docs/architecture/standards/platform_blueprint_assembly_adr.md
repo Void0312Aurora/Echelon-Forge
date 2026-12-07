@@ -8,13 +8,17 @@ Document kind: `standard`
 Lifecycle: `proposed`
 Canonical: `docs/architecture/standards/platform_blueprint_assembly_adr.md`
 Owner: `architecture/content-contracts`
-Last verified: `2026-12-03`
+Last verified: `2026-12-07` (bounded RFC #458 evidence update)
 
 **Status:** proposed qualification design; legacy unit JSON and native
 materialization remain authoritative.
 The bounded RFC #458 native reference exception uses the same typed request and
-factory, not a database cutover. Its source boundary and pending fresh-build
-evidence are recorded [separately](../work/issues/rfc458_native_reference_implementation.md).
+factory, not a database cutover. Its `2026-12-07` `p3d` direct verification and
+recorded formal cost evidence complete bounded P3-P6 engineering delivery,
+recorded [separately](../work/issues/rfc458_native_reference_implementation.md).
+Aggregate validation is **not all green**; inherited cross-owner guard debt and
+the original partial summary remain ledger limitations, separate from broader
+production owner signoff and this proposed ADR's lifecycle.
 
 ## Decision
 
@@ -408,7 +412,7 @@ exercise two benign heterogeneous selections in one world, separate state,
 configuration binding, and failure before partial publication. Maintain the
 legacy default path until parity and caller migration justify retirement.
 
-### ReferencePhysicsBody owner admission (source checkpoint; evidence pending)
+### ReferencePhysicsBody owner admission (p3d bounded delivery evidence recorded)
 
 The current bounded native path explicitly selects the exact generated
 `builtin.mechanism_reference.v1` closed plan (101 component / 43 resolved-system /
@@ -424,8 +428,8 @@ Mixed-profile materialization uses the unified selected registry bootstrap:
 unchanged default components/systems, common state-transfer reflection, then the
 existing `SimObject` cleanup tag precede reference-only types. `SimObject` is not
 an extra component contribution. Both construction orders and real motion
-spawn/step are regression targets; default worlds avoid implicit reference-type
-registration during kinematics checks. Episode reset preserves composition and
+spawn/step passed the fresh direct regressions; default worlds avoid implicit
+reference-type registration during kinematics checks. Episode reset preserves composition and
 provider scopes even as batch generation advances; destruction/regrowth, not
 reset alone, creates a fresh scope instance.
 
@@ -484,16 +488,36 @@ profile gate and only restores its environment/tuning payload. None of these
 narrower surfaces establishes reference state-complete replay.
 
 Shared default construction and retirement of unused registry/provider validation
-helpers are source cleanup, not algorithm retuning or completed P6 migration.
+helpers support bounded P6 consolidation without algorithm retuning. Parity rests
+on frozen identities/registration, same-build implicit/explicit entry-point checks
+and maintained regressions, not common construction alone or an old-binary
+differential.
 The still-consumed default component fixture helper retains its delegating name;
 partial registration helpers are internal rather than a parallel factory path.
 
-The [implementation/evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger)
-retains fresh native, Python-binding, parity and construction/step/memory/throughput
-results as **pending** for the next reviewed source/HEI checkpoint. Earlier failed
-and interrupted HEI attempts and the failed cost smoke remain historical records,
-not accepted metrics. The historical
-#293/#236 benchmarks above remain evidence for their original build and fixtures,
-not this reference implementation. There is no default algorithm retuning,
-production database cutover or broader Cordis profile admission. RFC issue closure
-does not certify P3-P6 completion; these ADRs remain proposed pending owner review.
+The `2026-12-07` `p3d` build verified immutable code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`, source tree
+`99d640f3b019408c2a79597aad40a44713459e3f`. RFC #458 direct native, Python-binding,
+owner preflight/materialization, heterogeneous/recursive/environment, publication/
+fault and bounded default-path regressions passed. Formal shared-process and
+fresh-process construction/step/memory/throughput runs completed successfully.
+Together these complete bounded P3-P6 engineering delivery;
+the [implementation/evidence ledger](../work/issues/rfc458_native_reference_implementation.md#verification-and-cost-evidence-ledger)
+records strict cost-summary checks completed with zero errors. Same-build overhead
+comparisons are not equivalent-physics speedups or arbitrary acceptance thresholds.
+
+Aggregate validation is **not all green**. Isolated pre-implementation and frozen-source
+runs reproduced the same binding-quarantine failures with byte-identical relevant
+files; this is inherited cross-owner contract/guard debt. No guard, allowlist or
+expected count was weakened to force a pass. The original `p3d` summary also stays
+partial: its header selector includes an obsolete nonexistent input rather than a
+native build failure. Follow-up proof and exact dispositions remain in the ledger.
+Broader production admission and explicit owner signoff are separate, and these
+ADRs remain `proposed`.
+No old-binary differential, cross-platform replay, third-party replacement or broad
+physical calibration is claimed. Documentation-only changes after the frozen code
+revision do not represent a rebuilt native artifact. Earlier failed/interrupted HEI
+attempts and the failed cost smoke remain historical records, not new `p3d` metrics.
+The #293/#236 benchmarks above likewise retain their original build/fixture scope.
+No default algorithm retuning, production database cutover or broader Cordis profile
+admission follows from this engineering delivery or from RFC issue closure.

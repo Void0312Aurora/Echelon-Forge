@@ -12,7 +12,7 @@ Document kind: `standard`
 Lifecycle: `maintained`
 Canonical: `docs/architecture/standards/runtime_composition_baseline.md`
 Owner: `architecture/runtime-composition`
-Last verified: `2026-08-23`
+Last verified: `2026-12-07`（有界 RFC #458 证据更新；保留原基线范围）
 
 相关权威：
 
@@ -29,11 +29,14 @@ Last verified: `2026-08-23`
 重新校验并仅由原生 runtime 执行。Python 是该原生 runtime 的已接受 caller，不是第二个
 仿真 owner。
 
-RFC #458 的有界源码实现新增显式选择的 `builtin.mechanism_reference.v1` reference
+RFC #458 的有界实现新增显式选择的 `builtin.mechanism_reference.v1` reference
 profile（当前 101/43/3），不是替换维护中默认值，也不是更广 Cordis 生产准入。其精确 generated
 closed plan 复用同一原生 owner 和 backend，详见
 [原生 reference 实现记录](../work/issues/rfc458_native_reference_implementation.zh.md)。
-该检查点的新构建执行及成本证据均为 pending。除这个有界例外外，更多 profile/provider、
+`2026-12-07` 的 `p3d` 检查点已记录新构建直接 native/binding 验证及正式成本证据，
+完成有界 P3-P6 工程交付。aggregate 验证**并非全绿**：继承的跨 owner binding-quarantine
+guard 债务及原始 partial summary 仍为账本明确限制，不构成更广生产准入。
+除这个有界例外外，更多 profile/provider、
 CUDA parity、Node host、外部 plugin distribution 和 state-complete replay 继续 held。
 
 ## 权威链
@@ -133,8 +136,9 @@ P8 closure record 是
 [RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) 将实体级异构
 机制选择确定为目标架构。本节保留迁移方向，并记录上文有界 reference 例外；不启用更广生产
 profile，不 retune 既有算法，不切换 unit database，也不扩大 Cordis profile 准入。
-issue closed 不代表实现完成；P3-P6 验证在
-[双语实现/证据记录](../work/issues/rfc458_native_reference_implementation.zh.md)中仍为 pending。
+有界 P3-P6 工程交付依据新构建直接验证及已记录成本证据完成，而非依据 issue closed。
+[双语实现/证据记录](../work/issues/rfc458_native_reference_implementation.zh.md)负责详细结果
+及继承的 aggregate guard 处置；更广生产准入仍是独立 owner 决策。
 
 - Runtime Composition 准入带版本的实现及共享资源；实体实例化从已准入集合选择解析后的机制计划。
   Profile 是预设组合，不是所有合法计划的穷举。
@@ -165,7 +169,7 @@ capability 对照不证明内容摘要对应当前已加载的原生 definition�
 该预检检查点的非空机制绑定保持 fail-closed。默认/通用 validator 仍保留此边界；只有精确选择
 的 reference owner 现按下文 lowering 其封闭包。历史预检证据不是原生机制执行或 P3 完成证据。
 
-### 有界 reference 源码边界（2026-12-07；验证 pending）
+### 有界 reference 交付（2026-12-07；p3d 直接验证已记录）
 
 - 显式 `builtin.mechanism_reference.v1` closed plan 选择未改变的默认 contribution 前缀，
   追加七个 reference component 和六个 system；三个 kernel system 和 `cpu_exact.reference`
@@ -198,11 +202,26 @@ capability 对照不证明内容摘要对应当前已加载的原生 definition�
   构造路径本身不是 P6 parity/cost 判定。
 - manual exact trace/direct-stage/replay-clock 路径与 native snapshot/fork 尚无 reference
   准入，保持 fail-closed。model/state 热替换尚未准入。默认兼容行为及历史证据保持冻结；新的
-  native、binding、parity 和成本结果须单独记录。
+  native、binding、有界默认路径 parity 和成本记录在实现账本中保留各自 build/workload 范围。
 
-下一次经评审 source/HEI 检查点仍 pending。此前 `p3b` 失败、`p3c` 部分检查/中断及失败的
-cost smoke 在[实现账本](../work/issues/rfc458_native_reference_implementation.zh.md)中保留为
-历史尝试，不构成当前源码的 aggregate success 或被接受 metric。
+`2026-12-07` 的 `p3d` 构建验证了不可变 code revision
+`4401e4941f99b762629b4968d821cc20b9327d80`，source tree 为
+`99d640f3b019408c2a79597aad40a44713459e3f`。RFC #458 直接 gate 已通过：native 正常/随机
+回归、composition/admission/execution/facade 与 binding 检查、实际 topology/qualification
+以及所选 CTest gate。正式 shared-process 和 fresh-process 成本运行均成功完成；construction、
+step、memory、throughput 记录比较同 build 基线，不表示等价物理 workload 的 speedup 或任意
+接受阈值。strict cost-summary 检查已完成且零错误；详细输入与结果归入
+[实现账本](../work/issues/rfc458_native_reference_implementation.zh.md#验证与成本证据账本)。
+
+这完成有界 P3-P6 工程交付，不表示 aggregate pipeline 全绿。隔离的实现前 baseline 与冻结
+源码运行在相关文件 byte-identical 的条件下复现相同 binding-quarantine 失败；归类为继承的
+跨 owner contract/guard 债务，不以放宽 guard、allowlist 或预期数量来修成全绿。原始 `p3d`
+summary 仍为 partial，其中 header selector 引用了已不存在的旧输入，并非 native build
+失败；补充 proof 和精确处置由账本记录，不概括为全局通过。default parity 由冻结的 94/37/3
+identity 与注册前缀、同 build 显式/隐式入口对照及 maintained 回归共同支撑；未执行或暗示旧二进制差分、跨平台
+replay、第三方替换或广泛物理标定。后续仅文档修改不构成新的 native build。此前 `p3b` 失败、
+`p3c` 部分检查/中断及失败 cost smoke 保留为历史尝试，不作为此 code revision 的结果。
+更广生产签字仍单独处理。
 
 ### 迁移与准入顺序
 
