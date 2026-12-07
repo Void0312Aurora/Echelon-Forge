@@ -9,9 +9,10 @@ resolved.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+
+from tools.architecture.graph_algorithms import strongly_connected_components as strongly_connected_components
 
 
 @dataclass(frozen=True, order=True)
@@ -110,43 +111,3 @@ def build_edges(cmake_path: Path) -> tuple[CMakeTargetEdge, ...]:
       if token in target_names:
         edges.add(CMakeTargetEdge(source, token, cmake_path.as_posix(), line))
   return tuple(sorted(edges))
-
-
-def strongly_connected_components(edges: tuple[CMakeTargetEdge, ...]) -> list[list[str]]:
-  graph: dict[str, set[str]] = defaultdict(set)
-  for edge in edges:
-    graph[edge.source].add(edge.target)
-  indices: dict[str, int] = {}
-  lowlinks: dict[str, int] = {}
-  stack: list[str] = []
-  active: set[str] = set()
-  components: list[list[str]] = []
-  index = 0
-
-  def visit(node: str) -> None:
-    nonlocal index
-    indices[node] = lowlinks[node] = index
-    index += 1
-    stack.append(node)
-    active.add(node)
-    for target in sorted(graph[node]):
-      if target not in indices:
-        visit(target)
-        lowlinks[node] = min(lowlinks[node], lowlinks[target])
-      elif target in active:
-        lowlinks[node] = min(lowlinks[node], indices[target])
-    if lowlinks[node] == indices[node]:
-      component: list[str] = []
-      while True:
-        member = stack.pop()
-        active.remove(member)
-        component.append(member)
-        if member == node:
-          break
-      if len(component) > 1:
-        components.append(sorted(component))
-
-  for node in sorted(graph):
-    if node not in indices:
-      visit(node)
-  return sorted(components)

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tools.architecture.cmake_target_graph import (
+  CMakeTargetEdge,
   _strip_comments,
   build_edges,
   strongly_connected_components as strongly_connected_components_cmake,
@@ -192,6 +193,22 @@ def test_transition_growth_is_rejected(inventory: Inventory) -> None:
     finding.code == "transition_growth" and finding.source == injected.source
     for finding in check_python_policy(changed, transitions)
   )
+
+
+def test_dependency_cycle_detection_shared_by_both_scanners() -> None:
+  pairs = [("b", "a"), ("a", "b"), ("b", "a"), ("b", "c"),
+           ("c", "d"), ("d", "c"), ("d", "sink"), ("self", "self")]
+  expected = [["a", "b"], ["c", "d"]]
+  for ordered in (pairs, list(reversed(pairs)), []):
+    want = expected if ordered else []
+    assert strongly_connected_components(tuple(
+      DependencyEdge("python", source, target, "example.py", 1)
+      for source, target in ordered
+    )) == want
+    assert strongly_connected_components_cmake(tuple(
+      CMakeTargetEdge(source, target, "CMakeLists.txt", 1)
+      for source, target in ordered
+    )) == want
 
 
 def test_cmake_target_graph_rejects_a_synthetic_back_edge(tmp_path: Path) -> None:
