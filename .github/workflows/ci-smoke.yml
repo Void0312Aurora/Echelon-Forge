@@ -41,12 +41,12 @@ jobs:
 
       - name: Build fast native targets
         run: >-
-          cmake --build build-fast --target ef_test
+          cmake --build build-fast --target
           ef_environment_terrain_point_test
           ef_runtime_contracts_compile_test ef_runtime_authority_contract_test -j2
 
       - name: Run fast native lane
-        run: ctest --test-dir build-fast -L fast --output-on-failure
+        run: ctest --test-dir build-fast -L fast --output-on-failure --no-tests=error
 
       - name: Run fast runner metadata audits
         run: |
@@ -111,7 +111,7 @@ jobs:
       - name: Run native qualification gates
         run: >-
           ctest --test-dir build-p5b-windows -C Release -L qualification
-          --output-on-failure
+          --output-on-failure --no-tests=error
 
       - name: Run native fault qualification gates
         env:
@@ -196,8 +196,8 @@ jobs:
 
       - name: Run C++ smoke tests
         run: |
-          ctest --test-dir build-workshop -L release --output-on-failure
-          ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure
+          ctest --test-dir build-workshop -L release --output-on-failure --no-tests=error
+          ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
 
       - name: Run Cordis producer and composition architecture gates
         env:
