@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 import hashlib
 import math
 import string
-from types import MappingProxyType
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+
+from python.tasking_contracts.common._metadata import freeze_metadata
 
 @runtime_checkable
 class Policy(Protocol):
@@ -29,17 +30,6 @@ class Policy(Protocol):
     def decide(self, *, observation: Any, context: Any, dt: float) -> Any: ...
 
     def close(self) -> None: ...
-
-
-def _freeze_metadata(value: Any) -> Any:
-    """Take an immutable snapshot of ordinary metadata containers."""
-    if isinstance(value, Mapping):
-        return MappingProxyType({str(key): _freeze_metadata(item) for key, item in value.items()})
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze_metadata(item) for item in value)
-    if isinstance(value, (set, frozenset)):
-        return frozenset(_freeze_metadata(item) for item in value)
-    return value
 
 
 SCHEMA_VERSION = "echelon_forge.policy_contract.v1"
@@ -260,7 +250,7 @@ class PolicyDescriptor:
             raise ValueError("policy identity is required")
         if not isinstance(self.metadata, Mapping):
             raise TypeError("policy metadata must be a mapping")
-        object.__setattr__(self, "metadata", _freeze_metadata(self.metadata))
+        object.__setattr__(self, "metadata", freeze_metadata(self.metadata))
         if self.decision_period_s is not None and (
             not math.isfinite(self.decision_period_s) or self.decision_period_s <= 0
         ):
