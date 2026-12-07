@@ -303,6 +303,7 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
     SUBCASE("destroyed reference then default then regrown reference") {
         {
             SimulationKernel reference(reference_manifest_json());
+            CHECK_NOTHROW(reference.step());
         }
         SimulationKernel baseline;
         SimulationKernel reference(reference_manifest_json());
