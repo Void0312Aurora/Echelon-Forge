@@ -19,8 +19,9 @@ execute focused checks explicitly.
 
 The workflows own CI commands; configured CTest labels own native test selection.
 Inspect them directly rather than maintain a second workflow/job manifest.
-The configured inventory is checked by
-`tests/architecture/build_system/test_ctest_lane_labels.py`.
+`tests/architecture/build_system/test_ctest_lane_labels.py` checks that focused
+qualification entries do not repeat the release aggregate. It is not a mirrored
+inventory of every test or CI job.
 See the [testing and CI guide](../../docs/engineering/testing_and_ci.md) for
 the lane audiences, compatibility check names, and local commands.
 
@@ -35,7 +36,9 @@ cmo_python -m pytest tests/architecture/information_state -q
 
 Use the setup required by that selection; see
 [docs/engineering/testing_and_ci.md](../../docs/engineering/testing_and_ci.md).
-The full architecture tree is not implicitly covered by CI.
+Release CI discovers marked source checks across `tests/architecture`, except
+the configured CTest-label invariant which runs against its configured build.
+This does not promote all architecture behavior into CI.
 
 ## Explicit Smoke Selection and Parser Support
 
@@ -46,15 +49,18 @@ Promotion of Python tests into smoke happens by editing
 directly.
 
 Pytest suite manifests may list directories, files, or pytest node IDs. The CI
-smoke suite is intentionally explicit (files and node IDs only, no directory
-entries) so new tests are promoted deliberately rather than auto-discovered.
+smoke suite deliberately selects files and node IDs; directory support is for
+focused local runs, not automatic CI promotion. The smoke runner receives
+`--pytest-args -m 'not static_check'`: listed mixed files contribute behavior
+only. Workflows select static checks separately with `-m static_check`.
 The shared parser in `python/testing/suite_manifest.py` resolves each base path
 and preserves node-ID suffixes for pytest. Missing paths fail before execution;
 generic parser/runner tests remain under `tests/runners/`. This support does not
 require each architecture test to register in a second list.
 
-Architecture guard promotion should add files or node IDs to
-`tests/smoke/ci_smoke_suite.json` directly. Broad source scans,
+Behavior promotion should add files or node IDs to
+`tests/smoke/ci_smoke_suite.json` directly, not copy static-check registration
+into the behavior manifest. Broad source scans,
 release-package generation, retained-artifact verification, and source-admission
 workflows are local/manual by default until a cheap smoke-safe subset is split
 out and listed explicitly.

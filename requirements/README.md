@@ -3,8 +3,6 @@
 Language:
 - English canonical: `README.md`
 
-Status: `2026-06-02` baseline for lightweight dependency governance.
-
 This directory records dependency inputs that are narrower than a full release
 or experiment lockfile.
 
@@ -26,7 +24,7 @@ python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
 python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 # Add the tools needed by the selected lane:
 python -m pip install -c requirements/constraints-smoke.txt ruff
-# Instrumented coverage also needs coverage and gcovr.
+# Instrumented coverage adds gcovr; coverage is already in test.txt.
 ```
 
 Source-only tests do not need a native build. Native tests still need the local
@@ -43,6 +41,12 @@ imports, training, world-model utilities, or local development convenience.
 They are not reproducible environment locks. The `lint` group declares the
 `ruff` gate that CI installs directly; `dev` stays the superset that also
 covers it.
+
+The `test` extra exposes the same core dependencies to package consumers, but
+installing the package may invoke its native build backend. Keep `test.txt` as
+the direct source-only/CI installation input instead of using `pip install .[test]`
+for tooling that does not need that build. The two interfaces have distinct
+consumers; neither needs a synchronization meta-test.
 
 `test.txt` is the shared direct installation input; `constraints-smoke.txt`
 bounds dependency resolution but is not a full reproducible lockfile. Both

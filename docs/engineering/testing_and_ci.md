@@ -10,7 +10,7 @@ Install the core Python test dependencies without triggering a CMake build:
 python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 ```
 
-The repository-level pytest configuration does not discover native artifacts.
+There is no repository-wide native pytest bootstrap.
 Source-only selections (for example, `tests/runners/test_suite_manifest.py`) run
 with this dependency input alone, even when `CMO_BUILD_DIR` names a missing build.
 Collecting the entire `tests` tree is not a source-only operation: some modules
@@ -56,8 +56,19 @@ remain behavior tests. Release CI records source-only checks, configured-build
 checks, and behavior tests in separate JUnit files. Generic coverage excludes
 `static_check` so structural inspection does not masquerade as product behavior.
 
-To run source-only checks, use the explicit paths in the release workflow with
-`-m static_check` and a deliberately missing `CMO_BUILD_DIR`. Do not use
+The smoke manifest owns behavior selection, not static-check registration. Mixed
+modules stay in smoke for their checker behavior, with `-m 'not static_check'`;
+static-only files do not belong in smoke.
+For example, runtime-facade header boundaries run through the source-only
+`tests/architecture/runtime_facade` selection. The mixed CTest-label module stays
+in smoke for explicit-build failure/path resolution tests, while its configured
+inventory invariant runs separately after CMake configuration.
+
+To run source-only checks, use `pytest tests/architecture -m static_check
+--ignore=tests/architecture/build_system/test_ctest_lane_labels.py`, the non-architecture
+static selections in the release workflow, and a deliberately missing
+`CMO_BUILD_DIR`. Mixed architecture modules defer native setup until execution.
+Do not use
 `pytest tests -m static_check` as an isolation guarantee: pytest imports modules
 before marker filtering. Mixed modules need function markers; directories do not
 confer a test category or CI status. Manual audits remain separate review work.
@@ -89,7 +100,7 @@ ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-test
 source tools/maintenance/cmo_env.sh
 cmo_env_validate
 cmo_python -m pytest tests/architecture/information_state -q
-cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
+cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json --pytest-args -m 'not static_check'
 cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
 ruff check .
 ```
@@ -105,7 +116,7 @@ ctest --test-dir build-local-win -L qualification --output-on-failure --no-tests
 $env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
 .\tools\maintenance\cmo_env.ps1 validate
 .\tools\maintenance\cmo_env.ps1 python -m pytest tests\architecture\information_state -q
-.\tools\maintenance\cmo_env.ps1 python tools\runners\run_pytest_suite.py --suite tests\smoke\ci_smoke_suite.json
+.\tools\maintenance\cmo_env.ps1 python tools\runners\run_pytest_suite.py --suite tests\smoke\ci_smoke_suite.json --pytest-args -m 'not static_check'
 .\tools\maintenance\cmo_env.ps1 python tools\runners\run_scenario_contract.py --suite tests\smoke\ci_contract_suite.json
 ruff check .
 ```
@@ -120,18 +131,20 @@ all native/training dependencies are installed:
 
 ```bash
 CMO_BUILD_DIR=build-coverage .venv/bin/python tools/runners/measure_test_coverage.py \
-  --pytest-paths tests/runners tests/runtime/core tests/content \
-    tests/architecture/information_state tests/architecture/runtime_facade \
+  --pytest-paths tests/runners tests/tools tests/support tests/runtime/core tests/content \
+    tests/architecture/information_state \
     tests/architecture/runtime_contracts \
   --cpp-object-dir build-coverage --output-dir coverage-reports \
   --pytest-args -m 'not static_check'
 ```
 
-Some mixed source checks remain unclassified; the marker exclusion does not
-establish that every selected case is product behavior. The smoke selection
-includes the coverage-runner regressions and explicit CTest-build path negative
-tests; its marker exclusion leaves configured-inventory checks to their separate
-static invocation.
+This selection includes behavior of infrastructure tools, parsers and checkers
+as well as runtime/content behavior; it is not all product behavior. Static-only
+runtime-facade inspections are not coverage inputs. The smoke selection includes
+coverage-runner regressions and explicit CTest-build path negative tests; its
+marker exclusion leaves configured-inventory checks to their separate static
+invocation. Coverage sampling deliberately overlaps smoke but runs in its own
+instrumented job, not as a second execution in the release lane.
 
 Build the native targets with GCC coverage instrumentation first. The nightly
 CTest invocation selects `-L nightly -R '^ef_test_all$' --no-tests=error`: the

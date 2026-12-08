@@ -49,7 +49,9 @@
 - `runners/`
   - Batch runners for grouped JSON contract suites.
 - `support/`
-  - Shared paths, manifest assertions, fakes, and fixtures.
+  - Shared paths, source-text readers, fakes, and fixtures. Helpers with real
+    consumers remain shared; wrappers that only forward production imports do
+    not create a second test-facing API.
 - `contracts/`
   - Maintained JSON specs for contract-driven regressions, grouped by category.
   - Historical specs retained only for provenance belong under `archive/contracts/`, not this root.
@@ -59,11 +61,6 @@
 - `suites/`
   - Explains direct workflow/CTest selection and the maintained smoke inputs.
   - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md).
-- `diagnostics/`
-  - Temporary exploratory diagnostics only.
-  - Stable diagnostics-derived regressions belong in the owning capability
-    domain, for example runtime, training, world-batch, scenario, leader,
-    bindings, link, or contracts.
 - `gpu/`
   - GPU runtime binding and CUDA integration regression tests. Aligned with `src/gpu/` and Python GPU bindings.
   - GPU tests are gated behind `EF_ENABLE_CUDA_EXPERIMENTS` by default; they should skip gracefully when CUDA is unavailable.
@@ -154,14 +151,15 @@ Run the maintained repository smoke suite:
 
 ```bash
 source tools/maintenance/cmo_env.sh
-cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
+cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json --pytest-args -m 'not static_check'
 ```
 
 Pytest suite manifests may list directories, files, or pytest node IDs such as
-`tests/architecture/runtime_facade/test_runtime_facade_contract_boundaries.py::test_runtime_contract_headers_do_not_include_engine_headers`.
+`tests/architecture/build_system/test_ctest_lane_labels.py::test_explicit_ctest_build_does_not_fall_back_to_a_discovered_build`.
 Use node IDs when only a smoke-safe subset of a broad guard file should gate CI.
 CI smoke should prefer explicit files or node IDs over directory entries so new
-tests are promoted intentionally.
+tests are promoted intentionally. Static-only checks use the separate workflow
+selection, not smoke registration; mixed modules retain their behavioral cases.
 
 If a smoke path is moved during a refactor, update
 `tests/smoke/ci_smoke_suite.json`. CI smoke and top-level smoke commands should
@@ -200,8 +198,8 @@ Choose source-only or native setup for the selected tests. Only explicitly
 selected files or node IDs enter `tests/smoke/ci_smoke_suite.json`; the runner
 checks base-file existence before passing node IDs to pytest. Broad scans,
 package generation, and artifact/admission checks are focused local work unless
-a workflow explicitly executes them. The whole architecture tree is not a
-default CI gate.
+a workflow explicitly executes them. Release CI discovers marked architecture
+source checks, not every architecture behavior test.
 
 See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)
 for the five CI lanes and full local verification workflow.
