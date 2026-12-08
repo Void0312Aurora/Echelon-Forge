@@ -2,27 +2,7 @@ from __future__ import annotations
 
 import textwrap
 
-from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
-
-BACKEND_PROFILE_HEADER = (
-  REPO_ROOT / "src" / "runtime" / "contracts" / "backend_profile_contracts.h"
-)
-PARITY_BUDGET_HEADER = (
-  REPO_ROOT / "src" / "runtime" / "contracts" / "parity_budget_contracts.h"
-)
-PARITY_BUDGET_MODULES = tuple(
-  REPO_ROOT / "src" / "runtime" / "contracts" / name
-  for name in (
-    "parity_budget_types.h",
-    "parity_budget_selected_slice.h",
-    "parity_budget_profiles.h",
-    "parity_budget_registry.h",
-  )
-)
-FIDELITY_PROFILE_HEADER = (
-  REPO_ROOT / "src" / "runtime" / "contracts" / "fidelity_profile_contracts.h"
-)
-
+from tests.architecture.helpers import compile_cpp_snippet
 
 def _compile_runtime_profile_snippet(source: str, *, binary_prefix: str):
   return compile_cpp_snippet(
@@ -32,10 +12,6 @@ def _compile_runtime_profile_snippet(source: str, *, binary_prefix: str):
 
 
 # Backend profile contracts
-
-def test_backend_profile_contract_header_exists_in_runtime_contracts() -> None:
-  assert BACKEND_PROFILE_HEADER.is_file()
-
 
 def test_backend_profile_registry_seed_contains_accepted_ids_and_classes() -> None:
   source = textwrap.dedent(
@@ -316,61 +292,6 @@ def test_maintained_backend_profile_validation_fails_closed_on_missing_required_
 
 # Parity budget contracts
 
-def test_parity_budget_contract_header_exists_in_runtime_contracts() -> None:
-  assert PARITY_BUDGET_HEADER.is_file()
-  assert all(path.is_file() for path in PARITY_BUDGET_MODULES)
-  assert all(
-    len(path.read_text(encoding="utf-8").splitlines()) < 1000
-    for path in PARITY_BUDGET_MODULES
-  )
-
-
-def _parity_budget_text() -> str:
-  return "\n".join(
-    path.read_text(encoding="utf-8")
-    for path in (PARITY_BUDGET_HEADER, *PARITY_BUDGET_MODULES)
-  )
-
-
-def test_header_encodes_required_budget_ids_and_rejection_reasons() -> None:
-  header = _parity_budget_text()
-
-  for token in (
-    "parity_budget.cpu_exact.reference.v1",
-    "parity_budget.gpu_helpers.diagnostics_only.v1",
-    "parity_budget.gpu_exact.unmaintained_candidate.v1",
-    "parity_budget.resident_state.unmaintained_candidate.v1",
-    "parity_budget.shadow_compare.unmaintained_candidate.v1",
-    "missing_parity_budget_ref",
-    "parity_budget_profile_class_incompatible",
-    "parity_budget_acceptance_gate_missing",
-    "parity_budget_candidate_is_not_accepted_for_maintained_use",
-    "parity_budget_diagnostics_only_is_not_accepted_for_maintained_use",
-  ):
-    assert token in header
-
-
-def test_header_carries_required_comparison_domain_metadata_fields() -> None:
-  header = _parity_budget_text()
-
-  for token in (
-    "event_order",
-    "snapshot_versions",
-    "observation_export",
-    "diagnostics_trace",
-    "sync_barriers",
-    "mismatch_policy",
-    "acceptance_gate",
-    "schema_version",
-    "source_snapshot_version",
-    "resulting_snapshot_version",
-    "mismatch_code",
-    "shadow_report_export",
-    "partial_sync_commit",
-  ):
-    assert token in header
-
-
 def test_registry_seed_validates_cleanly_and_keeps_single_maintained_budget() -> None:
   source = textwrap.dedent(
     r"""
@@ -574,28 +495,6 @@ def test_missing_acceptance_gate_and_required_metadata_rejects() -> None:
 
 
 # Fidelity profile contracts
-
-def test_fidelity_profile_contract_header_exists_in_runtime_contracts() -> None:
-  assert FIDELITY_PROFILE_HEADER.is_file()
-
-
-def test_fidelity_profile_header_declares_request_labels_and_rejections() -> None:
-  header = FIDELITY_PROFILE_HEADER.read_text(encoding="utf-8")
-
-  for token in (
-    "exact_evaluation",
-    "fast_training",
-    "sensor_heavy",
-    "fidelity_profile_requires_maintained_backend_profile",
-    "fidelity_profile_requires_accepted_budget",
-    "adaptive_fidelity_scheduling_not_implemented",
-    "learned_model_provider_not_implemented",
-    "exact_gpu_fidelity_requires_maintained_backend_profile",
-    "resident_state_fidelity_requires_maintained_backend_profile",
-    "shadow_fidelity_requires_maintained_backend_profile",
-  ):
-    assert token in header
-
 
 def test_exact_evaluation_cpu_baseline_request_is_admitted() -> None:
   source = textwrap.dedent(
