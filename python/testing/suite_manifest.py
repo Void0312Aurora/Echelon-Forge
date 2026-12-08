@@ -20,7 +20,6 @@ class SuiteEntry:
 
 @dataclass(frozen=True)
 class SuiteManifest:
-    path: str
     name: str
     entries: tuple[SuiteEntry, ...]
 
@@ -42,14 +41,6 @@ def resolve_repo_or_abs(
         return os.path.abspath(raw)
     normalized_parts = raw.replace("\\", "/").split("/")
     return os.path.abspath(os.path.join(os.fspath(repo_root), *normalized_parts))
-
-
-def pytest_entry_path(entry: str) -> str:
-    raw = _validated_entry(entry, entry_kind="pytest suite path")
-    path_part, separator, node_part = raw.partition("::")
-    if separator and not node_part.strip():
-        raise ValueError("pytest suite node ID suffix must be non-empty")
-    return path_part.replace("\\", "/")
 
 
 def resolve_pytest_entry(
@@ -86,7 +77,6 @@ def load_pytest_suite_manifest(
     )
     entries = tuple(resolve_pytest_entry(entry, repo_root) for entry in raw_entries)
     return SuiteManifest(
-        path=suite_path,
         name=_suite_name(suite, suite_path),
         entries=entries,
     )
@@ -118,7 +108,6 @@ def load_contract_suite_manifest(
         )
         entries.append(SuiteEntry(raw=entry, resolved=resolved, check_path=resolved))
     return SuiteManifest(
-        path=suite_path,
         name=_suite_name(suite, suite_path),
         entries=tuple(entries),
     )

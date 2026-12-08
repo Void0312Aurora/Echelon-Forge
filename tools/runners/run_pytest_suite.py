@@ -5,29 +5,12 @@ import argparse
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from python.testing.suite_manifest import load_pytest_suite_manifest
-
-
-def build_pytest_command(
-    resolved_paths: Sequence[str],
-    *,
-    pytest_args: Sequence[str] = (),
-) -> list[str]:
-    """Assemble the pytest invocation for a resolved suite manifest."""
-    return [
-        sys.executable,
-        "-m",
-        "pytest",
-        "-q",
-        *resolved_paths,
-        *pytest_args,
-    ]
 
 
 def parse_args() -> argparse.Namespace:
@@ -57,10 +40,8 @@ def main() -> int:
         )
         return 2
 
-    cmd = build_pytest_command(
-        [entry.resolved for entry in manifest.entries],
-        pytest_args=list(args.pytest_args or []),
-    )
+    cmd = [sys.executable, "-m", "pytest", "-q",
+           *(entry.resolved for entry in manifest.entries), *args.pytest_args]
     proc = subprocess.run(cmd, cwd=REPO_ROOT, check=False)
     return int(proc.returncode)
 

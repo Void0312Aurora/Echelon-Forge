@@ -19,19 +19,6 @@ from python.testing.suite_manifest import (
 )
 
 
-def _resolve_repo_or_abs(path: str, repo_root: str) -> str:
-    return resolve_repo_or_abs(
-        path,
-        repo_root,
-        empty_message="contract suite path entries must be non-empty",
-    )
-
-
-def _load_suite_specs(path: str, repo_root: str) -> list[str]:
-    manifest = load_contract_suite_manifest(path, repo_root)
-    return [entry.resolved for entry in manifest.entries]
-
-
 def main() -> int:
     repo_root = REPO_ROOT
     if repo_root not in sys.path:
@@ -53,9 +40,12 @@ def main() -> int:
 
     spec_paths: list[str] = []
     for suite_path in args.suite:
-        spec_paths.extend(_load_suite_specs(str(suite_path), repo_root))
+        manifest = load_contract_suite_manifest(suite_path, repo_root)
+        spec_paths.extend(entry.resolved for entry in manifest.entries)
     for spec in args.spec:
-        path = Path(_resolve_repo_or_abs(spec, repo_root))
+        path = Path(resolve_repo_or_abs(
+            spec, repo_root, empty_message="contract suite path entries must be non-empty",
+        ))
         if path.is_dir():
             selected = sorted(path.rglob("*.json"))
             if not selected:
