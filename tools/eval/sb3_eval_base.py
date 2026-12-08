@@ -81,7 +81,6 @@ def add_common_sb3_eval_args(
         parser,
         include=["device"],
         defaults={"device": "auto"},
-        types={"device": str},
         helps={"device": "Policy inference device: auto / cpu / cuda"},
     )
     parser.add_argument(

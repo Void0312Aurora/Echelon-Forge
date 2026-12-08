@@ -18,12 +18,6 @@ from typing import Any
 PROBE_RUN_ARG_NAMES: tuple[str, ...] = ("scenario", "episodes", "seed", "max_steps")
 MODEL_LOAD_ARG_NAMES: tuple[str, ...] = ("train_config", "model", "algo", "device")
 _DUAL_OPTION_DESTS: frozenset[str] = frozenset({"max_steps", "train_config", "json_out"})
-KCES_EXPECTATION_BASELINE_ID = "P11-REBASELINE-20260915-ACCEPTED-WITH-RESIDUALS"
-KCES_EXPECTATION_REPORT_SCHEMA_VERSION = "a2.kill_chain_expectation_before_report.v2"
-KCES_EXPECTATION_ROW_SCHEMA_VERSIONS = {
-    "case_grid": "a2.kill_chain_expectation_case_grid.v2",
-    "heatmap_rows": "a2.kill_chain_expectation_heatmap_row.v2",
-}
 
 
 def _option_strings(dest: str, *, primary: str = "underscore") -> tuple[str, str]:
@@ -48,27 +42,13 @@ def add_dual_option(
     """Register one CLI option with underscore/hyphen aliases and a fixed dest.
 
     The *primary* option string is the one shown in ``--help``; the alternate
-    form is registered with ``help=argparse.SUPPRESS`` so help text stays
-    byte-identical to historical single-form scripts while both spellings parse
-    to the same underscore ``dest``.
+    form is suppressed from help. Both parse to the same underscore ``dest``;
+    help wording and layout are not a byte-level compatibility contract.
 
-    ``required=True`` needs special handling: argparse tracks "was this
-    argument seen" per *action*, not per *dest*, so two independently
-    ``required=True`` actions sharing one dest would force a caller to spell
-    out both the primary and the alias. Registering the pair as a required
-    mutually exclusive group instead requires exactly one of the two
-    spellings, which is the actual "either form satisfies the requirement"
-    contract implied by "dual option". This changes the error text argparse
-    prints when *neither* form is supplied (``one of the arguments ... is
-    required`` instead of ``the following arguments are required: ...``);
-    ``--help`` output is unaffected either way (verified empirically: a
-    suppressed group member renders in neither the usage line nor the
-    detailed listing, same as a suppressed plain alias). One further semantic
-    shift under ``required=True``: supplying *both* spellings in one
-    invocation now raises argparse's mutually-exclusive error, where the old
-    (unusable) registration would have silently let the later value win --
-    no historical call site ever reached the old behavior, so this only
-    constrains new required-dual adopters.
+    Argparse tracks required inputs per action, not per destination. A required
+    dual option therefore uses a mutually exclusive group: either spelling
+    satisfies the requirement, while supplying neither or both is an error.
+    Non-required aliases retain last-provided-value behavior.
     """
 
     kwargs = dict(kwargs)
@@ -94,29 +74,21 @@ def _resolve_include(
     all_names: Sequence[str],
     *,
     include: Sequence[str] | None,
-    exclude: Sequence[str] | None,
 ) -> tuple[str, ...]:
     names = tuple(all_names if include is None else include)
     unknown = [name for name in names if name not in all_names]
     if unknown:
         raise ValueError(f"unknown argument name(s): {unknown!r}; expected subset of {list(all_names)}")
-    excluded = set(exclude or ())
-    unknown_excl = excluded - set(all_names)
-    if unknown_excl:
-        raise ValueError(f"unknown exclude name(s): {sorted(unknown_excl)!r}")
-    return tuple(name for name in names if name not in excluded)
+    return names
 
 
 def add_probe_run_args(
     parser: argparse.ArgumentParser,
     *,
     include: Sequence[str] | None = None,
-    exclude: Sequence[str] | None = None,
     defaults: Mapping[str, Any] | None = None,
     helps: Mapping[str, str | None] | None = None,
     required: Mapping[str, bool] | None = None,
-    types: Mapping[str, Any] | None = None,
-    choices: Mapping[str, Sequence[Any]] | None = None,
     option_primary: Mapping[str, str] | None = None,
 ) -> None:
     """Add shared probe-run options: scenario / episodes / seed / max_steps."""
@@ -124,17 +96,15 @@ def add_probe_run_args(
     defaults = dict(defaults or {})
     helps = dict(helps or {})
     required = dict(required or {})
-    types = dict(types or {})
-    choices = dict(choices or {})
     option_primary = dict(option_primary or {})
     default_types: dict[str, Any] = {
         "episodes": int,
         "seed": int,
         "max_steps": int,
     }
-    for name in _resolve_include(PROBE_RUN_ARG_NAMES, include=include, exclude=exclude):
+    for name in _resolve_include(PROBE_RUN_ARG_NAMES, include=include):
         kwargs: dict[str, Any] = {}
-        type_ = types[name] if name in types else default_types.get(name)
+        type_ = default_types.get(name)
         if type_ is not None:
             kwargs["type"] = type_
         if name in defaults:
@@ -143,8 +113,6 @@ def add_probe_run_args(
             kwargs["help"] = helps[name]
         if name in required:
             kwargs["required"] = bool(required[name])
-        if name in choices:
-            kwargs["choices"] = choices[name]
         add_dual_option(
             parser,
             name,
@@ -157,11 +125,9 @@ def add_model_load_args(
     parser: argparse.ArgumentParser,
     *,
     include: Sequence[str] | None = None,
-    exclude: Sequence[str] | None = None,
     defaults: Mapping[str, Any] | None = None,
     helps: Mapping[str, str | None] | None = None,
     required: Mapping[str, bool] | None = None,
-    types: Mapping[str, Any] | None = None,
     choices: Mapping[str, Sequence[Any]] | None = None,
     option_primary: Mapping[str, str] | None = None,
 ) -> None:
@@ -170,13 +136,10 @@ def add_model_load_args(
     defaults = dict(defaults or {})
     helps = dict(helps or {})
     required = dict(required or {})
-    types = dict(types or {})
     choices = dict(choices or {})
     option_primary = dict(option_primary or {})
-    for name in _resolve_include(MODEL_LOAD_ARG_NAMES, include=include, exclude=exclude):
+    for name in _resolve_include(MODEL_LOAD_ARG_NAMES, include=include):
         kwargs: dict[str, Any] = {}
-        if name in types:
-            kwargs["type"] = types[name]
         if name in defaults:
             kwargs["default"] = defaults[name]
         if name in helps:
@@ -209,104 +172,6 @@ def add_json_out_arg(
     if required:
         kwargs["required"] = True
     add_dual_option(parser, "json_out", primary=option_primary, **kwargs)
-
-
-def add_kces_before_report_args(
-    parser: argparse.ArgumentParser,
-    *,
-    variant_default: str,
-    target_motion_layer_default: str,
-    date_stamp_example: str,
-    input_help: str = "Before-report JSON path.",
-) -> None:
-    """Add the shared KCES before-report options.
-
-    Covers ``--input``/``--output-dir``/``--prefix``/``--variant``/
-    ``--target-motion-layer``/``--date-stamp``, shared verbatim by the four
-    KCES before-report consumers (response diagnosis, stage attribution,
-    visualize, envelope audit). ``variant_default`` and
-    ``target_motion_layer_default`` stay caller-supplied so each script's
-    local ``DEFAULT_VARIANT``/``DEFAULT_TARGET_MOTION_LAYER`` constant (also
-    used by that script's non-CLI report-generation code) remains the single
-    source of truth; only ``date_stamp_example`` varies today (each caller's
-    help text names a different example date).
-    """
-
-    parser.add_argument("--input", required=True, type=Path, help=input_help)
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=None,
-        help="Output directory. Defaults to the input file directory.",
-    )
-    parser.add_argument("--prefix", default="kces_anchor_cv")
-    parser.add_argument("--variant", default=variant_default)
-    parser.add_argument("--target-motion-layer", default=target_motion_layer_default)
-    parser.add_argument(
-        "--date-stamp",
-        default=None,
-        help=f"Filename date stamp, for example {date_stamp_example}. Defaults to today.",
-    )
-
-
-def require_expectation_baseline_identity(
-    report: Mapping[str, Any],
-    *,
-    rows_key: str | None = None,
-) -> str:
-    """Require the accepted v2 KCES baseline on every populated row collection."""
-
-    report_schema = str(report.get("schema_version", "") or "").strip()
-    if report_schema != KCES_EXPECTATION_REPORT_SCHEMA_VERSION:
-        raise ValueError(
-            "expectation report schema is not current v2: "
-            f"{report_schema!r}"
-        )
-    report_baseline = str(report.get("expectation_baseline_id", "") or "").strip()
-    if report_baseline != KCES_EXPECTATION_BASELINE_ID:
-        raise ValueError(
-            "expectation_baseline_id is not the accepted v2 baseline: "
-            f"{report_baseline!r}"
-        )
-    if rows_key and rows_key not in KCES_EXPECTATION_ROW_SCHEMA_VERSIONS:
-        raise ValueError(f"unsupported expectation row collection: {rows_key!r}")
-    populated_keys: set[str] = set()
-    for key in KCES_EXPECTATION_ROW_SCHEMA_VERSIONS:
-        raw_rows = list(report.get(key, []) or [])
-        if not raw_rows:
-            continue
-        populated_keys.add(key)
-        expected_schema = KCES_EXPECTATION_ROW_SCHEMA_VERSIONS[key]
-        for index, raw in enumerate(raw_rows):
-            if not isinstance(raw, Mapping):
-                raise ValueError(f"{key}[{index}] is not an object")
-            row_schema = str(raw.get("schema_version", "") or "").strip()
-            if row_schema != expected_schema:
-                raise ValueError(
-                    f"{key}[{index}] schema is not current v2: {row_schema!r}"
-                )
-            identity = raw.get("identity", {})
-            identity_baseline = (
-                identity.get("expectation_baseline_id", "")
-                if isinstance(identity, Mapping)
-                else ""
-            )
-            row_baseline = str(
-                raw.get("expectation_baseline_id", "")
-                if key == "case_grid"
-                else identity_baseline
-            ).strip()
-            if row_baseline != KCES_EXPECTATION_BASELINE_ID:
-                raise ValueError(
-                    f"{key}[{index}] has unaccepted expectation_baseline_id: "
-                    f"{row_baseline!r}"
-                )
-    if rows_key and rows_key not in populated_keys:
-        raise ValueError(f"{rows_key} is empty")
-    if not populated_keys:
-        requested = rows_key or "case_grid/heatmap_rows"
-        raise ValueError(f"{requested} is empty")
-    return KCES_EXPECTATION_BASELINE_ID
 
 
 # Several diagnostics entrypoints are thin ``--mode`` routers over a package of
