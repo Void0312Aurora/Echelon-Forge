@@ -1,10 +1,4 @@
-"""Load-bearing tests for the I83 WorldBatchCore slice 1 seam.
-
-The tests stay independent of a live scenario for the new owner itself.  The
-single/leader/cooperative runtime suites exercise the real callers; these
-pins cover the shared packet/evidence transformations and their fail-closed
-boundary so a future extraction cannot silently broaden the seam.
-"""
+"""World-batch packet extraction, evidence transformations, and rejection behavior."""
 
 from __future__ import annotations
 
@@ -34,7 +28,7 @@ def test_extract_observation_batch_preserves_packet_order_and_values() -> None:
 
     actual_truth, actual_inst = WorldBatchCore.extract_observation_batch(
         _packet(truth=truth, inst=inst),
-        consumer="slice1-test",
+        consumer="packet-transform-test",
     )
 
     assert actual_truth == truth
@@ -47,8 +41,8 @@ def test_extract_observation_pair_fails_closed_on_missing_payload() -> None:
     with pytest.raises(RuntimeError, match="required payload"):
         WorldBatchCore.extract_observation_pair(
             _packet(truth=["truth-only"]),
-            consumer="slice1-test",
-            missing_message="slice1-test required payload",
+            consumer="packet-transform-test",
+            missing_message="packet-transform-test required payload",
         )
 
 
@@ -75,7 +69,7 @@ def test_record_observation_state_only_updates_mirror_fields() -> None:
     assert handle.loader.steps == 7
 
 
-def test_loader_runtime_is_the_i73_typed_sim_boundary() -> None:
+def test_loader_runtime_satisfies_the_typed_simulation_boundary() -> None:
     runtime = SimpleNamespace(get_time_step=lambda: 0.05)
     loader = SimpleNamespace(sim=runtime)
 

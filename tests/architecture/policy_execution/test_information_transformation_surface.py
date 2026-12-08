@@ -12,7 +12,7 @@ def _compile_and_run(source: str):
   )
 
 
-def test_wp12_canonical_transformation_vocabulary_is_machine_checkable() -> None:
+def test_canonical_transformation_vocabulary_is_machine_checkable() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -69,7 +69,7 @@ def test_wp12_canonical_transformation_vocabulary_is_machine_checkable() -> None
   assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_wp12_selected_slice_maintained_packet_belief_and_intent_can_name_legal_transformation_steps() -> None:
+def test_maintained_packet_belief_and_intent_name_legal_transformation_steps() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -159,7 +159,7 @@ def test_wp12_selected_slice_maintained_packet_belief_and_intent_can_name_legal_
   assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_wp12_missing_transformation_metadata_and_unknown_names_fail_closed() -> None:
+def test_missing_transformation_metadata_and_unknown_names_fail_closed() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -219,7 +219,7 @@ def test_wp12_missing_transformation_metadata_and_unknown_names_fail_closed() ->
   assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_wp12_illegal_world_truth_to_action_intent_maintained_shortcut_fails_closed() -> None:
+def test_illegal_world_truth_to_action_intent_maintained_shortcut_fails_closed() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -277,7 +277,7 @@ def test_wp12_illegal_world_truth_to_action_intent_maintained_shortcut_fails_clo
   assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_wp12_belief_to_action_intent_requires_valid_decision_belief_provenance() -> None:
+def test_belief_to_action_intent_requires_valid_decision_belief_provenance() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -342,7 +342,7 @@ def test_wp12_belief_to_action_intent_requires_valid_decision_belief_provenance(
   assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_wp12_diagnostics_only_world_truth_shortcut_remains_explicit_not_maintained() -> None:
+def test_diagnostics_only_world_truth_shortcut_remains_explicit_not_maintained() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
