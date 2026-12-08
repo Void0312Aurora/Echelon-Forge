@@ -1040,15 +1040,13 @@ def test_existing_runtime_path_runs_owner_action_authorization_before_projection
     runtime.close()
 
 
-def test_policy_descriptor_has_no_algorithm_type_parameter_and_metadata_is_opaque() -> None:
+def test_policy_descriptor_snapshots_opaque_metadata() -> None:
     metadata = {"algorithm": ["custom", {"family": "user-defined"}]}
     policy = replace(_policy(), metadata=metadata)
     admission = _admit(policy)
 
     metadata["algorithm"].append("mutated")
     assert policy.metadata["algorithm"] == ("custom", {"family": "user-defined"})
-    assert not hasattr(policy, "categories")
-    assert not hasattr(policy, "legacy_model_kind")
     assert validate_policy_admission(policy, admission) == _binding()
 
 

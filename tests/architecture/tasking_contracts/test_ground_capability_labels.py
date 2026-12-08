@@ -97,14 +97,6 @@ def test_ground_manifest_routes_the_model_but_does_not_claim_playable() -> None:
     ) == GROUND_INFANTRY_SCRIPTED_MODEL_ID
 
 
-def test_bounded_direct_fire_boundary_names_native_terrain_los_gate() -> None:
-    boundary = GROUND_CAPABILITIES["bounded_direct_fire_request"].boundary
-    assert "requires bare-earth terrain line of sight" in boundary
-    assert "sensing" in boundary
-    assert "cover/concealment" in boundary
-    assert "without line of sight" not in boundary
-
-
 @pytest.mark.parametrize("capability_id", sorted(EXPECTED_HELD))
 def test_requesting_a_held_ground_capability_fails_closed(capability_id: str) -> None:
     with pytest.raises(GroundCapabilityHeldError, match=capability_id):

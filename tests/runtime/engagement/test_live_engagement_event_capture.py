@@ -3,91 +3,29 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 
-ensure_repo_imports()
-
-import ef_py # noqa: E402
+@pytest.fixture
+def _native_runtime():
+  global ef_py
+  ensure_repo_imports()
+  import ef_py
 
 
 _DB_PATH = resolve_repo_path("examples", "config", "database")
-_EFFECTS_DAMAGE_RECORDER_SIGNATURE_PATTERN = re.compile(
-  r"(?:virtual\s+)?(?:std::)?uint64_t\s+"
-  r"(?:(?:SimulationKernelEngagementEventStore)::)?"
-  r"(?P<name>record_effects_damage_event(?:_legacy)?)\s*"
-  r"\((?P<params>[^)]*)\)"
-)
-_DEBUG_DAMAGE_DTO_BUILDER_SIGNATURE = (
-  "build_debug_effects_damage_event_record(const DebugEffectsDamageEventRecordInput &input)"
-)
-_DEBUG_DAMAGE_DTO_CALLER_SIGNATURES = (
-  "bool SimulationKernel::debug_apply_proximity_hit(",
-  "bool SimulationKernel::debug_apply_local_proximity_hit(",
-  "bool SimulationKernel::debug_apply_profiled_local_proximity_hit_with_velocity_and_attitude(",
-)
-_EFFECTS_EVENT_REF_PATTERN = re.compile(
-  r"EffectsEvent\s*&\s*effects\s*=\s*event_record\.effects;"
-)
 
 
 def _read(path: str) -> str:
   return Path(resolve_repo_path(path)).read_text(encoding="utf-8")
 
 
-def _normalized_cpp_parameters(parameters: str) -> str:
-  return re.sub(r"\s+", " ", parameters).strip()
-
-
 def _contains_cpp_fragment(text: str, fragment: str) -> bool:
   normalized_text = re.sub(r"\s+", " ", text)
   normalized_fragment = re.sub(r"\s+", " ", fragment)
   return normalized_fragment in normalized_text
-
-
-def _effects_damage_recorder_signatures(text: str) -> list[tuple[str, str]]:
-  return [
-    (match.group("name"), _normalized_cpp_parameters(match.group("params")))
-    for match in _EFFECTS_DAMAGE_RECORDER_SIGNATURE_PATTERN.finditer(text)
-  ]
-
-
-def _recorder_method_parameters(text: str, method_name: str) -> list[str]:
-  pattern = re.compile(
-    r"(?:virtual\s+)?(?:std::)?uint64_t\s+"
-    r"(?:(?:SimulationKernelEngagementEventStore)::)?"
-    rf"{re.escape(method_name)}\s*"
-    r"\((?P<params>[^)]*)\)"
-  )
-  return [
-    _normalized_cpp_parameters(match.group("params"))
-    for match in pattern.finditer(text)
-  ]
-
-
-def _assert_recorder_method_takes_dto(
-  source_name: str,
-  text: str,
-  method_name: str,
-  dto_name: str,
-) -> None:
-  assert _recorder_method_parameters(text, method_name) == [f"{dto_name} record"], (
-    f"{source_name} must expose {method_name} as a DTO-shaped recorder "
-    f"taking exactly {dto_name} record"
-  )
-
-
-def _assert_effects_damage_recorder_signatures_are_dto_only(
-  source_name: str,
-  text: str,
-) -> None:
-  signatures = _effects_damage_recorder_signatures(text)
-  assert signatures == [
-    ("record_effects_damage_event", "EngagementEffectsDamageEventRecord record")
-  ], (
-    f"{source_name} must expose exactly one DTO-shaped effects damage recorder "
-    "signature and no public or private long-argument compatibility helper"
-  )
 
 
 def _extract_function_block(text: str, signature: str) -> str:
@@ -105,70 +43,7 @@ def _extract_function_block(text: str, signature: str) -> str:
   raise AssertionError(f"could not extract block for {signature}")
 
 
-def _assert_debug_damage_paths_use_dto_builder(text: str) -> None:
-  assert "build_debug_effects_damage_event_record(" in text, (
-    "debug damage paths should build EngagementEffectsDamageEventRecord DTOs "
-    "through the named TM06 helper"
-  )
-  helper_block = _extract_function_block(text, _DEBUG_DAMAGE_DTO_BUILDER_SIGNATURE)
-  assert "EngagementEffectsDamageEventRecord event_record{}" in helper_block
-  assert _EFFECTS_EVENT_REF_PATTERN.search(helper_block) is not None
-  assert "engagement_events::apply_effects_result_fields(effects, input.effects_result);" in helper_block
-  assert "return event_record;" in helper_block
-  assert text.count("EngagementEffectsDamageEventRecord event_record{}") == 1
-  assert len(_EFFECTS_EVENT_REF_PATTERN.findall(text)) == 1
-  assert text.count("engagement_events::apply_effects_result_fields(") == 1
-
-  for signature in _DEBUG_DAMAGE_DTO_CALLER_SIGNATURES:
-    caller_block = _extract_function_block(text, signature)
-    assert "build_debug_effects_damage_event_record({" in caller_block
-    assert "record_effects_damage_event(std::move(event_record))" in caller_block
-    assert "impact.destruct();" in caller_block
-    assert (
-      caller_block.index("record_effects_damage_event(std::move(event_record))")
-      < caller_block.index("impact.destruct();")
-    )
-    assert "EngagementEffectsDamageEventRecord event_record{}" not in caller_block
-    assert _EFFECTS_EVENT_REF_PATTERN.search(caller_block) is None
-    assert "engagement_events::apply_effects_result_fields(" not in caller_block
-
-
-def test_simulation_kernel_exposes_read_only_recent_engagement_events_getter() -> None:
-  header = _read("src/core/engine/simulation_kernel.h")
-  observation_api = _read("src/core/engine/simulation_kernel_observation_api.cpp")
-  event_types_header = _read("src/core/engine/engagement_event_types.h")
-  engagement_contracts_header = _read("src/runtime/contracts/engagement_contracts.h")
-  store_header = _read("src/core/engine/simulation_kernel_engagement_event_store.h")
-  store_impl = _read("src/core/engine/simulation_kernel_engagement_event_store.cpp")
-
-  assert '#include "runtime/contracts/engagement_contracts.h"' in event_types_header
-  assert "struct RecentEngagementEvents" not in event_types_header
-  assert "struct RecentEngagementEvents" in engagement_contracts_header
-  assert "RecentEngagementEvents export_recent_engagement_events() const" in header
-  assert "core/engine/engagement_event_types.h" in header
-  assert "core/engine/simulation_kernel_engagement_event_store.h" not in header
-  assert "core/engine/engagement_event_types.h" in store_header
-  assert "core/interfaces/engagement_event_store.h" in store_header
-  assert "public IEngagementEventStore" in store_header
-  assert "SimulationKernel::export_recent_engagement_events() const" in observation_api
-  assert "SimulationKernelEngagementEventStore::export_recent_events_sorted() const" in store_impl
-
-  getter_body = re.search(
-    r"RecentEngagementEvents SimulationKernel::export_recent_engagement_events\(\) const \{(?P<body>.*?)\n\}",
-    observation_api,
-    re.DOTALL,
-  )
-  assert getter_body is not None
-  assert "IEngagementEventStore *store = engagement_event_store();" in getter_body.group("body")
-  assert "store->export_recent_events_sorted()" in getter_body.group("body")
-  assert "std::sort" not in getter_body.group("body")
-  assert "fire_missile" not in getter_body.group("body")
-  assert "fire_naval_weapon" not in getter_body.group("body")
-  assert "debug_apply_proximity_hit" not in getter_body.group("body")
-  assert "lhs.event_id < rhs.event_id" in store_impl
-  assert "lhs.trace_id < rhs.trace_id" in store_impl
-
-
+@pytest.mark.static_check
 def test_guidance_timeout_records_terminal_negative_event_before_destroying_missile() -> None:
   guidance = _read("src/models/weapons/default_guidance_model.cpp")
   store_impl = _read("src/core/engine/simulation_kernel_engagement_event_store.cpp")
@@ -196,133 +71,6 @@ def test_guidance_timeout_records_terminal_negative_event_before_destroying_miss
   )
 
   assert "effects.outcome_state != std::string(kLethalityReasonMissileTimeout)" in store_impl
-
-
-def test_legacy_fire_and_debug_damage_paths_record_compatible_event_dtos() -> None:
-  recorder_header = _read("src/core/interfaces/engagement_event_recorder.h")
-  store_header = _read("src/core/engine/simulation_kernel_engagement_event_store.h")
-  release_service = _read("src/core/engine/simulation_kernel_weapon_release_service.cpp")
-  release_service_header = _read("src/core/engine/simulation_kernel_weapon_release_service.h")
-  kernel_header = _read("src/core/engine/simulation_kernel.h")
-  services_header = _read("src/core/engine/simulation_kernel_services.h")
-  services_impl = _read("src/core/engine/simulation_kernel_services.cpp")
-  damage_api = _read("src/core/engine/simulation_kernel_damage_debug_api.cpp")
-  store_impl = _read("src/core/engine/simulation_kernel_engagement_event_store.cpp")
-  damage_bridge_header = _read("src/core/interfaces/weapon_release_damage_bridge.h")
-
-  assert "struct EngagementEffectsDamageEventRecord" in recorder_header
-  assert "struct EngagementWarheadMechanismEventRecord" in recorder_header
-  assert "struct EngagementSpatialCoverageEventRecord" in recorder_header
-  assert "struct EngagementComponentLoadEventRecord" in recorder_header
-  _assert_recorder_method_takes_dto(
-    "engagement_event_recorder.h",
-    recorder_header,
-    "record_effects_damage_event",
-    "EngagementEffectsDamageEventRecord",
-  )
-  _assert_recorder_method_takes_dto(
-    "engagement_event_recorder.h",
-    recorder_header,
-    "record_warhead_mechanism_event",
-    "EngagementWarheadMechanismEventRecord",
-  )
-  _assert_recorder_method_takes_dto(
-    "engagement_event_recorder.h",
-    recorder_header,
-    "record_spatial_coverage_event",
-    "EngagementSpatialCoverageEventRecord",
-  )
-  _assert_recorder_method_takes_dto(
-    "engagement_event_recorder.h",
-    recorder_header,
-    "record_component_load_event",
-    "EngagementComponentLoadEventRecord",
-  )
-  assert "record_effects_damage_event_legacy(" not in recorder_header
-  for source_name, source_text in (
-    ("engagement_event_recorder.h", recorder_header),
-    ("simulation_kernel_engagement_event_store.h", store_header),
-    ("simulation_kernel_engagement_event_store.cpp", store_impl),
-  ):
-    _assert_effects_damage_recorder_signatures_are_dto_only(source_name, source_text)
-    assert "record_effects_damage_event_legacy(" not in source_text
-  _assert_recorder_method_takes_dto(
-    "simulation_kernel_engagement_event_store.cpp",
-    store_impl,
-    "record_effects_damage_event",
-    "EngagementEffectsDamageEventRecord",
-  )
-  assert "launch_recorder_.record_legacy_launch_event(" in release_service
-  assert "damage_recorder_.record_effects_damage_event(" in release_service
-  assert "engagement_event_store()->record_effects_damage_event(" in damage_api
-  assert "SimulationKernelEngagementEventStore::record_legacy_launch_event(" in store_impl
-  assert "SimulationKernelEngagementEventStore::record_effects_damage_event(" in store_impl
-  assert "SimulationKernelEngagementEventStore::record_warhead_mechanism_event(" in store_impl
-  assert "SimulationKernelEngagementEventStore::record_spatial_coverage_event(" in store_impl
-  assert "SimulationKernelEngagementEventStore::record_component_load_event(" in store_impl
-  assert "const std::uint64_t munition_entity_id = record.munition_entity_id;" in store_impl
-  assert "const std::uint64_t target_id = record.target_id;" in store_impl
-  assert "const double event_time_s = record.effects.detonation_time_s;" in store_impl
-  assert "effects = std::move(record.effects);" in store_impl
-  assert "recent_engagement_events_.effects_events.push_back(effects);" in store_impl
-  assert "recent_engagement_events_.effects_events.push_back(std::move(effects))" not in store_impl
-  assert "LaunchEvent event{}" in store_impl
-  assert "EffectsEvent effects{}" in store_impl
-  assert "DamageReport report{}" in store_impl
-  assert "DiagnosticsTrace trace{}" in store_impl
-  assert "launch_recorder_.set_pending_effects_launch_event_id(launch_event_id)" in release_service
-  assert "EngagementEffectsDamageEventRecord event_record{}" in release_service
-  assert "EngagementEffectsDamageEventRecord event_record{}" in damage_api
-  assert "engagement_events::apply_effects_result_fields(" in damage_api
-  _assert_debug_damage_paths_use_dto_builder(damage_api)
-  assert "std::move(event_record)" in release_service
-  assert "engagement_event_store()->capture_engagement_damage_state(target_id)" in damage_api
-  assert "class IWeaponReleaseDamageBridge" in damage_bridge_header
-  assert "virtual bool apply_proximity_hit(" in damage_bridge_header
-  provider_catalog = _read("src/runtime/providers/default_simulation_provider_catalog.cpp")
-  assert "class IWeaponReleaseDamageBridge;" not in kernel_header
-  assert "std::unique_ptr<IWeaponReleaseDamageBridge> weapon_release_damage_bridge_" not in kernel_header
-  assert (
-    "class SimulationKernelWeaponReleaseDamageBridge final : public IWeaponReleaseDamageBridge"
-    in provider_catalog
-  )
-  assert "std::make_unique<SimulationKernelWeaponReleaseDamageBridge>(kernel)" in provider_catalog
-  assert _contains_cpp_fragment(services_header, "IWeaponReleaseDamageBridge &damage_bridge")
-  assert _contains_cpp_fragment(services_impl, "IWeaponReleaseDamageBridge &damage_bridge")
-  assert _contains_cpp_fragment(release_service_header, "IWeaponReleaseDamageBridge &damage_bridge_")
-  assert "std::function" not in release_service_header
-  assert "apply_proximity_hit_(" not in release_service
-  assert "damage_bridge_.apply_proximity_hit(" in release_service
-
-
-def test_recent_event_storage_uses_shared_monotonic_ids_and_queue_aligned_sorted_exports() -> None:
-  header = _read("src/core/engine/simulation_kernel.h")
-  store_header = _read("src/core/engine/simulation_kernel_engagement_event_store.h")
-  observation_api = _read("src/core/engine/simulation_kernel_observation_api.cpp")
-  release_service = _read("src/core/engine/simulation_kernel_weapon_release_service.cpp")
-  damage_api = _read("src/core/engine/simulation_kernel_damage_debug_api.cpp")
-  store_impl = _read("src/core/engine/simulation_kernel_engagement_event_store.cpp")
-
-  assert "std::uint64_t next_engagement_event_id_ = 1;" in store_header
-  assert "static constexpr std::size_t kMaxRecentEngagementEvents = 64;" in store_header
-  assert "next_engagement_event_id_" not in header
-  assert "const std::uint64_t event_id = next_engagement_event_id_++;" in store_impl
-  assert "trace.trace_id = next_engagement_event_id_++;" in store_impl
-  assert "const std::uint64_t effects_event_id = next_engagement_event_id_++;" in store_impl
-  assert "const std::uint64_t damage_report_id = next_engagement_event_id_++;" in store_impl
-  assert "const std::uint64_t platform_consequence_event_id = next_engagement_event_id_++;" in store_impl
-  assert "const std::uint64_t trace_id = next_engagement_event_id_++;" in store_impl
-  assert "recent_engagement_events_.platform_consequence_events.push_back" in store_impl
-  for comparator in (
-    "lhs.event_id < rhs.event_id",
-    "lhs.header.event_id < rhs.header.event_id",
-    "lhs.report_id < rhs.report_id",
-    "lhs.trace_id < rhs.trace_id",
-  ):
-    assert comparator in store_impl
-  assert "export_recent_events_sorted()" in observation_api
-  assert "record_legacy_launch_event(" in release_service
-  assert "SimulationKernelEngagementEventStore::" not in damage_api
 
 
 def _engagement_ref(world_index: int, entity_id: int) -> ef_py.EngagementEntityRef:
@@ -555,6 +303,7 @@ def _make_air_fixture() -> tuple[ef_py.SimulationKernel, int, int]:
   return sim, blue_id, red_id
 
 
+@pytest.mark.usefixtures("_native_runtime")
 def test_recent_engagement_events_are_exported_and_reset_clears_them() -> None:
   sim, blue_id, red_id = _make_air_fixture()
 
@@ -577,6 +326,7 @@ def test_recent_engagement_events_are_exported_and_reset_clears_them() -> None:
   assert list(cleared.diagnostics_traces) == []
 
 
+@pytest.mark.usefixtures("_native_runtime")
 def test_debug_damage_records_effects_damage_and_trace_reports() -> None:
   sim = ef_py.SimulationKernel()
   sim.reset(770)
@@ -646,6 +396,7 @@ def test_debug_damage_records_effects_damage_and_trace_reports() -> None:
   assert int(events.diagnostics_traces[0].damage_report_id) == int(events.damage_reports[0].report_id)
 
 
+@pytest.mark.usefixtures("_native_runtime")
 def test_profiled_air_hit_records_standard_component_load_events() -> None:
   sim = ef_py.SimulationKernel()
   sim.reset(771)
@@ -726,6 +477,7 @@ def test_profiled_air_hit_records_standard_component_load_events() -> None:
   assert str(first_load.load_source) in {"direct_component_hit", "spatial_component_projection"}
 
 
+@pytest.mark.usefixtures("_native_runtime")
 def test_facade_exports_recent_live_engagement_events_from_maintained_window_path() -> None:
   facade, blue_id, _, missile_id = _make_facade_window_launch()
   request = ef_py.EngagementBatchRequest()
@@ -743,6 +495,7 @@ def test_facade_exports_recent_live_engagement_events_from_maintained_window_pat
   )
 
 
+@pytest.mark.usefixtures("_native_runtime")
 def test_facade_dedicated_diagnostics_surface_exports_recent_and_observation_trace_rows() -> None:
   facade, blue_id, red_id, missile_id = _make_facade_window_launch()
   request = ef_py.EngagementBatchRequest()

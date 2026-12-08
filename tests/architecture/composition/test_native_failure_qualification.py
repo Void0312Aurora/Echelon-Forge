@@ -11,11 +11,6 @@ import pytest
 
 from python.runtime_bootstrap import ensure_repo_imports
 
-ensure_repo_imports()
-
-import ef_py
-
-from python.rl.runtime.world_batch.adapter import RuntimeFacadeAdapter
 from python.tasking_contracts.failure_domains import (
     BatchResult,
     RecoveryAdmission,
@@ -23,6 +18,15 @@ from python.tasking_contracts.failure_domains import (
     project_host_fault,
     project_native_batch_fault,
 )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def native_bindings():
+    global ef_py, RuntimeFacadeAdapter
+
+    ensure_repo_imports()
+    import ef_py
+    from python.rl.runtime.world_batch.adapter import RuntimeFacadeAdapter
 
 
 @pytest.mark.parametrize("world_count", [3, 4])

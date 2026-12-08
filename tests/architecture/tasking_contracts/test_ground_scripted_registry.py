@@ -266,6 +266,7 @@ def test_ground_model_runs_through_the_common_runtime_roster_with_hold_and_repor
         roster.close()
 
 
+@pytest.mark.static_check
 def test_ground_contract_package_is_dependency_terminal() -> None:
     forbidden = ("python.rl", "gym_envs", "ef_py", "numpy", "gymnasium", "python.simulation")
     for path in sorted(GROUND_CONTRACT_ROOT.rglob("*.py")):

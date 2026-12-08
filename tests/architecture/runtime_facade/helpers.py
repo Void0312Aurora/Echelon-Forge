@@ -19,13 +19,6 @@ RUNTIME_FACADE_SOURCE_FILES = (
 )
 
 
-def runtime_bindings_source_text() -> str:
-  """Join the decomposed runtime bindings in registration order."""
-  from tests.architecture.structural_boundaries.helpers import bindings_runtime_text
-
-  return bindings_runtime_text()
-
-
 def runtime_facade_source_text() -> str:
   return "\n".join(
     path.read_text(encoding="utf-8") for path in RUNTIME_FACADE_SOURCE_FILES

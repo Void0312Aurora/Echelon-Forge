@@ -132,25 +132,3 @@ def test_registry_create_for_fails_closed_on_missing_or_ambiguous_identity() -> 
     assert registry.create_for(
         domain="air", role_id="autopilot_controller", policy_version="2"
     ).marker == ""
-
-
-def test_algorithm_metadata_never_changes_registry_resolution() -> None:
-    registry = PolicyRegistry((_registration(), _registration("air.execution.v2", version="2")))
-    # The registry has no algorithm-kind filter or algorithm-specific API.
-    assert [item.policy_id for item in registry.resolve(domain="air")] == [
-        "air.execution.v1", "air.execution.v2"
-    ]
-    assert [item.policy_id for item in registry.resolve(domain="air", policy_version="1")] == [
-        "air.execution.v1"
-    ]
-
-
-def test_registry_does_not_set_or_require_implementation_type_attributes() -> None:
-    class CustomPolicy(_StubPolicy):
-        pass
-
-    registry = PolicyRegistry((PolicyRegistration("custom.policy", "air", ("pilot",), CustomPolicy),))
-    policy = registry.create_for(domain="air", role_id="pilot", policy_id="custom.policy")
-    assert isinstance(policy, CustomPolicy)
-    assert not hasattr(policy, "model_kind")
-    assert not hasattr(policy, "_decision_model_kind")

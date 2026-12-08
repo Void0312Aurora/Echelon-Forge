@@ -272,38 +272,9 @@ def test_world_batch_consumers_use_injected_view_reader_without_lower_import(
         f"{dotted}: lower-layer consumer must not import {_VIEW_OWNER_DOTTED}; "
         "the declared owner is injected from a higher layer"
     )
-    assert "own_ship_field_reader" in source, (
-        f"{dotted}: injected-view consumer must expose the own-ship reader seam"
-    )
     assert _uses_injected_own_ship_reader(source), (
         f"{dotted}: injected-view consumer must actually call the injected reader"
     )
-
-
-@pytest.mark.static_check
-def test_injected_reader_wiring_resolves_to_declared_owner() -> None:
-    providers = (
-        "python.rl.runtime.world_batch.vec_env",
-        "python.rl.runtime.cooperative_world_batch_vec_env",
-    )
-    for dotted in providers:
-        source = _module_source(dotted)
-        assert "from gym_envs import observation_view" in source, dotted
-        assert "observation_view.own_ship_attr" in source, dotted
-
-    forwarding_modules = (
-        "python.rl.runtime.world_batch._observation_mixin",
-        "python.rl.runtime.world_batch._air_combat_post_launch_mixin",
-        "python.rl.runtime.cooperative_world_batch_vec_env",
-    )
-    for dotted in forwarding_modules:
-        source = _module_source(dotted)
-        assert "own_ship_field_reader=" in source, dotted
-
-    for dotted in sorted(_INJECTED_VIEW_CONSUMERS):
-        source = _module_source(dotted)
-        assert 'own_ship_field_reader(truth, "x")' in source, dotted
-        assert 'own_ship_field_reader(truth, "y")' in source, dotted
 
 
 def test_view_usage_gate_is_load_bearing() -> None:

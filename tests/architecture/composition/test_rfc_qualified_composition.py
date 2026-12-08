@@ -14,9 +14,6 @@ import pytest
 
 from python.runtime_bootstrap import ensure_repo_imports
 
-ensure_repo_imports()
-import ef_py  # noqa: E402
-
 from python.content.platform_blueprint import (  # noqa: E402
     HardpointContract,
     LegacyUnitProjection,
@@ -53,9 +50,6 @@ from python.mission_obs_taxonomy import (  # noqa: E402
     mission_observation_basic_field_catalogue,
     mission_observation_field_names,
 )
-from python.scenario_compiler import ScenarioCompiler  # noqa: E402
-from python.simulation.air.action import air_action_dimension, build_pilot_action  # noqa: E402
-from python.simulation.air.observation import build_air_mission_vector  # noqa: E402
 from examples.policies.air_basic_mission_linear import BasicMissionLinearPolicy  # noqa: E402
 from python.tasking_contracts.policy import (  # noqa: E402
     ActionContract,
@@ -67,7 +61,6 @@ from python.tasking_contracts.policy import (  # noqa: E402
     PolicyCheckpointLoadError,
     PolicyRuntimeBinding,
     admit_policy,
-    admit_policy,
     validate_policy_action,
 )
 from python.tasking_contracts.common.decision_registry import (  # noqa: E402
@@ -78,10 +71,22 @@ from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
 )
-from gym_envs.universal_env_parts.spaces import make_action_space  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 DATABASE = ROOT / "examples/config/database"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def native_bindings():
+    global ef_py, air_action_dimension, build_pilot_action
+    global build_air_mission_vector, make_action_space, ScenarioCompiler
+
+    ensure_repo_imports()
+    import ef_py
+    from python.scenario_compiler import ScenarioCompiler
+    from python.simulation.air.action import air_action_dimension, build_pilot_action
+    from python.simulation.air.observation import build_air_mission_vector
+    from gym_envs.universal_env_parts.spaces import make_action_space
 
 
 def test_declared_order_is_checked_against_native_realized_projection():

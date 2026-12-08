@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import argparse
 import unittest
-from pathlib import Path
 
 import pytest
 
 from python.runtime_bootstrap import ensure_repo_imports
 
 
-ensure_repo_imports()
-
-from python.env_config import ( # noqa: E402
+from python.env_config import (
   ACTION_MODES,
   BATCH_OBSERVATION_BACKENDS,
   BATCH_VISUAL_BACKENDS,
@@ -27,7 +24,7 @@ from python.env_config import ( # noqa: E402
   infer_include_visual_from_train_config,
   resolve_env_settings,
 )
-from python.mission_obs_taxonomy import ( # noqa: E402
+from python.mission_obs_taxonomy import (
   MISSION_OBS_MODE_CODE_BY_NAME,
   MISSION_OBS_MODE_NAMES,
   VALID_MISSION_OBS_MODES,
@@ -327,6 +324,8 @@ class ModeChoiceSurfaceParityTests(unittest.TestCase):
 
 
   def test_world_batch_backend_normalizers_follow_their_owners(self) -> None:
+    ensure_repo_imports()
+
     from python.rl.runtime.world_batch.normalize import (
       normalize_batch_observation_backend,
       normalize_batch_visual_backend,
