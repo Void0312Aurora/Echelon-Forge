@@ -56,8 +56,7 @@ def test_wp22_ground_native_probe_surface_is_exactly_its_allowlist_and_never_mai
   allowlist (no silent growth), each registered once (a second `.def` on an earlier
   surface would silently shadow it through nanobind overload order), and no Ground
   native-probe name may appear on the maintained surface, where it would read
-  as supported API. Maintained ground-domain queries are independent of this
-  quarantined tooling surface.
+  as supported API. Other Ground query ownership remains pending in #490.
   """
   text = bindings_core_text()
   assert "bind_simulation_kernel_diagnostics_ground_native_probe_surface(simulation_kernel);" in text
@@ -86,6 +85,25 @@ def test_wp22_ground_native_probe_surface_is_exactly_its_allowlist_and_never_mai
   assert leaked == [], (
     f"native-probe bindings also registered on the maintained surface: {leaked}"
   )
+
+
+def test_ground_and_arnis_queries_preserve_the_pending_owner_boundary() -> None:
+  """Keep #490 observable independently of retiring the historical count.
+
+  This existing constraint is unresolved; current binding exposure is not an
+  owner decision. Do not waive it or restore the obsolete numeric snapshot.
+  """
+  maintained_block = _extract_function_block(
+    bindings_core_text(),
+    "void bind_simulation_kernel_maintained_surface(",
+  )
+  maintained_names = set(re.findall(r'\.def\s*\(\s*"([^"]+)"', maintained_block))
+  leaked = sorted(name for name in maintained_names if re.search(r"ground|arnis", name))
+  assert leaked == [], (
+    "Ground/Arnis bindings belong on the native-probe surface until a reviewed Ground "
+    f"owner package promotes a facade/contract replacement; found on maintained: {leaked}"
+  )
+
 
 def test_wp22_bindings_core_direct_world_entity_drilling_stays_quarantined() -> None:
   text = bindings_core_text()
