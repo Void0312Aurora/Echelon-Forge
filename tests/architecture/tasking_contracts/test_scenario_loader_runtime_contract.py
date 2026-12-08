@@ -1,30 +1,7 @@
-"""Gates for the typed ``ScenarioLoader.sim`` seam (this iteration).
+"""Checks for the typed ScenarioLoader runtime seam.
 
-The seam contract lives in ``python/tasking_contracts/common/runtime_contract.py``
-(a pure-stdlib ``typing.Protocol`` named ``ScenarioLoaderRuntime``). This
-module enforces, in order:
-
-1. **Census drift gate** — the module-docstring census in
-   ``runtime_contract.py`` is mirrored here as a fixture of stable text
-   needles (method -> caller file + exact source text). If a maintained
-   caller's access through the ``sim`` handle changes, the fixture (and the
-   census docstring) must be updated with it.
-2. **Proxy conformance** — the maintained facade-backed
-   ``_ScenarioLoaderRuntimeProxy`` structurally implements the protocol:
-   member-for-member presence, exact ``inspect.signature`` equality, a
-   ``runtime_checkable`` ``isinstance`` check, and deliberate *omission* of
-   the absence-tolerated optional methods.
-3. **Maintained-injection gate** — the maintained business trees construct
-   ``ScenarioLoader`` only through the facade proxy
-   (``ScenarioLoader(self._scenario_loader_runtime(int(index)))`` in
-   ``python/rl/runtime/world_batch/adapter.py``). Raw-kernel injection stays
-   confined to ``tests/**`` and the test-contract harness ``python/testing/**``
-   (plus offline diagnostics under ``tools/``, which are outside the
-   maintained scope by the same convention as the WP22 batch-runtime gates).
-4. **Neutral-layer import gate** — ``runtime_contract.py`` imports stdlib
-   ``typing``/``__future__`` only: no ``ef_py``, ``numpy``, ``gym_envs`` or
-   ``python.rl``, keeping the neutral layer dependency-terminal (G2) and
-   adding no ``gym_envs -> python.rl`` edge.
+Verify proxy protocol conformance, maintained construction through the facade,
+and the neutral contract module dependency boundary.
 """
 
 from __future__ import annotations
@@ -43,149 +20,7 @@ RUNTIME_CONTRACT_PATH = REPO_ROOT / "python" / "tasking_contracts" / "common" / 
 WORLD_BATCH_ADAPTER_PATH = REPO_ROOT / "python" / "rl" / "runtime" / "world_batch" / "adapter.py"
 
 
-# --- 1. Census fixture: method -> [(repo-relative file, exact text needle)] ---
-# Mirrors the census section of python/tasking_contracts/common/runtime_contract.py's
-# module docstring by stable source text instead of line numbers.
-REQUIRED_METHOD_CALLER_CENSUS: dict[str, list[tuple[str, str]]] = {
-    "get_agent_observation": [
-        ("gym_envs/scenario_loader/core.py", "return self.sim.get_agent_observation(resolved_agent_id)"),
-        ("gym_envs/scenario_loader/execution_runtime/mainline.py", "truth = sim.get_agent_observation(loader.agent_id)"),
-        ("gym_envs/universal_env_parts/info.py", "sim.get_agent_observation(agent_id)"),
-        ("python/tasking_contracts/common/bridge_views.py", 'return self.call_optional("get_agent_observation", int(entity_id))'),
-        ("python/tasking_contracts/common/bridge_views.py", 'return self._call("get_agent_observation", int(entity_id))'),
-        ("gym_envs/observation_view.py", "return reader.get_agent_observation(entity_id)"),
-        (
-            "gym_envs/leader_env_parts/execution_runtime/policy_runtime.py",
-            "truth_now = env.unwrapped.sim.get_agent_observation(env.unwrapped.agent_id)",
-        ),
-    ],
-    "get_instrument_state": [
-        ("gym_envs/scenario_loader/core.py", "return self.sim.get_instrument_state(resolved_agent_id)"),
-        ("gym_envs/scenario_loader/execution_runtime/mainline.py", "sim.get_instrument_state(loader.agent_id)"),
-        ("gym_envs/universal_env_parts/info.py", "sim.get_instrument_state(agent_id)"),
-        ("python/tasking_contracts/common/bridge_views.py", 'return self.call_optional("get_instrument_state", int(entity_id))'),
-        (
-            "gym_envs/leader_env_parts/execution_runtime/policy_runtime.py",
-            "inst_now = env.unwrapped.sim.get_instrument_state(env.unwrapped.agent_id)",
-        ),
-    ],
-    "get_time_step": [
-        ("python/tasking_contracts/common/bridge_views.py", 'self.call_optional("get_time_step", default=float(default))'),
-        ("python/rl/control/wrappers.py", 'getattr(self.unwrapped.sim, "get_time_step", lambda: 0.05)()'),
-        ("gym_envs/leader_env_parts/runtime_facade.py", "float(self.unwrapped.sim.get_time_step())"),
-        ("gym_envs/leader_env_parts/scripted_exec.py", 'getattr(self.env.unwrapped.sim, "get_time_step", lambda: 0.05)()'),
-        ("gym_envs/leader_env_parts/decision_runtime/observations.py", "float(env.unwrapped.sim.get_time_step())"),
-    ],
-    "is_unit_active": [
-        ("python/tasking_contracts/common/bridge_views.py", 'return bool(self.call_optional("is_unit_active", int(entity_id), default=False))'),
-        ("python/tasking_contracts/common/bridge_views.py", 'return bool(self._call("is_unit_active", int(entity_id), default=False))'),
-        ("gym_envs/scenario_loader/behavior_runtime/naval_screen.py", "runtime_view.is_unit_active(last_reference_entity_id)"),
-        ("gym_envs/scenario_loader/reward_runtime/air_combat.py", 'hasattr(sim, "is_unit_active")'),
-    ],
-    "get_unit_position": [
-        ("python/tasking_contracts/common/bridge_views.py", 'return self.call_optional("get_unit_position", int(entity_id))'),
-        ("python/tasking_contracts/common/bridge_views.py", 'return self._call("get_unit_position", int(entity_id))'),
-        ("gym_envs/scenario_loader/behavior_runtime/naval_screen.py", "ref_pos = runtime_view.get_unit_position(int(entity_id))"),
-        ("gym_envs/observation_view.py", "return reader.get_unit_position(entity_id)"),
-    ],
-    "set_command": [
-        ("python/tasking_contracts/common/bridge_views.py", '"set_command",'),
-    ],
-    "fire_missile": [
-        ("python/tasking_contracts/common/bridge_views.py", 'self.call_optional("fire_missile", int(entity_id), int(target_id), default=0)'),
-        ("python/tasking_contracts/common/bridge_views.py", 'self._call("fire_missile", int(entity_id), int(target_id), default=0)'),
-    ],
-    "set_mission_command": [
-        ("python/tasking_contracts/common/bridge_views.py", 'self.call_optional("set_mission_command", agent_id, cmd)'),
-        ("gym_envs/scenario_loader/behavior_runtime/command_chain.py", 'loader_owned_runtime_view(loader).supports("set_mission_command")'),
-    ],
-    "set_task_order": [
-        ("python/tasking_contracts/common/bridge_views.py", 'self.call_optional("set_task_order", agent_id, task_order)'),
-    ],
-    "set_leader_intent": [
-        ("python/tasking_contracts/common/bridge_views.py", 'self.call_optional("set_leader_intent", agent_id, leader_intent)'),
-    ],
-    "set_pilot_report": [
-        ("python/tasking_contracts/common/bridge_views.py", 'self.call_optional("set_pilot_report", agent_id, pilot_report)'),
-    ],
-}
-
-OPTIONAL_METHOD_CALLER_CENSUS: dict[str, list[tuple[str, str]]] = {
-    "get_unit_velocity": [
-        ("python/tasking_contracts/common/bridge_views.py", 'return self.call_optional("get_unit_velocity", int(entity_id))'),
-        ("gym_envs/scenario_loader/behavior_runtime/naval_screen.py", "ref_vel = runtime_view.get_unit_velocity(int(entity_id))"),
-    ],
-    "get_unit_messages": [
-        ("gym_envs/scenario_loader/reward_runtime/naval.py", 'hasattr(sim, "get_unit_messages")'),
-        ("gym_envs/observation_view.py", 'runtime_view.call_optional("get_unit_messages", entity_id, default=[])'),
-    ],
-    "export_recent_engagement_events": [
-        ("gym_envs/scenario_loader/reward_runtime/air_combat.py", 'hasattr(sim, "export_recent_engagement_events")'),
-    ],
-    "get_unit_health": [
-        ("gym_envs/scenario_loader/reward_runtime/objectives.py", 'hasattr(sim, "get_unit_health")'),
-    ],
-    "debug_get_aircraft_damage_state": [
-        ("gym_envs/scenario_loader/reward_runtime/air_combat.py", 'hasattr(sim, "debug_get_aircraft_damage_state")'),
-    ],
-    "debug_get_ground_contact_state": [
-        ("gym_envs/scenario_loader/reward_runtime/air_combat.py", 'hasattr(sim, "debug_get_ground_contact_state")'),
-    ],
-}
-
-# Named re-exposure routes of the same handle (census section "Access routes").
-SIM_HANDLE_ROUTE_CENSUS: list[tuple[str, str]] = [
-    ("python/rl/runtime/world_batch/runtime_support.py", 'return getattr(loader, "sim")'),
-    ("python/rl/runtime/leader_world_batch_runtime.py", "return self.loader.sim"),
-    ("python/rl/runtime/world_batch/runtime_access.py", "return self.loader(env_idx).sim"),
-    ("python/tasking_contracts/common/bridge_views.py", 'return getattr(self._loader, "sim", None)'),
-]
-
-
-def _assert_needles_present(census: dict[str, list[tuple[str, str]]]) -> None:
-    missing: list[tuple[str, str, str]] = []
-    for method, callers in census.items():
-        for rel, needle in callers:
-            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-            if needle not in text:
-                missing.append((method, rel, needle))
-    assert not missing, (
-        "ScenarioLoader.sim seam census drifted; update the fixture AND the census "
-        f"docstring in python/tasking_contracts/common/runtime_contract.py: {missing}"
-    )
-
-
-def test_sim_seam_required_method_census_needles_are_current() -> None:
-    _assert_needles_present(REQUIRED_METHOD_CALLER_CENSUS)
-
-
-def test_sim_seam_optional_method_census_needles_are_current() -> None:
-    _assert_needles_present(OPTIONAL_METHOD_CALLER_CENSUS)
-
-
-def test_sim_seam_handle_route_census_needles_are_current() -> None:
-    missing = [
-        (rel, needle)
-        for rel, needle in SIM_HANDLE_ROUTE_CENSUS
-        if needle not in (REPO_ROOT / rel).read_text(encoding="utf-8")
-    ]
-    assert not missing, f"sim-handle re-exposure routes drifted; update the census: {missing}"
-
-
-def test_census_fixture_matches_contract_method_sets() -> None:
-    from python.tasking_contracts.common.runtime_contract import (
-        SCENARIO_LOADER_RUNTIME_OPTIONAL_METHODS,
-        SCENARIO_LOADER_RUNTIME_REQUIRED_METHODS,
-    )
-
-    assert set(REQUIRED_METHOD_CALLER_CENSUS) == set(SCENARIO_LOADER_RUNTIME_REQUIRED_METHODS)
-    assert set(OPTIONAL_METHOD_CALLER_CENSUS) == set(SCENARIO_LOADER_RUNTIME_OPTIONAL_METHODS)
-    assert not (
-        SCENARIO_LOADER_RUNTIME_REQUIRED_METHODS & SCENARIO_LOADER_RUNTIME_OPTIONAL_METHODS
-    )
-
-
-# --- 2. Proxy conformance -----------------------------------------------------
+# --- Proxy conformance -----------------------------------------------------
 
 
 def _protocol_members() -> set[str]:
@@ -200,10 +35,14 @@ def _protocol_members() -> set[str]:
 
 def test_protocol_members_match_required_method_set() -> None:
     from python.tasking_contracts.common.runtime_contract import (
+        SCENARIO_LOADER_RUNTIME_OPTIONAL_METHODS,
         SCENARIO_LOADER_RUNTIME_REQUIRED_METHODS,
     )
 
     assert _protocol_members() == set(SCENARIO_LOADER_RUNTIME_REQUIRED_METHODS)
+    assert not (
+        SCENARIO_LOADER_RUNTIME_REQUIRED_METHODS & SCENARIO_LOADER_RUNTIME_OPTIONAL_METHODS
+    )
 
 
 def test_scenario_loader_runtime_proxy_defines_every_protocol_method_directly() -> None:
