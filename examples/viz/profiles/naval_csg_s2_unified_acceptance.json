@@ -1,0 +1,31 @@
+{
+  "name": "Naval CSG S2 Unified Combat Acceptance",
+  "description": "Unified CSG-S2 visualization profile for the Ford HVU, DDG screen, Virginia SSN, Growler, and three red-domain contacts.",
+  "scenario": "scenarios/naval/csg/csg_s2_unified_acceptance_v1.json",
+  "asset_registry": "examples/viz/assets/registry/default.json",
+  "session": {
+    "mode": "spectator",
+    "seed": 20261240,
+    "pause_on_done": true,
+    "action_mode": "naval_station3",
+    "mission_obs_mode": "naval_screen_station_v1"
+  },
+  "startup": {
+    "speed": 0.25,
+    "auto_start": false
+  },
+  "ui": {
+    "presentation_mode": "MAP",
+    "camera_mode": "FREE",
+    "focus_unit": "Blue_HVU_CVN78",
+    "tactical_zoom": 0.65,
+    "tactical_workspace": "cop",
+    "tactical_layers": {
+      "environment": true,
+      "tracks": true,
+      "datalinks": false,
+      "sensor_rings": false,
+      "weapons": true
+    }
+  }
+}

@@ -84,6 +84,12 @@ jobs:
             --cpp-object-dir build-coverage \
             --pytest-args -m 'not static_check'
 
+      - name: Run Naval long-running scenario and policy regressions
+        run: |
+          source tools/maintenance/cmo_env.sh
+          CMO_BUILD_DIR=build-coverage cmo_python tools/runners/run_pytest_suite.py \
+            --suite tests/smoke/ci_naval_long_suite.json
+
       - name: Upload coverage reports
         if: always()
         uses: actions/upload-artifact@v4

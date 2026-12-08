@@ -312,6 +312,8 @@ export function initSession() {
 
     socket.on('disconnect', () => {
         vizState.socketConnected = false;
+        applyNavSetup([]);
+        requestTacticalDraw();
         updateSessionLabelText();
     });
 
@@ -324,6 +326,7 @@ export function initSession() {
         const zones = Array.isArray(data?.zones) ? data.zones : [];
         console.log(`Map setup received: ${zones.length} zones`);
         resetSpectatorState();
+        applyNavSetup([]);
         vizState.environmentOverlays = data.environment_overlays || null;
         applyIllumination(data?.illumination);
         requestTacticalDraw();
@@ -331,7 +334,8 @@ export function initSession() {
     });
 
     socket.on('nav_setup', (data) => {
-        applyNavSetup(data?.markers);
+        applyNavSetup(data && typeof data === 'object' ? data.markers : []);
+        requestTacticalDraw();
     });
 
     socket.on('state_update', (state) => {

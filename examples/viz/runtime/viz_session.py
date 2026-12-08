@@ -19,7 +19,6 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
-from gym_envs.leader_env import LeaderTrainingEnv
 from gym_envs.universal_env_parts.actions import half_to_unit
 from python.tasking_contracts.common.mission_defs import (
     COMMAND_NAME_TO_CODE,
@@ -42,12 +41,6 @@ from python.simulation import (
     create_single_backend,
     load_execution_policy,
     resolve_execution_wrapper_spec,
-)
-from python.world_model.features import (
-    DEFAULT_ANGLE_DEG_INDICES,
-    angle_sincos_features,
-    append_angle_sincos_features,
-    nav_tracking_features,
 )
 from examples.viz.runtime.environment_overlays import build_environment_overlay_payload
 from examples.viz.runtime.geodetic_frame import resolve_scenario_geodetic_frame
@@ -116,6 +109,7 @@ def _unnormalize_action(action: np.ndarray, low: np.ndarray, high: np.ndarray) -
 
 COMMAND_CODE_TO_NAME = {int(v): str(k).upper() for k, v in COMMAND_NAME_TO_CODE.items()}
 GROUND_TASKING_PROFILE_ALIASES = {"army", "ground", "land"}
+NAVAL_TASKING_PROFILE_ALIASES = {"naval", "navy", "maritime"}
 
 # Versioned wire contracts. Bump when a consumer-visible field changes shape
 # or meaning so old/new frontends and replay tooling can negotiate; additive
@@ -155,6 +149,62 @@ def _scenario_tasking_profile(scenario_data: object) -> str:
 
 def _is_ground_tasking_profile(tasking_profile: str | None) -> bool:
     return str(tasking_profile or "").strip().lower() in GROUND_TASKING_PROFILE_ALIASES
+
+
+CRUISE_NAV_REFRESH_DISTANCE_M = 500.0
+
+
+def _maybe_refresh_cruise_nav_data(
+    prev_nav: object,
+    prev_origin: tuple[float, float] | None,
+    *,
+    pos: tuple[float, float, float] | list[float] | np.ndarray,
+    cmd_code: int,
+    target_heading: float,
+    target_altitude: float,
+    target_speed: float,
+    action_mode: str,
+    refresh_distance_m: float = CRUISE_NAV_REFRESH_DISTANCE_M,
+) -> tuple[dict | None, tuple[float, float]]:
+    """Rebuild position-relative CRUISE_1..CRUISE_5 markers when mission changes or platform moves."""
+    x0, y0 = float(pos[0]), float(pos[1])
+    cruise_mission = {
+        "command_code": int(cmd_code),
+        "target_heading": float(target_heading),
+        "target_altitude": float(target_altitude),
+        "target_speed": float(target_speed),
+    }
+    if (
+        isinstance(prev_nav, dict)
+        and prev_nav.get("mission") == cruise_mission
+        and prev_nav.get("action_mode") == str(action_mode)
+        and prev_origin is not None
+        and math.hypot(x0 - float(prev_origin[0]), y0 - float(prev_origin[1]))
+        < float(refresh_distance_m)
+    ):
+        return None, prev_origin
+
+    rad = math.radians(float(target_heading))
+    dx = math.sin(rad)
+    dy = math.cos(rad)
+    step_m = 2000.0
+    markers = [
+        {
+            "name": f"CRUISE_{i}",
+            "x": x0 + (step_m * float(i)) * dx,
+            "y": y0 + (step_m * float(i)) * dy,
+            "z": float(target_altitude),
+            "radius_m": 10.0,
+            "color": 0xFFFF00,
+        }
+        for i in range(1, 6)
+    ]
+    new_nav = {
+        "markers": markers,
+        "mission": cruise_mission,
+        "action_mode": str(action_mode),
+    }
+    return new_nav, (x0, y0)
 
 
 def _pretty_label(name: str | None) -> str:
@@ -293,6 +343,7 @@ class _WorldModelPolicy:
     def __init__(self, checkpoint_path: str, *, device: str = "cpu"):
         import torch
 
+        from python.world_model.features import DEFAULT_ANGLE_DEG_INDICES
         from python.world_model.networks import Actor, GRUActor, WorldModel
 
         self.device = torch.device(device)
@@ -490,6 +541,12 @@ class _WorldModelPolicy:
 
     def predict(self, obs: dict, *, deterministic: bool = True):
         import torch
+
+        from python.world_model.features import (
+            angle_sincos_features,
+            append_angle_sincos_features,
+            nav_tracking_features,
+        )
 
         if self.actor_input == "obs":
             self._encode_obs(obs, need_embed=False)
@@ -1031,7 +1088,7 @@ class VizSession:
     def _csg_tactical_overlays(units: list[dict]) -> dict:
         # S0 only exposes native unit state. Sensor and datalink overlays need
         # authoritative engine telemetry before they can be rendered.
-        return {"sensor_rings": [], "datalinks": [], "tracks": [], "nav": [], "weapons": []}
+        return {"sensor_rings": [], "datalinks": [], "tracks": [], "nav": None, "weapons": []}
 
     def _run_spectator_loop(self) -> None:
         """Stream native CSG frames without constructing a training environment."""
@@ -1518,6 +1575,8 @@ class VizSession:
                 f"(decision_interval_steps={int(leader_cfg.get('decision_interval_steps', 20))}, "
                 f"execution_backend={str(leader_cfg.get('execution_backend', 'scripted'))})"
             )
+            from gym_envs.leader_env import LeaderTrainingEnv
+
             self.env = LeaderTrainingEnv(
                 args.scenario,
                 decision_interval_steps=int(leader_cfg.get("decision_interval_steps", 20)),
@@ -1701,13 +1760,33 @@ class VizSession:
         _reset_mission_status_tracking()
         _capture_mission_status(0.0)
 
+        scenario_data = sim_env.loader.scenario_data
+        env_block = scenario_data.get("environment") if isinstance(scenario_data, dict) else None
+        env_block_stripped = not isinstance(env_block, dict) or not (
+            "zones" in env_block or "illumination" in env_block
+        )
+        if env_block_stripped:
+            # World-batch loader shims keep only a reduced environment block
+            # ({max_steps, time_step}); fall back to the scenario file so
+            # zones, overlays, and illumination still reach the viz.
+            scenario_path = str(getattr(args, "scenario", "") or "")
+            if scenario_path and os.path.isfile(scenario_path):
+                try:
+                    with open(scenario_path, "r", encoding="utf-8") as fh:
+                        scenario_data = json.load(fh)
+                except Exception:
+                    scenario_data = sim_env.loader.scenario_data
+
+        last_cruise_origin: tuple[float, float] | None = None
+
         def _update_nav_markers(obs_now: dict) -> None:
-            nonlocal action_mode
+            nonlocal action_mode, last_cruise_origin
             try:
                 obs_display = _display_obs(obs_now)
                 mission = np.asarray(obs_display.get("mission", []), dtype=np.float32).reshape(-1)
                 if mission.size < 4:
                     self.nav_data = None
+                    last_cruise_origin = None
                     return
                 cmd_code = int(float(mission[0]))
                 tgt_hdg = float(mission[1])
@@ -1816,7 +1895,7 @@ class VizSession:
                                 }
                             )
 
-                        self.nav_data = {
+                        new_nav = {
                             "markers": list(reversed(markers)),
                             "mission": {
                                 "command_code": cmd_code,
@@ -1830,7 +1909,10 @@ class VizSession:
                             },
                             "action_mode": str(action_mode),
                         }
-                        self.socketio.emit("nav_setup", self.nav_data)
+                        if self.nav_data != new_nav:
+                            self.nav_data = new_nav
+                            self.socketio.emit("nav_setup", self.nav_data)
+                        last_cruise_origin = None
                         return
 
                 if cmd_code == 3 and hasattr(sim_env, "loader") and getattr(sim_env.loader, "waypoints", None):
@@ -1894,11 +1976,14 @@ class VizSession:
                     if self.nav_data is None or prev_idx != idx or gate_changed:
                         self.nav_data = new_nav
                         self.socketio.emit("nav_setup", self.nav_data)
+                    last_cruise_origin = None
                     return
 
                 tasking_profile = _scenario_tasking_profile(getattr(sim_env.loader, "scenario_data", None))
-                if _is_ground_tasking_profile(tasking_profile):
-                    self.nav_data = {
+                if not tasking_profile:
+                    tasking_profile = _scenario_tasking_profile(scenario_data)
+                if _is_ground_tasking_profile(tasking_profile) or tasking_profile in NAVAL_TASKING_PROFILE_ALIASES:
+                    new_nav = {
                         "markers": [],
                         "mission": {
                             "command_code": cmd_code,
@@ -1906,43 +1991,29 @@ class VizSession:
                         },
                         "action_mode": str(action_mode),
                     }
-                    self.socketio.emit("nav_setup", self.nav_data)
+                    if self.nav_data != new_nav:
+                        self.nav_data = new_nav
+                        self.socketio.emit("nav_setup", self.nav_data)
+                    last_cruise_origin = None
                     return
 
                 pos0 = sim_env.sim.get_unit_position(sim_env.agent_id)
-                x0, y0, _z0 = float(pos0[0]), float(pos0[1]), float(pos0[2])
-                rad = np.deg2rad(tgt_hdg)
-                dx = float(np.sin(rad))
-                dy = float(np.cos(rad))
-
-                markers = []
-                step_m = 2000.0
-                for i in range(1, 6):
-                    dist = step_m * float(i)
-                    markers.append(
-                        {
-                            "name": f"CRUISE_{i}",
-                            "x": x0 + dist * dx,
-                            "y": y0 + dist * dy,
-                            "z": tgt_alt,
-                            "radius_m": 10.0,
-                            "color": 0xFFFF00,
-                        }
-                    )
-
-                self.nav_data = {
-                    "markers": markers,
-                    "mission": {
-                        "command_code": cmd_code,
-                        "target_heading": tgt_hdg,
-                        "target_altitude": tgt_alt,
-                        "target_speed": tgt_spd,
-                    },
-                    "action_mode": str(action_mode),
-                }
-                self.socketio.emit("nav_setup", self.nav_data)
+                new_nav, last_cruise_origin = _maybe_refresh_cruise_nav_data(
+                    self.nav_data,
+                    last_cruise_origin,
+                    pos=pos0,
+                    cmd_code=cmd_code,
+                    target_heading=tgt_hdg,
+                    target_altitude=tgt_alt,
+                    target_speed=tgt_spd,
+                    action_mode=str(action_mode),
+                )
+                if new_nav is not None:
+                    self.nav_data = new_nav
+                    self.socketio.emit("nav_setup", self.nav_data)
             except Exception:
                 self.nav_data = None
+                last_cruise_origin = None
 
         _update_nav_markers(obs)
 
@@ -1954,22 +2025,6 @@ class VizSession:
         episode_max_gs = 0.0
         episode_max_agl = 0.0
 
-        scenario_data = sim_env.loader.scenario_data
-        env_block = scenario_data.get("environment") if isinstance(scenario_data, dict) else None
-        env_block_stripped = not isinstance(env_block, dict) or not (
-            "zones" in env_block or "illumination" in env_block
-        )
-        if env_block_stripped:
-            # World-batch loader shims keep only a reduced environment block
-            # ({max_steps, time_step}); fall back to the scenario file so
-            # zones, overlays, and illumination still reach the viz.
-            scenario_path = str(getattr(args, "scenario", "") or "")
-            if scenario_path and os.path.isfile(scenario_path):
-                try:
-                    with open(scenario_path, "r", encoding="utf-8") as fh:
-                        scenario_data = json.load(fh)
-                except Exception:
-                    scenario_data = sim_env.loader.scenario_data
         zones = scenario_data.get("environment", {}).get("zones", [])
         environment_overlays = build_environment_overlay_payload(scenario_data)
         illumination = resolve_scenario_illumination(scenario_data, sim=sim_env.sim)
@@ -2171,12 +2226,7 @@ class VizSession:
                         if terminated or truncated:
                             break
 
-                try:
-                    m0 = np.asarray(_display_obs(obs).get("mission", []), dtype=np.float32).reshape(-1)
-                    if m0.size >= 1 and int(float(m0[0])) == 3:
-                        _update_nav_markers(obs)
-                except Exception:
-                    pass
+                _update_nav_markers(obs)
 
                 units_data = []
                 tactical_overlays = {

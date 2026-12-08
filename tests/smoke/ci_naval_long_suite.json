@@ -1,0 +1,17 @@
+{
+  "name": "ci_naval_long",
+  "paths": [
+    "tests/scenario/test_csg_surface_transit.py",
+    "tests/scenario/test_csg_s2_aaw.py",
+    "tests/viz/test_csg_replay_profiles.py",
+    "tests/runtime/naval/test_naval_station_policy_surface.py",
+    "tests/runtime/naval/test_ship_naval_station_command.py",
+    "tests/runtime/naval/test_naval_scripted_execution.py",
+    "tests/runtime/naval/test_naval_cec_track_relay.py",
+    "tests/runtime/naval/test_naval_asw_helo_runtime.py",
+    "tests/runtime/naval/test_naval_csg_s2_unified_acceptance.py",
+    "tests/runtime/naval/test_naval_csg_s2_acceptance_runner.py",
+    "tests/runtime/naval/test_csg_s3_assignment.py",
+    "tests/runtime/naval/test_csg_s3_events.py"
+  ]
+}
