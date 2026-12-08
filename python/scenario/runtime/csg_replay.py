@@ -189,6 +189,10 @@ def capture_csg_replay(scenario_path: str, *, seed: int, max_steps: int | None =
         float(anchor_config.get("longitude_deg", 0.0)),
         float(anchor_config.get("height_m", 0.0)),
     ]
+    canonical_frames = json.dumps(
+        frames, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    frame_digest_sha256 = hashlib.sha256(canonical_frames).hexdigest()
     return {
         "schema": CSG_REPLAY_SCHEMA,
         "scenario": os.path.relpath(scenario_abs, os.getcwd()).replace("\\", "/"),
@@ -200,6 +204,11 @@ def capture_csg_replay(scenario_path: str, *, seed: int, max_steps: int | None =
         "geodetic_anchor": anchor,
         "entity_roster": frames[0]["units"],
         "frames": frames,
+        "replay_evidence": {
+            "frame_digest_sha256": frame_digest_sha256,
+            "frame_count": len(frames),
+            "canonicalization": "json.sort_keys=true,separators=(',',':'),allow_nan=false",
+        },
         "verification": {
             "mode": "native_deterministic_step",
             "agent_free": True,
@@ -211,6 +220,8 @@ def capture_csg_replay(scenario_path: str, *, seed: int, max_steps: int | None =
             "platform": platform.platform(),
             "native_step_wall_s": native_wall_s,
             "scripted_command_wall_s": command_wall_s,
+            "native_step_avg_wall_ms": (native_wall_s * 1000.0 / steps) if steps else 0.0,
+            "scripted_command_avg_wall_ms": (command_wall_s * 1000.0 / steps) if steps else 0.0,
             "scope": "native fixed steps and command publication timed separately; loading, state export and serialization excluded",
         },
     }
