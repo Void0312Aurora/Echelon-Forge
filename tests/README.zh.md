@@ -47,8 +47,7 @@
   - 仅为追溯保留的历史测试资产。
   - 这些文件不属于活跃 pytest 或 JSON contract 覆盖；只有移回维护态测试 surface 并被选中执行后，才应重新视为活跃覆盖。
 - `suites/`
-  - `ci_lane_manifest.json` 镜像 CI workflow/job 与原生 CTest lane 元数据；
-    它不负责选择或登记全部 pytest 测试。
+  - 说明 workflow/CTest 的直接选择与维护态 smoke 入口。
   - CI lane 与本地命令见 [测试与 CI 指南](../docs/engineering/testing_and_ci.md)。
 - `diagnostics/`
   - 仅用于临时探索性诊断。
@@ -160,38 +159,14 @@ Coverage 直接选择 pytest 路径，与 smoke 成员资格相互独立；既�
 [覆盖率证据指南](../docs/engineering/testing_and_ci.md#4-retained-coverage-evidence)
 列出定时选择范围、插桩要求、空执行失败判定与本地诊断选项。
 
-## 测试系统审计
-
-在大范围测试清理或提升覆盖前，用审计报告辅助分诊：
-
-```bash
-source tools/maintenance/cmo_env.sh
-cmo_python tools/runners/audit_test_system.py --format markdown --limit 30
-```
-
-审计会排除 `archive`/`Archive` 路径，报告活跃 pytest 文件、JSON 契约、smoke
-成员、mixin 隐藏测试、源码扫描检查与过大或字面量密集的测试。报告是分诊输入：
-
-- `oversized_file`、`oversized_test_item`、`assert_heavy` 与 `literal_heavy`
-  提示应审查快照式断言，优先用小型不变量或数据契约表达。
-- `source_scan_guard` 标识结构检查；从所属架构目录运行，只有明确选中的小型
-  node-ID 子集才进入 smoke。
-- `hidden_mixin_tests` 与 `mixin_wrapper_file` 只有在 wrapper 让收集更清晰时
-  才有保留价值；否则优先语义化 `test_*.py` 与局部 helper。
-  `tests/runtime/air_combat/weapon_guidance_realism/` 是已记录的例外，在包级
-  runtime expectations 对齐前继续作为局部本地选择。
-- `not_smoke_gated` 本身不是缺陷；只有实际 workflow 或 smoke 选择执行的文件
-  才构成相应 CI gate 证据，本地 owner 归属不等于 CI 覆盖。
-
 ## Tests、Checks 与 Audits
 
 - **Tests（测试）**：断言运行时、适配器或契约行为，位于所属能力目录，按需要
   使用 pytest、原生 CTest 或 JSON 契约运行器。
 - **Checks（检查）**：断言源码结构、依赖方向、生成 schema 新鲜度等工程不变量。
   架构检查位于 `tests/architecture/<owner 语义目录>/`，直接用 pytest 运行。
-- **Audits（审计）**：汇总测试系统或 CI 元数据供评审。保留
-  `tools/runners/audit_test_system.py` 用于分诊，以及
-  `tools/runners/audit_ci_lanes.py` 用于 workflow/lane 一致性检查。
+- **Audits（审计）**：评审工程状态、来源或发布证据，范围和发现应与实际执行的
+  测试及检查结果分别记录。评审 CI 时直接读取 workflow 命令与配置后的 CTest 清单。
 
 三类描述验证对象的用途，不是 pytest marker 分层或登记链。
 根 pytest 发现范围保持 `testpaths = ["tests"]`。局部架构检查选择语义 owner：

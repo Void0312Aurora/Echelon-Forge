@@ -49,7 +49,7 @@
 - `runners/`
   - Batch runners for grouped JSON contract suites.
 - `support/`
-  - Shared paths, maintenance CLI runners, manifest assertions, fakes, and fixtures.
+  - Shared paths, manifest assertions, fakes, and fixtures.
 - `contracts/`
   - Maintained JSON specs for contract-driven regressions, grouped by category.
   - Historical specs retained only for provenance belong under `archive/contracts/`, not this root.
@@ -57,8 +57,7 @@
   - Historical test assets retained for provenance only.
   - These files are not active pytest or JSON contract coverage until moved back into a maintained test surface and selected for execution.
 - `suites/`
-  - `ci_lane_manifest.json` mirrors CI workflow/job and native CTest lane metadata;
-    it does not select or register all pytest tests.
+  - Explains direct workflow/CTest selection and the maintained smoke inputs.
   - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md).
 - `diagnostics/`
   - Temporary exploratory diagnostics only.
@@ -181,34 +180,6 @@ executed source lines, not merely tool output. See the
 for the scheduled selection, instrumentation, empty-run failures, and local
 diagnostic options.
 
-## Test System Audit
-
-Use the audit runner before broad test-suite cleanup or promotion work:
-
-```bash
-source tools/maintenance/cmo_env.sh
-cmo_python tools/runners/audit_test_system.py --format markdown --limit 30
-```
-
-The audit excludes `archive`/`Archive` paths and reports active pytest files,
-JSON contracts, smoke-suite membership, hidden mixin tests, source-scan guards,
-and oversized or literal-heavy tests. Treat the report as triage input:
-
-- `oversized_file`, `oversized_test_item`, `assert_heavy`, and `literal_heavy`
-  usually point to snapshot-style tests that should be converted to smaller
-  invariant checks or data contracts.
-- `source_scan_guard` identifies a structural check; run it from its owning
-  architecture directory unless a small node-ID smoke subset is explicitly selected.
-- `hidden_mixin_tests` and `mixin_wrapper_file` are allowed only when the wrapper
-  makes collection clearer than direct test modules; otherwise prefer semantic
-  `test_*.py` files with local helpers.
-  `tests/runtime/air_combat/weapon_guidance_realism/` is the current documented
-  exception and remains a focused local selection until its package-level
-  runtime expectations are reconciled.
-- `not_smoke_gated` is not automatically a defect. It means the file should be
-  treated as CI gate evidence only when an actual workflow or smoke selection
-  executes it; local ownership does not imply CI coverage.
-
 ## Tests, Checks, and Audits
 
 - **Tests** assert runtime, adapter, or contract behavior in the owning capability
@@ -216,9 +187,9 @@ and oversized or literal-heavy tests. Treat the report as triage input:
 - **Checks** assert source structure, dependency direction, generated-schema
   freshness, or another engineering invariant. Architecture checks live in
   `tests/architecture/<owner semantic directory>/` and run directly with pytest.
-- **Audits** summarize test-system or CI metadata for review. Retain
-  `tools/runners/audit_test_system.py` for triage and
-  `tools/runners/audit_ci_lanes.py` for workflow/lane consistency.
+- **Audits** review engineering state, provenance, or release evidence. Record
+  their scope and findings separately from executed test/check results; use
+  workflow commands and configured CTest inventory directly when reviewing CI.
 
 These describe the purpose of a verification surface, not pytest marker tiers
 or a registration chain. Root pytest discovery stays `testpaths = ["tests"]`.

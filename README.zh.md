@@ -110,7 +110,6 @@ cmo_python tools/eval/policy_execution_eval.py \
 ```bash
 cmo_python tools/diagnostics/benchmark.py --family world_batch_vec_env --n-envs 8 --steps 128
 cmo_python -m pytest tests/architecture/information_state -q
-cmo_python tools/runners/audit_ci_lanes.py
 ```
 
 ## 仓库目录速览

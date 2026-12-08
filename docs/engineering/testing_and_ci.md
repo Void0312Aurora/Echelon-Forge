@@ -31,17 +31,16 @@ selected contract handler initializes its native runtime at execution time.
 
 ## 1. Five CI Lanes
 
-CI execution is selected by the workflows and CTest labels.
-[tests/suites/ci_lane_manifest.json](../../tests/suites/ci_lane_manifest.json)
-mirrors workflow/job metadata and is checked by `tools/runners/audit_ci_lanes.py`;
-it is not an execution router or an architecture-test registry:
+CI execution is selected directly by workflow commands and configured CTest
+labels. Inspect those sources when auditing CI; no separate workflow/job
+manifest is maintained. Existing GitHub check display names remain compatible:
 
 | Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
 | --- | --- | --- | --- | --- | --- |
-| `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests and CI lane metadata audit. |
+| `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
 | `qualification` | `.github/workflows/ci-smoke.yml` / `p5b-windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (`MSVC` + `Ninja`), qualification CTest suite, `test_native_failure_qualification.py`. |
 | `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
-| `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-L nightly` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
+| `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-R '^ef_test_all$'` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
 
 ## 2. Maintained Test and Check Entry Points
@@ -57,11 +56,10 @@ are CI gates; the full architecture tree is not covered by default. The shared
 suite parser still supports directories, files, and node IDs, while the CI smoke
 manifest deliberately uses explicit files/node IDs.
 
-Use `tools/runners/audit_test_system.py` for test-system triage and
-`tools/runners/audit_ci_lanes.py` for workflow/lane consistency. Actual configured
-CTest labels are checked by
-`tests/architecture/build_system/test_ctest_lane_labels.py`; metadata consistency
-does not replace that inventory check.
+Actual configured CTest labels are checked by
+`tests/architecture/build_system/test_ctest_lane_labels.py`. Engineering audits
+review the actual workflow, configured inventory, and execution evidence; report
+those findings separately from behavioral tests and static checks.
 
 ## 3. Local Build & Verification Commands
 
@@ -84,7 +82,6 @@ ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-test
 # Python smoke, contracts, architecture guards, and lint
 source tools/maintenance/cmo_env.sh
 cmo_env_validate
-cmo_python tools/runners/audit_ci_lanes.py
 cmo_python -m pytest tests/architecture/information_state -q
 cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
 cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
@@ -101,7 +98,6 @@ ctest --test-dir build-local-win -L qualification --output-on-failure --no-tests
 
 $env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
 .\tools\maintenance\cmo_env.ps1 validate
-.\tools\maintenance\cmo_env.ps1 python tools\runners\audit_ci_lanes.py
 .\tools\maintenance\cmo_env.ps1 python -m pytest tests\architecture\information_state -q
 .\tools\maintenance\cmo_env.ps1 python tools\runners\run_pytest_suite.py --suite tests\smoke\ci_smoke_suite.json
 .\tools\maintenance\cmo_env.ps1 python tools\runners\run_scenario_contract.py --suite tests\smoke\ci_contract_suite.json
