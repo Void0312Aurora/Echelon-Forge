@@ -48,8 +48,8 @@
         "range_nmi": ">5 official; ~20-27 estimated, speed-dependent",
         "depth": ">1,200 ft official; ~800 m estimated",
         "guidance_real": "Wire-guided; active/passive acoustic homing; CBASS sonar (Mod 7); re-attack capability",
-        "status": "content_only_no_mechanism",
-        "mount_mapping": "none — no NavalWeaponType exists for torpedoes; placed only in _real_world.weapon_inventory (Virginia-class torpedo room capacity ~25 weapons)"
+        "status": "mapped_proxy_mount",
+        "mount_mapping": "mk48_torpedo_tubes (NavalWeaponType::Torpedo) on CSG_US_SSN_Virginia_Block_III_IV for bounded native ASW mission integration; standalone Missile-type record remains descriptive content (no guided torpedo entity flight)"
     },
     "_provenance": {
         "sources": ["csg-us-mk48-navy", "csg-us-mk48-wiki", "csg-us-mk48-dote-fy25", "csg-us-mk48-seaforces"],
@@ -87,6 +87,6 @@
             "fuze.delay_s": {"value_basis": "engineering_estimate", "note": "no public fuze timing data; engineering-estimate scaffold typical of a contact/magnetic-influence exploder"},
             "fuze.reliability": {"value_basis": "engineering_estimate", "note": "no public reliability figure; engineering-estimate scaffold value"}
         },
-        "modeling_notes": ["No functional mount exists (mechanism gap, torpedo); content-only for _real_world.weapon_inventory. Official figures are explicit lower bounds only per OOB R17; used conservative low-end Tier C-est for speed rather than the higher 65 kt claim."]
+        "modeling_notes": ["Bounded native NavalWeaponType::Torpedo mount (mk48_torpedo_tubes) is authored on CSG_US_SSN_Virginia_Block_III_IV for ASW mission release; this standalone Missile-type record remains content metadata rather than a spawned guided torpedo entity. Official figures are explicit lower bounds only per OOB R17; used conservative low-end Tier C-est for speed rather than the higher 65 kt claim."]
     }
 }
