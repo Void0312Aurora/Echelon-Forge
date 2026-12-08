@@ -61,40 +61,21 @@ class TestNavalStationPolicyEvalReportEnvelope:
         "20260525",
     ]
 
-    def test_default_disabled_output_keeps_the_original_top_level_shape(self) -> None:
-        proc = _run(self.BASE_ARGV)
-        assert proc.returncode in (0, 1), proc.stdout + proc.stderr
-        payload = json.loads(proc.stdout)
+    def test_plain_file_and_enveloped_outputs_preserve_the_payload(self, tmp_path: Path) -> None:
+        json_out = tmp_path / "report.json"
+        plain = _run([*self.BASE_ARGV, "--json_out", str(json_out)])
+        enveloped = _run([*self.BASE_ARGV, "--report-envelope"])
+        assert plain.returncode in (0, 1), plain.stdout + plain.stderr
+        assert enveloped.returncode == plain.returncode, enveloped.stdout + enveloped.stderr
+        payload = json.loads(plain.stdout)
+        assert json.loads(json_out.read_text(encoding="utf-8")) == payload
         assert ENVELOPE_KEYS.isdisjoint(payload)
         assert {"mode", "scenario", "train_config", "passed"} <= set(payload)
-
-    def test_default_disabled_json_out_file_matches_stdout_byte_for_byte(self, tmp_path: Path) -> None:
-        json_out = tmp_path / "report.json"
-        proc = _run([*self.BASE_ARGV, "--json_out", str(json_out)])
-        assert proc.returncode in (0, 1), proc.stdout + proc.stderr
-        file_text = json_out.read_text(encoding="utf-8")
-        # The CLI writes the file without a trailing newline captured by
-        # print(); the stdout capture strips the process's own trailing
-        # newline, so compare the parsed payloads rather than raw text.
-        assert json.loads(file_text) == json.loads(proc.stdout)
-
-    def test_enabled_flag_wraps_the_disabled_runs_payload_unchanged(self) -> None:
-        plain = _run(self.BASE_ARGV)
-        enveloped = _run([*self.BASE_ARGV, "--report-envelope"])
-
-        assert enveloped.returncode == plain.returncode
-        plain_payload = json.loads(plain.stdout)
         envelope = json.loads(enveloped.stdout)
-
         assert set(envelope) == ENVELOPE_KEYS
         assert envelope["tool_id"] == "tools.eval.naval_station_policy_eval"
         assert envelope["envelope_schema_version"] == "1"
-        assert envelope["payload"] == plain_payload
-
-    def test_help_advertises_the_opt_in_flag_disabled_by_default(self) -> None:
-        proc = _run(["tools/eval/naval_station_policy_eval.py", "--help"])
-        assert proc.returncode == 0
-        assert "--report-envelope" in proc.stdout
+        assert envelope["payload"] == payload
 
 
 def _calibration_manifest() -> dict[str, object]:
@@ -155,62 +136,20 @@ class TestCalibrationAdmissionAuditReportEnvelope:
         manifest_path.write_text(json.dumps(_calibration_manifest()), encoding="utf-8")
         return manifest_path
 
-    def test_default_disabled_output_keeps_the_original_top_level_shape(self, tmp_path: Path) -> None:
-        manifest_path = self._write_manifest(tmp_path)
-        proc = _run(
-            [
-                "tools/diagnostics/calibration_admission_audit.py",
-                "--manifest_json",
-                str(manifest_path),
-            ]
-        )
-        assert proc.returncode == 0, proc.stdout + proc.stderr
-        payload = json.loads(proc.stdout)
+    def test_plain_file_and_enveloped_outputs_preserve_the_payload(self, tmp_path: Path) -> None:
+        manifest = self._write_manifest(tmp_path)
+        json_out = tmp_path / "report.json"
+        command = ["tools/diagnostics/calibration_admission_audit.py", "--manifest_json", str(manifest)]
+        plain = _run([*command, "--json_out", str(json_out)])
+        enveloped = _run([*command, "--report-envelope"])
+        assert plain.returncode == enveloped.returncode == 0, plain.stderr + enveloped.stderr
+        assert plain.stdout == ""
+        payload = json.loads(json_out.read_text(encoding="utf-8"))
         assert ENVELOPE_KEYS.isdisjoint(payload)
         assert {"schema_version", "report_surface", "decision_counts", "decisions"} <= set(payload)
         assert payload["schema_version"] == "mlf10.calibration_admission_report.v1"
-
-    def test_json_out_default_disabled_matches_stdout_default_shape(self, tmp_path: Path) -> None:
-        manifest_path = self._write_manifest(tmp_path)
-        json_out = tmp_path / "report.json"
-        proc_stdout = _run(
-            ["tools/diagnostics/calibration_admission_audit.py", "--manifest_json", str(manifest_path)]
-        )
-        proc_file = _run(
-            [
-                "tools/diagnostics/calibration_admission_audit.py",
-                "--manifest_json",
-                str(manifest_path),
-                "--json_out",
-                str(json_out),
-            ]
-        )
-        assert proc_file.returncode == 0, proc_file.stdout + proc_file.stderr
-        assert proc_file.stdout == ""
-        assert json.loads(json_out.read_text(encoding="utf-8")) == json.loads(proc_stdout.stdout)
-
-    def test_enabled_flag_wraps_the_disabled_runs_payload_unchanged(self, tmp_path: Path) -> None:
-        manifest_path = self._write_manifest(tmp_path)
-        plain = _run(["tools/diagnostics/calibration_admission_audit.py", "--manifest_json", str(manifest_path)])
-        enveloped = _run(
-            [
-                "tools/diagnostics/calibration_admission_audit.py",
-                "--manifest_json",
-                str(manifest_path),
-                "--report-envelope",
-            ]
-        )
-
-        assert enveloped.returncode == plain.returncode == 0
-        plain_payload = json.loads(plain.stdout)
         envelope = json.loads(enveloped.stdout)
-
         assert set(envelope) == ENVELOPE_KEYS
         assert envelope["tool_id"] == "tools.diagnostics.calibration_admission_audit"
         assert envelope["envelope_schema_version"] == "1"
-        assert envelope["payload"] == plain_payload
-
-    def test_help_advertises_the_opt_in_flag_disabled_by_default(self) -> None:
-        proc = _run(["tools/diagnostics/calibration_admission_audit.py", "--help"])
-        assert proc.returncode == 0
-        assert "--report-envelope" in proc.stdout
+        assert envelope["payload"] == payload

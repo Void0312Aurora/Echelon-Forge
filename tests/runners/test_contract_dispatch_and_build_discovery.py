@@ -61,23 +61,6 @@ def test_run_contract_entrypoint_dispatches_via_contract_package(tmp_path, monke
   assert calls == [str(spec_path)]
 
 
-def test_run_direct_specs_uses_contract_package_entrypoint(monkeypatch, capsys) -> None:
-  from tools.runners.run_contract_batches import _run_direct_specs
-
-  contracts = importlib.import_module("python.testing.contracts")
-  calls: list[str] = []
-
-  def fake_run_contract(path: str) -> tuple[bool, str]:
-    calls.append(path)
-    return True, "batch smoke passed"
-
-  monkeypatch.setattr(contracts, "run_contract", fake_run_contract)
-
-  assert _run_direct_specs(["tests/contracts/example.json"]) == 0
-  assert calls == ["tests/contracts/example.json"]
-  assert "PASS: tests/contracts/example.json: batch smoke passed" in capsys.readouterr().out
-
-
 def test_runtime_build_dirs_prefers_artifacts_and_linux_order(tmp_path, monkeypatch) -> None:
   runtime = importlib.import_module("python.runtime_bootstrap")
   monkeypatch.delenv("CMO_BUILD_DIR", raising=False)
@@ -137,26 +120,4 @@ def test_runtime_build_dirs_keeps_windows_local_priority(tmp_path, monkeypatch) 
   assert runtime.build_dirs(str(tmp_path))[:2] == [
     str(tmp_path / "build-local-win"),
     str(tmp_path / "build-workshop"),
-  ]
-
-
-def test_explicit_build_dir_requires_artifact_and_does_not_fall_back(tmp_path, monkeypatch) -> None:
-  from tools.runners.run_contract_batches import _subprocess_pythonpath_parts
-
-  runtime = importlib.import_module("python.runtime_bootstrap")
-  env_build = tmp_path / "custom-build"
-  fallback_build = tmp_path / "build"
-  env_build.mkdir()
-  fallback_build.mkdir()
-  (fallback_build / "ef_py.cpython-test.so").write_text("", encoding="utf-8")
-  monkeypatch.setenv("CMO_BUILD_DIR", str(env_build))
-  monkeypatch.setattr(runtime, "_is_windows", lambda: False)
-
-  with pytest.raises(RuntimeError, match="does not contain an ef_py artifact"):
-    _subprocess_pythonpath_parts(str(tmp_path))
-
-  (env_build / "ef_py.cpython-test.so").write_text("", encoding="utf-8")
-  assert _subprocess_pythonpath_parts(str(tmp_path)) == [
-    str(env_build),
-    str(tmp_path),
   ]

@@ -101,18 +101,13 @@ When a standalone test is needed, prefer:
 
 Contract execution lives in [python/testing/contracts/](../python/testing/contracts).
 
-## Contract Batch Failure Policy
+## Contract failure policy
 
-Selected contracts require completed assertions by default. Both runners report
-`PASS`/`FAIL`/`SKIP` counts; a selected skip makes the run fail, including mixed
-pass/skip and all-skipped runs. Use `--allow-skips` explicitly for optional or
-frozen artifacts. This opt-in accepts skips but never accepts failed assertions.
-
-`tests/runners/test_contract_batches.py` currently resolves batch groups by checked-in path globs. If a selected glob is empty or any selected contract fails, the batch exits non-zero. In other words, the current batch runner is an operational hard-fail mechanism for the selected files.
-
-That execution behavior is separate from the intended semantic tier of a contract. Tiers such as `gating`, `frozen`, `supplemental`, `diagnostic`, and `archive` still need a metadata or manifest layer before the runner can enforce different failure policies. Until that layer exists, path location and README text are documentation only; they do not soften a selected batch failure.
-
-For `unit/kernel` contracts, keep a practical split between stable gate checks and diagnostic or supplemental realism scans. The `sim_kernel` batch currently globs all `tests/contracts/unit/kernel/*.json`, so diagnostic scans selected by that glob still hard-fail operationally. Do not reinterpret that as a calibrated acceptance decision; promote a scan to a gate only through explicit metadata/manifest ownership.
+Selected contracts require completed assertions. `PASS`/`FAIL`/`SKIP` results
+are reported; selected skips fail unless `--allow-skips` explicitly permits them.
+Failed assertions always fail. Empty directories, empty suites, and stale paths
+also fail. Select files, directories, or the maintained smoke suite explicitly;
+directory location does not confer calibrated physical acceptance.
 
 ## How To Run
 
@@ -140,20 +135,20 @@ source tools/maintenance/cmo_env.sh
 cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
 ```
 
-Run a batch runner:
+Select directories without a separate batch registry; overlapping paths run once:
 
 ```bash
-source tools/maintenance/cmo_env.sh
-cmo_python tools/runners/run_contract_batches.py --group chain --group route_generator
-
-cmo_python tools/runners/run_contract_batches.py --group unit --group same_process
-
-cmo_python tools/runners/run_contract_batches.py --group sim_kernel
-
-cmo_python tools/runners/run_contract_batches.py --default-group sim_kernel
+cmo_python tools/runners/run_scenario_contract.py --isolation subprocess --spec tests/contracts/chain tests/contracts/unit
+cmo_python tools/runners/run_scenario_contract.py --spec tests/contracts/route_generator
+cmo_python tools/runners/run_scenario_contract.py --isolation subprocess --spec tests/contracts/unit/kernel
 ```
 
-The `sim_kernel` default group is a convenience wrapper around `tests/contracts/unit/kernel/*.json`; it is not yet a semantic manifest that distinguishes gate, supplemental, and diagnostic contracts.
+The following explicit shared-process run intentionally rechecks four comm contracts
+after isolated unit execution, to expose process-global state leaks:
+
+```bash
+cmo_python tools/runners/run_scenario_contract.py --isolation same-process --spec tests/contracts/unit/comm/task_order_common_core_defaults.json tests/contracts/unit/comm/scenario_loader_common_core_semantics.json tests/contracts/unit/comm/task_order_and_mission_link.json tests/contracts/unit/comm/scenario_loader_mission_semantics.json
+```
 
 Run the maintained repository smoke suite:
 

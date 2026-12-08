@@ -11,7 +11,7 @@
 - **`tools/diagnostics/`** — Unified benchmark CLI (`benchmark.py`), scripted air/EW demos, cooperative & flight trajectory diagnostics, fire-timing/credit-head probes, and Arma bridge stub. See [diagnostics/README.md](diagnostics/README.md).
 - **`tools/runners/`** — Maintained test, contract, replay, and coverage runners:
   - `run_pytest_suite.py` — Thin runner for checked-in pytest selections such as `ci_smoke_suite.json`; supports directory, file, and node-ID entries.
-  - `run_scenario_contract.py` / `run_contract_batches.py` — Runs JSON contract specs and `ci_contract_suite.json`.
+  - `run_scenario_contract.py` — Runs JSON contract specs and `ci_contract_suite.json`.
   - `run_csg_replay.py` — Replays CSG scenario artifacts.
   - `measure_test_coverage.py` — Generates Python + C++ (`gcovr`) coverage reports.
 - **`tools/environment/arnis/`** — Pinned Arnis `v3.0.0` metric terrain prepare/export/verify workflow. See [environment/arnis/README.md](environment/arnis/README.md).

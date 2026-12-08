@@ -149,4 +149,4 @@ option. Review skip reasons for optional benchmarks separately from coverage.
 
 - Run `clang-format --dry-run -Werror` on modified C++ files under `src/` before pushing.
 - Run `ruff check .` on modified Python files.
-- Prefer adding new scenario regressions as JSON contracts under `tests/contracts/` and running them with `tools/runners/run_scenario_contract.py` or `tools/runners/run_contract_batches.py`.
+- Prefer adding new scenario regressions as JSON contracts under `tests/contracts/` and running them with `tools/runners/run_scenario_contract.py`.

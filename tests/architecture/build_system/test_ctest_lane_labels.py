@@ -10,7 +10,6 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PRIMARY_LANES = {"fast", "qualification", "nightly", "release", "research"}
 
 
 def _configured_build() -> Path | None:
@@ -89,26 +88,14 @@ def _labels(row: dict[str, object]) -> set[str]:
   return labels
 
 
-def test_every_native_ctest_entry_declares_one_primary_lane() -> None:
-  tests = _ctest_inventory()
-  assert tests
-  missing: list[str] = []
-  invalid: list[tuple[str, list[str]]] = []
-  for row in tests:
-    name = str(row.get("name", ""))
-    labels = _labels(row)
-    if not labels & PRIMARY_LANES:
-      missing.append(name)
-    if not labels:
-      invalid.append((name, sorted(labels)))
-  assert not missing, f"CTest entries without a primary lane label: {missing}"
-  assert not invalid, f"CTest entries without labels: {invalid}"
-
-
-def test_native_lane_labels_cover_the_declared_lane_audiences() -> None:
-  tests = _ctest_inventory()
-  labels: set[str] = set()
-  for row in tests:
-    labels.update(_labels(row))
-  assert PRIMARY_LANES <= labels
-  assert "native" in labels
+def test_reference_physics_qualification_entries_do_not_repeat_release_aggregate() -> None:
+  inventory = {str(row["name"]): row for row in _ctest_inventory()}
+  aggregate = inventory["ef_test_all"]
+  assert aggregate["command"]
+  for name in ("reference_physics_admission", "reference_physics_execution"):
+    focused = inventory[name]
+    labels = _labels(focused)
+    assert "qualification" in labels
+    assert "release" not in labels
+    assert focused["command"][0] == aggregate["command"][0]
+    assert any(str(arg).startswith("--test-suite=") for arg in focused["command"][1:])

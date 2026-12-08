@@ -74,30 +74,15 @@ def resolve_pytest_entry(
 def load_pytest_suite_manifest(
     path: str | os.PathLike[str],
     repo_root: str | os.PathLike[str],
-    *,
-    allow_empty: bool = False,
 ) -> SuiteManifest:
     suite_path = resolve_repo_or_abs(path, repo_root)
     suite = load_suite_object(suite_path)
-    return parse_pytest_suite_manifest(suite, suite_path, repo_root, allow_empty=allow_empty)
-
-
-def parse_pytest_suite_manifest(
-    suite: dict[str, Any],
-    suite_path: str | os.PathLike[str],
-    repo_root: str | os.PathLike[str],
-    *,
-    allow_empty: bool = False,
-) -> SuiteManifest:
-    """Resolve entries from an already-read manifest without reopening it."""
-    suite_path = resolve_repo_or_abs(suite_path, repo_root)
     raw_entries = _manifest_entries(
         suite,
         suite_path=suite_path,
         keys=("paths",),
         suite_kind="pytest suite",
         entry_kind="pytest suite path",
-        allow_empty=allow_empty,
     )
     entries = tuple(resolve_pytest_entry(entry, repo_root) for entry in raw_entries)
     return SuiteManifest(
@@ -110,8 +95,6 @@ def parse_pytest_suite_manifest(
 def load_contract_suite_manifest(
     path: str | os.PathLike[str],
     repo_root: str | os.PathLike[str],
-    *,
-    allow_empty: bool = False,
 ) -> SuiteManifest:
     suite_path = resolve_repo_or_abs(
         path,
@@ -125,7 +108,6 @@ def load_contract_suite_manifest(
         keys=("specs", "paths"),
         suite_kind="contract suite",
         entry_kind="contract suite spec",
-        allow_empty=allow_empty,
     )
     entries: list[SuiteEntry] = []
     for entry in raw_entries:
@@ -162,7 +144,6 @@ def _manifest_entries(
     keys: tuple[str, ...],
     suite_kind: str,
     entry_kind: str,
-    allow_empty: bool,
 ) -> tuple[str, ...]:
     raw_entries: Any = []
     selected_key = keys[0]
@@ -173,7 +154,7 @@ def _manifest_entries(
             break
     if not isinstance(raw_entries, list):
         raise TypeError(f"{suite_kind} {suite_path!r} has non-list '{selected_key}'")
-    if not raw_entries and not allow_empty:
+    if not raw_entries:
         raise ValueError(f"{suite_kind} {suite_path!r} has no non-empty '{keys[0]}' list")
     return tuple(_validated_entry(entry, entry_kind=entry_kind) for entry in raw_entries)
 

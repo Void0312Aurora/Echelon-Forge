@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
+import subprocess
 import sys
 
 
@@ -36,7 +38,7 @@ def main() -> int:
         sys.path.insert(0, repo_root)
 
     parser = argparse.ArgumentParser(description="Run JSON-driven scenario contract checks")
-    parser.add_argument("--spec", nargs="+", default=[], help="One or more JSON contract spec paths")
+    parser.add_argument("--spec", nargs="+", default=[], help="JSON contract files or directories (recursive)")
     parser.add_argument(
         "--suite",
         action="append",
@@ -45,12 +47,25 @@ def main() -> int:
     )
     parser.add_argument("--allow-skips", action="store_true",
                         help="Explicitly allow optional contracts to skip; failures still fail")
+    parser.add_argument("--isolation", choices=("same-process", "subprocess"), default="same-process",
+                        help="Share process state across selected specs, or run each in a fresh interpreter")
     args = parser.parse_args()
 
     spec_paths: list[str] = []
     for suite_path in args.suite:
         spec_paths.extend(_load_suite_specs(str(suite_path), repo_root))
-    spec_paths.extend(_resolve_repo_or_abs(spec, repo_root) for spec in args.spec)
+    for spec in args.spec:
+        path = Path(_resolve_repo_or_abs(spec, repo_root))
+        if path.is_dir():
+            selected = sorted(path.rglob("*.json"))
+            if not selected:
+                parser.error(f"contract directory has no JSON specs: {path}")
+            spec_paths.extend(str(item) for item in selected)
+        else:
+            spec_paths.append(str(path))
+    # A spec runs once per invocation/process mode, even when selectors overlap.
+    spec_paths = list({os.path.normcase(os.path.realpath(path)): os.path.realpath(path)
+                       for path in spec_paths}.values())
     if not spec_paths:
         parser.error("at least one --spec or --suite is required")
 
@@ -61,7 +76,16 @@ def main() -> int:
             print(f"  - {spec_path}", file=sys.stderr)
         return 2
 
-    return run_selected_contracts(spec_paths, allow_skips=args.allow_skips)
+    if args.isolation == "same-process":
+        return run_selected_contracts(spec_paths, allow_skips=args.allow_skips)
+    for spec_path in spec_paths:
+        command = [sys.executable, __file__, "--spec", spec_path]
+        if args.allow_skips:
+            command.append("--allow-skips")
+        result = subprocess.run(command, cwd=repo_root, check=False)
+        if result.returncode:
+            return int(result.returncode)
+    return 0
 
 
 def run_selected_contracts(spec_paths: list[str], *, allow_skips: bool = False) -> int:
