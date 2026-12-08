@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "components/command/command_link.h"
+#include "components/domains/naval/command/mission_command_naval.h"
 
 inline constexpr std::size_t kMissionCommandPendingQueueCapacity = 4;
 
@@ -27,19 +28,18 @@ inline MissionCommandPendingQueue make_mission_command_pending_queue() {
     return {};
 }
 
-inline bool mission_command_pending_queue_empty(const MissionCommandPendingQueue& queue) {
+inline bool mission_command_pending_queue_empty(const MissionCommandPendingQueue &queue) {
     return queue.size == 0;
 }
 
-inline bool mission_command_pending_queue_full(const MissionCommandPendingQueue& queue) {
+inline bool mission_command_pending_queue_full(const MissionCommandPendingQueue &queue) {
     return queue.size >= queue.entries.size();
 }
 
-inline double mission_command_pending_queue_tail_deliver_time(
-    const PendingMissionCommand& pending,
-    const MissionCommandPendingQueue& queue,
-    double current_time
-) {
+inline double
+mission_command_pending_queue_tail_deliver_time(const PendingMissionCommand &pending,
+                                                const MissionCommandPendingQueue &queue,
+                                                double current_time) {
     if (!mission_command_pending_queue_empty(queue)) {
         return queue.entries[queue.size - 1].deliver_time;
     }
@@ -49,10 +49,12 @@ inline double mission_command_pending_queue_tail_deliver_time(
     return current_time;
 }
 
-inline int mission_command_queue_priority(const MissionCommand& command) {
+inline int mission_command_queue_priority(const MissionCommand &command) {
     switch (command.command_code) {
     case kMissionCommandCodeNavalAutoCloseInDefense:
     case kMissionCommandCodeNavalSurfaceEngage:
+    case kMissionCommandCodeNavalAreaAirDefense:
+    case kMissionCommandCodeNavalAswTorpedo:
         return 2;
     default:
         break;
@@ -63,10 +65,8 @@ inline int mission_command_queue_priority(const MissionCommand& command) {
     return 0;
 }
 
-inline std::size_t mission_command_queue_insert_index(
-    const MissionCommandPendingQueue& queue,
-    const MissionCommand& command
-) {
+inline std::size_t mission_command_queue_insert_index(const MissionCommandPendingQueue &queue,
+                                                      const MissionCommand &command) {
     const int next_priority = mission_command_queue_priority(command);
     std::size_t index = 0;
     while (index < queue.size &&
@@ -76,12 +76,9 @@ inline std::size_t mission_command_queue_insert_index(
     return index;
 }
 
-inline void recompute_mission_command_queue_deliver_times(
-    const PendingMissionCommand& pending,
-    MissionCommandPendingQueue& queue,
-    double current_time,
-    double latency_s
-) {
+inline void recompute_mission_command_queue_deliver_times(const PendingMissionCommand &pending,
+                                                          MissionCommandPendingQueue &queue,
+                                                          double current_time, double latency_s) {
     double deliver_time = pending.active ? pending.deliver_time : current_time;
     for (std::size_t i = 0; i < queue.size; ++i) {
         deliver_time += latency_s;
@@ -89,13 +86,10 @@ inline void recompute_mission_command_queue_deliver_times(
     }
 }
 
-inline MissionCommandEnqueueResult enqueue_pending_mission_command(
-    PendingMissionCommand& pending,
-    MissionCommandPendingQueue& queue,
-    const MissionCommand& command,
-    double current_time,
-    double latency_s
-) {
+inline MissionCommandEnqueueResult
+enqueue_pending_mission_command(PendingMissionCommand &pending, MissionCommandPendingQueue &queue,
+                                const MissionCommand &command, double current_time,
+                                double latency_s) {
     MissionCommand next = command;
     next.active = true;
 
@@ -128,10 +122,8 @@ inline MissionCommandEnqueueResult enqueue_pending_mission_command(
     return MissionCommandEnqueueResult::Accepted;
 }
 
-inline bool promote_next_pending_mission_command(
-    PendingMissionCommand& pending,
-    MissionCommandPendingQueue& queue
-) {
+inline bool promote_next_pending_mission_command(PendingMissionCommand &pending,
+                                                 MissionCommandPendingQueue &queue) {
     if (mission_command_pending_queue_empty(queue)) {
         pending.active = false;
         return false;

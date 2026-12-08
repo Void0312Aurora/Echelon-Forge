@@ -29,7 +29,9 @@ void bind_runtime_tasking(nb::module_ &m) {
         .def_rw("assigned_target_snapshot_time_s",
                 &MissionCommandSharedCoreDirective::assigned_target_snapshot_time_s)
         .def_rw("authorization_to_fire", &MissionCommandSharedCoreDirective::authorization_to_fire)
-        .def_rw("active", &MissionCommandSharedCoreDirective::active);
+        .def_rw("active", &MissionCommandSharedCoreDirective::active)
+        .def_rw("weapon_release_consumed",
+                &MissionCommandSharedCoreDirective::weapon_release_consumed);
 
     nb::class_<MissionCommandAir::RecoveryDirective>(m, "MissionCommandAirRecoveryDirective")
         .def(nb::init<>())
@@ -114,12 +116,22 @@ void bind_runtime_tasking(nb::module_ &m) {
     // the Python batch boundary, so MissionCommand exposes that field here.
     // The analogous trailing Ground fields on the other command-chain
     // contracts remain intentionally held until their owners are admitted.
+    nb::class_<MissionCommandNaval::CommandAuthorityDirective>(
+        m, "MissionCommandNavalCommandAuthorityDirective")
+        .def(nb::init<>())
+        .def_rw("warfare_role_code",
+                &MissionCommandNaval::CommandAuthorityDirective::warfare_role_code)
+        .def_rw("officer_in_tactical_command",
+                &MissionCommandNaval::CommandAuthorityDirective::officer_in_tactical_command);
+
     nb::class_<MissionCommandMaintainedBatchContract>(m, "MissionCommandMaintainedBatchContract")
         .def(nb::init<>())
         .def_rw("shared_core", &MissionCommandMaintainedBatchContract::shared_core)
         .def_rw("air_recovery", &MissionCommandMaintainedBatchContract::air_recovery)
         .def_rw("air_takeoff", &MissionCommandMaintainedBatchContract::air_takeoff)
         .def_rw("air_formation", &MissionCommandMaintainedBatchContract::air_formation)
+        .def_rw("naval_command_authority",
+                &MissionCommandMaintainedBatchContract::naval_command_authority)
         .def_rw("naval_stationing", &MissionCommandMaintainedBatchContract::naval_stationing)
         .def_rw("naval_embarked_helo", &MissionCommandMaintainedBatchContract::naval_embarked_helo)
         .def_rw("ground_static_task", &MissionCommandMaintainedBatchContract::ground_static_task);

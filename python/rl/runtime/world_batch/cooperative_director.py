@@ -266,9 +266,59 @@ class ScriptedCooperativeCoordinationDirector:
         )
         return formation_id, wingman_offsets[0], wingman_offsets[1], wingman_offsets[2]
 
-    def _apply_role_metadata(self, slot_state: CooperativeSlotState) -> None:
+    def _apply_role_metadata(
+        self,
+        slot_state: CooperativeSlotState,
+        *,
+        overrides: dict[str, Any] | None = None,
+    ) -> None:
         loader = slot_state.loader
         control_slot = slot_state.control_slot
+        if overrides is None:
+            overrides = {}
+        mission_cmd = getattr(loader, "mission_cmd", None)
+        if not isinstance(mission_cmd, dict):
+            mission_cmd = {}
+
+        # Commander authority is a world/roster coordination field.  Resolve it
+        # once, then project the same value into every maintained command-chain
+        # object owned by this slot.  Member mission overrides take precedence
+        # over world-level leader overrides; pre-authored mission values remain
+        # the final fallback.  Only explicit authority keys are projected, so
+        # non-Naval slots retain their existing neutral/default values.
+        def _coerce_authority_field(field_name: str, raw: Any) -> int:
+            if field_name == "warfare_role_code" and isinstance(raw, str):
+                name_text = raw.strip()
+                if name_text:
+                    role_enum = getattr(ef_py, "NavalWarfareRole", None)
+                    if role_enum is not None and hasattr(role_enum, name_text):
+                        return max(0, int(getattr(role_enum, name_text)))
+            return max(0, _coerce_optional_int(raw, 0))
+
+        member_cmd = clone_small_dict(getattr(control_slot, "mission_command_overrides", None)) or {}
+        authority_values: dict[str, int] = {}
+        for name in ("warfare_role_code", "officer_in_tactical_command"):
+            if name in member_cmd:
+                authority_values[name] = _coerce_authority_field(name, member_cmd[name])
+            elif name in overrides:
+                authority_values[name] = _coerce_authority_field(name, overrides[name])
+            elif name in mission_cmd:
+                authority_values[name] = _coerce_authority_field(name, mission_cmd[name])
+        for name, value in authority_values.items():
+            mission_cmd[name] = int(value)
+        scenario_data = getattr(loader, "scenario_data", None)
+        if authority_values and isinstance(scenario_data, dict):
+            scenario_data["mission_command"] = mission_cmd
+
+        task_order = getattr(loader, "task_order", None)
+        leader_intent = getattr(loader, "leader_intent", None)
+        pilot_report = getattr(loader, "pilot_report", None)
+        for target in (task_order, leader_intent, pilot_report):
+            if target is None:
+                continue
+            for name, value in authority_values.items():
+                if hasattr(target, name):
+                    _assign_attr_if_present(target, name, int(value))
         role_code = _coerce_optional_int(control_slot.role_code, 0)
         relative_slot_code = _coerce_optional_int(control_slot.relative_slot_code, 0)
         element_id = _coerce_optional_int(control_slot.element_id or control_slot.team_id, 0)
@@ -486,6 +536,29 @@ class ScriptedCooperativeCoordinationDirector:
             loader.mission_cmd = mission_cmd
         mission_changed = False
         member_cmd = clone_small_dict(getattr(slot_state.control_slot, "mission_command_overrides", None)) or {}
+        # World-level commander tasking is the shared assignment seam.  It is
+        # applied to every slot unless that member supplies an explicit value;
+        # this keeps one CSG target decision coherent while preserving per-slot
+        # overrides for distributed engagements.
+        shared_tasking_fields = {
+            "assigned_target_id",
+            "assigned_target_name",
+            "assigned_target_track_id",
+            "assigned_target_source_id",
+            "assigned_target_snapshot_time_s",
+            "threat_state",
+            "authorization_to_fire",
+            "roe_state",
+            "engagement_authority_holder_id",
+            "engagement_authority_grantor_id",
+            "warfare_role_code",
+            "officer_in_tactical_command",
+        }
+        world_tasking = {
+            str(key): deepcopy(value)
+            for key, value in overrides.items()
+            if str(key) in shared_tasking_fields
+        }
         # Roster-owned mission overrides are the per-slot tasking seam.  The
         # director retains ownership of formation and takeoff progression; all
         # other declared fields (including target/C2/ROE fields) are copied to
@@ -500,6 +573,20 @@ class ScriptedCooperativeCoordinationDirector:
             "takeoff_interval_s",
             "runway_slot_code",
         }
+        prev_target_id = _coerce_optional_int(mission_cmd.get("assigned_target_id", 0), 0)
+        member_explicit_target_id = "assigned_target_id" in member_cmd and "assigned_target_name" not in member_cmd
+        world_explicit_target_id = "assigned_target_id" in world_tasking and "assigned_target_name" not in world_tasking
+        if member_explicit_target_id:
+            world_tasking.pop("assigned_target_name", None)
+        if member_explicit_target_id or (world_explicit_target_id and "assigned_target_name" not in member_cmd):
+            if mission_cmd.get("assigned_target_name"):
+                mission_changed |= _assign_mapping_value(mission_cmd, "assigned_target_name", "")
+        for key, value in world_tasking.items():
+            if str(key) in member_cmd:
+                continue
+            if str(key) in director_owned_fields:
+                continue
+            mission_changed |= _assign_mapping_value(mission_cmd, str(key), deepcopy(value))
         for key, value in member_cmd.items():
             if str(key) in director_owned_fields:
                 continue
@@ -528,9 +615,6 @@ class ScriptedCooperativeCoordinationDirector:
             "runway_slot_code",
             int(takeoff_semantics["runway_slot_code"]),
         )
-        scenario_data = getattr(loader, "scenario_data", None)
-        if mission_changed and isinstance(scenario_data, dict):
-            scenario_data["mission_command"] = mission_cmd
 
         # ``primary_target_id`` is resolved during initial load.  If a roster
         # member changes its assigned target, refresh that derived lookup after
@@ -550,13 +634,35 @@ class ScriptedCooperativeCoordinationDirector:
             except Exception:
                 assigned_target_id = 0
         if assigned_target_id > 0:
-            mission_cmd["assigned_target_id"] = int(assigned_target_id)
+            mission_changed |= _assign_mapping_value(mission_cmd, "assigned_target_id", int(assigned_target_id))
             loader.primary_target_id = int(assigned_target_id)
-            loader.primary_target_name = assigned_target_name
+            if assigned_target_name:
+                loader.primary_target_name = assigned_target_name
+            else:
+                matched_name = next(
+                    (
+                        str(entity_name)
+                        for entity_name, entity_id in getattr(loader, "entities", {}).items()
+                        if _coerce_optional_int(entity_id, 0) == int(assigned_target_id)
+                    ),
+                    "",
+                )
+                if matched_name:
+                    loader.primary_target_name = matched_name
         elif assigned_target_name:
-            mission_cmd["assigned_target_id"] = 0
+            mission_changed |= _assign_mapping_value(mission_cmd, "assigned_target_id", 0)
             loader.primary_target_id = None
             loader.primary_target_name = ""
+
+        explicit_track_override = (
+            "assigned_target_track_id" in member_cmd or "assigned_target_track_id" in world_tasking
+        )
+        if not explicit_track_override and int(assigned_target_id) != int(prev_target_id):
+            mission_changed |= _assign_mapping_value(mission_cmd, "assigned_target_track_id", 0)
+
+        scenario_data = getattr(loader, "scenario_data", None)
+        if mission_changed and isinstance(scenario_data, dict):
+            scenario_data["mission_command"] = mission_cmd
 
         task_order = getattr(loader, "task_order", None)
         if task_order is not None:
@@ -681,7 +787,7 @@ class ScriptedCooperativeCoordinationDirector:
             if mission_changed and isinstance(scenario_data, dict):
                 scenario_data["mission_command"] = mission_cmd
 
-        self._apply_role_metadata(slot_state)
+        self._apply_role_metadata(slot_state, overrides=overrides)
 
 
 __all__ = [

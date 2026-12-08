@@ -395,6 +395,7 @@ class BindingsCommandSurfaceTests(unittest.TestCase):
         "launch_helo",
         "objective_area_id",
         "objective_node_id",
+        "officer_in_tactical_command",
         "recover_helo",
         "recovery_approach_type",
         "recovery_base_id",
@@ -411,6 +412,8 @@ class BindingsCommandSurfaceTests(unittest.TestCase):
         "takeoff_interval_s",
         "takeoff_procedure_id",
         "threat_state",
+        "warfare_role_code",
+        "weapon_release_consumed",
       ),
     )
 

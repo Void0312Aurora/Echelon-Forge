@@ -1065,6 +1065,121 @@ TEST_SUITE("simulation_kernel_smoke") {
         CHECK(link->drop_prob == doctest::Approx(0.0));
     }
 
+    TEST_CASE("mission_command_pending_queue_enforces_priority_fifo_replacement_and_delivery") {
+        PendingMissionCommand pending = make_pending_mission_command();
+        MissionCommandPendingQueue queue = make_mission_command_pending_queue();
+
+        const auto make_cmd = [](int command_code, double tag_heading,
+                                 bool auth = false) -> MissionCommand {
+            MissionCommand cmd{};
+            cmd.command_code = command_code;
+            cmd.cmd_heading_deg = tag_heading;
+            cmd.authorization_to_fire = auth;
+            return cmd;
+        };
+
+        // 1. First command occupies PendingMissionCommand directly.
+        CHECK(enqueue_pending_mission_command(pending, queue, make_cmd(1, 10.0), 1.0, 0.5) ==
+              MissionCommandEnqueueResult::Accepted);
+        CHECK(pending.active);
+        CHECK(pending.deliver_time == doctest::Approx(1.5));
+        CHECK(pending.command.cmd_heading_deg == doctest::Approx(10.0));
+        CHECK(queue.size == 0);
+
+        // 2. Priority insertion + stable FIFO among equal priorities + recomputed delivery times.
+        CHECK(enqueue_pending_mission_command(pending, queue, make_cmd(1, 20.0), 1.0, 0.5) ==
+              MissionCommandEnqueueResult::Accepted); // prio 0 #1
+        CHECK(enqueue_pending_mission_command(pending, queue, make_cmd(1, 21.0), 1.0, 0.5) ==
+              MissionCommandEnqueueResult::Accepted); // prio 0 #2
+        CHECK(enqueue_pending_mission_command(pending, queue, make_cmd(1, 30.0, true), 1.0, 0.5) ==
+              MissionCommandEnqueueResult::Accepted); // prio 1 #1
+        CHECK(enqueue_pending_mission_command(
+                  pending, queue, make_cmd(kMissionCommandCodeNavalAreaAirDefense, 40.0), 1.0,
+                  0.5) == MissionCommandEnqueueResult::Accepted); // prio 2 #1
+        REQUIRE(queue.size == kMissionCommandPendingQueueCapacity);
+        CHECK(queue.entries[0].command.cmd_heading_deg == doctest::Approx(40.0));
+        CHECK(queue.entries[1].command.cmd_heading_deg == doctest::Approx(30.0));
+        CHECK(queue.entries[2].command.cmd_heading_deg == doctest::Approx(20.0));
+        CHECK(queue.entries[3].command.cmd_heading_deg == doctest::Approx(21.0));
+        CHECK(queue.entries[0].deliver_time == doctest::Approx(2.0));
+        CHECK(queue.entries[1].deliver_time == doctest::Approx(2.5));
+        CHECK(queue.entries[2].deliver_time == doctest::Approx(3.0));
+        CHECK(queue.entries[3].deliver_time == doctest::Approx(3.5));
+
+        // 3. Full queue drops an incoming lowest-priority command without mutating existing items.
+        CHECK(enqueue_pending_mission_command(pending, queue, make_cmd(1, 22.0), 1.0, 0.5) ==
+              MissionCommandEnqueueResult::Dropped);
+        CHECK(queue.size == kMissionCommandPendingQueueCapacity);
+        CHECK(queue.entries[3].command.cmd_heading_deg == doctest::Approx(21.0));
+
+        // 4. Higher-priority command replaces the lowest-priority tail while keeping FIFO among
+        //    equal priority-2 entries and recomputing delivery times.
+        CHECK(enqueue_pending_mission_command(
+                  pending, queue, make_cmd(kMissionCommandCodeNavalAutoCloseInDefense, 41.0), 1.0,
+                  0.5) == MissionCommandEnqueueResult::ReplacedQueuedCommand);
+        REQUIRE(queue.size == kMissionCommandPendingQueueCapacity);
+        CHECK(queue.entries[0].command.cmd_heading_deg == doctest::Approx(40.0));
+        CHECK(queue.entries[1].command.cmd_heading_deg == doctest::Approx(41.0));
+        CHECK(queue.entries[2].command.cmd_heading_deg == doctest::Approx(30.0));
+        CHECK(queue.entries[3].command.cmd_heading_deg == doctest::Approx(20.0));
+        CHECK(queue.entries[0].deliver_time == doctest::Approx(2.0));
+        CHECK(queue.entries[1].deliver_time == doctest::Approx(2.5));
+        CHECK(queue.entries[2].deliver_time == doctest::Approx(3.0));
+        CHECK(queue.entries[3].deliver_time == doctest::Approx(3.5));
+
+        // 5. Promotion drains in exact priority/FIFO order and clears pending.active at empty.
+        for (double expected_heading : {40.0, 41.0, 30.0, 20.0}) {
+            CHECK(promote_next_pending_mission_command(pending, queue));
+            CHECK(pending.active);
+            CHECK(pending.command.cmd_heading_deg == doctest::Approx(expected_heading));
+        }
+        CHECK_FALSE(promote_next_pending_mission_command(pending, queue));
+        CHECK_FALSE(pending.active);
+
+        // 6. Live CommandLinkMission delivery preempts lower-priority queued commands and resets
+        //    weapon_release_consumed on each delivered command.
+        SimulationKernel kernel;
+        kernel.reset(42);
+        kernel.set_time_step(0.5);
+        auto ship =
+            kernel.spawn_unit(Side::Blue, "Ship", 0.0, 0.0, 0.0, 90.0, 0.0, 0.0, 0.0, 5.0, 0.0);
+        REQUIRE(ship.is_valid());
+        kernel.set_command_link(ship.id(), 0.5, 0.0);
+        {
+            auto lease = kernel.acquire_world_lease();
+            MissionCommand consumed{};
+            consumed.active = true;
+            consumed.weapon_release_consumed = true;
+            lease.world().entity(ship.id()).set<MissionCommand>(consumed);
+        }
+
+        kernel.set_mission_command(ship.id(), make_cmd(1, 100.0)); // pending slot, delivers at 0.5
+        kernel.set_mission_command(ship.id(), make_cmd(1, 110.0)); // prio 0 queued
+        kernel.set_mission_command(ship.id(), make_cmd(kMissionCommandCodeNavalSurfaceEngage,
+                                                       200.0)); // prio 2 preempts prio 0
+
+        kernel.step(); // t = 0.5: heading 100 delivered, weapon_release_consumed reset
+        MissionCommand delivered = kernel.get_mission_command(ship.id());
+        CHECK(delivered.active);
+        CHECK(delivered.cmd_heading_deg == doctest::Approx(100.0));
+        CHECK_FALSE(delivered.weapon_release_consumed);
+
+        {
+            auto lease = kernel.acquire_world_lease();
+            lease.world().entity(ship.id()).get_mut<MissionCommand>()->weapon_release_consumed =
+                true;
+        }
+        kernel.step(); // t = 1.0: prio-2 command (200) delivered ahead of prio-0 (110)
+        delivered = kernel.get_mission_command(ship.id());
+        CHECK(delivered.cmd_heading_deg == doctest::Approx(200.0));
+        CHECK_FALSE(delivered.weapon_release_consumed);
+
+        kernel.step(); // t = 1.5: queued prio-0 command (110) delivered last
+        delivered = kernel.get_mission_command(ship.id());
+        CHECK(delivered.cmd_heading_deg == doctest::Approx(110.0));
+        CHECK_FALSE(delivered.weapon_release_consumed);
+    }
+
     TEST_CASE("command_surface_sets_and_reads_maintained_tasking_components") {
         SimulationKernel kernel;
         kernel.reset(42);

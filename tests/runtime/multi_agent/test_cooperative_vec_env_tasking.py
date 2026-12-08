@@ -47,6 +47,136 @@ _COOPERATIVE_AIR_2V2_SCENARIO_PATH = resolve_repo_path(
 
 
 class CooperativeVecEnvTaskingTests(unittest.TestCase):
+  def test_roster_authority_overrides_propagate_to_command_chain(self) -> None:
+    if CooperativeWorldBatchVecEnv is None:
+      self.skipTest("gymnasium is not available in the active interpreter")
+    scenario = _cooperative_cruise_scenario()
+    scenario["mission_command"].update({
+      "warfare_role_code": 1,
+      "officer_in_tactical_command": 5101,
+    })
+    scenario["cooperative_roster"]["members"][1]["mission_command_overrides"] = {
+      "warfare_role_code": 2,
+      "officer_in_tactical_command": 5202,
+    }
+    with tempfile.TemporaryDirectory() as tmpdir:
+      scenario_path = f"{tmpdir}/cooperative_authority_scenario.json"
+      with open(scenario_path, "w", encoding="utf-8") as f:
+        json.dump(scenario, f, ensure_ascii=True)
+      vec_env = CooperativeWorldBatchVecEnv(
+        scenario_path=scenario_path,
+        n_envs=1,
+        include_visual=False,
+        include_proprio=True,
+        action_mode="full",
+        mission_obs_mode="nav_v2_formation_v1",
+      )
+      try:
+        vec_env.reset()
+        lead = vec_env._slots[0]
+        wing = vec_env._slots[1]
+        self.assertIsNotNone(lead)
+        self.assertIsNotNone(wing)
+        assert lead is not None
+        assert wing is not None
+        self.assertEqual(int(lead.loader.mission_cmd["warfare_role_code"]), 1)
+        self.assertEqual(int(lead.loader.mission_cmd["officer_in_tactical_command"]), 5101)
+        self.assertEqual(int(wing.loader.mission_cmd["warfare_role_code"]), 2)
+        self.assertEqual(int(wing.loader.mission_cmd["officer_in_tactical_command"]), 5202)
+        for loader, role, otc in ((lead.loader, 1, 5101), (wing.loader, 2, 5202)):
+          for chain_object in (loader.task_order, loader.leader_intent, loader.pilot_report):
+            self.assertEqual(int(chain_object.warfare_role_code), role)
+            self.assertEqual(int(chain_object.officer_in_tactical_command), otc)
+      finally:
+        vec_env.close()
+
+  def test_world_commander_target_override_reaches_each_slot_without_member_override(self) -> None:
+    if CooperativeWorldBatchVecEnv is None:
+      self.skipTest("gymnasium is not available in the active interpreter")
+    scenario = _cooperative_cruise_scenario()
+    scenario["mission_command"].update({
+      "assigned_target_name": "Red_Target",
+      "threat_state": 3,
+      "authorization_to_fire": True,
+      "roe_state": 2,
+    })
+    scenario["entities"].append({
+      "name": "Red_Target",
+      "type": "F-16C_Block50",
+      "side": "Red",
+      "is_agent": False,
+      "pos": [25000.0, 0.0, 1400.0],
+      "vel": [-200.0, 0.0, 0.0],
+      "heading": 270.0,
+    })
+    with tempfile.TemporaryDirectory() as tmpdir:
+      scenario_path = f"{tmpdir}/cooperative_world_target_scenario.json"
+      with open(scenario_path, "w", encoding="utf-8") as f:
+        json.dump(scenario, f, ensure_ascii=True)
+      vec_env = CooperativeWorldBatchVecEnv(
+        scenario_path=scenario_path,
+        n_envs=1,
+        include_visual=False,
+        include_proprio=True,
+        action_mode="full",
+        mission_obs_mode="air_combat_c2_roe_v2",
+      )
+      try:
+        vec_env.reset()
+        target_id = int(vec_env._slots[0].loader.entities["Red_Target"])
+        for slot in vec_env._slots:
+          self.assertEqual(int(slot.loader.mission_cmd["assigned_target_id"]), target_id)
+          self.assertEqual(str(slot.loader.mission_cmd["assigned_target_name"]), "Red_Target")
+          self.assertEqual(int(slot.loader.mission_cmd["threat_state"]), 3)
+          self.assertTrue(bool(slot.loader.mission_cmd["authorization_to_fire"]))
+      finally:
+        vec_env.close()
+
+  def test_world_commander_assignment_preserves_naval_authority_chain(self) -> None:
+    if CooperativeWorldBatchVecEnv is None:
+      self.skipTest("gymnasium is not available in the active interpreter")
+    scenario = _cooperative_cruise_scenario()
+    scenario["mission_command"].update({
+      "assigned_target_name": "Red_Target",
+      "threat_state": 3,
+      "authorization_to_fire": True,
+      "engagement_authority_holder_id": 7601,
+      "engagement_authority_grantor_id": 7601,
+    })
+    scenario["entities"].append({
+      "name": "Red_Target",
+      "type": "Red_Surface_Combatant_Minimal",
+      "side": "Red",
+      "is_agent": False,
+      "pos": [24000.0, 0.0, 0.0],
+      "vel": [-8.0, 0.0, 0.0],
+      "heading": 270.0,
+    })
+    with tempfile.TemporaryDirectory() as tmpdir:
+      scenario_path = f"{tmpdir}/cooperative_world_naval_authority.json"
+      with open(scenario_path, "w", encoding="utf-8") as f:
+        json.dump(scenario, f, ensure_ascii=True)
+      vec_env = CooperativeWorldBatchVecEnv(
+        scenario_path=scenario_path,
+        n_envs=1,
+        include_visual=False,
+        include_proprio=True,
+        action_mode="full",
+        mission_obs_mode="air_combat_c2_roe_v2",
+      )
+      try:
+        vec_env.reset()
+        target_id = int(vec_env._slots[0].loader.entities["Red_Target"])
+        for slot in vec_env._slots:
+          cmd = slot.loader.mission_cmd
+          self.assertEqual(int(cmd["assigned_target_id"]), target_id)
+          self.assertEqual(int(cmd["engagement_authority_holder_id"]), 7601)
+          self.assertEqual(int(cmd["engagement_authority_grantor_id"]), 7601)
+          self.assertEqual(int(cmd["threat_state"]), 3)
+          self.assertTrue(bool(cmd["authorization_to_fire"]))
+      finally:
+        vec_env.close()
+
   def test_roster_mission_overrides_refresh_each_slot_target_owner(self) -> None:
     if CooperativeWorldBatchVecEnv is None:
       self.skipTest("gymnasium is not available in the active interpreter")
@@ -99,6 +229,62 @@ class CooperativeVecEnvTaskingTests(unittest.TestCase):
         )
         self.assertTrue(bool(lead.loader.mission_cmd["authorization_to_fire"]))
         self.assertTrue(bool(wing.loader.mission_cmd["authorization_to_fire"]))
+      finally:
+        vec_env.close()
+
+  def test_world_commander_assignment_reaches_every_naval_roster_member(self) -> None:
+    if CooperativeWorldBatchVecEnv is None:
+      self.skipTest("gymnasium is not available in the active interpreter")
+    scenario = {
+      "scenario_name": "naval_commander_assignment",
+      "seed": 401,
+      "entities": [
+        {"name": "Blue_Lead", "type": "DDG-51_Flight_I_USS_Arleigh_Burke", "side": "Blue", "pos": [0.0, 0.0, 0.0]},
+        {"name": "Blue_Wing", "type": "DDG-51_Flight_I_USS_Arleigh_Burke", "side": "Blue", "pos": [-1000.0, -1000.0, 0.0]},
+        {"name": "Red_Target", "type": "Red_Surface_Combatant_Minimal", "side": "Red", "pos": [40000.0, 0.0, 0.0]},
+      ],
+      "cooperative_roster": {
+        "team_id": 9201,
+        "element_id": 9201,
+        "policy_route": "shared_execution",
+        "members": [
+          {"entity": "Blue_Lead", "is_agent": True, "role_code": 11},
+          {"entity": "Blue_Wing", "is_agent": True, "role_code": 12},
+        ],
+      },
+    }
+    with tempfile.TemporaryDirectory() as tmpdir:
+      scenario_path = f"{tmpdir}/naval_commander_assignment.json"
+      with open(scenario_path, "w", encoding="utf-8") as f:
+        json.dump(scenario, f, ensure_ascii=True)
+      vec_env = CooperativeWorldBatchVecEnv(
+        scenario_path=scenario_path,
+        n_envs=1,
+        include_visual=False,
+        include_proprio=True,
+        action_mode="full",
+        mission_obs_mode="air_combat_c2_roe_v2",
+      )
+      try:
+        vec_env.set_leader_overrides({
+          "assigned_target_name": "Red_Target",
+          "authorization_to_fire": True,
+          "threat_state": 3,
+          "engagement_authority_holder_id": 9201,
+          "warfare_role_code": "AirDefenseCommander",
+          "officer_in_tactical_command": 9201,
+        })
+        vec_env.reset()
+        self.assertEqual(len(vec_env._slots), 2)
+        for slot in vec_env._slots:
+          self.assertIsNotNone(slot)
+          assert slot is not None
+          self.assertEqual(str(slot.loader.primary_target_name), "Red_Target")
+          self.assertEqual(int(slot.loader.mission_cmd["assigned_target_id"]), int(slot.loader.entities["Red_Target"]))
+          self.assertEqual(int(slot.loader.mission_cmd["threat_state"]), 3)
+          self.assertTrue(bool(slot.loader.mission_cmd["authorization_to_fire"]))
+          self.assertEqual(int(slot.loader.mission_cmd["warfare_role_code"]), 3)
+          self.assertEqual(int(slot.loader.mission_cmd["officer_in_tactical_command"]), 9201)
       finally:
         vec_env.close()
 
@@ -754,10 +940,16 @@ class CooperativeVecEnvTaskingTests(unittest.TestCase):
             "wingman_form_offset_x": 220.0,
             "wingman_form_offset_y": -110.0,
             "wingman_form_offset_z": 40.0,
+            "warfare_role_code": 1,
+            "officer_in_tactical_command": 5101,
           }
         )
         obs = vec_env.reset()
         self.assertEqual(obs["mission"].shape, (2, mission_observation_dim("nav_v2_formation_v1")))
+        self.assertEqual(int(vec_env._slots[0].loader.mission_cmd["warfare_role_code"]), 1)
+        self.assertEqual(int(vec_env._slots[0].loader.mission_cmd["officer_in_tactical_command"]), 5101)
+        self.assertEqual(int(vec_env._slots[1].loader.mission_cmd["warfare_role_code"]), 1)
+        self.assertEqual(int(vec_env._slots[1].loader.mission_cmd["officer_in_tactical_command"]), 5101)
         self.assertAlmostEqual(
           float(obs["mission"][0][mission_observation_field_index("nav_v2_formation_v1", "form_offset_x_m")]),
           0.0,

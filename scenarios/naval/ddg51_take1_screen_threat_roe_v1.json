@@ -45,6 +45,8 @@
     "roe_state": 1,
     "engagement_authority_holder_id": 5101,
     "engagement_authority_grantor_id": 5101,
+    "warfare_role_code": 1,
+    "officer_in_tactical_command": 5101,
     "assigned_target_name": "Red_Surface_Contact",
     "authorization_to_fire": false
   },

@@ -270,6 +270,8 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
     command_contract.air_recovery.recovery_base_id = 71
     command_contract.air_takeoff.takeoff_interval_s = 12.5
     command_contract.air_formation.formation_id = 17
+    command_contract.naval_command_authority.warfare_role_code = 36
+    command_contract.naval_command_authority.officer_in_tactical_command = 5101
     command_contract.naval_stationing.reference_entity_id = 9101
     command_contract.naval_embarked_helo.launch_helo = True
     command_contract.ground_static_task.ground_task_mode = ef_py.GroundTaskMode.MoveStatic
@@ -277,6 +279,7 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
     leader_contract.shared_core.task_group_id = 8001
     leader_contract.air_formation.formation_id = 34
     leader_contract.naval_command_authority.warfare_role_code = 35
+    leader_contract.naval_command_authority.officer_in_tactical_command = 5101
     report_contract.shared_core.sender_id = 101
     report_contract.air.element_id = 7001
     report_contract.naval_command_authority.officer_in_tactical_command = 42
@@ -310,6 +313,11 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
       12.5,
     )
     self.assertEqual(int(packet.mission_command_contracts[0].air_formation.formation_id), 17)
+    self.assertEqual(int(packet.mission_command_contracts[0].naval_command_authority.warfare_role_code), 36)
+    self.assertEqual(
+      int(packet.mission_command_contracts[0].naval_command_authority.officer_in_tactical_command),
+      5101,
+    )
     self.assertEqual(
       int(packet.mission_command_contracts[0].naval_stationing.reference_entity_id),
       9101,
@@ -332,6 +340,10 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
     self.assertEqual(
       int(packet.leader_intent_contracts[0].naval_command_authority.warfare_role_code),
       35,
+    )
+    self.assertEqual(
+      int(packet.leader_intent_contracts[0].naval_command_authority.officer_in_tactical_command),
+      5101,
     )
     self.assertIsInstance(
       packet.pilot_report_contracts[0],

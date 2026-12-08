@@ -49,7 +49,7 @@ def infer_warfare_role_code(
         return 0
 
     name = str(task_name or "").strip().upper()
-    if name == "TASK_SCREEN":
+    if name in {"TASK_SCREEN", "TASK_CSG_SCREEN"}:
         return getattr(namespace, "ScreenCommander")
     if name == "TASK_SUPPORT":
         return getattr(namespace, "LogisticsCoordinator")
@@ -80,7 +80,7 @@ def infer_naval_station_type(
         return 0
 
     name = str(task_name or "").strip().upper()
-    if name == "TASK_SCREEN":
+    if name in {"TASK_SCREEN", "TASK_CSG_SCREEN"}:
         return getattr(namespace, "Screen")
     if name == "TASK_SUPPORT":
         return getattr(namespace, "Support")
@@ -101,7 +101,7 @@ def infer_naval_station_type(
 def infer_naval_task_family(*, task_name: str | None = None, task_type: Any = None, phase_name: str | None = None) -> Any:
     name = str(task_name or "").strip().upper()
     phase = str(phase_name or "").strip().lower()
-    if name in {"TASK_SCREEN", "TASK_ESCORT", "TASK_SUPPORT"}:
+    if name in {"TASK_SCREEN", "TASK_CSG_SCREEN", "TASK_ESCORT", "TASK_SUPPORT"}:
         return getattr(ef_py.TaskFamily, "Escort")
     if name in {"TASK_PATROL", "TASK_STATION", "TASK_SEA_CONTROL"}:
         return getattr(ef_py.TaskFamily, "Patrol")
@@ -132,7 +132,7 @@ def infer_coordination_mode(
     tactical_unit_type: Any = None,
 ) -> Any:
     name = str(task_name or "").strip().upper()
-    if name in {"TASK_SCREEN", "TASK_ESCORT"}:
+    if name in {"TASK_SCREEN", "TASK_CSG_SCREEN", "TASK_ESCORT"}:
         return getattr(ef_py.CoordinationMode, "Screen")
     if name in {"TASK_SUPPORT"}:
         return getattr(ef_py.CoordinationMode, "Support")
@@ -472,6 +472,26 @@ def build_kernel_mission_command(loader: Any):
         cmd.engagement_authority_grantor_id = coerce_positive_int(
             mission_cmd.get("engagement_authority_grantor_id", 0)
         )
+    def _coerce_warfare_role_code(raw: Any, default: int = 0) -> int:
+        if raw is None or raw == "":
+            return int(default)
+        namespace = getattr(ef_py, "NavalWarfareRole", None)
+        if namespace is not None:
+            resolved = enum_or_default(namespace, raw, default)
+            return int(enum_value(resolved))
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return int(default)
+
+    if hasattr(cmd, "warfare_role_code"):
+        cmd.warfare_role_code = _coerce_warfare_role_code(
+            mission_cmd.get("warfare_role_code", 0), 0
+        )
+    if hasattr(cmd, "officer_in_tactical_command"):
+        cmd.officer_in_tactical_command = coerce_positive_int(
+            mission_cmd.get("officer_in_tactical_command", 0)
+        )
     if hasattr(cmd, "assigned_target_id"):
         cmd.assigned_target_id = coerce_positive_int(mission_cmd.get("assigned_target_id", 0))
     if hasattr(cmd, "threat_state"):
@@ -556,6 +576,18 @@ def build_kernel_mission_command(loader: Any):
                     mission_cfg.get(
                         "engagement_authority_grantor_id",
                         cmd.engagement_authority_grantor_id,
+                    )
+                )
+            if hasattr(cmd, "warfare_role_code") and "warfare_role_code" in mission_cfg:
+                cmd.warfare_role_code = _coerce_warfare_role_code(
+                    mission_cfg.get("warfare_role_code", cmd.warfare_role_code),
+                    int(cmd.warfare_role_code),
+                )
+            if hasattr(cmd, "officer_in_tactical_command") and "officer_in_tactical_command" in mission_cfg:
+                cmd.officer_in_tactical_command = coerce_positive_int(
+                    mission_cfg.get(
+                        "officer_in_tactical_command",
+                        cmd.officer_in_tactical_command,
                     )
                 )
             if hasattr(cmd, "assigned_target_id"):

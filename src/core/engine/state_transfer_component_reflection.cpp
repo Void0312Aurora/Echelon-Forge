@@ -767,7 +767,8 @@ void register_command_scalar_reflection(flecs::world &ecs) {
         .member<std::uint64_t>("assigned_target_source_id")
         .member<double>("assigned_target_snapshot_time_s")
         .member<bool>("authorization_to_fire")
-        .member<bool>("active");
+        .member<bool>("active")
+        .member<bool>("weapon_release_consumed");
     ecs.component<MissionCommandAir>()
         .member<std::uint64_t>("recovery_base_id")
         .member<std::uint64_t>("recovery_runway_id")
@@ -784,6 +785,8 @@ void register_command_scalar_reflection(flecs::world &ecs) {
         .member<double>("form_offset_y")
         .member<double>("form_offset_z");
     ecs.component<MissionCommandNaval>()
+        .member<int>("warfare_role_code")
+        .member<std::uint64_t>("officer_in_tactical_command")
         .member<std::uint64_t>("reference_entity_id")
         .member<double>("station_radius_m")
         .member<double>("station_bearing_deg")
@@ -814,6 +817,8 @@ void register_command_scalar_reflection(flecs::world &ecs) {
         .member<int>("roe_state")
         .member<std::uint64_t>("engagement_authority_holder_id")
         .member<std::uint64_t>("engagement_authority_grantor_id")
+        .member<int>("warfare_role_code")
+        .member<std::uint64_t>("officer_in_tactical_command")
         .member<std::uint64_t>("assigned_target_id")
         .member<int>("threat_state")
         .member<std::uint64_t>("assigned_target_track_id")

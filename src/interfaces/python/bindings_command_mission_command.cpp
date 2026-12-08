@@ -49,13 +49,16 @@ void bind_command_mission_command(nb::module_ &m) {
         .def_rw("roe_state", &MissionCommand::roe_state)
         .def_rw("engagement_authority_holder_id", &MissionCommand::engagement_authority_holder_id)
         .def_rw("engagement_authority_grantor_id", &MissionCommand::engagement_authority_grantor_id)
+        .def_rw("warfare_role_code", &MissionCommand::warfare_role_code)
+        .def_rw("officer_in_tactical_command", &MissionCommand::officer_in_tactical_command)
         .def_rw("assigned_target_id", &MissionCommand::assigned_target_id)
         .def_rw("threat_state", &MissionCommand::threat_state)
         .def_rw("assigned_target_track_id", &MissionCommand::assigned_target_track_id)
         .def_rw("assigned_target_source_id", &MissionCommand::assigned_target_source_id)
         .def_rw("assigned_target_snapshot_time_s", &MissionCommand::assigned_target_snapshot_time_s)
         .def_rw("authorization_to_fire", &MissionCommand::authorization_to_fire)
-        .def_rw("active", &MissionCommand::active);
+        .def_rw("active", &MissionCommand::active)
+        .def_rw("weapon_release_consumed", &MissionCommand::weapon_release_consumed);
 
     nb::class_<MissionCommandGround::StaticTaskDirective>(m,
                                                           "MissionCommandGroundStaticTaskDirective")
