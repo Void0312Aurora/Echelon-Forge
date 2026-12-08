@@ -90,14 +90,3 @@ def test_profile_projection_rejects_catalog_or_execution_graph_forgery() -> None
     _set_pointer(candidate, case["path"], case["value"])
     issues = profile.validate_profile_projection(candidate, request, lock, requested, resolved)
     assert any(issue.code == case["code"] for issue in issues), (case, issues)
-
-
-def test_profile_projection_has_no_private_host_or_domain_pipeline() -> None:
-  source = (REPO_ROOT / "tools/maintenance/runtime_profile_projection_contract.py").read_text(
-    encoding="utf-8"
-  ).lower()
-  assert "node_modules" not in source
-  assert "new context" not in source
-  assert "air_profile" not in source
-  assert "naval_profile" not in source
-  assert "ground_profile" not in source

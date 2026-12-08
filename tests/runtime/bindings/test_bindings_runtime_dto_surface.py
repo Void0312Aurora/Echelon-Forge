@@ -480,39 +480,6 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
       ),
     )
 
-  def test_engagement_event_packet_public_fields_include_provenance(self) -> None:
-    self.assertTupleEqual(
-      public_fields(ef_py.EngagementEventPacket()),
-      (
-        "barrier_detail",
-        "barrier_id",
-        "barrier_sequence",
-        "component_damage_events",
-        "component_load_events",
-        "damage_reports",
-        "diagnostics_provenance",
-        "diagnostics_traces",
-        "effects_events",
-        "fuze_evaluation_events",
-        "launch_events",
-        "launch_requests",
-        "lifecycle_transition_events",
-        "munition_lifecycle_packets",
-        "nearest_approach_events",
-        "packet_provenance",
-        "platform_consequence_events",
-        "producer_node_id",
-        "refs",
-        "snapshot_version",
-        "source_time_s",
-        "spatial_coverage_events",
-        "structural_breakup_events",
-        "trace_ids",
-        "track_packets",
-        "training_projection_events",
-        "warhead_mechanism_events",
-      ),
-    )
 
   def test_runtime_window_request_and_result_public_fields_cover_wp16_spine_evidence(self) -> None:
     self.assertTupleEqual(

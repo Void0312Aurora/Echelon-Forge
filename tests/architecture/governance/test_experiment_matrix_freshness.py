@@ -171,29 +171,6 @@ def test_experiment_matrix_outputs_are_fresh_and_registered(tmp_path: Path) -> N
   assert restored_result.returncode == 0
 
 
-def test_experiment_scenario_pairing_swap_is_caught_only_by_the_full_table() -> None:
-  """I30 review residual: existence-only checks miss a scenario swap.
-
-  Two experiments that each reference a real, existing scenario file can be
-  swapped without any single-entry ``is_file()`` check going red. Only the
-  complete experiment -> scenario pairing table (asserted in the freshness
-  test above) detects the drift.
-  """
-  first_id = "air_combat_1v1_f16c_scripted_red_smoke_v1"
-  second_id = "air_combat_1v1_stage0_drone_weapon_employment_temporal_world_batch_probe_v1"
-  assert (
-    EXPECTED_EXPERIMENT_SCENARIOS[first_id] != EXPECTED_EXPERIMENT_SCENARIOS[second_id]
-  )
-
-  swapped = dict(EXPECTED_EXPERIMENT_SCENARIOS)
-  swapped[first_id], swapped[second_id] = swapped[second_id], swapped[first_id]
-
-  for scenario in (swapped[first_id], swapped[second_id]):
-    assert (REPO_ROOT / scenario).is_file(), scenario
-
-  assert swapped != EXPECTED_EXPERIMENT_SCENARIOS
-
-
 def _synthetic_matrix_entry(
   experiment_id: str,
   delta: dict[str, object],

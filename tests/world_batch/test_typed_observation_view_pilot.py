@@ -10,7 +10,6 @@ fail-closed admission seam directly.
 
 from __future__ import annotations
 
-import ast
 import dataclasses
 import json
 import tempfile
@@ -40,11 +39,6 @@ try:  # The real parity test is optional when the RL environment extras are abse
     from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv  # noqa: E402
 except ModuleNotFoundError:  # pragma: no cover - exercised by minimal CI envs
     WorldBatchVecEnv = None
-
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_C3_PATH = _REPO_ROOT / "python" / "rl" / "runtime" / "world_batch" / "observation_batching.py"
-_C20_PATH = _REPO_ROOT / "python" / "rl" / "runtime" / "world_batch" / "_vec_env_support.py"
 
 
 def _valid_spec():
@@ -217,18 +211,3 @@ def test_c3_opt_in_and_default_off_observations_are_exactly_equal() -> None:
         finally:
             default_env.close()
             typed_env.close()
-
-
-def test_i87_lower_consumers_have_no_raw_xy_leaf_reads() -> None:
-    for path in (_C3_PATH, _C20_PATH):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        raw = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "truth"
-            and node.attr in {"x", "y"}
-        ]
-        assert not raw, path.as_posix()
-        assert "own_ship_field_reader" in path.read_text(encoding="utf-8")

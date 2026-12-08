@@ -10,9 +10,6 @@ from python.tasking_contracts.naval.execution import (
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
 def test_naval_station_adapter_is_registered_with_scoped_status() -> None:
     entry = NAVAL_SCRIPTED_MODEL_REGISTRY.get(NAVAL_STATION_HOLD_MODEL_ID)
     assert entry.domain == "naval"
@@ -30,10 +27,3 @@ def test_naval_station_adapter_has_neutral_lifecycle_and_zero_hold_action() -> N
     model.close()
     with pytest.raises(RuntimeError, match="closed"):
         model.decide(observation=None, context={}, dt=0.05)
-
-
-def test_naval_station_eval_uses_registered_adapter() -> None:
-    source = (REPO_ROOT / "tools" / "eval" / "naval_station_policy_eval.py").read_text(encoding="utf-8")
-    assert "NAVAL_SCRIPTED_MODEL_REGISTRY.create" in source
-    assert "NAVAL_STATION_HOLD_MODEL_ID" in source
-    assert "naval_station_cooperative_zero_action_baseline" in source

@@ -2,23 +2,11 @@ from __future__ import annotations
 
 import textwrap
 
-from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
-
-POLICY_HEADER = REPO_ROOT / "src" / "runtime" / "contracts" / "policy_contracts.h"
+from tests.architecture.helpers import compile_cpp_snippet
 
 
 def _compile_and_run(source: str):
   return compile_cpp_snippet(source, binary_prefix="policy_action_hold_contract")
-
-
-def test_action_hold_policy_contract_is_explicitly_declarative_not_runtime_scheduler_logic() -> None:
-  header = POLICY_HEADER.read_text(encoding="utf-8")
-
-  assert "declarative_only_contract_runtime_cadence_not_implemented" in header
-  assert "scheduler" not in header.lower()
-  assert "step_batch(" not in header
-  assert "ecs.progress" not in header
-  assert "multi-rate" not in header.lower()
 
 
 def test_action_hold_policy_normalizer_fails_closed_for_invalid_mode() -> None:

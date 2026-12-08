@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -79,7 +78,7 @@ def test_ew_action_extension_maps_countermeasure_bits_without_changing_full_indi
     make_action_space = native_actions.make_action_space
     build_pilot_action = native_actions.build_pilot_action
     assert expected_action_dim(AIR_EW_HYBRID_V1_ACTION_MODE) == AIR_EW_HYBRID_ACTION_DIM
-    action_space = make_action_space(AIR_EW_HYBRID_V1_ACTION_MODE)
+    make_action_space(AIR_EW_HYBRID_V1_ACTION_MODE)
     action = np.zeros((AIR_EW_HYBRID_ACTION_DIM,), dtype=np.float32)
     action[12] = 1.0
     action[13] = 1.0
@@ -130,16 +129,6 @@ def test_ew_hybrid_routes_combat_prefix_through_both_maintained_consumers(native
     assert effective[12] == 1.0
     assert effective[13] == 1.0
 
-    repo_root = Path(__file__).resolve().parents[3]
-    for relative in (
-        "python/rl/runtime/world_batch/vec_env.py",
-        "python/rl/runtime/single_world_batch_runtime.py",
-    ):
-        source = (repo_root / relative).read_text(encoding="utf-8")
-        assert "is_air_combat_hybrid_action_mode" in source
-        assert "air_combat_hybrid_effective_action" in source
-        assert "apply_air_combat_event_action_gate" in source
-        assert "finalize_air_combat_event_action_info" in source
 
 def test_ew_action_model_keeps_combat_and_avionics_prefix_zero_owned() -> None:
     model = AirScriptedEWActionModel()

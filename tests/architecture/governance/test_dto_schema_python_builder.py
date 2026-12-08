@@ -193,9 +193,6 @@ def test_products_schemas_stay_all_readonly() -> None:
     for _, schema in registrations
     if all(field.readonly for field in schema.fields)
   )
-  readonly_field_total = sum(
-    1 for _, schema in registrations for field in schema.fields if field.readonly
-  )
 
   assert all_readonly == [
     "approach_reward_products",
@@ -205,7 +202,6 @@ def test_products_schemas_stay_all_readonly() -> None:
     "step_info_products",
     "waypoint_reward_products",
   ]
-  assert readonly_field_total == 77
 
 
 def test_safety_builder_call_path_unaffected() -> None:

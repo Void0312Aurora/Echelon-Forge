@@ -16,6 +16,7 @@ reproducing, so the allowlist cannot silently rot into a stale document.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -59,6 +60,26 @@ def _allowlist_by_fingerprint() -> dict[str, dict]:
     assert fingerprint not in by_fingerprint, f"duplicate allowlist fingerprint: {fingerprint}"
     by_fingerprint[fingerprint] = entry
   return by_fingerprint
+
+
+def _cannot_be_exempted(edge: IncludeEdge) -> bool:
+  from tools.architecture.cpp_include_graph import NO_INCOMING_MAINTAINED_EDGES
+
+  return (
+    (edge.to_group == "runtime_facade" and edge.from_group not in FACADE_PERMITTED_CALLERS)
+    or (edge.from_group == "content" and edge.to_group in CONTENT_FORBIDDEN_TARGETS)
+    or (edge.to_group in NO_INCOMING_MAINTAINED_EDGES and edge.from_group not in NO_INCOMING_MAINTAINED_EDGES)
+  )
+
+
+def _unexpected_edges(edges: list[IncludeEdge], allowlist: dict) -> list[IncludeEdge]:
+  from tools.architecture.cpp_include_graph import is_violation
+
+  return [
+    edge for edge in edges
+    if _cannot_be_exempted(edge)
+    or (is_violation(edge) and edge.fingerprint() not in allowlist)
+  ]
 
 
 def test_allowlist_fixture_entries_are_well_formed_and_match_current_classification() -> None:
@@ -108,14 +129,13 @@ def test_include_direction_gate_has_no_new_violations_beyond_the_ratchet_allowli
   edges = build_edges()
   found_violations = [edge for edge in edges if is_violation(edge)]
 
-  unexpected: list[IncludeEdge] = []
+  unexpected = _unexpected_edges(edges, allowlist)
   seen_fingerprints: set[str] = set()
   for edge in found_violations:
     fingerprint = edge.fingerprint()
     if fingerprint in allowlist:
       seen_fingerprints.add(fingerprint)
       continue
-    unexpected.append(edge)
 
   assert unexpected == [], (
     "New include-direction violation(s) not covered by the ratchet allowlist "
@@ -135,61 +155,11 @@ def test_include_direction_gate_has_no_new_violations_beyond_the_ratchet_allowli
   )
 
 
-def test_facade_application_layer_has_no_incoming_edges_outside_its_permitted_callers() -> None:
-  """G1: 'facade becomes the only application path.' No engine, mission,
-  content, components, models, systems, or contracts code may #include
-  runtime/facade; only the Python binding boundary and the exempt
-  dev/test/GPU-experiment consumer groups may."""
-  from tools.architecture.cpp_include_graph import build_edges
-
-  edges = build_edges()
-  offenders = [
-    edge
-    for edge in edges
-    if edge.to_group == "runtime_facade" and edge.from_group not in FACADE_PERMITTED_CALLERS
-  ]
-  assert offenders == [], (
-    "unexpected dependency on runtime/facade from a non-application layer: "
-    + "; ".join(f"{edge.from_path}:{edge.line} [{edge.from_group}]" for edge in offenders)
-  )
-
-
-def test_content_layer_never_depends_on_engine_facade_mission_or_python_bindings() -> None:
-  """content/README.md: 'content/ does not depend on core/engine,
-  runtime/facade, or interfaces/python.'"""
-  from tools.architecture.cpp_include_graph import build_edges
-
-  edges = build_edges()
-  offenders = [
-    edge
-    for edge in edges
-    if edge.from_group == "content" and edge.to_group in CONTENT_FORBIDDEN_TARGETS
-  ]
-  assert offenders == [], (
-    "content/ took on a forbidden dependency: "
-    + "; ".join(f"{edge.from_path}:{edge.line} -> [{edge.to_group}]" for edge in offenders)
-  )
-
-
-def test_nothing_outside_the_tool_or_test_groups_depends_on_tools_or_tests() -> None:
-  """tools/README.md: '...Reverse dependency from runtime/facade, core/, or
-  interfaces/python' is prohibited -- i.e. tools/ and the C++ test suite are
-  consumers only and must never be a maintained #include target."""
-  from tools.architecture.cpp_include_graph import (
-    NO_INCOMING_MAINTAINED_EDGES,
-    build_edges,
-  )
-
-  edges = build_edges()
-  offenders = [
-    edge
-    for edge in edges
-    if edge.to_group in NO_INCOMING_MAINTAINED_EDGES and edge.from_group not in NO_INCOMING_MAINTAINED_EDGES
-  ]
-  assert offenders == [], (
-    "maintained code must not #include tools/ or the C++ test suite: "
-    + "; ".join(f"{edge.from_path}:{edge.line} -> [{edge.to_group}]" for edge in offenders)
-  )
+@pytest.mark.parametrize("header", ["policy_contracts.h", "engagement_contracts.h"])
+def test_policy_and_engagement_contracts_do_not_include_core_or_engine(header: str) -> None:
+  source = (REPO_ROOT / "src/runtime/contracts" / header).read_text(encoding="utf-8")
+  includes = re.findall(r'^\s*#\s*include\s+[<"]([^>"]+)[>"]', source, re.MULTILINE)
+  assert not [path for path in includes if "core/" in path or "engine/" in path]
 
 
 def test_gate_rejects_an_injected_violation_not_covered_by_the_allowlist(tmp_path: Path) -> None:
@@ -222,11 +192,25 @@ def test_gate_rejects_an_injected_violation_not_covered_by_the_allowlist(tmp_pat
     "entry; rename the synthetic fixture files"
   )
 
-  # Mirror the real gate's pass/fail logic against this synthetic edge list:
-  # an injected violation absent from the allowlist must fail the check.
-  with pytest.raises(AssertionError):
-    unexpected = [edge for edge in injected_violations if edge.fingerprint() not in allowlist]
-    assert unexpected == [], "expected the injected violation to be flagged as unexpected"
+  assert _unexpected_edges(edges, allowlist) == [injected]
+
+
+@pytest.mark.parametrize("source,target", [
+  ("components/offender.h", "runtime/facade/widget.h"),
+  ("content/offender.h", "core/engine/widget.h"),
+  ("core/engine/offender.h", "tools/widget.h"),
+])
+def test_strict_boundaries_cannot_be_bypassed_by_allowlisting(tmp_path: Path, source: str, target: str) -> None:
+  from tools.architecture.cpp_include_graph import build_edges
+
+  src = tmp_path / "src"
+  for relative, text in ((target, "#pragma once\n"), (source, f'#include "{target}"\n')):
+    path = src / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+  edges = build_edges(src_root=src, repo_root=tmp_path)
+  assert len(edges) == 1
+  assert _unexpected_edges(edges, {edges[0].fingerprint(): {}}) == edges
 
 
 def test_direction_policy_groups_stay_in_sync_with_the_maintained_src_tree() -> None:

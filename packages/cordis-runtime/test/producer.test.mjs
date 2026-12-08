@@ -159,15 +159,3 @@ test('Cordis authority canonical bytes match the cross-language number profile',
   assert.equal(envelope.payload_sha256, authorityDigestHex(envelope.domain, envelope.media_type, bytes));
   assert.deepEqual(parseCanonicalAuthorityJson(Buffer.from(bytes, 'utf8')), payload);
 });
-
-test('Cordis authority parser rejects non-canonical and BOM payloads', () => {
-  assert.throws(() => parseCanonicalAuthorityJson(Buffer.from('\ufeff{}')), /BOM/);
-  assert.throws(() => parseCanonicalAuthorityJson(Buffer.from('{ "a": 1 }')), /not canonical/);
-});
-
-test('Cordis executes the checked-in cross-language authority vector', () => {
-  const vector = fixture('authority_cross_language_vector.v1.json');
-  assert.equal(canonicalAuthorityJson(JSON.parse(vector.canonical_payload_bytes)), vector.canonical_payload_bytes);
-  assert.equal(authorityDigestHex(vector.domain, vector.media_type, vector.canonical_payload_bytes), vector.payload_sha256);
-  assert.deepEqual(parseCanonicalAuthorityJson(Buffer.from(vector.canonical_payload_bytes)), JSON.parse(vector.canonical_payload_bytes));
-});

@@ -478,7 +478,7 @@ target_link_libraries(ef_core PUBLIC
 # application layer strictly ABOVE it.  The governance gates already prove the
 # direction is one-way -- nothing left inside ef_core (engine/geometry/mission/
 # models) may #include runtime/facade (see
-# test_facade_application_layer_has_no_incoming_edges_outside_its_permitted_callers),
+# test_include_direction_gate_has_no_new_violations_beyond_the_ratchet_allowlist),
 # while facade TUs call down into engine/mission freely.  The remaining named
 # T3 units (engine, mission) stay in one archive: splitting them is deferred
 # to the T4 batch-wrapper design per the I41 allowlist verdicts.

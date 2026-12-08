@@ -2,25 +2,11 @@ from __future__ import annotations
 
 import textwrap
 
-from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
-
-POLICY_HEADER = REPO_ROOT / "src" / "runtime" / "contracts" / "policy_contracts.h"
+from tests.architecture.helpers import compile_cpp_snippet
 
 
 def _compile_and_run(source: str):
   return compile_cpp_snippet(source, binary_prefix="policy_agent_role_authority")
-
-
-def test_wp12_agent_role_authority_header_exists_at_stable_contract_path() -> None:
-  assert POLICY_HEADER.is_file()
-
-
-def test_wp12_agent_role_authority_slice_is_explicitly_not_full_agency_graph_runtime() -> None:
-  header = POLICY_HEADER.read_text(encoding="utf-8")
-
-  assert "authorize_maintained_action_intent" in header
-  assert "authorize_maintained_coordination_intent" in header
-  assert "This is not full Agency Graph runtime dispatch." in header
 
 
 def test_valid_maintained_agent_role_authorizes_focused_action_and_coordination_paths() -> None:

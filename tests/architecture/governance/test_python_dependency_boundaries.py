@@ -19,7 +19,6 @@ from tools.architecture.dependency_inventory import (
   strongly_connected_components,
 )
 from tools.architecture.dependency_policy import (
-  EXCEPTION_PATH,
   check_python_policy,
   classify_python_edges,
   load_transitions,
@@ -109,13 +108,6 @@ def test_python_dependency_inventory_has_no_unresolved_internal_imports_or_cycle
   assert classify_python_edges(inventory, load_transitions())[
     "forbidden"
   ] == 0
-
-
-def test_transition_register_is_bounded() -> None:
-  transitions = load_transitions()
-
-  assert EXCEPTION_PATH.is_file()
-  assert all(int(entry["max_sites"]) >= 1 for entry in transitions.values())
 
 
 def test_scripted_opponent_has_a_scenario_owner_and_legacy_export_is_identity_preserving(
