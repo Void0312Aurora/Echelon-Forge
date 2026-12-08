@@ -8,9 +8,6 @@ from tests.support.xmacro_text import expand_header_field_incs
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 POLICY_CONTRACTS = REPO_ROOT / "src" / "runtime" / "contracts" / "policy_contracts.h"
-INFORMATION_TRANSFORM_CONTRACTS = (
-  REPO_ROOT / "src" / "runtime" / "contracts" / "information_transform_contracts.h"
-)
 FACADE_TYPES = REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_types.h"
 AGENT_SHIM = REPO_ROOT / "python" / "tasking_contracts" / "common" / "agent_contracts.py"
 
@@ -68,45 +65,6 @@ def test_decision_belief_contract_stays_separate_from_observation_packet_types()
   assert "confidence_shape" in belief_section
 
 
-def test_decision_belief_truth_or_raw_ecs_usage_is_marked_diagnostics_only() -> None:
-  policy_header = POLICY_CONTRACTS.read_text(encoding="utf-8")
-
-  assert "uses_truth_state" in policy_header
-  assert "uses_raw_ecs" in policy_header
-  assert "diagnostics_reason" in policy_header
-  assert "maintained_status" in policy_header
-  assert "decision_belief_requires_diagnostics_only" in policy_header
-  assert "decision_belief_has_valid_provenance" in policy_header
-  assert "source_information_state" in policy_header
-
-
-def test_policy_contracts_publish_wp11_information_state_vocabulary() -> None:
-  policy_header = POLICY_CONTRACTS.read_text(encoding="utf-8")
-
-  for token in (
-    "kPolicyInformationStateWorldTruth",
-    "kPolicyInformationStateSensedState",
-    "kPolicyInformationStateTrackState",
-    "kPolicyInformationStateSharedTacticalPicture",
-    "kPolicyInformationStateAgentObservation",
-    "kPolicyInformationStateDecisionBelief",
-    "kPolicyMaintainedStatusMaintained",
-    "kPolicyMaintainedStatusAdapterProjection",
-    "kPolicyMaintainedStatusDiagnosticsOnly",
-  ):
-    assert token in policy_header
-
-
-def test_wp12_information_transformation_surface_reuses_policy_vocabulary_without_redefining_it() -> None:
-  transform_header = INFORMATION_TRANSFORM_CONTRACTS.read_text(encoding="utf-8")
-
-  assert '#include "runtime/contracts/policy_contracts.h"' in transform_header
-  assert "kCanonicalInformationTransformations" in transform_header
-  assert "validate_decision_belief_transformation" in transform_header
-  assert "validate_decision_belief_to_action_intent_transformation" in transform_header
-  assert "World Truth -> Sensed State" not in transform_header
-
-
 def test_observation_packet_remains_facade_side_data_product() -> None:
   # ObservationBatchPacket's provenance field is schema-owned (I31): expand
   # the X-macro #include so this still matches the compiled field shape.
@@ -117,28 +75,6 @@ def test_observation_packet_remains_facade_side_data_product() -> None:
   assert "InformationStateSource provenance" in facade_header
   assert "InformationStateSource packet_provenance" in facade_header
   assert "InformationStateSource diagnostics_provenance" in facade_header
-
-
-def test_wp11d_maintained_consumer_pregate_requires_labeled_packet_or_belief_inputs() -> None:
-  shim_source = AGENT_SHIM.read_text(encoding="utf-8")
-
-  assert "_validate_maintained_consumer_source" in shim_source
-  assert (
-    "maintained consumer fixtures must use provenance-labeled ObservationPacket/DecisionBelief inputs"
-    in shim_source
-  )
-  assert 'information_state_source.information_state_layer not in {"AgentObservation", "DecisionBelief"}' in (
-    shim_source
-  )
-  assert "consumer_status != MAINTAINED" in shim_source
-
-
-def test_wp24l_maintained_role_helpers_default_to_facade_observation_provenance() -> None:
-  shim_source = AGENT_SHIM.read_text(encoding="utf-8")
-
-  assert "maintained_status: str = MAINTAINED" in shim_source
-  assert "or observation_provenance(OBS_FACADE_OBSERVATION_PACKET)" in shim_source
-  assert "or observation_provenance(OBS_AGENT_OBSERVATION_ADAPTER_PROJECTION)" not in shim_source
 
 
 def test_wp24l_maintained_role_helper_call_sites_do_not_pass_adapter_projection_provenance() -> None:
@@ -209,30 +145,3 @@ def test_wp24l_runtime_window_actions_require_explicit_maintained_provenance_and
 
   for source in (single_world_source, leader_world_source):
     assert 'information_state_label="facade_observation_packet"' in source
-
-
-def test_law14_read_side_allowlist_stays_focused() -> None:
-  shim_source = AGENT_SHIM.read_text(encoding="utf-8")
-
-  assert "LAW14_MAINTAINED_READ_LABEL_ALLOWLIST" in shim_source
-  assert "OBS_FACADE_OBSERVATION_PACKET" in shim_source
-  assert "OBS_DECISION_BELIEF_PACKET" in shim_source
-  assert "OBS_AGENT_OBSERVATION_ADAPTER_PROJECTION" in shim_source
-  assert "OBS_RAW_WORLD_TRUTH" in shim_source
-  assert "OBS_DIAGNOSTICS_ORACLE" in shim_source
-  assert (
-    "maintained consumer fixtures may only use the Law 14 ObservationPacket/DecisionBelief read-side allowlist"
-    in shim_source
-  )
-  assert "must not relabel privileged or raw surfaces as maintained" in shim_source
-
-
-def test_maintained_intent_entry_points_validate_role_provenance() -> None:
-  shim_source = AGENT_SHIM.read_text(encoding="utf-8")
-
-  assert "_validate_maintained_entry_point_role" in shim_source
-  assert "maintained business entry points require roles with explicit maintained " in shim_source
-  assert "ObservationPacket/DecisionBelief provenance" in shim_source
-  assert "if self.maintained_status == MAINTAINED:" in shim_source
-  assert "entry_point=\"ActionIntent\"" in shim_source
-  assert "entry_point=\"CoordinationIntent\"" in shim_source

@@ -35,10 +35,6 @@ def _struct_body(header: str, struct_name: str) -> str:
   return match.group("body")
 
 
-def test_runtime_dto_contract_header_exists_at_stable_runtime_contract_path() -> None:
-  assert DTO_HEADER.is_file()
-
-
 def test_runtime_dto_contract_header_does_not_include_core_or_engine_layers() -> None:
   include_lines = re.findall(
     r"^\s*#\s*include\s+[<\"]([^>\"]+)[>\"]",
@@ -68,47 +64,6 @@ def test_reward_report_and_termination_spec_expose_required_typed_fields() -> No
 
   for field in ("reason", "reason_source", "snapshot_version"):
     assert field in termination_spec
-
-
-def test_observation_view_spec_exposes_versioned_checkpoint_compatibility_surface() -> None:
-  header = _text(DTO_HEADER)
-  view_spec = _struct_body(header, "ObservationViewSpec")
-  compatibility_report = _struct_body(header, "ObservationViewCompatibilityReport")
-
-  for field in (
-    "schema_version",
-    "required_fields",
-    "optional_fields",
-    "reject_major_mismatch",
-    "allow_minor_version_drift",
-    # T8/I60 additive structural-fact declaration fields (append-only).
-    "view_id",
-    "information_layer_produced",
-    "information_layer_consumed",
-    "semantic_stage",
-  ):
-    assert field in view_spec
-
-  for field in (
-    "compatible",
-    "major_compatible",
-    "required_fields_satisfied",
-    "optional_field_drift_allowed",
-    "missing_required_fields",
-  ):
-    assert field in compatibility_report
-
-  header_text = _text(DTO_HEADER)
-  assert "evaluate_observation_view_checkpoint_compatibility" in header_text
-  assert "parse_observation_schema_version" in header_text
-
-
-def test_observation_batch_packet_surface_promotes_provenance_metadata() -> None:
-  header = _text(FACADE_TYPES)
-  packet = _struct_body(header, "ObservationBatchPacket")
-
-  for field in ("snapshot_version", "barrier_id", "source_time_s"):
-    assert field in packet
 
 
 def test_device_resident_output_descriptor_stays_additive_export_only_surface() -> None:

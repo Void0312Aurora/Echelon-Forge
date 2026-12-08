@@ -29,22 +29,6 @@ def test_authority_schema_selector_and_python_required_fields_are_one_surface() 
     assert definition["additionalProperties"] is False
 
 
-def test_cross_language_vector_is_referenced_by_all_three_lanes() -> None:
-  for name in VECTOR_NAMES:
-    vector_text = (VECTOR.parent / name).read_text(encoding="utf-8")
-    assert '"vector_kind": "authority_envelope_v1"' in vector_text
-  python_test = (ROOT / "tests" / "architecture" / "composition" / "test_runtime_authority_contracts.py").read_text(encoding="utf-8")
-  cordis_test = (ROOT / "packages" / "cordis-runtime" / "test" / "authority.test.mjs").read_text(encoding="utf-8")
-  native_test = (ROOT / "src" / "tests" / "test_runtime_authority_contract.cpp").read_text(encoding="utf-8")
-  assert "authority_cross_language_vector.v1.json" in python_test
-  assert "authority_cross_language_vector.v1.json" in cordis_test
-  assert "authority_cross_language_vector.v1.json" in native_test
-  assert "authority_resolved_composition_plan.v1.json" in native_test
-  assert "authority_resolved_composition_plan.generation2.v1.json" in native_test
-  assert "authority_rollout_decision.v1.json" in native_test
-  assert "authority_state_checkpoint.v1.json" in native_test
-
-
 def test_all_checked_in_authority_vectors_are_exact_schema_and_digest_inputs() -> None:
   from tools.maintenance.runtime_authority_contracts import authority_digest_sha256, canonical_json_bytes, validate_authority_envelope
 

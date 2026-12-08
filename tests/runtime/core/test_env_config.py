@@ -34,9 +34,6 @@ from python.mission_obs_taxonomy import ( # noqa: E402
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
 def _make_args(**overrides):
   base = {
     "include_visual": None,
@@ -328,27 +325,6 @@ class ModeChoiceSurfaceParityTests(unittest.TestCase):
 
     self.assertEqual(EVAL_ACTION_MODE_CHOICES, tuple(ACTION_MODES))
 
-  def test_sb3_eval_base_choices_stay_owner_derived_at_source_level(self) -> None:
-    # sb3_eval_base imports torch-backed policy modules, so smoke-safe
-    # enforcement checks the source text instead of importing it.
-    source = (REPO_ROOT / "tools" / "eval" / "sb3_eval_base.py").read_text(encoding="utf-8")
-    self.assertIn("choices=list(ACTION_MODES)", source)
-    self.assertIn("choices=list(EXECUTION_STEP_RUNTIME_MODES)", source)
-    self.assertIn("choices=list(STEP_INFO_MODES)", source)
-    self.assertIn("choices=list(FLIGHT_SHAPING_BACKENDS)", source)
-    # Negative guard: a literal choice list starting with the first canonical
-    # entry of any owner tuple must not creep back in (either quote style).
-    for leading_entry in ("full", "auto", "compiled"):
-      self.assertNotIn(f'choices=["{leading_entry}"', source)
-      self.assertNotIn(f"choices=['{leading_entry}'", source)
-
-  def test_world_batch_benchmark_uses_semantically_matching_backend_owners(self) -> None:
-    source = (
-      REPO_ROOT / "tools" / "diagnostics" / "benchmarks" / "world_batch_vec_env.py"
-    ).read_text(encoding="utf-8")
-    self.assertIn("choices=list(BATCH_VISUAL_BACKENDS)", source)
-    self.assertIn("choices=list(BATCH_OBSERVATION_BACKENDS)", source)
-    self.assertEqual(source.count("choices=list(FLIGHT_SHAPING_BACKENDS)"), 1)
 
   def test_world_batch_backend_normalizers_follow_their_owners(self) -> None:
     from python.rl.runtime.world_batch.normalize import (

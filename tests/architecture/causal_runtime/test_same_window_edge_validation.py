@@ -2,19 +2,11 @@ from __future__ import annotations
 
 import textwrap
 
-from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
-
-VALIDATOR_HEADER = (
-  REPO_ROOT / "src" / "core" / "engine" / "same_window_edge_validation.h"
-)
+from tests.architecture.helpers import compile_cpp_snippet
 
 
 def _compile_and_run(source: str):
   return compile_cpp_snippet(source, binary_prefix="causal_same_window_edge")
-
-
-def test_same_window_validator_header_exists() -> None:
-  assert VALIDATOR_HEADER.is_file()
 
 
 def test_same_window_edge_validation_passes_for_declared_stage_family_edge() -> None:

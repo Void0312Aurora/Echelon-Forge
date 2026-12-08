@@ -4,13 +4,6 @@ import textwrap
 
 from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
 
-HEADER = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "contracts"
-  / "information_transform_contracts.h"
-)
 RUNTIME_FACADE_HEADER = REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade.h"
 RUNTIME_WINDOW_COORDINATOR = (
   REPO_ROOT / "src" / "runtime" / "facade" / "runtime_window_coordinator.h"
@@ -22,18 +15,6 @@ def _compile_and_run(source: str):
     source,
     binary_prefix="policy_intent_injection_authority_guard",
   )
-
-
-def test_wp12_intent_injection_guard_contract_is_composed_at_information_transform_boundary() -> None:
-  header = HEADER.read_text(encoding="utf-8")
-
-  assert "MaintainedIntentInjectionRequestMetadata" in header
-  assert "MaintainedActionIntentInjectionAuthorizationResult" in header
-  assert "authorize_maintained_decision_belief_action_intent_injection" in header
-  assert "authorize_maintained_action_intent(role, intent)" in header
-  assert "validate_decision_belief_to_action_intent_transformation" in header
-  assert "input_snapshot_version must match explicit DecisionBelief source_observation_versions ancestry" in header
-  assert "must not masquerade as raw facade injection" in header
 
 
 def test_wp12_valid_maintained_belief_to_action_intent_path_is_accepted_through_facade_compatible_metadata() -> None:

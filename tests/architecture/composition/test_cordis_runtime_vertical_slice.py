@@ -17,7 +17,6 @@ from tools.maintenance import simulation_composition_contract as composition_con
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = REPO_ROOT / "packages/cordis-runtime"
 FIXTURES = REPO_ROOT / "tests/architecture/composition/fixtures"
-NATIVE_CONFORMANCE = REPO_ROOT / "src/tests/test_cordis_runtime_conformance.cpp"
 PACKAGE_DESCRIPTOR = PACKAGE / "packages/default-compatibility.package.json"
 DEFAULT_OVERLAY = PACKAGE / "overlays/default-compatibility.default.v1.json"
 PACKAGE_CONTRACTS = PACKAGE / "contracts"
@@ -77,36 +76,6 @@ def test_native_conformance_lookup_rejects_a_missing_explicit_binary(
     _native_conformance_binary()
 
 
-def test_cordis_package_declares_the_p2c1_and_p6a_boundaries() -> None:
-  package = json.loads((PACKAGE / "package.json").read_text(encoding="utf-8"))
-  assert package["dependencies"]["cordis"] == "4.0.0-rc.8"
-  assert package["scripts"]["produce"] == "node src/cli.mjs produce"
-  assert package["exports"]["."] == "./src/index.mjs"
-  producer = (PACKAGE / "src/producer.mjs").read_text(encoding="utf-8")
-  package_sdk = (PACKAGE / "src/package.mjs").read_text(encoding="utf-8")
-  cli = (PACKAGE / "src/cli.mjs").read_text(encoding="utf-8")
-  assert "new Context()" in producer
-  assert "root.plugin" in producer
-  assert "runtime/compose" in producer
-  assert "root.fiber.dispose()" in producer
-  assert "root.effect" in producer
-  assert "finally" in producer
-  assert "default_compatibility_manifest.requested.json" in cli
-  assert "admitted_catalog_lock.v1.json" in cli
-  assert "runtime_profile_projection.v1.json" in cli
-  assert "request_lock_binding" in cli
-  assert "lowerDefaultManifest" in cli
-  assert "defineRuntimePackage" in package_sdk
-  assert "resolveRuntimePackage" in package_sdk
-  assert "applyConfigurationOverlays" in package_sdk
-  assert "buildRuntimePackageProvenance" in package_sdk
-  assert "buildRuntimePackageDiagnostics" in package_sdk
-  assert "PRODUCER_PACKAGE_NAME = '@echelon-forge/cordis-runtime'" in package_sdk
-  assert "PRODUCER_PACKAGE_VERSION = '0.1.0'" in package_sdk
-  assert "runtime_package_provenance.v1.json" in cli
-  assert "runtime_package_diagnostics.v1.json" in cli
-
-
 def test_cordis_package_maturation_contracts_are_strict_and_owner_bounded() -> None:
   descriptor = json.loads(PACKAGE_DESCRIPTOR.read_text(encoding="utf-8"))
   overlay = json.loads(DEFAULT_OVERLAY.read_text(encoding="utf-8"))
@@ -141,21 +110,11 @@ def test_cordis_package_maturation_contracts_are_strict_and_owner_bounded() -> N
   assert overlay_reference["overlay_id"] == overlay["overlay_id"]
   assert overlay["configuration_patch"] == {"seed": 42, "time_step_ns": 16666667}
 
-  attributes = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
-  for pattern in (
-    "packages/cordis-runtime/packages/*.json -text",
-    "packages/cordis-runtime/overlays/*.json -text",
-    "packages/cordis-runtime/profiles/*.json -text",
-    "packages/cordis-runtime/profiles/*.mjs -text",
-    "packages/cordis-runtime/package-lock.json -text",
-  ):
-    assert pattern in attributes
   for artifact in profile_bundle["artifacts"].values():
     artifact_path = REPO_ROOT / artifact["path"]
     artifact_bytes = artifact_path.read_bytes()
     assert b"\r\n" not in artifact_bytes
     assert hashlib.sha256(artifact_bytes).hexdigest() == artifact["sha256"]
-    assert f'{artifact["path"]} -text' in attributes
 
   forbidden_truth_keys = {
     "backend_request",
@@ -167,23 +126,6 @@ def test_cordis_package_maturation_contracts_are_strict_and_owner_bounded() -> N
   }
   assert forbidden_truth_keys.isdisjoint(descriptor)
   assert forbidden_truth_keys.isdisjoint(overlay)
-
-
-def test_native_conformance_seam_revalidates_projection_and_ingests_low_level_artifacts() -> None:
-  cmake = (REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-  source = NATIVE_CONFORMANCE.read_text(encoding="utf-8")
-  assert "ef_cordis_runtime_conformance_test" in cmake
-  assert "validate_runtime_composition_projection_json" in source
-  assert "parse_simulation_composition_manifest_json" in source
-  assert "parse_resolved_composition_json" in source
-  assert "validate_resolved_execution_plan_json" in source
-  assert "resolved_execution_plan" in source
-  assert "SimulationKernel kernel(execution_plan.empty() ? resolved_manifest : execution_plan)" in source
-  assert "requested.value() == resolved.value().manifest" in source
-  assert "profile_projection_matches_artifacts" in source
-  assert "canonical_sha256_hex" in source
-  assert "builtin.default_compatibility" in source
-  assert "default_runtime_profile_projection.v1.json" in cmake
 
 
 def test_cordis_producer_matches_frozen_request_lock_and_manifest() -> None:

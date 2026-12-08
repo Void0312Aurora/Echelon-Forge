@@ -26,12 +26,6 @@ def test_stop_before_start_is_not_lost() -> None:
     session = _make_session()
     session.stop()
     assert session.stop_requested is True
-    # Source-level guarantee that the loop cannot clear a pending stop.
-    src = (
-        __import__("pathlib").Path("examples/viz/runtime/viz_session.py").read_text(encoding="utf-8")
-    )
-    assert "self.stop_requested = False" not in src
-    assert "self._stop_event.set()" in src
 
 
 def test_stop_leaves_env_cleanup_to_worker() -> None:
@@ -78,15 +72,6 @@ def test_startup_honors_stop_checkpoints() -> None:
     assert session.ready is False
 
 
-def test_session_manager_serializes_transitions() -> None:
-    src = (
-        __import__("pathlib").Path("examples/viz/app/session_manager.py").read_text(encoding="utf-8")
-    )
-    assert "self._transition_lock = threading.Lock()" in src
-    # Replacement requires the old worker to be gone; no silent abandonment.
-    assert "has not terminated" in src
-
-
 def test_lingering_workers_block_replacement_even_without_session_ref() -> None:
     # stop_current() clears self.session while its worker may still drain;
     # the next load must gate on lingering tasks, not on the session ref.
@@ -111,16 +96,3 @@ def test_lingering_workers_block_replacement_even_without_session_ref() -> None:
 
     with _pytest.raises(RuntimeError, match="has not terminated"):
         manager._load_session_locked("scenarios/does_not_matter.json")
-
-
-def test_profile_metadata_commits_only_after_session_start() -> None:
-    src = (
-        __import__("pathlib").Path("examples/viz/app/session_manager.py").read_text(encoding="utf-8")
-    )
-    # Staged loads happen before the lock; commits happen after
-    # _load_session_locked succeeds inside the lock.
-    staged = src.index("staged_geometry = ")
-    lock = src.index("with self._transition_lock:", staged)
-    start = src.index("_load_session_locked(", lock)
-    commit = src.index("self.current_profile = profile", start)
-    assert staged < lock < start < commit

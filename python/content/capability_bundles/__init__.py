@@ -12,8 +12,8 @@ Public API of the content capability-bundle face (this iteration):
 
 This package is intentionally NOT imported by the maintained default spawn
 path (``spawn_unit`` / ``WorldSpawnRequest`` / scenario compiler chain);
-that isolation is the rollback shell, pinned by
-``tests/content/capability_bundles/test_rollback_shell_guard.py``.
+registry opt-in behavior and native materialization parity are checked
+in ``tests/content/capability_bundles``.
 """
 
 from python.content.capability_bundles.registry import (

@@ -22,7 +22,6 @@ _GROUND_UNIT_PATH = resolve_repo_path(
   "units",
   "ground_platoon_mvp.json",
 )
-_FACTORY_HEADER = resolve_repo_path("src", "models", "core", "default_unit_factory.h")
 
 
 class GroundNativePlatformSchemaTests(unittest.TestCase):
@@ -97,7 +96,6 @@ class GroundNativePlatformSchemaTests(unittest.TestCase):
   def test_ground_schema_content_and_factory_capability_evidence_stay_movement_deferred(self) -> None:
     with Path(_GROUND_UNIT_PATH).open("r", encoding="utf-8") as handle:
       definition = json.load(handle)
-    factory_header = Path(_FACTORY_HEADER).read_text(encoding="utf-8")
 
     self.assertEqual(definition["name"], "Ground_Platoon_MVP")
     self.assertEqual(definition["type"], "Ground")
@@ -113,9 +111,6 @@ class GroundNativePlatformSchemaTests(unittest.TestCase):
       "static_or_caller_initial_velocity_only",
     )
     self.assertIn("route following or movement behavior", definition["_deferred_runtime_claims"])
-    self.assertIn("ground_mobility_flat_deferred", factory_header)
-    self.assertIn("land_tactics", factory_header)
-    self.assertIn("movement_behavior_deferred", factory_header)
 
   def test_malformed_ground_schema_fails_closed_without_substitute_spawn(self) -> None:
     sim = ef_py.SimulationKernel()

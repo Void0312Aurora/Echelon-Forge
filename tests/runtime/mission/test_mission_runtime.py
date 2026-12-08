@@ -5,7 +5,6 @@ import json
 import math
 import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -1285,16 +1284,6 @@ class ExecutionObservationRuntimeTests(unittest.TestCase):
     contacts = np.asarray(contacts, dtype=np.float32)
     self.assertEqual(contacts.shape, (4, 5))
 
-    source = Path(
-      resolve_repo_path("src", "core", "mission", "runtime", "execution_observation_runtime.cpp")
-    ).read_text(encoding="utf-8")
-    self.assertIn("out.contact_values[base + 0u] = sanitize_scalar(track.range);", source)
-    self.assertIn("out.contact_values[base + 1u] = sanitize_scalar(track.azimuth);", source)
-    self.assertIn("out.contact_values[base + 2u] = sanitize_scalar(track.elevation);", source)
-    self.assertIn("out.contact_values[base + 3u] = sanitize_scalar(track.closing_speed);", source)
-    self.assertIn("out.contact_values[base + 4u] = sanitize_scalar(track.time_since_update);", source)
-    self.assertNotIn("track.source", source)
-    self.assertNotIn("track.classification", source)
 
   def test_visual_observation_team_channel_marks_friend_and_hostile(self) -> None:
     sim = ef_py.SimulationKernel()

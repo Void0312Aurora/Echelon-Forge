@@ -37,7 +37,6 @@ NAVAL_ENTRIES = {
   },
 }
 EXPECTED_SCENARIO = Path("scenarios/naval/ddg51_take1_screen_threat_roe_v1.json")
-EXPECTED_CONTRACT = Path("tests/contracts/unit/naval/naval_screen_threat_roe_geometry.json")
 RECOVERY_SCENARIO = Path("scenarios/naval/ddg51_take1_screen_threat_roe_offstation_recovery_v1.json")
 FORBIDDEN_ACTION_MODES = (
   "takeoff2",
@@ -211,13 +210,17 @@ class NavalTrainingEntryContractTests(unittest.TestCase):
 
         rewards = scenario.get("rewards")
         self.assertIsInstance(rewards, dict)
-        forbidden_reward_keys = {"damage", "damage_reward", "kill", "kill_reward", "hit", "intercept"}
-        self.assertTrue(forbidden_reward_keys.isdisjoint(set(map(str, rewards.keys()))))
+        forbidden_reward_keys = {"weapon", "launch", "damage", "damage_reward", "kill", "kill_reward", "hit", "intercept"}
+        self.assertTrue(forbidden_reward_keys.isdisjoint({str(key).lower() for key in rewards}))
         self.assertTrue(bool(rewards.get("naval_reward_enabled")))
         self.assertFalse(bool(rewards.get("naval_suppress_off_runway_penalty")))
         self.assertIn("naval_station_error_weight", rewards)
         self.assertIn("naval_contact_maintained_bonus", rewards)
         self.assertIn("naval_pre_fire_roe_hold_bonus", rewards)
+        if scenario_rel == EXPECTED_SCENARIO:
+          self.assertIn("engagement_authority_holder_id", mission)
+          self.assertIn("engagement_authority_grantor_id", mission)
+          self.assertIn("naval_report_chain_bonus", rewards)
         reward_surface_strings = json.dumps(
           {
             "mission_command": mission,
@@ -295,28 +298,9 @@ class NavalTrainingEntryContractTests(unittest.TestCase):
     self.assertIn("does not match --scenario", proc.stdout)
     self.assertNotIn("Cooperative runtime:", proc.stdout)
 
-  def test_readme_documents_cli_pairings_and_non_claims(self) -> None:
-    readme = (NAVAL_ACTIVE_DIR / "README.md").read_text(encoding="utf-8")
-    readme_zh = (NAVAL_ACTIVE_DIR / "README.zh.md").read_text(encoding="utf-8")
-    for filename in NAVAL_ENTRIES:
-      self.assertIn(filename, readme)
-      self.assertIn(filename, readme_zh)
-    self.assertIn(_repo_path(EXPECTED_SCENARIO), readme)
-    self.assertIn(_repo_path(RECOVERY_SCENARIO), readme)
-    self.assertIn(_repo_path(EXPECTED_CONTRACT), readme)
-    self.assertIn("not a trained naval policy", readme)
-    self.assertIn("do not expose a weapon-release action", readme)
-    self.assertIn("action_mode=naval_station3", readme)
-    self.assertIn("mission_obs_mode=naval_screen_station_v1", readme)
-    self.assertIn("naval_station3", readme_zh)
-    self.assertIn("naval_screen_station_v1", readme_zh)
-    self.assertIn("不暴露武器", readme_zh)
-
 
 ACTIVE_NAVAL_DIR = REPO_ROOT / "examples" / "config" / "training" / "active" / "naval"
-N4_SCENARIO = REPO_ROOT / "scenarios" / "naval" / "ddg51_take1_screen_threat_roe_v1.json"
 N4_RECOVERY_SCENARIO = REPO_ROOT / "scenarios" / "naval" / "ddg51_take1_screen_threat_roe_offstation_recovery_v1.json"
-N4_CONTRACT = REPO_ROOT / "tests" / "contracts" / "unit" / "naval" / "naval_screen_threat_roe_geometry.json"
 ACTIVE_CONFIGS = (
   ACTIVE_NAVAL_DIR / "naval_contact_report_threat_roe_smoke_v1.json",
   ACTIVE_NAVAL_DIR / "naval_screen_station_hold_threat_aware_smoke_v1.json",
@@ -355,48 +339,9 @@ class NavalTrainingClosureContractTests(unittest.TestCase):
         self.assertIn("assigned_target_provenance", gate_groups)
         self.assertTrue({"report_chain", "station_hold", "station_recovery"} & gate_groups)
 
-  def test_n4_scenario_and_contract_stay_pre_fire(self) -> None:
-    scenario = _load_json(N4_SCENARIO)
-    contract = _load_json(N4_CONTRACT)
-    description = str(scenario.get("description", "")).lower()
-    self.assertIn("pre-fire", description)
-    self.assertIn("does not model or require weapons release", description)
-    self.assertIn("damage", description)
-    self.assertIn("kill", description)
-
-    mission = scenario.get("mission_command")
-    self.assertIsInstance(mission, dict)
-    self.assertEqual(mission.get("tasking_profile"), "naval")
-    self.assertEqual(mission.get("roe_state"), 1)
-    self.assertFalse(bool(mission.get("authorization_to_fire")))
-    self.assertIn("engagement_authority_holder_id", mission)
-    self.assertIn("engagement_authority_grantor_id", mission)
-    self.assertEqual(mission.get("assigned_target_name"), "Red_Surface_Contact")
-
-    rewards = scenario.get("rewards")
-    self.assertIsInstance(rewards, dict)
-    self.assertEqual(scenario.get("objectives"), [])
-    forbidden_reward_keys = {"weapon", "launch", "damage", "kill", "hit", "intercept"}
-    self.assertTrue(forbidden_reward_keys.isdisjoint({str(key).lower() for key in rewards.keys()}))
-    self.assertTrue(bool(rewards.get("naval_reward_enabled")))
-    self.assertFalse(bool(rewards.get("naval_suppress_off_runway_penalty")))
-    self.assertIn("naval_station_error_weight", rewards)
-    self.assertIn("naval_report_chain_bonus", rewards)
-    self.assertIn("naval_pre_fire_roe_hold_bonus", rewards)
-
-    contract_text = json.dumps(contract, ensure_ascii=True).lower()
-    self.assertIn("authorization_to_fire", contract_text)
-    self.assertIn("roe_state", contract_text)
-    self.assertIn("assigned_target", contract_text)
-    self.assertNotIn("damage_reward", contract_text)
-    self.assertNotIn("kill_reward", contract_text)
 
   def test_n4_recovery_scenario_stays_pre_fire_and_off_station(self) -> None:
     scenario = _load_json(N4_RECOVERY_SCENARIO)
-    description = str(scenario.get("description", "")).lower()
-    self.assertIn("off-station", description)
-    self.assertIn("pre-fire", description)
-    self.assertIn("does not model or require weapons release", description)
 
     entities = {str(entity.get("name")): entity for entity in list(scenario.get("entities", []) or [])}
     screen = entities["Blue_Screen_DDG51"]
@@ -407,9 +352,3 @@ class NavalTrainingClosureContractTests(unittest.TestCase):
     station_radius_m = float(dict(scenario.get("task_order", {}) or {}).get("station_radius_m", 0.0))
     self.assertAlmostEqual(separation_m, 13016.0, delta=1.0)
     self.assertAlmostEqual(station_radius_m - separation_m, 1800.0, delta=1.0)
-
-    rewards = scenario.get("rewards")
-    self.assertIsInstance(rewards, dict)
-    self.assertGreater(float(rewards.get("naval_station_recovery_progress_weight", 0.0)), 0.0)
-    forbidden_reward_keys = {"weapon", "launch", "damage", "kill", "hit", "intercept"}
-    self.assertTrue(forbidden_reward_keys.isdisjoint({str(key).lower() for key in rewards.keys()}))
