@@ -61,7 +61,7 @@ ef_py + python/scenario/{compiler,runtime}
 - [scenario/runtime/](scenario/runtime)
 - [rl/__init__.py](rl/__init__.py)
 - [testing/contracts/](testing/contracts)
-- [testing/runtime.py](testing/runtime.py)
+- [runtime_bootstrap.py](runtime_bootstrap.py)
 - [world_model/dreamer.py](world_model/dreamer.py)
 - [models/transformer.py](models/transformer.py)
 
@@ -106,8 +106,6 @@ ef_py + python/scenario/{compiler,runtime}
   - `support/`
     - benchmark、nonfinite probe、SB3 vec-env 兼容支撑。
 - `testing/`
-  - `runtime.py`
-    - repo/build 路径注入与测试期导入配置。
   - `contracts/`
     - JSON contract 执行器主实现，按 `loader_command_chain`、`route_generator`、`unit` 等子模块维护。
 - `training/`
