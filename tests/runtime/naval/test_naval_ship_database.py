@@ -28,7 +28,7 @@ _RESPONSE_SENSOR = 2
 _RESPONSE_SURVIVABILITY = 3
 
 # `debug_get_naval_weapon_counts` vector:
-# [mount_count, ready_vls_sam, ready_deck_gun, ready_ciws].
+# [mount_count, ready_vls_sam, ready_deck_gun, ready_ciws, ready_torpedo].
 _RESPONSE_COUNT_MOUNTS = 0
 _RESPONSE_COUNT_VLS = 1
 _RESPONSE_COUNT_GUN = 2
@@ -48,6 +48,14 @@ _RESPONSE_CIWS_TYPE_CODE = 3
 # `flooding_severity`, so only the aft aim point exercises the flooding channel.
 _RESPONSE_AIM_FORWARD_M = (45.0, 0.0, 3.0)
 _RESPONSE_AIM_AFT_ENGINEERING_M = (-35.0, 0.0, 2.0)
+
+
+def _warm_tactical_track(kernel, ddg, detection):
+  for index in range(3):
+    detection.timestamp = float(index) * float(kernel.get_time_step())
+    kernel.set_contact_list(int(ddg), [detection])
+    kernel.step()
+
 
 _RESPONSE_HIT_DAMAGE = 160.0
 _RESPONSE_HIT_FUSE_DISTANCE_M = 80.0
@@ -770,7 +778,30 @@ class NavalShipDatabaseTests(unittest.TestCase):
     )
 
     counts = kernel.debug_get_naval_weapon_counts(int(ddg))
-    self.assertEqual(len(counts), 4)
+    self.assertEqual(len(counts), 5)
+    provenance = kernel.debug_get_naval_weapon_provenance_state(int(ddg))
+    self.assertEqual(len(provenance), 3)
+    self.assertEqual(float(provenance[0]), float(counts[0]))
+    self.assertEqual(float(provenance[1]), 4.0)
+    self.assertEqual(float(provenance[2]), 0.0)
+    cvn = kernel.spawn_unit(
+      ef_py.Side.Blue,
+      "CSG_US_CVN-78_Gerald_R_Ford",
+      5000.0,
+      0.0,
+      0.0,
+      heading=90.0,
+      pitch=0.0,
+      roll=0.0,
+      vx=10.0,
+      vy=0.0,
+      vz=0.0,
+    )
+    cvn_prov = kernel.debug_get_naval_weapon_provenance_state(int(cvn))
+    self.assertEqual(len(cvn_prov), 3)
+    self.assertEqual(float(cvn_prov[1]) + float(cvn_prov[2]), float(cvn_prov[0]))
+    self.assertGreater(float(cvn_prov[1]), 0.0)
+    self.assertGreater(float(cvn_prov[2]), 0.0)
     self.assertEqual(int(counts[0]), 4)
     self.assertEqual(int(counts[1]), 90)
     self.assertEqual(int(counts[2]), 20)
@@ -1013,9 +1044,9 @@ class NavalShipDatabaseTests(unittest.TestCase):
       vy=0.0,
       vz=0.0,
     )
-    missile = kernel.spawn_unit(
+    inbound_platform = kernel.spawn_unit(
       ef_py.Side.Red,
-      "Missile",
+      "DDG-51_Flight_I_USS_Arleigh_Burke",
       0.0,
       1000.0,
       50.0,
@@ -1026,6 +1057,18 @@ class NavalShipDatabaseTests(unittest.TestCase):
       vy=-250.0,
       vz=0.0,
     )
+    inbound = ef_py.Detection()
+    inbound.target_id = int(ddg)
+    inbound.range = 1000.0
+    inbound.bearing = 180.0
+    inbound.elevation = 0.0
+    inbound.closing_speed = 250.0
+    inbound.signal_strength = 1.0
+    inbound.sensor_type = int(ef_py.SensorType.Radar)
+    inbound.local_sensor_hit = True
+    inbound.timestamp = 0.0
+    kernel.set_contact_list(int(inbound_platform), [inbound])
+    missile = kernel.fire_missile(int(inbound_platform), int(ddg))
 
     det = ef_py.Detection()
     det.target_id = int(missile)
@@ -1037,11 +1080,12 @@ class NavalShipDatabaseTests(unittest.TestCase):
     det.sensor_type = int(ef_py.SensorType.Radar)
     det.local_sensor_hit = True
     det.timestamp = 0.0
-    kernel.set_contact_list(int(ddg), [det])
+    _warm_tactical_track(kernel, ddg, det)
 
     mission = ef_py.MissionCommand()
     mission.active = True
     mission.command_code = 34
+    mission.roe_state = 2
     mission.authorization_to_fire = True
     mission.assigned_target_id = int(missile)
     mission.engagement_authority_holder_id = int(ddg)
@@ -1077,9 +1121,9 @@ class NavalShipDatabaseTests(unittest.TestCase):
       vy=0.0,
       vz=0.0,
     )
-    missile = kernel.spawn_unit(
+    inbound_platform = kernel.spawn_unit(
       ef_py.Side.Red,
-      "Missile",
+      "DDG-51_Flight_I_USS_Arleigh_Burke",
       0.0,
       900.0,
       50.0,
@@ -1090,6 +1134,18 @@ class NavalShipDatabaseTests(unittest.TestCase):
       vy=-250.0,
       vz=0.0,
     )
+    inbound = ef_py.Detection()
+    inbound.target_id = int(ddg)
+    inbound.range = 900.0
+    inbound.bearing = 180.0
+    inbound.elevation = 0.0
+    inbound.closing_speed = 250.0
+    inbound.signal_strength = 1.0
+    inbound.sensor_type = int(ef_py.SensorType.Radar)
+    inbound.local_sensor_hit = True
+    inbound.timestamp = 0.0
+    kernel.set_contact_list(int(inbound_platform), [inbound])
+    missile = kernel.fire_missile(int(inbound_platform), int(ddg))
 
     det = ef_py.Detection()
     det.target_id = int(missile)
@@ -1101,11 +1157,12 @@ class NavalShipDatabaseTests(unittest.TestCase):
     det.sensor_type = int(ef_py.SensorType.Radar)
     det.local_sensor_hit = True
     det.timestamp = 0.0
-    kernel.set_contact_list(int(ddg), [det])
+    _warm_tactical_track(kernel, ddg, det)
 
     mission = ef_py.MissionCommand()
     mission.active = True
     mission.command_code = 34
+    mission.roe_state = 2
     mission.authorization_to_fire = True
     mission.assigned_target_id = int(missile)
     mission.engagement_authority_holder_id = int(ddg)
@@ -1118,6 +1175,75 @@ class NavalShipDatabaseTests(unittest.TestCase):
     self.assertLess(int(after[3]), int(before[3]))
     self.assertFalse(kernel.is_unit_active(int(missile)))
 
+  def test_naval_surface_engage_mission_fires_deck_gun_from_tactical_track(self) -> None:
+    kernel = ef_py.SimulationKernel()
+    kernel.reset(68)
+    kernel.set_time_step(0.5)
+    self.assertTrue(kernel.load_database(resolve_repo_path("examples", "config", "database")))
+    ddg = int(kernel.spawn_unit(ef_py.Side.Blue, "DDG-51_Flight_I_USS_Arleigh_Burke", 0.0, 0.0, 0.0,
+                                heading=0.0, pitch=0.0, roll=0.0, vx=0.0, vy=0.0, vz=0.0))
+    target = int(kernel.spawn_unit(ef_py.Side.Red, "Red_Surface_Combatant_Minimal", 0.0, 8000.0, 0.0,
+                                   heading=180.0, pitch=0.0, roll=0.0, vx=0.0, vy=0.0, vz=0.0))
+    det = ef_py.Detection(); det.target_id = target; det.range = 8000.0; det.bearing = 0.0
+    det.elevation = 0.0; det.closing_speed = 0.0; det.signal_strength = 1.0
+    det.sensor_type = int(ef_py.SensorType.Radar); det.local_sensor_hit = True; det.timestamp = 0.0
+    _warm_tactical_track(kernel, ddg, det)
+    mission = ef_py.MissionCommand(); mission.active = True; mission.command_code = 35
+    mission.roe_state = 2; mission.authorization_to_fire = True; mission.assigned_target_id = target
+    mission.engagement_authority_holder_id = ddg; kernel.set_mission_command(ddg, mission)
+    before = kernel.debug_get_naval_weapon_counts(ddg)
+    after = before
+    for _ in range(4):
+      kernel.step()
+      after = kernel.debug_get_naval_weapon_counts(ddg)
+      if int(after[2]) < int(before[2]):
+        break
+    self.assertEqual(int(after[2]), int(before[2]) - 1)
+    events = kernel.export_recent_engagement_events()
+    releases = [event for event in events.launch_events if str(event.selected_munition) == "naval:deck_gun"]
+    self.assertTrue(releases)
+    self.assertTrue(bool(releases[-1].accepted))
+    self.assertEqual(str(releases[-1].selected_launcher), "mk45_gun")
+
+  def test_naval_area_air_defense_mission_launches_vls_sam(self) -> None:
+    kernel = ef_py.SimulationKernel()
+    kernel.reset(67)
+    kernel.set_time_step(0.5)
+    self.assertTrue(kernel.load_database(resolve_repo_path("examples", "config", "database")))
+    ddg = int(kernel.spawn_unit(ef_py.Side.Blue, "DDG-51_Flight_I_USS_Arleigh_Burke", 0.0, 0.0, 0.0,
+                                heading=0.0, pitch=0.0, roll=0.0, vx=0.0, vy=0.0, vz=0.0))
+    inbound_platform = int(kernel.spawn_unit(ef_py.Side.Red, "DDG-51_Flight_I_USS_Arleigh_Burke", 0.0, 15000.0, 50.0,
+                                              heading=180.0, pitch=0.0, roll=0.0, vx=0.0, vy=-180.0, vz=0.0))
+    inbound = ef_py.Detection(); inbound.target_id = ddg; inbound.range = 15000.0; inbound.bearing = 180.0
+    inbound.elevation = 0.0; inbound.closing_speed = 180.0; inbound.signal_strength = 1.0
+    inbound.sensor_type = int(ef_py.SensorType.Radar); inbound.local_sensor_hit = True; inbound.timestamp = 0.0
+    kernel.set_contact_list(inbound_platform, [inbound])
+    target = int(kernel.fire_missile(inbound_platform, ddg))
+    det = ef_py.Detection(); det.target_id = target; det.range = 15000.0; det.bearing = 0.0
+    det.elevation = 2.0; det.closing_speed = 180.0; det.signal_strength = 1.0
+    det.sensor_type = int(ef_py.SensorType.Radar); det.local_sensor_hit = True; det.timestamp = 0.0
+    kernel.set_contact_list(ddg, [det])
+    # Confirm a tactical track before the area-AAW pulse. Re-apply the
+    # contact after each step because the sensor lifecycle owns ContactList.
+    for index in range(3):
+      det.timestamp = float(index) * float(kernel.get_time_step())
+      kernel.set_contact_list(ddg, [det]); kernel.step()
+    mission = ef_py.MissionCommand(); mission.active = True; mission.command_code = 36
+    mission.roe_state = 2; mission.authorization_to_fire = True; mission.assigned_target_id = target
+    mission.engagement_authority_holder_id = ddg; kernel.set_mission_command(ddg, mission)
+    kernel.set_contact_list(ddg, [det])
+    before = kernel.debug_get_naval_weapon_counts(ddg)
+    after = before
+    for _ in range(4):
+      kernel.step()
+      after = kernel.debug_get_naval_weapon_counts(ddg)
+      if int(after[1]) < int(before[1]):
+        break
+    self.assertEqual(int(after[1]), int(before[1]) - 1)
+    events = kernel.export_recent_engagement_events()
+    launches = [event for event in events.launch_events if str(event.selected_munition) == "naval:vls_sam"]
+    self.assertTrue(launches)
+    self.assertTrue(bool(launches[-1].accepted))
   def test_set_mission_command_activates_the_naval_projection(self) -> None:
     """The setter's activation contract must reach NavalCommandIntent too."""
     kernel = ef_py.SimulationKernel()
@@ -1255,7 +1381,7 @@ class NavalShipDatabaseTests(unittest.TestCase):
 
   def _response_counts(self, kernel, entity_id: int) -> list[float]:
     counts = kernel.debug_get_naval_weapon_counts(entity_id)
-    self.assertEqual(len(counts), 4)
+    self.assertEqual(len(counts), 5)
     return [float(value) for value in counts]
 
   def _response_force_surface_contact(self, kernel, ship_id: int, target_id: int,

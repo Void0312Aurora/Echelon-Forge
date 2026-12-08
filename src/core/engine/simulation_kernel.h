@@ -314,8 +314,16 @@ class SimulationKernel {
         uint64_t entity_id); // [present, synthetic, calibrated_evidence, effect_scale_authority,
                              // component_failure_probability_authority, pk_authority,
                              // deterministic_fuze_authority, evidence_dataset_valid]
-    std::vector<double> debug_get_naval_weapon_counts(
-        uint64_t entity_id); // [mounts, total_ready_vls, total_ready_gun, total_ready_ciws]
+    std::vector<double>
+    debug_get_naval_weapon_counts(uint64_t entity_id); // [mounts, total_ready_vls, total_ready_gun,
+                                                       // total_ready_ciws, total_ready_torpedo]
+    std::vector<double> debug_get_naval_weapon_provenance_state(
+        uint64_t entity_id); // [mounts_with_provenance, mounts_with_proxy_note,
+                             // mounts_with_sourced_note]
+    void debug_set_naval_weapon_mount_state(uint64_t entity_id, int weapon_type_code,
+                                            int ready_count, double last_fire_time);
+    void debug_set_naval_weapon_mount_envelope(uint64_t entity_id, int mount_index,
+                                               double engagement_range_m);
     std::vector<double>
     get_ground_weapon_state(uint64_t entity_id); // [present, selected_type, ammo, max_ammo, damage,
                                                  // range, hit_prob, cooldown_remaining]

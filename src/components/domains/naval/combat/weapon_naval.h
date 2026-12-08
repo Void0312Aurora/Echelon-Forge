@@ -8,6 +8,7 @@ enum class NavalWeaponType : int {
     VlsSam = 1,
     DeckGun = 2,
     Ciws = 3,
+    Torpedo = 4,
 };
 
 struct NavalWeaponMountDefinition {

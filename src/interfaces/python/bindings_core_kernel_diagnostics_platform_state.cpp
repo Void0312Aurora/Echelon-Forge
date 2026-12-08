@@ -29,7 +29,11 @@ void bind_simulation_kernel_diagnostics_platform_state_surface(
              "deterministic_fuze_authority, evidence_dataset_valid]",
              nb::arg("entity_id"))
         .def("debug_get_naval_weapon_counts", &SimulationKernel::debug_get_naval_weapon_counts,
-             "Get naval weapon counts [mounts, ready_vls, ready_gun, ready_ciws]")
+             "Get naval weapon counts [mounts, ready_vls, ready_gun, ready_ciws, ready_torpedo]")
+        .def("debug_get_naval_weapon_provenance_state",
+             &SimulationKernel::debug_get_naval_weapon_provenance_state,
+             "Get naval mount provenance state [with_provenance, with_proxy_note, "
+             "with_sourced_note]")
         .def("debug_get_naval_stores", &SimulationKernel::debug_get_naval_stores,
              nb::arg("entity_id"),
              "Debug: get [fuel_cur, fuel_max, missile_cur, missile_max, dry_cur, dry_max]")

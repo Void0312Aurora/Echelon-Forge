@@ -36,6 +36,7 @@ class SimulationKernelWeaponReleaseService final : public IWeaponReleaseService 
     bool fire_ground_weapon_from_mission_command(std::uint64_t attacker_id) override;
     flecs::entity fire_weapon_from_pilot_action(std::uint64_t attacker_id) override;
     bool fire_naval_weapon_from_mission_command(std::uint64_t attacker_id) override;
+    bool fire_naval_missile_from_mission_command(std::uint64_t attacker_id) override;
 
   private:
     struct ResolvedMissileLaunchDefinition {

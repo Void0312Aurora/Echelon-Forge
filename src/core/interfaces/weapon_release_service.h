@@ -16,6 +16,7 @@ class IWeaponReleaseService {
     virtual bool fire_ground_weapon_from_mission_command(std::uint64_t attacker_id) = 0;
     virtual flecs::entity fire_weapon_from_pilot_action(std::uint64_t attacker_id) = 0;
     virtual bool fire_naval_weapon_from_mission_command(std::uint64_t attacker_id) = 0;
+    virtual bool fire_naval_missile_from_mission_command(std::uint64_t attacker_id) = 0;
 };
 
 struct WeaponReleaseServiceRef {

@@ -204,6 +204,83 @@ def test_current_trace_ancestry_is_linkable_with_replay_sortable_ids() -> None:
   assert all(float(track.source_time_s) >= 0.0 for track in packet.track_packets)
 
 
+def _make_naval_window_launch_packet() -> tuple[ef_py.EngagementEventPacket, int, int, int]:
+  kernel = ef_py.SimulationKernel()
+  kernel.reset(20261261)
+  kernel.set_time_step(0.5)
+  assert kernel.load_database(_DB_PATH)
+  ddg = int(kernel.spawn_unit(
+    ef_py.Side.Blue,
+    "DDG-51_Flight_I_USS_Arleigh_Burke",
+    0.0,
+    0.0,
+    0.0,
+    heading=0.0,
+    pitch=0.0,
+    roll=0.0,
+    vx=0.0,
+    vy=0.0,
+    vz=0.0,
+  ))
+  red_air = int(kernel.spawn_unit(
+    ef_py.Side.Red,
+    "Aircraft",
+    0.0,
+    25_000.0,
+    2_000.0,
+    heading=180.0,
+    pitch=0.0,
+    roll=0.0,
+    vx=0.0,
+    vy=-200.0,
+    vz=0.0,
+  ))
+  det = ef_py.Detection()
+  det.target_id = red_air
+  det.range = 25_000.0
+  det.bearing = 0.0
+  det.elevation = 4.0
+  det.closing_speed = 200.0
+  det.signal_strength = 1.0
+  det.sensor_type = int(ef_py.SensorType.Radar)
+  det.local_sensor_hit = True
+  for index in range(3):
+    det.timestamp = float(index) * 0.5
+    kernel.set_contact_list(ddg, [det])
+    kernel.step()
+  mission = ef_py.MissionCommand()
+  mission.active = True
+  mission.command_code = 36
+  mission.roe_state = 2
+  mission.authorization_to_fire = True
+  mission.assigned_target_id = red_air
+  mission.engagement_authority_holder_id = ddg
+  kernel.set_mission_command(ddg, mission)
+  det.timestamp = 1.5
+  kernel.set_contact_list(ddg, [det])
+  kernel.step()
+  packet = kernel.export_recent_engagement_events()
+  launch = next(
+    event for event in packet.launch_events
+    if str(event.selected_munition) == "naval:vls_sam" and int(event.spawned_munition.entity_id) > 0
+  )
+  return packet, ddg, red_air, int(launch.spawned_munition.entity_id)
+
+
+def test_naval_trace_replay_is_deterministic_for_same_seed_and_window() -> None:
+  first_packet, first_shooter, first_target, first_missile = _make_naval_window_launch_packet()
+  second_packet, second_shooter, second_target, second_missile = _make_naval_window_launch_packet()
+  assert first_shooter == second_shooter
+  assert first_target == second_target
+  assert first_missile == second_missile
+  assert len(first_packet.launch_events) >= 1
+  assert _ids(first_packet.launch_events, "event_id") == _ids(second_packet.launch_events, "event_id")
+  assert _ids(first_packet.diagnostics_traces, "trace_id") == _ids(second_packet.diagnostics_traces, "trace_id")
+  assert [str(event.selected_munition) for event in first_packet.launch_events] == [
+    str(event.selected_munition) for event in second_packet.launch_events
+  ]
+
+
 def test_current_trace_replay_gates_observation_packet_metadata_stays_explicit_and_separate() -> None:
   engagement_packet = ef_py.EngagementEventPacket()
   observation_packet = ef_py.ObservationBatchPacket()

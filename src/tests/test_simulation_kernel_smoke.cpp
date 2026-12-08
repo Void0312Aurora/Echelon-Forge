@@ -20,6 +20,8 @@
 #include "components/command/command_link_qos.h"
 #include "components/domains/naval/combat/weapon_naval.h"
 #include "components/domains/naval/command/mission_command_naval.h"
+#include "components/systems/track_management.h"
+#include "systems/domains/naval/naval_mission_weapon_release_system.h"
 #include "components/physics/control_surface.h"
 #include "components/physics/dynamics.h"
 #include "components/physics/forces.h"
@@ -707,6 +709,189 @@ TEST_SUITE("simulation_kernel_smoke") {
         CHECK(events.launch_events.front().spawned_munition.entity_id == launched.id());
     }
 
+    TEST_CASE("naval threat assignment chooses nearest tactical hostile and gates hold") {
+        SimulationKernel kernel;
+        kernel.reset(911);
+        auto shooter =
+            kernel.spawn_unit(Side::Blue, "Ship", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        auto near_target =
+            kernel.spawn_unit(Side::Red, "Missile", 900.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        auto far_target =
+            kernel.spawn_unit(Side::Red, "Missile", 1800.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        REQUIRE(shooter.is_valid());
+        REQUIRE(near_target.is_valid());
+        REQUIRE(far_target.is_valid());
+
+        auto lease = kernel.acquire_world_lease();
+        auto shooter_entity = lease.world().entity(shooter.id());
+        const auto make_track = [](std::uint64_t id, double range) {
+            SystemTrack track{};
+            track.track_id = id;
+            track.entity_id = id;
+            track.range = range;
+            track.main_source = TrackSource::Radar;
+            track.local_source = TrackSource::Radar;
+            track.classification = TrackClass::Hostile;
+            track.status = TrackStatus::Confirmed;
+            track.confidence = 0.95;
+            track.quality = 0.95;
+            return track;
+        };
+        TrackDatabase database{};
+        database.tracks.push_back(make_track(far_target.id(), 1800.0));
+        database.tracks.push_back(make_track(near_target.id(), 900.0));
+        shooter_entity.set<TrackDatabase>(database);
+        shooter_entity.set<ContactList>({{
+            Detection{near_target.id(), 900.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0, true, 0.0},
+            Detection{far_target.id(), 1800.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0, true, 0.0},
+        }});
+        NavalWeaponMountDefinition mount{};
+        mount.mount_id = "test_ciws";
+        mount.weapon_type = NavalWeaponType::Ciws;
+        mount.ready_count = 4;
+        mount.max_ready_count = 4;
+        mount.cooldown_s = 0.5;
+        mount.engagement_range_m = 2500.0;
+        mount.hit_probability = 0.5;
+        mount.damage_per_hit = 1.0;
+        shooter_entity.set<NavalWeaponSystem>({{mount}});
+        MissionCommand mission{};
+        mission.active = true;
+        mission.authorization_to_fire = true;
+        mission.roe_state = kNavalRoeEngage;
+        mission.engagement_authority_holder_id = shooter.id();
+        mission.command_code = kMissionCommandCodeNavalAutoCloseInDefense;
+        shooter_entity.set<MissionCommand>(mission);
+        // Sensor/track-manager systems own lifecycle state; this fixture already supplies a
+        // confirmed tactical track, so evaluate the maintained Naval seam directly.
+        const bool scheduled = naval_fire_control::evaluate(
+            mission, lease.world(), database, *shooter_entity.get<ContactList>(),
+            *shooter_entity.get<NavalWeaponSystem>(), 0.0, shooter.id());
+        CHECK(scheduled);
+        CHECK(mission.assigned_target_id == near_target.id());
+        CHECK(mission.assigned_target_track_id == near_target.id());
+        CHECK(mission.threat_state == naval_fire_control::kThreatCritical);
+        auto hold = mission;
+        hold.roe_state = kNavalRoeHold;
+        CHECK_FALSE(naval_fire_control::evaluate(
+            hold, lease.world(), database, *shooter_entity.get<ContactList>(),
+            *shooter_entity.get<NavalWeaponSystem>(), 0.0, shooter.id()));
+        CHECK(hold.threat_state == naval_fire_control::kThreatUnknown);
+        auto unspecified_roe = mission;
+        unspecified_roe.roe_state = 0;
+        CHECK_FALSE(naval_fire_control::evaluate(
+            unspecified_roe, lease.world(), database, *shooter_entity.get<ContactList>(),
+            *shooter_entity.get<NavalWeaponSystem>(), 0.0, shooter.id()));
+        CHECK(unspecified_roe.threat_state == naval_fire_control::kThreatUnknown);
+        auto missing_authority = mission;
+        missing_authority.engagement_authority_holder_id = 0;
+        missing_authority.engagement_authority_grantor_id = 0;
+        missing_authority.officer_in_tactical_command = 0;
+        CHECK_FALSE(naval_fire_control::evaluate(
+            missing_authority, lease.world(), database, *shooter_entity.get<ContactList>(),
+            *shooter_entity.get<NavalWeaponSystem>(), 0.0, shooter.id()));
+        CHECK(missing_authority.threat_state == naval_fire_control::kThreatUnknown);
+    }
+
+    TEST_CASE("naval mission weapon release engages aircraft, enforces otc delegation, and "
+              "prevents explicit retargeting") {
+        SimulationKernel kernel;
+        kernel.reset(912);
+        kernel.set_time_step(0.5);
+        REQUIRE(kernel.load_database("examples/config/database"));
+
+        auto otc = kernel.spawn_unit(Side::Blue, "CSG_US_CVN-78_Gerald_R_Ford", 0.0, 0.0, 0.0, 0.0,
+                                     0.0, 0.0, 0.0, 0.0, 0.0);
+        auto shooter = kernel.spawn_unit(Side::Blue, "DDG-51_Flight_I_USS_Arleigh_Burke", 2000.0,
+                                         0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        auto hostile_aircraft = kernel.spawn_unit(Side::Red, "F-16C_Block50", 2000.0, 20000.0,
+                                                  5000.0, 180.0, 0.0, 0.0, 0.0, -200.0, 0.0);
+        auto hostile_ship = kernel.spawn_unit(Side::Red, "DDG-51_Flight_I_USS_Arleigh_Burke",
+                                              2000.0, 15000.0, 0.0, 180.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        REQUIRE(otc.is_valid());
+        REQUIRE(shooter.is_valid());
+        REQUIRE(hostile_aircraft.is_valid());
+        REQUIRE(hostile_ship.is_valid());
+
+        const auto seed_track = [&](std::uint64_t target_id, double range_m) {
+            Detection det{};
+            det.target_id = target_id;
+            det.range = range_m;
+            det.bearing = 0.0;
+            det.elevation = 5.0;
+            det.closing_speed = 200.0;
+            det.signal_strength = 1.0;
+            det.sensor_type = static_cast<int>(SensorType::Radar);
+            det.local_sensor_hit = true;
+            return det;
+        };
+        for (int step = 0; step < 3; ++step) {
+            auto d_air = seed_track(hostile_aircraft.id(), 20000.0 - step * 100.0);
+            auto d_ship = seed_track(hostile_ship.id(), 15000.0);
+            d_air.timestamp = step * 0.5;
+            d_ship.timestamp = step * 0.5;
+            kernel.set_contact_list(shooter.id(), {d_air, d_ship});
+            kernel.step();
+        }
+
+        const auto vls_count = [&]() {
+            return kernel.debug_get_naval_weapon_counts(shooter.id())[1];
+        };
+        const double vls_before = vls_count();
+
+        // 1. Explicit type-incompatible ship target on AreaAirDefense must NOT fall through
+        //    to hostile_aircraft on either tick 1 or tick 2, and preserves assigned_target_id.
+        MissionCommand bad_explicit{};
+        bad_explicit.active = true;
+        bad_explicit.command_code = kMissionCommandCodeNavalAreaAirDefense;
+        bad_explicit.roe_state = kNavalRoeEngage;
+        bad_explicit.authorization_to_fire = true;
+        bad_explicit.officer_in_tactical_command = otc.id();
+        bad_explicit.engagement_authority_grantor_id = otc.id();
+        bad_explicit.engagement_authority_holder_id = shooter.id();
+        bad_explicit.assigned_target_id = hostile_ship.id();
+        kernel.set_mission_command(shooter.id(), bad_explicit);
+        kernel.step();
+        kernel.step();
+        CHECK(vls_count() == doctest::Approx(vls_before));
+        CHECK(kernel.get_mission_command(shooter.id()).assigned_target_id == hostile_ship.id());
+
+        // 2. Subordinate self-grant (grantor == shooter != OTC) must be rejected.
+        MissionCommand self_grant = bad_explicit;
+        self_grant.assigned_target_id = hostile_aircraft.id();
+        self_grant.engagement_authority_grantor_id = shooter.id();
+        kernel.set_mission_command(shooter.id(), self_grant);
+        kernel.step();
+        CHECK(vls_count() == doctest::Approx(vls_before));
+
+        // 3. All-zero/missing authority chain must fail closed even with Engage ROE and auth=true.
+        MissionCommand missing_authority = self_grant;
+        missing_authority.officer_in_tactical_command = 0;
+        missing_authority.engagement_authority_grantor_id = 0;
+        missing_authority.engagement_authority_holder_id = 0;
+        kernel.set_mission_command(shooter.id(), missing_authority);
+        kernel.step();
+        CHECK(vls_count() == doctest::Approx(vls_before));
+        CHECK_FALSE(kernel.get_mission_command(shooter.id()).weapon_release_consumed);
+
+        // 4. Unspecified ROE (0) must fail closed even with a populated OTC delegation chain.
+        MissionCommand unspecified_roe = self_grant;
+        unspecified_roe.engagement_authority_grantor_id = otc.id();
+        unspecified_roe.roe_state = 0;
+        kernel.set_mission_command(shooter.id(), unspecified_roe);
+        kernel.step();
+        CHECK(vls_count() == doctest::Approx(vls_before));
+        CHECK_FALSE(kernel.get_mission_command(shooter.id()).weapon_release_consumed);
+
+        // 5. Valid OTC delegation (OTC == grantor == otc, holder == shooter, ROE Engage) fires VLS.
+        MissionCommand valid_delegation = self_grant;
+        valid_delegation.engagement_authority_grantor_id = otc.id();
+        kernel.set_mission_command(shooter.id(), valid_delegation);
+        kernel.step();
+        CHECK(vls_count() == doctest::Approx(vls_before - 1.0));
+        CHECK(kernel.get_mission_command(shooter.id()).weapon_release_consumed);
+    }
+
     TEST_CASE("release_admission rejects stale and unstamped tracks without side effects") {
         for (const auto kind : kReleaseKinds) {
             CAPTURE(static_cast<int>(kind));
@@ -897,17 +1082,33 @@ TEST_SUITE("simulation_kernel_smoke") {
             REQUIRE(hostile.is_alive());
             unstamped.remove<StableEntitySerial>();
             std::vector<Detection> tracks;
+            TrackDatabase database{};
             for (const auto entity : {fixture.shooter, stale, unstamped, friendly, hostile}) {
+                const double range = entity == hostile ? 1000.0 : 1.0;
                 Detection track{};
                 track.target_id = entity.id();
-                track.range = entity == hostile ? 1000.0 : 1.0;
+                track.range = range;
                 tracks.push_back(track);
+                SystemTrack sys_track{};
+                sys_track.track_id = entity.id();
+                sys_track.entity_id = entity.id();
+                sys_track.range = range;
+                sys_track.main_source = TrackSource::Radar;
+                sys_track.local_source = TrackSource::Radar;
+                sys_track.classification = TrackClass::Hostile;
+                sys_track.status = TrackStatus::Confirmed;
+                sys_track.confidence = 0.95;
+                sys_track.quality = 0.95;
+                database.tracks.push_back(sys_track);
             }
             stale.destruct();
             fixture.shooter.set<ContactList>({tracks});
+            fixture.shooter.set<TrackDatabase>(database);
             MissionCommand mission{};
             mission.active = true;
             mission.authorization_to_fire = true;
+            mission.roe_state = kNavalRoeEngage;
+            mission.engagement_authority_holder_id = fixture.shooter.id();
             mission.command_code = ciws ? kMissionCommandCodeNavalAutoCloseInDefense
                                         : kMissionCommandCodeNavalSurfaceEngage;
             fixture.shooter.set<MissionCommand>(mission);
@@ -933,9 +1134,28 @@ TEST_SUITE("simulation_kernel_smoke") {
         track.target_id = hostile.id();
         track.range = 2000.0;
         fixture.shooter.get_mut<ContactList>()->contacts.push_back(track);
+        const auto make_track = [](std::uint64_t id, double range) {
+            SystemTrack sys_track{};
+            sys_track.track_id = id;
+            sys_track.entity_id = id;
+            sys_track.range = range;
+            sys_track.main_source = TrackSource::Radar;
+            sys_track.local_source = TrackSource::Radar;
+            sys_track.classification = TrackClass::Hostile;
+            sys_track.status = TrackStatus::Confirmed;
+            sys_track.confidence = 0.95;
+            sys_track.quality = 0.95;
+            return sys_track;
+        };
+        TrackDatabase database{};
+        database.tracks.push_back(make_track(fixture.target_id, 1000.0));
+        database.tracks.push_back(make_track(hostile.id(), 2000.0));
+        fixture.shooter.set<TrackDatabase>(database);
         MissionCommand mission{};
         mission.active = true;
         mission.authorization_to_fire = true;
+        mission.roe_state = kNavalRoeEngage;
+        mission.engagement_authority_holder_id = fixture.shooter.id();
         mission.command_code = kMissionCommandCodeNavalSurfaceEngage;
         mission.assigned_target_id = fixture.target_id;
         fixture.shooter.set<MissionCommand>(mission);
@@ -1055,8 +1275,8 @@ TEST_SUITE("simulation_kernel_smoke") {
         REQUIRE(kernel.load_database("examples/config/database"));
         kernel.reset(42);
 
-        auto entity = kernel.spawn_unit(Side::Blue, "DDG-51_Flight_I_ASW_Helo_MVP", 0.0, 0.0,
-                                        1200.0, 90.0, 0.0, 0.0, 0.0, 180.0, 0.0);
+        auto entity = kernel.spawn_unit(Side::Blue, "DDG-51_Flight_I_ASW_Helo_MVP", 0.0, 0.0, 0.0,
+                                        90.0, 0.0, 0.0, 5.0, 0.0, 0.0);
         REQUIRE(entity.is_valid());
 
         const CommandLink *link = entity.get<CommandLink>();

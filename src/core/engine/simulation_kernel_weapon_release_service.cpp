@@ -18,6 +18,7 @@
 #include "components/physics/forces.h"
 #include "components/systems/logistics.h"
 #include "components/systems/sensor.h"
+#include "components/systems/track_management.h"
 #include "content/unit_definition.h"
 #include "core/interfaces/stable_entity_identity.h"
 #include "core/interfaces/stochastic_draw.h"
@@ -84,6 +85,19 @@ const Detection *find_contact_by_target_id(const ContactList *contacts, uint64_t
     return nullptr;
 }
 
+const SystemTrack *find_tactical_track_by_target_id(const TrackDatabase *tracks,
+                                                    std::uint64_t target_id) {
+    if (!tracks || target_id == 0) {
+        return nullptr;
+    }
+    for (const auto &track : tracks->tracks) {
+        if (track.entity_id == target_id && track_is_tactically_usable(track)) {
+            return &track;
+        }
+    }
+    return nullptr;
+}
+
 bool entity_is_missile(flecs::world &world, uint64_t entity_id) {
     const auto entity = world.entity(entity_id);
     if (!entity.is_alive()) {
@@ -91,6 +105,33 @@ bool entity_is_missile(flecs::world &world, uint64_t entity_id) {
     }
     const KeyEntity *key = entity.get<KeyEntity>();
     return entity.has<Missile>() || (key && key->type == UnitType::Missile);
+}
+
+bool entity_is_aircraft(flecs::world &world, uint64_t entity_id) {
+    const auto entity = world.entity(entity_id);
+    if (!entity.is_alive()) {
+        return false;
+    }
+    const KeyEntity *key = entity.get<KeyEntity>();
+    return key && key->type == UnitType::Aircraft;
+}
+
+bool entity_is_submarine(flecs::world &world, uint64_t entity_id) {
+    const auto entity = world.entity(entity_id);
+    if (!entity.is_alive()) {
+        return false;
+    }
+    const KeyEntity *key = entity.get<KeyEntity>();
+    return key && key->type == UnitType::Submarine;
+}
+
+bool entity_is_surface_ship(flecs::world &world, uint64_t entity_id) {
+    const auto entity = world.entity(entity_id);
+    if (!entity.is_alive()) {
+        return false;
+    }
+    const KeyEntity *key = entity.get<KeyEntity>();
+    return key && key->type == UnitType::Ship;
 }
 
 bool entity_is_surface_target(flecs::world &world, uint64_t entity_id) {
@@ -102,6 +143,51 @@ bool entity_is_surface_target(flecs::world &world, uint64_t entity_id) {
     return key && (key->type == UnitType::Ship || key->type == UnitType::Submarine);
 }
 
+bool naval_target_matches_mount_domain(flecs::world &world, uint64_t target_id,
+                                       const std::string &target_domain) {
+    if (target_domain.empty()) {
+        return true;
+    }
+    if (target_domain == "air") {
+        return entity_is_missile(world, target_id) || entity_is_aircraft(world, target_id);
+    }
+    if (target_domain == "missile") {
+        // CIWS mounts primarily intercept incoming missiles, while direct-fire
+        // engagement also admits close-in air and surface craft (never submerged subs).
+        return entity_is_missile(world, target_id) || entity_is_aircraft(world, target_id) ||
+               entity_is_surface_ship(world, target_id);
+    }
+    if (target_domain == "surface") {
+        return entity_is_surface_target(world, target_id);
+    }
+    if (target_domain == "subsurface") {
+        return entity_is_submarine(world, target_id);
+    }
+    return false;
+}
+
+bool naval_roe_allows_release(int roe_state) {
+    // Maintained naval mission-command release fails closed unless ROE is explicitly Engage.
+    return roe_state == kNavalRoeEngage;
+}
+
+int sensor_type_for_track_source(TrackSource source) {
+    switch (source) {
+    case TrackSource::Radar:
+        return static_cast<int>(SensorType::Radar);
+    case TrackSource::RWR:
+        return static_cast<int>(SensorType::RWR);
+    case TrackSource::DataLink:
+    case TrackSource::Fused:
+        return static_cast<int>(SensorType::MIDS);
+    case TrackSource::Sonar:
+        return static_cast<int>(SensorType::Sonar);
+    case TrackSource::None:
+    default:
+        return static_cast<int>(SensorType::Radar);
+    }
+}
+
 bool entity_is_ground(flecs::world &world, uint64_t entity_id) {
     const auto entity = world.entity(entity_id);
     if (!entity.is_alive()) {
@@ -111,12 +197,36 @@ bool entity_is_ground(flecs::world &world, uint64_t entity_id) {
     return key && key->type == UnitType::Ground;
 }
 
-bool mission_authority_matches_shooter(const MissionCommand *mission, uint64_t shooter_id) {
-    if (!mission || !mission->active) {
+// Non-naval compatibility seam for ground direct-fire and air pilot-action mission commands,
+// which do not populate naval OTC/holder identity fields yet.
+bool mission_authority_matches_shooter_legacy_compatible(const MissionCommand *mission,
+                                                         uint64_t shooter_id) {
+    if (!mission || !mission->active || shooter_id == 0) {
         return false;
     }
-    return mission->engagement_authority_holder_id == 0 ||
-           mission->engagement_authority_holder_id == shooter_id;
+    const uint64_t authority_holder = mission->engagement_authority_holder_id;
+    return authority_holder == 0 || authority_holder == shooter_id;
+}
+
+// Maintained naval mission-command authority contract: fails closed when authority identity is
+// omitted (all-zero) or when delegation under an external OTC lacks valid holder/grantor binding.
+bool naval_mission_authority_matches_shooter(const MissionCommand *mission, uint64_t shooter_id) {
+    if (!mission || !mission->active || shooter_id == 0) {
+        return false;
+    }
+    const uint64_t authority_holder = mission->engagement_authority_holder_id;
+    if (authority_holder != 0 && authority_holder != shooter_id) {
+        return false;
+    }
+    const uint64_t warfare_commander = mission->officer_in_tactical_command;
+    const uint64_t grantor = mission->engagement_authority_grantor_id;
+    if (warfare_commander != 0 && warfare_commander != shooter_id) {
+        if (grantor != 0) {
+            return grantor == warfare_commander && authority_holder == shooter_id;
+        }
+        return authority_holder == shooter_id;
+    }
+    return authority_holder == shooter_id || warfare_commander == shooter_id;
 }
 
 bool mission_explicit_release_target_available(const MissionCommand *mission,
@@ -125,7 +235,7 @@ bool mission_explicit_release_target_available(const MissionCommand *mission,
         mission->assigned_target_id == 0) {
         return false;
     }
-    if (!mission_authority_matches_shooter(mission, shooter_id)) {
+    if (!mission_authority_matches_shooter_legacy_compatible(mission, shooter_id)) {
         return false;
     }
     return contact_matches_target_id(contacts, mission->assigned_target_id);
@@ -136,39 +246,55 @@ bool release_target_available(flecs::entity shooter, flecs::entity target) {
            !same_known_combat_side(shooter, target);
 }
 
-uint64_t select_closest_matching_contact_id(flecs::world &world, flecs::entity shooter,
-                                            const ContactList *contacts,
-                                            bool (*predicate)(flecs::world &, uint64_t)) {
-    if (!contacts || !predicate) {
+uint64_t select_naval_mission_target_id(flecs::world &world, flecs::entity shooter,
+                                        const TrackDatabase *tracks, const ContactList *contacts,
+                                        const MissionCommand *mission,
+                                        bool (*predicate)(flecs::world &, uint64_t),
+                                        bool allow_track_without_contact = false) {
+    if (!tracks || !predicate || (!contacts && !allow_track_without_contact)) {
         return 0;
     }
-
-    const Detection *best = nullptr;
-    for (const auto &c : contacts->contacts) {
-        if (c.target_id == 0 || !release_target_available(shooter, world.entity(c.target_id)) ||
-            !predicate(world, c.target_id)) {
-            continue;
+    const auto track_has_support = [&](const SystemTrack &track) {
+        if (!track_is_tactically_usable(track) || track.classification != TrackClass::Hostile) {
+            return false;
         }
-        if (best == nullptr || c.range < best->range) {
-            best = &c;
+        if (contacts && find_contact_by_target_id(contacts, track.entity_id) != nullptr) {
+            return true;
         }
-    }
-    return best ? best->target_id : 0;
-}
-
-uint64_t select_naval_mission_target_id(flecs::world &world, flecs::entity shooter,
-                                        const ContactList *contacts, const MissionCommand *mission,
-                                        bool (*predicate)(flecs::world &, uint64_t)) {
-    if (mission && mission->assigned_target_id != 0 &&
-        find_contact_by_target_id(contacts, mission->assigned_target_id) != nullptr) {
+        if (!allow_track_without_contact) {
+            return false;
+        }
+        return track.main_source == TrackSource::DataLink ||
+               track.main_source == TrackSource::Fused || track.main_source == TrackSource::Sonar;
+    };
+    if (mission && mission->assigned_target_id != 0) {
+        // An explicit assignment is an authority decision and must never fall
+        // through to substitute a different target if it is unavailable or invalid.
+        const SystemTrack *assigned_track =
+            find_tactical_track_by_target_id(tracks, mission->assigned_target_id);
+        if (!assigned_track || !track_has_support(*assigned_track)) {
+            return 0;
+        }
         const auto assigned_target = world.entity(mission->assigned_target_id);
-        // An explicit tracked assignment is not permission to substitute a different target.
         return release_target_available(shooter, assigned_target) &&
                        predicate(world, mission->assigned_target_id)
                    ? mission->assigned_target_id
                    : 0;
     }
-    return select_closest_matching_contact_id(world, shooter, contacts, predicate);
+
+    const SystemTrack *best = nullptr;
+    for (const auto &track : tracks->tracks) {
+        if (track.entity_id == 0 || !track_has_support(track) ||
+            !release_target_available(shooter, world.entity(track.entity_id)) ||
+            !predicate(world, track.entity_id)) {
+            continue;
+        }
+        if (best == nullptr || track.range < best->range ||
+            (track.range == best->range && track.track_id < best->track_id)) {
+            best = &track;
+        }
+    }
+    return best ? best->entity_id : 0;
 }
 
 double default_propellant_mass_kg(double total_mass_kg) {
@@ -260,6 +386,8 @@ std::string naval_weapon_type_name(NavalWeaponType weapon_type) {
         return "naval:deck_gun";
     case NavalWeaponType::Ciws:
         return "naval:ciws";
+    case NavalWeaponType::Torpedo:
+        return "naval:torpedo";
     case NavalWeaponType::Unknown:
         break;
     }
@@ -637,18 +765,44 @@ flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attack
         }
     }
 
-    // Require an active track on the target to fire (prevents blind spam).
+    // Require an active contact or a tactically usable shared track on the target
+    // to fire (prevents blind spam). A Naval VLS shooter may consume a fresh
+    // DataLink/Fused track without a local sensor contact; this is the bounded
+    // CEC-like relay seam, while non-naval callers remain contact-gated.
     const ContactList *contacts = attacker.get<ContactList>();
-    if (!contacts) {
-        return flecs::entity::null();
-    }
+    const TrackDatabase *track_database = attacker.get<TrackDatabase>();
     bool has_track = false;
     Detection det{};
-    for (const auto &c : contacts->contacts) {
-        if (c.target_id != target_id) continue;
-        det = c;
-        has_track = true;
-        break;
+    if (contacts) {
+        for (const auto &c : contacts->contacts) {
+            if (c.target_id != target_id) continue;
+            det = c;
+            has_track = true;
+            break;
+        }
+    }
+    if (!has_track && naval_weapons && track_database) {
+        for (const auto &track : track_database->tracks) {
+            if (track.entity_id != target_id || !track_is_tactically_usable(track) ||
+                (track.main_source != TrackSource::DataLink &&
+                 track.main_source != TrackSource::Fused)) {
+                continue;
+            }
+            det.target_id = track.entity_id;
+            det.range = track.range;
+            det.bearing = track.azimuth;
+            det.elevation = track.elevation;
+            det.closing_speed = 0.0;
+            det.signal_strength = track.confidence;
+            det.snr_db = 0.0;
+            det.detection_prob_used = 1.0;
+            det.measured_vr = 0.0;
+            det.sensor_type = sensor_type_for_track_source(track.main_source);
+            det.local_sensor_hit = false;
+            det.timestamp = current_time;
+            has_track = true;
+            break;
+        }
     }
     if (!has_track) {
         return flecs::entity::null();
@@ -681,27 +835,37 @@ flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attack
         return flecs::entity::null();
     }
 
-    NavalWeaponMountDefinition *vls_mount =
-        naval_weapon_mounts::select_ready_vls_mount(naval_weapons, current_time);
-    const bool use_naval_vls = vls_mount != nullptr;
-    if (use_naval_vls) {
+    NavalWeaponMountDefinition *vls_mount = nullptr;
+    if (naval_weapons) {
         const auto *target_pos = missile_release_target.get<Transform>();
-        if (!target_pos || !std::isfinite(vls_mount->engagement_range_m) ||
-            vls_mount->engagement_range_m <= 0.0 || !std::isfinite(det.range) || det.range < 0.0) {
+        if (!target_pos || !std::isfinite(det.range) || det.range < 0.0) {
             return flecs::entity::null();
         }
-        const double range =
+        const double actual_range =
             std::hypot(target_pos->x - p->x, target_pos->y - p->y, target_pos->z - p->z);
-        if (!std::isfinite(range) || range > vls_mount->engagement_range_m ||
+        if (!std::isfinite(actual_range)) {
+            return flecs::entity::null();
+        }
+        const double required_range_m = std::max(actual_range, det.range);
+        vls_mount = naval_weapon_mounts::select_ready_vls_mount(naval_weapons, current_time,
+                                                                required_range_m);
+        if (!vls_mount) {
+            spdlog::warn("Attacker {} has no ready VLS-SAM mount for range {:.1f} m.", attacker_id,
+                         required_range_m);
+            return flecs::entity::null();
+        }
+        if (!std::isfinite(vls_mount->engagement_range_m) || vls_mount->engagement_range_m <= 0.0 ||
+            actual_range > vls_mount->engagement_range_m ||
             det.range > vls_mount->engagement_range_m) {
             return flecs::entity::null();
         }
         if (!naval_weapon_mounts::consume_mount_shot(vls_mount, current_time)) {
             return flecs::entity::null();
         }
-    } else if (naval_weapons) {
-        spdlog::warn("Attacker {} has no ready VLS-SAM mount.", attacker_id);
-        return flecs::entity::null();
+    }
+    const bool use_naval_vls = vls_mount != nullptr;
+    if (use_naval_vls) {
+        // VLS mount already admitted and consumed above.
     } else if (ammo) {
         if (ammo->missiles_remaining <= 0) {
             spdlog::warn("Attacker {} has no missiles remaining.", attacker_id);
@@ -1102,46 +1266,79 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon(uint64_t attacker_i
     }
 
     const Transform *attacker_pos = attacker.get<Transform>();
+    const Transform *target_pos = requested_target.get<Transform>();
     const ContactList *contacts = attacker.get<ContactList>();
+    const TrackDatabase *tracks = attacker.get<TrackDatabase>();
     NavalWeaponSystem *naval_weapons = attacker.get_mut<NavalWeaponSystem>();
     Score *score = attacker.get_mut<Score>();
-    if (!attacker_pos || !contacts || !naval_weapons) {
+    const NavalWeaponType weapon_type = static_cast<NavalWeaponType>(weapon_type_code);
+    if (!attacker_pos || !target_pos || !naval_weapons ||
+        (!contacts && (weapon_type != NavalWeaponType::Torpedo || !tracks))) {
         return false;
     }
 
     Detection det{};
     bool has_track = false;
-    for (const auto &c : contacts->contacts) {
-        if (c.target_id != target_id) continue;
-        det = c;
-        has_track = true;
-        break;
+    if (contacts) {
+        for (const auto &c : contacts->contacts) {
+            if (c.target_id != target_id) continue;
+            det = c;
+            has_track = true;
+            break;
+        }
     }
-    if (!has_track) {
-        return false;
-    }
-
     const ecs_world_info_t *info = ecs_get_world_info(ecs_.c_ptr());
     const double current_time = info ? static_cast<double>(info->world_time_total) : 0.0;
-    const NavalWeaponType weapon_type = static_cast<NavalWeaponType>(weapon_type_code);
-    NavalWeaponMountDefinition *mount =
-        naval_weapon_mounts::select_ready_mount(naval_weapons, weapon_type, current_time);
-    if (!mount) {
+    if (!has_track && weapon_type == NavalWeaponType::Torpedo && tracks) {
+        for (const auto &track : tracks->tracks) {
+            if (track.entity_id != target_id || !track_is_tactically_usable(track) ||
+                track.classification != TrackClass::Hostile ||
+                (track.main_source != TrackSource::DataLink &&
+                 track.main_source != TrackSource::Fused &&
+                 track.main_source != TrackSource::Sonar)) {
+                continue;
+            }
+            det.target_id = track.entity_id;
+            det.range = track.range;
+            det.bearing = track.azimuth;
+            det.elevation = track.elevation;
+            det.signal_strength = track.confidence;
+            det.sensor_type = sensor_type_for_track_source(track.main_source);
+            det.local_sensor_hit = (track.main_source == TrackSource::Sonar);
+            det.timestamp = current_time;
+            has_track = true;
+            break;
+        }
+    }
+    if (!has_track || !std::isfinite(det.range) || det.range < 0.0) {
         return false;
     }
 
-    if (det.range > mount->engagement_range_m && mount->engagement_range_m > 0.0) {
+    const double actual_range =
+        std::hypot(target_pos->x - attacker_pos->x, target_pos->y - attacker_pos->y,
+                   target_pos->z - attacker_pos->z);
+    if (!std::isfinite(actual_range)) {
+        return false;
+    }
+    const double required_range_m = std::max(actual_range, det.range);
+    NavalWeaponMountDefinition *mount = naval_weapon_mounts::select_ready_mount(
+        naval_weapons, weapon_type, current_time, required_range_m);
+    if (!mount || !naval_target_matches_mount_domain(ecs_, target_id, mount->target_domain)) {
+        return false;
+    }
+    if (!std::isfinite(mount->engagement_range_m) || mount->engagement_range_m <= 0.0 ||
+        actual_range > mount->engagement_range_m || det.range > mount->engagement_range_m) {
         return false;
     }
     if (!naval_weapon_mounts::consume_mount_shot(mount, current_time)) {
         return false;
     }
 
+    const int ammo_delta = -std::max(1, mount->ammo_per_shot);
     const std::uint64_t launch_event_id = launch_recorder_.record_legacy_launch_event(
         attacker_id, target_id, 0,
         mount->mount_id.empty() ? naval_weapon_type_name(weapon_type) : mount->mount_id,
-        naval_weapon_type_name(weapon_type), -std::max(1, mount->ammo_per_shot), mount->cooldown_s,
-        current_time);
+        naval_weapon_type_name(weapon_type), ammo_delta, mount->cooldown_s, current_time);
 
     double hit_probability = std::clamp(mount->hit_probability, 0.05, 0.99);
     auto target = requested_target;
@@ -1150,6 +1347,15 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon(uint64_t attacker_i
         target_is_missile) {
         const double close_range_threshold_m = std::max(300.0, mount->engagement_range_m * 0.75);
         if (det.range <= close_range_threshold_m) {
+            hit_probability = 1.0;
+        }
+    }
+    if (weapon_type == NavalWeaponType::Torpedo) {
+        // Bounded acoustic terminal gate: a close, weapons-quality sonar cue
+        // admits the authored torpedo effect path deterministically. The wider
+        // envelope retains the mount's authored stochastic hit probability.
+        const double terminal_threshold_m = std::max(1000.0, mount->engagement_range_m * 0.25);
+        if (det.range <= terminal_threshold_m) {
             hit_probability = 1.0;
         }
     }
@@ -1190,11 +1396,56 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon(uint64_t attacker_i
                 score->hits_landed += 1;
                 score->kills_confirmed += 1;
             }
+        } else {
+            const EngagementDamageStateSnapshot state =
+                damage_recorder_.capture_engagement_damage_state(target_id);
+            launch_recorder_.set_pending_effects_launch_event_id(launch_event_id);
+            EngagementEffectsDamageEventRecord event_record{};
+            event_record.munition_entity_id = 0;
+            event_record.target_id = target_id;
+            event_record.before = state;
+            event_record.after = state;
+            event_record.effects.trigger_type = "naval_ciws_intercept";
+            event_record.effects.outcome_state = "miss";
+            event_record.effects.detonation_time_s = current_time;
+            event_record.effects.nearest_approach_time_s = current_time;
+            event_record.effects.quality = hit_probability;
+            event_record.effects.confidence = 1.0;
+            event_record.effects.effect_family = "kinetic_intercept";
+            event_record.effects.warhead_profile_synthetic = true;
+            event_record.effects.damage_scalar_synthetic = true;
+            event_record.effects.fuze_type = "contact";
+            event_record.effects.fuze_reliability = 1.0;
+            event_record.effects.fuze_profile_synthetic = true;
+            (void)damage_recorder_.record_effects_damage_event(std::move(event_record));
         }
         return true;
     }
 
     if (!hit) {
+        const EngagementDamageStateSnapshot state =
+            damage_recorder_.capture_engagement_damage_state(target_id);
+        launch_recorder_.set_pending_effects_launch_event_id(launch_event_id);
+        EngagementEffectsDamageEventRecord event_record{};
+        event_record.munition_entity_id = 0;
+        event_record.target_id = target_id;
+        event_record.before = state;
+        event_record.after = state;
+        event_record.effects.trigger_type = weapon_type == NavalWeaponType::Torpedo
+                                                ? "naval_torpedo_attack"
+                                                : "naval_deck_gun_attack";
+        event_record.effects.outcome_state = "miss";
+        event_record.effects.detonation_time_s = current_time;
+        event_record.effects.nearest_approach_time_s = current_time;
+        event_record.effects.quality = hit_probability;
+        event_record.effects.confidence = 1.0;
+        event_record.effects.effect_family = "blast_fragmentation";
+        event_record.effects.warhead_profile_synthetic = true;
+        event_record.effects.damage_scalar_synthetic = true;
+        event_record.effects.fuze_type = "proximity";
+        event_record.effects.fuze_reliability = 1.0;
+        event_record.effects.fuze_profile_synthetic = true;
+        (void)damage_recorder_.record_effects_damage_event(std::move(event_record));
         return true;
     }
 
@@ -1337,13 +1588,14 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon_from_mission_comman
 
     const MissionCommand *mission = attacker.get<MissionCommand>();
     const ContactList *contacts = attacker.get<ContactList>();
+    const TrackDatabase *tracks = attacker.get<TrackDatabase>();
     const NavalWeaponSystem *naval_weapons = attacker.get<NavalWeaponSystem>();
-    if (!mission || !mission->active || !contacts || !naval_weapons ||
-        naval_weapons->mounts.empty()) {
+    if (!mission || !mission->active || mission->weapon_release_consumed || !tracks ||
+        !naval_weapons || naval_weapons->mounts.empty()) {
         return false;
     }
-    if (!mission->authorization_to_fire ||
-        !mission_authority_matches_shooter(mission, attacker_id)) {
+    if (!mission->authorization_to_fire || !naval_roe_allows_release(mission->roe_state) ||
+        !naval_mission_authority_matches_shooter(mission, attacker_id)) {
         return false;
     }
 
@@ -1351,14 +1603,19 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon_from_mission_comman
     int weapon_type_code = 0;
     switch (mission->command_code) {
     case kMissionCommandCodeNavalAutoCloseInDefense:
-        target_id =
-            select_naval_mission_target_id(ecs_, attacker, contacts, mission, entity_is_missile);
+        target_id = select_naval_mission_target_id(ecs_, attacker, tracks, contacts, mission,
+                                                   entity_is_missile);
         weapon_type_code = static_cast<int>(NavalWeaponType::Ciws);
         break;
     case kMissionCommandCodeNavalSurfaceEngage:
-        target_id = select_naval_mission_target_id(ecs_, attacker, contacts, mission,
+        target_id = select_naval_mission_target_id(ecs_, attacker, tracks, contacts, mission,
                                                    entity_is_surface_target);
         weapon_type_code = static_cast<int>(NavalWeaponType::DeckGun);
+        break;
+    case kMissionCommandCodeNavalAswTorpedo:
+        target_id = select_naval_mission_target_id(ecs_, attacker, tracks, contacts, mission,
+                                                   entity_is_submarine, true);
+        weapon_type_code = static_cast<int>(NavalWeaponType::Torpedo);
         break;
     default:
         return false;
@@ -1368,6 +1625,32 @@ bool SimulationKernelWeaponReleaseService::fire_naval_weapon_from_mission_comman
         return false;
     }
     return fire_naval_weapon(attacker_id, target_id, weapon_type_code);
+}
+
+bool SimulationKernelWeaponReleaseService::fire_naval_missile_from_mission_command(
+    uint64_t attacker_id) {
+    auto attacker = ecs_.entity(attacker_id);
+    if (!attacker.is_alive()) {
+        return false;
+    }
+    const MissionCommand *mission = attacker.get<MissionCommand>();
+    const TrackDatabase *tracks = attacker.get<TrackDatabase>();
+    const NavalWeaponSystem *weapons = attacker.get<NavalWeaponSystem>();
+    if (!mission || mission->command_code != kMissionCommandCodeNavalAreaAirDefense ||
+        !mission->active || mission->weapon_release_consumed || !mission->authorization_to_fire ||
+        !naval_roe_allows_release(mission->roe_state) ||
+        !naval_mission_authority_matches_shooter(mission, attacker_id) || !tracks || !weapons) {
+        return false;
+    }
+    const SystemTrack *selected =
+        find_tactical_track_by_target_id(tracks, mission->assigned_target_id);
+    if (!selected || selected->classification != TrackClass::Hostile ||
+        !release_target_available(attacker, ecs_.entity(selected->entity_id)) ||
+        (!entity_is_missile(ecs_, selected->entity_id) &&
+         !entity_is_aircraft(ecs_, selected->entity_id))) {
+        return false;
+    }
+    return fire_missile(attacker_id, selected->entity_id).is_valid();
 }
 
 flecs::entity

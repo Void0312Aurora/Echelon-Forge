@@ -16,6 +16,7 @@
 #include "components/command/pilot_action.h"
 #include "components/systems/ew.h"
 #include "components/systems/sensor.h"
+#include "components/domains/naval/combat/weapon_naval.h"
 #include "core/interfaces/sensor_model.h"
 #include "core/interfaces/stable_entity_identity.h"
 
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace {
@@ -231,6 +233,169 @@ EmitterDetection esm_detection_for_classifier(bool classify_emitters) {
 } // namespace
 
 TEST_SUITE("air_ew_decoy") {
+    TEST_CASE("naval VLS radar seeker admits target-owned chaff without damaging the decoy") {
+        struct Result {
+            std::uint64_t launcher = 0;
+            std::uint64_t target = 0;
+            std::uint64_t missile = 0;
+            std::uint64_t decoy = 0;
+            std::uint64_t selected_target = 0;
+            std::size_t evaluated_decoys = 0;
+            bool decoy_alive_after_fuze = false;
+            double decoy_hp_after_fuze = 0.0;
+            bool missile_active_after_fuze = false;
+        };
+
+        auto run = [](unsigned seed) {
+            SimulationKernel kernel;
+            kernel.reset(seed);
+            REQUIRE(kernel.load_database("examples/config/database"));
+
+            MissileTuning tuning{};
+            tuning.seeker_type = static_cast<int>(SensorType::Radar);
+            tuning.seeker_fov_deg = 120.0;
+            tuning.seeker_decoy_rejection = 0.0;
+            tuning.seeker_resolution_cell_m = 150.0;
+            // The naval VLS path carries a one-second boost/guidance delay; set
+            // it to zero so this focused evidence slice can run the seeker stage
+            // immediately after launch without a full flight integration.
+            tuning.guidance_delay_s = 0.0;
+            kernel.set_missile_tuning(tuning);
+
+            auto launcher = kernel.spawn_unit(Side::Blue, "DDG-51_Flight_I_USS_Arleigh_Burke", 0.0,
+                                              0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            auto target = kernel.spawn_unit(Side::Red, "F-16C_Block50", 0.0, kTargetNorthM,
+                                            kAltitudeM, 180.0, 0.0, 0.0, 0.0, -200.0, 0.0);
+            REQUIRE(launcher.is_valid());
+            REQUIRE(target.is_valid());
+            {
+                auto lease = kernel.acquire_world_lease();
+                auto &world = lease.world();
+                NavalWeaponMountDefinition mount{};
+                mount.mount_id = "test_vls_sam";
+                mount.weapon_type = NavalWeaponType::VlsSam;
+                mount.ready_count = 1;
+                mount.max_ready_count = 1;
+                mount.ammo_per_shot = 1;
+                mount.cooldown_s = 0.0;
+                mount.engagement_range_m = 60000.0;
+                mount.projectile_speed_mps = 900.0;
+                mount.hit_probability = 1.0;
+                mount.damage_per_hit = 180.0;
+                mount.consumes_ready_count = true;
+                mount.target_domain = "air";
+                world.entity(launcher.id()).set<NavalWeaponSystem>({{mount}});
+            }
+
+            Detection target_contact = seen(target.id(), kTargetNorthM, 0.0, 1.0);
+            target_contact.sensor_type = static_cast<int>(SensorType::Radar);
+            target_contact.elevation = 45.0;
+            target_contact.closing_speed = 200.0;
+            {
+                auto lease = kernel.acquire_world_lease();
+                lease.world().entity(launcher.id()).set<ContactList>({{target_contact}});
+            }
+
+            auto missile = kernel.fire_missile(launcher.id(), target.id());
+            REQUIRE(missile.is_valid());
+            const auto events = kernel.export_recent_engagement_events();
+            REQUIRE_FALSE(events.launch_events.empty());
+            const auto &launch_event = events.launch_events.back();
+            REQUIRE(launch_event.accepted);
+            CHECK(std::string(launch_event.selected_launcher) == "test_vls_sam");
+            CHECK(std::string(launch_event.selected_munition) == "naval:vls_sam");
+            REQUIRE(launch_event.has_spawned_munition);
+            CHECK(launch_event.spawned_munition.entity_id == missile.id());
+
+            std::uint64_t decoy_id = 0;
+            {
+                auto lease = kernel.acquire_world_lease();
+                auto decoy =
+                    lease.world()
+                        .entity()
+                        .set<Transform>({0.0, kTargetNorthM + 50.0, kAltitudeM, 0.0, 0.0, 0.0})
+                        .set<Decoy>({DecoyKind::Chaff, target.id(), 0.0, 50.0})
+                        .set<Health>({100.0, 100.0});
+                stamp_stable_serial(decoy);
+                REQUIRE(decoy.is_valid());
+                decoy_id = decoy.id();
+                REQUIRE(lease.world().entity(decoy_id).has<Decoy>());
+                REQUIRE(lease.world().entity(decoy_id).has<StableEntitySerial>());
+                REQUIRE(lease.world().entity(decoy_id).get<Decoy>()->owner_id == target.id());
+
+                Detection decoy_contact = seen(decoy_id, kTargetNorthM + 50.0, 0.0, 1.0);
+                decoy_contact.sensor_type = static_cast<int>(SensorType::Radar);
+                decoy_contact.elevation = 45.0;
+                decoy_contact.closing_speed = 200.0;
+                decoy_contact.local_sensor_hit = true;
+                lease.world().entity(missile.id()).set<ContactList>({{decoy_contact}});
+                INFO("VLS decoy id="
+                     << decoy_id << " kind="
+                     << static_cast<int>(lease.world().entity(decoy_id).get<Decoy>()->kind)
+                     << " serial="
+                     << lease.world().entity(decoy_id).get<StableEntitySerial>()->value);
+            }
+            REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
+            REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
+
+            const Missile missile_after_guidance = missile_state(kernel, missile.id());
+            INFO("VLS decoy fields rejection="
+                 << missile_after_guidance.seeker_decoy_rejection
+                 << " cell=" << missile_after_guidance.seeker_resolution_cell_m
+                 << " target=" << missile_after_guidance.target_id << " decoy=" << decoy_id);
+            CHECK(missile_after_guidance.target_id == decoy_id);
+            CHECK(missile_after_guidance.evaluated_decoy_serials.size() == 1);
+
+            {
+                auto lease = kernel.acquire_world_lease();
+                Transform *missile_transform =
+                    lease.world().entity(missile.id()).get_mut<Transform>();
+                const Transform *decoy_transform = lease.world().entity(decoy_id).get<Transform>();
+                REQUIRE(missile_transform != nullptr);
+                REQUIRE(decoy_transform != nullptr);
+                missile_transform->x = decoy_transform->x;
+                missile_transform->y = decoy_transform->y;
+                missile_transform->z = decoy_transform->z;
+            }
+            REQUIRE(kernel.run_exact_stage_direct("ProximityFuze"));
+            REQUIRE(kernel.run_exact_stage_direct("ProximityFuze"));
+            REQUIRE(kernel.run_exact_stage_direct("ProximityFuze"));
+
+            Result result{};
+            result.launcher = launcher.id();
+            result.target = target.id();
+            result.missile = missile.id();
+            result.decoy = decoy_id;
+            const Missile final_missile = missile_state(kernel, missile.id());
+            result.selected_target = final_missile.target_id;
+            result.evaluated_decoys = final_missile.evaluated_decoy_serials.size();
+            result.missile_active_after_fuze = final_missile.active;
+            {
+                auto lease = kernel.acquire_world_lease();
+                const auto decoy_entity = lease.world().entity(decoy_id);
+                result.decoy_alive_after_fuze = decoy_entity.is_alive();
+                REQUIRE(result.decoy_alive_after_fuze);
+                const Health *decoy_health = decoy_entity.get<Health>();
+                REQUIRE(decoy_health != nullptr);
+                result.decoy_hp_after_fuze = decoy_health->current_hp;
+            }
+            return result;
+        };
+
+        const Result first = run(20261238);
+        const Result second = run(20261238);
+        CHECK(first.selected_target == first.decoy);
+        CHECK(first.evaluated_decoys == 1);
+        CHECK(first.decoy_alive_after_fuze);
+        CHECK(first.decoy_hp_after_fuze == doctest::Approx(100.0));
+        CHECK(first.missile_active_after_fuze);
+        CHECK(first.selected_target == second.selected_target);
+        CHECK(first.evaluated_decoys == second.evaluated_decoys);
+        CHECK(first.decoy_alive_after_fuze == second.decoy_alive_after_fuze);
+        CHECK(first.decoy_hp_after_fuze == second.decoy_hp_after_fuze);
+        CHECK(first.missile_active_after_fuze == second.missile_active_after_fuze);
+    }
+
     TEST_CASE("decoy discrimination reaches the missile through the tuning path") {
         SimulationKernel kernel;
         const Engagement authored = launch(kernel, 21, SensorType::Infrared, 0.4, 150.0);
