@@ -17,11 +17,14 @@ from typing import Any
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
 
 @pytest.fixture(scope="session")
 def ground_acceptance_seed() -> int:
     """The native probe's own default reset seed."""
 
+    ensure_repo_imports()
     from python.rl.ground.native_probe import GroundInfantryNativeProbe
 
     return int((GroundInfantryNativeProbe.reset.__kwdefaults__ or {})["seed"])
@@ -29,6 +32,7 @@ def ground_acceptance_seed() -> int:
 
 @pytest.fixture(scope="session")
 def ground_infantry_fixture():
+    ensure_repo_imports()
     from python.rl.ground.fixture_cases import ArnisInfantryFixture
 
     return ArnisInfantryFixture()

@@ -2,8 +2,8 @@
 
 The bootstrap used to reglob the build tree and walk ``PATH`` for the MinGW
 runtime on every call (~0.25s each), and a single pytest process calls it dozens
-of times: ``tests/conftest.py`` once, plus a module-level ``ensure_repo_imports()``
-in most runtime test modules. The scan is memoized now, so these tests pin the
+of times through native test modules and fixtures. The scan is memoized now,
+so these tests pin the
 parts that must not be memoized with it: the fail-closed checks, a changed
 ``CMO_BUILD_DIR``, and the ``sys.path`` ordering every caller relies on.
 """

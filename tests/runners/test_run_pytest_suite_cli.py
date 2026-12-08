@@ -1,10 +1,8 @@
 """CLI-surface tests for ``tools/runners/run_pytest_suite.py``.
 
-These pin the ``--deselect-marker`` tier filter for local and explicit suite
-invocations, and pin that an invocation without the flag keeps the historical
-command shape byte for byte. CI smoke itself does not pass the flag: its
-protection against wholesale audit-tier entries is the static manifest
-meta-test ``test_ci_smoke_takes_no_governance_audit_files_wholesale``.
+These cover the optional ``--deselect-marker`` filter, pytest argument
+forwarding, and exit-code propagation. CI smoke selects explicit files and
+node IDs from its manifest rather than applying a marker-based tier filter.
 """
 
 from __future__ import annotations

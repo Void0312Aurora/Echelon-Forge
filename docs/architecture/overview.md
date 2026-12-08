@@ -51,7 +51,10 @@ Key native units in `CMakeLists.txt`:
 
 ## 3. Core Engineering Invariants (Live Gates)
 
-Rather than meta-governance document checks, the repository enforces a focused set of real engineering invariants in `tests/suites/architecture_guard_suite.json`:
+The repository checks engineering invariants in the owning semantic directories
+under `tests/architecture/`, alongside native behavioral tests. Select a focused
+owner directly (for example, `cmo_python -m pytest tests/architecture/information_state -q`);
+there is no architecture-wide registration manifest or implied full-tree CI gate:
 
 | Invariant | What it prevents | Enforcement |
 | --- | --- | --- |
@@ -77,7 +80,7 @@ Rather than meta-governance document checks, the repository enforces a focused s
 ## 5. Where to Go Next
 
 - Technical contracts & ADRs: [docs/architecture/standards/README.md](standards/README.md)
-- G4 truth-leak register (checked by live test): [docs/architecture/reference/t8_g4_truth_leak_inventory.md](reference/t8_g4_truth_leak_inventory.md)
+- G4 truth-leak reference inventory (documentation, not a live test authority): [docs/architecture/reference/g4_truth_leak_inventory.md](reference/g4_truth_leak_inventory.md)
 - Domain maturity & roadmap: [docs/domains/status_and_roadmap.md](../domains/status_and_roadmap.md)
 - Build, testing & CI lanes: [docs/engineering/testing_and_ci.md](../engineering/testing_and_ci.md)
 - Detailed C++ directory boundaries: [src/README.md](../../src/README.md)

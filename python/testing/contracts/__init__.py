@@ -3,11 +3,27 @@ from __future__ import annotations
 from typing import Callable
 
 from .common import ContractSkipped, _load_spec
-from .loader_command_chain import run_loader_command_chain_contract
-from .route_generator import run_route_generator_contract
-from .unit import run_unit_regression_contract
 
 ContractHandler = Callable[[str], tuple[bool, str]]
+
+
+def run_loader_command_chain_contract(spec_path: str) -> tuple[bool, str]:
+    from .loader_command_chain import run_loader_command_chain_contract as run
+
+    return run(spec_path)
+
+
+def run_route_generator_contract(spec_path: str) -> tuple[bool, str]:
+    from .route_generator import run_route_generator_contract as run
+
+    return run(spec_path)
+
+
+def run_unit_regression_contract(spec_path: str) -> tuple[bool, str]:
+    from .unit import run_unit_regression_contract as run
+
+    return run(spec_path)
+
 
 _CONTRACT_HANDLERS: dict[str, ContractHandler] = {
     "loader_command_chain": run_loader_command_chain_contract,

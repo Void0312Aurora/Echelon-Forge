@@ -377,7 +377,10 @@ def test_config_digest_rejects_float_profile_values() -> None:
 
 
 def test_runtime_session_consumes_real_native_kernel_sibling() -> None:
-    ef_py = pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
     candidate_py = pytest.importorskip("ef_runtime_candidate_py")
     assert not hasattr(ef_py, "RuntimeKernelCandidate")
     native = candidate_py.RuntimeKernelCandidate(0x52544B2D50595448, 901, True, 19)
@@ -563,7 +566,10 @@ def test_replay_rejects_drift_in_every_native_snapshot_component(field: str) -> 
 def test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay(
     seed: int,
 ) -> None:
-    ef_py = pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    import ef_py
     candidate_py = pytest.importorskip("ef_runtime_candidate_py")
     native = candidate_py.RuntimeKernelCandidate(0x52544B2D5245504C, seed, True, seed)
     backend = RuntimeKernelCandidateBackend(native, AGENTS)

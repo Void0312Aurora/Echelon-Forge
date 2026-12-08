@@ -8,72 +8,65 @@ were enforcing documentation rather than behavior.
 
 ## Current CI Wiring
 
-CI runs three test surfaces, all gated through `tools/runners/`:
+The maintained Python smoke inputs are executed through `tools/runners/`:
 
 - `tests/smoke/ci_smoke_suite.json` — the maintained pytest smoke gate.
 - `tests/smoke/ci_contract_suite.json` — the maintained JSON contract smoke gate.
-- The C++ `ctest ef_test_all` smoke target.
 
-These live under `tests/smoke/`, not `tests/suites/`.
+These live under `tests/smoke/`, not `tests/suites/`. Native tests are selected
+directly with CTest lane labels and the `ef_test_all` target; workflows also
+execute focused checks explicitly.
 
-The five CI lane authorities are declared in
-`tests/suites/ci_lane_manifest.json` and checked by
-`tools/runners/audit_ci_lanes.py`. The manifest maps each lane to an existing
-workflow job, runner, timeout, build/test parallelism, and native CTest label;
-it does not duplicate test names or change branch protection. The current
-mapping is:
+The five CI lanes are mirrored in `tests/suites/ci_lane_manifest.json` and
+checked by `tools/runners/audit_ci_lanes.py`. The manifest maps each lane to an
+existing workflow job, runner, timeout, build/test parallelism, and native CTest
+label; it is metadata, not an execution router or a pytest registration list,
+and does not change branch protection. The current mapping is:
 
-| Lane | Workflow job | Primary audience |
-| --- | --- | --- |
-| `fast` | `ci-smoke.yml / fast` | low-cost native and runner metadata feedback |
-| `qualification` | `ci-smoke.yml / p5b-windows-qualification` | supported Windows native qualification |
-| `nightly` | `coverage-baseline.yml / coverage-baseline` | scheduled broad coverage and retained artifacts |
-| `release` | `ci-smoke.yml / build-and-test` | facade-only wheel, composition, native, and contract release checks |
-| `research` | `ci-cuda-compile.yml / cuda-compile` | CUDA compile/link surface; GPU runtime remains separate |
+| Lane | Workflow job | GitHub check display name | Primary audience |
+| --- | --- | --- | --- |
+| `fast` | `ci-smoke.yml / fast` | `fast / native labels and runner metadata` | low-cost native and runner metadata feedback |
+| `qualification` | `ci-smoke.yml / p5b-windows-qualification` | `qualification / Windows native` | supported Windows native qualification |
+| `nightly` | `coverage-baseline.yml / coverage-baseline` | `nightly / coverage baseline` | scheduled coverage baseline and retained artifacts |
+| `release` | `ci-smoke.yml / build-and-test` | `release / Linux facade and wheel` | facade-only wheel, composition, native, and contract release checks |
+| `research` | `ci-cuda-compile.yml / cuda-compile` | `research / CUDA compile` | CUDA compile/link surface; GPU runtime remains separate |
 
 The lane audit verifies the referenced workflow/job, trigger, budget, declared
 parallelism, and CTest selector. Repeated-run feedback, resource, and flake
 budgets remain evidence obligations rather than assumptions in this manifest.
 
-## Architecture Guard Manifest
+The configured CTest inventory is checked separately by
+`tests/architecture/build_system/test_ctest_lane_labels.py`; manifest consistency
+alone is not evidence that native lane labels select real tests.
 
-This directory hosts the checked-in manifest for `tests/architecture/`:
+## Focused Architecture Checks
 
-- `architecture_guard_suite.json` — structural and behavioral architecture
-  guards an ordinary code change can break.
+Run architecture checks directly from their owning semantic directory, without
+an architecture-wide manifest or registration chain:
 
-Run it via `tools/runners/run_pytest_suite.py --suite tests/suites/architecture_guard_suite.json`.
-(`governance_audit_suite.json` and the `governance_audit` marker were retired in
-PR `#355`; see [docs/engineering/testing_and_ci.md](../../docs/engineering/testing_and_ci.md).)
+```bash
+cmo_python -m pytest tests/architecture/information_state -q
+```
 
-## Tiers
+Use the setup required by that selection; see
+[docs/engineering/testing_and_ci.md](../../docs/engineering/testing_and_ci.md).
+The full architecture tree is not implicitly covered by CI.
 
-- `smoke`
-  - Fast, high-signal checks allowed to gate CI.
-- `focused`
-  - Small domain-oriented suites for local pre-merge checks and targeted ownership review.
-- `local`
-  - Developer-run suites that may be broader or more environment-sensitive than focused suites.
-- `manual`
-  - Human-invoked checks, diagnostics, or workflows that need judgment or special setup.
-- `nightly`
-  - Candidate long-running or broad regression coverage for scheduled automation after stabilization.
+## Explicit Smoke Selection and Parser Support
 
-These Python tiers remain advisory labels for discussing suite intent. Native
-CTest entries additionally carry checked-in `fast`, `qualification`,
-`nightly`, `release`, or `research` labels in `CMakeLists.txt`; those labels
-are the native lane declaration and are selected with `ctest -L`. Promotion
-of Python tests into CI happens by editing
+Native CTest entries carry `fast`, `qualification`, `nightly`, `release`, or
+`research` labels in `CMakeLists.txt` and are selected with `ctest -L`.
+Promotion of Python tests into smoke happens by editing
 `tests/smoke/ci_smoke_suite.json` or `tests/smoke/ci_contract_suite.json`
 directly.
 
 Pytest suite manifests may list directories, files, or pytest node IDs. The CI
 smoke suite is intentionally explicit (files and node IDs only, no directory
 entries) so new tests are promoted deliberately rather than auto-discovered.
-
-Fast meta-tests under `tests/runners/test_pytest_suite_manifests.py` validate
-that smoke path entries remain resolvable and that the runtime-facade layering
-guard keeps node IDs rather than broad directory entries.
+The shared parser in `python/testing/suite_manifest.py` resolves each base path
+and preserves node-ID suffixes for pytest. Missing paths fail before execution;
+generic parser/runner tests remain under `tests/runners/`. This support does not
+require each architecture test to register in a second list.
 
 Architecture guard promotion should add files or node IDs to
 `tests/smoke/ci_smoke_suite.json` directly. Broad source scans,

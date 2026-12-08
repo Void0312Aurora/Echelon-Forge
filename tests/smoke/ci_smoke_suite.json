@@ -1,42 +1,5 @@
 {
   "name": "ci_smoke",
-  "owner": "release-engineering",
-  "failure_audience": "pull-request high-signal native, facade, contract, and governance regression",
-  "execution_strategy": "pytest-smoke-suite",
-  "control_lifecycle": {
-    "schema_version": 1,
-    "controls": [
-      {
-        "id": "ci_smoke_gate",
-        "owner": "release-engineering",
-        "invariant": "merge candidates preserve the maintained high-signal native, facade, contract, and governance smoke behavior",
-        "kind": "permanent",
-        "created": "2026-08-25",
-        "expiry": null,
-        "successor": null,
-        "renewal_count": 0,
-        "removal_proof": "an accepted lane replacement preserves the same failure audience and required branch protection",
-        "coverage": [
-          "manifest"
-        ]
-      },
-      {
-        "id": "rfc_static_admission_smoke",
-        "owner": "architecture-maintainers",
-        "invariant": "representative RFC mechanism, Policy, and failure-domain rejection fixtures remain mandatory on every smoke run",
-        "kind": "permanent",
-        "created": "2026-10-15",
-        "expiry": null,
-        "successor": null,
-        "renewal_count": 0,
-        "removal_proof": "an accepted smoke replacement covers all three rejection domains with bounded deterministic tests and preserves the architecture qualification lane",
-        "coverage": [
-          "tests/smoke/test_rfc_static_admission.py",
-          "tests/suites/architecture_guard_suite.json"
-        ]
-      }
-    ]
-  },
   "paths": [
     "tests/architecture/composition/test_simulation_composition_contract.py",
     "tests/architecture/composition/test_native_composition_lifecycle_contract.py",
@@ -50,7 +13,7 @@
     "tests/architecture/build_system/test_cuda_surface_wiring.py",
     "tests/architecture/governance/test_cpp_include_direction.py",
     "tests/architecture/information_state/test_g4_truth_read_ban.py",
-    "tests/architecture/information_state/test_g4_inventory_consistency.py",
+    "tests/architecture/information_state/test_observation_view_exports.py",
     "tests/architecture/information_state/test_g4_consumer_classification.py",
     "tests/architecture/tasking_contracts/test_tasking_contracts_boundary.py",
     "tests/architecture/tasking_contracts/test_scenario_loader_runtime_contract.py",
@@ -102,10 +65,10 @@
     "tests/runners/test_pytest_suite_manifests.py::test_contract_suite_manifest_entries_resolve_to_existing_specs",
     "tests/runners/test_pytest_suite_manifests.py::test_no_capitalized_archive_dir_under_contracts",
     "tests/runners/test_pytest_suite_manifests.py::test_ci_smoke_uses_explicit_files_or_nodeids_not_directories",
-    "tests/runners/test_pytest_suite_manifests.py::test_architecture_tier_suites_partition_the_architecture_test_files",
     "tests/runners/test_audit_test_system.py",
     "tests/runners/test_ci_lane_manifest.py",
     "tests/runners/test_suite_manifest.py",
+    "tests/runners/test_measure_test_coverage.py",
     "tests/runners/test_run_pytest_suite.py",
     "tests/runners/test_run_pytest_suite_cli.py",
     "tests/runners/test_run_scenario_contract.py",

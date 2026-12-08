@@ -7,6 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.env_config import resolve_env_settings
 from python.experiment.definition import (
     ConfigComposition, EvaluationProtocol, Experiment, ExperimentRegistry, ScenarioRef, SeedSpec,

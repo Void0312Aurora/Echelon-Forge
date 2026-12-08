@@ -12,6 +12,10 @@ import json
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.ground.curriculum import (
     DEFAULT_STAGES_PATH,
     CurriculumStageError,

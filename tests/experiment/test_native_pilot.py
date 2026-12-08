@@ -6,6 +6,7 @@ import math
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
 from python.experiment.contracts import FIXED_PROTOCOL_PROVENANCE
 from python.experiment.native_pilot import (
     FlightAction,
@@ -24,7 +25,8 @@ from python.world_model.replay import EpisodeDataset
 
 @pytest.mark.parametrize("seed", [19, 83, 191])
 def test_real_controls_change_motion_and_scores_with_isolated_verified_replays(seed: int) -> None:
-    ef_py = pytest.importorskip("ef_py")
+    ensure_repo_imports()
+    import ef_py
     candidate_py = pytest.importorskip("ef_runtime_candidate_py")
     result = compare_seed(ef_py, candidate_py, seed)
     assert result["source_isolation_verified"]
@@ -64,7 +66,8 @@ def test_real_controls_change_motion_and_scores_with_isolated_verified_replays(s
 
 
 def test_native_pilot_can_persist_selected_numeric_exports(tmp_path) -> None:
-    ef_py = pytest.importorskip("ef_py")
+    ensure_repo_imports()
+    import ef_py
     candidate_py = pytest.importorskip("ef_runtime_candidate_py")
     result = compare_seed(
         ef_py,
@@ -87,7 +90,8 @@ def test_native_pilot_can_persist_selected_numeric_exports(tmp_path) -> None:
 
 @pytest.fixture
 def pilot_native():
-    ef_py = pytest.importorskip("ef_py")
+    ensure_repo_imports()
+    import ef_py
     candidate_py = pytest.importorskip("ef_runtime_candidate_py")
     native = candidate_py.RuntimeKernelCandidate(0x50494C4F542D5445, 19, True, 19)
     assert native.start()

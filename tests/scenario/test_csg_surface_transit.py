@@ -9,7 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from python.runtime_bootstrap import resolve_repo_path
+from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
+
+ensure_repo_imports()
+
 from python.scenario.compiler import validate_group_composition
 from python.scenario.runtime.csg_replay import capture_csg_replay, iter_csg_spectator_frames
 

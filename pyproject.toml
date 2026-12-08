@@ -11,7 +11,9 @@ requires-python = ">=3.10"
 
 [project.optional-dependencies]
 test = [
+  "coverage",
   "gymnasium",
+  "jsonschema",
   "numpy",
   "pytest",
 ]
@@ -41,7 +43,9 @@ geometry = [
   "shapely",
 ]
 dev = [
+  "coverage",
   "gymnasium",
+  "jsonschema",
   "numpy",
   "pytest",
   "ruff",

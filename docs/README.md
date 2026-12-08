@@ -15,7 +15,7 @@ Git history is the archive for historical reviews, dated work packages, and reti
 
 | Area | Contents |
 | --- | --- |
-| [architecture/](architecture/README.md) | [Overview](architecture/overview.md), [Standards & ADRs](architecture/standards/README.md), [G4 Truth-Leak Inventory](architecture/reference/t8_g4_truth_leak_inventory.md) |
+| [architecture/](architecture/README.md) | [Overview](architecture/overview.md), [Standards & ADRs](architecture/standards/README.md), [G4 Truth-Leak Inventory](architecture/reference/g4_truth_leak_inventory.md) |
 | [domains/](domains/README.md) | [Status & Roadmap](domains/status_and_roadmap.md), [Air](domains/air/README.md), [Naval](domains/naval/README.md), [Ground](domains/ground/README.md), [Joint](domains/joint/README.md) |
 | [operations/](operations/README.md) | [Scenario Configuration Guide](operations/howto/scenario_configuration_guide.md), [Visualization Guide](operations/howto/visualization_guide.md), [Engine Capabilities](operations/reference/engine_capabilities.md), [Physics Inventory](operations/reference/physics_engine_inventory.md), [Code Layer Map](operations/reference/src_layer_map.md) |
 | [engineering/](engineering/README.md) | [Testing & CI](engineering/testing_and_ci.md), [Native Environment Registry](engineering/reference/native_environment_registry.md), [Release Policy](engineering/release/README.md), [Workspace Policy](engineering/workspace/README.md) |

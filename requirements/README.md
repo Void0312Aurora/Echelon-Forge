@@ -10,25 +10,28 @@ or experiment lockfile.
 
 ## Files
 
-- `constraints-smoke.txt`: lightweight constraints for CI/smoke/lint
-  and coverage resolution. The file and the CI workflows that consume it are
-  the authoritative package inventory; this README describes their scope
-  rather than maintaining a second exhaustive list.
+- `test.txt`: direct dependencies shared by source, contract, and native Python
+  tests, including JSON Schema validation. Install this file without installing
+  the project or invoking its CMake build backend.
+- `constraints-smoke.txt`: lightweight version constraints for test, lint, build,
+  and coverage resolution. Constraints restrict installed packages; they do not
+  install those packages themselves.
 
 ## How To Use
 
-For the maintained fast smoke loop, install the direct smoke set through the
-constraints file:
+For the maintained test loop, use the shared installation input and constraints:
 
 ```bash
 python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
-python -m pip install -c requirements/constraints-smoke.txt pytest numpy ruff gymnasium
+python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+# Add the tools needed by the selected lane:
+python -m pip install -c requirements/constraints-smoke.txt ruff
+# Instrumented coverage also needs coverage and gcovr.
 ```
 
-This mirrors the fast smoke lane as of `2026-08-07`; the coverage lane also
-installs `coverage` and `gcovr`. Always read the consuming workflow before
-changing the constraints. Build the local C++/Python extension with CMake,
-expose it with `tools/maintenance/cmo_env.sh` or
+Source-only tests do not need a native build. Native tests still need the local
+C++/Python extension, built separately with CMake; dependency installation does
+not satisfy that requirement. Expose the build with `tools/maintenance/cmo_env.sh` or
 `tools/maintenance/cmo_env.ps1`, and run the selected suite from the repository
 virtual environment.
 
@@ -41,8 +44,9 @@ They are not reproducible environment locks. The `lint` group declares the
 `ruff` gate that CI installs directly; `dev` stays the superset that also
 covers it.
 
-`constraints-smoke.txt` is the reproducible entry point for CI/smoke/lint
-and coverage dependency resolution only. It should stay small and should not
+`test.txt` is the shared direct installation input; `constraints-smoke.txt`
+bounds dependency resolution but is not a full reproducible lockfile. Both
+should stay small and should not
 hard-pin the full training or experiment stack, including `torch`,
 `stable-baselines3`, or `tensorboard`. The current `gymnasium` constraint serves
 the smoke and coverage interface boundary; it is not a training-environment

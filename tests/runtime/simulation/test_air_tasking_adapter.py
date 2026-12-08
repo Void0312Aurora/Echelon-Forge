@@ -4,6 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.tasking import bridge
 from python.rl.profile import naval_profile
 from python.simulation.air.tasking import make_scripted_c2_task_manager

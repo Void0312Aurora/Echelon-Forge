@@ -36,7 +36,9 @@ from python.tasking_contracts.common.decision_runtime import (
 
 def maintained_observation_view_spec():
     # Only the maintained-view integration cases require the native adapter.
-    pytest.importorskip("ef_py")
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
     from python.rl.runtime.world_batch.typed_observation_view import (
         maintained_observation_view_spec as owner_spec,
     )

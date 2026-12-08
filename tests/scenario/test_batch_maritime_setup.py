@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from unittest.mock import Mock
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 import ef_py
 import pytest
 

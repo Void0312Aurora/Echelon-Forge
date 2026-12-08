@@ -5,6 +5,10 @@ import json
 import numpy as np
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.runtime.cooperative_world_batch_vec_env import CooperativeWorldBatchVecEnv
 from python.tasking_contracts.air.ew.formation import AirFormationEWRuntime
 from tests.runtime.multi_agent.test_cooperative_vec_env_tasking import (

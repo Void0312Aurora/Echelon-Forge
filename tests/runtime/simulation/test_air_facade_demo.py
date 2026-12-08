@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from python.runtime_bootstrap import resolve_repo_path
+from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
+
+ensure_repo_imports()
+
 from python.simulation.air.demo import run_facade_scripted_demo
 from python.simulation import create_scenario_backend
 from python.simulation.air.scenario_runtime import AirFacadeScenarioRuntime

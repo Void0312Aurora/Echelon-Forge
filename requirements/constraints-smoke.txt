@@ -6,9 +6,9 @@
 #
 # Typical use:
 #   python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
-#   python -m pip install -c requirements/constraints-smoke.txt pytest numpy ruff gymnasium jsonschema
+#   python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
-# Current CI smoke/lint/coverage direct installs.
+# Core tests and consuming CI smoke/lint/coverage tool constraints.
 pytest>=7.4,<9
 coverage>=7.4,<8
 gcovr>=8,<9

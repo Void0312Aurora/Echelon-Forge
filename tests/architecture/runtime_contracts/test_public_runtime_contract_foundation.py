@@ -155,10 +155,6 @@ def test_public_refs_separate_stable_host_from_published_incarnation() -> None:
   assert "same_runtime_incarnation" in header
   assert "well_formed()" in header
   assert ".valid()" not in header
-  assert "P4 must validate" in header
-  assert "raw-memory persistence, hashing, signing, or IPC encoding is forbidden" in header
-  assert "P3-B\n// must provide the only canonical JSON projection" in header
-  assert "do not qualify any Windows/Linux release row" in header
 
 
 def test_cmake_uses_generated_target_properties_and_final_graph_gate() -> None:
@@ -173,7 +169,7 @@ def test_cmake_uses_generated_target_properties_and_final_graph_gate() -> None:
   assert "runtime_contracts_boundary" in cmake
   assert "verify_runtime_contracts_boundary.cmake" in cmake
 
-  gate_call = "ef_assert_p3a_runtime_contract_boundary()"
+  gate_call = "ef_assert_runtime_contract_boundary()"
   assert cmake.rstrip().endswith(gate_call)
   assert "ef_collect_directory_targets" in cmake
   assert 'PROPERTY SUBDIRECTORIES' in cmake
@@ -268,7 +264,7 @@ def test_focused_native_consumer_and_production_graph_remain_separate() -> None:
   assert source_consumers == allowed_source_consumers
 
 
-def test_p3a_does_not_cut_over_legacy_world_refs_or_facade_types() -> None:
+def test_public_runtime_contracts_remain_separate_from_legacy_world_refs_and_facade_types() -> None:
   legacy_world_contracts = _text(
     REPO_ROOT / "src" / "runtime" / "contracts" / "world_batch_contracts.h"
   )

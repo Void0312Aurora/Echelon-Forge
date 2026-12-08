@@ -25,17 +25,56 @@ PACKAGE_CONTRACTS = PACKAGE / "contracts"
 
 def _native_conformance_binary() -> Path | None:
   configured = os.environ.get("CMO_BUILD_DIR")
-  candidates = tuple(
-    ([Path(configured) / "ef_cordis_runtime_conformance_test.exe"] if configured else [])
-    + [
-    REPO_ROOT / "build-cordis-simulation-composition/ef_cordis_runtime_conformance_test.exe",
-    REPO_ROOT.parent.parent
-    / "build-cordis-simulation-composition/ef_cordis_runtime_conformance_test.exe",
-    REPO_ROOT / "build-workshop/ef_cordis_runtime_conformance_test",
-    REPO_ROOT.parent.parent / "build-workshop/ef_cordis_runtime_conformance_test",
-    ]
-  )
-  return next((candidate for candidate in candidates if candidate.is_file()), None)
+  if configured:
+    root = Path(configured)
+    roots = (root if root.is_absolute() else REPO_ROOT / root,)
+  else:
+    roots = (
+      REPO_ROOT / "build-cordis-simulation-composition",
+      REPO_ROOT.parent.parent / "build-cordis-simulation-composition",
+      REPO_ROOT / "build-workshop",
+      REPO_ROOT.parent.parent / "build-workshop",
+    )
+  for root in roots:
+    for configuration in ("", "Release", "Debug"):
+      for suffix in ("", ".exe"):
+        candidate = root / configuration / f"ef_cordis_runtime_conformance_test{suffix}"
+        if candidate.is_file():
+          return candidate
+  if configured:
+    raise RuntimeError(
+      "CMO_BUILD_DIR does not contain ef_cordis_runtime_conformance_test: "
+      f"{roots[0]}"
+    )
+  return None
+
+
+@pytest.mark.parametrize("suffix", ("", ".exe"))
+@pytest.mark.parametrize("configuration", ("", "Release", "Debug"))
+@pytest.mark.parametrize("relative", (False, True))
+def test_native_conformance_lookup_uses_the_explicit_build(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+  suffix: str, configuration: str, relative: bool,
+) -> None:
+  monkeypatch.setitem(globals(), "REPO_ROOT", tmp_path)
+  build = tmp_path / "private-build"
+  binary = build / configuration / f"ef_cordis_runtime_conformance_test{suffix}"
+  binary.parent.mkdir(parents=True)
+  binary.touch()
+  monkeypatch.setenv("CMO_BUILD_DIR", "private-build" if relative else str(build))
+  assert _native_conformance_binary() == binary
+
+
+def test_native_conformance_lookup_rejects_a_missing_explicit_binary(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  monkeypatch.setitem(globals(), "REPO_ROOT", tmp_path)
+  fallback = tmp_path / "build-workshop/ef_cordis_runtime_conformance_test"
+  fallback.parent.mkdir()
+  fallback.touch()
+  monkeypatch.setenv("CMO_BUILD_DIR", str(tmp_path / "missing-private-build"))
+  with pytest.raises(RuntimeError, match="CMO_BUILD_DIR does not contain"):
+    _native_conformance_binary()
 
 
 def test_cordis_package_declares_the_p2c1_and_p6a_boundaries() -> None:

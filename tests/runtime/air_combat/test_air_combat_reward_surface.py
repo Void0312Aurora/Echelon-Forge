@@ -3,6 +3,10 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from gym_envs.scenario_loader.reward_runtime.air_combat import (
   apply_air_combat_reward_surface,
   combat_entity_terminal_state,

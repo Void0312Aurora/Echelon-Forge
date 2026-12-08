@@ -33,6 +33,7 @@ import ast
 import inspect
 from pathlib import Path
 
+from python.runtime_bootstrap import ensure_repo_imports
 from tests.architecture.helpers import ensure_repo_root_on_sys_path
 from tests.support.paths import REPO_ROOT
 
@@ -206,6 +207,7 @@ def test_protocol_members_match_required_method_set() -> None:
 
 
 def test_scenario_loader_runtime_proxy_defines_every_protocol_method_directly() -> None:
+    ensure_repo_imports()
     from python.rl.runtime.world_batch.adapter import _ScenarioLoaderRuntimeProxy
 
     proxy_class_members = vars(_ScenarioLoaderRuntimeProxy)
@@ -217,6 +219,7 @@ def test_scenario_loader_runtime_proxy_defines_every_protocol_method_directly() 
 
 
 def test_scenario_loader_runtime_proxy_signatures_match_protocol_exactly() -> None:
+    ensure_repo_imports()
     from python.rl.runtime.world_batch.adapter import _ScenarioLoaderRuntimeProxy
     from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
 
@@ -230,6 +233,7 @@ def test_scenario_loader_runtime_proxy_signatures_match_protocol_exactly() -> No
 
 
 def test_scenario_loader_runtime_proxy_satisfies_runtime_checkable_protocol() -> None:
+    ensure_repo_imports()
     from python.rl.runtime.world_batch.adapter import _ScenarioLoaderRuntimeProxy
     from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
 
@@ -240,6 +244,7 @@ def test_scenario_loader_runtime_proxy_satisfies_runtime_checkable_protocol() ->
 
 
 def test_scenario_loader_runtime_proxy_deliberately_omits_optional_methods() -> None:
+    ensure_repo_imports()
     from python.rl.runtime.world_batch.adapter import _ScenarioLoaderRuntimeProxy
     from python.tasking_contracts.common.runtime_contract import (
         SCENARIO_LOADER_RUNTIME_OPTIONAL_METHODS,

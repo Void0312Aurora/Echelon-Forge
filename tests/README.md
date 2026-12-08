@@ -23,8 +23,9 @@
   - Focused structural and behavioral guardrails (`build_system/`,
     `causal_runtime/`, `composition/`, `governance/`, `information_state/`,
     `mechanisms/`, `policy_execution/`, `runtime_contracts/`, `runtime_facade/`,
-    `runtime_profiles/`, `structural_boundaries/`, `tasking_contracts/`),
-    indexed by `tests/suites/architecture_guard_suite.json`.
+    `runtime_profiles/`, `structural_boundaries/`, `tasking_contracts/`).
+    Select the owning semantic directory or a focused file directly with pytest;
+    there is no separate architecture registration manifest.
   - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)
     for CI lane routing and local test commands.
 - `eval/`
@@ -54,9 +55,10 @@
   - Historical specs retained only for provenance belong under `archive/contracts/`, not this root.
 - `archive/`
   - Historical test assets retained for provenance only.
-  - These files are not active pytest or JSON contract coverage until moved back into a maintained test surface and added to the relevant matrix or suite.
+  - These files are not active pytest or JSON contract coverage until moved back into a maintained test surface and selected for execution.
 - `suites/`
-  - Checked-in `architecture_guard_suite.json` and `ci_lane_manifest.json`.
+  - `ci_lane_manifest.json` mirrors CI workflow/job and native CTest lane metadata;
+    it does not select or register all pytest tests.
   - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md).
 - `diagnostics/`
   - Temporary exploratory diagnostics only.
@@ -74,8 +76,7 @@ Standalone Python tests should now be the exception, not the default.
 Manual one-off probes should not live at the top level of `tests/`.
 If a file is primarily for human inspection rather than automated regression,
 prefer `tools/diagnostics/` for maintained diagnostics; legacy or manual probes
-kept only for reference should be deleted with a retirement-register line in
-`tools/README.md` (git history is the archive).
+kept only for reference should be deleted (git history is the archive).
 
 When a standalone test is needed, prefer:
 
@@ -163,34 +164,22 @@ cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.
 ```
 
 Pytest suite manifests may list directories, files, or pytest node IDs such as
-`tests/architecture/runtime_facade/test_runtime_escape_hatches.py::test_runtime_facade_escape_hatch_is_documented`.
+`tests/architecture/runtime_facade/test_runtime_facade_contract_boundaries.py::test_runtime_contract_headers_do_not_include_engine_headers`.
 Use node IDs when only a smoke-safe subset of a broad guard file should gate CI.
 CI smoke should prefer explicit files or node IDs over directory entries so new
 tests are promoted intentionally.
 
-Suite tiers:
-
-- `smoke`
-  - Fast, high-signal checks allowed to gate CI.
-- `focused`
-  - Small domain-oriented suites for local pre-merge checks and targeted ownership review.
-- `local`
-  - Developer-run suites that may be broader or more environment-sensitive than focused suites.
-- `manual`
-  - Human-invoked checks, diagnostics, or workflows that need judgment or special setup.
-- `nightly`
-  - Candidate long-running or broad regression coverage for scheduled automation after stabilization.
-
-`tests/suites/` previously hosted advisory governance matrices
-(`test_system_matrix.json`, `contract_system_matrix.json`) and a draft
-`focused_runtime_suite.json`. These have been removed: they were not wired into
-any runner or CI step, and their cross-file consistency was enforced by
-meta-tests rather than behavior. Current CI runs the maintained pytest smoke
-suite, C++ CTest smoke target, and the maintained JSON contract smoke suite.
-
 If a smoke path is moved during a refactor, update
-`tests/smoke/ci_smoke_suite.json` first. CI and top-level documentation should
-reference the suite runner instead of duplicating individual test-file paths.
+`tests/smoke/ci_smoke_suite.json`. CI smoke and top-level smoke commands should
+reference the suite runner instead of duplicating its individual test-file paths.
+Focused local checks use direct pytest selections, not another registry.
+
+Coverage uses direct pytest selections, independently of smoke membership;
+the existing `--suite` mode remains available. Retained reports must contain
+executed source lines, not merely tool output. See the
+[coverage evidence guide](../docs/engineering/testing_and_ci.md#4-retained-coverage-evidence)
+for the scheduled selection, instrumentation, empty-run failures, and local
+diagnostic options.
 
 ## Test System Audit
 
@@ -208,45 +197,45 @@ and oversized or literal-heavy tests. Treat the report as triage input:
 - `oversized_file`, `oversized_test_item`, `assert_heavy`, and `literal_heavy`
   usually point to snapshot-style tests that should be converted to smaller
   invariant checks or data contracts.
-- `source_scan_guard` belongs in architecture or governance tiers unless a
-  small node-ID smoke subset is explicitly promoted.
+- `source_scan_guard` identifies a structural check; run it from its owning
+  architecture directory unless a small node-ID smoke subset is explicitly selected.
 - `hidden_mixin_tests` and `mixin_wrapper_file` are allowed only when the wrapper
   makes collection clearer than direct test modules; otherwise prefer semantic
   `test_*.py` files with local helpers.
   `tests/runtime/air_combat/weapon_guidance_realism/` is the current documented
-  exception and remains local/focused until its package-level run is green.
+  exception and remains a focused local selection until its package-level
+  runtime expectations are reconciled.
 - `not_smoke_gated` is not automatically a defect. It means the file should be
-  deliberately assigned to smoke, focused, local, manual, or contract coverage
-  before being treated as maintained gate evidence.
+  treated as CI gate evidence only when an actual workflow or smoke selection
+  executes it; local ownership does not imply CI coverage.
 
-## Architecture Suite Governance
+## Tests, Checks, and Audits
 
-Architecture tests are split by execution intent, not just by directory name.
-Only cheap, high-signal guardrails should enter `tests/smoke/ci_smoke_suite.json`.
-Broad source scans, AST sweeps, release-package generation, retained-artifact
-checks, and source-admission workflows belong in `focused`, `local`, or
-`manual` tiers unless they are split into a small manifest-only smoke subset.
+- **Tests** assert runtime, adapter, or contract behavior in the owning capability
+  directory, using pytest, native CTest, or JSON contract runners as appropriate.
+- **Checks** assert source structure, dependency direction, generated-schema
+  freshness, or another engineering invariant. Architecture checks live in
+  `tests/architecture/<owner semantic directory>/` and run directly with pytest.
+- **Audits** summarize test-system or CI metadata for review. Retain
+  `tools/runners/audit_test_system.py` for triage and
+  `tools/runners/audit_ci_lanes.py` for workflow/lane consistency.
 
-When promoting an architecture guard, add the file or node ID to
-`tests/smoke/ci_smoke_suite.json`. The suite runner treats missing paths as
-hard failures, so moved architecture files must keep the manifest in lockstep.
-For node ID entries, the runner checks the base file path before handing the
-full node ID to pytest.
-
-### Architecture Guard Suite
-
-`tests/architecture/` holds structural and behavioral invariants an ordinary
-code change can break (C++ include direction, Python dependency boundaries,
-G4 world-truth isolation, stochastic-draw guards, DTO freshness, runtime facade
-and composition boundaries). The former `governance_audit_suite.json` tier and
-`governance_audit` pytest marker were retired in PR `#355`.
-
-Run all architecture guards via:
+These describe the purpose of a verification surface, not pytest marker tiers
+or a registration chain. Root pytest discovery stays `testpaths = ["tests"]`.
+For a focused architecture check, select its semantic owner:
 
 ```bash
 source tools/maintenance/cmo_env.sh
-cmo_python tools/runners/run_pytest_suite.py --suite tests/suites/architecture_guard_suite.json
+cmo_python -m pytest tests/architecture/information_state -q
+cmo_python -m pytest tests/architecture/runtime_facade -q
 ```
+
+Choose source-only or native setup for the selected tests. Only explicitly
+selected files or node IDs enter `tests/smoke/ci_smoke_suite.json`; the runner
+checks base-file existence before passing node IDs to pytest. Broad scans,
+package generation, and artifact/admission checks are focused local work unless
+a workflow explicitly executes them. The whole architecture tree is not a
+default CI gate.
 
 See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)
 for the five CI lanes and full local verification workflow.
@@ -310,8 +299,9 @@ docs only when traceability requires them. Filenames should stay semantic:
 prefer forms such as
 `test_<capability>_<contract|governance|admission|guardrails|validation|artifacts>.py`.
 
-Promotion into CI or focused suites should happen through suite manifests or
-node IDs. Do not create a new physical file just to make promotion or exclusion
+Promotion into CI should use explicit workflow selections or the maintained
+smoke manifests. Focused local runs select owner directories, files, or node IDs
+directly. Do not create a new physical file just to make promotion or exclusion
 easier.
 
 ## Naming Conventions

@@ -541,13 +541,6 @@ def test_generator_check_detects_stale_bytes_without_rewriting(tmp_path, monkeyp
     capsys.readouterr()
 
 
-def test_reference_test_is_registered_once_in_the_maintained_architecture_manifest():
-    manifest = json.loads(
-        (ROOT / "tests/suites/architecture_guard_suite.json").read_text(encoding="utf-8")
-    )
-    assert manifest["paths"].count("tests/architecture/mechanisms/test_reference_physics.py") == 1
-
-
 def _qualification_owner_snapshots(graph):
     # Deliberately synthetic shape tests. The binding test separately consumes
     # the real native catalog; these values never claim runtime evidence.

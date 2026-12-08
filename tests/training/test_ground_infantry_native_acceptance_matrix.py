@@ -12,6 +12,10 @@ from dataclasses import replace
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.ground.acceptance_matrix import (
     CONTRACT_BLOCKED_STEP_LIMIT,
     CONTRACT_GOAL_RADIUS_M,

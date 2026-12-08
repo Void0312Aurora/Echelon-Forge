@@ -121,6 +121,9 @@ def test_transition_register_is_bounded() -> None:
 def test_scripted_opponent_has_a_scenario_owner_and_legacy_export_is_identity_preserving(
   inventory: Inventory,
 ) -> None:
+  from python.runtime_bootstrap import ensure_repo_imports
+
+  ensure_repo_imports()
   from examples.agents import RedScriptedAgent as legacy_red_scripted_agent
   from python.scenario.runtime import RedScriptedAgent as scenario_red_scripted_agent
 

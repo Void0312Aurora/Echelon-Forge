@@ -109,9 +109,8 @@ cmo_python tools/eval/policy_execution_eval.py \
 
 ```bash
 cmo_python tools/diagnostics/benchmark.py --family world_batch_vec_env --n-envs 8 --steps 128
-cmo_python tools/runners/run_pytest_suite.py --suite tests/suites/architecture_guard_suite.json
+cmo_python -m pytest tests/architecture/information_state -q
 cmo_python tools/runners/audit_ci_lanes.py
-cmo_python tools/runners/audit_test_authority.py
 ```
 
 ## Repository Map

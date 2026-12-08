@@ -8,6 +8,6 @@
 
 - **[架构总览](overview.md)** — 当前分层架构、双入口路线（`facade_batch` 与 `world_batch`）及自动化架构守卫。
 - **[技术标准与 ADR 索引](standards/README.md)** — 现行技术契约与架构决策记录（`#229`、`#236`、`#237`、`#238`、`#239`、`#251`）。
-- **[G4 真值泄漏清单](reference/t8_g4_truth_leak_inventory.zh.md)**（[English](reference/t8_g4_truth_leak_inventory.md)）— 由 `tests/architecture/information_state/test_g4_inventory_consistency.py` 持续校验的观测视图只读面清单。
+- **[G4 真值泄漏清单](reference/g4_truth_leak_inventory.zh.md)**（[English](reference/g4_truth_leak_inventory.md)）— 参考清单文档，而非活跃门禁；仅针对代码的观测视图导出检查位于 `tests/architecture/information_state/test_observation_view_exports.py`。
 
 历史架构过程记录（`work/`）、日期评审包（`reviews/`）以及影子宿主/账本壳层已于 2026-12 清理（PR `#355`–`#358`），需要追溯时可通过 `git log` 查看。

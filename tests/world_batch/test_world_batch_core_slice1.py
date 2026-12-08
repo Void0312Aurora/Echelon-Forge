@@ -14,6 +14,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
 from python.rl.runtime.world_batch.core import WorldBatchCore
 
 
