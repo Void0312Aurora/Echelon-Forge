@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import ast
 from pathlib import Path
 
@@ -10,6 +12,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 POLICY_CONTRACTS = REPO_ROOT / "src" / "runtime" / "contracts" / "policy_contracts.h"
 FACADE_TYPES = REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_types.h"
 AGENT_SHIM = REPO_ROOT / "python" / "tasking_contracts" / "common" / "agent_contracts.py"
+
+
+pytestmark = pytest.mark.static_check
 
 
 def _runtime_python_sources() -> list[Path]:

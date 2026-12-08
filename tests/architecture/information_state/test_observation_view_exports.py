@@ -6,6 +6,8 @@ prose inventories are documentation rather than an executable test authority.
 
 from __future__ import annotations
 
+import pytest
+
 import ast
 from pathlib import Path
 
@@ -59,6 +61,7 @@ def _declaration_constants_present(source: str) -> set[str]:
     return present
 
 
+@pytest.mark.static_check
 def test_observation_view_all_matches_its_implementation() -> None:
     source = _module_path(_VIEW_OWNER_DOTTED).read_text(encoding="utf-8")
     exported = set(_module_all(source))

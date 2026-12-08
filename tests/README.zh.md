@@ -93,9 +93,7 @@
 
 `tools/runners/run_scenario_contract.py` 直接选择文件、目录或 suite；空选集、失效路径或任一失败均非零退出。目录位置不代表经过校准的物理验收边界。
 
-这种执行行为不同于契约本身希望表达的语义层级。`gating`、`frozen`、`supplemental`、`diagnostic` 和 `archive` 等层级仍需要 metadata 或 manifest 承接，runner 才能按不同 failure policy 执行。在该层落地前，路径位置和 README 文本只是文档说明；它们不会软化已选 batch 的失败。
-
-对于 `unit/kernel` 契约，当前应明确区分稳定 gate 检查与 diagnostic/supplemental realism scan。`--spec tests/contracts/unit/kernel` 选择 目前会 glob 全部 `tests/contracts/unit/kernel/*.json`，因此被选中的诊断扫描在操作上仍会 hard-fail。不要把这解读为已校准的验收决策；只有在 metadata/manifest 中明确 ownership 和 failure policy 后，扫描才应提升为 gate。
+选集直接决定哪些断言必须完成；需要更窄的稳定回归时显式选择文件。诊断扫描的执行结果不等于经过校准的物理验收。
 
 ## 如何运行
 
@@ -298,3 +296,5 @@ cmo_python -m pytest tests/architecture/runtime_facade -q
   - 由虚拟观察和加载器阶段驱动的包装器/控制器交接契约。
 - `tests/contracts/unit/world_model/`
   - 用于离线或模仿学习支持代码的回放/数据集契约。
+
+仓库静态约束使用 `static_check`；行为 smoke 可传 `--pytest-args -m "not static_check"`。release workflow 显式列出无 native 的静态选集并单独生成 JUnit。marker 筛选发生在导入后，本身不提供 native 隔离。

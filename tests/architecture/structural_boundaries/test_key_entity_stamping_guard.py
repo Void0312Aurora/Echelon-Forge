@@ -20,6 +20,8 @@ literals are ignored.
 
 from __future__ import annotations
 
+import pytest
+
 import re
 import textwrap
 from pathlib import Path
@@ -77,6 +79,7 @@ def _key_entity_writers(root: Path) -> dict[str, bool]:
   return writers
 
 
+@pytest.mark.static_check
 def test_key_entity_is_written_only_by_admitted_stamped_creation_paths() -> None:
   writers = _key_entity_writers(REPO_ROOT)
   assert set(writers) == ADMITTED_KEY_ENTITY_CREATION_FILES, (

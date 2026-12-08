@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import re
 from pathlib import Path
 
@@ -9,6 +11,9 @@ from tests.support.xmacro_text import expand_header_field_incs
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DTO_HEADER = REPO_ROOT / "src" / "runtime" / "contracts" / "runtime_dto_contracts.h"
 FACADE_TYPES = REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_types.h"
+
+
+pytestmark = pytest.mark.static_check
 
 
 def _text(path: Path) -> str:

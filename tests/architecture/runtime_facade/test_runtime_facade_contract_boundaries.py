@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import pytest
+
 import re
 
 from tests.architecture.runtime_facade.helpers import *
 from tests.support.xmacro_text import expand_header_field_incs
+
+
+pytestmark = pytest.mark.static_check
 
 
 def test_runtime_contract_headers_do_not_include_engine_headers() -> None:

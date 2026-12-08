@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -41,6 +43,7 @@ def _inputs() -> tuple[dict, ...]:
   )
 
 
+@pytest.mark.static_check
 def test_default_evidence_fixture_schema_and_generated_header_are_fresh() -> None:
   actual = _read("default_runtime_composition_evidence.v1.json")
   expected = evidence.build_evidence(*_inputs())

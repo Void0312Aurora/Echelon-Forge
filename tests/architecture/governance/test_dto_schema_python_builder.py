@@ -116,6 +116,7 @@ def test_mixed_schema_assigner_skips_readonly_fields() -> None:
   assert dto.gamma == 1.0
 
 
+@pytest.mark.static_check
 def test_checked_in_builders_are_exactly_the_whitelist() -> None:
   """The generated package holds one builder per whitelisted schema, no more.
 
@@ -147,6 +148,7 @@ def test_checked_in_builders_are_exactly_the_whitelist() -> None:
   }
 
 
+@pytest.mark.static_check
 def test_whitelisted_builders_match_schema_writability() -> None:
   from tools.maintenance.dto_schema import python_builder
   from tools.maintenance.dto_schema.generate import load_schemas
@@ -174,6 +176,7 @@ def test_whitelisted_builders_match_schema_writability() -> None:
     assert hasattr(module, "assign_from_object") == bool(writable)
 
 
+@pytest.mark.static_check
 def test_products_schemas_stay_all_readonly() -> None:
   """Read-only coverage is a property of the schemas, not of builder files.
 

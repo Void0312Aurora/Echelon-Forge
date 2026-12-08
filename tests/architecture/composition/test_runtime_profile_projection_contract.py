@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -36,6 +38,7 @@ def _inputs() -> tuple[dict, dict, dict, dict]:
   )
 
 
+@pytest.mark.static_check
 def test_default_profile_projection_fixture_is_owner_derived_and_fresh() -> None:
   request, lock, requested, resolved = _inputs()
   expected = profile.build_profile_projection(request, lock, requested, resolved)

@@ -330,3 +330,5 @@ easier.
   - Wrapper/controller handoff contracts driven by dummy observations and loader phases.
 - `tests/contracts/unit/world_model/`
   - Replay/dataset contracts for offline or imitation-learning support code.
+
+Static repository checks use `static_check`; use `--pytest-args -m "not static_check"` for behavior-only smoke. The release workflow lists the native-independent static selection explicitly and writes a separate JUnit report. Marker filtering alone does not prevent native imports.

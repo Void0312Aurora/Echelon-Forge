@@ -10,6 +10,8 @@ produces. Regenerate via
 
 from __future__ import annotations
 
+import pytest
+
 from functools import cache
 import json
 from pathlib import Path
@@ -103,7 +105,8 @@ def _run_generator(*args: str) -> subprocess.CompletedProcess[str]:
   )
 
 
-def test_cooperative_flight_matrix_outputs_are_fresh_and_registered(tmp_path: Path) -> None:
+@pytest.mark.static_check
+def test_cooperative_flight_matrix_outputs_are_fresh_and_registered() -> None:
   expected_config_bases = _config_base_ids()
   check_result = _run_generator("--check")
   assert check_result.returncode == 0, (
@@ -158,6 +161,8 @@ def test_cooperative_flight_matrix_outputs_are_fresh_and_registered(tmp_path: Pa
     "same files; register new entries instead of adding unmanaged configs"
   )
 
+
+def test_cooperative_generator_detects_stale_output_without_rewriting(tmp_path: Path) -> None:
   isolated_root = tmp_path / "checkout"
   for path in EXPECTED_OUTPUTS:
     source = REPO_ROOT / path
