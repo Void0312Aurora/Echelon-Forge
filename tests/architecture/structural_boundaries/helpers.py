@@ -6,48 +6,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CMAKE_LISTS = REPO_ROOT / "CMakeLists.txt"
-WINDOW_COORDINATOR = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "facade"
-  / "runtime_window_coordinator.h"
-)
-WINDOW_COORDINATOR_HELPERS = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "facade"
-  / "runtime_window_coordinator_helpers.h"
-)
-WINDOW_COORDINATOR_SELECTION_HELPERS = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "facade"
-  / "runtime_window_coordinator_selection_helpers.h"
-)
-WINDOW_COORDINATOR_CALLBACK_HELPERS = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "facade"
-  / "runtime_window_coordinator_callback_helpers.h"
-)
-WINDOW_COORDINATOR_CADENCE_TRACE_HELPERS = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "facade"
-  / "runtime_window_coordinator_cadence_trace_helpers.h"
-)
-WINDOW_COORDINATOR_EXECUTION_HELPERS = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "facade"
-  / "runtime_window_coordinator_execution_helpers.h"
-)
 SIMULATION_KERNEL_SYSTEMS = (
   REPO_ROOT
   / "src"
@@ -61,13 +19,6 @@ SIMULATION_KERNEL_HEADER = (
   / "core"
   / "engine"
   / "simulation_kernel.h"
-)
-ENGAGEMENT_EVENT_TYPES = (
-  REPO_ROOT
-  / "src"
-  / "core"
-  / "engine"
-  / "engagement_event_types.h"
 )
 SIMULATION_KERNEL_CPP = (
   REPO_ROOT
@@ -146,28 +97,6 @@ WEAPON_RELEASE_DAMAGE_BRIDGE = (
   / "interfaces"
   / "weapon_release_damage_bridge.h"
 )
-PILOT_WEAPON_RELEASE_SYSTEM = (
-  REPO_ROOT
-  / "src"
-  / "systems"
-  / "combat"
-  / "pilot_weapon_release_system.h"
-)
-NAVAL_MISSION_WEAPON_RELEASE_SYSTEM = (
-  REPO_ROOT
-  / "src"
-  / "systems"
-  / "domains"
-  / "naval"
-  / "naval_mission_weapon_release_system.h"
-)
-BINDINGS_CORE = (
-  REPO_ROOT
-  / "src"
-  / "interfaces"
-  / "python"
-  / "bindings_core.cpp"
-)
 BINDINGS_DIR = REPO_ROOT / "src" / "interfaces" / "python"
 DEFAULT_EFFECTS_MODEL = (
   REPO_ROOT
@@ -189,22 +118,6 @@ GENERIC_LOGISTICS_SYSTEM = (
   / "systems"
   / "systems"
   / "logistics_system.h"
-)
-NAVAL_LOGISTICS_SYSTEM = (
-  REPO_ROOT
-  / "src"
-  / "systems"
-  / "domains"
-  / "naval"
-  / "naval_logistics_system.h"
-)
-NAVAL_SENSOR_MARITIME_ADAPTER = (
-  REPO_ROOT
-  / "src"
-  / "models"
-  / "domains"
-  / "naval"
-  / "naval_sensor_maritime_adapter.h"
 )
 DEFAULT_EFFECTS_LEGACY_DETAIL = (
   REPO_ROOT
@@ -333,42 +246,7 @@ DOMAIN_SEPARATION_RETIRED_INCLUDE_STRINGS = (
   '#include "models/weapons/detail/default_effects_air_platform_resolution_detail.inc"',
   '#include "models/weapons/detail/default_effects_air_platform_resolution_detail.h"',
 )
-WINDOW_COORDINATOR_MAIN_MARKERS = {
-  "classify_runtime_window_inputs(",
-  "execute_runtime_window(",
-  "enumerate_maintained_stage_node_manifests()",
-}
 
-WINDOW_COORDINATOR_HELPER_MARKERS = {
-  "kRuntimeWindowBarrierInputInjection",
-  "kRuntimeWindowBarrierWindowCommit",
-  "kRuntimeWindowBarrierExport",
-  "runtime_window_default_selected_slice_cadence_config()",
-  "runtime_window_has_selected_barrier_order(",
-}
-
-WINDOW_COORDINATOR_SELECTION_HELPER_MARKERS = {
-  "resolve_runtime_window_observation_request(",
-  "resolve_runtime_window_engagement_request(",
-  "runtime_window_pick_primary_trigger_request(",
-}
-
-WINDOW_COORDINATOR_CALLBACK_HELPER_MARKERS = {
-  "runtime_window_collect_missing_export_callbacks(",
-  "runtime_window_export_snapshot_evidence(",
-}
-
-WINDOW_COORDINATOR_CADENCE_TRACE_HELPER_MARKERS = {
-  "runtime_window_preferred_cadence_trace_record(",
-  "build_runtime_window_cadence_trace(",
-  "runtime_window_append_export_cadence_trace(",
-}
-
-WINDOW_COORDINATOR_EXECUTION_HELPER_MARKERS = {
-  "runtime_window_fire_control_launch_record(",
-  "runtime_window_effects_damage_record(",
-  "runtime_window_observation_export_record(",
-}
 
 BINDINGS_DIAGNOSTICS_ALLOWLIST = {
   "get_sensor_debug_view",
@@ -450,7 +328,6 @@ AIR_CONTROL_RESOLUTION = (
   / "control_input_resolution.h"
 )
 
-WINDOW_COORDINATOR_CLOSURE_BLOCKING_MAX_LINES = 1000
 INLINE_REGISTERED_SYSTEM_PATTERN = re.compile(
   r'ecs\.system<[^>]+>\("([^"]+)"\)\s*\n\s*\.kind\(flecs::(OnUpdate|PreUpdate)\)'
 )
@@ -460,7 +337,6 @@ EFFECTS_DAMAGE_RECORDER_SIGNATURE_PATTERN = re.compile(
   r"(?P<name>record_effects_damage_event(?:_legacy)?)\s*"
   r"\((?P<params>[^)]*)\)"
 )
-DEBUG_DAMAGE_DTO_BUILDER_SIGNATURE = "build_debug_effects_damage_event_record("
 DEBUG_DAMAGE_DTO_CALLER_SIGNATURES = (
   "bool SimulationKernel::debug_apply_proximity_hit(",
   "bool SimulationKernel::debug_apply_local_proximity_hit(",
@@ -493,17 +369,6 @@ def _maintained_source_texts() -> list[tuple[Path, str]]:
       if path.is_file() and path.suffix in suffixes
     )
   return [(path, _text(path)) for path in sorted(files)]
-
-
-def _line_count(path: Path) -> int:
-  return sum(1 for _ in path.open(encoding="utf-8"))
-
-
-def _has_inline_definition(text: str, function_name: str) -> bool:
-  pattern = re.compile(
-    rf"\binline\b[\s\S]{{0,240}}?\b{re.escape(function_name)}\s*\("
-  )
-  return pattern.search(text) is not None
 
 
 def _normalized_cpp_parameters(parameters: str) -> str:
@@ -612,10 +477,6 @@ def bindings_core_text() -> str:
 
 def bindings_runtime_text() -> str:
   return _binding_surface_text("bindings_runtime", "bindings_runtime_detail.h")
-
-
-def bindings_command_text() -> str:
-  return _binding_surface_text("bindings_command", "bindings_command_detail.h")
 
 
 def _diagnostics_introspection_text(text: str) -> str:

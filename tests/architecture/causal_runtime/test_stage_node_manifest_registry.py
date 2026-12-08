@@ -2,17 +2,11 @@ from __future__ import annotations
 
 import textwrap
 
-from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
-
-HEADER = REPO_ROOT / "src" / "runtime" / "contracts" / "stage_node_manifest_registry.h"
+from tests.architecture.helpers import compile_cpp_snippet
 
 
 def _compile_and_run(source: str):
   return compile_cpp_snippet(source, binary_prefix="causal_stage_node_manifest")
-
-
-def test_stage_node_manifest_registry_header_exists_in_runtime_contracts() -> None:
-  assert HEADER.is_file()
 
 
 def test_registry_seed_enumerates_required_maintained_node_ids() -> None:

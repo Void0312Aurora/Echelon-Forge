@@ -17,16 +17,12 @@ const authorityVectors = [
   JSON.parse(readFileSync(new URL('../../../tests/architecture/composition/fixtures/authority_state_checkpoint.v1.json', import.meta.url), 'utf8')),
 ];
 
-test('authority vector is byte and digest stable in Cordis lane', () => {
-  assert.equal(canonicalAuthorityJson(JSON.parse(vector.canonical_payload_bytes)), vector.canonical_payload_bytes);
-  assert.equal(authorityDigestHex(vector.domain, vector.media_type, vector.canonical_payload_bytes), vector.payload_sha256);
-  assert.deepEqual(parseCanonicalAuthorityJson(Buffer.from(vector.canonical_payload_bytes)), JSON.parse(vector.canonical_payload_bytes));
-});
 
 test('Cordis consumes every checked-in authority vector without reserialization', () => {
   for (const candidate of authorityVectors) {
     assert.equal(canonicalAuthorityJson(JSON.parse(candidate.canonical_payload_bytes)), candidate.canonical_payload_bytes);
     assert.equal(authorityDigestHex(candidate.domain, candidate.media_type, candidate.canonical_payload_bytes), candidate.payload_sha256);
+    assert.deepEqual(parseCanonicalAuthorityJson(Buffer.from(candidate.canonical_payload_bytes)), JSON.parse(candidate.canonical_payload_bytes));
     assert.equal(JSON.stringify(JSON.parse(candidate.envelope_json)), candidate.envelope_json);
   }
 });

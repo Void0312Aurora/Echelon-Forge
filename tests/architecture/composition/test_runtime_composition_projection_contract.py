@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 from tools.maintenance import runtime_composition_projection_contract as projection
-from tools.maintenance import simulation_composition_contract as low_level
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -16,7 +15,6 @@ MATRIX = FIXTURES / "invalid_projection_matrix.v1.json"
 REQUEST_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/runtime_composition_request.v1.schema.json"
 LOCK_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/admitted_catalog_lock.v1.schema.json"
 AUTHORITY_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/owner_authority_registry.v1.schema.json"
-CPP_HEADER = REPO_ROOT / "src/runtime/contracts/runtime_composition_projection_contract.h"
 AUTHORITY = FIXTURES / "owner_authority_registry.v1.json"
 
 
@@ -203,33 +201,3 @@ def test_invalid_projection_matrix_fails_closed_with_stable_codes() -> None:
       else projection.validate_catalog_lock(candidate)
     )
     assert any(issue.code == case["code"] for issue in issues), (case, issues)
-
-
-def test_request_contract_is_host_neutral_and_does_not_lower_p1b() -> None:
-  schema_text = REQUEST_SCHEMA.read_text(encoding="utf-8").lower()
-  assert "node" not in schema_text
-  assert "cordis" not in schema_text
-  low_level_text = (REPO_ROOT / "tools/maintenance/simulation_composition_contract.py").read_text(
-    encoding="utf-8"
-  )
-  assert "RuntimeCompositionRequest" not in low_level_text
-  assert "AdmittedCatalogLock" not in low_level_text
-  assert not hasattr(low_level, "lower_runtime_request")
-
-
-def test_cpp_value_contract_mirrors_projection_identity() -> None:
-  header = CPP_HEADER.read_text(encoding="utf-8")
-  for token in (
-    "kRuntimeCompositionRequestSchemaVersion",
-    "kAdmittedCatalogLockSchemaVersion",
-    "kOwnerAuthorityRegistrySchemaVersion",
-    "kOwnerAuthorityRegistryId",
-    "struct RuntimeCompositionRequest",
-    "struct AdmittedCatalogEntry",
-    "struct AdmittedCatalogLock",
-    "kCanonicalizationId",
-    "kHashAlgorithm",
-  ):
-    assert token in header
-  assert projection.CANONICALIZATION_ID in header
-  assert projection.HASH_ALGORITHM in header

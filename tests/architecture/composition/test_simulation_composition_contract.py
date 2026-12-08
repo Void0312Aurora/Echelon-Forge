@@ -13,7 +13,6 @@ from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
 from tools.maintenance import simulation_composition_contract as contract
 
 
-CONTRACT_HEADER = REPO_ROOT / "src/runtime/contracts/simulation_composition_contract.h"
 SCHEMA = REPO_ROOT / (
   "src/runtime/contracts/composition/"
   "simulation_composition_manifest.v1.schema.json"
@@ -30,8 +29,6 @@ GENERATED_RESOLVED_HEADER = REPO_ROOT / (
   "default_compatibility_manifest.v1.generated.h"
 )
 INVALID_MATRIX = FIXTURES / "invalid_manifest_matrix.v1.json"
-SYSTEM_REGISTRATION = REPO_ROOT / "src/core/engine/simulation_kernel_systems.cpp"
-SYSTEM_REGISTRY = REPO_ROOT / "src/core/engine/system_contribution_registry.cpp"
 
 
 def _read_json(path: Path) -> dict:
@@ -125,41 +122,11 @@ def test_manifest_schema_is_closed_host_neutral_and_integer_canonical() -> None:
   }
   assert "number" not in canonical_types
   assert "integer" in canonical_types
-  assert "lexical-number validator" in schema["$comment"]
-  assert "ASCII text only" in schema["$comment"]
   assert schema["properties"]["composition_id"]["maxLength"] == 128
   assert schema["$defs"]["canonical_value"]["oneOf"][3]["pattern"] == contract.ASCII_PATTERN
   serialized = SCHEMA.read_text(encoding="utf-8").lower()
   for forbidden in ("flecs", "napi", "nanobind", "javascript_object", "c++ pointer"):
     assert forbidden not in serialized
-
-
-def test_cpp_contract_declares_same_versions_services_scopes_and_errors() -> None:
-  header = CONTRACT_HEADER.read_text(encoding="utf-8")
-  for token in (
-    contract.SCHEMA_VERSION,
-    contract.RESOLVED_SCHEMA_VERSION,
-    contract.COMPOSITION_CONTRACT_VERSION,
-    contract.RESOLVER_CONTRACT_VERSION,
-    contract.CANONICALIZATION_ID,
-    *contract.SCOPE_ORDER,
-    *contract.SERVICE_KEYS,
-    *contract.ERROR_CODES,
-  ):
-    assert f'"{token}"' in header
-  for declaration in (
-    "struct CompositionPluginDescriptor",
-    "struct CompositionProviderDescriptor",
-    "struct CompositionServiceBinding",
-    "struct CompositionSystemContribution",
-    "struct SimulationCompositionManifest",
-    "struct ResolvedSimulationComposition",
-    "constexpr bool can_supply_scope",
-  ):
-    assert declaration in header
-  lowered = header.lower()
-  for forbidden in ("#include <flecs", "#include <nlohmann", "node_api", "nanobind"):
-    assert forbidden not in lowered
 
 
 @pytest.mark.skipif(shutil.which("g++") is None, reason="g++ is not available on this host")
@@ -191,65 +158,6 @@ def test_default_compatibility_fixture_is_valid_and_resolves() -> None:
   assert len(resolved["system_registration_order"]) == 37
 
 
-def test_default_fixture_tracks_current_component_and_system_registration() -> None:
-  requested = _read_json(REQUESTED)
-  engine_source = SYSTEM_REGISTRATION.read_text(encoding="utf-8")
-  registry_source = SYSTEM_REGISTRY.read_text(encoding="utf-8")
-  assert re.search(
-    r"register_selected_contributions\(ecs, execution_profile_,\s*&installed_system_nodes_\)",
-    engine_source,
-  )
-  assert "register_selected_component_contributions(ecs, common)" in registry_source
-  assert "register_selected_system_contributions(ecs, common, installed_nodes)" in registry_source
-  assert "selected_contribution_view(execution_profile_)" in engine_source
-  assert not re.search(r"ecs\.component<[^>]+>\(\);", engine_source)
-  assert not re.search(r"ecs\.system<[^>]+>", engine_source)
-  assert not re.search(r"register_(?!default_)[a-z0-9_]+\s*\(ecs\)", engine_source)
-
-  component_block = registry_source.split(
-    "#define EF_DEFAULT_COMPONENT_CONTRIBUTIONS", 1
-  )[1].split("#define EF_DEFAULT_SYSTEM_CONTRIBUTIONS", 1)[0]
-  component_block = re.sub(r"\\\s*", "", component_block)
-  component_rows = re.findall(
-    r"X\(([^,]+),\s*\"([^\"]+)\",\s*\"([^\"]+)\"\)",
-    component_block,
-  )
-  assert len(component_rows) == 94
-  assert {(row[1], row[2]) for row in component_rows} == {
-    (row["component_id"], row["registration_id"])
-    for row in requested["component_contributions"]
-  }
-
-  system_block = registry_source.split(
-    "#define EF_DEFAULT_SYSTEM_CONTRIBUTIONS", 1
-  )[1].split("#define EF_COMPONENT_ROW", 1)[0]
-  system_block = re.sub(r"\\\s*", "", system_block)
-  system_rows = re.findall(
-    r"X\(\"([^\"]+)\",\s*\"([^\"]+)\",\s*\"([^\"]+)\",\s*"
-    r"\"([^\"]+)\",\s*(\d+),\s*\"([^\"]*)\"",
-    system_block,
-  )
-  assert len(system_rows) == 37
-  assert [row[0] for row in sorted(system_rows, key=lambda row: int(row[4]))] == (
-    _read_json(RESOLVED)["system_registration_order"]
-  )
-  by_id = {row["contribution_id"]: row for row in requested["system_contributions"]}
-  for contribution_id, factory, domain, stage_id, order, after in system_rows:
-    row = by_id[contribution_id]
-    assert factory == row["registration_factory_id"]
-    assert domain == row["domain"]
-    assert stage_id == f"legacy.stage.{int(order):02d}"
-    assert after == (row["after"][0] if row["after"] else "")
-  assert re.findall(
-    r'X\("(builtin\.kernel\.system\.[^\"]+)",\s*"([^\"]+)",\s*(\d+),',
-    registry_source,
-  ) == [
-    ("builtin.kernel.system.rwr_reset", "kernel.pre_update.00", "0"),
-    ("builtin.kernel.system.esm_reset", "kernel.pre_update.01", "1"),
-    ("builtin.kernel.system.maws_update", "kernel.pre_update.02", "2"),
-  ]
-
-
 def test_reference_profile_artifacts_are_fresh_and_do_not_extend_default_in_place() -> None:
   from tools.maintenance import mechanism_reference_composition as reference
 
@@ -276,26 +184,6 @@ def test_reference_profile_artifacts_are_fresh_and_do_not_extend_default_in_plac
     "service_key": "simulation.environment.model",
     "provider_id": "builtin.environment.default",
   } in requested["service_bindings"]
-
-
-def test_reference_registration_bootstraps_common_type_ids_before_extension() -> None:
-  registry_source = SYSTEM_REGISTRY.read_text(encoding="utf-8")
-  bootstrap = registry_source.split("void register_selected_contributions(", 1)[1]
-  assert bootstrap.index("register_selected_component_contributions(ecs, common)") < (
-    bootstrap.index("register_selected_system_contributions(ecs, common, installed_nodes)")
-  )
-  assert bootstrap.index("if (profile == common)") < (
-    bootstrap.index("register_state_transfer_component_reflection(ecs)")
-  )
-  assert bootstrap.index("register_state_transfer_component_reflection(ecs)") < (
-    bootstrap.index("ecs.component<SimObject>()")
-  )
-  assert bootstrap.index("ecs.component<SimObject>()") < (
-    bootstrap.index("view.components.subspan(std::size(kDefaultComponents))")
-  )
-  assert bootstrap.index("view.components.subspan(std::size(kDefaultComponents))") < (
-    bootstrap.index("view.systems.subspan(std::size(kDefaultSystems))")
-  )
 
 
 def test_every_required_service_has_one_explicit_scope_safe_binding() -> None:

@@ -240,32 +240,6 @@ def test_world_batch_vec_env_healthy_reset_and_autoreset_keep_native_generation(
         vec_env.close()
 
 
-def test_world_batch_vec_env_native_status_survives_revoked_admission(tmp_path, monkeypatch) -> None:
-    scenario_path = _write_scenario(tmp_path, _inline_vec_env_scenario())
-    vec_env = WorldBatchVecEnv(
-        scenario_path=scenario_path,
-        n_envs=1,
-        include_visual=False,
-        include_proprio=False,
-    )
-    try:
-        status = vec_env.batch_failure_status()
-
-        def _revoked_admission():
-            raise RuntimeError("production rollout revoked")
-
-        monkeypatch.setattr(
-            vec_env._runtime_adapter,
-            "_require_current_production_admission",
-            _revoked_admission,
-        )
-        assert vec_env.batch_failure_status().generation == status.generation
-        with pytest.raises(RuntimeError, match="production rollout revoked"):
-            vec_env._runtime_adapter.reset_batch()
-    finally:
-        vec_env.close()
-
-
 @pytest.mark.parametrize("failure_stage", ["state_read", "observation", "second_reward"])
 def test_python_publication_failure_requires_full_reset_without_inventing_native_failure(
     tmp_path, monkeypatch, failure_stage

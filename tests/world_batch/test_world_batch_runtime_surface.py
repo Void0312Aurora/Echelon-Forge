@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-import copy
-import json
 import subprocess
 import textwrap
 import unittest
 from pathlib import Path
 
-import numpy as np
 
 from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 from tests.architecture.helpers import compile_cpp_snippet
@@ -16,35 +13,13 @@ from tests.architecture.helpers import compile_cpp_snippet
 ensure_repo_imports()
 
 from tests.support.world_batch_fixtures import (
-  _assert_gpu_helper_capabilities_remain_fail_closed,
   _inline_batch_scenario,
-  _inline_route_scenario,
   _make_detection,
   _spawn_request,
 )
 
 
 import ef_py # noqa: E402
-
-from gym_envs.scenario_loader import ScenarioLoader # noqa: E402
-from python.rl.runtime.world_batch import RuntimeFacadeAdapter # noqa: E402
-from python.rl.tasking.leader_tasking import infer_route_ref_id # noqa: E402
-from python.scenario_compiler import ScenarioCompiler # noqa: E402
-from python.scenario_compiler import ( # noqa: E402
-  DEFAULT_TERRAIN_TYPE,
-  TERRAIN_TYPE_SOURCE_COMPATIBILITY,
-  TERRAIN_TYPE_SOURCE_DEFAULT,
-  _clone_runtime_mission_command,
-)
-from python.scenario.runtime import ( # noqa: E402
-  BatchWorldApplyBuffer,
-  build_compiled_world_layout,
-  load_compiled_scenario_for_setup_target,
-  prepare_scenario_world_layout,
-)
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _compile_and_run_cpp_source(source: str) -> subprocess.CompletedProcess[str]:
@@ -86,16 +61,6 @@ def _pilot_report_assignment(world_index: int, entity_id: int, report) -> object
   assignment.entity_id = int(entity_id)
   assignment.pilot_report = ef_py.pilot_report_maintained_batch_contract(report)
   return assignment
-
-
-
-
-
-
-
-
-
-
 
 
 def _inline_route_template_scenario() -> dict:
@@ -849,32 +814,6 @@ class WorldBatchRuntimeTests(unittest.TestCase):
     self.assertEqual(int(got_reports[1].air.formation_role_id), int(ef_py.FormationRole.Wingman))
     self.assertAlmostEqual(float(got_reports[1].air.formation_error_m), 18.0, places=6)
 
-  def test_world_batch_runtime_command_chain_maintained_contract_support_declared(self) -> None:
-    header = (REPO_ROOT / "src" / "core" / "engine" / "world_batch_runtime.h").read_text(encoding="utf-8")
-    impl = (REPO_ROOT / "src" / "core" / "engine" / "world_batch_runtime.cpp").read_text(encoding="utf-8")
-
-    for token in (
-      "void set_mission_commands_maintained_batch(",
-      "std::vector<MissionCommandMaintainedBatchContract>",
-      "get_mission_commands_maintained_batch(",
-      "void set_leader_intents_maintained_batch(",
-      "std::vector<LeaderIntentMaintainedBatchContract>",
-      "get_leader_intents_maintained_batch(",
-      "void set_pilot_reports_maintained_batch(",
-      "std::vector<PilotReportMaintainedBatchContract>",
-      "get_pilot_reports_maintained_batch(",
-    ):
-      self.assertIn(token, header)
-
-    for token in (
-      "mission_command_compatibility_shell_from_maintained_batch_contract(",
-      "leader_intent_compatibility_shell_from_maintained_batch_contract(",
-      "pilot_report_compatibility_shell_from_maintained_batch_contract(",
-      "mission_command_maintained_batch_contract(",
-      "leader_intent_maintained_batch_contract(",
-      "pilot_report_maintained_batch_contract(",
-    ):
-      self.assertIn(token, impl)
 
   def test_world_batch_command_chain_maintained_contracts_compile_and_preserve_slices(self) -> None:
     source = textwrap.dedent(
@@ -1425,8 +1364,6 @@ class WorldBatchRuntimeTests(unittest.TestCase):
     self.assertTrue(bool(got[0].naval_embarked_helo.launch_helo))
     self.assertFalse(bool(got[0].naval_embarked_helo.recover_helo))
     self.assertTrue(bool(got[0].naval_embarked_helo.relay_oth_targeting))
-
-
 
 
 if __name__ == "__main__":

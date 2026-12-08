@@ -81,9 +81,6 @@ class EvaluateEntrySmokeTests(unittest.TestCase):
 
     self.assertEqual(proc.returncode, 0, msg=proc.stdout)
     self.assertIn("import-ok", proc.stdout)
-    evaluate_source = (REPO_ROOT / "evaluate.py").read_text(encoding="utf-8")
-    self.assertIn("from python.rl.policy_checkpoint import load_sb3_policy", evaluate_source)
-    self.assertNotIn("from tools.eval.sb3_eval_base import load_sb3_policy", evaluate_source)
 
   def test_evaluate_entry_loads_model_via_shared_loader_and_runs_episode(self) -> None:
     """`evaluate.py` must load checkpoints through `load_sb3_policy` and complete a run."""

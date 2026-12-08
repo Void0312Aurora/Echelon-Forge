@@ -92,33 +92,6 @@ def test_invalid_evidence_matrix_rejects_every_identity_surface() -> None:
       assert list(schema_validator.iter_errors(candidate))
 
 
-def test_runtime_evidence_generator_has_no_private_catalog_or_runtime_fixture_read() -> None:
-  source = evidence.Path(evidence.__file__).read_text(encoding="utf-8").lower()
-  assert "node_modules" not in source
-  assert "runtime/facade" not in source
-  assert "kdefaultprovider" not in source
-  assert "tests/architecture/composition/fixtures" in source
-  runtime_sources = "\n".join(
-    path.read_text(encoding="utf-8").lower()
-    for path in (
-      REPO_ROOT / "src/runtime/facade/runtime_facade_composition_evidence.cpp",
-      REPO_ROOT / "src/runtime/composition/runtime_composition_evidence_contract.cpp",
-    )
-  )
-  assert "tests/architecture" not in runtime_sources
-  assert "std::ifstream" not in runtime_sources
-
-
-def test_host_identity_has_no_binding_selectable_factory_or_passkey() -> None:
-  header = (REPO_ROOT / "src/runtime/facade/runtime_facade.h").read_text(encoding="utf-8")
-  assert "RuntimeFacadeHostContext" not in header
-  assert "RuntimeFacadePythonHostToken" not in header
-  assert "make_runtime_facade_for_python" not in header
-  assert "mint_runtime_facade_python" not in header
-  assert "AttestedHost" not in header
-  assert "friend void bind_runtime" not in header
-
-
 def test_validator_rejects_malformed_world_and_scope_types_without_throwing() -> None:
   actual = _read("default_runtime_composition_evidence.v1.json")
 

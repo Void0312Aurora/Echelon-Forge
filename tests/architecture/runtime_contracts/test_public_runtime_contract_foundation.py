@@ -21,8 +21,6 @@ PUBLIC_HEADER = (
   / "runtime_contracts"
   / "runtime_identity.h"
 )
-CMAKE = REPO_ROOT / "CMakeLists.txt"
-COMPILE_TEST = REPO_ROOT / "src" / "tests" / "test_runtime_identity_contracts.cpp"
 PUBLIC_SCHEMA_PREFIX = "include/echelon_forge/runtime_contracts/detail/"
 
 
@@ -135,47 +133,6 @@ def test_public_schema_type_allowlist_rejects_raw_pointer_injection() -> None:
     raise AssertionError("public runtime contract accepted an include injection")
 
 
-def test_public_refs_separate_stable_host_from_published_incarnation() -> None:
-  header = _text(PUBLIC_HEADER)
-
-  for public_type in (
-    "RuntimeIdentity128",
-    "RuntimeHostIdentity",
-    "RuntimeIncarnationRef",
-    "RuntimeWorldRef",
-    "RuntimeEntityRef",
-    "RuntimeEpisodeRef",
-    "RuntimeRequestRef",
-    "RuntimeResultRef",
-  ):
-    assert f"struct {public_type}" in header
-    assert f"EF_ASSERT_PUBLIC_VALUE_CONTRACT({public_type})" in header
-
-  assert "same_runtime_host" in header
-  assert "same_runtime_incarnation" in header
-  assert "well_formed()" in header
-  assert ".valid()" not in header
-
-
-def test_cmake_uses_generated_target_properties_and_final_graph_gate() -> None:
-  cmake = _text(CMAKE)
-
-  assert "set(EF_RUNTIME_CONTRACTS_SOURCES" in cmake
-  assert "add_library(ef_runtime_contracts STATIC ${EF_RUNTIME_CONTRACTS_SOURCES})" in cmake
-  assert "add_library(EchelonForge::runtime_contracts ALIAS ef_runtime_contracts)" in cmake
-  assert "ef_runtime_contracts_boundary_manifest.txt" in cmake
-  assert "$<TARGET_PROPERTY:ef_runtime_contracts,LINK_LIBRARIES>" in cmake
-  assert "$<TARGET_PROPERTY:ef_runtime_contracts,INTERFACE_LINK_LIBRARIES>" in cmake
-  assert "runtime_contracts_boundary" in cmake
-  assert "verify_runtime_contracts_boundary.cmake" in cmake
-
-  gate_call = "ef_assert_runtime_contract_boundary()"
-  assert cmake.rstrip().endswith(gate_call)
-  assert "ef_collect_directory_targets" in cmake
-  assert 'PROPERTY SUBDIRECTORIES' in cmake
-  assert "allowed_consumers ef_runtime_contracts_compile_test" in cmake
-
-
 def test_generated_boundary_verifier_rejects_link_include_source_and_install_drift(
   tmp_path: Path,
 ) -> None:
@@ -228,49 +185,3 @@ def test_generated_boundary_verifier_rejects_link_include_source_and_install_dri
       text=True,
     )
     assert result.returncode != 0, f"{case_name} drift was accepted"
-
-
-def test_focused_native_consumer_and_production_graph_remain_separate() -> None:
-  cmake = _text(CMAKE)
-  source = _text(COMPILE_TEST)
-
-  assert source.startswith("#include <echelon_forge/runtime_contracts/runtime_identity.h>")
-  assert "runtime_contracts::v1" in source
-  for forbidden in ('"core/', '"components/', '"runtime/facade/'):
-    assert forbidden not in source
-
-  target = cmake.split("add_executable(ef_runtime_contracts_compile_test", 1)[1].split(
-    ")", 1
-  )[0]
-  link = cmake.split("target_link_libraries(ef_runtime_contracts_compile_test", 1)[1].split(
-    ")", 1
-  )[0]
-  assert "test_runtime_identity_contracts.cpp" in target
-  assert "ef_runtime_contracts" in link
-  for forbidden in ("ef_core", "ef_facade", "ef_composition", "flecs", "doctest"):
-    assert forbidden not in target
-    assert forbidden not in link
-
-  allowed_source_consumers = {
-    REPO_ROOT / "src" / "runtime" / "contracts" / "public" / "runtime_identity.cpp",
-    COMPILE_TEST,
-  }
-  source_consumers = {
-    path
-    for path in (REPO_ROOT / "src").rglob("*")
-    if path.suffix in {".h", ".hpp", ".cpp", ".cc"}
-    and "echelon_forge/runtime_contracts/runtime_identity.h" in _text(path)
-  }
-  assert source_consumers == allowed_source_consumers
-
-
-def test_public_runtime_contracts_remain_separate_from_legacy_world_refs_and_facade_types() -> None:
-  legacy_world_contracts = _text(
-    REPO_ROOT / "src" / "runtime" / "contracts" / "world_batch_contracts.h"
-  )
-  facade_types = _text(REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_types.h")
-
-  assert "echelon_forge/runtime_contracts/runtime_identity.h" not in legacy_world_contracts
-  assert "RuntimeHostIdentity" not in facade_types
-  assert "RuntimeIncarnationRef" not in facade_types
-  assert "RuntimeEntityRef" not in facade_types

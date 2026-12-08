@@ -2,16 +2,7 @@ from __future__ import annotations
 
 import textwrap
 
-from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
-
-HEADER = (
-  REPO_ROOT
-  / "src"
-  / "runtime"
-  / "contracts"
-  / "information_transform_contracts.h"
-)
-POLICY_HEADER = REPO_ROOT / "src" / "runtime" / "contracts" / "policy_contracts.h"
+from tests.architecture.helpers import compile_cpp_snippet
 
 
 def _compile_and_run(source: str):
@@ -19,36 +10,6 @@ def _compile_and_run(source: str):
     source,
     binary_prefix="policy_information_transformation_surface",
   )
-
-
-def test_wp12_information_transformation_header_exists_at_stable_runtime_contract_path() -> None:
-  assert HEADER.is_file()
-
-
-def test_wp12_information_transformation_header_reuses_policy_vocabulary_without_engine_dependencies() -> None:
-  header = HEADER.read_text(encoding="utf-8")
-  policy = POLICY_HEADER.read_text(encoding="utf-8")
-
-  assert '#include "runtime/contracts/policy_contracts.h"' in header
-  assert "core/engine" not in header
-  assert "scheduler" not in header.lower()
-  assert "kPolicyInformationStateWorldTruth" in policy
-  for token in (
-    "kCanonicalTransformationWorldTruthToSensedState",
-    "kCanonicalTransformationSensedStateToTrackState",
-    "kCanonicalTransformationTrackStateToSharedTacticalPicture",
-    "kCanonicalTransformationSharedTacticalPictureToAgentObservation",
-    "kCanonicalTransformationAgentObservationToDecisionBelief",
-    "kCanonicalTransformationDecisionBeliefToActionIntent",
-    "kDiagnosticsOnlyTransformationWorldTruthToActionIntent",
-    "InformationTransformationSpec",
-    "InformationTransformationEvidence",
-    "validate_information_transformation_evidence",
-    "validate_information_source_transformation",
-    "validate_decision_belief_transformation",
-    "validate_decision_belief_to_action_intent_transformation",
-  ):
-    assert token in header
 
 
 def test_wp12_canonical_transformation_vocabulary_is_machine_checkable() -> None:

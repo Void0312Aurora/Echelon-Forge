@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
 
-from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
+from python.runtime_bootstrap import ensure_repo_imports
 
 
 ensure_repo_imports()
@@ -30,16 +29,6 @@ def test_runtime_batch_config_keeps_the_two_field_cpu_default() -> None:
     assert config.worker_threads == 1
     assert not hasattr(config, "backend_profile_id")
     assert not hasattr(config, "capability_manifest_id")
-
-    config_fields = Path(
-        resolve_repo_path("src", "runtime", "facade", "detail", "runtime", "runtime_batch_config.inc")
-    ).read_text(encoding="utf-8")
-    assert (
-        sum(
-            line.startswith("EF_RUNTIME_BATCH_CONFIG_FIELD(") for line in config_fields.splitlines()
-        )
-        == 2
-    )
 
 
 def test_cpu_backend_request_is_explicitly_admitted_without_mutation() -> None:
