@@ -8,6 +8,7 @@
 #include "components/basic/common.h"
 #include "components/systems/track_management.h"
 #include "components/systems/sensor.h"
+#include "components/systems/sonar.h"
 #include "components/systems/data_link.h"
 #include "components/systems/comm.h"
 
@@ -229,43 +230,76 @@ inline void rebuild_public_tracks(TrackDatabase &db) {
 }
 
 inline void register_track_manager_system(flecs::world &ecs) {
-    // Only require TrackDatabase + Transform + Sensor Base
-    // DataLink is optional
-    ecs.system<TrackDatabase, const Transform, const ContactList, const Sensor>(
-           "TrackManagerSystem")
+    // Support platforms with primary radar/EO Sensor, acoustic MountedSonars
+    // (e.g. submarines), and/or DataLink CommQueue.
+    ecs.system<TrackDatabase, const Transform, const ContactList>("TrackManagerSystem")
         .kind(flecs::OnUpdate)
         .run([](flecs::iter &it) {
             while (it.next()) {
                 auto tracks_comp = it.field<TrackDatabase>(0);
                 auto trans = it.field<const Transform>(1);
                 auto contact_list = it.field<const ContactList>(2);
-                auto sensor = it.field<const Sensor>(3);
                 const double dt = it.delta_time();
                 const ecs_world_info_t *info = ecs_get_world_info(it.world().c_ptr());
                 const double current_time =
                     info ? static_cast<double>(info->world_time_total) : 0.0;
 
                 for (auto i : it) {
+                    const flecs::entity entity = it.entity(i);
+                    const Sensor *sensor_cfg = entity.get<Sensor>();
+                    const MountedSonars *mounted_sonars = entity.get<MountedSonars>();
+                    const CommQueue *comm_queue = entity.get<CommQueue>();
+                    const bool has_sonar = mounted_sonars && !mounted_sonars->mounts.empty();
+                    if (!sensor_cfg && !has_sonar && !comm_queue) {
+                        continue;
+                    }
+
+                    double scan_period = 1.0;
+                    double track_memory_s = 15.0;
+                    int confirm_hits_m = 2;
+                    int confirm_window_n = 3;
+                    if (sensor_cfg) {
+                        scan_period = sensor_cfg->scan_period;
+                        track_memory_s = sensor_cfg->track_memory_s;
+                        confirm_hits_m = sensor_cfg->confirm_hits_m;
+                        confirm_window_n = sensor_cfg->confirm_window_n;
+                    } else if (has_sonar) {
+                        scan_period = mounted_sonars->mounts.front().sonar.scan_period_s;
+                        track_memory_s = mounted_sonars->mounts.front().sonar.track_memory_s;
+                        confirm_hits_m =
+                            std::max(1, mounted_sonars->mounts.front().sonar.confirm_hits_m);
+                        confirm_window_n =
+                            std::max(1, mounted_sonars->mounts.front().sonar.confirm_window_n);
+                        for (const auto &mount : mounted_sonars->mounts) {
+                            if (mount.sonar.scan_period_s > 0.0) {
+                                scan_period = std::min(scan_period, mount.sonar.scan_period_s);
+                            }
+                            track_memory_s = std::max(track_memory_s, mount.sonar.track_memory_s);
+                            confirm_hits_m =
+                                std::min(confirm_hits_m, std::max(1, mount.sonar.confirm_hits_m));
+                            confirm_window_n = std::max(confirm_window_n,
+                                                        std::max(1, mount.sonar.confirm_window_n));
+                        }
+                    }
+
                     auto &db = tracks_comp[i];
                     const auto &contacts = contact_list[i].contacts;
-                    const Alliance *owner_alliance = it.entity(i).get<Alliance>();
+                    const Alliance *owner_alliance = entity.get<Alliance>();
 
-                    // Optional DataLink Access
-                    const CommQueue *comm_queue = it.entity(i).get<CommQueue>();
                     const double local_support_window_s =
-                        track_recent_local_support_window_s(sensor[i].scan_period);
+                        track_recent_local_support_window_s(scan_period);
 
                     // 1. Age existing public tracks
                     for (auto &track : db.tracks) {
                         track.time_since_update += dt;
                         predict_track(track, dt);
                         if (track.status == TrackStatus::Confirmed &&
-                            track.time_since_update > sensor[i].track_memory_s) {
+                            track.time_since_update > track_memory_s) {
                             track.status = TrackStatus::Coasted;
                         }
-                        track.quality = track_quality_from_counts(
-                            track.confirm_hit_count, std::max(sensor[i].confirm_window_n, 1),
-                            track.time_since_update);
+                        track.quality = track_quality_from_counts(track.confirm_hit_count,
+                                                                  std::max(confirm_window_n, 1),
+                                                                  track.time_since_update);
                         track.confidence = track.quality;
                         refresh_track_source(track, current_time, local_support_window_s);
                         refresh_track_identification(track, current_time);
@@ -273,9 +307,9 @@ inline void register_track_manager_system(flecs::world &ecs) {
                     for (auto &track : db.tentative_tracks) {
                         track.time_since_update += dt;
                         predict_track(track, dt);
-                        track.quality = track_quality_from_counts(
-                            track.confirm_hit_count, std::max(sensor[i].confirm_window_n, 1),
-                            track.time_since_update);
+                        track.quality = track_quality_from_counts(track.confirm_hit_count,
+                                                                  std::max(confirm_window_n, 1),
+                                                                  track.time_since_update);
                         track.confidence = track.quality;
                         refresh_track_source(track, current_time, local_support_window_s);
                         refresh_track_identification(track, current_time);
@@ -312,17 +346,15 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                     classify_track_from_alliance(owner_alliance, target_alliance);
                                 track.status = TrackStatus::Confirmed;
                                 track.last_local_update_time = current_time;
-                                track.confirm_hit_count =
-                                    std::min(track.confirm_hit_count + 1,
-                                             std::max(sensor[i].confirm_window_n, 1));
+                                track.confirm_hit_count = std::min(track.confirm_hit_count + 1,
+                                                                   std::max(confirm_window_n, 1));
                                 track.confirm_window_progress =
                                     std::min(track.confirm_window_progress + 1,
-                                             std::max(sensor[i].confirm_window_n, 1));
+                                             std::max(confirm_window_n, 1));
                                 alpha_beta_update(track, meas_x, meas_y, meas_z,
-                                                  std::max(dt, sensor[i].scan_period));
+                                                  std::max(dt, scan_period));
                                 track.quality = track_quality_from_counts(
-                                    track.confirm_hit_count,
-                                    std::max(sensor[i].confirm_window_n, 1),
+                                    track.confirm_hit_count, std::max(confirm_window_n, 1),
                                     track.time_since_update);
                                 track.confidence = track.quality;
                                 refresh_track_source(track, current_time, local_support_window_s);
@@ -358,21 +390,19 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                 classify_track_from_alliance(owner_alliance, target_alliance);
                             track.last_local_update_time = current_time;
                             track.confirm_hit_count += 1;
-                            track.confirm_window_progress =
-                                std::min(track.confirm_window_progress + 1,
-                                         std::max(sensor[i].confirm_window_n, 1));
+                            track.confirm_window_progress = std::min(
+                                track.confirm_window_progress + 1, std::max(confirm_window_n, 1));
                             alpha_beta_update(track, meas_x, meas_y, meas_z,
-                                              std::max(dt, sensor[i].scan_period));
-                            track.quality = track_quality_from_counts(
-                                track.confirm_hit_count, std::max(sensor[i].confirm_window_n, 1),
-                                track.time_since_update);
+                                              std::max(dt, scan_period));
+                            track.quality = track_quality_from_counts(track.confirm_hit_count,
+                                                                      std::max(confirm_window_n, 1),
+                                                                      track.time_since_update);
                             track.confidence = track.quality;
                             refresh_track_source(track, current_time, local_support_window_s);
                             refresh_track_identification(track, current_time);
 
-                            if (track.confirm_hit_count >= std::max(sensor[i].confirm_hits_m, 1) &&
-                                track.confirm_window_progress <=
-                                    std::max(sensor[i].confirm_window_n, 1)) {
+                            if (track.confirm_hit_count >= std::max(confirm_hits_m, 1) &&
+                                track.confirm_window_progress <= std::max(confirm_window_n, 1)) {
                                 track.status = TrackStatus::Confirmed;
                                 db.tracks.push_back(track);
                                 db.tentative_tracks.erase(it_tent);
@@ -386,9 +416,12 @@ inline void register_track_manager_system(flecs::world &ecs) {
                             if (!fresh_contact_for_new_track) {
                                 continue;
                             }
-                            db.tentative_tracks.push_back(
+                            auto created_track =
                                 make_track_from_contact(contact, trans[i], owner_alliance,
-                                                        it.world(), current_time, &sensor[i]));
+                                                        it.world(), current_time, sensor_cfg);
+                            refresh_track_source(created_track, current_time,
+                                                 local_support_window_s);
+                            db.tentative_tracks.push_back(std::move(created_track));
                         }
                     }
 
@@ -450,9 +483,8 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                         track.last_datalink_update_time = current_time;
                                         track.quality = std::max(track.quality, msg.quality);
                                         track.confidence = std::max(track.confidence, msg.quality);
-                                        track.confirm_hit_count =
-                                            std::max(track.confirm_hit_count,
-                                                     std::max(sensor[i].confirm_hits_m, 1));
+                                        track.confirm_hit_count = std::max(
+                                            track.confirm_hit_count, std::max(confirm_hits_m, 1));
 
                                         cartesian_to_spherical(trans[i].x, trans[i].y, trans[i].z,
                                                                own_heading, track.x, track.y,
@@ -496,12 +528,11 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                             std::max(track.quality, std::max(0.5, msg.quality));
                                         track.confidence =
                                             std::max(track.confidence, std::max(0.5, msg.quality));
-                                        track.confirm_hit_count =
-                                            std::max(track.confirm_hit_count,
-                                                     std::max(sensor[i].confirm_hits_m, 1));
+                                        track.confirm_hit_count = std::max(
+                                            track.confirm_hit_count, std::max(confirm_hits_m, 1));
                                         track.confirm_window_progress =
                                             std::max(track.confirm_window_progress,
-                                                     std::max(sensor[i].confirm_hits_m, 1));
+                                                     std::max(confirm_hits_m, 1));
                                         const Alliance *target_alliance =
                                             referenced_entity_alliance(it.world(), msg.entity_ref);
                                         const TrackClass local_classification =
@@ -551,17 +582,16 @@ inline void register_track_manager_system(flecs::world &ecs) {
 
                     std::erase_if(db.tentative_tracks, [&](const SystemTrack &tr) {
                         return tr.time_since_update >
-                               std::max(sensor[i].track_memory_s,
-                                        sensor[i].scan_period *
-                                            std::max(sensor[i].confirm_window_n, 1));
+                               std::max(track_memory_s,
+                                        scan_period * std::max(confirm_window_n, 1));
                     });
 
                     auto &t = db.tracks;
                     t.erase(std::remove_if(t.begin(), t.end(),
                                            [&](const SystemTrack &tr) {
                                                return tr.time_since_update >
-                                                      track_drop_timeout_s(sensor[i].track_memory_s,
-                                                                           sensor[i].scan_period);
+                                                      track_drop_timeout_s(track_memory_s,
+                                                                           scan_period);
                                            }),
                             t.end());
                     rebuild_public_tracks(db);

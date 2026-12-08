@@ -272,6 +272,7 @@ NavalWeaponType parse_naval_weapon_type(const std::string &type_str) {
     if (type_str == "vls_sam") return NavalWeaponType::VlsSam;
     if (type_str == "gun_5in") return NavalWeaponType::DeckGun;
     if (type_str == "ciws") return NavalWeaponType::Ciws;
+    if (type_str == "torpedo") return NavalWeaponType::Torpedo;
     return NavalWeaponType::Unknown;
 }
 
@@ -1346,6 +1347,17 @@ void parse_embarked_air_ops_json_fields(const nlohmann::json &entry, UnitDefinit
             ops.value("recover_range_m", def.embarked_air_ops.recover_range_m);
         def.embarked_air_ops.relay_refresh_s =
             ops.value("relay_refresh_s", def.embarked_air_ops.relay_refresh_s);
+        def.embarked_air_ops.max_sorties_per_cycle = std::max(
+            0, ops.value("max_sorties_per_cycle", def.embarked_air_ops.max_sorties_per_cycle));
+        const auto nonnegative_finite = [](double value, double fallback) {
+            return std::isfinite(value) && value >= 0.0 ? value : fallback;
+        };
+        def.embarked_air_ops.launch_interval_s = nonnegative_finite(
+            ops.value("launch_interval_s", def.embarked_air_ops.launch_interval_s), 0.0);
+        def.embarked_air_ops.recovery_interval_s = nonnegative_finite(
+            ops.value("recovery_interval_s", def.embarked_air_ops.recovery_interval_s), 0.0);
+        def.embarked_air_ops.turnaround_time_s = nonnegative_finite(
+            ops.value("turnaround_time_s", def.embarked_air_ops.turnaround_time_s), 0.0);
         def.embarked_air_ops.enabled = ops.value("enabled", true);
         def.embarked_air_ops.relay_oth_targeting =
             ops.value("relay_oth_targeting", def.embarked_air_ops.relay_oth_targeting);

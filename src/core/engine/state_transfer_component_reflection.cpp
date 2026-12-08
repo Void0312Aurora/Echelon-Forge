@@ -315,6 +315,13 @@ void register_platform_state_reflection(flecs::world &ecs) {
         .member<double>("launch_offset_starboard_m")
         .member<double>("recover_range_m")
         .member<double>("relay_refresh_s")
+        .member<int>("max_sorties_per_cycle")
+        .member<double>("launch_interval_s")
+        .member<double>("recovery_interval_s")
+        .member<double>("turnaround_time_s")
+        .member<int>("sorties_started")
+        .member<double>("last_launch_time_s")
+        .member<double>("last_recovery_time_s")
         .member<bool>("enabled")
         .member<bool>("relay_oth_targeting")
         .member<bool>("helo_airborne");

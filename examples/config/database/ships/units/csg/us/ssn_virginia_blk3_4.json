@@ -85,6 +85,28 @@
     },
     "has_data_link": true,
     "data_link_network_id": 1,
+    "naval_weapon_system": {
+        "mounts": [
+            {
+                "mount_id": "mk48_torpedo_tubes",
+                "weapon_type": "torpedo",
+                "ready_count": 4,
+                "max_ready_count": 4,
+                "ammo_per_shot": 1,
+                "cooldown_s": 8.0,
+                "last_fire_time": -1.0,
+                "engagement_range_m": 40000.0,
+                "projectile_speed_mps": 28.3,
+                "hit_probability": 0.65,
+                "damage_per_hit": 300.0,
+                "consumes_ready_count": true,
+                "can_intercept_missiles": false,
+                "fire_control_channel": "mk48_acoustic_mvp",
+                "target_domain": "subsurface",
+                "provenance_note": "bounded native torpedo mount for ASW mission integration; performance values are engineering proxies"
+            }
+        ]
+    },
     "damage_model": {
         "hitboxes": [
             {
@@ -148,7 +170,7 @@
             "Torpedo room capacity ~25 weapons (torpedo-sized, incl. Tomahawk/Mk 48)"
         ],
         "weapon_inventory": [
-            {"weapon_ref": "CSG_US_Mk48_ADCAP", "status": "content_only_no_mechanism", "representative_load": 20, "note": "primary heavyweight torpedo, fired from 4x 21-in tubes; no NavalWeaponType mount exists for torpedo tubes"},
+            {"weapon_ref": "CSG_US_Mk48_ADCAP", "status": "mapped_proxy_mount", "representative_load": 20, "note": "primary heavyweight torpedo, fired from 4x 21-in tubes; mapped onto bounded native NavalWeaponType::Torpedo mount mk48_torpedo_tubes (ready_count=4 tubes loaded from ~20-round torpedo room stowage)"},
             {"weapon_ref": "CSG_US_Tomahawk_TLAM_Block_IV_V", "status": "content_only_no_mechanism", "representative_load": 12, "note": "Block III/IV carries 12 in the 2 Virginia Payload Tubes (vertical, 6 each); additional rounds possible via torpedo room in place of Mk48"},
             {"weapon_ref": "CSG_US_Tomahawk_Maritime_Strike_Block_Va", "status": "content_only_no_mechanism", "representative_load": 0, "note": "submarine fielding planned early 2026 per OOB (C-est); included as a documented near-term capability, not assumed already loaded"}
         ]
@@ -158,11 +180,13 @@
             "1 ft = 0.3048 m",
             "length 377 ft -> 114.8 m (csg-us-virginia-navy, A)",
             "beam 34 ft -> 10.36 m (csg-us-virginia-navy, A)",
-            "test depth >800 ft/244 m used as max_operating_depth_m (csg-us-virginia-navy, A, lower-bound-only figure per OOB R17-style caveat)"
+            "test depth >800 ft/244 m used as max_operating_depth_m (csg-us-virginia-navy, A, lower-bound-only figure per OOB R17-style caveat)",
+            "Mk 48 ADCAP speed 55 kt -> 28.3 m/s (csg-us-mk48-wiki, csg-us-mk48-seaforces, C-est)"
         ],
         "sources": [
             "docs/domains/naval/reviews/csg_order_of_battle_20260928/csg_order_of_battle_ford_20260928.md#ssn_virginia_blk3_4",
-            "csg-us-virginia-navy", "csg-us-virginia-globalsecurity", "csg-us-virginia-wiki"
+            "csg-us-virginia-navy", "csg-us-virginia-globalsecurity", "csg-us-virginia-wiki",
+            "csg-us-mk48-navy", "csg-us-mk48-wiki", "csg-us-mk48-seaforces"
         ],
         "parameters": {
             "damage_model.hitboxes.components.system": {"value_basis": "engineering_estimate", "note": "S0-C packet-1 follow-up (main thread, 2026-09-29): component system tags renamed so each routes to a platform damage axis (propulsion->propulsion_engineering, sonar->sonar_sensor, aviation facilities->aviation_mission_*, weapons/countermeasures->*_combat, cargo holds by content: fuel, combat ammunition, or hold structure). Geometry, thresholds, and every numeric value unchanged."},
@@ -204,11 +228,27 @@
             "mounted_sonars.sonar.confirm_window_n": {"value_basis": "engineering_estimate", "note": "standard engine detection-confirmation scaffold constant, same basis as confirm_hits_m"},
             "mounted_sonars.sonar.passive_only": {"value_basis": "sourced", "source_ids": ["csg-us-virginia-navy"], "tier": "A", "note": "true: both LAB bow sonar and towed array operate passive-only per documented submarine sonar-suite doctrine"},
             "mounted_sonars.sonar.bearing_only": {"value_basis": "engineering_estimate", "note": "false: both mounted sonars are modeled as full bearing+range passive sensors, not bearing-only, consistent with the corresponding module records"},
+            "naval_weapon_system.mounts.mount_id": {"value_basis": "engineering_estimate", "note": "identifier string for the Virginia-class 4x 21-in bow torpedo tubes mount, not a physical characteristic requiring sourcing"},
+            "naval_weapon_system.mounts.weapon_type": {"value_basis": "engineering_estimate", "note": "engine NavalWeaponType enum classification (torpedo) for the bounded native ASW torpedo mount"},
+            "naval_weapon_system.mounts.max_ready_count": {"value_basis": "sourced", "source_ids": ["csg-us-virginia-navy"], "tier": "A", "note": "4x 21-in bow torpedo tubes ready to fire before tube reload from the torpedo room (~20 representative Mk 48 load in _real_world.weapon_inventory)"},
+            "naval_weapon_system.mounts.ammo_per_shot": {"value_basis": "engineering_estimate", "note": "standard engine scaffold value (1 torpedo per launch)"},
+            "naval_weapon_system.mounts.consumes_ready_count": {"value_basis": "engineering_estimate", "note": "standard engine scaffold flag (true) so each torpedo launch decrements loaded tube ready_count"},
+            "naval_weapon_system.mounts.fire_control_channel": {"value_basis": "engineering_estimate", "note": "internal fire-control-channel identifier string (mk48_acoustic_mvp), an engine wiring scaffold"},
+            "naval_weapon_system.mounts.provenance_note": {"value_basis": "engineering_estimate", "note": "inline provenance-note metadata identifying the mount as an engineering proxy"},
+            "naval_weapon_system.mounts.last_fire_time": {"value_basis": "engineering_estimate", "note": "-1.0 sentinel meaning never-fired"},
+            "naval_weapon_system.mounts.can_intercept_missiles": {"value_basis": "sourced", "source_ids": ["csg-us-mk48-navy"], "tier": "A", "note": "false: heavyweight submarine-launched torpedo does not intercept airborne missiles"},
+            "naval_weapon_system.mounts.target_domain": {"value_basis": "engineering_estimate", "note": "subsurface: bounded ASW mission integration scope on this mount (real Mk 48 is dual-purpose ASW/ASuW, restricted to subsurface here for ASW mission fire-control deconfliction)"},
+            "naval_weapon_system.mounts.hit_probability": {"value_basis": "proxy", "note": "no public engagement-effectiveness figure (classified); bounded engineering-estimate proxy for native instant-resolution torpedo engagement"},
+            "naval_weapon_system.mounts.cooldown_s": {"value_basis": "proxy", "note": "no public per-tube firing-sequence interval; 8.0 s engineering-estimate proxy for sequential salvo spacing across the 4 bow tubes"},
+            "naval_weapon_system.mounts[mk48_torpedo_tubes].ready_count": {"value_basis": "sourced", "source_ids": ["csg-us-virginia-navy"], "tier": "A", "note": "4 loaded 21-in torpedo tubes ready to fire (subset of ~20 representative Mk 48 rounds stowed in the torpedo room per _real_world.weapon_inventory)"},
+            "naval_weapon_system.mounts[mk48_torpedo_tubes].engagement_range_m": {"value_basis": "proxy", "source_ids": ["csg-us-mk48-wiki", "csg-us-mk48-seaforces"], "tier": "C-est", "note": "official figure is only '>5 nmi' lower bound; 40,000 m (~21.6 nmi) is a conservative Tier C-est midpoint within the ~20-27 nmi open-source speed-dependent planning band"},
+            "naval_weapon_system.mounts[mk48_torpedo_tubes].projectile_speed_mps": {"value_basis": "proxy", "source_ids": ["csg-us-mk48-wiki", "csg-us-mk48-seaforces"], "tier": "C-est", "note": "aligned with CSG_US_Mk48_ADCAP flight_model.max_speed (55 kt = 28.3 m/s Tier C-est midpoint-low estimate)"},
+            "naval_weapon_system.mounts[mk48_torpedo_tubes].damage_per_hit": {"value_basis": "proxy", "note": "300.0 HP bounded direct-mount hit proxy (calibrated lower than the standalone CSG_US_Mk48_ADCAP warhead.damage=600.0 blast-radius template because direct-mount hits apply immediate non-attenuated hull damage without stand-off miss distance)"},
             "weapon_inventory[Mk48].representative_load": {"value_basis": "proxy", "note": "torpedo-room capacity ~25 torpedo-sized weapons total (sourced, A) split against 12 Tomahawk in VPTs; 20 assumed as a representative peacetime ASW-heavy load, not a fixed figure"}
         },
         "modeling_notes": [
             "Health scaled as one HP per metric tonne of submerged displacement, consistent with ship-record convention (repo's Kilo-class MVP uses the same scaling).",
-            "No naval_weapon_system.mounts[] block: none of Virginia's weapons (Mk48 torpedo, Tomahawk TLAM/MST, VLA-family successors) map onto the engine's 3 functional NavalWeaponType values (vls_sam, gun_5in, ciws) since none are a VLS-launched SAM, deck gun, or CIWS mount. All weapons are therefore content_only_no_mechanism in _real_world.weapon_inventory, consistent with how these same weapon records are treated on the DDG records for any non-VLS/gun/CIWS weapon.",
+            "naval_weapon_system.mounts[] provides a single bounded NavalWeaponType::Torpedo mount (mk48_torpedo_tubes) representing the 4 loaded 21-in bow tubes for native ASW mission release integration; reload from the ~20-round torpedo room stowage is not modeled, and strike weapons (Tomahawk TLAM/MST in VPTs) remain content_only_no_mechanism in _real_world.weapon_inventory.",
             "damage_model.hitboxes[] is a deviation from the repo's existing Kilo_Class_MVP example (which has no damage_model.hitboxes at all), added here because the task explicitly requires 'each ship/sub needs explicit damage_model.hitboxes with components[] naming real systems.' 4 zones chosen (bow/torpedo room, command/VPT, reactor/propulsion, stern/towed-array winch) to give distinct real-system groupings consistent with the DDG records' pattern; component naming follows the corrected name/system-only DamageComponent schema (no hp field), matching the fix already applied to ddg51_flight_iia.json and ddg51_flight_ii.json.",
             "Virginia Payload Tubes modeled only as named damage components (virginia_payload_tube_1/2), not as naval_weapon_system mounts, since VPT-launched Tomahawk has no engine mount mechanism (content_only_no_mechanism, same as the DDGs' Tomahawk handling)."
         ]

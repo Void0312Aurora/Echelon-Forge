@@ -131,7 +131,29 @@ inline void register_embarked_air_ops_system(flecs::world &ecs) {
                         if (state.helo_airborne) {
                             continue;
                         }
+                        const bool timing_valid = std::isfinite(current_time) &&
+                                                  std::isfinite(state.launch_interval_s) &&
+                                                  state.launch_interval_s >= 0.0 &&
+                                                  std::isfinite(state.turnaround_time_s) &&
+                                                  state.turnaround_time_s >= 0.0 &&
+                                                  std::isfinite(state.last_launch_time_s) &&
+                                                  std::isfinite(state.last_recovery_time_s);
+                        const bool launch_interval_ready =
+                            state.launch_interval_s <= 0.0 || state.last_launch_time_s < 0.0 ||
+                            (current_time - state.last_launch_time_s) >= state.launch_interval_s;
+                        const bool sortie_budget_available =
+                            state.max_sorties_per_cycle <= 0 ||
+                            state.sorties_started < state.max_sorties_per_cycle;
+                        const bool turnaround_ready =
+                            state.last_recovery_time_s < 0.0 || state.turnaround_time_s <= 0.0 ||
+                            (current_time - state.last_recovery_time_s) >= state.turnaround_time_s;
+                        if (!timing_valid || !launch_interval_ready || !sortie_budget_available ||
+                            !turnaround_ready) {
+                            continue;
+                        }
                         state.helo_airborne = true;
+                        state.sorties_started += 1;
+                        state.last_launch_time_s = current_time;
                         helo_mission->active = true;
                         if (GroundState *ground = helo.get_mut<GroundState>()) {
                             ground->on_ground = false;
@@ -160,14 +182,26 @@ inline void register_embarked_air_ops_system(flecs::world &ecs) {
                             helo, host_transform[i].heading, speed_mps, helo_transform->z);
                     } else if (embarked_helo.recover_helo || host_mission->command_code == 32) {
                         // Bounded token recovery, not an approach controller: a held request
-                        // waits until the aircraft enters the configured 3D host envelope.
-                        if (!state.helo_airborne || !std::isfinite(state.recover_range_m) ||
+                        // waits until the aircraft enters the configured 3D host envelope and
+                        // respects any configured minimum recovery interval.
+                        const bool recovery_timing_valid =
+                            std::isfinite(current_time) &&
+                            std::isfinite(state.recovery_interval_s) &&
+                            state.recovery_interval_s >= 0.0 &&
+                            std::isfinite(state.last_recovery_time_s);
+                        const bool recovery_interval_ready =
+                            state.recovery_interval_s <= 0.0 || state.last_recovery_time_s < 0.0 ||
+                            (current_time - state.last_recovery_time_s) >=
+                                state.recovery_interval_s;
+                        if (!state.helo_airborne || !recovery_timing_valid ||
+                            !recovery_interval_ready || !std::isfinite(state.recover_range_m) ||
                             state.recover_range_m < 0.0 ||
                             !(embarked_distance_m(incoming_helo_transform, host_transform[i]) <=
                               state.recover_range_m)) {
                             continue;
                         }
                         state.helo_airborne = false;
+                        state.last_recovery_time_s = current_time;
                         helo_transform->x = host_transform[i].x;
                         helo_transform->y = host_transform[i].y;
                         helo_transform->z = host_transform[i].z;
