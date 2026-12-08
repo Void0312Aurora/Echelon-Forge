@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import textwrap
 
 from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
@@ -428,6 +430,7 @@ def test_wp12_timing_snapshot_metadata_and_raw_facade_bypass_fail_closed() -> No
   assert result.returncode == 0, result.stderr + result.stdout
 
 
+@pytest.mark.static_check
 def test_wp12_runtime_facade_does_not_gain_a_second_maintained_injection_api() -> None:
   facade_header = RUNTIME_FACADE_HEADER.read_text(encoding="utf-8")
   coordinator_header = RUNTIME_WINDOW_COORDINATOR.read_text(encoding="utf-8")

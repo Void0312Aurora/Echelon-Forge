@@ -82,6 +82,7 @@ def _unexpected_edges(edges: list[IncludeEdge], allowlist: dict) -> list[Include
   ]
 
 
+@pytest.mark.static_check
 def test_allowlist_fixture_entries_are_well_formed_and_match_current_classification() -> None:
   from tools.architecture.cpp_include_graph import (
     FINE_GROUP_ALLOWED_TARGETS,
@@ -122,6 +123,7 @@ def test_allowlist_fixture_entries_are_well_formed_and_match_current_classificat
     )
 
 
+@pytest.mark.static_check
 def test_include_direction_gate_has_no_new_violations_beyond_the_ratchet_allowlist() -> None:
   from tools.architecture.cpp_include_graph import build_edges, is_violation
 
@@ -155,6 +157,7 @@ def test_include_direction_gate_has_no_new_violations_beyond_the_ratchet_allowli
   )
 
 
+@pytest.mark.static_check
 @pytest.mark.parametrize("header", ["policy_contracts.h", "engagement_contracts.h"])
 def test_policy_and_engagement_contracts_do_not_include_core_or_engine(header: str) -> None:
   source = (REPO_ROOT / "src/runtime/contracts" / header).read_text(encoding="utf-8")
@@ -213,6 +216,7 @@ def test_strict_boundaries_cannot_be_bypassed_by_allowlisting(tmp_path: Path, so
   assert _unexpected_edges(edges, {edges[0].fingerprint(): {}}) == edges
 
 
+@pytest.mark.static_check
 def test_direction_policy_groups_stay_in_sync_with_the_maintained_src_tree() -> None:
   """Every file under src/** must resolve to a known fine-grained group so
   the census/gate cannot silently ignore a newly-added top-level directory."""

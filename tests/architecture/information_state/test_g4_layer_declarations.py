@@ -135,11 +135,13 @@ def _declaration_violations_for_source(source: str, consumer: str) -> list[str]:
     )
 
 
+@pytest.mark.static_check
 def test_facility_vocabulary_is_pinned() -> None:
     assert set(AUTHORITATIVE_INFORMATION_LAYERS) == _PINNED_INFORMATION_LAYERS
     assert set(CANONICAL_SEMANTIC_STAGES) == _PINNED_SEMANTIC_STAGES
 
 
+@pytest.mark.static_check
 def test_facility_vocabulary_covers_world_batch_stage_contract_declarations() -> None:
     source = WORLD_BATCH_STAGE_CONTRACT_CORE.read_text(encoding="utf-8")
     used_layers = _keyword_string_tuple_values(
@@ -162,6 +164,7 @@ def test_facility_vocabulary_covers_world_batch_stage_contract_declarations() ->
     )
 
 
+@pytest.mark.static_check
 @pytest.mark.parametrize("dotted", MAINTAINED_INFORMATION_LAYER_CONSUMERS)
 def test_every_maintained_consumer_declares_valid_g4_layer(dotted: str) -> None:
     path = _module_path(dotted)
@@ -172,6 +175,7 @@ def test_every_maintained_consumer_declares_valid_g4_layer(dotted: str) -> None:
     assert not violations, "\n".join(violations)
 
 
+@pytest.mark.static_check
 def test_maintained_registry_partitions_into_converged_and_deferred() -> None:
     # The declaration gate covers every maintained consumer; the truth-read ban
     # gate (test_g4_truth_read_ban.py) covers only the view-converged subset. Keep

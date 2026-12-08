@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -33,6 +35,7 @@ def _set_pointer(value: dict, pointer: str, replacement: object) -> None:
     parent[parts[-1]] = replacement
 
 
+@pytest.mark.static_check
 def test_generated_request_lock_schemas_and_fixtures_are_fresh() -> None:
   request = projection._normalize_request(projection.default_request())
   lock = projection.build_catalog_lock(request, projection.default_entries())

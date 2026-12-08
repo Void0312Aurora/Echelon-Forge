@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import pytest
+
 from tests.architecture.structural_boundaries.helpers import *
+
+
+pytestmark = pytest.mark.static_check
 
 
 def test_a2_structured_air_effects_do_not_write_rl_score_authority() -> None:

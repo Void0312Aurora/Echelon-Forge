@@ -38,6 +38,8 @@ id lookups, `it.entity(i).id()` passed as a function argument, and
 
 from __future__ import annotations
 
+import pytest
+
 import re
 import textwrap
 from pathlib import Path
@@ -229,6 +231,7 @@ _PRE_CONVERSION_KNOWN_OFFENDERS = frozenset(
 )
 
 
+@pytest.mark.static_check
 def test_stochastic_draw_guard_flags_no_known_site() -> None:
   offenders = _guard_offending_files(REPO_ROOT)
   assert offenders == {}, (

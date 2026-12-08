@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import posixpath
 import re
 from tests.architecture.helpers import REPO_ROOT
@@ -178,6 +180,7 @@ def _device_sources_on_disk() -> set[str]:
   }
 
 
+@pytest.mark.static_check
 def test_every_device_source_on_disk_is_compiled_by_cmake() -> None:
   """A ``.cu`` file that exists but is in no CMake list is dead weight that no
   build would ever reject."""
@@ -189,6 +192,7 @@ def test_every_device_source_on_disk_is_compiled_by_cmake() -> None:
   )
 
 
+@pytest.mark.static_check
 def test_every_device_source_cmake_names_exists_on_disk() -> None:
   """Catch a deleted ``.cu`` source without waiting for the CUDA-on lane."""
   missing = sorted(
@@ -220,6 +224,7 @@ def test_resident_backend_device_source_count_is_pinned() -> None:
   )
 
 
+@pytest.mark.static_check
 def test_resident_backend_device_sources_are_cuda_gated() -> None:
   """The device sources must stay behind ``EF_ENABLE_CUDA_RESIDENT_BACKEND`` so
   a default build never requires a CUDA toolkit.
@@ -258,6 +263,7 @@ def test_gate_flags_a_cmake_named_device_source_that_is_gone() -> None:
   assert missing == ["src/gpu/gpu_deleted_runtime_cuda.cu"]
 
 
+@pytest.mark.static_check
 def test_helper_and_resident_device_surfaces_stay_separate() -> None:
   """The two CUDA surfaces have different semantic standing: ``src/gpu`` holds
   optional accelerator helpers with CPU fallbacks, while the resident backend is
@@ -267,7 +273,6 @@ def test_helper_and_resident_device_surfaces_stay_separate() -> None:
   assert not (helper_names & resident_names)
   assert all(name.startswith("gpu_") for name in helper_names)
   assert all(name.startswith("cuda_world_store_") for name in resident_names)
-
 
 
 # --- CP-3: no non-SPI window-advance entry points on CudaResidentBackend ------
@@ -290,6 +295,7 @@ _BACKEND_HEADER = (
 _NON_SPI_ADVANCE_METHODS = ("publish_stage", "partial_sync_commit")
 
 
+@pytest.mark.static_check
 def test_cuda_resident_backend_has_no_non_spi_window_advance_entry_points() -> None:
   """``CudaResidentBackend`` must not declare ``publish_stage`` or
   ``partial_sync_commit`` as public methods (CP-3).
@@ -518,6 +524,7 @@ def _cuda_lane_flag_violations(workflow: str) -> list[str]:
   return violations
 
 
+@pytest.mark.static_check
 def test_cuda_compile_lane_enables_the_flag_behind_every_surface_it_builds() -> None:
   """The compile lane's whole value is that the device sources actually pass
   through nvcc. Each CUDA surface hides its .cu sources behind its own CMake

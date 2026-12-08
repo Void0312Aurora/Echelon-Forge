@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import pytest
+
 from tests.architecture.structural_boundaries.helpers import *
+
+
+pytestmark = pytest.mark.static_check
 
 
 def test_wp22_bindings_core_keeps_explicit_diagnostics_and_legacy_allowlists() -> None:

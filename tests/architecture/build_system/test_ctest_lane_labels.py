@@ -88,6 +88,7 @@ def _labels(row: dict[str, object]) -> set[str]:
   return labels
 
 
+@pytest.mark.static_check
 def test_reference_physics_qualification_entries_do_not_repeat_release_aggregate() -> None:
   inventory = {str(row["name"]): row for row in _ctest_inventory()}
   aggregate = inventory["ef_test_all"]

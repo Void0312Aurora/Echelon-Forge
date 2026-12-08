@@ -35,6 +35,7 @@ def _assert_native_dependency_graphs_acyclic(inventory: Inventory) -> None:
   assert strongly_connected_components_cmake(inventory.cmake_edges) == [], "CMake target cycle"
 
 
+@pytest.mark.static_check
 def test_real_native_dependency_graphs_have_no_cycles(inventory: Inventory) -> None:
   assert inventory.cpp_files and inventory.cpp_edges and inventory.cmake_edges
   _assert_native_dependency_graphs_acyclic(inventory)
@@ -57,6 +58,7 @@ def _assert_candidate_targets_unreachable(edges) -> None:
       pending.extend(graph.get(node, ()))
 
 
+@pytest.mark.static_check
 def test_candidate_targets_are_transitively_excluded_from_production(inventory: Inventory) -> None:
   _assert_candidate_targets_unreachable(inventory.cmake_edges)
 
@@ -74,6 +76,7 @@ target_link_libraries(ef_hidden_adapter PRIVATE ef_runtime_host_candidate)
     _assert_candidate_targets_unreachable(build_edges(path))
 
 
+@pytest.mark.static_check
 def test_python_policy_classifies_every_inventory_site_once(inventory: Inventory) -> None:
   states = classify_python_edges(inventory, load_transitions())
   assert sum(states.values()) == len(inventory.python_edges)
@@ -90,6 +93,7 @@ def test_cpp_cycle_gate_rejects_injected_back_edge(inventory: Inventory) -> None
     _assert_native_dependency_graphs_acyclic(changed)
 
 
+@pytest.mark.static_check
 def test_python_dependency_policy_has_no_unregistered_or_growing_edges(inventory: Inventory) -> None:
   transitions = load_transitions()
 
@@ -101,6 +105,7 @@ def test_python_dependency_policy_has_no_unregistered_or_growing_edges(inventory
   )
 
 
+@pytest.mark.static_check
 def test_python_dependency_inventory_has_no_unresolved_internal_imports_or_cycles(inventory: Inventory) -> None:
   assert inventory.unresolved_python_imports == ()
   assert strongly_connected_components(inventory.python_edges) == []

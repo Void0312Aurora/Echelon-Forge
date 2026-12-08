@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import json
 from pathlib import Path
 
@@ -20,6 +22,7 @@ VECTOR_NAMES = (
 )
 
 
+@pytest.mark.static_check
 def test_authority_schema_selector_and_python_required_fields_are_one_surface() -> None:
   schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
   assert len(schema["oneOf"]) == 5
@@ -40,6 +43,7 @@ def test_all_checked_in_authority_vectors_are_exact_schema_and_digest_inputs() -
     assert validate_authority_envelope(json.loads(vector["envelope_json"]))["payload_sha256"] == vector["payload_sha256"]
 
 
+@pytest.mark.static_check
 def test_authority_vectors_are_fresh_from_the_canonical_generator() -> None:
   from tools.maintenance.generate_runtime_authority_vectors import build_vectors
 

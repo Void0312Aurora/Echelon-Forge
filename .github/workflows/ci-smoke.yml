@@ -186,6 +186,24 @@ jobs:
         working-directory: packages/cordis-runtime
         run: npm test
 
+      - name: Run source-only static checks
+        env:
+          CMO_BUILD_DIR: missing-native-build-for-static-checks
+        run: |
+          mkdir -p verification-results
+          ./.venv/bin/python -m pytest -q -m static_check \
+            tests/architecture/governance tests/architecture/information_state \
+            tests/architecture/structural_boundaries tests/architecture/runtime_facade \
+            tests/architecture/runtime_contracts tests/architecture/composition \
+            --ignore=tests/architecture/composition/test_native_failure_qualification.py \
+            --ignore=tests/architecture/composition/test_rfc_qualified_composition.py \
+            tests/architecture/build_system/test_cuda_surface_wiring.py \
+            tests/architecture/tasking_contracts/test_tasking_contracts_boundary.py \
+            tests/architecture/policy_execution/test_belief_and_read_side_boundaries.py \
+            tests/architecture/policy_execution/test_intent_injection_authority_guard.py \
+            tests/architecture/mechanisms/test_reference_physics.py \
+            --junitxml=verification-results/static-checks.xml
+
       - name: Build ef_core, ef_py, and C++ tests
         run: |
           cmake --build build-workshop --target ef_core ef_py ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_cordis_runtime_conformance_test -j2
@@ -199,19 +217,26 @@ jobs:
         env:
           CMO_BUILD_DIR: build-workshop
         run: |
-          ./.venv/bin/python tools/maintenance/simulation_composition_contract.py check
-          ./.venv/bin/python tools/maintenance/runtime_composition_evidence_contract.py check
-          ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py --ignore=tests/architecture/composition/test_simulation_composition_contract.py -q
-          ./.venv/bin/python -m pytest tests/runtime/facade/test_runtime_composition_evidence.py -q
+          ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py --ignore=tests/architecture/composition/test_simulation_composition_contract.py -q -m 'not static_check' --junitxml=verification-results/composition-behavior.xml
+          ./.venv/bin/python -m pytest tests/runtime/facade/test_runtime_composition_evidence.py -q --junitxml=verification-results/facade-evidence-behavior.xml
+          ./.venv/bin/python -m pytest tests/architecture/build_system/test_ctest_lane_labels.py -q -m static_check --junitxml=verification-results/configured-static-checks.xml
 
       - name: Validate repo environment
         run: |
           bash tools/maintenance/cmo_env.sh validate
 
-      - name: Run smoke tests
+      - name: Run smoke behavior tests
         run: |
           source tools/maintenance/cmo_env.sh
-          cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
+          cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json --pytest-args -m 'not static_check' --junitxml=verification-results/smoke-behavior.xml
+
+      - name: Upload verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verification-results
+          path: verification-results
+          if-no-files-found: warn
 
       - name: Run JSON contract smoke tests
         run: |

@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import pytest
+
 from tests.architecture.structural_boundaries.helpers import *
+
+
+pytestmark = pytest.mark.static_check
 
 
 def test_wp22_pilot_weapon_release_moves_to_named_helper_and_simulation_kernel_systems_stays_inline_free() -> None:

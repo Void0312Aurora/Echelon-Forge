@@ -93,7 +93,8 @@ def _run_generator(*args: str) -> subprocess.CompletedProcess[str]:
   )
 
 
-def test_experiment_matrix_outputs_are_fresh_and_registered(tmp_path: Path) -> None:
+@pytest.mark.static_check
+def test_experiment_matrix_outputs_are_fresh_and_registered() -> None:
   check_result = _run_generator("--check")
   assert check_result.returncode == 0, (
     "the air-combat matrix drifted from its Experiment definition "
@@ -140,6 +141,8 @@ def test_experiment_matrix_outputs_are_fresh_and_registered(tmp_path: Path) -> N
     "files; register new entries instead of adding unmanaged configs"
   )
 
+
+def test_experiment_generator_detects_stale_output_without_rewriting(tmp_path: Path) -> None:
   isolated_root = tmp_path / "checkout"
   for path in EXPECTED_OUTPUTS:
     source = REPO_ROOT / path

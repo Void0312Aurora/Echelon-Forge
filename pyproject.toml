@@ -62,3 +62,4 @@ EF_BUILD_DIAGNOSTICS_BINDINGS = "OFF"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+markers = ["static_check: inspect maintained repository structure, declarations, or generated freshness"]

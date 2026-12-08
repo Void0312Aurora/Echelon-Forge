@@ -83,6 +83,7 @@ def _apply_invalid_case(base: dict, case: dict) -> dict:
   return manifest
 
 
+@pytest.mark.static_check
 def test_generated_schema_and_default_fixtures_are_fresh() -> None:
   requested = contract.normalize_manifest(contract.default_compatibility_manifest())
   resolved = contract.resolve_manifest(requested)
@@ -158,6 +159,7 @@ def test_default_compatibility_fixture_is_valid_and_resolves() -> None:
   assert len(resolved["system_registration_order"]) == 37
 
 
+@pytest.mark.static_check
 def test_reference_profile_artifacts_are_fresh_and_do_not_extend_default_in_place() -> None:
   from tools.maintenance import mechanism_reference_composition as reference
 
