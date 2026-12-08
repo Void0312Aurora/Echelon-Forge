@@ -1,0 +1,56 @@
+{
+  "scenario_name": "CSG-S2-A DDG AAW/CIWS HVU Slice V1",
+  "schema": "csg.s2.aaw.v1",
+  "stage": "CSG-S2-A/AAW",
+  "claim_ceiling": "G3-A",
+  "description": "Minimal deterministic combat slice: one Ford HVU, one DDG escort, and bounded one/two-inbound missile cases. This fixture proves the maintained mission-command CIWS release seam, a VLS-SAM area-defense pulse, and native leaker consequence; it does not claim carrier aviation, full CSG command, ASuW, ASW, or learned policy.",
+  "environment": {
+    "time_step": 0.5,
+    "guidance_trace_time_step": 0.05,
+    "guidance_trace_ticks": 30,
+    "max_steps": 1,
+    "seed": 20261200,
+    "canonical_path": "SimulationKernel.cpu"
+  },
+  "hvu": {
+    "unit_type": "CSG_US_CVN-78_Gerald_R_Ford",
+    "side": "Blue",
+    "role": "HVU"
+  },
+  "defender": {
+    "unit_type": "DDG-51_Flight_I_USS_Arleigh_Burke",
+    "side": "Blue",
+    "command_code": 34,
+    "area_air_defense_command_code": 36,
+    "launcher_family": "Ciws",
+    "area_air_defense_launcher_family": "VlsSam",
+    "roe_hold": 1,
+    "roe_engage": 2
+  },
+  "inbound_target": {
+    "unit_type": "Missile",
+    "side": "Red",
+    "domain": "missile",
+    "range_m": 900.0,
+    "closing_speed_mps": 250.0
+  },
+  "release_gate": {
+    "requires_contact": true,
+    "requires_assigned_target": true,
+    "requires_track_id": true,
+    "requires_authority_holder": true,
+    "requires_authorization_to_fire": true,
+    "rejects_roe_hold": true,
+    "one_pulse_per_step": true,
+    "layered_vls_then_ciws": true,
+    "requires_current_contact_for_both_layers": true
+  },
+  "deferred_claims": [
+    "full CSG group commander",
+    "carrier deck cycle",
+    "ASuW",
+    "ASW/torpedo",
+    "learned policy",
+    "calibrated operational effectiveness"
+  ]
+}
