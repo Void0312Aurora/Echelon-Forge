@@ -8,7 +8,7 @@ from tests.architecture.structural_boundaries.helpers import *
 pytestmark = pytest.mark.static_check
 
 
-def test_a2_structured_air_effects_do_not_write_rl_score_authority() -> None:
+def test_structured_air_effects_do_not_write_rl_score_authority() -> None:
   text = _text(DEFAULT_EFFECTS_MODEL)
   legacy_text = _text(DEFAULT_EFFECTS_LEGACY_DETAIL)
   air_platform_text = _text(DEFAULT_EFFECTS_AIR_DOMAIN)

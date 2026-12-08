@@ -5,11 +5,9 @@
 
 当前保留的脚本：
 
-- [benchmark_cuda_resident_rb9.py](benchmark_cuda_resident_rb9.py)
+- [compare_cuda_resident_evidence.py](compare_cuda_resident_evidence.py)
   - 将分别构建的 RB9 CPU/CUDA 诊断证据报告合并为一份临时对比，且不越界成为
     maintained-backend 的结论。
-  - 被 `tests/architecture/runtime_profiles/test_cuda_resident_performance.py` 直接导入，
-    因此它是受测试覆盖的模块，而不仅是操作人员 shell。
 - [benchmark_multi_agent.py](benchmark_multi_agent.py)
   - 用于 `python.rl.support.multi_agent_benchmark.main` 的轻量兼容启动器。
   - 保留原因：现有性能规划文档中引用了它。

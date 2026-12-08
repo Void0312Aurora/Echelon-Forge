@@ -100,7 +100,7 @@ def test_schema_version_gate_fails_closed_and_still_carries_version_token() -> N
   assert diagnostics.rejection_reason == REJECTION_SCHEMA_VERSION_UNSUPPORTED
 
 
-def test_bundle_shape_rejections_reuse_the_wp14a_vocabulary() -> None:
+def test_bundle_shape_rejections_reuse_the_vocabulary() -> None:
   document = _load_bundle_document()
   document["capabilities"] = []
   diagnostics = validate_capability_bundle_document(document)

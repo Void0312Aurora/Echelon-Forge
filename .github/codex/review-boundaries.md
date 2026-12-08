@@ -40,12 +40,20 @@ review findings, unless the gates cannot express the rule.
 | P0 | Breaks correctness, loses data, or defeats a security guarantee on a mainline path (default configuration, shipped scenarios/fixtures, documented workflows). | Yes |
 | P1 | Real defect or regression reachable under specific but plausible conditions; includes broken contracts between components and races with observable consequences. | Yes |
 | P2 | Hardening beyond the declared threat model, edge cases reachable only with synthetic data not present in any repository fixture, performance concerns without a demonstrated pathology. | No |
-| P3 | Style, naming, readability, documentation polish. | No |
+| P3 | Subjective style/naming preferences, readability, documentation polish. | No |
 
 Blocking means "should change before merge". P2/P3 findings must be listed
 separately under a "Follow-up suggestions" heading and must not be counted
 toward an approve/reject verdict. A review whose only findings are P2/P3
 concludes: "No blocking issues; N follow-up suggestions."
+
+Apply [CONTRIBUTING.md's semantic naming policy](../../CONTRIBUTING.md#semantic-naming).
+A confirmed transient task identifier in a new or renamed maintained engineering
+object is a P1 architecture-consistency violation and must be corrected before
+merge. Cite the name's actual task origin and stable replacement; digits alone
+are not evidence. Legitimate versions, runtime stages and experiment identities,
+historical records, and subjective preferences do not trigger this rule. Do not
+turn unrelated pre-existing names into an expanding review backlog.
 
 ## Default threat-model boundary
 

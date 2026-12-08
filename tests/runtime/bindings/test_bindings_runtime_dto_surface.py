@@ -481,7 +481,7 @@ class BindingsRuntimeDtoSurfaceTests(unittest.TestCase):
     )
 
 
-  def test_runtime_window_request_and_result_public_fields_cover_wp16_spine_evidence(self) -> None:
+  def test_runtime_window_request_and_result_public_fields_cover_spine_evidence(self) -> None:
     self.assertTupleEqual(
       public_fields(ef_py.RuntimeWindowActionRequest()),
       (
