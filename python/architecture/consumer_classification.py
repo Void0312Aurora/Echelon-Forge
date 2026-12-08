@@ -245,6 +245,12 @@ def classification_violations(
     registered = set(g4_registered_consumers)
     owners = set(g4_view_owners)
 
+    # Reward-runtime readers must be G4 registered even without a stage
+    # declaration; a command/loading classification cannot bypass this rule.
+    for dotted in sorted(readers - registered - owners):
+        if dotted.startswith("gym_envs.scenario_loader.reward_runtime."):
+            violations.append(f"{dotted}: reward-runtime raw truth reader requires G4 registration")
+
     # (1) Category vocabulary.
     for dotted, category in sorted(classification.items()):
         if category not in CONSUMER_CLASSIFICATION_CATEGORIES:

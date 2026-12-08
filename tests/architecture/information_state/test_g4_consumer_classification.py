@@ -24,11 +24,7 @@ This gate (this iteration) closes that recorded escape hatch:
   consumer goes red, a classification lie goes red, and a stale row goes red --
   all against in-memory copies; the working tree is never modified.
 
-The raw-truth-read pattern vocabulary is deliberately REIMPLEMENTED here rather
-than imported from ``test_g4_truth_read_ban.py``: architecture gates do not
-import from each other's test modules (each stays independently runnable and
-independently tamperable), and a shared-vocabulary parity test below keeps the
-two local copies from drifting apart semantically.
+Both information-layer checks use the same raw-read extractor.
 
 Everything is static AST / text parsing over source files, so this gate carries
 no ``ef_py`` / runtime dependency and stays runnable without a build.
@@ -51,6 +47,11 @@ from python.architecture.consumer_classification import (
     SCANNED_SURFACE_PACKAGES,
     classification_violations,
 )
+from tests.architecture.information_state.truth_reads import (
+    DIAGNOSTIC_ALLOW_MARKER as _DIAGNOSTIC_ALLOW_MARKER,
+    raw_truth_read_lines as _raw_truth_read_lines,
+)
+
 from python.architecture.information_layer import (
     CANONICAL_SEMANTIC_STAGES,
     MAINTAINED_INFORMATION_LAYER_CONSUMERS,
@@ -59,45 +60,6 @@ from python.architecture.information_layer import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-# --- Raw-truth-read scan (local reimplementation of the ban-gate vocabulary) --
-# Same pattern vocabulary as the G4 truth-read-ban gate: attribute access on a
-# name in _TRUTH_NAMES, getattr(<truth-name>, ...), and the inline diagnostic
-# allow marker exempting a single marked read. Kept local by design (see module
-# docstring); test_pattern_vocabulary_matches_the_ban_gate pins the parity.
-
-_DIAGNOSTIC_ALLOW_MARKER = "g4-diagnostic-truth-read"
-_TRUTH_NAMES = frozenset({"truth"})
-
-
-def _raw_truth_read_lines(source: str) -> list[int]:
-    tree = ast.parse(source)
-    source_lines = source.splitlines()
-    flagged: set[int] = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id in _TRUTH_NAMES
-        ):
-            flagged.add(node.lineno)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "getattr"
-            and node.args
-            and isinstance(node.args[0], ast.Name)
-            and node.args[0].id in _TRUTH_NAMES
-        ):
-            flagged.add(node.lineno)
-    allowed = {
-        lineno
-        for lineno in flagged
-        if 1 <= lineno <= len(source_lines)
-        and _DIAGNOSTIC_ALLOW_MARKER in source_lines[lineno - 1]
-    }
-    return sorted(flagged - allowed)
-
 
 # --- Surface enumeration ------------------------------------------------------
 
@@ -173,11 +135,7 @@ def test_scan_surface_covers_known_anchor_modules() -> None:
         assert anchor in sources, f"maintained-surface scan missed {anchor}"
 
 
-def test_pattern_vocabulary_matches_the_ban_gate() -> None:
-    # The scan vocabulary is reimplemented locally (not imported from the ban
-    # gate's test module); this parity check pins the two copies to the same
-    # semantics: both truth-read forms are flagged, and the inline diagnostic
-    # marker exempts exactly the marked line.
+def test_raw_truth_reader_detects_attributes_getattr_and_line_local_diagnostics() -> None:
     source = (
         "def probe(truth):\n"
         "    a = truth.x\n"
@@ -207,6 +165,19 @@ def test_every_maintained_raw_truth_reader_is_classified() -> None:
     )
     violations = _real_violations(sources)
     assert not violations, "\n".join(violations)
+
+
+def test_reward_reader_cannot_bypass_registration_with_a_command_classification() -> None:
+    reader = "gym_envs.scenario_loader.reward_runtime.injected_consumer"
+    kwargs = dict(
+        raw_truth_readers=[reader],
+        classification={reader: COMMAND_ACTION_LOADING_READER},
+        g4_view_owners=(),
+        declared_semantic_stages={},
+    )
+    violations = classification_violations(g4_registered_consumers=(), **kwargs)
+    assert any(reader in value and "requires G4 registration" in value for value in violations)
+    assert classification_violations(g4_registered_consumers=(reader,), **kwargs) == []
 
 
 # --- Tamper rehearsals (in-memory only; the working tree is never modified) ---
