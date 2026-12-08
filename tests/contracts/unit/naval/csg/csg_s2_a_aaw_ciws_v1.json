@@ -1,0 +1,13 @@
+{
+  "type": "unit_regression",
+  "check_kind": "naval_csg_s2_aaw",
+  "scenario": "scenarios/naval/csg/csg_s2_a_aaw_ciws_v1.json",
+  "seed": 20261235,
+  "behavior": "layered_vls_sam_then_ciws_release_and_native_leaker_consequence",
+  "evidence": {
+    "damage_chain": "nearest_approach -> fuze_evaluation -> proximity_effect -> damage_report",
+    "requires_fuze_terminal_track": true,
+    "requires_effect_damage_report_link": true,
+    "claim_ceiling": "provisional_g3_a_engineering_calibration"
+  }
+}

@@ -936,6 +936,126 @@ def _check_naval_csg_group_composition(spec: dict[str, Any]) -> tuple[bool, str]
 
 
 
+def _check_naval_csg_s2_aaw(spec: dict[str, Any]) -> tuple[bool, str]:
+    from python.scenario.runtime.csg_s2_aaw import run_csg_s2_aaw_probe
+
+    scenario_ref = str(spec.get("scenario", "")).strip()
+    if not scenario_ref:
+        return False, "naval_csg_s2_aaw requires a scenario path"
+    scenario_path = resolve_repo_path(scenario_ref)
+    try:
+        with open(scenario_path, "r", encoding="utf-8") as handle:
+            scenario = json.load(handle)
+    except Exception as exc:
+        return False, f"failed to load CSG-S2-A scenario {scenario_path}: {exc}"
+    if scenario.get("schema") != "csg.s2.aaw.v1":
+        return False, f"unexpected CSG-S2-A schema: {scenario.get('schema')!r}"
+
+    result = run_csg_s2_aaw_probe(
+        seed=int(spec.get("seed", scenario["environment"]["seed"])),
+        scenario_path=scenario_path,
+    )
+    cases = {str(case["case"]): case for case in result["cases"]}
+    required_cases = {
+        "no_track",
+        "wrong_authority",
+        "roe_hold",
+        "no_ammo",
+        "cooldown",
+        "ciws_miss_leaker",
+        "accepted_ciws_intercept",
+    }
+    missing = sorted(required_cases - set(cases))
+    if missing:
+        return False, f"CSG-S2-A behavior cases missing: {missing}"
+
+    gates_closed = all(
+        cases[name]["launch_count"] == 0 and cases[name]["ammo_delta"] == 0
+        for name in ("no_track", "wrong_authority", "roe_hold", "no_ammo", "cooldown")
+    )
+    miss = cases["ciws_miss_leaker"]
+    accepted = cases["accepted_ciws_intercept"]
+    accepted_intercept = (
+        accepted["launch_count"] == 1
+        and accepted["launch_accepted"]
+        and accepted["ammo_delta"] == -1
+        and accepted["cooldown_delta_s"] > 0.0
+        and accepted["effect_count"] == 1
+        and accepted["effect_trigger"] == "naval_ciws_intercept"
+        and accepted["effect_outcome"] == "hit"
+        and accepted["target_active"] is False
+        and accepted["termination_reason"] == "ciws_intercept_hit"
+    )
+    damage_chain = miss["damage_chain"]
+    evidence_spec = spec.get("evidence", {}) if isinstance(spec.get("evidence"), dict) else {}
+    fuze_track_ok = (
+        not bool(evidence_spec.get("requires_fuze_terminal_track", False))
+        or bool(damage_chain.get("fuze_terminal_track_valid"))
+    )
+    damage_link_ok = (
+        not bool(evidence_spec.get("requires_effect_damage_report_link", False))
+        or (
+            bool(damage_chain.get("damage_chain_valid"))
+            and int(damage_chain.get("proximity_effect_event_id", 0)) > 0
+            and int(damage_chain.get("proximity_effect_event_id", 0))
+            == int(damage_chain.get("damage_report_source_event_id", -1))
+        )
+    )
+    native_leaker_damage = (
+        miss["launch_count"] == 1
+        and miss["launch_accepted"]
+        and miss["ammo_delta"] == -1
+        and miss["effect_count"] == 1
+        and miss["miss_effect_outcome"] == "miss"
+        and miss["target_active"] is False
+        and miss["termination_reason"] == "native_proximity_impact"
+        and miss["leaker_damage_applied"]
+        and miss["hvu_health_delta"] < 0.0
+        and fuze_track_ok
+        and damage_link_ok
+    )
+    layered = result["layered"]
+    layered_aaw = (
+        layered["vls_ammo_delta"] == -1
+        and layered["vls_launch_count"] == 1
+        and layered["vls_launch_accepted"] is True
+        and layered["ciws_ammo_delta"] == -1
+        and layered["ciws_launch_count"] == 1
+        and layered["ciws_launch_accepted"] is True
+        and layered["ciws_effect_outcome"] == "hit"
+        and layered["hvu_active"] is True
+    )
+    guidance = result["vls_guidance"]
+    vls_guidance_ok = (
+        guidance["launched"] is True
+        and len(guidance["trace"]) >= 5
+        and guidance["dropout_seen"] is True
+        and guidance["reacquire_seen"] is True
+        and result["vls_guidance_replay_equal"] is True
+    )
+    deterministic_replay = result["same_seed_replay_equal"] is True
+    raid = result["raid"]
+    bounded_raid = (
+        raid["launch_count"] == 2
+        and raid["intercept_count"] == 2
+        and raid["all_targets_terminated"]
+        and raid["hvu_active"]
+    )
+    behaviors = {
+        "release_gates_closed": gates_closed,
+        "accepted_ciws_intercept": accepted_intercept,
+        "native_leaker_damage": native_leaker_damage,
+        "layered_vls_and_ciws": layered_aaw,
+        "vls_guidance_trace": vls_guidance_ok,
+        "bounded_two_inbound_raid": bounded_raid,
+        "same_seed_replay": deterministic_replay,
+    }
+    if not all(behaviors.values()):
+        missing = sorted(name for name, passed in behaviors.items() if not passed)
+        return False, f"CSG-S2-A behavior failed: {missing}"
+    return True, "naval CSG-S2-A release/consequence behavior passed"
+
+
 def _check_naval_csg_replay(spec: dict[str, Any]) -> tuple[bool, str]:
     from python.scenario.runtime.csg_replay import CSG_REPLAY_SCHEMA, capture_csg_replay
 
@@ -994,6 +1114,7 @@ _COMM_CONTRACT_CHECKS = {
     "naval_screen_threat_roe": _check_naval_screen_threat_roe,
     "naval_csg_group_composition": _check_naval_csg_group_composition,
     "naval_csg_replay": _check_naval_csg_replay,
+    "naval_csg_s2_aaw": _check_naval_csg_s2_aaw,
     "mission_command_landing_gear_hold": _check_mission_command_landing_gear_hold,
     "instrument_command_bug_semantics": _check_instrument_command_bug_semantics,
 }
