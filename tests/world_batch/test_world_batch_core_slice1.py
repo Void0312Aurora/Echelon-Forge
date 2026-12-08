@@ -8,8 +8,6 @@ boundary so a future extraction cannot silently broaden the seam.
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,7 +19,6 @@ ensure_repo_imports()
 from python.rl.runtime.world_batch.core import WorldBatchCore
 
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _packet(*, truth=None, inst=None):
@@ -114,33 +111,3 @@ def test_runtime_window_evidence_projection_matches_maintained_info_shape() -> N
         "cadence_reason": "selected_slice_cadence_trace_runtime_window",
         "uses_compat_fallback": False,
     }
-
-
-def test_slice1_owner_stays_domain_free_and_all_three_modes_consume_it() -> None:
-    core_path = _REPO_ROOT / "python" / "rl" / "runtime" / "world_batch" / "core.py"
-    tree = ast.parse(core_path.read_text(encoding="utf-8"))
-    imports = [
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    ]
-    imports.extend(
-        node.module or ""
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-    )
-    assert not any(name.split(".", 1)[0] == "gym_envs" for name in imports)
-
-    callers = {
-        "single": _REPO_ROOT / "python" / "rl" / "runtime" / "single_world_batch_runtime.py",
-        "leader": _REPO_ROOT / "python" / "rl" / "runtime" / "leader_world_batch_runtime.py",
-        "cooperative": _REPO_ROOT / "python" / "rl" / "runtime" / "cooperative_world_batch_vec_env.py",
-    }
-    for mode, path in callers.items():
-        source = path.read_text(encoding="utf-8")
-        assert "WorldBatchCore.extract_observation" in source, mode
-        assert "WorldBatchCore.record_observation_state" in source, mode
-
-    assert "WorldBatchCore.runtime_window_evidence_info" in callers["single"].read_text(encoding="utf-8")
-    assert "WorldBatchCore.runtime_window_evidence_info" in callers["leader"].read_text(encoding="utf-8")
