@@ -1,11 +1,9 @@
-"""Registered agency & doctrine vocabulary (T9 slice 1: census + registry).
+"""Registered agency and doctrine vocabulary.
 
 This module is the single declarative owner of the *authority model vocabulary*
 for the maintained tasking surface: the roles, authority scopes, delegation
-relationships, arbitration policies, and command-chain activation gates that
-today live as scattered ``if`` checks, field plumbing, and prose conventions
-across ``python.rl.tasking``, ``python.rl.profile``, and ``gym_envs`` (see the
-[Agency Authority Census](../../docs/systems/command-tasking/reference/agency_authority_census_20260721.md)).
+relationships, arbitration policies, and command-chain activation gates used
+across the maintained tasking surface.
 
 Design constraints (Unified Architecture Program, track T9 slice 1):
 
@@ -21,28 +19,16 @@ Design constraints (Unified Architecture Program, track T9 slice 1):
   (``src/components/tasking/common/core_tasking_enums.h`` and
   ``src/components/domains/naval/tasking/naval_tasking_enums.h``) and the
   compiled ``AgentRole`` authority model (``src/runtime/contracts/policy_contracts.h``).
-  The companion gate parses those headers and fails on any drift between the
-  registry mirror and the compiled enum/scope values.
 - **Pure-stdlib frozen declaration / zero C2 behavior change.** This module has
   no import of ``ef_py``, ``python.rl``, or ``gym_envs``; it registers no
-  callback, patches no call site, and wires nothing. The first census slice
-  gated only. Two later name-ownership moves repointed a locally spelled
-  vocabulary item at the constant that owns it, in the census-legal direction
-  ``python.rl -> python.tasking_contracts``, each pinned byte-identically by a
-  drift/equivalence test so no behavior changes: the ownership correction
-  moved ``agent_contracts.ALLOWED_MERGE_POLICIES`` to :data:`MERGE_POLICIES`, and a
-  second moved the A3 command-relationship / authority-scope default *names* to
-  :data:`DEFAULT_COMMAND_RELATIONSHIP` / :data:`DEFAULT_AUTHORITY_SCOPE`
-  (census EN/ZH §9). Converging the *behavior* of the remaining scattered call
-  sites onto this vocabulary (and onto the compiled ``authorize_maintained_*``
-  gates) stays deferred to later, domain-evidence-reviewed slices (T9's key
-  risk: C2 semantics are research subject matter).
+  callback, patches no call site, and wires nothing. Intent normalization uses
+  :data:`MERGE_POLICIES`; tasking defaults use
+  :data:`DEFAULT_COMMAND_RELATIONSHIP` / :data:`DEFAULT_AUTHORITY_SCOPE`.
+  Converging operational behavior onto this vocabulary or the compiled
+  ``authorize_maintained_*`` gates requires separate domain evidence.
 
-The companion architecture gate
-(``tests/architecture/agency/test_authority_registry_gate.py``) pins the census
-scatter fingerprint against this vocabulary and fails on any new unregistered
-authority-check site (ratchet, the established allowlist precedent), and asserts the
-registry mirror matches the compiled enum/scope authorities.
+The census-derived categories and token metadata are declarations, not a live
+source-scanning gate or an automatic check of compiled-contract equivalence.
 """
 
 from __future__ import annotations
@@ -344,8 +330,7 @@ COORDINATION_MODES: tuple[str, ...] = (
 
 # Mirrors ``enum class NavalWarfareRole``
 # (src/components/domains/naval/tasking/naval_tasking_enums.h): the naval
-# warfare-role command-node identities. All six members (including
-# ``Unspecified``) are declared so the gate can pin the mirror against the header.
+# warfare-role command-node identities, including ``Unspecified``.
 NAVAL_WARFARE_ROLES: tuple[str, ...] = (
     "Unspecified",
     "ScreenCommander",
@@ -391,10 +376,7 @@ DELEGATION_CARRIERS: tuple[str, ...] = (
 # So the value source is already single (Python A3); this ownership move elevates
 # the *name choice* to the registry declaration layer so A3 resolves
 # ``getattr(ef_py.<enum>, NAME)`` from here rather than a local string literal.
-# The resolved runtime value is byte-identical (same enum member), so the move is
-# zero-behavior (census EN/ZH §9). Each name below
-# is a member of its mirror tuple above; the equivalence test in
-# ``tests/architecture/agency/test_authority_default_single_source.py`` pins that.
+# The names below resolve to the corresponding compiled enum members.
 DEFAULT_COMMAND_RELATIONSHIP: str = "TACON"
 DEFAULT_AUTHORITY_SCOPE: str = "Tactical"
 
@@ -510,12 +492,8 @@ DOCTRINE_FAMILY: DoctrineFamilyPlaceholder = DoctrineFamilyPlaceholder(
 # --------------------------------------------------------------------------- #
 # Census detection tokens -> authority category candidates + scan surface
 # --------------------------------------------------------------------------- #
-# The ratchet gate scans the maintained authority surface for these tokens. Each
-# token maps to the *set of authority categories it may legitimately express*
-# depending on the site context -- not a single fixed category. A per-site census
-# entry then adjudicates which of a token's candidate categories actually apply at
-# that site (grounded by these candidate sets and required to cover every token),
-# rather than being forced into one rigid category by the token alone.
+# Historical census metadata: each token maps to the authority categories it
+# may express depending on the site context, not a single fixed category.
 #
 # Rationale: a fixed token->category map distorts classification.
 # ``engagement_authority_holder_id`` is *arbitration* when it keys the who-may-fire
@@ -526,18 +504,6 @@ DOCTRINE_FAMILY: DoctrineFamilyPlaceholder = DoctrineFamilyPlaceholder(
 # is a gate rather than the A13 who-may-fire arbitration). Candidate sets let each
 # site be adjudicated honestly while staying grounded in the tokens.
 #
-# Repair round 2 also tokenizes the previously-untokenized synonym family so the
-# ratchet actually bites a file that carries authority logic under a derived
-# spelling: the bare ``commander_id`` local (a role identity, distinct from the
-# ``ground_commander_id`` field), the snake_case ``command_relationship`` field
-# accessor, the ``infer_command_relationship`` delegation-inference function, and
-# the loader-side delegate spelling ``_hierarchical_command_chain_active`` (the
-# ScenarioLoader method that forwards to the behavior-runtime activation gate --
-# a *gating* site the substring scanner had only caught by accident, matching the
-# gate name inside the underscore-prefixed method name). All are matched by *word
-# boundary* so they never double-count inside a longer identifier such as
-# ``ground_commander_id`` / ``_command_relationship_default`` /
-# ``_hierarchical_command_chain_active_impl`` -- see ``scan_authority_surface``.
 AUTHORITY_TOKEN_CATEGORIES: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "allowed to directly author": frozenset({CATEGORY_SCOPE}),
@@ -564,12 +530,8 @@ AUTHORITY_TOKEN_CATEGORIES: Mapping[str, frozenset[str]] = MappingProxyType(
     }
 )
 
-# Scan surface for each token: ``"code"`` tokens are code identifiers matched only
-# in executable code (docstrings, comments, import statements, and ``__all__``
-# re-export plumbing are stripped before matching, so an innocent docstring
-# mention or a pure re-export is not a false positive). ``"prose"`` tokens are
-# folklore phrases matched only in docstrings/comments (that is where the
-# convention deliberately lives, e.g. the scripted-C2 authorship boundary).
+# Historical scan-surface classification: identifiers belong to ``"code"``;
+# phrases describing conventions belong to ``"prose"``. No scanner runs here.
 SURFACE_CODE = "code"
 SURFACE_PROSE = "prose"
 
@@ -595,9 +557,7 @@ AUTHORITY_TOKEN_SURFACE: Mapping[str, str] = MappingProxyType(
     }
 )
 
-# Category -> the registry vocabulary tuple(s) that give that dimension its
-# declared terms. Used by the gate to assert every census-present category has a
-# non-empty registered vocabulary ("declared sets cover census semantics").
+# Category -> the registry vocabulary tuple(s) that give that dimension its terms.
 CATEGORY_VOCABULARY: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         CATEGORY_ROLE: tuple(AUTHORITY_ROLES.keys()),

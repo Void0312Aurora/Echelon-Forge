@@ -18,11 +18,8 @@ ALLOWED_MAINTAINED_STATUSES = (
     DIAGNOSTICS_ONLY,
 )
 
-# Named merge-policy constants keep their literal spellings for greppability and
-# stable keyword-argument call sites; the allowed *set* is owned by the T9
-# vocabulary registry (I53 P1-1 mechanical convergence). A unit test in
-# tests/runtime/test_agent_contracts.py pins each name against the registry tuple so
-# neither side can drift silently.
+# Public merge-policy spellings used by intent callers; normalization accepts
+# the vocabulary declared by the agency registry.
 MERGE_LAST_WRITE_WINS = "last_write_wins"
 MERGE_PRIORITY_OVERRIDE = "priority_override"
 MERGE_REJECT_ON_CONFLICT = "reject_on_conflict"
