@@ -57,6 +57,7 @@
     "tests/scenario/test_scenario_generation_contracts.py",
     "tests/runners/test_suite_manifest.py",
     "tests/runners/test_measure_test_coverage.py",
+    "tests/architecture/build_system/test_ctest_lane_labels.py",
     "tests/runners/test_run_pytest_suite.py",
     "tests/runners/test_run_scenario_contract.py",
     "tests/training/test_training_bootstrap_contracts.py",

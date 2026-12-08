@@ -113,8 +113,9 @@ ruff check .
 ## 4. Retained Coverage Evidence
 
 The scheduled coverage job uses the same core test requirements as smoke, plus
-`coverage` and `gcovr`. Its Python selection is a bounded behavioral/structural
-sample, not a second smoke manifest, a full-suite qualification, or a claim that
+`gcovr`; `coverage` is also required by the coverage-runner regression in the
+core test input. Its Python selection excludes classified static checks and is
+a bounded behavior sample, not a second smoke manifest, a full-suite qualification, or a claim that
 all native/training dependencies are installed:
 
 ```bash
@@ -122,8 +123,15 @@ CMO_BUILD_DIR=build-coverage .venv/bin/python tools/runners/measure_test_coverag
   --pytest-paths tests/runners tests/runtime/core tests/content \
     tests/architecture/information_state tests/architecture/runtime_facade \
     tests/architecture/runtime_contracts \
-  --cpp-object-dir build-coverage --output-dir coverage-reports
+  --cpp-object-dir build-coverage --output-dir coverage-reports \
+  --pytest-args -m 'not static_check'
 ```
+
+Some mixed source checks remain unclassified; the marker exclusion does not
+establish that every selected case is product behavior. The smoke selection
+includes the coverage-runner regressions and explicit CTest-build path negative
+tests; its marker exclusion leaves configured-inventory checks to their separate
+static invocation.
 
 Build the native targets with GCC coverage instrumentation first. The nightly
 CTest invocation selects `-L nightly -R '^ef_test_all$' --no-tests=error`: the
