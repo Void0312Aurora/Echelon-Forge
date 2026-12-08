@@ -8,6 +8,8 @@
 
 - [海军最小任务结构](standards/minimal_task_structure.zh.md)（[English](standards/minimal_task_structure.md)）
 - [海军观测合同](standards/observation_contract.zh.md)（[English](standards/observation_contract.md)）
+- [CSG 阶段与证据标准](standards/csg_stage_and_evidence.zh.md)（[English](standards/csg_stage_and_evidence.md)）
+- [CSG-S3 迭代工作规划](standards/csg_s3_roadmap.zh.md)（[English](standards/csg_s3_roadmap.md)）
 - [舰艇单位参考基准](reference/ship_unit_references.zh.md)（[English](reference/ship_unit_references.md)）
 - [海上批处理初始化设计](design/batch_maritime_setup.md)
 

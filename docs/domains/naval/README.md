@@ -8,6 +8,8 @@ See [Domain Maturity & Roadmap](../status_and_roadmap.md) for current Naval & Ca
 
 - [Naval Minimal Task Structure](standards/minimal_task_structure.md) ([中文](standards/minimal_task_structure.zh.md))
 - [Naval Observation Contract](standards/observation_contract.md) ([中文](standards/observation_contract.zh.md))
+- [CSG Stage and Evidence Standard](standards/csg_stage_and_evidence.md) ([中文](standards/csg_stage_and_evidence.zh.md))
+- [CSG-S3 Iterative Roadmap](standards/csg_s3_roadmap.md) ([中文](standards/csg_s3_roadmap.zh.md))
 - [Ship Unit References](reference/ship_unit_references.md) ([中文](reference/ship_unit_references.zh.md))
 - [Batch Maritime Setup](design/batch_maritime_setup.md)
 
