@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+import xml.etree.ElementTree as ET
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -125,6 +126,16 @@ def _python_coverage(
     source_arg = ",".join(sources)
     results: list[dict[str, Any]] = []
 
+    # Reuse an explicitly requested pytest report; otherwise keep one beside
+    # the coverage reports. Only this invocation may supply execution evidence.
+    junit_path = output_dir / "python-pytest.xml"
+    for index, arg in enumerate(pytest_args):
+        if arg in ("--junitxml", "--junit-xml") and index + 1 < len(pytest_args):
+            junit_path = _resolve_repo_or_abs(pytest_args[index + 1])
+        elif arg.startswith(("--junitxml=", "--junit-xml=")):
+            junit_path = _resolve_repo_or_abs(arg.split("=", 1)[1])
+    junit_path.unlink(missing_ok=True)
+
     run_cmd = [
         sys.executable,
         "-m",
@@ -137,9 +148,26 @@ def _python_coverage(
         "-q",
         *resolved_paths,
         *pytest_args,
+        f"--junitxml={junit_path}",
     ]
     proc = _run(run_cmd)
     results.append({"name": "python-coverage-run", "returncode": proc.returncode})
+
+    try:
+        report = ET.parse(junit_path).getroot()
+        executed = sum(
+            case.find("skipped") is None and case.find("error") is None
+            for case in report.iter("testcase")
+        )
+        reason = "pytest reported no executed test outcomes (passed or failed)"
+    except (OSError, ET.ParseError) as exc:
+        executed = 0
+        reason = f"pytest execution report is unavailable or invalid: {exc}"
+    results.append({
+        "name": "python-test-execution", "returncode": 0 if executed else 1,
+        "executed_tests": executed, "report": str(junit_path),
+        **({"reason": reason} if not executed else {}),
+    })
 
     report_cmd = [
         sys.executable,
@@ -249,6 +277,7 @@ def _cpp_coverage(
         base_cmd.extend(["--exclude", exclude_pattern])
 
     # Parse this build once; all formats must describe the same observation.
+    # Existing gcda may be cumulative; reporting it does not prove a fresh run.
     json_path = output_dir / "cpp-gcovr.json"
     proc = _run([
         *base_cmd,

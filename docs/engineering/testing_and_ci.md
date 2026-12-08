@@ -137,10 +137,14 @@ it is mutually exclusive with `--pytest-paths`. Put `--pytest-args` last.
 
 Python emits text/XML/JSON reports; C++ emits all three formats from one gcovr
 scan of the specified object directory. Metadata records selection and command
-statuses. Python must report executed source lines. C++ requires `.gcno`
+statuses. Python must report executed source lines and at least one passed or
+failed test outcome from the same invocation's JUnit report. Imports during
+all-skipped or collection-only selections are insufficient. C++ requires `.gcno`
 instrumentation, `.gcda` execution data, and executed lines after source filters.
 CMake compiler-identification probes are excluded from the raw-object scan;
 other gcov/tool errors remain failures rather than being suppressed wholesale.
+Reports from reused C++ object directories may include cumulative `.gcda` data;
+the reporting command alone does not establish fresh execution.
 
 `--skip-unavailable-reports` is for explicit local diagnostics: missing tools or
 instrumentation are recorded as unavailable, not successful coverage. It does

@@ -116,6 +116,11 @@ def test_python_coverage_executes_pytest_and_requires_source_hits(tmp_path, monk
 
   def run(cmd, **kwargs):
     calls.append(cmd)
+    if "run" in cmd:
+      (tmp_path / "reports/python-pytest.xml").write_text(
+        '<testsuites><testsuite><testcase name="example" /></testsuite></testsuites>',
+        encoding="utf-8",
+      )
     if "json" in cmd:
       (tmp_path / "reports/python-coverage.json").write_text(
         json.dumps({"totals": {"covered_lines": covered_lines}}), encoding="utf-8",
@@ -131,8 +136,42 @@ def test_python_coverage_executes_pytest_and_requires_source_hits(tmp_path, monk
 
   cmd = calls[0]
   assert cmd[:4] == [sys.executable, "-m", "coverage", "run"]
-  assert cmd[6:] == ["-m", "pytest", "-q", str(selected) + "::test_example", "-ra"]
+  assert cmd[6:-1] == ["-m", "pytest", "-q", str(selected) + "::test_example", "-ra"]
   assert max(result["returncode"] for result in results) == expected
+
+
+@pytest.mark.parametrize("mode,expected", [
+  ("skip", 1), ("collect-only", 1), ("setup-error", 1), ("pass", 0), ("fail", 0),
+])
+def test_real_coverage_requires_test_outcomes_even_with_import_hits(tmp_path, monkeypatch, mode, expected):
+  package = tmp_path / "sample_source"
+  package.mkdir()
+  (package / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+  selected = tmp_path / "test_sample.py"
+  prefix = "import pytest\nfrom sample_source import VALUE\n"
+  if mode == "skip":
+    prefix += '@pytest.mark.skip(reason="not executed")\n'
+  elif mode == "setup-error":
+    prefix += '@pytest.fixture(autouse=True)\ndef broken_setup():\n  raise RuntimeError("setup failed")\n'
+  selected.write_text(prefix + f"def test_sample():\n  assert VALUE == {2 if mode == 'fail' else 1}\n", encoding="utf-8")
+  output = tmp_path / "reports"
+  custom_junit = tmp_path / "custom-results.xml"
+  custom_junit.write_text('<testsuite><testcase name="stale" /></testsuite>', encoding="utf-8")
+  monkeypatch.setattr(measure_test_coverage, "REPO_ROOT", tmp_path)
+  monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+  monkeypatch.setattr(sys, "argv", [
+    "coverage", "--skip-cpp", "--allow-test-failures", "--output-dir", str(output),
+    "--python-source", "sample_source", "--pytest-paths", str(selected),
+    "--pytest-args", "--basetemp", str(tmp_path / "pytest-temp"),
+    "--junitxml", str(custom_junit), *(["--collect-only"] if mode == "collect-only" else []),
+  ])
+  assert measure_test_coverage.main() == expected
+  hits = json.loads((output / "python-coverage.json").read_text(encoding="utf-8"))
+  assert hits["totals"]["covered_lines"] > 0
+  metadata = json.loads((output / "coverage-run-metadata.json").read_text(encoding="utf-8"))
+  execution = next(row for row in metadata["results"] if row["name"] == "python-test-execution")
+  assert execution["executed_tests"] == (1 if mode in ("pass", "fail") else 0)
+  assert execution["report"] == str(custom_junit)
 
 
 def test_coverage_selection_modes_are_exclusive(monkeypatch):
