@@ -19,7 +19,7 @@ def _compile_and_run(source: str):
   )
 
 
-def test_wp12_valid_maintained_belief_to_action_intent_path_is_accepted_through_facade_compatible_metadata() -> None:
+def test_valid_maintained_belief_to_action_intent_path_is_accepted_through_facade_compatible_metadata() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -104,7 +104,7 @@ def test_wp12_valid_maintained_belief_to_action_intent_path_is_accepted_through_
   assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_wp12_missing_provenance_invalid_authority_and_illegal_shortcuts_fail_closed() -> None:
+def test_missing_provenance_invalid_authority_and_illegal_shortcuts_fail_closed() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -280,7 +280,7 @@ def test_wp12_missing_provenance_invalid_authority_and_illegal_shortcuts_fail_cl
   assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_wp12_timing_snapshot_metadata_and_raw_facade_bypass_fail_closed() -> None:
+def test_timing_snapshot_metadata_and_raw_facade_bypass_fail_closed() -> None:
   source = textwrap.dedent(
     r"""
     #include <iostream>
@@ -431,7 +431,7 @@ def test_wp12_timing_snapshot_metadata_and_raw_facade_bypass_fail_closed() -> No
 
 
 @pytest.mark.static_check
-def test_wp12_runtime_facade_does_not_gain_a_second_maintained_injection_api() -> None:
+def test_runtime_facade_does_not_gain_a_second_maintained_injection_api() -> None:
   facade_header = RUNTIME_FACADE_HEADER.read_text(encoding="utf-8")
   coordinator_header = RUNTIME_WINDOW_COORDINATOR.read_text(encoding="utf-8")
 

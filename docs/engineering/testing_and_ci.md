@@ -38,7 +38,7 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 | Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
 | --- | --- | --- | --- | --- | --- |
 | `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
-| `qualification` | `.github/workflows/ci-smoke.yml` / `p5b-windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (`MSVC` + `Ninja`), qualification CTest suite, `test_native_failure_qualification.py`. |
+| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (`MSVC` + `Ninja`), qualification CTest suite, `test_native_failure_qualification.py`. |
 | `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
 | `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-R '^ef_test_all$'` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |

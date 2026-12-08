@@ -82,7 +82,7 @@ def test_observation_packet_remains_facade_side_data_product() -> None:
   assert "InformationStateSource diagnostics_provenance" in facade_header
 
 
-def test_wp24l_maintained_role_helper_call_sites_do_not_pass_adapter_projection_provenance() -> None:
+def test_maintained_role_helper_call_sites_do_not_pass_adapter_projection_provenance() -> None:
   violations: list[tuple[str, int, str]] = []
 
   for path in _runtime_python_sources():
@@ -107,7 +107,7 @@ def test_wp24l_maintained_role_helper_call_sites_do_not_pass_adapter_projection_
   )
 
 
-def test_wp24l_maintained_intents_do_not_inline_default_role_helpers() -> None:
+def test_maintained_intents_do_not_inline_default_role_helpers() -> None:
   violations: list[tuple[str, int, str]] = []
 
   for path in _runtime_python_sources():
@@ -130,7 +130,7 @@ def test_wp24l_maintained_intents_do_not_inline_default_role_helpers() -> None:
   )
 
 
-def test_wp24l_runtime_window_actions_require_explicit_maintained_provenance_and_authorization() -> None:
+def test_runtime_window_actions_require_explicit_maintained_provenance_and_authorization() -> None:
   adapter_source = (
     REPO_ROOT / "python" / "rl" / "runtime" / "world_batch" / "adapter.py"
   ).read_text(encoding="utf-8")

@@ -69,6 +69,27 @@ If a pull request is invited or clearly in-scope, keep it focused:
   corresponding issue/PR; keep reusable tests and maintained documentation
   in the repository. Review the staged diff before committing.
 
+## Semantic naming
+
+Maintained files, functions, types, fixtures, scripts, build targets, options,
+and CI identifiers must describe their stable purpose or responsibility.
+Do not embed historical issue/work-package numbers, delivery phases, batches,
+temporary gates, or task priorities, even beside a descriptive suffix.
+Use semantic names from initial implementation; delete temporary assets when
+their task ends, or rename justified survivors after obsolete assets retire.
+
+Protocol/API/schema versions, standards, mathematical indices, runtime stages,
+and real experiment identities may retain meaningful numbers. Verify ambiguous
+names and their consumers before changing them. Historical reports, provenance
+comments, issue links, and Git history retain their original identifiers.
+
+Update callers, selectors, imports, build/CI dependencies, and living links
+together. Check external compatibility before renaming public identities; do
+not add permanent aliases merely to preserve a task number. Apply this policy
+through ordinary review and existing tools, without a naming registry or a
+regex-based meta-test. Confirmed new/renamed violations must be corrected before
+merge; subjective naming preferences remain non-blocking.
+
 ## Local Validation
 
 Use the repository-local environment and maintained helpers described in

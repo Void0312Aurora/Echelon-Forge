@@ -198,7 +198,7 @@ def _make_window_launch_packet() -> tuple[ef_py.EngagementEventPacket, int, int,
 
 
 class FacadeEngagementExportTests(unittest.TestCase):
-  def test_window_launch_export_proves_nodes_barriers_and_wp11_provenance_chain(self) -> None:
+  def test_window_launch_export_proves_nodes_barriers_and_provenance_chain(self) -> None:
     packet, _, _target_id, missile_id = _make_window_launch_packet()
 
     self.assertGreaterEqual(int(packet.snapshot_version), 1)

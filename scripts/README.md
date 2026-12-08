@@ -7,11 +7,9 @@ shells, not general multi-domain product entrypoints.
 
 Current retained scripts:
 
-- [benchmark_cuda_resident_rb9.py](benchmark_cuda_resident_rb9.py)
+- [compare_cuda_resident_evidence.py](compare_cuda_resident_evidence.py)
   - Merges the separately built RB9 CPU/CUDA diagnostic evidence reports into a
     provisional comparison that stays outside the maintained-backend claim.
-  - Imported directly by `tests/architecture/runtime_profiles/test_cuda_resident_performance.py`,
-    so it is a test-covered module, not only an operator shell.
 - [benchmark_multi_agent.py](benchmark_multi_agent.py)
   - Thin compatibility launcher for `python.rl.support.multi_agent_benchmark.main`.
   - Kept because it is referenced by existing performance-plan documentation.

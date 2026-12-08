@@ -968,7 +968,7 @@ class BindingsEngagementSurfaceTests(unittest.TestCase):
     self.assertFalse(packet.training_projection_events[0].fact_source)
     self.assertEqual(int(recent.nearest_approach_events[0].header.chain_id), 7001)
 
-  def test_live_engagement_packet_binding_surface_exposes_wp11_vertical_slice_chain(self) -> None:
+  def test_live_engagement_packet_binding_surface_exposes_vertical_slice_chain(self) -> None:
     packet, _, target_id, missile_id = _make_launch_damage_packet()
 
     self.assertEqual(packet.barrier_id, "export")

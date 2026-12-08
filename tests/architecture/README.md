@@ -1,47 +1,24 @@
-# Architecture Tests
+# Architecture verification
 
-`tests/architecture/` holds source, documentation, and governance guardrails. It
-is intentionally separate from runtime behavior tests under `tests/runtime/` and
-from data-driven contract regressions under `tests/contracts/`.
+This tree contains both executable contract tests and necessary repository
+checks. Static constraints use `static_check`; tests that inject malformed
+inputs into a maintained checker remain behavior tests. Manual audits are
+reported separately. The full tree is not a smoke selection.
 
-## Layout
+Directories describe the owner: `build_system`, `causal_runtime`, `composition`,
+`governance` (generated artifacts and dependency rules), `information_state`,
+`mechanisms`, `policy_execution`, `runtime_contracts`, `runtime_facade`,
+`runtime_profiles`, `structural_boundaries`, and `tasking_contracts`.
+`fixtures` contains inputs with actual consumers.
 
-Use one semantic directory level under `tests/architecture/`:
+Follow [semantic naming](../../CONTRIBUTING.md#semantic-naming): filenames,
+test names, helpers, and fixtures describe the invariant or behavior, without
+historical work-package, batch, or implementation-phase prefixes. Meaningful
+runtime stages, protocol versions, and domain identities retain their numbers.
+Traceability belongs in provenance comments, historical documents, and Git.
 
-- `build_system/` — build-system and target wiring readiness.
-- `causal_runtime/` — stage manifests, replay/counterfactual envelopes, and worldline metadata.
-- `command_tasking/` — command/tasking DTO shell and maintained tasking boundaries.
-- `compatibility_quarantine/` — explicitly tolerated legacy escape hatches and allowlists.
-- `damage_model/` — damage-model provenance, source admission, release, and retained-artifact gates.
-- `governance/` — task, closure, and infrastructure documentation audits.
-- `ground/` — ground-domain architecture and realism-release guardrails.
-- `platform_spawn/` — typed platform spawn, capability materialization, and setup bridges.
-- `policy_execution/` — policy, belief, role, intent, and information-transformation boundaries.
-- `runtime_facade/` — facade layering and host-visible runtime DTO contracts.
-- `runtime_profiles/` — backend, fidelity, and parity-budget profile contracts.
-- `runtime_spine/` — clock-domain, legacy-path, and runtime-spine inventory gates.
-- `structural_boundaries/` — broad C++/binding structural split and quarantine guards.
-
-## Naming
-
-File names should start from the architectural invariant, not from the work
-package that introduced the check. Prefer names such as
-`test_stage_node_manifest_registry.py` or `test_tasking_bridge_guardrails.py`
-inside the relevant semantic directory.
-
-Keep historical labels such as `WP`, `A2`, or task IDs in test function names,
-comments, or task documents when traceability matters. Domain labels such as
-`RES`, `TP21`, `BECO`, and `blastfrag` may remain in file names when they are
-part of the guarded contract rather than project-management bookkeeping.
-
-## Tiering
-
-Do not treat the whole architecture tree as a smoke suite. Promote only cheap,
-high-signal guards to `tests/smoke/ci_smoke_suite.json`; broad source scans,
-AST sweeps, generated-package checks, retained-artifact verification, and
-external/source-admission workflow gates should stay in focused, local, or
-manual tiers until they are split into a small smoke-safe subset.
-
-Record ownership and tier intent before adding architecture paths to
-`tests/smoke/ci_smoke_suite.json`. The suite runner fails on stale paths, so
-file moves must update the manifest in the same change.
+Select focused directories, files, or node IDs. Release CI lists the
+native-independent static paths explicitly and writes separate static/behavior
+JUnit reports. `pytest tests -m static_check` is not native isolation because
+collection imports modules before filtering. Update smoke selectors and living
+links with moved files; do not add a second registry or tests of prose.

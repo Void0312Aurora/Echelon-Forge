@@ -263,7 +263,7 @@ def _flatten_changes(before: object, after: object, prefix: str = "") -> list[st
   return []
 
 
-def test_wp15_generation_request_validates_and_exports_metadata_deterministically() -> None:
+def test_generation_request_validates_and_exports_metadata_deterministically() -> None:
   request = _valid_metadata_request()
 
   validation = validate_scenario_generation_request(request)
@@ -303,7 +303,7 @@ def test_wp15_generation_request_validates_and_exports_metadata_deterministicall
   }
 
 
-def test_wp15_generation_request_rejects_missing_required_fields_fail_closed() -> None:
+def test_generation_request_rejects_missing_required_fields_fail_closed() -> None:
   missing_source = ScenarioGenerationRequest(
     request_id="scenario-gen:req-001a",
     generation_kind="scenario_variation",
@@ -438,7 +438,7 @@ def test_wp15_generation_request_rejects_missing_required_fields_fail_closed() -
   assert validation.rejection_reason == "scenario_generation_lineage_ref_required"
 
 
-def test_wp15_generation_request_rejects_unsupported_kind_source_and_evidence_kind() -> None:
+def test_generation_request_rejects_unsupported_kind_source_and_evidence_kind() -> None:
   unsupported_kind = ScenarioGenerationRequest(
     request_id="scenario-gen:req-005",
     generation_kind="broad_generator_runtime",
@@ -526,7 +526,7 @@ def test_wp15_generation_request_rejects_unsupported_kind_source_and_evidence_ki
   )
 
 
-def test_wp15_generation_request_artifact_stays_metadata_only_and_does_not_mutate_baseline() -> None:
+def test_generation_request_artifact_stays_metadata_only_and_does_not_mutate_baseline() -> None:
   ScenarioCompiler.clear_cache()
   fd, scenario_path = tempfile.mkstemp(
     prefix="generation_surface_",
@@ -571,7 +571,7 @@ def test_wp15_generation_request_artifact_stays_metadata_only_and_does_not_mutat
     ScenarioCompiler.clear_cache()
 
 
-def test_wp21_generation_runtime_validates_inputs_fail_closed() -> None:
+def test_generation_runtime_validates_inputs_fail_closed() -> None:
   request = _request(17)
   validation = validate_scenario_generation_runtime_inputs(
     request,
@@ -588,7 +588,7 @@ def test_wp21_generation_runtime_validates_inputs_fail_closed() -> None:
   )
 
 
-def test_wp21_generation_runtime_is_byte_identical_for_same_request_seed_and_baseline() -> None:
+def test_generation_runtime_is_byte_identical_for_same_request_seed_and_baseline() -> None:
   baseline = _sample_scenario()
   baseline_before = deepcopy(baseline)
   artifact_a = build_scenario_generation_runtime_artifact(
@@ -630,7 +630,7 @@ def test_generation_helper_does_not_reimport_expanded_baseline() -> None:
     assert "imports" not in generated.instantiate()
 
 
-def test_wp21_generation_runtime_changes_only_declared_variation_fields_across_seeds() -> None:
+def test_generation_runtime_changes_only_declared_variation_fields_across_seeds() -> None:
   baseline = _sample_scenario()
   artifact_a = build_scenario_generation_runtime_artifact(
     _request(17),
@@ -660,7 +660,7 @@ def test_wp21_generation_runtime_changes_only_declared_variation_fields_across_s
   assert artifact_a.to_metadata()["baseline"] == artifact_b.to_metadata()["baseline"]
 
 
-def test_wp21_generation_runtime_preserves_compiled_scenario_and_runtime_copies() -> None:
+def test_generation_runtime_preserves_compiled_scenario_and_runtime_copies() -> None:
   ScenarioCompiler.clear_cache()
   compiled = ScenarioCompiler.compile_data(_sample_scenario())
   baseline_merged_before = deepcopy(compiled.merged_scenario_data)
@@ -691,7 +691,7 @@ def test_wp21_generation_runtime_preserves_compiled_scenario_and_runtime_copies(
   )
 
 
-def test_wp21_generation_runtime_compiles_and_feeds_setup_request_without_loader_boundary() -> None:
+def test_generation_runtime_compiles_and_feeds_setup_request_without_loader_boundary() -> None:
   artifact = build_scenario_generation_runtime_artifact(
     _request(31),
     baseline_setup_ref="setup:baseline:31",

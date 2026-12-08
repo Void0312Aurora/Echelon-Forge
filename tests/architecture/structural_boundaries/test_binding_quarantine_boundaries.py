@@ -8,7 +8,7 @@ from tests.architecture.structural_boundaries.helpers import *
 pytestmark = pytest.mark.static_check
 
 
-def test_wp22_bindings_core_keeps_explicit_diagnostics_and_legacy_allowlists() -> None:
+def test_bindings_core_keeps_explicit_diagnostics_and_legacy_allowlists() -> None:
   names = _simulation_kernel_binding_names()
   binding_set = set(names)
   text = bindings_core_text()
@@ -54,7 +54,7 @@ def test_wp22_bindings_core_keeps_explicit_diagnostics_and_legacy_allowlists() -
   )
 
 
-def test_wp22_ground_native_probe_surface_is_exactly_its_allowlist_and_never_maintained() -> None:
+def test_ground_native_probe_surface_is_exactly_its_allowlist_and_never_maintained() -> None:
   """Native-probe Ground tooling stays quarantined and enumerable.
 
   The surface serves `native_probe_only` tooling, so its names must be exactly the
@@ -92,7 +92,7 @@ def test_wp22_ground_native_probe_surface_is_exactly_its_allowlist_and_never_mai
     f"native-probe bindings also registered on the maintained surface: {leaked}"
   )
 
-def test_wp22_bindings_core_direct_world_entity_drilling_stays_quarantined() -> None:
+def test_bindings_core_direct_world_entity_drilling_stays_quarantined() -> None:
   text = bindings_core_text()
   maintained_block = _extract_function_block(
     text,
@@ -123,7 +123,7 @@ def test_wp22_bindings_core_direct_world_entity_drilling_stays_quarantined() -> 
   assert "self.acquire_world_lease()" not in legacy_block
   assert "lookup_entity(" not in text
 
-def test_wp22_legacy_debug_setter_routes_through_bridge_helpers_not_direct_component_writes() -> None:
+def test_legacy_debug_setter_routes_through_bridge_helpers_not_direct_component_writes() -> None:
   text = bindings_core_text()
   legacy_block = _extract_function_block(
     text,
@@ -147,7 +147,7 @@ def test_wp22_legacy_debug_setter_routes_through_bridge_helpers_not_direct_compo
   assert "set_compatibility_autopilot_movement_command(" in bridge_helper_block
   assert "deactivate_compatibility_movement_command(e)" in bridge_helper_block
 
-def test_wp22_debug_movement_mirror_and_pending_shells_carry_quarantine_snapshot_markers() -> None:
+def test_debug_movement_mirror_and_pending_shells_carry_quarantine_snapshot_markers() -> None:
   text = bindings_core_text()
   diagnostics_block = _diagnostics_introspection_text(text)
   legacy_block = _extract_function_block(
@@ -197,7 +197,7 @@ def test_wp22_debug_movement_mirror_and_pending_shells_carry_quarantine_snapshot
   )
 
 
-def test_wp22_typed_air_control_state_seam_stays_small_and_owner_named() -> None:
+def test_typed_air_control_state_has_one_bridge_owner() -> None:
   control_state_text = _text(MISSION_COMMAND_CONTROL_STATE)
   resolution_text = _text(AIR_CONTROL_RESOLUTION)
 
@@ -210,7 +210,7 @@ def test_wp22_typed_air_control_state_seam_stays_small_and_owner_named() -> None
   assert "MissionCommandTypedAirControlState" in resolution_text
 
 
-def test_wp22_command_link_pending_transport_headers_keep_typed_owner_markers_explicit() -> None:
+def test_command_link_pending_transport_headers_keep_typed_owner_markers_explicit() -> None:
   command_link = _text(REPO_ROOT / "src" / "components" / "command" / "command_link.h")
   bridge = _text(REPO_ROOT / "src" / "components" / "command" / "legacy_command_bridge.h")
   command_api = _text(REPO_ROOT / "src" / "core" / "engine" / "simulation_kernel_command_api.cpp")

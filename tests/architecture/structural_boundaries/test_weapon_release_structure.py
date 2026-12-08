@@ -8,7 +8,7 @@ from tests.architecture.structural_boundaries.helpers import *
 pytestmark = pytest.mark.static_check
 
 
-def test_wp22_pilot_weapon_release_moves_to_named_helper_and_simulation_kernel_systems_stays_inline_free() -> None:
+def test_weapon_release_and_event_recording_owners_stay_outside_the_kernel() -> None:
   systems_text = _text(SIMULATION_KERNEL_SYSTEMS)
   kernel_header_text = _text(SIMULATION_KERNEL_HEADER)
   kernel_cpp_text = _text(SIMULATION_KERNEL_CPP)
@@ -108,7 +108,7 @@ def test_wp22_pilot_weapon_release_moves_to_named_helper_and_simulation_kernel_s
   assert 'query<const MissionCommand, const NavalWeaponSystem>()' not in kernel_cpp_text
 
 
-def test_tm04_weapon_release_service_is_not_a_kernel_forwarding_adapter() -> None:
+def test_weapon_release_service_is_not_a_kernel_forwarding_adapter() -> None:
   kernel_header_text = _text(SIMULATION_KERNEL_HEADER)
   kernel_services_text = _text(SIMULATION_KERNEL_SERVICES)
   weapon_api_text = _text(SIMULATION_KERNEL_WEAPON_API)
