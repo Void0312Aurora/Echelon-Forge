@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+import pytest
 
 from tools.runners import run_pytest_suite
 
@@ -42,3 +43,24 @@ def test_help_is_available_without_native_bootstrap(tmp_path: Path) -> None:
   )
   assert result.returncode == 0, result.stderr
   assert "--suite" in result.stdout
+
+
+@pytest.mark.parametrize("status", [0, 5])
+def test_main_forwards_pytest_arguments_and_exit_status(tmp_path: Path, monkeypatch, status: int) -> None:
+  selected = tmp_path / "test_selected.py"
+  selected.touch()
+  manifest = tmp_path / "suite.json"
+  manifest.write_text(json.dumps({"paths": [str(selected) + "::test_case"]}), encoding="utf-8")
+  calls = []
+
+  def execute(command, **kwargs):
+    calls.append((command, kwargs))
+    return subprocess.CompletedProcess(command, status)
+
+  monkeypatch.setattr(run_pytest_suite.subprocess, "run", execute)
+  monkeypatch.setattr(sys, "argv", ["run_pytest_suite.py", "--suite", str(manifest), "--pytest-args", "-m", "not static_check", "-x"])
+  assert run_pytest_suite.main() == status
+  assert calls == [([
+    sys.executable, "-m", "pytest", "-q", str(selected) + "::test_case",
+    "-m", "not static_check", "-x",
+  ], {"cwd": run_pytest_suite.REPO_ROOT, "check": False})]

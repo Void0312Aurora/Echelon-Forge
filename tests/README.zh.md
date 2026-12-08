@@ -91,11 +91,11 @@
 
 ## 契约批量失败策略
 
-`tests/runners/test_contract_batches.py` 当前通过已签入路径的 glob 解析批量分组。如果被选中的 glob 为空，或任一被选中的契约失败，批量运行都会以非零退出。也就是说，当前 batch runner 对被选中文件执行的是操作层面的 hard-fail。
+`tools/runners/run_scenario_contract.py` 直接选择文件、目录或 suite；空选集、失效路径或任一失败均非零退出。目录位置不代表经过校准的物理验收边界。
 
 这种执行行为不同于契约本身希望表达的语义层级。`gating`、`frozen`、`supplemental`、`diagnostic` 和 `archive` 等层级仍需要 metadata 或 manifest 承接，runner 才能按不同 failure policy 执行。在该层落地前，路径位置和 README 文本只是文档说明；它们不会软化已选 batch 的失败。
 
-对于 `unit/kernel` 契约，当前应明确区分稳定 gate 检查与 diagnostic/supplemental realism scan。`sim_kernel` batch 目前会 glob 全部 `tests/contracts/unit/kernel/*.json`，因此被选中的诊断扫描在操作上仍会 hard-fail。不要把这解读为已校准的验收决策；只有在 metadata/manifest 中明确 ownership 和 failure policy 后，扫描才应提升为 gate。
+对于 `unit/kernel` 契约，当前应明确区分稳定 gate 检查与 diagnostic/supplemental realism scan。`--spec tests/contracts/unit/kernel` 选择 目前会 glob 全部 `tests/contracts/unit/kernel/*.json`，因此被选中的诊断扫描在操作上仍会 hard-fail。不要把这解读为已校准的验收决策；只有在 metadata/manifest 中明确 ownership 和 failure policy 后，扫描才应提升为 gate。
 
 ## 如何运行
 
@@ -123,20 +123,19 @@ source tools/maintenance/cmo_env.sh
 cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
 ```
 
-运行批量运行程序：
+直接选择目录，无需额外的 batch 注册表；同次调用的重叠路径只执行一次：
 
 ```bash
-source tools/maintenance/cmo_env.sh
-cmo_python tools/runners/run_contract_batches.py --group chain --group route_generator
-
-cmo_python tools/runners/run_contract_batches.py --group unit --group same_process
-
-cmo_python tools/runners/run_contract_batches.py --group sim_kernel
-
-cmo_python tools/runners/run_contract_batches.py --default-group sim_kernel
+cmo_python tools/runners/run_scenario_contract.py --isolation subprocess --spec tests/contracts/chain tests/contracts/unit
+cmo_python tools/runners/run_scenario_contract.py --spec tests/contracts/route_generator
+cmo_python tools/runners/run_scenario_contract.py --isolation subprocess --spec tests/contracts/unit/kernel
 ```
 
-`sim_kernel` 默认分组只是 `tests/contracts/unit/kernel/*.json` 的便利包装；它还不是能够区分 gate、supplemental 和 diagnostic 契约的语义 manifest。
+在独立进程执行 unit 后，以下四项仍有意在同一进程重跑，以发现进程全局状态泄漏：
+
+```bash
+cmo_python tools/runners/run_scenario_contract.py --isolation same-process --spec tests/contracts/unit/comm/task_order_common_core_defaults.json tests/contracts/unit/comm/scenario_loader_common_core_semantics.json tests/contracts/unit/comm/task_order_and_mission_link.json tests/contracts/unit/comm/scenario_loader_mission_semantics.json
+```
 
 运行维护的仓库 smoke 套件：
 

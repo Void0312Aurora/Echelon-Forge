@@ -89,11 +89,9 @@ def test_contract_manifest_accepts_paths_alias_and_validates_entries(
     ]
 
 
-def test_audit_callers_can_load_empty_manifests(tmp_path: Path) -> None:
-    pytest_path = tmp_path / "pytest_suite.json"
-    contract_path = tmp_path / "contract_suite.json"
-    _write_manifest(pytest_path, {"paths": []})
-    _write_manifest(contract_path, {"specs": []})
-
-    assert load_pytest_suite_manifest(pytest_path, tmp_path, allow_empty=True).entries == ()
-    assert load_contract_suite_manifest(contract_path, tmp_path, allow_empty=True).entries == ()
+@pytest.mark.parametrize("loader,key", [(load_pytest_suite_manifest, "paths"), (load_contract_suite_manifest, "specs")])
+def test_empty_suite_is_rejected(tmp_path: Path, loader, key: str) -> None:
+    manifest = tmp_path / "empty.json"
+    _write_manifest(manifest, {key: []})
+    with pytest.raises(ValueError, match="no non-empty"):
+        loader(manifest, tmp_path)

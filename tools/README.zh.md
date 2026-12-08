@@ -8,7 +8,7 @@
 - **`tools/diagnostics/`** — 统一基准 CLI（`benchmark.py`）、空战/电子战脚本演示、轨迹诊断、开火时机与信用头定位探针、Arma 桥接桩。见 [diagnostics/README.zh.md](diagnostics/README.zh.md)。
 - **`tools/runners/`** — 现行测试、JSON 契约、CSG 回放与覆盖率工具：
   - `run_pytest_suite.py` — 运行 `ci_smoke_suite.json` 等签入的 pytest 选择，支持目录、文件与 node ID 的 thin runner。
-  - `run_scenario_contract.py` / `run_contract_batches.py` — 运行 JSON 契约与 `ci_contract_suite.json`。
+  - `run_scenario_contract.py` — 运行 JSON 契约与 `ci_contract_suite.json`。
   - `run_csg_replay.py` — CSG artifact 回放。
   - `measure_test_coverage.py` — 生成 Python 与 C++（`gcovr`）覆盖率报告。
 - **`tools/environment/arnis/`** — 固定版本 Arnis `v3.0.0` 米制地形导出与校验工作流。见 [environment/arnis/README.md](environment/arnis/README.md)。
