@@ -32,8 +32,10 @@ def test_load_suite_specs_accepts_paths_alias(tmp_path: Path) -> None:
 
 
 def test_main_runs_suite_and_explicit_specs(monkeypatch, tmp_path: Path) -> None:
-  suite_spec = tmp_path / "suite_contract.json"
-  explicit_spec = tmp_path / "explicit_contract.json"
+  contracts_dir = tmp_path / "contracts"
+  contracts_dir.mkdir()
+  suite_spec = contracts_dir / "suite_contract.json"
+  explicit_spec = contracts_dir / "explicit_contract.json"
   suite_path = tmp_path / "contract_suite.json"
   for path in (suite_spec, explicit_spec):
     path.write_text("{}", encoding="utf-8")
@@ -56,11 +58,43 @@ def test_main_runs_suite_and_explicit_specs(monkeypatch, tmp_path: Path) -> None
       str(suite_path),
       "--spec",
       str(explicit_spec),
+      str(contracts_dir),
+      str(suite_spec.parent / "." / suite_spec.name),
     ],
   )
 
   assert run_scenario_contract.main() == 0
   assert calls == [str(suite_spec), str(explicit_spec)]
+
+
+@pytest.mark.parametrize("kind", ["no-selector", "empty-directory"])
+def test_empty_contract_selection_fails(monkeypatch, tmp_path: Path, kind: str) -> None:
+  argv = ["run_scenario_contract.py"]
+  if kind == "empty-directory":
+    argv += ["--spec", str(tmp_path)]
+  monkeypatch.setattr(sys, "argv", argv)
+  with pytest.raises(SystemExit) as exc:
+    run_scenario_contract.main()
+  assert exc.value.code == 2
+
+
+def test_subprocess_mode_deduplicates_and_propagates_failure(monkeypatch, tmp_path: Path) -> None:
+  import subprocess
+
+  specs = [tmp_path / name for name in ("a.json", "b.json", "c.json")]
+  for spec in specs:
+    spec.write_text("{}", encoding="utf-8")
+  monkeypatch.setattr(sys, "argv", ["run_scenario_contract.py", "--isolation", "subprocess", "--allow-skips",
+                                   "--spec", str(specs[0]), str(tmp_path)])
+  calls = []
+
+  def execute(command, **kwargs):
+    calls.append(command)
+    return subprocess.CompletedProcess(command, 7 if len(calls) == 2 else 0)
+
+  monkeypatch.setattr(run_scenario_contract.subprocess, "run", execute)
+  assert run_scenario_contract.main() == 7
+  assert calls == [[sys.executable, run_scenario_contract.__file__, "--spec", str(spec), "--allow-skips"] for spec in specs[:2]]
 
 
 def test_main_reports_missing_suite_specs(monkeypatch, tmp_path: Path, capsys) -> None:
@@ -82,20 +116,14 @@ def test_main_reports_missing_suite_specs(monkeypatch, tmp_path: Path, capsys) -
   (['skip', 'skip'], True, 0), (['pass', 'skip'], True, 0),
   (['fail', 'skip'], True, 1), (['pass', 'pass'], False, 0),
 ])
-@pytest.mark.parametrize('batch', [False, True])
-def test_selected_completion_policy(monkeypatch, capsys, outcomes, allow_skips, status, batch):
+def test_selected_completion_policy(monkeypatch, capsys, outcomes, allow_skips, status):
   contracts = importlib.import_module('python.testing.contracts')
   def run(path):
     if path == 'skip':
       raise contracts.ContractSkipped('optional artifact absent')
     return path == 'pass', 'checked assertion'
   monkeypatch.setattr(contracts, 'run_contract', run)
-  if batch:
-    from tools.runners.run_contract_batches import _run_direct_specs
-    execute = _run_direct_specs
-  else:
-    execute = run_scenario_contract.run_selected_contracts
-  assert execute(outcomes, allow_skips=allow_skips) == status
+  assert run_scenario_contract.run_selected_contracts(outcomes, allow_skips=allow_skips) == status
   report = capsys.readouterr().out
   assert f'PASS={outcomes.count("pass")}' in report
   assert f'FAIL={outcomes.count("fail")}' in report

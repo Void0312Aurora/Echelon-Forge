@@ -14,30 +14,17 @@ if REPO_ROOT not in sys.path:
 from python.testing.suite_manifest import load_pytest_suite_manifest
 
 
-def build_deselect_expression(markers: Sequence[str]) -> str:
-    """Build the pytest ``-m`` expression that drops every requested marker."""
-    return " and ".join(f"not ({marker.strip()})" for marker in markers if marker.strip())
-
-
 def build_pytest_command(
     resolved_paths: Sequence[str],
     *,
-    deselect_markers: Sequence[str] = (),
     pytest_args: Sequence[str] = (),
 ) -> list[str]:
-    """Assemble the pytest invocation for a resolved suite manifest.
-
-    The deselect expression is placed before the suite paths so an explicit
-    ``--pytest-args -m ...`` still wins (pytest keeps the last ``-m``).
-    """
-    expression = build_deselect_expression(deselect_markers)
-    marker_args = ["-m", expression] if expression else []
+    """Assemble the pytest invocation for a resolved suite manifest."""
     return [
         sys.executable,
         "-m",
         "pytest",
         "-q",
-        *marker_args,
         *resolved_paths,
         *pytest_args,
     ]
@@ -49,28 +36,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--suite", required=True, help="Path to the JSON suite manifest.")
     parser.add_argument(
-        "--deselect-marker",
-        dest="deselect_markers",
-        action="append",
-        default=[],
-        metavar="EXPR",
-        help=(
-            "Marker expression to deselect, appended to pytest as -m \"not (EXPR)\". "
-            "Repeatable; repeats are combined with 'and'."
-        ),
-    )
-    parser.add_argument(
         "--pytest-args",
         nargs=argparse.REMAINDER,
         default=[],
         help="Additional args passed through to pytest after the suite paths.",
     )
-    args = parser.parse_args()
-    markers = [str(marker).strip() for marker in args.deselect_markers or []]
-    if any(not marker for marker in markers):
-        parser.error("--deselect-marker requires a non-empty marker expression")
-    args.deselect_markers = markers
-    return args
+    return parser.parse_args()
 
 
 def main() -> int:
@@ -88,7 +59,6 @@ def main() -> int:
 
     cmd = build_pytest_command(
         [entry.resolved for entry in manifest.entries],
-        deselect_markers=list(args.deselect_markers or []),
         pytest_args=list(args.pytest_args or []),
     )
     proc = subprocess.run(cmd, cwd=REPO_ROOT, check=False)

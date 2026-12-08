@@ -1231,9 +1231,14 @@ set_tests_properties(
     backend_provider_migration
     composition_evidence
     cordis_runtime_conformance
+    PROPERTIES LABELS "qualification;native;release"
+)
+# Linux release executes these suites through ef_test_all; Windows qualification
+# retains the focused entries without running the aggregate.
+set_tests_properties(
     reference_physics_admission
     reference_physics_execution
-    PROPERTIES LABELS "qualification;native;release"
+    PROPERTIES LABELS "qualification;native"
 )
 set_tests_properties(
     runtime_authority_boundary
