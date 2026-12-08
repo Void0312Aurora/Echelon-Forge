@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import unittest
 
-from python.runtime_bootstrap import ensure_repo_imports
+from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 
 ensure_repo_imports()
 
 import ef_py # noqa: E402
+
+_DB_PATH = resolve_repo_path("examples", "config", "database")
 
 
 def _entity_ref(entity_id: int, *, world_index: int = 0) -> ef_py.EngagementEntityRef:
@@ -225,6 +227,61 @@ class DiagnosticsTraceContractTests(unittest.TestCase):
     self.assertEqual(packet.diagnostics_traces[0].barrier_id, "export")
     self.assertEqual(packet.diagnostics_traces[0].source_node_id, "fire_control_launch.v1")
     self.assertEqual(packet.diagnostics_traces[0].export_node_id, "observation_export.v1")
+
+  def test_naval_effects_event_exposes_explicit_calibration_status(self) -> None:
+    kernel = ef_py.SimulationKernel()
+    kernel.reset(20261262)
+    kernel.set_time_step(0.5)
+    self.assertTrue(kernel.load_database(_DB_PATH))
+    ddg = int(kernel.spawn_unit(
+      ef_py.Side.Blue,
+      "DDG-51_Flight_I_USS_Arleigh_Burke",
+      0.0,
+      0.0,
+      0.0,
+      heading=0.0,
+      pitch=0.0,
+      roll=0.0,
+      vx=0.0,
+      vy=0.0,
+      vz=0.0,
+    ))
+    red_ship = int(kernel.spawn_unit(
+      ef_py.Side.Red,
+      "Red_Surface_Combatant_Minimal",
+      0.0,
+      8_000.0,
+      0.0,
+      heading=180.0,
+      pitch=0.0,
+      roll=0.0,
+      vx=0.0,
+      vy=0.0,
+      vz=0.0,
+    ))
+    det = ef_py.Detection()
+    det.target_id = red_ship
+    det.range = 8_000.0
+    det.bearing = 0.0
+    det.elevation = 0.0
+    det.closing_speed = 0.0
+    det.signal_strength = 1.0
+    det.sensor_type = int(ef_py.SensorType.Radar)
+    det.local_sensor_hit = True
+    det.timestamp = 0.0
+    kernel.set_contact_list(ddg, [det])
+    self.assertTrue(bool(kernel.fire_naval_weapon(ddg, red_ship, 2)))
+    packet = kernel.export_recent_engagement_events()
+    self.assertTrue(packet.effects_events)
+    effects = packet.effects_events[-1]
+    self.assertIn(str(effects.trigger_type), {"debug_proximity_hit", "naval_deck_gun_attack"})
+    self.assertIn(str(effects.outcome_state), {"hit", "miss"})
+    self.assertIsInstance(bool(effects.warhead_profile_synthetic), bool)
+    self.assertIsInstance(bool(effects.damage_scalar_synthetic), bool)
+    self.assertIsInstance(bool(effects.fuze_profile_synthetic), bool)
+    self.assertFalse(bool(effects.component_failure_probability_calibrated))
+    self.assertTrue(str(effects.vulnerability_calibration_status))
+    self.assertFalse(bool(effects.vulnerability_calibrated_evidence))
 
 
 if __name__ == "__main__":

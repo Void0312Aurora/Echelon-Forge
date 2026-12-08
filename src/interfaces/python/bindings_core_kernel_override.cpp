@@ -123,5 +123,14 @@ void bind_simulation_kernel_diagnostics_override_surface(nb::class_<SimulationKe
         .def("set_missile_tuning", &SimulationKernel::set_missile_tuning,
              "Override missile parameters for diagnostics", nb::arg("tuning"))
         .def("get_missile_tuning", &SimulationKernel::get_missile_tuning, nb::rv_policy::copy,
-             "Get current missile tuning snapshot");
+             "Get current missile tuning snapshot")
+        .def("debug_set_naval_weapon_mount_state",
+             &SimulationKernel::debug_set_naval_weapon_mount_state,
+             "Debug fixture: set all mounts of a weapon type ready count and last-fire time",
+             nb::arg("entity_id"), nb::arg("weapon_type_code"), nb::arg("ready_count"),
+             nb::arg("last_fire_time"))
+        .def("debug_set_naval_weapon_mount_envelope",
+             &SimulationKernel::debug_set_naval_weapon_mount_envelope,
+             "Debug fixture: set one naval mount engagement envelope", nb::arg("entity_id"),
+             nb::arg("mount_index"), nb::arg("engagement_range_m"));
 }

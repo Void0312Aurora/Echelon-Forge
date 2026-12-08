@@ -21,8 +21,9 @@
 
 #include <spdlog/spdlog.h>
 
-#include <cmath>
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <limits>
 #include <numbers>
 #include <vector>
@@ -426,6 +427,7 @@ std::vector<double> SimulationKernel::debug_get_naval_weapon_counts(uint64_t ent
     double ready_vls = 0.0;
     double ready_gun = 0.0;
     double ready_ciws = 0.0;
+    double ready_torpedo = 0.0;
     for (const auto &mount : system->mounts) {
         if (mount.weapon_type == NavalWeaponType::VlsSam)
             ready_vls += mount.ready_count;
@@ -433,13 +435,89 @@ std::vector<double> SimulationKernel::debug_get_naval_weapon_counts(uint64_t ent
             ready_gun += mount.ready_count;
         else if (mount.weapon_type == NavalWeaponType::Ciws)
             ready_ciws += mount.ready_count;
+        else if (mount.weapon_type == NavalWeaponType::Torpedo)
+            ready_torpedo += mount.ready_count;
     }
     return {
-        static_cast<double>(system->mounts.size()),
-        ready_vls,
-        ready_gun,
-        ready_ciws,
+        static_cast<double>(system->mounts.size()), ready_vls, ready_gun, ready_ciws, ready_torpedo,
     };
+}
+
+std::vector<double> SimulationKernel::debug_get_naval_weapon_provenance_state(uint64_t entity_id) {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("debug_get_naval_weapon_provenance_state");
+    auto e = ecs.entity(entity_id);
+    if (!e.is_alive()) return {};
+    const NavalWeaponSystem *system = e.get<NavalWeaponSystem>();
+    if (!system) return {};
+    double mounts_with_provenance = 0.0;
+    double mounts_with_proxy_note = 0.0;
+    double mounts_with_sourced_note = 0.0;
+    for (const auto &mount : system->mounts) {
+        if (mount.provenance_note.empty()) continue;
+        mounts_with_provenance += 1.0;
+        std::string lower;
+        lower.reserve(mount.provenance_note.size());
+        for (unsigned char ch : mount.provenance_note) {
+            lower.push_back(static_cast<char>(std::tolower(ch)));
+        }
+        const bool is_proxy_or_estimate = lower.find("proxy") != std::string::npos ||
+                                          lower.find("estimate") != std::string::npos ||
+                                          lower.find("bounded") != std::string::npos ||
+                                          lower.find("approximation") != std::string::npos ||
+                                          lower.find("calibration") != std::string::npos ||
+                                          lower.find("synthetic") != std::string::npos ||
+                                          lower.find("mvp") != std::string::npos;
+        if (is_proxy_or_estimate) {
+            mounts_with_proxy_note += 1.0;
+        } else {
+            mounts_with_sourced_note += 1.0;
+        }
+    }
+    return {mounts_with_provenance, mounts_with_proxy_note, mounts_with_sourced_note};
+}
+
+void SimulationKernel::debug_set_naval_weapon_mount_state(uint64_t entity_id, int weapon_type_code,
+                                                          int ready_count, double last_fire_time) {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("debug_set_naval_weapon_mount_state");
+    if (!std::isfinite(last_fire_time) ||
+        weapon_type_code < static_cast<int>(NavalWeaponType::VlsSam) ||
+        weapon_type_code > static_cast<int>(NavalWeaponType::Torpedo)) {
+        return;
+    }
+    auto e = ecs.entity(entity_id);
+    if (!e.is_alive()) return;
+
+    NavalWeaponSystem *system = e.get_mut<NavalWeaponSystem>();
+    if (!system) return;
+    const auto weapon_type = static_cast<NavalWeaponType>(weapon_type_code);
+    for (auto &mount : system->mounts) {
+        if (mount.weapon_type != weapon_type) continue;
+        const int clamped_ready = std::max(0, ready_count);
+        mount.ready_count = mount.max_ready_count > 0
+                                ? std::min(clamped_ready, mount.max_ready_count)
+                                : clamped_ready;
+        mount.last_fire_time = last_fire_time;
+    }
+}
+
+void SimulationKernel::debug_set_naval_weapon_mount_envelope(uint64_t entity_id, int mount_index,
+                                                             double engagement_range_m) {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("debug_set_naval_weapon_mount_envelope");
+    if (!std::isfinite(engagement_range_m)) {
+        return;
+    }
+    auto e = ecs.entity(entity_id);
+    if (!e.is_alive()) return;
+    NavalWeaponSystem *system = e.get_mut<NavalWeaponSystem>();
+    if (!system || mount_index < 0 ||
+        static_cast<std::size_t>(mount_index) >= system->mounts.size()) {
+        return;
+    }
+    system->mounts[static_cast<std::size_t>(mount_index)].engagement_range_m =
+        std::max(0.0, engagement_range_m);
 }
 
 std::vector<double> SimulationKernel::get_ground_weapon_state(uint64_t entity_id) {

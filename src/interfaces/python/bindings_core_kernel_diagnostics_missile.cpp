@@ -95,6 +95,8 @@ void bind_simulation_kernel_diagnostics_missile_runtime_surface(
                 out["fuze_provenance"] = missile->fuze_profile.provenance;
                 out["seeker_fov_deg"] = missile->seeker_fov_deg;
                 out["seeker_lock_range_m"] = missile->seeker_lock_range;
+                out["seeker_activation_range_m"] = missile->seeker_activation_range_m;
+                out["terminal_seeker_active"] = missile->terminal_seeker_active;
                 out["guidance_delay_s"] = missile->guidance_delay_s;
                 out["guidance_update_period_s"] = missile->guidance_update_period_s;
                 out["last_guidance_time_s"] = missile->last_guidance_time;
