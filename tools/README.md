@@ -9,12 +9,10 @@
   - `policy_execution_eval.py` — Learned execution-policy evaluator (`single` and `cooperative`).
   - `naval_station_policy_eval.py` — Scoped naval N4 pre-fire screen/station/ROE gate.
 - **`tools/diagnostics/`** — Unified benchmark CLI (`benchmark.py`), scripted air/EW demos, cooperative & flight trajectory diagnostics, fire-timing/credit-head probes, and Arma bridge stub. See [diagnostics/README.md](diagnostics/README.md).
-- **`tools/runners/`** — Maintained test, contract, and CI-audit runners:
+- **`tools/runners/`** — Maintained test, contract, replay, and coverage runners:
   - `run_pytest_suite.py` — Thin runner for checked-in pytest selections such as `ci_smoke_suite.json`; supports directory, file, and node-ID entries.
   - `run_scenario_contract.py` / `run_contract_batches.py` — Runs JSON contract specs and `ci_contract_suite.json`.
   - `run_csg_replay.py` — Replays CSG scenario artifacts.
-  - `audit_ci_lanes.py` — Checks CI workflow/job metadata against `ci_lane_manifest.json`.
-  - `audit_test_system.py` — Reports test-system shape and smoke membership for review, without registering tests.
   - `measure_test_coverage.py` — Generates Python + C++ (`gcovr`) coverage reports.
 - **`tools/environment/arnis/`** — Pinned Arnis `v3.0.0` metric terrain prepare/export/verify workflow. See [environment/arnis/README.md](environment/arnis/README.md).
 - **`tools/maintenance/`** — Local shell/PowerShell build-env bootstrap (`cmo_env.sh`, `cmo_env.ps1`), DTO schema & runtime authority/composition generators. See [maintenance/README.md](maintenance/README.md).
@@ -29,10 +27,8 @@ cmo_env_validate
 cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
 cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
 
-# Focused architecture checks and metadata audits
+# Focused architecture checks
 cmo_python -m pytest tests/architecture/information_state -q
-cmo_python tools/runners/audit_ci_lanes.py
-cmo_python tools/runners/audit_test_system.py --format markdown --limit 30
 
 # Unified benchmark CLI
 cmo_python tools/diagnostics/benchmark.py --family world_batch_vec_env --n-envs 8 --steps 128

@@ -61,7 +61,7 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 - [scenario/runtime/](scenario/runtime)
 - [rl/__init__.py](rl/__init__.py)
 - [testing/contracts/](testing/contracts)
-- [testing/runtime.py](testing/runtime.py)
+- [runtime_bootstrap.py](runtime_bootstrap.py)
 - [world_model/dreamer.py](world_model/dreamer.py)
 - [models/transformer.py](models/transformer.py)
 
@@ -106,8 +106,6 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
   - `support/`
     - Benchmarking, nonfinite probes, and SB3 vec-env compatibility support.
 - `testing/`
-  - `runtime.py`
-    - Repo/build path injection and import configuration for tests.
   - `contracts/`
     - Main JSON contract runner implementation, organized into submodules such as `loader_command_chain`, `route_generator`, and `unit`.
 - `training/`

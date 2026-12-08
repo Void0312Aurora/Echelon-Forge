@@ -17,27 +17,12 @@ These live under `tests/smoke/`, not `tests/suites/`. Native tests are selected
 directly with CTest lane labels and the `ef_test_all` target; workflows also
 execute focused checks explicitly.
 
-The five CI lanes are mirrored in `tests/suites/ci_lane_manifest.json` and
-checked by `tools/runners/audit_ci_lanes.py`. The manifest maps each lane to an
-existing workflow job, runner, timeout, build/test parallelism, and native CTest
-label; it is metadata, not an execution router or a pytest registration list,
-and does not change branch protection. The current mapping is:
-
-| Lane | Workflow job | GitHub check display name | Primary audience |
-| --- | --- | --- | --- |
-| `fast` | `ci-smoke.yml / fast` | `fast / native labels and runner metadata` | low-cost native and runner metadata feedback |
-| `qualification` | `ci-smoke.yml / p5b-windows-qualification` | `qualification / Windows native` | supported Windows native qualification |
-| `nightly` | `coverage-baseline.yml / coverage-baseline` | `nightly / coverage baseline` | scheduled coverage baseline and retained artifacts |
-| `release` | `ci-smoke.yml / build-and-test` | `release / Linux facade and wheel` | facade-only wheel, composition, native, and contract release checks |
-| `research` | `ci-cuda-compile.yml / cuda-compile` | `research / CUDA compile` | CUDA compile/link surface; GPU runtime remains separate |
-
-The lane audit verifies the referenced workflow/job, trigger, budget, declared
-parallelism, and CTest selector. Repeated-run feedback, resource, and flake
-budgets remain evidence obligations rather than assumptions in this manifest.
-
-The configured CTest inventory is checked separately by
-`tests/architecture/build_system/test_ctest_lane_labels.py`; manifest consistency
-alone is not evidence that native lane labels select real tests.
+The workflows own CI commands; configured CTest labels own native test selection.
+Inspect them directly rather than maintain a second workflow/job manifest.
+The configured inventory is checked by
+`tests/architecture/build_system/test_ctest_lane_labels.py`.
+See the [testing and CI guide](../../docs/engineering/testing_and_ci.md) for
+the lane audiences, compatibility check names, and local commands.
 
 ## Focused Architecture Checks
 
