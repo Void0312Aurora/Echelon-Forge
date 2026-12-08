@@ -18,8 +18,7 @@ def bearing_deg(x0_m: float, y0_m: float, x1_m: float, y1_m: float) -> float:
     # NOT an alias of python.angles.bearing_between_deg on purpose: this module
     # historically wrapped the atan2 angle with plain % 360.0, and the owner's
     # (+360.0) % 360.0 form differs by ~1e-13 deg on positive angles. The local
-    # form is kept bit-for-bit (pinned by tests/runtime/core/
-    # test_scalar_helper_owners.py).
+    # form is kept to preserve that rounding behavior.
     return _wrap_deg(math.degrees(math.atan2(float(x1_m) - float(x0_m), float(y1_m) - float(y0_m))))
 
 

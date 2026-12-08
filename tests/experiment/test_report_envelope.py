@@ -132,7 +132,10 @@ class TestGitRevision:
     assert len(rev) == 40
     assert all(c in "0123456789abcdef" for c in rev)
 
-  def test_returns_none_outside_any_git_work_tree(self, tmp_path: Path) -> None:
+  def test_returns_none_outside_any_git_work_tree(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A run-root basetemp may itself live under a checkout. Keep this probe
+    # outside Git's discovery boundary even in that supported arrangement.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     assert git_revision(tmp_path) is None
 
   def test_returns_none_when_git_binary_is_unresolvable(self, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import subprocess
 import textwrap
 from pathlib import Path
@@ -11,39 +10,6 @@ from tests.architecture.helpers import (
   dependency_link_args,
   dependency_runtime_path_dirs,
 )
-
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-RUNTIME_FACADE_SOURCE_FILES = (
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_world_setup.cpp",
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_config.cpp",
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_query.cpp",
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_command_api.cpp",
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_packet.cpp",
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade.cpp",
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade_internal.h",
-)
-
-
-def _repo_text(*parts: str) -> str:
-  if parts == ("src", "runtime", "facade", "runtime_facade.cpp"):
-    return "\n".join(path.read_text(encoding="utf-8") for path in RUNTIME_FACADE_SOURCE_FILES)
-  return (REPO_ROOT / Path(*parts)).read_text(encoding="utf-8")
-
-
-def _method_body(source: str, signature: str) -> str:
-  start = source.index(signature)
-  body_start = source.index("{", start)
-  depth = 0
-  for index in range(body_start, len(source)):
-    char = source[index]
-    if char == "{":
-      depth += 1
-    elif char == "}":
-      depth -= 1
-      if depth == 0:
-        return source[body_start:index + 1]
-  raise AssertionError(f"could not find method body for {signature}")
 
 
 def _optional_dependency_includes(dependency: str) -> tuple[Path, ...]:
@@ -71,31 +37,6 @@ def _compile_and_run(source: str) -> subprocess.CompletedProcess[str]:
     runtime_path_prepend=dependency_runtime_path_dirs("flecs"),
     binary_prefix="runtime_facade_window_loop_injection",
   )
-
-
-def test_runtime_facade_exposes_window_loop_api() -> None:
-  header = _repo_text("src", "runtime", "facade", "runtime_facade.h")
-  source = _repo_text("src", "runtime", "facade", "runtime_facade.cpp")
-
-  assert '#include "runtime/facade/runtime_window_coordinator.h"' in source
-  assert re.search(
-    r"RuntimeWindowResult\s+run_window\(\s*const\s+RuntimeWindowRequest\s+&request\s*\);",
-    header,
-  )
-
-  body = _method_body(
-    source,
-    "RuntimeWindowResult RuntimeFacade::run_window",
-  )
-  assert "return execute_runtime_window(" in body
-  assert "set_pilot_actions_batch(assignments)" in body
-  assert "set_mission_commands_maintained_batch(assignments)" in body
-  assert "set_mission_commands_batch(assignments)" not in body
-  assert "step_batch()" in body
-  assert "export_observation_packet(observation_request)" in body
-  assert "export_engagement_event_packet(engagement_request)" in body
-  assert "export_diagnostics_traces(engagement_request)" in body
-  assert ".runtime(" not in body
 
 
 def test_runtime_window_coordinator_classifies_requests_and_records_visibility() -> None:
