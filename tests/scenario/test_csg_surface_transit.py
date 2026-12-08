@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -28,6 +29,13 @@ def test_full_duration_surface_screen_holds_through_two_turns_and_stop(stem: str
     frames = replay["frames"]
     assert len(frames) == source["environment"]["max_steps"] + 1 == 7201
     assert replay["duration_s"] == 3600.0
+    assert replay["replay_evidence"]["frame_count"] == len(frames)
+    assert len(replay["replay_evidence"]["frame_digest_sha256"]) == 64
+    assert replay["replay_evidence"]["canonicalization"].endswith("allow_nan=false")
+    assert math.isfinite(float(replay["throughput"]["native_step_avg_wall_ms"]))
+    assert replay["throughput"]["native_step_avg_wall_ms"] >= 0.0
+    assert math.isfinite(float(replay["throughput"]["scripted_command_avg_wall_ms"]))
+    assert replay["throughput"]["scripted_command_avg_wall_ms"] >= 0.0
     assert len(replay["verification"]["transit"]) == 2
     assert all(g["complete"] and g["waypoint_index"] == 3 for g in replay["verification"]["transit"])
     initial = {u["name"]: u for u in frames[0]["units"]}
@@ -80,4 +88,8 @@ def test_transit_replay_matches_live_spectator_with_same_seed() -> None:
     replay = capture_csg_replay(path, seed=20261008, max_steps=40)
     live = list(iter_csg_spectator_frames(path, seed=20261008, max_steps=40))
     assert live == replay["frames"]
+    canonical_live = json.dumps(
+        live, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    assert hashlib.sha256(canonical_live).hexdigest() == replay["replay_evidence"]["frame_digest_sha256"]
     assert any(u["speed"] > 0.0 for u in live[-1]["units"] if u["type"] == "Ship")
