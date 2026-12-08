@@ -50,11 +50,17 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 - **`tests/architecture/<owner semantic directory>/`** — Structural/behavioral checks (include direction, Python layer boundaries, G4 truth isolation, stochastic draw guard, runtime facade/composition contracts). Select the owner directory, file, or node ID directly with pytest; there is no architecture-wide manifest or registration chain.
 - **C++ `ef_test` (`ctest -R ef_test_all`)** — Native kernel, mission, physics, sensing, damage, stable identity, and pure `native_world_state_codec` round-trip tests.
 
-Root pytest discovery remains `testpaths = ["tests"]`, without marker-based
-governance tiers. Only checks explicitly selected by a workflow or smoke manifest
-are CI gates; the full architecture tree is not covered by default. The shared
-suite parser still supports directories, files, and node IDs, while the CI smoke
-manifest deliberately uses explicit files/node IDs.
+Root pytest discovery remains `testpaths = ["tests"]`. Retained repository
+constraints use the ordinary `static_check` marker; checker/parser negative tests
+remain behavior tests. Release CI records source-only checks, configured-build
+checks, and behavior tests in separate JUnit files. Generic coverage excludes
+`static_check` so structural inspection does not masquerade as product behavior.
+
+To run source-only checks, use the explicit paths in the release workflow with
+`-m static_check` and a deliberately missing `CMO_BUILD_DIR`. Do not use
+`pytest tests -m static_check` as an isolation guarantee: pytest imports modules
+before marker filtering. Mixed modules need function markers; directories do not
+confer a test category or CI status. Manual audits remain separate review work.
 
 Actual configured CTest labels are checked by
 `tests/architecture/build_system/test_ctest_lane_labels.py`. Engineering audits

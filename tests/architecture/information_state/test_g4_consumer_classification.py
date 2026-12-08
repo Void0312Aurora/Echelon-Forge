@@ -32,6 +32,8 @@ no ``ef_py`` / runtime dependency and stays runnable without a build.
 
 from __future__ import annotations
 
+import pytest
+
 import ast
 from pathlib import Path
 
@@ -120,6 +122,7 @@ def _real_violations(sources: dict[str, str]) -> list[str]:
 
 # --- Vacuity guards -----------------------------------------------------------
 
+@pytest.mark.static_check
 def test_scan_surface_covers_known_anchor_modules() -> None:
     # Guard against a vacuous scan (package renamed/moved): known truth readers
     # from every corner of the surface must be present, so the gate cannot pass
@@ -146,6 +149,7 @@ def test_raw_truth_reader_detects_attributes_getattr_and_line_local_diagnostics(
     assert _raw_truth_read_lines(source) == [2, 3]
 
 
+@pytest.mark.static_check
 def test_observation_export_stage_literal_is_authoritative() -> None:
     # The classification module keeps the P10 stage string as a local literal
     # (stdlib-only, no cross-module import); pin it to the authoritative
@@ -155,6 +159,7 @@ def test_observation_export_stage_literal_is_authoritative() -> None:
 
 # --- The gate itself ----------------------------------------------------------
 
+@pytest.mark.static_check
 def test_every_maintained_raw_truth_reader_is_classified() -> None:
     sources = _scanned_surface_sources()
     readers = _raw_truth_readers(sources)
@@ -346,6 +351,7 @@ def test_registered_consumer_cannot_hide_as_diagnostics() -> None:
     )
 
 
+@pytest.mark.static_check
 def test_world_batch_consumers_are_converged_and_not_raw_reader_rows() -> None:
     # These lower-layer consumers use an injected view reader, not raw truth.
     readers = set(_raw_truth_readers(_scanned_surface_sources()))

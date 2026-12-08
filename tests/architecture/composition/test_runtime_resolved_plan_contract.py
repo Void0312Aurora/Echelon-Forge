@@ -29,6 +29,7 @@ def _inputs() -> tuple[dict, ...]:
   ))
 
 
+@pytest.mark.static_check
 def test_closed_plan_fixture_is_owner_derived_and_schema_valid() -> None:
   value = _read("default_resolved_execution_plan.v1.json")
   expected = plan.build_closed_plan(*_inputs())

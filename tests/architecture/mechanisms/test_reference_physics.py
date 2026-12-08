@@ -513,6 +513,7 @@ def test_generated_child_boundaries_and_native_stage_names_close_the_package():
     assert "heater_source" not in ROOM_NATIVE_STAGE_BINDINGS
 
 
+@pytest.mark.static_check
 def test_generator_check_is_current_without_native_imports():
     before = HEADER.read_bytes()
     result = subprocess.run(

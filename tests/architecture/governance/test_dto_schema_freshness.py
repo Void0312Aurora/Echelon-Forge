@@ -35,9 +35,8 @@ def _run_generator(*args: str) -> subprocess.CompletedProcess[str]:
   )
 
 
-def test_dto_schema_generated_outputs_are_fresh_and_registered(
-  tmp_path: Path,
-) -> None:
+@pytest.mark.static_check
+def test_dto_schema_generated_outputs_are_fresh_and_registered() -> None:
   check_result = _run_generator("--check")
   assert check_result.returncode == 0, (
     "DTO schema outputs are stale or the generator failed:\n"
@@ -82,6 +81,12 @@ def test_dto_schema_generated_outputs_are_fresh_and_registered(
   assert schema_modules == set(outputs_by_schema)
   assert all(REPO_ROOT.joinpath(path).is_file() for path in all_artifacts)
 
+
+def test_dto_generator_rejects_stale_and_orphaned_artifacts(tmp_path: Path) -> None:
+  manifest = json.loads(_run_generator("--manifest").stdout)
+  entries = manifest["schemas"]
+  outputs_by_schema = {entry["schema"]: entry["output"] for entry in entries}
+  all_artifacts = [entry["output"] for entry in entries] + list(EXPECTED_PYTHON_BUILDERS.values()) + [EXPECTED_PACKAGE_INIT]
   isolated_root = tmp_path / "checkout"
   for path in all_artifacts:
     source = REPO_ROOT / path

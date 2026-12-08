@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import re
 from pathlib import Path
 import subprocess
@@ -36,6 +38,7 @@ def _public_identity_schemas():
   )
 
 
+@pytest.mark.static_check
 def test_public_identity_header_is_versioned_and_engine_independent() -> None:
   header = _text(PUBLIC_HEADER)
   includes = re.findall(r'^\s*#\s*include\s+([<"][^>"]+[>"])', header, re.MULTILINE)
@@ -64,6 +67,7 @@ def test_public_identity_header_is_versioned_and_engine_independent() -> None:
     assert forbidden not in header
 
 
+@pytest.mark.static_check
 def test_registered_schema_is_the_single_public_field_list_owner() -> None:
   header = _text(PUBLIC_HEADER)
   schemas = _public_identity_schemas()

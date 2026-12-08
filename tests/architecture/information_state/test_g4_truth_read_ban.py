@@ -96,6 +96,7 @@ def _declaration_violations(source: str, consumer: str) -> list[str]:
     )
 
 
+@pytest.mark.static_check
 def test_view_owner_declares_valid_g4_layer() -> None:
     assert MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS, "no declared observation-view owner registered"
     for dotted in MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS:
@@ -105,6 +106,7 @@ def test_view_owner_declares_valid_g4_layer() -> None:
         assert not violations, "\n".join(violations)
 
 
+@pytest.mark.static_check
 @pytest.mark.parametrize("dotted", VIEW_CONVERGED_INFORMATION_LAYER_CONSUMERS)
 def test_migrated_consumer_has_no_raw_truth_reads(dotted: str) -> None:
     path = _module_path(dotted)
@@ -150,6 +152,7 @@ def test_diagnostic_marker_whitelists_a_single_truth_read() -> None:
     assert _raw_truth_read_lines(source) == [2]
 
 
+@pytest.mark.static_check
 @pytest.mark.parametrize("dotted", DECLARED_DEFERRED_INFORMATION_LAYER_CONSUMERS)
 def test_declared_deferred_consumer_is_excluded_from_ban_and_keeps_raw_reads(dotted: str) -> None:
     # Deferred consumers are excluded explicitly; they may reduce their raw reads.
@@ -160,6 +163,7 @@ def test_declared_deferred_consumer_is_excluded_from_ban_and_keeps_raw_reads(dot
     assert path.is_file(), f"declared-deferred consumer module is missing: {dotted}"
 
 
+@pytest.mark.static_check
 def test_view_owner_reads_truth_and_is_excluded_from_ban() -> None:
     # Read owners have explicit permission, not an obligation to perform raw reads.
     for dotted in MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS:
@@ -233,6 +237,7 @@ def _references_any_name(source: str, names: set[str]) -> bool:
     return False
 
 
+@pytest.mark.static_check
 @pytest.mark.parametrize("dotted", _DIRECT_VIEW_CONSUMERS)
 def test_view_converged_consumer_reads_through_the_declared_view(dotted: str) -> None:
     source = _module_source(dotted)
@@ -257,6 +262,7 @@ def _uses_injected_own_ship_reader(source: str) -> bool:
     )
 
 
+@pytest.mark.static_check
 @pytest.mark.parametrize("dotted", sorted(_INJECTED_VIEW_CONSUMERS))
 def test_world_batch_consumers_use_injected_view_reader_without_lower_import(
     dotted: str,
@@ -274,6 +280,7 @@ def test_world_batch_consumers_use_injected_view_reader_without_lower_import(
     )
 
 
+@pytest.mark.static_check
 def test_injected_reader_wiring_resolves_to_declared_owner() -> None:
     providers = (
         "python.rl.runtime.world_batch.vec_env",

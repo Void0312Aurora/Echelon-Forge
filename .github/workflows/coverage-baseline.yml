@@ -81,7 +81,8 @@ jobs:
               tests/architecture/information_state tests/architecture/runtime_facade \
               tests/architecture/runtime_contracts \
             --output-dir coverage-reports \
-            --cpp-object-dir build-coverage
+            --cpp-object-dir build-coverage \
+            --pytest-args -m 'not static_check'
 
       - name: Upload coverage reports
         if: always()

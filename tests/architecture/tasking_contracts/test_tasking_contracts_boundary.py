@@ -41,6 +41,8 @@ This module enforces:
 
 from __future__ import annotations
 
+import pytest
+
 import ast
 import textwrap
 from pathlib import Path
@@ -405,6 +407,7 @@ GYM_ENVS_PYTHON_RL_RESIDUAL_ALLOWLIST: dict[str, set[tuple[str, str, str]]] = {
 }
 
 
+@pytest.mark.static_check
 def test_tasking_contracts_package_never_imports_python_rl_or_gym_envs() -> None:
     offenders: dict[str, list[str]] = {}
     for path in _iter_python_files(TASKING_CONTRACTS_ROOT):
@@ -425,6 +428,7 @@ def test_tasking_contracts_package_never_imports_python_rl_or_gym_envs() -> None
     )
 
 
+@pytest.mark.static_check
 def test_gym_envs_python_rl_imports_are_limited_to_the_documented_residual_allowlist() -> None:
     found: dict[str, set[tuple[str, str, str]]] = {}
     for path in _iter_python_files(GYM_ENVS_ROOT):
