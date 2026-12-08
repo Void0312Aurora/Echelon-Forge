@@ -1,0 +1,70 @@
+{
+  "scenario_name": "CSG-S2 Unified Combat Acceptance V1",
+  "schema": "csg.s2.unified.acceptance.v1",
+  "stage": "CSG-S2",
+  "claim_ceiling": "G3-B",
+  "description": "Unified acceptance fixture derived from the CSG-S1 Ford force package and S2-A AAW slice. It places a Ford HVU, two DDG escorts, a Virginia SSN, an EA-18G EW asset, and three red-domain contacts in one deterministic runtime. The acceptance test drives bounded AAW, ASuW, ASW, EW, CEC, carrier-air, commander, and replay evidence in a single world.",
+  "environment": {
+    "time_step": 0.5,
+    "max_steps": 240,
+    "seed": 20261240,
+    "terrain_type": "flat",
+    "wind": {"speed_mps": 0.0, "dir_from_deg": 0.0, "shear_mps_per_km": 0.0},
+    "maritime": {"sea_state": 2.0, "wave_heading_deg": 90.0, "wave_period_s": 7.0},
+    "geodetic_anchor": {"latitude_deg": 21.0, "longitude_deg": 125.0}
+  },
+  "mission_command": {
+    "tasking_profile": "naval",
+    "command_code": 36,
+    "roe_state": 2,
+    "engagement_authority_holder_id": 0,
+    "engagement_authority_grantor_id": 0,
+    "warfare_role_code": 3,
+    "officer_in_tactical_command": 9201,
+    "authorization_to_fire": false
+  },
+  "task_order": {
+    "tasking_profile": "naval",
+    "task_name": "TASK_SCREEN",
+    "service_profile": "Navy",
+    "task_group_id": 9201,
+    "parent_node_id": 9201,
+    "supported_node_id": 9201,
+    "supporting_node_id": 9201,
+    "station_type": "Orbit",
+    "naval_station_type": "Screen",
+    "station_radius_m": 30000.0,
+    "station_heading_deg": 90.0,
+    "target_altitude_m": 0.0,
+    "target_speed_mps": 10.0,
+    "speed_min_mps": 8.0,
+    "speed_max_mps": 14.0
+  },
+  "entities": [
+    {"name": "Blue_HVU_CVN78", "type": "CSG_US_CVN-78_Gerald_R_Ford", "side": "Blue", "is_agent": false, "pos": [0.0, 0.0, 0.0], "vel": [5.0, 0.0, 0.0], "heading": 90.0},
+    {"name": "Blue_AAW_DDG", "type": "DDG-51_Flight_I_USS_Arleigh_Burke", "side": "Blue", "is_agent": true, "pos": [30000.0, 0.0, 0.0], "vel": [5.0, 0.0, 0.0], "heading": 90.0},
+    {"name": "Blue_CEC_DDG", "type": "DDG-51_Flight_I_USS_Arleigh_Burke", "side": "Blue", "is_agent": false, "pos": [32000.0, 5000.0, 0.0], "vel": [5.0, 0.0, 0.0], "heading": 90.0},
+    {"name": "Blue_SSN_Virginia", "type": "CSG_US_SSN_Virginia_Block_III_IV", "side": "Blue", "is_agent": false, "pos": [40000.0, 10000.0, -80.0], "vel": [0.0, 0.0, 0.0], "heading": 90.0},
+    {"name": "Blue_EW_Growler", "type": "CSG_US_EA-18G_Growler", "side": "Blue", "is_agent": false, "pos": [0.0, 20000.0, 5000.0], "vel": [150.0, 0.0, 0.0], "heading": 90.0},
+    {"name": "Red_Surface_Raid", "type": "Red_Surface_Combatant_Minimal", "side": "Red", "is_agent": false, "pos": [38000.0, 0.0, 0.0], "vel": [-8.0, 0.0, 0.0], "heading": 270.0},
+    {"name": "Red_Submarine_Raid", "type": "Kilo_Class_MVP", "side": "Red", "is_agent": false, "pos": [48000.0, 10000.0, -85.0], "vel": [-2.0, 0.0, 0.0], "heading": 270.0},
+    {"name": "Red_Air_Raid", "type": "F-16C_Block50", "side": "Red", "is_agent": false, "pos": [80000.0, 0.0, 5000.0], "vel": [-220.0, 0.0, 0.0], "heading": 270.0}
+  ],
+  "cooperative_roster": {
+    "team_id": 9201,
+    "element_id": 9201,
+    "policy_route": "shared_execution",
+    "members": [
+      {"entity": "Blue_AAW_DDG", "is_agent": true, "role_code": 1, "formation_role_id": "ElementLead", "relative_slot_code": 11},
+      {"entity": "Blue_CEC_DDG", "is_agent": false, "role_code": 2, "formation_role_id": "Wingman", "relative_slot_code": 12, "reference_entity": "Blue_AAW_DDG"},
+      {"entity": "Blue_HVU_CVN78", "is_agent": false, "role_code": 3, "formation_role_id": "Wingman", "relative_slot_code": 1, "reference_entity": "Blue_AAW_DDG"}
+    ]
+  },
+  "acceptance": {
+    "required_domains": ["AAW", "ASuW", "ASW", "EW", "CEC", "carrier_air", "commander", "replay"],
+    "required_evidence": ["track", "launch", "effects", "damage", "jammer_projection", "sortie_turnaround", "authority_chain", "deterministic_trace"],
+    "runner": "tools/runners/run_csg_s2_acceptance.py",
+    "evidence_schema": "csg.s2.unified.acceptance.evidence.v1",
+    "deferred_claims": ["calibrated_operational_effectiveness", "full_carrier_air_wing_cycle", "large_scale_rl_training"]
+  }
+}
