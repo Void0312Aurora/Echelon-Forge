@@ -36,6 +36,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.information_state.truth_reads import (
+    DIAGNOSTIC_ALLOW_MARKER as _DIAGNOSTIC_ALLOW_MARKER,
+    raw_truth_read_lines as _raw_truth_read_lines,
+)
+
 from python.architecture.information_layer import (
     DECLARED_DEFERRED_INFORMATION_LAYER_CONSUMERS,
     MAINTAINED_INFORMATION_LAYER_CONSUMERS,
@@ -48,57 +53,12 @@ from python.architecture.information_layer import (
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-# Inline marker that exempts a single raw truth read as an explicitly declared
-# diagnostic read (design doc §15: diagnostics may read truth directly).
-_DIAGNOSTIC_ALLOW_MARKER = "g4-diagnostic-truth-read"
-
-# The World-Truth policy-observation object is named ``truth`` throughout the
-# maintained consumers (it is the object returned by the TL13 seam
-# ``get_policy_agent_observation``); the ban keys off that name.
-_TRUTH_NAMES = frozenset({"truth"})
-
-
 def _module_path(dotted: str) -> Path:
     return REPO_ROOT.joinpath(*dotted.split(".")).with_suffix(".py")
 
 
 def _module_source(dotted: str) -> str:
     return _module_path(dotted).read_text(encoding="utf-8")
-
-
-def _raw_truth_read_lines(source: str) -> list[int]:
-    """Return sorted line numbers of raw World-Truth reads not marked diagnostic.
-
-    Detects two forms: attribute access on a Name in :data:`_TRUTH_NAMES`
-    (``truth.<attr>``) and ``getattr(<truth-name>, ...)`` calls. A flagged line
-    whose source text carries :data:`_DIAGNOSTIC_ALLOW_MARKER` is exempt.
-    """
-    tree = ast.parse(source)
-    source_lines = source.splitlines()
-    flagged: set[int] = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id in _TRUTH_NAMES
-        ):
-            flagged.add(node.lineno)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "getattr"
-            and node.args
-            and isinstance(node.args[0], ast.Name)
-            and node.args[0].id in _TRUTH_NAMES
-        ):
-            flagged.add(node.lineno)
-    allowed = {
-        lineno
-        for lineno in flagged
-        if 1 <= lineno <= len(source_lines)
-        and _DIAGNOSTIC_ALLOW_MARKER in source_lines[lineno - 1]
-    }
-    return sorted(flagged - allowed)
 
 
 def _module_level_string_tuples(source: str) -> dict[str, tuple[str, ...]]:
@@ -352,92 +312,4 @@ def test_view_usage_gate_is_load_bearing() -> None:
     stripped = source.replace(import_line, "", 1)
     assert not _view_owner_import_bindings(stripped), (
         "gate failed to notice a converged consumer that dropped its observation-view import"
-    )
-
-
-# --- Escape hatch: new unregistered reward consumers with raw truth reads ------
-# The parametrized ban only scans *registered* converged consumers. A new reward
-# consumer dropped into reward_runtime/ with raw truth reads but never added to a
-# registry would slip past it. This directory-level scan closes that escape for
-# the one clean, bounded reward-consumer package: every file there that performs
-# raw truth reads must be a registered maintained consumer (or the view owner).
-# reward_runtime/ is scoped deliberately -- it holds only reward consumers plus
-# the compiled assembler, and none read raw truth today, so a raw read appearing
-# there is a real signal. Broader observation surfaces are intentionally out of
-# scope: they interleave legitimate non-consumer truth readers (command / action
-# / loading / behavior paths), so a directory scan there would false-positive;
-# that residual escape is registered as an open item in the T8 inventory (§5/§9).
-_REWARD_CONSUMER_DIR = REPO_ROOT / "gym_envs" / "scenario_loader" / "reward_runtime"
-_REGISTERED_TRUTH_READERS = frozenset(MAINTAINED_INFORMATION_LAYER_CONSUMERS) | frozenset(
-    MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS
-)
-
-
-def _dotted_from_repo_path(path: Path) -> str:
-    return path.relative_to(REPO_ROOT).with_suffix("").as_posix().replace("/", ".")
-
-
-def _reward_consumer_sources() -> dict[str, str]:
-    # Every .py file in the package, __init__.py included: the register (§9.2)
-    # claims full-directory coverage, so the re-export surface is scanned too.
-    return {
-        _dotted_from_repo_path(path): path.read_text(encoding="utf-8")
-        for path in sorted(_REWARD_CONSUMER_DIR.rglob("*.py"))
-    }
-
-
-def _unregistered_raw_truth_readers(
-    sources: dict[str, str], registered: frozenset[str]
-) -> list[str]:
-    return sorted(
-        dotted
-        for dotted, source in sources.items()
-        if _raw_truth_read_lines(source) and dotted not in registered
-    )
-
-
-def test_no_unregistered_reward_consumer_performs_raw_truth_reads() -> None:
-    sources = _reward_consumer_sources()
-    # Guard against a vacuous scan (directory renamed / moved): the known reward
-    # consumers must be present, so this cannot pass by silently scanning nothing.
-    for expected in (
-        "gym_envs.scenario_loader.reward_runtime.air_combat",
-        "gym_envs.scenario_loader.reward_runtime.naval",
-        "gym_envs.scenario_loader.reward_runtime.objectives",
-    ):
-        assert expected in sources, f"reward-consumer scan missed {expected}"
-
-    offenders = _unregistered_raw_truth_readers(sources, _REGISTERED_TRUTH_READERS)
-    assert not offenders, (
-        "unregistered reward module(s) perform raw World-Truth reads without a G4 "
-        f"registration: {offenders}. Route the reads through {_VIEW_OWNER_DOTTED} and add "
-        "the module to VIEW_CONVERGED_INFORMATION_LAYER_CONSUMERS, or (if a genuine "
-        "deferral) to DECLARED_DEFERRED_INFORMATION_LAYER_CONSUMERS."
-    )
-
-
-def test_reward_consumer_escape_hatch_scan_is_load_bearing() -> None:
-    # Rehearse the escape against a real reward_runtime file that is deliberately
-    # excluded from the registry -- the C9 compiled-runtime assembler. Injecting a
-    # raw truth read must be flagged, and registering the module must clear it,
-    # proving both the raw-read detection and the registry-membership gate are
-    # real (not vacuously green). The working tree is never modified.
-    sources = _reward_consumer_sources()
-    dotted = "gym_envs.scenario_loader.reward_runtime.compiled_runtime"
-    assert dotted in sources, "rehearsal precondition: the assembler module is present"
-    assert dotted not in _REGISTERED_TRUTH_READERS, (
-        "rehearsal precondition: the assembler is an excluded non-consumer (C9)"
-    )
-    assert _raw_truth_read_lines(sources[dotted]) == [], (
-        "rehearsal precondition: the assembler holds no raw truth reads today"
-    )
-
-    leaked = {**sources, dotted: sources[dotted] + "\n_leaked = truth.x\n"}
-    assert _unregistered_raw_truth_readers(leaked, _REGISTERED_TRUTH_READERS) == [dotted], (
-        "scan failed to flag an unregistered reward module with an injected raw truth read"
-    )
-    # Registering the same module (as if declared-deferred) clears it: the scan is
-    # gated on registry membership, not merely on the presence of a raw read.
-    assert _unregistered_raw_truth_readers(leaked, _REGISTERED_TRUTH_READERS | {dotted}) == [], (
-        "registry membership failed to gate the escape-hatch scan"
     )
