@@ -533,6 +533,7 @@ struct MissionCommandMaintainedBatchContract {
     using air_recovery_type = MissionCommandAir::RecoveryDirective;
     using air_takeoff_type = MissionCommandAir::TakeoffDirective;
     using air_formation_type = MissionCommandAir::FormationDirective;
+    using naval_command_authority_type = MissionCommandNaval::CommandAuthorityDirective;
     using naval_stationing_type = MissionCommandNaval::StationingDirective;
     using naval_embarked_helo_type = MissionCommandNaval::EmbarkedHeloDirective;
     using ground_static_task_type = MissionCommandGround::StaticTaskDirective;
@@ -554,6 +555,7 @@ mission_command_maintained_batch_contract(
         .air_recovery = mission_command_air_recovery_directive(command),
         .air_takeoff = mission_command_air_takeoff_directive(command),
         .air_formation = mission_command_air_formation_directive(command),
+        .naval_command_authority = mission_command_naval_command_authority(command),
         .naval_stationing = mission_command_naval_stationing_directive(command),
         .naval_embarked_helo = mission_command_naval_embarked_helo_directive(command),
         .ground_static_task = mission_command_ground_static_task_directive(command),
@@ -579,6 +581,9 @@ inline void apply_mission_command_maintained_batch_contract_to_compatibility_she
     air.form_offset_z = contract.air_formation.form_offset_z;
 
     auto &naval = mission_command_naval_owner_slice(command);
+    naval.warfare_role_code = contract.naval_command_authority.warfare_role_code;
+    naval.officer_in_tactical_command =
+        contract.naval_command_authority.officer_in_tactical_command;
     naval.reference_entity_id = contract.naval_stationing.reference_entity_id;
     naval.station_radius_m = contract.naval_stationing.station_radius_m;
     naval.station_bearing_deg = contract.naval_stationing.station_bearing_deg;

@@ -108,6 +108,7 @@ inline void register_command_link_system(flecs::world &ecs) {
 
                     cmd[i] = pending[i].command;
                     cmd[i].active = true;
+                    cmd[i].weapon_release_consumed = false;
                     const KeyEntity *key = it.entity(i).get<KeyEntity>();
                     if (key && (key->type == UnitType::Ship || key->type == UnitType::Submarine)) {
                         set_mission_command_naval_projection(it.entity(i), cmd[i], cmd[i]);

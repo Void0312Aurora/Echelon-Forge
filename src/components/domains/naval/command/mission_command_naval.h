@@ -9,6 +9,14 @@ inline constexpr int kMissionCommandCodeNavalRecoverHelo = 32;
 inline constexpr int kMissionCommandCodeNavalRelayOthTargeting = 33;
 inline constexpr int kMissionCommandCodeNavalAutoCloseInDefense = 34;
 inline constexpr int kMissionCommandCodeNavalSurfaceEngage = 35;
+inline constexpr int kMissionCommandCodeNavalAreaAirDefense = 36;
+inline constexpr int kMissionCommandCodeNavalAswTorpedo = 37;
+
+// Bounded Naval ROE values used by the maintained release seam. Zero remains
+// the legacy/unspecified value for compatibility-only callers; S2-A requires
+// explicit engage state and treats hold as a hard release gate.
+inline constexpr int kNavalRoeHold = 1;
+inline constexpr int kNavalRoeEngage = 2;
 
 // Maintained Naval runtime command truth. The flat MissionCommand remains a
 // compatibility transport, while Naval systems consume this typed component.
@@ -22,6 +30,8 @@ struct NavalCommandIntent {
     int roe_state = 0;
     std::uint64_t engagement_authority_holder_id = 0;
     std::uint64_t engagement_authority_grantor_id = 0;
+    int warfare_role_code = 0;
+    std::uint64_t officer_in_tactical_command = 0;
     std::uint64_t assigned_target_id = 0;
     int threat_state = 0;
     std::uint64_t assigned_target_track_id = 0;
@@ -46,6 +56,16 @@ struct NavalCommandIntent {
 };
 
 struct MissionCommandNaval {
+    struct CommandAuthorityDirective {
+        int warfare_role_code = 0;
+        std::uint64_t officer_in_tactical_command = 0;
+
+        bool operator==(const CommandAuthorityDirective &) const = default;
+    };
+
+    int warfare_role_code = 0;
+    std::uint64_t officer_in_tactical_command = 0;
+
     struct StationingDirective {
         std::uint64_t reference_entity_id = 0;
         double station_radius_m = 0.0;
@@ -72,6 +92,14 @@ struct MissionCommandNaval {
     bool relay_oth_targeting = false;
 };
 
+[[nodiscard]] inline MissionCommandNaval::CommandAuthorityDirective
+mission_command_naval_command_authority(const NavalCommandIntent &naval) noexcept {
+    return {
+        .warfare_role_code = naval.warfare_role_code,
+        .officer_in_tactical_command = naval.officer_in_tactical_command,
+    };
+}
+
 [[nodiscard]] inline MissionCommandNaval::StationingDirective
 mission_command_naval_stationing_directive(const NavalCommandIntent &naval) noexcept {
     return {
@@ -94,6 +122,14 @@ mission_command_naval_embarked_helo_directive(const NavalCommandIntent &naval) n
 // Maintained naval-domain owner slice projected through MissionCommand compatibility shells.
 using MissionCommandNavalOwnerSlice = MissionCommandNaval;
 inline constexpr bool kMissionCommandNavalOwnedDomainSlice = true;
+
+[[nodiscard]] inline MissionCommandNaval::CommandAuthorityDirective
+mission_command_naval_command_authority(const MissionCommandNavalOwnerSlice &naval) noexcept {
+    return {
+        .warfare_role_code = naval.warfare_role_code,
+        .officer_in_tactical_command = naval.officer_in_tactical_command,
+    };
+}
 
 [[nodiscard]] inline MissionCommandNaval::StationingDirective
 mission_command_naval_stationing_directive(const MissionCommandNavalOwnerSlice &naval) noexcept {
@@ -136,6 +172,8 @@ mission_command_naval_intent(const MissionCommandNavalOwnerSlice &naval,
     intent.roe_state = core.roe_state;
     intent.engagement_authority_holder_id = core.engagement_authority_holder_id;
     intent.engagement_authority_grantor_id = core.engagement_authority_grantor_id;
+    intent.warfare_role_code = naval.warfare_role_code;
+    intent.officer_in_tactical_command = naval.officer_in_tactical_command;
     intent.assigned_target_id = core.assigned_target_id;
     intent.threat_state = core.threat_state;
     intent.assigned_target_track_id = core.assigned_target_track_id;

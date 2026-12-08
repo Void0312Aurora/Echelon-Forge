@@ -24,5 +24,9 @@ struct MissionCommandCore {
 
     bool active = false;
 
+    // Naval weapon release is a pulse. A successful release latches this
+    // command until a fresh MissionCommand is delivered.
+    bool weapon_release_consumed = false;
+
     bool operator==(const MissionCommandCore &) const = default;
 };

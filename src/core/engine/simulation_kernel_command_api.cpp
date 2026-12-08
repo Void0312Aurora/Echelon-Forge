@@ -90,6 +90,8 @@ inline MissionCommand ship_mission_command_from_unit_command(flecs::entity entit
         mission.roe_state = existing->roe_state;
         mission.engagement_authority_holder_id = existing->engagement_authority_holder_id;
         mission.engagement_authority_grantor_id = existing->engagement_authority_grantor_id;
+        mission.warfare_role_code = existing->warfare_role_code;
+        mission.officer_in_tactical_command = existing->officer_in_tactical_command;
         mission.assigned_target_id = existing->assigned_target_id;
         mission.authorization_to_fire = existing->authorization_to_fire;
     }
@@ -381,6 +383,7 @@ void SimulationKernel::set_mission_command(uint64_t entity_id, const MissionComm
 
         MissionCommand next = cmd;
         next.active = true;
+        next.weapon_release_consumed = false;
         e.set<MissionCommand>(next);
         if (entity_is_ship(e)) {
             set_mission_command_naval_projection(e, next);

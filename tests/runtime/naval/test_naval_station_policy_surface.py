@@ -608,6 +608,8 @@ class NavalStationPolicySurfaceTests(unittest.TestCase):
         ("Blue_HVU_TAKE1", False),
       ])
       self.assertEqual(int(roster[1].reference_entity_id), int(slot_state.entity_id))
+      self.assertEqual(int(slot_state.loader.mission_cmd.get("warfare_role_code", 0)), 1)
+      self.assertEqual(int(slot_state.loader.mission_cmd.get("officer_in_tactical_command", 0)), 5101)
 
       last_terms: dict[str, float] = {}
       for _ in range(8):
