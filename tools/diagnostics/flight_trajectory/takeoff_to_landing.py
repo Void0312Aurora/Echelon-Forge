@@ -27,39 +27,16 @@ from typing import Any
 
 import numpy as np
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
-
 _REPO_ROOT_HINT = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT_HINT = os.path.dirname(_REPO_ROOT_HINT)
 _REPO_ROOT_HINT = os.path.dirname(_REPO_ROOT_HINT)
 _REPO_ROOT_HINT = os.path.dirname(_REPO_ROOT_HINT)
 if _REPO_ROOT_HINT not in sys.path:
     sys.path.insert(0, _REPO_ROOT_HINT)
-from python.runtime_bootstrap import ensure_repo_imports
+from python.runtime_bootstrap import configure_repo_imports, ensure_repo_imports
 
-BASE_DIR = ensure_repo_imports()
+BASE_DIR = configure_repo_imports(require_local=False)
 
-from python.env_config import resolve_env_settings
-from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
-from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
-from python.tasking_contracts.common.scripted_capability import (
-    parse_scripted_capability,
-    resolve_scripted_model_id,
-)
-from python.tasking_contracts.common.decision_runtime import (
-    DecisionRuntimeAgent,
-    DecisionRuntimeAgentSpec,
-)
-from python.simulation import (
-    create_single_execution_runtime,
-    load_execution_policy,
-    resolve_execution_wrapper_spec,
-)
-from gym_envs.scenario_loader.spatial_runtime.geometry import select_ils_beacon
 from tools.diagnostics.common import add_model_load_args, add_probe_run_args
 
 
@@ -122,6 +99,12 @@ def _load_json(path: str) -> dict[str, Any]:
 def _scripted_model_id_for_scenario(path: str) -> str:
     """Resolve a declared Air scripted model without breaking legacy scenarios."""
 
+    from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
+    from python.tasking_contracts.common.scripted_capability import (
+        parse_scripted_capability,
+        resolve_scripted_model_id,
+    )
+
     scenario = _load_json(path)
     if "scripted_capability" not in scenario:
         return AIR_SCRIPTED_EXECUTION_MODEL_ID
@@ -152,6 +135,8 @@ def _optional_finite_float(value: Any) -> float | None:
 
 
 def _load_policy(model_path: str, algo: str):
+    from python.simulation import load_execution_policy
+
     return load_execution_policy(
         model_path,
         algo_name=str(algo).strip(),
@@ -173,6 +158,9 @@ def _make_env(
     scripted: bool,
     zero_randomization: bool,
 ):
+    from python.env_config import resolve_env_settings
+    from python.simulation import create_single_execution_runtime
+
     class _Args:
         include_visual = None
         include_proprio = None
@@ -193,6 +181,8 @@ def _make_env(
         wrapper_class = None
         wrapper_kwargs = None
     else:
+        from python.simulation import resolve_execution_wrapper_spec
+
         wrapper_class, wrapper_kwargs = resolve_execution_wrapper_spec(train_config or {})
 
     env = create_single_execution_runtime(
@@ -230,6 +220,8 @@ def _env_max_steps(env) -> int:
 
 
 def _pick_runway_beacon(loader, x_ref: float, y_ref: float) -> dict[str, Any] | None:
+    from gym_envs.scenario_loader.spatial_runtime.geometry import select_ils_beacon
+
     try:
         declared = select_ils_beacon(loader, float(x_ref), float(y_ref))
     except Exception:
@@ -303,6 +295,13 @@ def _collect_episode(
     scripted_runtime_holds = 0
     scripted_dt = 0.05
     if scripted:
+        from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
+        from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
+        from python.tasking_contracts.common.decision_runtime import (
+            DecisionRuntimeAgent,
+            DecisionRuntimeAgentSpec,
+        )
+
         try:
             scripted_dt = float(sim_env.sim.get_time_step())
         except Exception:
@@ -518,6 +517,9 @@ def _phase_color(mode: str, cmd_code: int) -> str:
 
 
 def _plot_track(ax, data: dict[str, Any], *, zoom: bool) -> None:
+    from matplotlib.collections import LineCollection
+    from matplotlib.patches import Circle
+
     x = np.asarray(data["x"], dtype=np.float64)
     y = np.asarray(data["y"], dtype=np.float64)
     cmd_code = np.asarray(data["cmd_code"], dtype=np.int32)
@@ -546,7 +548,7 @@ def _plot_track(ax, data: dict[str, Any], *, zoom: bool) -> None:
             mode = str(wp.get("waypoint_mode", "flyby")).strip().lower()
             edge = "#111827" if mode == "flyover" else "#6b7280"
             fill = "#fde68a" if mode == "flyover" else "#dbeafe"
-            circ = plt.Circle((wx, wy), rad, edgecolor=edge, facecolor=fill, linewidth=0.9, alpha=0.18, zorder=0)
+            circ = Circle((wx, wy), rad, edgecolor=edge, facecolor=fill, linewidth=0.9, alpha=0.18, zorder=0)
             ax.add_patch(circ)
             ax.scatter([wx], [wy], s=18 if mode == "flyover" else 12, color=edge, zorder=3)
             ax.text(wx, wy, f"WP{i}", fontsize=7, ha="left", va="bottom", color=edge)
@@ -612,6 +614,11 @@ def _plot_track(ax, data: dict[str, Any], *, zoom: bool) -> None:
 
 
 def _save_plot(data: dict[str, Any], output_path: str) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     summary: EpisodeSummary = data["summary"]
     fig, axes = plt.subplots(1, 2, figsize=(15, 7), constrained_layout=True)
     _plot_track(axes[0], data, zoom=False)
@@ -657,6 +664,7 @@ def _main() -> int:
     p.add_argument("--zero_randomization", action="store_true")
     p.add_argument("--output", type=str, required=True, help="PNG output path")
     args = p.parse_args()
+    ensure_repo_imports()
 
     if bool(args.scripted) == bool(args.model):
         raise ValueError("choose exactly one of --scripted or --model")
