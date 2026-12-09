@@ -22,7 +22,8 @@ This gate (this iteration) closes that recorded escape hatch:
   labeled an observation/reward consumer.
 * Tamper rehearsals prove the gate is load-bearing: an injected unregistered
   consumer goes red, a classification lie goes red, and a stale row goes red --
-  all against in-memory copies; the working tree is never modified.
+  against temporary fixture trees or in-memory copies; the working tree is
+  never modified.
 
 Both information-layer checks use the same raw-read extractor.
 
@@ -35,6 +36,7 @@ from __future__ import annotations
 import pytest
 
 import ast
+import sys
 from pathlib import Path
 
 from python.architecture.consumer_classification import (
@@ -142,12 +144,28 @@ def test_observation_export_stage_literal_is_authoritative() -> None:
 # --- The gate itself ----------------------------------------------------------
 
 @pytest.mark.static_check
+def test_scan_surface_includes_the_maintained_observation_paths() -> None:
+    # Pin independently of the scanner's inputs: a narrowed root/exclusion
+    # declaration must fail even if the remaining registry still agrees.
+    assert SCANNED_SURFACE_PACKAGES == ("gym_envs", "python/rl")
+    assert SCANNED_SURFACE_EXCLUDED_PARTS == ("_generated", "__pycache__")
+    assert {
+        "gym_envs.observation_view",
+        "gym_envs.scenario_loader.reward_runtime.safety",
+        "gym_envs.universal_env_parts.observations",
+        "gym_envs.leader_env_parts.decision_runtime.observations",
+        "python.rl.runtime.world_batch.vec_env",
+        "python.rl.runtime.cooperative_world_batch_vec_env",
+    } <= _scanned_surface_sources().keys()
+
+
+@pytest.mark.static_check
 def test_every_maintained_raw_truth_reader_is_classified() -> None:
     sources = _scanned_surface_sources()
     readers = _raw_truth_readers(sources)
-    # The declared view owner reads truth by design; if this ever comes up
-    # empty the scan itself is broken, not the surface clean.
-    assert readers, "maintained truth-reader scan is empty"
+    # The declared owner must be an extracted reader, not merely a discovered
+    # source: a nonempty scan can still silently omit this load-bearing anchor.
+    assert "gym_envs.observation_view" in readers
     violations = _real_violations(sources)
     assert not violations, "\n".join(violations)
 
@@ -165,45 +183,48 @@ def test_reward_reader_cannot_bypass_registration_with_a_command_classification(
     assert classification_violations(g4_registered_consumers=(reader,), **kwargs) == []
 
 
-# --- Tamper rehearsals (in-memory only; the working tree is never modified) ---
+# --- Tamper rehearsals (the working tree is never modified) -------------------
 
-def test_injected_unregistered_consumer_goes_red() -> None:
-    # Rehearse the escape this gate exists to close: a new file with raw truth
-    # reads dropped onto the maintained surface without a classification row.
-    sources = _scanned_surface_sources()
-    injected_dotted = "gym_envs.universal_env_parts.injected_shadow_consumer"
-    assert injected_dotted not in sources
-    assert injected_dotted not in MAINTAINED_TRUTH_READER_CLASSIFICATION
-    tampered = {
-        **sources,
-        injected_dotted: "def leak(truth):\n    return truth.health\n",
-    }
-    violations = classification_violations(
-        raw_truth_readers=_raw_truth_readers(tampered),
-        classification=MAINTAINED_TRUTH_READER_CLASSIFICATION,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
-        declared_semantic_stages=_declared_semantic_stages(tampered),
+@pytest.mark.parametrize("package", ["gym_envs", "python/rl"])
+def test_injected_unregistered_consumer_goes_red(
+    package: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Exercise discovery itself, not just a hand-built source dictionary.
+    raw_source = "def leak(truth):\n    return truth.health\n"
+    clean_modules = set()
+    for root in ("gym_envs", "python/rl"):
+        for relative, source in (
+            ("clean.py", "value = 1\n"),
+            ("nested/_generated/decoy.py", raw_source),
+            ("nested/__pycache__/decoy.py", raw_source),
+        ):
+            path = tmp_path / root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+        clean_modules.add(root.replace("/", ".") + ".clean")
+    injected = tmp_path / package / "nested/deeper/injected_shadow_consumer.py"
+    injected.parent.mkdir(parents=True, exist_ok=True)
+    injected.write_text(raw_source, encoding="utf-8")
+    injected_dotted = injected.relative_to(tmp_path).with_suffix("").as_posix().replace("/", ".")
+    gate = sys.modules[__name__]
+    monkeypatch.setattr(gate, "REPO_ROOT", tmp_path)
+
+    sources = gate._scanned_surface_sources()
+    assert set(sources) == clean_modules | {injected_dotted}  # Both decoy kinds excluded.
+    readers = gate._raw_truth_readers(sources)
+    assert readers == [injected_dotted]
+    kwargs = dict(
+        raw_truth_readers=readers,
+        g4_registered_consumers=(),
+        g4_view_owners=(),
+        declared_semantic_stages=gate._declared_semantic_stages(sources),
     )
-    assert any(injected_dotted in v for v in violations), (
-        "gate failed to flag an injected unregistered raw-truth-read consumer"
-    )
-    # Classifying the injected file clears it: the gate is keyed on registry
-    # membership, not merely on the presence of a raw read.
-    classified = {
-        **MAINTAINED_TRUTH_READER_CLASSIFICATION,
-        injected_dotted: COMMAND_ACTION_LOADING_READER,
-    }
-    cleared = classification_violations(
-        raw_truth_readers=_raw_truth_readers(tampered),
-        classification=classified,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
-        declared_semantic_stages=_declared_semantic_stages(tampered),
-    )
-    assert not any(injected_dotted in v for v in cleared), (
-        "classification row failed to clear the injected consumer"
-    )
+    violations = classification_violations(classification={}, **kwargs)
+    assert len(violations) == 1
+    assert injected_dotted in violations[0] and "no entry in" in violations[0]
+    assert classification_violations(
+        classification={injected_dotted: COMMAND_ACTION_LOADING_READER}, **kwargs,
+    ) == []
 
 
 def test_classification_lie_on_a_p10_declarer_goes_red() -> None:
