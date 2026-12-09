@@ -72,7 +72,8 @@ def test_python_coverage_executes_pytest_and_requires_source_hits(tmp_path, monk
 
 
 @pytest.mark.parametrize("mode,expected", [
-  ("skip", 1), ("collect-only", 1), ("setup-error", 1), ("pass", 0), ("fail", 0),
+  ("skip", 1), ("collect-only", 1), ("setup-error", 1),
+  ("mixed-setup-error", 1), ("pass", 0), ("fail", 0),
 ])
 def test_real_coverage_requires_test_outcomes_even_with_import_hits(tmp_path, monkeypatch, mode, expected):
   package = tmp_path / "sample_source"
@@ -80,13 +81,27 @@ def test_real_coverage_requires_test_outcomes_even_with_import_hits(tmp_path, mo
   (package / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
   selected = tmp_path / "test_sample.py"
   suite = tmp_path / "suite.json"
-  suite.write_text(json.dumps({"paths": ["test_sample.py::test_sample"]}), encoding="utf-8")
-  prefix = "import pytest\nfrom sample_source import VALUE\n"
-  if mode == "skip":
-    prefix += '@pytest.mark.skip(reason="not executed")\n'
-  elif mode == "setup-error":
-    prefix += '@pytest.fixture(autouse=True)\ndef broken_setup():\n  raise RuntimeError("setup failed")\n'
-  selected.write_text(prefix + f"def test_sample():\n  assert VALUE == {2 if mode == 'fail' else 1}\n", encoding="utf-8")
+  if mode == "mixed-setup-error":
+    suite.write_text(json.dumps({"paths": [
+      "test_sample.py::test_pass", "test_sample.py::test_setup_error",
+    ]}), encoding="utf-8")
+    selected.write_text(
+      "import pytest\n"
+      "from sample_source import VALUE\n"
+      "def test_pass():\n  assert VALUE == 1\n"
+      "@pytest.fixture\n"
+      "def broken_setup():\n  raise RuntimeError('setup failed')\n"
+      "def test_setup_error(broken_setup):\n  assert VALUE == 1\n",
+      encoding="utf-8",
+    )
+  else:
+    suite.write_text(json.dumps({"paths": ["test_sample.py::test_sample"]}), encoding="utf-8")
+    prefix = "import pytest\nfrom sample_source import VALUE\n"
+    if mode == "skip":
+      prefix += '@pytest.mark.skip(reason="not executed")\n'
+    elif mode == "setup-error":
+      prefix += '@pytest.fixture(autouse=True)\ndef broken_setup():\n  raise RuntimeError("setup failed")\n'
+    selected.write_text(prefix + f"def test_sample():\n  assert VALUE == {2 if mode == 'fail' else 1}\n", encoding="utf-8")
   output = tmp_path / "reports"
   custom_junit = tmp_path / "custom-results.xml"
   custom_junit.write_text('<testsuite><testcase name="stale" /></testsuite>', encoding="utf-8")
@@ -103,8 +118,13 @@ def test_real_coverage_requires_test_outcomes_even_with_import_hits(tmp_path, mo
   assert hits["totals"]["covered_lines"] > 0
   metadata = json.loads((output / "coverage-run-metadata.json").read_text(encoding="utf-8"))
   execution = next(row for row in metadata["results"] if row["name"] == "python-test-execution")
-  assert execution["executed_tests"] == (1 if mode in ("pass", "fail") else 0)
+  assert execution["executed_tests"] == (1 if mode in ("pass", "fail", "mixed-setup-error") else 0)
   assert execution["report"] == str(custom_junit)
+  execution_errors = next(
+    row for row in metadata["results"] if row["name"] == "python-test-execution-errors"
+  )
+  assert execution_errors["execution_errors"] == (1 if mode in ("setup-error", "mixed-setup-error") else 0)
+  assert execution_errors["report"] == str(custom_junit)
 
 
 def test_coverage_selection_modes_are_exclusive(monkeypatch):

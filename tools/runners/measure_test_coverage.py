@@ -153,14 +153,24 @@ def _python_coverage(
             case.find("skipped") is None and case.find("error") is None
             for case in report.iter("testcase")
         )
+        execution_errors = sum(1 for _ in report.iter("error"))
         reason = "pytest reported no executed test outcomes (passed or failed)"
     except (OSError, ET.ParseError) as exc:
         executed = 0
+        execution_errors = 0
         reason = f"pytest execution report is unavailable or invalid: {exc}"
     results.append({
         "name": "python-test-execution", "returncode": 0 if executed else 1,
         "executed_tests": executed, "report": str(junit_path),
         **({"reason": reason} if not executed else {}),
+    })
+    results.append({
+        "name": "python-test-execution-errors",
+        "returncode": 1 if execution_errors else 0,
+        "execution_errors": execution_errors,
+        "report": str(junit_path),
+        **({"reason": "pytest reported one or more testcase execution errors"}
+           if execution_errors else {}),
     })
 
     report_cmd = [
