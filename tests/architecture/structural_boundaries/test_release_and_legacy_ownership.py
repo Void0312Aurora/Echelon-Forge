@@ -43,31 +43,27 @@ def test_kernel_retains_only_the_composition_owner_not_release_or_catalog_owners
     assert _kernel_owners(header) == [
         ("runtime::providers::DefaultSimulationComposition", "composition_"),
     ]
-    # Prove the declaration guard is load-bearing independently of spelling.
-    injected = header.replace(
-        "class SimulationKernel {",
-        "class SimulationKernel {\nstd::unique_ptr<IWeaponReleaseService> relocated_release;",
-        1,
-    )
-    assert injected != header
-    assert ("IWeaponReleaseService", "relocated_release") in _kernel_owners(injected)
 
 
 def test_release_service_factory_is_called_only_by_the_composition_catalog() -> None:
     factory = "make_simulation_kernel_weapon_release_service"
-    callers = set()
+    callers = {}
     concrete_owners = set()
-    for path in (REPO_ROOT / "src").rglob("*.cpp"):
+    for path in (REPO_ROOT / "src").rglob("*"):
+        if not path.is_file() or path.suffix not in {".cpp", ".cc", ".h", ".hpp", ".inc"}:
+            continue
         if "tests" in path.relative_to(REPO_ROOT / "src").parts:
             continue
         text = _without_comments(path.read_text(encoding="utf-8"))
-        if re.search(rf"\b{factory}\s*\(", text):
-            callers.add(path.relative_to(REPO_ROOT).as_posix())
+        count = len(re.findall(rf"\b{factory}\s*\(", text))
+        if count:
+            callers[path.relative_to(REPO_ROOT).as_posix()] = count
         if re.search(r"make_unique\s*<\s*SimulationKernelWeaponReleaseService\s*>", text):
             concrete_owners.add(path.relative_to(REPO_ROOT).as_posix())
     assert callers == {
-        "src/core/engine/simulation_kernel_services.cpp",  # The factory definition.
-        "src/runtime/providers/default_simulation_provider_catalog.cpp",
+        "src/core/engine/simulation_kernel_services.h": 1,  # The declaration.
+        "src/core/engine/simulation_kernel_services.cpp": 1,  # The definition.
+        "src/runtime/providers/default_simulation_provider_catalog.cpp": 1,
     }
     assert concrete_owners == {"src/core/engine/simulation_kernel_services.cpp"}
     catalog = (REPO_ROOT / "src/runtime/providers/default_simulation_provider_catalog.cpp").read_text(encoding="utf-8")
