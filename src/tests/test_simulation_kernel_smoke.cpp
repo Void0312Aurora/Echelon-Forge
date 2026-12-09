@@ -202,8 +202,8 @@ struct RejectingReleaseDamageBridge final : IWeaponReleaseDamageBridge {
         return false;
     }
 
-    bool apply_proximity_hit(std::uint64_t attacker_id, std::uint64_t target_id,
-                             double damage, double fuse_distance) override {
+    bool apply_proximity_hit(std::uint64_t attacker_id, std::uint64_t target_id, double damage,
+                             double fuse_distance) override {
         proximity_hits.push_back({attacker_id, target_id, damage, fuse_distance});
         return false;
     }
@@ -1768,7 +1768,8 @@ TEST_SUITE("simulation_kernel_smoke") {
         CHECK(inst.alt_baro_m == doctest::Approx(5000.0));
     }
 
-    TEST_CASE("release damage ownership delegates ground hits without bypassing a rejecting bridge") {
+    TEST_CASE(
+        "release damage ownership delegates ground hits without bypassing a rejecting bridge") {
         ReleaseAdmissionFixture fixture(ReleaseKind::Ground);
         auto *weapons = fixture.shooter.get_mut<GroundWeaponState>();
         REQUIRE(weapons != nullptr);
@@ -1804,7 +1805,8 @@ TEST_SUITE("simulation_kernel_smoke") {
         CHECK(recorded.effects_events.empty());
     }
 
-    TEST_CASE("release damage ownership delegates torpedo proximity hits but exempts CIWS interception") {
+    TEST_CASE(
+        "release damage ownership delegates torpedo proximity hits but exempts CIWS interception") {
         for (bool intercept : {false, true}) {
             CAPTURE(intercept);
             ReleaseAdmissionFixture fixture(ReleaseKind::Ciws);
