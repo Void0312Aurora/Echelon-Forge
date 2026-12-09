@@ -11,46 +11,29 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
-import sys
 import traceback
 from collections import deque
-from pathlib import Path
 from types import MethodType, SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch as th
-from gymnasium import spaces
-from torch.nn import functional as F
 
-from python.runtime_bootstrap import configure_sim_log_level, ensure_repo_imports
+from python.runtime_bootstrap import configure_repo_imports, configure_sim_log_level, ensure_repo_imports
 
-REPO_ROOT = ensure_repo_imports()
+REPO_ROOT = configure_repo_imports(require_local=False)
 os.chdir(REPO_ROOT)
 
-from stable_baselines3 import PPO
-from stable_baselines3.common.callbacks import BaseCallback, CallbackList
-from stable_baselines3.common.distributions import (
-    BernoulliDistribution,
-    CategoricalDistribution,
-    DiagGaussianDistribution,
-    MultiCategoricalDistribution,
-    StateDependentNoiseDistribution,
-)
-from stable_baselines3.common.utils import explained_variance, obs_as_tensor
-from stable_baselines3.common.vec_env import VecEnv
-
-from train import apply_global_seed
-from python.env_config import resolve_env_settings
-from python.models.transformer import TransformerExtractor, TransformerVisualExtractor
-from python.rl.runtime.cooperative_world_batch_vec_env import CooperativeWorldBatchVecEnv
-from python.rl.policy_algo.policies import SquashedMultiInputPolicy
-from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
-from python.rl.control.wrappers import MultiTimescaleActionWrapper, get_action_wrapper_spec
-from python.training_callbacks import ScenarioCurriculumCallback
 from tools.diagnostics.common import add_model_load_args, add_probe_run_args
+
+if TYPE_CHECKING:
+    import torch as th
+    from stable_baselines3.common.callbacks import BaseCallback, CallbackList
+    from stable_baselines3.common.vec_env import VecEnv
+
+    from python.models.transformer import TransformerExtractor
+    from python.rl.policy_algo.policies import SquashedMultiInputPolicy
+    from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
 
 
 class NonFiniteTraceError(RuntimeError):
@@ -63,6 +46,8 @@ class NonFiniteTraceError(RuntimeError):
 
 
 def _json_default(value: Any) -> Any:
+    import torch as th
+
     if isinstance(value, (np.floating,)):
         return float(value)
     if isinstance(value, (np.integer,)):
@@ -77,12 +62,16 @@ def _json_default(value: Any) -> Any:
 
 
 def _to_numpy(value: Any) -> np.ndarray:
+    import torch as th
+
     if th.is_tensor(value):
         return value.detach().float().cpu().numpy()
     return np.asarray(value)
 
 
 def _summary_for_value(value: Any) -> dict[str, Any]:
+    import torch as th
+
     if isinstance(value, dict):
         items = {str(key): _summary_for_value(item) for key, item in value.items()}
         return {
@@ -249,12 +238,11 @@ class _TrainingTraceObserver:
         elif value is not None:
             self.recorder.check(stage, value)
 
-class _PassThroughCallback(BaseCallback):
-    def _on_step(self) -> bool:
-        return True
-
-
 def _algo_class_from_name(name: str):
+    from stable_baselines3 import PPO
+
+    from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
+
     normalized = str(name or "PPO").strip()
     if normalized in ("AdaptiveKLPPO", "PPOAdaptiveKL", "PPO_AdaptiveKL"):
         return AdaptiveKLPPO
@@ -262,6 +250,8 @@ def _algo_class_from_name(name: str):
 
 
 def _build_env_settings(train_config: dict[str, Any]) -> dict[str, Any]:
+    from python.env_config import resolve_env_settings
+
     args = SimpleNamespace(
         include_visual=None,
         include_proprio=None,
@@ -282,6 +272,9 @@ def _build_cooperative_env(
     train_config: dict[str, Any],
     training_seed: int | None,
 ) -> VecEnv:
+    from python.rl.control.wrappers import MultiTimescaleActionWrapper, get_action_wrapper_spec
+    from python.rl.runtime.cooperative_world_batch_vec_env import CooperativeWorldBatchVecEnv
+
     runtime_cfg = train_config.get("runtime", {}) if isinstance(train_config.get("runtime", {}), dict) else {}
     env_settings = _build_env_settings(train_config)
     wrapper_class, wrapper_kwargs = get_action_wrapper_spec(train_config)
@@ -314,6 +307,10 @@ def _apply_initial_curriculum_stage(vec_env: VecEnv, train_config: dict[str, Any
 
 
 def _build_callback(train_config: dict[str, Any]) -> BaseCallback | CallbackList | None:
+    from stable_baselines3.common.callbacks import BaseCallback, CallbackList
+
+    from python.training_callbacks import ScenarioCurriculumCallback
+
     callbacks: list[BaseCallback] = []
     curriculum_cfg = train_config.get("curriculum", {}) if isinstance(train_config.get("curriculum", {}), dict) else {}
     stages = curriculum_cfg.get("stages")
@@ -325,6 +322,10 @@ def _build_callback(train_config: dict[str, Any]) -> BaseCallback | CallbackList
             )
         )
     if not callbacks:
+        class _PassThroughCallback(BaseCallback):
+            def _on_step(self) -> bool:
+                return True
+
         return _PassThroughCallback()
     if len(callbacks) == 1:
         return callbacks[0]
@@ -332,6 +333,8 @@ def _build_callback(train_config: dict[str, Any]) -> BaseCallback | CallbackList
 
 
 def _patch_transformer_extractor(extractor: TransformerExtractor, tracer: TraceRecorder) -> None:
+    import torch as th
+
     def traced_forward(self, observations: dict[str, th.Tensor]) -> th.Tensor:
         tracer.check("extractor.obs.instruments", observations["instruments"])
         tracer.check("extractor.obs.contacts", observations["contacts"])
@@ -394,6 +397,17 @@ def _patch_transformer_extractor(extractor: TransformerExtractor, tracer: TraceR
 
 
 def _patch_policy(policy: SquashedMultiInputPolicy, tracer: TraceRecorder) -> None:
+    import torch as th
+    from stable_baselines3.common.distributions import (
+        BernoulliDistribution,
+        CategoricalDistribution,
+        DiagGaussianDistribution,
+        MultiCategoricalDistribution,
+        StateDependentNoiseDistribution,
+    )
+
+    from python.models.transformer import TransformerExtractor, TransformerVisualExtractor
+
     if isinstance(policy.features_extractor, TransformerExtractor):
         _patch_transformer_extractor(policy.features_extractor, tracer)
     elif isinstance(policy.features_extractor, TransformerVisualExtractor):
@@ -572,6 +586,14 @@ def main() -> int:
         help="Simulator log level for the diagnostic run.",
     )
     args = parser.parse_args()
+
+    ensure_repo_imports()
+
+    import torch as th
+
+    from train import apply_global_seed
+    from python.rl.policy_algo.policies import SquashedMultiInputPolicy
+    from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
 
     configure_sim_log_level(args.sim_log_level)
 
