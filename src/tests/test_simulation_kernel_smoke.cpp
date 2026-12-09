@@ -12,8 +12,12 @@
 #include "components/combat/scoring.h"
 #include "components/domains/ground/combat/weapon_ground.h"
 #include "core/interfaces/weapon_release_service.h"
+#include "core/interfaces/weapon_release_damage_bridge.h"
 #include "core/engine/simulation_kernel_command_surface.h"
+#include "core/engine/simulation_kernel_engagement_event_store.h"
+#include "core/engine/simulation_kernel_services.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
+#include "models/core/default_unit_factory.h"
 #include "runtime/composition/composition_error.h"
 #include "runtime/contracts/composition/default_compatibility_manifest.v1.generated.h"
 #include "components/command/command_link.h"
@@ -181,6 +185,29 @@ struct ReleaseAdmissionFixture {
 constexpr ReleaseKind kReleaseKinds[] = {ReleaseKind::AirMissile, ReleaseKind::Vls,
                                          ReleaseKind::DeckGun, ReleaseKind::Ciws,
                                          ReleaseKind::Ground};
+
+struct RejectingReleaseDamageBridge final : IWeaponReleaseDamageBridge {
+    struct Hit {
+        std::uint64_t attacker_id;
+        std::uint64_t target_id;
+        double damage;
+        double fuse_distance;
+    };
+    std::vector<Hit> direct_hits;
+    std::vector<Hit> proximity_hits;
+
+    bool apply_direct_hit(std::uint64_t attacker_id, std::uint64_t target_id,
+                          double damage) override {
+        direct_hits.push_back({attacker_id, target_id, damage, 0.0});
+        return false;
+    }
+
+    bool apply_proximity_hit(std::uint64_t attacker_id, std::uint64_t target_id,
+                             double damage, double fuse_distance) override {
+        proximity_hits.push_back({attacker_id, target_id, damage, fuse_distance});
+        return false;
+    }
+};
 
 } // namespace
 
@@ -1739,6 +1766,91 @@ TEST_SUITE("simulation_kernel_smoke") {
         auto inst = kernel.get_instrument_state(e.id());
         // After one step, altitude should match spawn z (5000 m).
         CHECK(inst.alt_baro_m == doctest::Approx(5000.0));
+    }
+
+    TEST_CASE("release damage ownership delegates ground hits without bypassing a rejecting bridge") {
+        ReleaseAdmissionFixture fixture(ReleaseKind::Ground);
+        auto *weapons = fixture.shooter.get_mut<GroundWeaponState>();
+        REQUIRE(weapons != nullptr);
+        REQUIRE_FALSE(weapons->weapons.empty());
+        auto &weapon = weapons->weapons.front();
+        weapon.hit_probability = 1.0;
+        weapon.damage_per_hit = 17.0;
+        const int ammo_before = weapon.ammunition;
+        const auto health_before = *fixture.target.get<Health>();
+
+        auto lease = fixture.kernel.acquire_world_lease();
+        DefaultUnitFactory unit_factory;
+        MissileTuning tuning{};
+        SimulationKernelRngStream rng;
+        rng.seed(418420);
+        SimulationKernelEngagementEventStore events(lease.world());
+        RejectingReleaseDamageBridge bridge;
+        auto service = make_simulation_kernel_weapon_release_service(
+            lease.world(), unit_factory, tuning, rng, events, events, bridge);
+
+        CHECK_FALSE(service->fire_ground_weapon(fixture.shooter.id(), fixture.target_id,
+                                                static_cast<int>(GroundWeaponType::Rifle)));
+        REQUIRE(bridge.direct_hits.size() == 1);
+        CHECK(bridge.direct_hits.front().attacker_id == fixture.shooter.id());
+        CHECK(bridge.direct_hits.front().target_id == fixture.target_id);
+        CHECK(bridge.direct_hits.front().damage == doctest::Approx(17.0));
+        CHECK(bridge.proximity_hits.empty());
+        CHECK(fixture.target.get<Health>()->current_hp == health_before.current_hp);
+        CHECK(fixture.shooter.get<GroundWeaponState>()->weapons.front().ammunition ==
+              ammo_before - 1);
+        const auto recorded = events.export_recent_events_sorted();
+        CHECK(recorded.launch_events.size() == 1);
+        CHECK(recorded.effects_events.empty());
+    }
+
+    TEST_CASE("release damage ownership delegates torpedo proximity hits but exempts CIWS interception") {
+        for (bool intercept : {false, true}) {
+            CAPTURE(intercept);
+            ReleaseAdmissionFixture fixture(ReleaseKind::Ciws);
+            auto *mount = &fixture.shooter.get_mut<NavalWeaponSystem>()->mounts.front();
+            mount->weapon_type = intercept ? NavalWeaponType::Ciws : NavalWeaponType::Torpedo;
+            mount->damage_per_hit = 23.0;
+            // Both terminal torpedo and close-in missile interception force a hit,
+            // independent of the naval mount's [0.05, 0.99] probability clamp.
+            if (intercept) fixture.target.add<Missile>();
+            const int ammo_before = mount->ready_count;
+            const auto health_before = *fixture.target.get<Health>();
+
+            auto lease = fixture.kernel.acquire_world_lease();
+            DefaultUnitFactory unit_factory;
+            MissileTuning tuning{};
+            SimulationKernelRngStream rng;
+            rng.seed(418420);
+            SimulationKernelEngagementEventStore events(lease.world());
+            RejectingReleaseDamageBridge bridge;
+            auto service = make_simulation_kernel_weapon_release_service(
+                lease.world(), unit_factory, tuning, rng, events, events, bridge);
+
+            CHECK(service->fire_naval_weapon(fixture.shooter.id(), fixture.target_id,
+                                             static_cast<int>(mount->weapon_type)));
+            CHECK(bridge.direct_hits.empty());
+            CHECK(fixture.shooter.get<NavalWeaponSystem>()->mounts.front().ready_count ==
+                  ammo_before - 1);
+            const auto recorded = events.export_recent_events_sorted();
+            CHECK(recorded.launch_events.size() == 1);
+            if (intercept) {
+                CHECK(bridge.proximity_hits.empty());
+                CHECK_FALSE(fixture.target.is_alive());
+                REQUIRE(recorded.effects_events.size() == 1);
+                CHECK(recorded.effects_events.front().trigger_type == "naval_ciws_intercept");
+            } else {
+                REQUIRE(bridge.proximity_hits.size() == 1);
+                const auto &hit = bridge.proximity_hits.front();
+                CHECK(hit.attacker_id == fixture.shooter.id());
+                CHECK(hit.target_id == fixture.target_id);
+                CHECK(hit.damage == doctest::Approx(23.0));
+                CHECK(hit.fuse_distance == doctest::Approx(40.0));
+                CHECK(fixture.target.is_alive());
+                CHECK(fixture.target.get<Health>()->current_hp == health_before.current_hp);
+                CHECK(recorded.effects_events.empty());
+            }
+        }
     }
 
 } // TEST_SUITE simulation_kernel_smoke
