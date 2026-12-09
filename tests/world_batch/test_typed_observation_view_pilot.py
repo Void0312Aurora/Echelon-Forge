@@ -24,6 +24,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
+from gym_envs import observation_view  # noqa: E402
 import python.rl.runtime.world_batch.adapter as adapter_module  # noqa: E402
 import python.rl.runtime.world_batch._vec_env_support as vec_env_support  # noqa: E402
 import python.rl.runtime.world_batch.observation_batching as observation_batching  # noqa: E402
@@ -39,6 +40,11 @@ try:  # The real parity test is optional when the RL environment extras are abse
     from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv  # noqa: E402
 except ModuleNotFoundError:  # pragma: no cover - exercised by minimal CI envs
     WorldBatchVecEnv = None
+
+try:
+    from python.rl.runtime.cooperative_world_batch_vec_env import CooperativeWorldBatchVecEnv  # noqa: E402
+except ModuleNotFoundError:  # pragma: no cover - exercised by minimal CI envs
+    CooperativeWorldBatchVecEnv = None
 
 
 def _valid_spec():
@@ -171,6 +177,93 @@ def test_c3_and_c20_pass_opaque_truth_to_compiled_kernels_and_use_reader() -> No
     assert captured_runtime["truth"] is truth
     assert vector.dtype == np.float32
     assert reader_calls[-2:] == [(truth, "x"), (truth, "y")]
+
+
+@pytest.mark.parametrize(
+    "env_type", [WorldBatchVecEnv, CooperativeWorldBatchVecEnv],
+    ids=["world_batch", "cooperative"],
+)
+def test_cached_builders_resolve_the_live_declared_view_owner(
+    env_type, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if env_type is None:
+        pytest.skip("optional RL VecEnv dependencies are unavailable")
+    truth = object()  # Any direct x/y attribute read must fail.
+    inst = SimpleNamespace(alt_baro=100.0)
+    owner_calls: list[tuple[object, str]] = []
+    ils_sentinel = np.asarray([13.5, -5.25, 10.0, 15.75], dtype=np.float32)
+
+    class _Loader:
+        mission_cmd = {"tasking_profile": "air"}
+
+        def _python_owned_mission_observation_mode(self, _mode):
+            return False
+
+        def _build_mission_observation_runtime_inputs(self, _mode, *, truth, inst):
+            return {"truth": truth, "inst": inst}
+
+        def get_ils_observation(self, x, y, altitude):
+            assert (x, y, altitude) == (12.5, -3.25, 100.0)
+            return [x + 1.0, y - 2.0, altitude / 10.0, x - y]
+
+    state = SimpleNamespace(
+        loader=_Loader(), last_truth=truth, last_inst=inst, last_action=None,
+    )
+    # Run the real production cached builders, without native world setup.
+    env = object.__new__(env_type)
+    env.__dict__.update(
+        num_envs=1, num_slots=1, _handles=[state], _slots=[state],
+        include_visual=False, include_proprio=False, include_ew_state=False,
+        temporal_history_len=1, batch_observation_backend="compiled",
+        mission_obs_mode="basic", max_contacts=1, max_rwr=1,
+        execution_step_batch_prepare=False, _policy_torch_bridge_enabled=False,
+        _runtime_adapter=SimpleNamespace(typed_observation_view_spec=_valid_spec()),
+        action_space=SimpleNamespace(shape=(17,)),
+    )
+    provider = (
+        WorldBatchVecEnv._observation_own_ship_field_reader
+        if env_type is WorldBatchVecEnv
+        else CooperativeWorldBatchVecEnv._observation_own_ship_field_reader
+    )
+    assert env._observation_own_ship_field_reader is provider
+
+    def checked_batch(**kwargs):
+        assert kwargs["own_ship_field_reader"] is provider
+        return observation_batching.compute_execution_observation_batch(**kwargs)
+
+    monkeypatch.setattr(
+        f"{env_type._build_observations_from_cached_state.__module__}.compute_execution_observation_batch",
+        checked_batch,
+    )
+
+    def patched_owner(value, field):
+        owner_calls.append((value, field))
+        return {"x": 12.5, "y": -3.25}[field]
+
+    # Patch after capturing the actual provider: import-time leaf binding must fail.
+    monkeypatch.setattr(observation_view, "own_ship_attr", patched_owner)
+    kernel_truth: list[object] = []
+
+    def fake_kernel(inst_batch, truth_batch, _inputs, ils_batch, *_args):
+        assert inst_batch[0] is inst
+        kernel_truth.extend(truth_batch)
+        np.testing.assert_array_equal(ils_batch, ils_sentinel[None, :])
+        return (
+            np.ones((1, 2), dtype=np.float32),
+            np.zeros((1, 1, 5), dtype=np.float32),
+            np.zeros((1, 1, 4), dtype=np.float32),
+            ils_batch.copy(),
+        )
+
+    monkeypatch.setattr(
+        observation_batching.ef_py, "compute_execution_observation_batch_numpy", fake_kernel,
+    )
+    result = env._build_observations_from_cached_state([0])
+
+    assert owner_calls == [(truth, "x"), (truth, "y")]
+    assert len(kernel_truth) == 1 and kernel_truth[0] is truth
+    assert len(result) == 1
+    np.testing.assert_array_equal(result[0]["mission"], ils_sentinel)
 
 
 def test_c3_opt_in_and_default_off_observations_are_exactly_equal() -> None:
