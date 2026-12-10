@@ -220,6 +220,14 @@ FetchContent_Declare(
     ${EF_FETCHCONTENT_PIN_MODE}
 )
 FetchContent_MakeAvailable(nanobind)
+# Supplied sources skip PATCH_COMMAND. Recover both patches, in order, and
+# stop configuration if either pinned-source compatibility check fails.
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DNANOBIND_DEFS_HEADER=${nanobind_SOURCE_DIR}/include/nanobind/nb_defs.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nanobind_mingw_visibility.cmake"
+    COMMAND_ERROR_IS_FATAL ANY
+)
 execute_process(
     COMMAND "${CMAKE_COMMAND}" "-DNANOBIND_SOURCE_DIR=${nanobind_SOURCE_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"

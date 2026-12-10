@@ -125,6 +125,115 @@ def test_dependency_diagnostics_patch_rejects_previous_auto_ref_postimage(tmp_pa
     assert {name: path.read_bytes() for name, path in paths.items()} == before
 
 
+# Execute the project's actual FetchContent declaration and recovery commands.
+# A supplied source tree skips PATCH_COMMAND, so direct cmake -P tests alone
+# cannot catch a missing recovery step. No network, Python headers or compiler
+# are needed here; this is not a MinGW binary-build qualification.
+VISIBILITY_GUARD = (
+    '#if defined(__GNUC__)\n'
+    '#  define NB_NAMESPACE nanobind __attribute__((visibility("hidden")))\n'
+    '#else\n#  define NB_NAMESPACE nanobind\n#endif\n'
+)
+
+
+def _source_override_project(root: Path, newline: str = "\n") -> tuple[Path, dict[str, Path]]:
+    paths = _sources(root)
+    defs = root / "nanobind/include/nanobind/nb_defs.h"
+    defs.write_text(VISIBILITY_GUARD, encoding="utf-8")
+    paths["nb_defs.h"] = defs
+    for path in paths.values():
+        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", newline.encode("ascii")))
+    (root / "nanobind/CMakeLists.txt").write_text(
+        'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/supplied-source-configured.txt" "supplied source\\n")\n',
+        encoding="utf-8",
+    )
+    project = root / "project"
+    patches = project / "cmake/patches"
+    patches.mkdir(parents=True)
+    for name in ("nanobind_mingw_visibility.cmake", PATCH.name):
+        shutil.copyfile(PATCH.parent / name, patches / name)
+    cmake_source = (PATCH.parents[2] / "CMakeLists.txt").read_text(encoding="utf-8")
+    declaration = "FetchContent_Declare(\n    nanobind\n"
+    assert cmake_source.count(declaration) == 1
+    recovery_end = "\nfunction(ef_binding_dependency_headers"
+    assert cmake_source.count(recovery_end) == 1
+    commands = declaration + cmake_source.split(declaration, 1)[1].split(
+        recovery_end, 1
+    )[0]
+    (project / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(nanobind_source_override_probe LANGUAGES NONE)\n"
+        "include(FetchContent)\n" + commands,
+        encoding="utf-8",
+    )
+    return project, paths
+
+
+def _configure_source_override(root: Path, project: Path) -> subprocess.CompletedProcess[str]:
+    cmake = shutil.which("cmake")
+    assert cmake, "CMake is required to validate supplied dependency sources"
+    ninja = shutil.which("ninja")
+    assert ninja, "Ninja is required for the compiler-independent configure probe"
+    return subprocess.run(
+        [cmake, "-S", str(project), "-B", str(root / "build"),
+         "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={Path(ninja).as_posix()}",
+         f"-DFETCHCONTENT_SOURCE_DIR_NANOBIND={(root / 'nanobind').as_posix()}",
+         "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"],
+        text=True, capture_output=True, check=False, timeout=30,
+    )
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("already_patched", [False, True], ids=["pristine", "patched"])
+def test_nanobind_source_override_applies_both_patches(
+    tmp_path: Path, newline: str, already_patched: bool,
+) -> None:
+    project, paths = _source_override_project(tmp_path, newline)
+    original = {name: path.read_bytes() for name, path in paths.items()}
+    if already_patched:
+        result = _apply(tmp_path)
+        assert result.returncode == 0, result.stderr
+        defs = paths["nb_defs.h"]
+        defs.write_bytes(defs.read_bytes().replace(
+            b"#if defined(__GNUC__)", b"#if defined(__GNUC__) && !defined(_WIN32)"
+        ))
+    before = {name: path.read_bytes() for name, path in paths.items()}
+    first = _configure_source_override(tmp_path, project)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert (tmp_path / "build/_deps/nanobind-build/supplied-source-configured.txt").is_file()
+    contents = {name: path.read_bytes() for name, path in paths.items()}
+    assert b"#if defined(__GNUC__) && !defined(_WIN32)\n#  define NB_NAMESPACE" in (
+        contents["nb_defs.h"].replace(b"\r\n", b"\n")
+    )
+    assert contents["nanobind.h"].index(b'#include "nb_python.h"') < contents["nanobind.h"].index(
+        b"#include <cstdint>"
+    )
+    assert b"return caster.operator result_type();" in contents["nb_cast.h"]
+    assert contents["nb_func.h"].count(b"caster_explicit_cast<Args>") == 2
+    # The unrelated spdlog tree was never passed to this configure.
+    assert contents["core.h"] == before["core.h"]
+    if already_patched:
+        assert contents == before
+    else:
+        assert all(contents[name] != original[name] for name in (*NANOBIND, "nb_defs.h"))
+    second = _configure_source_override(tmp_path, project)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert {name: path.read_bytes() for name, path in paths.items()} == contents
+
+
+@pytest.mark.parametrize("header", ["nb_defs.h", "nb_cast.h"], ids=["visibility", "diagnostics"])
+def test_nanobind_source_override_patch_failure_stops_configure(tmp_path: Path, header: str) -> None:
+    project, paths = _source_override_project(tmp_path)
+    paths[header].write_text("unexpected upstream revision\n", encoding="utf-8")
+    diagnostics_before = {name: paths[name].read_bytes() for name in NANOBIND}
+    result = _configure_source_override(tmp_path, project)
+    assert result.returncode != 0
+    diagnostic = "MinGW visibility patch does not apply" if header == "nb_defs.h" else "requires exactly one pinned"
+    assert diagnostic in result.stdout + result.stderr
+    if header == "nb_defs.h":
+        assert {name: paths[name].read_bytes() for name in NANOBIND} == diagnostics_before
+
+
 # Opt-in integration qualification uses the actual pinned headers, not a model of
 # arg_mapper. Keep source/build/temp copies private and leave the supplied source
 # untouched. The regular synthetic tests above remain dependency-independent.
