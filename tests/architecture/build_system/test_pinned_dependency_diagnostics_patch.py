@@ -198,8 +198,12 @@ static_assert(FMT_VERSION == 90100);
 '''
 
 
-def test_real_fmt_mapped_values_and_noncopyable_references(real_fmt: tuple[Path, str]) -> None:
-    result = _compile_real_fmt(real_fmt, "positive", REAL_FMT_COMMON + r'''
+@pytest.mark.parametrize("eol_define", [None, r'"\n"', r'"\r\n"'], ids=["native-eol", "lf-eol", "crlf-eol"])
+def test_real_fmt_mapped_values_and_noncopyable_references(
+    real_fmt: tuple[Path, str], eol_define: str | None,
+) -> None:
+    eol_config = f"#define SPDLOG_EOL {eol_define}\n" if eol_define is not None else ""
+    result = _compile_real_fmt(real_fmt, "positive", eol_config + REAL_FMT_COMMON + r'''
 #include <spdlog/sinks/ostream_sink.h>
 #include <cassert>
 #include <memory>
@@ -253,7 +257,8 @@ int main() {
   logger.info("{}|{}|{}|{}|{}", s, cs, std::string("temporary"), nc, Noncopyable(44));
   logger.info("{}|{}", mo, MutableOnly(45));
   logger.flush();
-  assert(stream.str() == "mutable|constant|temporary|41|44\n43|45\n");
+  const std::string eol = spdlog::details::os::default_eol;
+  assert(stream.str() == "mutable|constant|temporary|41|44" + eol + "43|45" + eol);
 }
 ''')
     assert result.returncode == 0, result.stderr
