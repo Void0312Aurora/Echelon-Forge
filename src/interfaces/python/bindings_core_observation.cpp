@@ -5,6 +5,8 @@
 #include "runtime/contracts/engagement_contracts.h"
 
 void bind_core_observation(nb::module_ &m) {
+    // #490: value snapshots for the quarantined Ground native-probe query loop;
+    // these DTO bindings do not admit a maintained Ground facade/contract.
     nb::class_<GroundInfantryWorkSample>(m, "GroundInfantryWorkSample")
         .def_ro("requested_speed_mps", &GroundInfantryWorkSample::requested_speed_mps)
         .def_ro("applied_speed_mps", &GroundInfantryWorkSample::applied_speed_mps)

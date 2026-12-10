@@ -58,7 +58,8 @@ def test_ground_native_probe_surface_is_exactly_its_allowlist_and_never_maintain
   allowlist (no silent growth), each registered once (a second `.def` on an earlier
   surface would silently shadow it through nanobind overload order), and no Ground
   native-probe name may appear on the maintained surface, where it would read
-  as supported API. Other Ground query ownership remains pending in #490.
+  as supported API. #490 classifies the full endurance query loop here too;
+  maintained facade/contract promotion still needs a reviewed Ground owner package.
   """
   text = bindings_core_text()
   assert "bind_simulation_kernel_diagnostics_ground_native_probe_surface(simulation_kernel);" in text
@@ -89,11 +90,31 @@ def test_ground_native_probe_surface_is_exactly_its_allowlist_and_never_maintain
   )
 
 
-def test_ground_and_arnis_queries_preserve_the_pending_owner_boundary() -> None:
-  """Keep #490 observable independently of retiring the historical count.
+@pytest.mark.parametrize("name", (
+  "has_ground_infantry_endurance",
+  "get_ground_infantry_endurance_state",
+  "get_ground_infantry_work_sample",
+))
+def test_ground_endurance_query_loop_is_native_probe_only(name: str) -> None:
+  """Pin all three roles independently of the general allowlist's contents."""
+  text = bindings_core_text()
+  ground_block = _extract_function_block(
+    text,
+    "void bind_simulation_kernel_diagnostics_ground_native_probe_surface(",
+  )
+  registration = rf'\.def\s*\(\s*"{name}"\s*,\s*&SimulationKernel::{name}\b'
+  assert name in BINDINGS_GROUND_NATIVE_PROBE_ALLOWLIST
+  assert len(re.findall(registration, ground_block)) == 1
+  assert len(re.findall(rf'\.def\s*\(\s*"{name}"', text)) == 1, (
+    f"{name} must be registered only on the Ground native-probe surface"
+  )
 
-  This existing constraint is unresolved; current binding exposure is not an
-  owner decision. Do not waive it or restore the obsolete numeric snapshot.
+
+def test_ground_and_arnis_queries_preserve_the_pending_owner_boundary() -> None:
+  """Keep the no-maintained-leak constraint unchanged after #490 classification.
+
+  Native-probe classification does not approve a maintained Ground facade.
+  Do not waive this guard or restore the obsolete numeric snapshot.
   """
   maintained_block = _extract_function_block(
     bindings_core_text(),

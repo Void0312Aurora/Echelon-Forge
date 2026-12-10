@@ -445,8 +445,40 @@ uses source-only bundles at `b84d717c1737ce06543b2b88b6ac3c080695774c` and the f
 reproduce the same 2 failures / 7 passes; the guard, helper and parsed binding
 source are byte-identical. The maintained binding TU also has no diff for this
 slice. Ground-owner boundary/allowlist review is tracked in
-[issue #490](https://github.com/Void0312Aurora/Echelon-Forge/issues/490) and remains
-**pending**; no guard is disabled or declared accepted here.
+[issue #490](https://github.com/Void0312Aurora/Echelon-Forge/issues/490). At this
+historical checkpoint it remained **pending**; no guard was disabled or declared
+accepted. The later classification below does not rewrite these frozen failures.
+
+### #490 follow-up decision: the complete query loop is native-probe-only
+
+On 2026-12-10, the three Ground Endurance queries were classified together as
+**quarantined `native_probe_only`**, not maintained API:
+
+| Query | Bounded role |
+| --- | --- |
+| `has_ground_infantry_endurance` | Capability admission check; Ground type or default-valued query results do not imply admission. |
+| `get_ground_infantry_endurance_state` | Read-only value snapshot of the native Endurance state. |
+| `get_ground_infantry_work_sample` | Read-only value snapshot of the latest native movement/work sample. |
+
+The existing consumers are native/binding tests and RFC458 evidence, not
+production callers. The three queries form one capability/state/work-sample
+loop, so partial promotion would leave an incoherent half-maintained surface.
+Their registrations belong only in
+`bind_simulation_kernel_diagnostics_ground_native_probe_surface`, on its exact
+allowlist and registered exactly once. The C++ `SimulationKernel` implementation
+and native Endurance execution remain intact; moving the bindings preserves
+probe functionality without promising public API stability. It does not add the
+queries to `RuntimeFacade` or `WorldBatchRuntime`.
+
+The no-Ground/Arnis-on-maintained guard stays in force without skips, xfails or a
+replacement numeric count. Validation must exercise the exact allowlist,
+single-registration boundary, actual compiled query loop (capability, state and
+work sample, including unconfigured entities and read-only copies), and Ground
+native movement/endurance behavior at a recorded candidate SHA. A new passing
+candidate run is separate evidence; the original guard-52 failures and archive
+remain unchanged. **Native-probe availability is not approval of a maintained
+Ground facade**: promotion still requires a reviewed Ground owner package with
+an explicit facade/contract and its own admission evidence.
 
 The original header selector asked for nonexistent
 `bindings_runtime_contracts_platform.cpp.o`; 12 actual selected object dependency

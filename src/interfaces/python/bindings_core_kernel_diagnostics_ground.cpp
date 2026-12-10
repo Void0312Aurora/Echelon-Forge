@@ -10,6 +10,8 @@
 // not a production training entry point. They stay on the diagnostics side of the
 // WP22 quarantine split, with every name on the explicit native-probe allowlist,
 // until a reviewed Ground owner package promotes a facade/contract replacement.
+// #490 keeps the complete endurance capability/state/work-sample query loop here;
+// native-probe availability does not promise maintained public API stability.
 void bind_simulation_kernel_diagnostics_ground_native_probe_surface(
     nb::class_<SimulationKernel> &kernel) {
     kernel
@@ -85,5 +87,18 @@ void bind_simulation_kernel_diagnostics_ground_native_probe_surface(
         .def("get_ground_weapon_state", &SimulationKernel::get_ground_weapon_state,
              "Get bounded ground weapon state [present, selected_type, ammo, max_ammo, damage, "
              "range, hit_probability, cooldown_remaining]",
+             nb::arg("entity_id"))
+        .def("has_ground_infantry_endurance", &SimulationKernel::has_ground_infantry_endurance,
+             "native_probe_only: check whether the entity has the admitted Ground Endurance slice; "
+             "not a maintained API stability contract",
+             nb::arg("entity_id"))
+        .def("get_ground_infantry_endurance_state",
+             &SimulationKernel::get_ground_infantry_endurance_state,
+             "native_probe_only: get the narrow Ground Endurance state view; "
+             "not a maintained API stability contract",
+             nb::arg("entity_id"))
+        .def("get_ground_infantry_work_sample", &SimulationKernel::get_ground_infantry_work_sample,
+             "native_probe_only: get the latest Ground Endurance work sample; "
+             "not a maintained API stability contract",
              nb::arg("entity_id"));
 }

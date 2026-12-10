@@ -364,7 +364,33 @@ guard 52 为 **2 failed、7 passed**：maintained binding surface 含
 在同 Python 3.12.4 / pytest 7.4.3 环境均复现相同 2 failure / 7 pass；guard、helper、被解析
 binding source 三份输入 byte-identical。maintained binding TU 本轮也无 diff。Ground owner
 boundary/allowlist 评审由 [issue #490](https://github.com/Void0312Aurora/Echelon-Forge/issues/490)
-跟踪，仍 **pending**；此处不禁用 guard，也不宣布 owner 接受该债。
+跟踪；在该历史 checkpoint 仍 **pending**，当时未禁用 guard，也未宣布 owner 接受该债。
+下述后续分类决定不重写 frozen failure。
+
+### #490 后续决定：完整查询闭环归入 native-probe-only
+
+2026-12-10，三个 Ground Endurance 查询整体判定为 **quarantine /
+`native_probe_only`**，暂不属于 maintained API：
+
+| 查询 | 有界职责 |
+| --- | --- |
+| `has_ground_infantry_endurance` | 能力准入判断；Ground 类型或 getter 返回的默认值不代表已准入。 |
+| `get_ground_infantry_endurance_state` | Native Endurance 状态的只读值快照。 |
+| `get_ground_infantry_work_sample` | 最新 native movement/work sample 的只读值快照。 |
+
+现有调用方为 native/binding 测试及 RFC458 证据，没有生产调用方。三者组成完整的
+能力/状态/样本查询闭环，整体收回边界，避免留下语义不完整的半维护接口。binding 只在
+`bind_simulation_kernel_diagnostics_ground_native_probe_surface` 中注册，各自在精确
+allowlist 中且仅注册一次。C++ `SimulationKernel` 实现和 native Endurance 执行保留；
+迁移不删功能，也不承诺公共 API 稳定性，不向 `RuntimeFacade`/`WorldBatchRuntime`
+增加这三个查询。
+
+原有 Ground/Arnis 不得进入 maintained surface 的 guard 继续生效，不增加 skip/xfail，
+也不恢复数值 count。验证须在记录的候选 SHA 上运行精确 allowlist、仅一次注册边界、
+真实编译 binding 的能力/状态/样本闭环（含未配置实体与只读副本），以及 Ground native
+movement/endurance 行为。候选新通过证据独立记录，原 guard 52 失败及归档保持原样。
+**Native-probe 可用不等于 maintained Ground facade 已批准**；晋升仍须经过审查的
+Ground owner package 提供明确 facade/contract 和独立准入证据。
 
 原 header selector 选了不存在的 `bindings_runtime_contracts_platform.cpp.o`；12 份实际
 selected object dependency record 存在，两份关键 world-batch/runtime-engine 的
