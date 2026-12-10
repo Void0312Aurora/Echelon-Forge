@@ -1,5 +1,5 @@
 #include "components/command/command_link_qos.h"
-#include "core/engine/state_transfer_component_reflection.h"
+#include "core/engine/simulation_kernel.h"
 
 #include <doctest/doctest.h>
 #include <flecs.h>
@@ -82,8 +82,11 @@ void check_command(const MissionCommand &actual, const MissionCommand &expected)
 TEST_SUITE("queue_reflection_offsets") {
 
     TEST_CASE("registered queue members address the actual live object fields") {
-        flecs::world world;
-        register_state_transfer_component_reflection(world);
+        // Use the production bootstrap: partial reflection in a fresh world
+        // otherwise claims process-global Flecs C++ ids before kernel types.
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
         const auto component = world.component<MissionCommandPendingQueue>();
         const auto entries_entity = component.lookup("entries");
         const auto size_entity = component.lookup("size");
@@ -110,8 +113,9 @@ TEST_SUITE("queue_reflection_offsets") {
     }
 
     TEST_CASE("queue JSON identity preserves every slot and the active size") {
-        flecs::world world;
-        register_state_transfer_component_reflection(world);
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
         MissionCommandPendingQueue original{};
         for (std::size_t i = 0; i < original.entries.size(); ++i) {
             original.entries[i].command = reflected_command(static_cast<int>(i));
@@ -147,8 +151,9 @@ TEST_SUITE("queue_reflection_offsets") {
     }
 
     TEST_CASE("pending command roundtrip retains inherited slices and queue promotion order") {
-        flecs::world world;
-        register_state_transfer_component_reflection(world);
+        SimulationKernel kernel;
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
         auto pending = make_pending_mission_command(reflected_command(0), 12.5, true);
         MissionCommandPendingQueue queue{};
         for (std::size_t i = 0; i < queue.entries.size(); ++i) {
