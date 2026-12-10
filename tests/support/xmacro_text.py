@@ -1,18 +1,4 @@
-"""Shared helper for source-text-scanning tests that pin DTO field surfaces.
-
-Several architecture/boundary-guard tests assert on the literal source text
-of contract headers and ``bindings_runtime.cpp`` to pin a struct's field
-inventory or a binding's registered property names. Once a field family
-moves to ``tools/maintenance/dto_schema`` (see I18/I23/I26 and friends), the
-field list itself lives in a generated ``.inc`` fragment and the struct body
-only contains an ``#include`` line, so a raw read of the owning file no
-longer contains the field tokens those tests look for.
-
-These helpers textually expand ``#include ".../*.inc"`` lines the same way
-the surrounding ``EF_*_FIELD`` macro expands them at compile time, so
-existing source-text assertions keep matching the compiled shape without
-having to special-case every migrated struct.
-"""
+"""Expand generated header fields for retained architecture boundary checks."""
 
 from __future__ import annotations
 
@@ -25,7 +11,7 @@ from tools.maintenance.dto_schema.parse_xmacro import parse_xmacro_text
 # Match only the ``#include "...inc"`` directive text itself -- deliberately
 # *not* its trailing newline. Leaving that newline untouched in the source
 # means the replacement (which never carries its own trailing newline; see
-# ``expand_header_field_incs``/``expand_binding_field_incs`` below) still
+# ``expand_header_field_incs`` below) still
 # ends up followed by exactly the newline that was already there, so a
 # fully macro-owned struct's simulated body keeps a newline before whatever
 # follows (typically the struct's closing ``};``) instead of gluing the
@@ -63,17 +49,5 @@ def expand_header_field_incs(text: str) -> str:
     return "\n".join(
       _rendered_header_field(field.cpp_type, field.name, field.default) for field in fields
     )
-
-  return _INC_INCLUDE_RE.sub(_replace, text)
-
-
-def expand_binding_field_incs(text: str) -> str:
-  """Expand ``#include`` lines as the ``def_rw(#name, ...)``/``def_ro(#name,
-  ...)`` stringification does at each generated binding call site (the
-  Python-registration side of the macro)."""
-
-  def _replace(match: re.Match[str]) -> str:
-    fields = _parsed_inc_fields(match.group(1))
-    return "\n".join(f'"{field.name}"' for field in fields)
 
   return _INC_INCLUDE_RE.sub(_replace, text)

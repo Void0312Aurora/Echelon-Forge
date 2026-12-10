@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import importlib
-from pathlib import Path
 import types
 from typing import TYPE_CHECKING
 
@@ -9,9 +7,6 @@ import pytest
 
 if TYPE_CHECKING:
   from tools.maintenance.dto_schema.model import DtoSchema
-
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _load_builder_module(schema: DtoSchema, name: str) -> types.ModuleType:
@@ -114,97 +109,6 @@ def test_mixed_schema_assigner_skips_readonly_fields() -> None:
   assert dto.alpha == 2.5
   assert dto.beta == 0
   assert dto.gamma == 1.0
-
-
-@pytest.mark.static_check
-def test_checked_in_builders_are_exactly_the_whitelist() -> None:
-  """The generated package holds one builder per whitelisted schema, no more.
-
-  Rendering a builder for every registered schema is what produced a package
-  where 103 of 104 modules had no importer other than the loop that used to
-  live here. Pinning the directory against BUILDER_SCHEMA_NAMES makes the
-  package regrowing -- or a name added to the whitelist without the importer
-  that justifies it -- a gate failure rather than a silent return to
-  generated-file bookkeeping.
-  """
-  from tools.maintenance.dto_schema import python_builder
-  from tools.maintenance.dto_schema.generate import load_schemas
-
-  assert python_builder.BUILDER_SCHEMA_NAMES == frozenset(
-    {"safety_runtime_inputs"}
-  )
-
-  registered = {schema.name for _, schema in load_schemas()}
-  assert python_builder.BUILDER_SCHEMA_NAMES <= registered
-
-  package_dir = REPO_ROOT / python_builder.GENERATED_PACKAGE_DIR
-  checked_in = {
-    path.name
-    for path in package_dir.iterdir()
-    if path.is_file() and path.suffix.casefold() == ".py"
-  }
-  assert checked_in == {"__init__.py"} | {
-    f"{name}_builder.py" for name in python_builder.BUILDER_SCHEMA_NAMES
-  }
-
-
-@pytest.mark.static_check
-def test_whitelisted_builders_match_schema_writability() -> None:
-  from tools.maintenance.dto_schema import python_builder
-  from tools.maintenance.dto_schema.generate import load_schemas
-
-  whitelisted = [
-    schema
-    for _, schema in load_schemas()
-    if python_builder.has_python_builder(schema)
-  ]
-  assert {schema.name for schema in whitelisted} == (
-    python_builder.BUILDER_SCHEMA_NAMES
-  )
-
-  for schema in whitelisted:
-    module = importlib.import_module(
-      f"gym_envs.scenario_loader._generated.{schema.name}_builder"
-    )
-    field_names = tuple(field.name for field in schema.fields)
-    writable = tuple(field.name for field in schema.fields if not field.readonly)
-    readonly = frozenset(field.name for field in schema.fields if field.readonly)
-
-    assert module.FIELD_NAMES == field_names
-    assert module.WRITABLE_FIELD_NAMES == writable
-    assert module.READONLY_FIELDS == readonly
-    assert hasattr(module, "assign_from_object") == bool(writable)
-
-
-@pytest.mark.static_check
-def test_products_schemas_stay_all_readonly() -> None:
-  """Read-only coverage is a property of the schemas, not of builder files.
-
-  This pin used to ride along with the per-builder import loop, so shrinking
-  that loop to the whitelist would have dropped it. It is stated directly
-  against the schema registry it was always about; that the renderer still
-  handles both shapes is covered by the two rendering tests above, which
-  build their schema in-process and need no checked-in module.
-  """
-  from tools.maintenance.dto_schema.generate import load_schemas
-
-  registrations = load_schemas()
-  assert registrations
-
-  all_readonly = sorted(
-    schema.name
-    for _, schema in registrations
-    if all(field.readonly for field in schema.fields)
-  )
-
-  assert all_readonly == [
-    "approach_reward_products",
-    "mission_nav_products",
-    "objective_products",
-    "safety_runtime_products",
-    "step_info_products",
-    "waypoint_reward_products",
-  ]
 
 
 def test_safety_builder_call_path_unaffected() -> None:

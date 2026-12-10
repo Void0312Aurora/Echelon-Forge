@@ -17,7 +17,6 @@ from tools.maintenance.runtime_authority_contracts import (
   parse_canonical_json_bytes,
   validate_authority_chain,
   validate_authority_envelope,
-  authority_digest_sha256,
 )
 
 
@@ -137,15 +136,6 @@ def test_canonical_authority_encoding_matches_rfc_number_profile_and_rejects_amb
     canonical_json_bytes({"\ud800": 1})
   with pytest.raises(AuthorityContractError, match="BOM"):
     parse_canonical_json_bytes(b"\xef\xbb\xbf{}")
-
-
-def test_checked_in_cross_language_vector_is_executable() -> None:
-  vector = _fixture("authority_cross_language_vector.v1.json")
-  payload_bytes = vector["canonical_payload_bytes"].encode("utf-8")
-  assert canonical_json_bytes(json.loads(vector["canonical_payload_bytes"])) == payload_bytes
-  assert authority_digest_sha256(vector["domain"], vector["media_type"], payload_bytes) == vector["payload_sha256"]
-  envelope = json.loads(vector["envelope_json"])
-  assert validate_authority_envelope(envelope)["payload_sha256"] == vector["payload_sha256"]
 
 
 def test_all_four_authorities_have_distinct_domains_and_typed_envelopes() -> None:

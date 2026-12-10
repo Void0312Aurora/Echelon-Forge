@@ -8,11 +8,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from python.runtime_bootstrap import ensure_repo_imports
-
-
-ensure_repo_imports()
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 SMOKE_SCENARIO = {
@@ -84,6 +79,9 @@ class EvaluateEntrySmokeTests(unittest.TestCase):
 
   def test_evaluate_entry_loads_model_via_shared_loader_and_runs_episode(self) -> None:
     """`evaluate.py` must load checkpoints through `load_sb3_policy` and complete a run."""
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
     from stable_baselines3 import PPO
 
     from evaluate import _build_evaluation_env

@@ -49,11 +49,6 @@
 - `suites/`
   - 说明 workflow/CTest 的直接选择与维护态 smoke 入口。
   - CI lane 与本地命令见 [测试与 CI 指南](../docs/engineering/testing_and_ci.md)。
-- `diagnostics/`
-  - 仅用于临时探索性诊断。
-  - 由 diagnostics 稳定下来的回归应进入拥有该能力的测试域，例如
-    `runtime/`、`training/`、`world_batch/`、`scenario/`、`leader/`、
-    `bindings/`、`link/` 或 `contracts/`。
 - `gpu/`
   - GPU 运行时绑定和 CUDA 集成回归测试。与 `src/gpu/` 和 Python GPU bindings 对齐。
   - GPU 测试默认通过 `EF_ENABLE_CUDA_EXPERIMENTS` 门控；CUDA 不可用时应优雅跳过。
@@ -139,13 +134,14 @@ cmo_python tools/runners/run_scenario_contract.py --isolation same-process --spe
 
 ```bash
 source tools/maintenance/cmo_env.sh
-cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
+cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json --pytest-args -m 'not static_check'
 ```
 
 Pytest suite manifest 可以列目录、文件，或
-`tests/architecture/runtime_facade/test_runtime_facade_contract_boundaries.py::test_runtime_contract_headers_do_not_include_engine_headers`
+`tests/architecture/build_system/test_ctest_lane_labels.py::test_explicit_ctest_build_does_not_fall_back_to_a_discovered_build`
 这类 pytest node ID。当一个宽 guard 文件里只有少量 smoke-safe 子集应进入 CI gate 时，优先使用 node ID。
 CI smoke 应优先列显式文件或 node ID，而不是目录条目，避免新增测试被意外提升进 CI。
+纯静态检查使用 workflow 的独立选择，不在 smoke 重复登记；混合模块仍保留其行为用例。
 
 如果某个 smoke 路径在重构中被移动，更新 `tests/smoke/ci_smoke_suite.json`。
 CI smoke 与顶层 smoke 命令应引用这条 suite runner，而不是重复书写其中的单个
@@ -177,7 +173,8 @@ cmo_python -m pytest tests/architecture/runtime_facade -q
 按所选测试使用 source-only 或 native setup。只有显式选择的文件或 node ID
 进入 `tests/smoke/ci_smoke_suite.json`；runner 先检查基础文件存在，再将 node ID
 交给 pytest。宽源码扫描、包生成、artifact/admission 检查属于局部本地工作，
-除非 workflow 显式执行；整个架构目录不是默认 CI gate。
+除非 workflow 显式执行。Release CI 收集已标记的 architecture 源码检查，
+不代表将整个 architecture 行为测试树升级为 CI gate。
 
 五条 CI lane 与完整本地验证流程见 [测试与 CI 指南](../docs/engineering/testing_and_ci.md)。
 

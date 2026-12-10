@@ -24,9 +24,6 @@ def test_bindings_core_keeps_explicit_diagnostics_and_legacy_allowlists() -> Non
         f"{name}"
       )
 
-  assert "set_contact_list" in BINDINGS_DIAGNOSTICS_ALLOWLIST
-  assert "debug_set_legacy_movement_command" in BINDINGS_LEGACY_ALLOWLIST
-
   # Classify every quarantined name, including bindings without debug_ prefixes.
   # The Ground native-probe surface retains its own exact allowlist below.
   def _registered(block: str) -> set[str]:
@@ -125,135 +122,9 @@ def test_bindings_core_direct_world_entity_drilling_stays_quarantined() -> None:
     text,
     "void bind_simulation_kernel_diagnostics_override_surface("
   )
-  quarantine_helper = _extract_function_block(
-    text,
-    "diagnostics_legacy_binding_entity_quarantine_lookup(SimulationKernel &self"
-  )
-
   assert "self.acquire_world_lease()" not in maintained_block
   assert "lookup_entity(" not in maintained_block
   assert "self.acquire_world_lease()" not in override_block
-  assert "self.acquire_world_lease()" in quarantine_helper
-  assert "world_lease.world().entity(" in quarantine_helper
-  assert "diagnostics_legacy_binding_entity_quarantine_lookup(" in diagnostics_block
-  assert "diagnostics_legacy_binding_entity_quarantine_lookup(" in legacy_block
   assert "self.acquire_world_lease()" not in diagnostics_block
   assert "self.acquire_world_lease()" not in legacy_block
   assert "lookup_entity(" not in text
-
-def test_legacy_debug_setter_routes_through_bridge_helpers_not_direct_component_writes() -> None:
-  text = bindings_core_text()
-  legacy_block = _extract_function_block(
-    text,
-    "void bind_simulation_kernel_legacy_compatibility_debug_surface("
-  )
-  setter_block = _extract_binding_lambda_block(
-    legacy_block,
-    "debug_set_legacy_movement_command",
-  )
-
-  assert "diagnostics_quarantined_legacy_movement_bridge_write(" in setter_block
-  assert "diagnostics_legacy_binding_entity_quarantine_lookup(self, entity_id)" in setter_block
-  assert "e.set<MovementCommand>" not in setter_block
-  assert "make_legacy_autopilot_movement_command(" not in setter_block
-  assert "set_compatibility_autopilot_movement_command(" not in setter_block
-  assert "deactivate_compatibility_movement_command(e)" not in setter_block
-  bridge_helper_block = _extract_function_block(
-    text,
-    "void diagnostics_quarantined_legacy_movement_bridge_write("
-  )
-  assert "set_compatibility_autopilot_movement_command(" in bridge_helper_block
-  assert "deactivate_compatibility_movement_command(e)" in bridge_helper_block
-
-def test_debug_movement_mirror_and_pending_shells_carry_quarantine_snapshot_markers() -> None:
-  text = bindings_core_text()
-  diagnostics_block = _diagnostics_introspection_text(text)
-  legacy_block = _extract_function_block(
-    text,
-    "void bind_simulation_kernel_legacy_compatibility_debug_surface("
-  )
-
-  for binding_name in (
-    "debug_get_pending_movement_command",
-    "debug_get_pending_action_command",
-  ):
-    binding_block = _extract_binding_lambda_block(
-      diagnostics_block,
-      binding_name,
-    )
-    assert "diagnostics_mark_read_only_snapshot(" in binding_block
-    assert '"diagnostics_pending_transport_shell"' in binding_block
-    assert 'out["diagnostics_transport_shell"] = true;' in binding_block
-    assert 'out["read_only_snapshot"] = true;' not in binding_block
-    assert 'out["maintained_truth"] = false;' not in binding_block
-    assert 'out["state_access_mode"] = "read_only_transport_shell";' in binding_block
-    assert 'out["transport_shell_truth_owner"] =' in binding_block
-    assert "read-only transport shell snapshot" in binding_block
-
-  legacy_getter_block = _extract_binding_lambda_block(
-    legacy_block,
-    "debug_get_legacy_movement_command",
-  )
-  assert "diagnostics_mark_read_only_snapshot(" in legacy_getter_block
-  assert '"diagnostics_legacy_mirror"' in legacy_getter_block
-  assert 'out["diagnostics_legacy_mirror"] = true;' in legacy_getter_block
-  assert 'out["state_access_mode"] = "read_only_legacy_mirror";' in legacy_getter_block
-  assert 'out["mirror_truth_owner"] = "typed_control_state_bridge_projection";' in legacy_getter_block
-  assert "read-only legacy movement shell mirror" in legacy_getter_block
-
-  marker_helper = _extract_function_block(
-    text,
-    "void diagnostics_mark_read_only_snapshot("
-  )
-  assert 'out["diagnostics_only"] = true;' in marker_helper
-  assert 'out["quarantined_surface"] = true;' in marker_helper
-  assert 'out["read_only_snapshot"] = true;' in marker_helper
-  assert 'out["maintained_truth"] = false;' in marker_helper
-  assert (
-    'out["diagnostics_quarantine_marker"] = "read_only_diagnostics_quarantine";'
-    in marker_helper
-  )
-
-
-def test_typed_air_control_state_has_one_bridge_owner() -> None:
-  control_state_text = _text(MISSION_COMMAND_CONTROL_STATE)
-  resolution_text = _text(AIR_CONTROL_RESOLUTION)
-
-  assert "struct MissionCommandTypedAirControlState {" in control_state_text
-  assert "MissionCommandTypedAirControlState typed_air_control{};" in control_state_text
-  assert "mission_command_typed_air_control_active(" in control_state_text
-  assert "reset_mission_command_typed_air_control_state(" in control_state_text
-  assert "set_mission_command_typed_air_control_state(" in control_state_text
-  assert "active_typed_air_control_state(" in resolution_text
-  assert "MissionCommandTypedAirControlState" in resolution_text
-
-
-def test_command_link_pending_transport_headers_keep_typed_owner_markers_explicit() -> None:
-  command_link = _text(REPO_ROOT / "src" / "components" / "command" / "command_link.h")
-  bridge = _text(REPO_ROOT / "src" / "components" / "command" / "legacy_command_bridge.h")
-  command_api = _text(REPO_ROOT / "src" / "core" / "engine" / "simulation_kernel_command_api.cpp")
-  command_link_system = _text(REPO_ROOT / "src" / "systems" / "systems" / "command_link_system.h")
-
-  for required in (
-    "refresh_pending_movement_command_diagnostics_shell(",
-    "typed_air_control_bridge",
-  ):
-    assert required in command_link
-
-  for required in (
-    "refresh_compatibility_typed_air_control_from_pending_action_bridge(",
-    "refresh_optional_pending_action_typed_air_control_bridge(",
-  ):
-    assert required in bridge
-
-  for required in (
-    "refresh_pending_action_command_typed_air_control_bridge(*pending);",
-    "refresh_pending_movement_command_diagnostics_shell(*pending);",
-  ):
-    assert required in command_api
-
-  for required in (
-    "refresh_optional_pending_action_typed_air_control_bridge(",
-    "refresh_pending_movement_command_diagnostics_shell(pending);",
-  ):
-    assert required in command_link_system

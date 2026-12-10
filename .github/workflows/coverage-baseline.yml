@@ -77,8 +77,8 @@ jobs:
         run: |
           source tools/maintenance/cmo_env.sh
           CMO_BUILD_DIR=build-coverage cmo_python tools/runners/measure_test_coverage.py \
-            --pytest-paths tests/runners tests/runtime/core tests/content \
-              tests/architecture/information_state tests/architecture/runtime_facade \
+            --pytest-paths tests/runners tests/tools tests/support tests/runtime/core tests/content \
+              tests/architecture/information_state \
               tests/architecture/runtime_contracts \
             --output-dir coverage-reports \
             --cpp-object-dir build-coverage \

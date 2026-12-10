@@ -76,6 +76,7 @@ def test_native_conformance_lookup_rejects_a_missing_explicit_binary(
     _native_conformance_binary()
 
 
+@pytest.mark.static_check
 def test_cordis_package_maturation_contracts_are_strict_and_owner_bounded() -> None:
   descriptor = json.loads(PACKAGE_DESCRIPTOR.read_text(encoding="utf-8"))
   overlay = json.loads(DEFAULT_OVERLAY.read_text(encoding="utf-8"))

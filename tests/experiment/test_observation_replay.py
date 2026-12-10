@@ -49,7 +49,8 @@ def _populated_packet():
     return packet
 
 
-def test_native_binding_field_catalogue_cannot_silently_grow():
+@pytest.mark.static_check
+def test_native_binding_fields_match_replay_catalogue():
     bindings = ROOT / "src/interfaces/python"
     source = "\n".join(path.read_text(encoding="utf-8") for path in bindings.glob("*.cpp"))
     for kind, declared in replay.OBSERVATION_REPLAY_FIELD_CATALOGUE.items():

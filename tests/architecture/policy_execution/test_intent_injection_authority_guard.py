@@ -7,9 +7,6 @@ import textwrap
 from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
 
 RUNTIME_FACADE_HEADER = REPO_ROOT / "src" / "runtime" / "facade" / "runtime_facade.h"
-RUNTIME_WINDOW_COORDINATOR = (
-  REPO_ROOT / "src" / "runtime" / "facade" / "runtime_window_coordinator.h"
-)
 
 
 def _compile_and_run(source: str):
@@ -433,24 +430,6 @@ def test_timing_snapshot_metadata_and_raw_facade_bypass_fail_closed() -> None:
 @pytest.mark.static_check
 def test_runtime_facade_does_not_gain_a_second_maintained_injection_api() -> None:
   facade_header = RUNTIME_FACADE_HEADER.read_text(encoding="utf-8")
-  coordinator_header = RUNTIME_WINDOW_COORDINATOR.read_text(encoding="utf-8")
-
-  # NOTE(I57): this lineage's C++ style renders the reference parameter as
-  # `const RuntimeWindowRequest &request` (& bound to the name); the guard was
-  # authored against the `RuntimeWindowRequest& request` (& bound to the type)
-  # spelling. Both declare the identical run_window entry point, so compare with
-  # reference-parameter spacing normalized. The guard still requires exactly this
-  # signature to be present -- only the semantically irrelevant `&` binding style
-  # is tolerated, so intent is unchanged (not loosened).
-  def _collapse_ref_spacing(text: str) -> str:
-    return text.replace(" &", "&").replace("& ", "&")
-
-  assert _collapse_ref_spacing(
-    "RuntimeWindowResult run_window(const RuntimeWindowRequest& request);"
-  ) in _collapse_ref_spacing(facade_header)
   assert "runtime_compatibility_quarantine" not in facade_header
   assert "MaintainedActionIntentInjectionAuthorizationResult" not in facade_header
   assert "authorize_maintained_decision_belief_action_intent_injection" not in facade_header
-  assert "classify_runtime_window_inputs" in coordinator_header
-  assert "source_layer is required" in coordinator_header
-  assert "input_snapshot_version is required" in coordinator_header

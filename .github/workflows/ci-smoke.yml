@@ -192,16 +192,11 @@ jobs:
         run: |
           mkdir -p verification-results
           ./.venv/bin/python -m pytest -q -m static_check \
-            tests/architecture/governance tests/architecture/information_state \
-            tests/architecture/structural_boundaries tests/architecture/runtime_facade \
-            tests/architecture/runtime_contracts tests/architecture/composition \
-            --ignore=tests/architecture/composition/test_native_failure_qualification.py \
-            --ignore=tests/architecture/composition/test_rfc_qualified_composition.py \
-            tests/architecture/build_system/test_cuda_surface_wiring.py \
-            tests/architecture/tasking_contracts/test_tasking_contracts_boundary.py \
-            tests/architecture/policy_execution/test_belief_and_read_side_boundaries.py \
-            tests/architecture/policy_execution/test_intent_injection_authority_guard.py \
-            tests/architecture/mechanisms/test_reference_physics.py \
+            tests/architecture \
+            --ignore=tests/architecture/build_system/test_ctest_lane_labels.py \
+            tests/viz/test_visual_asset_references.py \
+            tests/experiment/test_observation_replay.py \
+            tests/runtime/engagement/test_live_engagement_event_capture.py \
             --junitxml=verification-results/static-checks.xml
 
       - name: Build ef_core, ef_py, and C++ tests

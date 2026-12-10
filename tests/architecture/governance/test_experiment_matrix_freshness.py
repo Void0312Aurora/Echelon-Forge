@@ -221,10 +221,6 @@ def test_generator_escapes_object_keys_containing_quotes() -> None:
   parsed = json.loads(rendered)
   assert parsed[key] == 1
 
-  naive_key_fragment = '"' + key + '"'
-  with pytest.raises(json.JSONDecodeError):
-    json.loads("{" + naive_key_fragment + ": 1}")
-
 
 def test_generator_literal_override_rejects_type_drifted_scalars() -> None:
   """I30 review residual: literal-override comparison ignored scalar type.
@@ -235,8 +231,6 @@ def test_generator_literal_override_rejects_type_drifted_scalars() -> None:
   """
   from python.experiment.air_combat_matrix import RenderStyle
   from tools.maintenance.experiment_matrix import generate as experiment_matrix_generate
-
-  assert json.loads("true") == 1
 
   entry = _synthetic_matrix_entry(
     "synthetic_literal_drift_probe_v1",

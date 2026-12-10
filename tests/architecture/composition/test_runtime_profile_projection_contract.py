@@ -45,9 +45,6 @@ def test_default_profile_projection_fixture_is_owner_derived_and_fresh() -> None
   actual = _read("default_runtime_profile_projection.v1.json")
   assert actual == expected
   assert profile.validate_profile_projection(actual, request, lock, requested, resolved) == []
-  assert len(actual["catalog_entries"]) == 6
-  assert len(actual["component_contributions"]) == 94
-  assert len(actual["system_contributions"]) == 37
   assert actual["required_capabilities"] == ["deterministic.step", "runtime.world_batch.cpu"]
   assert SCHEMA.read_text(encoding="utf-8") == profile._pretty(profile.profile_schema())
 

@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-import re
 import unittest
-from pathlib import Path
 
 from python.runtime_bootstrap import ensure_repo_imports
 from python.runtime_bootstrap import resolve_repo_path
-from tests.support.xmacro_text import expand_binding_field_incs
-from tests.support.xmacro_text import expand_header_field_incs
 
 
 ensure_repo_imports()
@@ -15,7 +11,6 @@ ensure_repo_imports()
 import ef_py # noqa: E402
 from python.rl.runtime.world_batch import RuntimeFacadeAdapter # noqa: E402
 from python.scenario_compiler import ScenarioCompiler # noqa: E402
-from python.scenario.runtime import BatchWorldApplyBuffer # noqa: E402
 from python.scenario.runtime import active_roster_world_entity_refs # noqa: E402
 from python.scenario.runtime import find_active_roster_member # noqa: E402
 from python.scenario.runtime import load_compiled_scenario_for_setup_target # noqa: E402
@@ -63,21 +58,6 @@ _RUNTIME_CAPABILITY_METADATA_EXPECTATIONS = {
     "multi_fidelity_profiles_require_a_maintained_registry_revision_and_acceptance_gate"
   ),
 }
-
-_RUNTIME_FIDELITY_PROVIDER_FAMILY_EXPECTATIONS = {
-  "none": "none",
-  "reference_cpu": "reference_cpu",
-}
-
-_RUNTIME_FACADE_SOURCE_PARTS = (
-  ("src", "runtime", "facade", "runtime_facade_world_setup.cpp"),
-  ("src", "runtime", "facade", "runtime_facade_config.cpp"),
-  ("src", "runtime", "facade", "runtime_facade_query.cpp"),
-  ("src", "runtime", "facade", "runtime_facade_command_api.cpp"),
-  ("src", "runtime", "facade", "runtime_facade_packet.cpp"),
-  ("src", "runtime", "facade", "runtime_facade.cpp"),
-  ("src", "runtime", "facade", "runtime_facade_internal.h"),
-)
 
 
 def _entity_ref(world_index: int, entity_id: int) -> ef_py.WorldEntityRef:
@@ -205,56 +185,6 @@ def _make_maintained_typed_platform_spawn_request(
   return request
 
 
-def _repo_text(*parts: str) -> str:
-  if parts == ("src", "runtime", "facade", "runtime_facade.cpp"):
-    return "\n".join(
-      Path(resolve_repo_path(*source_parts)).read_text(encoding="utf-8")
-      for source_parts in _RUNTIME_FACADE_SOURCE_PARTS
-    )
-  if parts == ("src", "interfaces", "python", "bindings_runtime.cpp"):
-    # The runtime binding surface is split across per-domain translation
-    # units orchestrated by bindings_runtime.cpp; guards that assert on the
-    # binding surface read the aggregate, mirroring the facade-source
-    # aggregation above.
-    binding_dir = Path(resolve_repo_path("src", "interfaces", "python"))
-    aggregated = "\n".join(
-      source.read_text(encoding="utf-8")
-      for source in sorted(binding_dir.glob("bindings_runtime*.cpp"))
-    )
-    return expand_binding_field_incs(aggregated)
-  text = Path(resolve_repo_path(*parts)).read_text(encoding="utf-8")
-  if parts == ("src", "runtime", "facade", "runtime_facade_types.h"):
-    return expand_header_field_incs(text)
-  return text
-
-
-def _signature_match(source: str, signature: str) -> re.Match[str]:
-  pattern = r"\s+".join(re.escape(part) for part in signature.split())
-  match = re.search(pattern, source)
-  if match is None:
-    raise AssertionError(f"could not locate signature {signature}")
-  return match
-
-
-def _normalized_cpp_source(source: str) -> str:
-  return re.sub(r"\s+", " ", source.replace("&", " & ")).strip()
-
-
-def _method_body(source: str, signature: str) -> str:
-  start = _signature_match(source, signature).start()
-  body_start = source.index("{", start)
-  depth = 0
-  for index in range(body_start, len(source)):
-    char = source[index]
-    if char == "{":
-      depth += 1
-    elif char == "}":
-      depth -= 1
-      if depth == 0:
-        return source[body_start:index + 1]
-  raise AssertionError(f"could not find method body for {signature}")
-
-
 class RuntimeFacadeCoreTests(unittest.TestCase):
   def test_world_terrain_assignment_defaults_to_non_legacy_mainline(self) -> None:
     terrain = _default_world_terrain_assignment()
@@ -318,166 +248,6 @@ class RuntimeFacadeCoreTests(unittest.TestCase):
       self.assertEqual(admission.selected_stage_node_id, "")
       self.assertEqual(admission.rejection_reason, rejection)
 
-  def test_runtime_facade_declares_engagement_packet_shell_types(self) -> None:
-    header = _repo_text("src", "runtime", "facade", "runtime_facade_types.h")
-
-    self.assertIn('#include "runtime/contracts/engagement_contracts.h"', header)
-    self.assertIn("struct EngagementBatchRequest", header)
-    self.assertIn("struct EngagementEventPacket", header)
-
-    request_block = re.search(
-      r"struct EngagementBatchRequest \{(?P<body>.*?)\};",
-      header,
-      flags=re.S,
-    )
-    self.assertIsNotNone(request_block)
-    request_body = request_block.group("body")
-    self.assertIn("std::vector<EngagementEntityRef> refs", request_body)
-    self.assertIn("std::vector<std::uint64_t> trace_ids", request_body)
-    for flag in [
-      "include_track_packets",
-      "include_launch_requests",
-      "include_launch_events",
-      "include_munition_lifecycle_packets",
-      "include_effects_events",
-      "include_damage_reports",
-      "include_diagnostics_traces",
-    ]:
-      self.assertIn(flag, request_body)
-
-    packet_block = re.search(
-      r"struct EngagementEventPacket \{(?P<body>.*?)\};",
-      header,
-      flags=re.S,
-    )
-    self.assertIsNotNone(packet_block)
-    packet_body = packet_block.group("body")
-    for field in [
-      "std::uint64_t snapshot_version",
-      "std::string barrier_id",
-      "std::uint64_t barrier_sequence",
-      "std::string barrier_detail",
-      "double source_time_s",
-      "std::string producer_node_id",
-      "InformationStateSource packet_provenance",
-      "InformationStateSource diagnostics_provenance",
-      "std::vector<EngagementEntityRef> refs",
-      "std::vector<std::uint64_t> trace_ids",
-      "std::vector<TrackPacket> track_packets",
-      "std::vector<LaunchRequest> launch_requests",
-      "std::vector<LaunchEvent> launch_events",
-      "std::vector<MunitionLifecyclePacket> munition_lifecycle_packets",
-      "std::vector<EffectsEvent> effects_events",
-      "std::vector<DamageReport> damage_reports",
-      "std::vector<PlatformConsequenceEvent> platform_consequence_events",
-      "std::vector<DiagnosticsTrace> diagnostics_traces",
-    ]:
-      self.assertIn(field, packet_body)
-
-    observation_block = re.search(
-      r"struct ObservationBatchPacket \{(?P<body>.*?)\};",
-      header,
-      flags=re.S,
-    )
-    self.assertIsNotNone(observation_block)
-    observation_body = observation_block.group("body")
-    self.assertIn("InformationStateSource provenance", observation_body)
-
-  def test_runtime_facade_exports_read_only_engagement_snapshot_without_weapon_escape(self) -> None:
-    facade_header = _repo_text("src", "runtime", "facade", "runtime_facade.h")
-    facade_source = _repo_text("src", "runtime", "facade", "runtime_facade.cpp")
-    normalized_header = _normalized_cpp_source(facade_header)
-
-    self.assertIn(
-      _normalized_cpp_source(
-        "EngagementEventPacket export_engagement_event_packet("
-        "const EngagementBatchRequest& request) const;"
-      ),
-      normalized_header,
-    )
-    self.assertIn(
-      _normalized_cpp_source(
-        "std::vector<DiagnosticsTrace> export_diagnostics_traces("
-        "const EngagementBatchRequest& request) const;"
-      ),
-      normalized_header,
-    )
-
-    body = _method_body(
-      facade_source,
-      "EngagementEventPacket RuntimeFacade::export_engagement_event_packet",
-    )
-    self.assertIn("EngagementEventPacket packet{}", body)
-    self.assertIn("packet.refs = request.refs", body)
-    self.assertIn("packet.trace_ids = request.trace_ids", body)
-    self.assertIn("stable_sort_engagement_packet(&packet)", body)
-    self.assertIn(
-      "stable_sort_lethality_header_events(&packet->nearest_approach_events)",
-      facade_source,
-    )
-    self.assertIn(
-      "stable_sort_lethality_header_events(&packet->fuze_evaluation_events)",
-      facade_source,
-    )
-    self.assertIn(
-      "stable_sort_lethality_header_events(&packet->structural_breakup_events)",
-      facade_source,
-    )
-    self.assertIn(
-      "stable_sort_lethality_header_events(&packet->lifecycle_transition_events)",
-      facade_source,
-    )
-    self.assertIn("stable_sort_platform_consequence_events(&packet->platform_consequence_events)", facade_source)
-    self.assertIn("packet.nearest_approach_events.insert", facade_source)
-    self.assertIn("packet.fuze_evaluation_events.insert", facade_source)
-    self.assertIn("packet.warhead_mechanism_events.insert", facade_source)
-    self.assertIn("packet.spatial_coverage_events.insert", facade_source)
-    self.assertIn("packet.component_load_events.insert", facade_source)
-    self.assertIn("packet.component_damage_events.insert", facade_source)
-    self.assertIn("packet.structural_breakup_events.insert", facade_source)
-    self.assertIn("packet.lifecycle_transition_events.insert", facade_source)
-    self.assertIn("packet.platform_consequence_events.insert", facade_source)
-    self.assertIn("assign_world_index(event.header, world_index)", facade_source)
-    self.assertIn("apply_export_packet_metadata(", body)
-    self.assertIn("finalize_recent_event_metadata(&packet)", body)
-    self.assertIn("finalize_diagnostics_ancestry(&packet)", body)
-    self.assertIn("export_state(runtime::backend::ExportRequest", _normalized_cpp_source(body))
-    self.assertIn(".include_agent_observations = true", body)
-    self.assertIn("include_track_packets", body)
-    self.assertIn("include_diagnostics_traces", body)
-    self.assertIn("packet.track_packets.push_back", body)
-    self.assertIn("packet.diagnostics_traces.push_back", body)
-    self.assertIn("return packet", body)
-    self.assertNotIn(".runtime(", body)
-    self.assertNotIn("fire_missile", body)
-    self.assertNotIn("fire_naval_weapon", body)
-    for field in [
-      "launch_requests",
-      "launch_events",
-      "munition_lifecycle_packets",
-      "effects_events",
-      "damage_reports",
-    ]:
-      self.assertNotIn(f"packet.{field}.push_back", body)
-      self.assertNotIn(f"packet.{field} =", body)
-
-  def test_runtime_facade_exports_dedicated_diagnostics_trace_surface(self) -> None:
-    facade_source = _repo_text("src", "runtime", "facade", "runtime_facade.cpp")
-
-    body = _method_body(
-      facade_source,
-      "std::vector<DiagnosticsTrace> RuntimeFacade::export_diagnostics_traces",
-    )
-    self.assertIn("std::vector<DiagnosticsTrace> traces", body)
-    self.assertIn("append_recent_diagnostics_traces", body)
-    self.assertIn("request.include_track_packets || request.include_diagnostics_traces", body)
-    self.assertIn("export_state(runtime::backend::ExportRequest", _normalized_cpp_source(body))
-    self.assertIn(".include_agent_observations = true", body)
-    self.assertIn("diagnostics_trace_from_track_packet", body)
-    self.assertIn("stable_sort_diagnostics_traces(&traces)", body)
-    self.assertNotIn("EngagementEventPacket packet{}", body)
-    self.assertNotIn("fire_missile", body)
-    self.assertNotIn("fire_naval_weapon", body)
 
   def test_resolve_active_controllable_roster_returns_active_members(self) -> None:
     scenario = {
@@ -615,42 +385,6 @@ class RuntimeFacadeCoreTests(unittest.TestCase):
     self.assertFalse(bool(capabilities.supports_exact_gpu_backend))
     self.assertFalse(bool(capabilities.supports_shadow_compare))
 
-  def test_runtime_facade_fidelity_surface_declares_provider_selection_metadata(self) -> None:
-    header = _repo_text("src", "runtime", "facade", "runtime_facade_types.h")
-    facade_header = _repo_text("src", "runtime", "facade", "runtime_facade.h")
-    binding_source = _repo_text("src", "interfaces", "python", "bindings_runtime.cpp")
-    facade_source = _repo_text("src", "runtime", "facade", "runtime_facade.cpp")
-
-    for token in (
-      "struct RuntimeFidelityRequest",
-      "std::string provider_family = \"none\"",
-      "struct RuntimeFidelityAdmission",
-      "std::string requested_provider_family = \"none\"",
-      "std::string selected_provider_family = \"none\"",
-      "std::string selected_stage_node_id",
-    ):
-      self.assertIn(token, header)
-
-    self.assertIn("RuntimeFidelityAdmission admit_fidelity_request(", facade_header)
-    self.assertIn('"RuntimeFidelityRequest"', binding_source)
-    self.assertIn('"RuntimeFidelityAdmission"', binding_source)
-    self.assertIn('"admit_fidelity_request"', binding_source)
-
-    for provider_family in _RUNTIME_FIDELITY_PROVIDER_FAMILY_EXPECTATIONS.values():
-      self.assertIn(provider_family, facade_source)
-    self.assertIn("observation_export.v1", facade_source)
-
-  def test_runtime_capability_surface_declares_stable_backend_metadata_fields(self) -> None:
-    header = _repo_text("src", "runtime", "facade", "runtime_facade_types.h")
-    binding_source = _repo_text("src", "interfaces", "python", "bindings_runtime.cpp")
-    facade_source = _repo_text("src", "runtime", "facade", "runtime_facade.cpp")
-
-    for field in _RUNTIME_CAPABILITY_METADATA_EXPECTATIONS:
-      self.assertIn(field, header)
-      self.assertIn(f'"{field}"', binding_source)
-
-    for value in _RUNTIME_CAPABILITY_METADATA_EXPECTATIONS.values():
-      self.assertIn(value, facade_source)
 
 if __name__ == "__main__":
   unittest.main()

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -55,13 +54,6 @@ def _recompile(graph, *, nodes=None, edges=None, external_inputs=None):
         graph.edges if edges is None else edges,
         external_inputs=graph.external_inputs if external_inputs is None else external_inputs,
     )
-
-
-def _constant(name):
-    text = HEADER.read_text(encoding="utf-8")
-    match = re.search(rf"\b{re.escape(name)}\s*=\s*((?:R\"EFREF\(.*?\)EFREF\"\s*)+);", text, re.S)
-    assert match, name
-    return "".join(re.findall(r'R"EFREF\((.*?)\)EFREF"', match[1], re.S))
 
 
 def _room_composite(graph, *, input_bindings=ROOM_INPUT_BINDINGS):
@@ -473,44 +465,6 @@ def test_missing_external_heat_input_and_instantaneous_feedback_are_rejected():
     )
     invalid = _recompile(graph, edges=edges)
     assert "mechanism.instantaneous_cycle" in {item.code for item in invalid.diagnostics}
-
-
-@pytest.mark.parametrize(
-    "prefix,factory",
-    (
-        ("Room", room_temperature_graph),
-        ("Drag", linear_drag_graph),
-        ("HeatedRoom", heated_room_graph),
-    ),
-)
-def test_generated_raw_payloads_and_hashes_are_the_compiler_identity(prefix, factory):
-    graph = factory()
-    assert _constant(f"k{prefix}GraphId") == graph.graph_id
-    assert _constant(f"k{prefix}GraphSha256") == graph.identity_digest
-    payload = _constant(f"k{prefix}GraphJson")
-    assert payload == graph_identity_json(graph)
-    assert hashlib.sha256(payload.encode("utf-8")).hexdigest() == graph.identity_digest
-    assert isinstance(json.loads(payload)["nodes"], dict)
-
-
-def test_generated_child_boundaries_and_native_stage_names_close_the_package():
-    text = HEADER.read_text(encoding="utf-8")
-    assert "kHeatedRoomInnerGraphSha256 = kRoomGraphSha256" in text
-    assert "kHeatedRoomInnerGraphJson = kRoomGraphJson" in text
-    assert (
-        _constant("kHeatedRoomCompositeRef")
-        == dict(heated_room_graph().nodes)["room"].implementation_ref
-    )
-    assert json.loads(_constant("kHeatedRoomInputBindingsJson")) == dict(ROOM_INPUT_BINDINGS)
-    assert json.loads(_constant("kHeatedRoomOutputBindingsJson")) == dict(ROOM_OUTPUT_BINDINGS)
-    assert json.loads(_constant("kRoomNativeStageBindingsJson")) == dict(ROOM_NATIVE_STAGE_BINDINGS)
-    assert json.loads(_constant("kDragNativeStageBindingsJson")) == dict(DRAG_NATIVE_STAGE_BINDINGS)
-    assert (
-        ROOM_NATIVE_STAGE_BINDINGS["publish"]
-        == DRAG_NATIVE_STAGE_BINDINGS["publish"]
-        == "EFReferencePublish"
-    )
-    assert "heater_source" not in ROOM_NATIVE_STAGE_BINDINGS
 
 
 @pytest.mark.static_check

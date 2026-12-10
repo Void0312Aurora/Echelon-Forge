@@ -13,10 +13,7 @@ from typing import NamedTuple
 import pytest
 
 from tests.support.paths import (
-  PYTHON_EXECUTABLE,
   REPO_ROOT,
-  read_json,
-  read_repo_text,
   repo_path,
 )
 

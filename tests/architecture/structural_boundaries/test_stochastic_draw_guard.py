@@ -213,24 +213,6 @@ def _guard_offending_files(root: Path) -> dict[str, list[str]]:
   return offenders
 
 
-# SI-P3 landed the guard before the sites were converted (Phase Plan order), first as a strict
-# xfail naming the exact files it flagged then. Sites 1-7, the ship-motion phase and the five
-# private copies are now all converted (P3 exit), so the guard is green for real; this constant
-# is kept as the historical record of what P3 started from.
-_PRE_CONVERSION_KNOWN_OFFENDERS = frozenset(
-  {
-    "src/core/engine/simulation_kernel_command_api.cpp",
-    "src/core/engine/simulation_kernel_damage_debug_api.cpp",
-    "src/core/engine/simulation_kernel_weapon_release_service.cpp",
-    "src/models/systems/default_acoustic_model.cpp",
-    "src/models/systems/default_sensor_model.cpp",
-    "src/models/weapons/detail/default_effects_geometry_detail.h",
-    "src/systems/combat/damage_system_common.h",
-    "src/systems/domains/naval/ship_motion_system.h",
-  }
-)
-
-
 @pytest.mark.static_check
 def test_stochastic_draw_guard_flags_no_known_site() -> None:
   offenders = _guard_offending_files(REPO_ROOT)

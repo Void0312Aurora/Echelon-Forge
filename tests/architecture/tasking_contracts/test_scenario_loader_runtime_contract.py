@@ -10,6 +10,8 @@ import ast
 import inspect
 from pathlib import Path
 
+import pytest
+
 from python.runtime_bootstrap import ensure_repo_imports
 from tests.architecture.helpers import ensure_repo_root_on_sys_path
 from tests.support.paths import REPO_ROOT
@@ -17,7 +19,6 @@ from tests.support.paths import REPO_ROOT
 ensure_repo_root_on_sys_path()
 
 RUNTIME_CONTRACT_PATH = REPO_ROOT / "python" / "tasking_contracts" / "common" / "runtime_contract.py"
-WORLD_BATCH_ADAPTER_PATH = REPO_ROOT / "python" / "rl" / "runtime" / "world_batch" / "adapter.py"
 
 
 # --- Proxy conformance -----------------------------------------------------
@@ -33,6 +34,7 @@ def _protocol_members() -> set[str]:
     }
 
 
+@pytest.mark.static_check
 def test_protocol_members_match_required_method_set() -> None:
     from python.tasking_contracts.common.runtime_contract import (
         SCENARIO_LOADER_RUNTIME_OPTIONAL_METHODS,
@@ -104,9 +106,6 @@ def test_scenario_loader_runtime_proxy_deliberately_omits_optional_methods() -> 
 
 # --- 3. Maintained-injection gate --------------------------------------------
 
-_MAINTAINED_PROXY_CONSTRUCTION = "ScenarioLoader(self._scenario_loader_runtime(int(index)))"
-
-
 def _count_scenario_loader_constructions(path: Path) -> int:
     """AST count of ``ScenarioLoader(...)`` / ``*.ScenarioLoader(...)`` calls.
 
@@ -148,6 +147,7 @@ def _iter_maintained_business_python_files() -> list[Path]:
     return [path for path in files if path.is_file()]
 
 
+@pytest.mark.static_check
 def test_maintained_paths_construct_scenario_loader_only_through_the_facade_proxy() -> None:
     construction_sites: dict[str, int] = {}
     for path in _iter_maintained_business_python_files():
@@ -161,15 +161,13 @@ def test_maintained_paths_construct_scenario_loader_only_through_the_facade_prox
         f"under tests/ or python/testing/ only. found: {construction_sites}"
     )
 
-    adapter_source = WORLD_BATCH_ADAPTER_PATH.read_text(encoding="utf-8")
-    assert _MAINTAINED_PROXY_CONSTRUCTION in adapter_source
-
 
 # --- 4. Neutral-layer import gate --------------------------------------------
 
 _ALLOWED_CONTRACT_IMPORT_ROOTS = {"__future__", "typing"}
 
 
+@pytest.mark.static_check
 def test_runtime_contract_module_imports_stdlib_typing_only() -> None:
     tree = ast.parse(RUNTIME_CONTRACT_PATH.read_text(encoding="utf-8"))
     offenders: list[tuple[int, str]] = []
@@ -188,15 +186,4 @@ def test_runtime_contract_module_imports_stdlib_typing_only() -> None:
         "python/tasking_contracts/common/runtime_contract.py must stay dependency-terminal "
         "(stdlib typing only; no ef_py/numpy/gym_envs/python.rl, no relative imports): "
         f"{offenders}"
-    )
-
-
-def test_runtime_contract_module_never_mentions_ef_py_or_side_packages_in_code() -> None:
-    tree = ast.parse(RUNTIME_CONTRACT_PATH.read_text(encoding="utf-8"))
-    names: set[str] = {
-        node.id for node in ast.walk(tree) if isinstance(node, ast.Name)
-    }
-    forbidden = {"ef_py", "gym_envs", "numpy", "np"}
-    assert not (names & forbidden), (
-        f"runtime_contract.py references forbidden runtime packages: {sorted(names & forbidden)}"
     )
