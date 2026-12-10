@@ -72,6 +72,9 @@ BINDINGS_GROUND_NATIVE_PROBE_ALLOWLIST = {
   "fire_ground_weapon",
   "fire_ground_weapon_from_mission_command",
   "get_ground_weapon_state",
+  "has_ground_infantry_endurance",
+  "get_ground_infantry_endurance_state",
+  "get_ground_infantry_work_sample",
 }
 
 

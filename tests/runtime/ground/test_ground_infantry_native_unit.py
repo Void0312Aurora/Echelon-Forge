@@ -35,6 +35,22 @@ _ARNIS_BUNDLE = resolve_repo_path(
 )
 
 
+@pytest.mark.parametrize("name", (
+    "has_ground_infantry_endurance",
+    "get_ground_infantry_endurance_state",
+    "get_ground_infantry_work_sample",
+))
+def test_endurance_query_binding_is_native_probe_only_not_a_maintained_facade(name: str) -> None:
+    # Quarantined bindings remain callable on the native kernel, not promoted to
+    # RuntimeFacade/WorldBatch by their presence on that diagnostic entry point.
+    query = getattr(ef_py.SimulationKernel, name)
+    assert callable(query)
+    assert "native_probe_only" in query.__doc__
+    assert "not a maintained API stability contract" in query.__doc__
+    assert not hasattr(ef_py.RuntimeFacade, name)
+    assert not hasattr(ef_py.WorldBatchRuntime, name)
+
+
 def test_single_infantry_definition_loads_and_spawns_as_native_ground() -> None:
     sim = ef_py.SimulationKernel()
     assert sim.load_database(_DATABASE)
@@ -103,6 +119,68 @@ def test_ground_infantry_exposes_narrow_endurance_state_view() -> None:
     assert sample.damage_mobility_scale == pytest.approx(1.0)
 
 
+def test_ground_endurance_native_probe_loop_tracks_live_work_and_returns_read_only_copies() -> None:
+    sim = ef_py.SimulationKernel()
+    assert sim.load_database(_DATABASE)
+    sim.set_terrain_type("flat")
+    sim.set_time_step(1.0)
+    entity_id = int(sim.spawn_unit(ef_py.Side.Blue, "Ground_Infantry_Soldier_MVP", 400.0, 100.0, 0.0))
+    assert sim.has_ground_infantry_endurance(entity_id)
+    before = sim.get_ground_infantry_endurance_state(entity_id)
+    before_sample = sim.get_ground_infantry_work_sample(entity_id)
+    assert isinstance(before, ef_py.GroundInfantryEnduranceState)
+    assert isinstance(before_sample, ef_py.GroundInfantryWorkSample)
+    assert before_sample.command_active is False
+
+    command = ef_py.MissionCommand()
+    command.active = True
+    command.cmd_heading_deg = 90.0
+    command.cmd_speed_mps = 10.0
+    command.ground_task_mode = ef_py.GroundTaskMode.MoveStatic
+    sim.set_command_link(entity_id, 0.0, 0.0)
+    sim.set_mission_command(entity_id, command)
+    sim.step()
+
+    assert sim.has_ground_infantry_endurance(entity_id)
+    after = sim.get_ground_infantry_endurance_state(entity_id)
+    sample = sim.get_ground_infantry_work_sample(entity_id)
+    assert 0.0 < after.stamina_units < before.stamina_units
+    assert after.work_rate_units_per_s > 0.0
+    assert sample.command_active is True
+    assert sample.blocked is False
+    assert sample.requested_speed_mps == pytest.approx(10.0)
+    assert sample.applied_speed_mps == pytest.approx(float(sim.get_unit_velocity(entity_id)[0]))
+    assert sample.moved_distance_m == pytest.approx(sample.applied_speed_mps * sim.get_time_step())
+    assert before.stamina_units == pytest.approx(100.0)
+    assert before_sample.command_active is False
+    with pytest.raises(AttributeError):
+        after.stamina_units = 0.0
+    with pytest.raises(AttributeError):
+        sample.applied_speed_mps = 0.0
+    assert sim.get_ground_infantry_endurance_state(entity_id).stamina_units == pytest.approx(after.stamina_units)
+    assert sim.get_ground_infantry_work_sample(entity_id).applied_speed_mps == pytest.approx(sample.applied_speed_mps)
+
+
+def test_ground_endurance_native_probe_capability_gates_default_query_results() -> None:
+    sim = ef_py.SimulationKernel()
+    assert sim.load_database(_DATABASE)
+    entity_id = int(sim.spawn_unit(ef_py.Side.Blue, "Ground_Platoon_MVP", 400.0, 100.0, 0.0))
+    assert entity_id > 0
+    # Getters return value-initialized DTOs for an unconfigured/missing entity;
+    # nonzero DTO defaults alone must not be mistaken for capability admission.
+    for candidate in (entity_id, 0):
+        assert not sim.has_ground_infantry_endurance(candidate)
+        state = sim.get_ground_infantry_endurance_state(candidate)
+        sample = sim.get_ground_infantry_work_sample(candidate)
+        assert isinstance(state, ef_py.GroundInfantryEnduranceState)
+        assert isinstance(sample, ef_py.GroundInfantryWorkSample)
+        assert state.stamina_units == pytest.approx(100.0)
+        assert state.work_rate_units_per_s == pytest.approx(0.0)
+        assert sample.requested_speed_mps == pytest.approx(0.0)
+        assert sample.applied_speed_mps == pytest.approx(0.0)
+        assert sample.command_active is False
+
+
 def test_ground_infantry_narrow_view_tracks_damage_mobility_scale() -> None:
     sim = ef_py.SimulationKernel()
     assert sim.load_database(_DATABASE)
@@ -117,7 +195,7 @@ def test_ground_infantry_narrow_view_tracks_damage_mobility_scale() -> None:
     sim.set_command_link(entity_id, 0.0, 0.0)
     sim.set_mission_command(entity_id, command)
 
-    # The public Phase 2 view is intentionally read-only; damage coupling is
+    # The native-probe Phase 2 view is intentionally read-only; damage coupling is
     # exercised through the native simulation path rather than a Python setter.
     sim.step()
     sample = sim.get_ground_infantry_work_sample(entity_id)
