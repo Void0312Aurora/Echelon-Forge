@@ -31,6 +31,12 @@ inline ParityBudgetRecord make_cpu_exact_reference_budget() {
             ParityBudgetComparisonDomain{
                 .mode = "exact_identity",
                 .identity_fields = {"timestamp", "priority", "event_id", "event_family_membership"},
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .snapshot_versions =
@@ -45,18 +51,30 @@ inline ParityBudgetRecord make_cpu_exact_reference_budget() {
                         "shard_versions",
                         "lineage",
                     },
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
                 .normalization = "exported_snapshot_version",
                 .allowed_drift = "none",
             },
         .numeric_state =
             ParityBudgetComparisonDomain{
                 .mode = "exact",
+                .identity_fields = {},
+                .envelope_fields = {},
+                .structured_fields = {},
                 .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .observation_export =
             ParityBudgetComparisonDomain{
                 .mode = "exact_envelope",
+                .identity_fields = {},
                 .envelope_fields =
                     {
                         "schema_version",
@@ -65,11 +83,18 @@ inline ParityBudgetRecord make_cpu_exact_reference_budget() {
                         "provenance",
                         "source_snapshot_version",
                     },
+                .structured_fields = {},
+                .tolerance_requirements = {},
                 .payload_policy = "inherit_numeric_state",
+                .prose_policy = {},
+                .normalization = {},
+                .allowed_drift = {},
             },
         .diagnostics_trace =
             ParityBudgetComparisonDomain{
                 .mode = "exact_structured_ancestry",
+                .identity_fields = {},
+                .envelope_fields = {},
                 .structured_fields =
                     {
                         "source_request_id",
@@ -78,7 +103,11 @@ inline ParityBudgetRecord make_cpu_exact_reference_budget() {
                         "resulting_snapshot_version",
                         "mismatch_code",
                     },
+                .tolerance_requirements = {},
+                .payload_policy = {},
                 .prose_policy = "diagnostics_only",
+                .normalization = {},
+                .allowed_drift = {},
             },
         .sync_barriers = {"input_injection", "tick_commit", "window_commit", "export"},
         .diagnostics_requirements =
@@ -127,6 +156,12 @@ inline ParityBudgetRecord make_gpu_helpers_diagnostics_only_budget() {
             ParityBudgetComparisonDomain{
                 .mode = "exact_identity_if_replayed_against_reference",
                 .identity_fields = {"timestamp", "priority", "event_id", "event_family_membership"},
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .snapshot_versions =
@@ -138,20 +173,33 @@ inline ParityBudgetRecord make_gpu_helpers_diagnostics_only_budget() {
                         "barrier_id",
                         "barrier_sequence",
                     },
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
                 .normalization = "exported_snapshot_version",
                 .allowed_drift = "none",
             },
         .numeric_state =
             ParityBudgetComparisonDomain{
                 .mode = "diagnostics_only",
+                .identity_fields = {},
+                .envelope_fields = {},
+                .structured_fields = {},
                 .tolerance_requirements =
                     {
                         "field_family_comparator_threshold_if_promoted",
                     },
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
+                .allowed_drift = {},
             },
         .observation_export =
             ParityBudgetComparisonDomain{
                 .mode = "exact_if_present",
+                .identity_fields = {},
                 .envelope_fields =
                     {
                         "schema_version",
@@ -160,11 +208,18 @@ inline ParityBudgetRecord make_gpu_helpers_diagnostics_only_budget() {
                         "provenance",
                         "source_snapshot_version",
                     },
+                .structured_fields = {},
+                .tolerance_requirements = {},
                 .payload_policy = "inherit_numeric_state",
+                .prose_policy = {},
+                .normalization = {},
+                .allowed_drift = {},
             },
         .diagnostics_trace =
             ParityBudgetComparisonDomain{
                 .mode = "exact_if_present",
+                .identity_fields = {},
+                .envelope_fields = {},
                 .structured_fields =
                     {
                         "source_request_id",
@@ -172,7 +227,11 @@ inline ParityBudgetRecord make_gpu_helpers_diagnostics_only_budget() {
                         "source_snapshot_version",
                         "mismatch_code",
                     },
+                .tolerance_requirements = {},
+                .payload_policy = {},
                 .prose_policy = "diagnostics_only",
+                .normalization = {},
+                .allowed_drift = {},
             },
         .sync_barriers = {"export"},
         .diagnostics_requirements =
@@ -230,6 +289,12 @@ inline ParityBudgetRecord make_gpu_exact_unmaintained_candidate_budget() {
             ParityBudgetComparisonDomain{
                 .mode = "exact_identity_required_for_promotion",
                 .identity_fields = {"timestamp", "priority", "event_id", "event_family_membership"},
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .snapshot_versions =
@@ -244,18 +309,30 @@ inline ParityBudgetRecord make_gpu_exact_unmaintained_candidate_budget() {
                         "shard_versions",
                         "lineage",
                     },
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
                 .normalization = "exported_snapshot_version",
                 .allowed_drift = "none",
             },
         .numeric_state =
             ParityBudgetComparisonDomain{
                 .mode = "exact_required_for_accelerated_exact",
+                .identity_fields = {},
+                .envelope_fields = {},
+                .structured_fields = {},
                 .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .observation_export =
             ParityBudgetComparisonDomain{
                 .mode = "exact_required_for_promotion",
+                .identity_fields = {},
                 .envelope_fields =
                     {
                         "schema_version",
@@ -264,11 +341,18 @@ inline ParityBudgetRecord make_gpu_exact_unmaintained_candidate_budget() {
                         "provenance",
                         "source_snapshot_version",
                     },
+                .structured_fields = {},
+                .tolerance_requirements = {},
                 .payload_policy = "inherit_numeric_state",
+                .prose_policy = {},
+                .normalization = {},
+                .allowed_drift = {},
             },
         .diagnostics_trace =
             ParityBudgetComparisonDomain{
                 .mode = "exact_required_for_promotion",
+                .identity_fields = {},
+                .envelope_fields = {},
                 .structured_fields =
                     {
                         "source_request_id",
@@ -277,7 +361,11 @@ inline ParityBudgetRecord make_gpu_exact_unmaintained_candidate_budget() {
                         "resulting_snapshot_version",
                         "mismatch_code",
                     },
+                .tolerance_requirements = {},
+                .payload_policy = {},
                 .prose_policy = "diagnostics_only",
+                .normalization = {},
+                .allowed_drift = {},
             },
         .sync_barriers = {"input_injection", "tick_commit", "window_commit", "export"},
         .diagnostics_requirements =
@@ -337,6 +425,12 @@ inline ParityBudgetRecord make_resident_state_unmaintained_candidate_budget() {
             ParityBudgetComparisonDomain{
                 .mode = "exact_identity_required_at_declared_barriers",
                 .identity_fields = {"timestamp", "priority", "event_id", "event_family_membership"},
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .snapshot_versions =
@@ -351,18 +445,30 @@ inline ParityBudgetRecord make_resident_state_unmaintained_candidate_budget() {
                         "shard_versions",
                         "lineage",
                     },
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
                 .normalization = "exported_snapshot_version",
                 .allowed_drift = "none",
             },
         .numeric_state =
             ParityBudgetComparisonDomain{
                 .mode = "exact_by_default_with_explicit_future_tolerance_only",
+                .identity_fields = {},
+                .envelope_fields = {},
+                .structured_fields = {},
                 .tolerance_requirements = {"field_family", "comparator", "threshold"},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .observation_export =
             ParityBudgetComparisonDomain{
                 .mode = "exact_for_host_visible_exports",
+                .identity_fields = {},
                 .envelope_fields =
                     {
                         "schema_version",
@@ -371,11 +477,18 @@ inline ParityBudgetRecord make_resident_state_unmaintained_candidate_budget() {
                         "provenance",
                         "source_snapshot_version",
                     },
+                .structured_fields = {},
+                .tolerance_requirements = {},
                 .payload_policy = "inherit_numeric_state",
+                .prose_policy = {},
+                .normalization = {},
+                .allowed_drift = {},
             },
         .diagnostics_trace =
             ParityBudgetComparisonDomain{
                 .mode = "exact_for_host_visible_exports",
+                .identity_fields = {},
+                .envelope_fields = {},
                 .structured_fields =
                     {
                         "source_request_id",
@@ -384,7 +497,11 @@ inline ParityBudgetRecord make_resident_state_unmaintained_candidate_budget() {
                         "resulting_snapshot_version",
                         "mismatch_code",
                     },
+                .tolerance_requirements = {},
+                .payload_policy = {},
                 .prose_policy = "diagnostics_only",
+                .normalization = {},
+                .allowed_drift = {},
             },
         .sync_barriers = resident_candidate_sync_barrier_contract(),
         .diagnostics_requirements =
@@ -444,6 +561,12 @@ inline ParityBudgetRecord make_shadow_compare_unmaintained_candidate_budget() {
             ParityBudgetComparisonDomain{
                 .mode = "exact_identity_for_reference_stream",
                 .identity_fields = {"timestamp", "priority", "event_id", "event_family_membership"},
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
                 .allowed_drift = "none",
             },
         .snapshot_versions =
@@ -455,17 +578,30 @@ inline ParityBudgetRecord make_shadow_compare_unmaintained_candidate_budget() {
                         "barrier_id",
                         "barrier_sequence",
                     },
+                .envelope_fields = {},
+                .structured_fields = {},
+                .tolerance_requirements = {},
+                .payload_policy = {},
+                .prose_policy = {},
                 .normalization = "exported_snapshot_version",
                 .allowed_drift = "none",
             },
         .numeric_state =
             ParityBudgetComparisonDomain{
                 .mode = "diagnostics_only_until_promoted",
+                .identity_fields = {},
+                .envelope_fields = {},
+                .structured_fields = {},
                 .tolerance_requirements = {"field_family", "comparator", "threshold"},
+                .payload_policy = {},
+                .prose_policy = {},
+                .normalization = {},
+                .allowed_drift = {},
             },
         .observation_export =
             ParityBudgetComparisonDomain{
                 .mode = "exact_if_exported",
+                .identity_fields = {},
                 .envelope_fields =
                     {
                         "schema_version",
@@ -474,11 +610,18 @@ inline ParityBudgetRecord make_shadow_compare_unmaintained_candidate_budget() {
                         "provenance",
                         "source_snapshot_version",
                     },
+                .structured_fields = {},
+                .tolerance_requirements = {},
                 .payload_policy = "inherit_numeric_state",
+                .prose_policy = {},
+                .normalization = {},
+                .allowed_drift = {},
             },
         .diagnostics_trace =
             ParityBudgetComparisonDomain{
                 .mode = "exact_for_shadow_report_ancestry",
+                .identity_fields = {},
+                .envelope_fields = {},
                 .structured_fields =
                     {
                         "source_request_id",
@@ -486,7 +629,11 @@ inline ParityBudgetRecord make_shadow_compare_unmaintained_candidate_budget() {
                         "source_snapshot_version",
                         "mismatch_code",
                     },
+                .tolerance_requirements = {},
+                .payload_policy = {},
                 .prose_policy = "diagnostics_only",
+                .normalization = {},
+                .allowed_drift = {},
             },
         .sync_barriers = {"reference_export", "shadow_report_export"},
         .diagnostics_requirements =

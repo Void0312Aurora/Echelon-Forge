@@ -1180,7 +1180,7 @@ bool parse_sensor_and_sonar_json_fields(const nlohmann::json &entry, UnitDefinit
 }
 
 void parse_flight_model_json_fields(const nlohmann::json &entry, UnitDefinition &def) {
-    def.flight_model = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    def.flight_model = {};
     if (entry.contains("flight_model")) {
         def.has_flight_model = true;
         const auto &fm = entry["flight_model"];

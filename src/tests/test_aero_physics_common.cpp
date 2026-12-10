@@ -599,7 +599,7 @@ TEST_SUITE("missile_guidance_boundaries") {
                               .set<Transform>({0, 0, 3000})
                               .set<Velocity>({300, 0, 0})
                               .set<Missile>(missile);
-            lease.world().frame_begin(0.05);
+            lease.world().frame_begin(0.05f);
             REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
             lease.world().frame_end();
             REQUIRE(entity.is_alive());
@@ -608,7 +608,7 @@ TEST_SUITE("missile_guidance_boundaries") {
                 CHECK(first_stamp == 0);
             else
                 CHECK(first_stamp > 0);
-            lease.world().frame_begin(0.05);
+            lease.world().frame_begin(0.05f);
             REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
             lease.world().frame_end();
             CHECK(entity.get<Missile>()->launch_time == first_stamp);
@@ -635,12 +635,12 @@ TEST_SUITE("missile_guidance_boundaries") {
                           .set<Transform>({0, 0, 3000})
                           .set<Velocity>({300, 0, 0})
                           .set<Missile>(missile);
-        world.frame_begin(0.05);
+        world.frame_begin(0.05f);
         REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
         world.frame_end();
         REQUIRE(entity.is_alive());
         CHECK(entity.get<Missile>()->last_guidance_time == -1);
-        world.frame_begin(0.05);
+        world.frame_begin(0.05f);
         REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
         world.frame_end();
         if (timeout)
@@ -710,7 +710,7 @@ TEST_SUITE("missile_guidance_boundaries") {
                         track.local_sensor_hit = true;
                         entity.set<ContactList>({{track}});
                         // Advance time without other systems moving or scanning this fixture.
-                        world.frame_begin(0.05);
+                        world.frame_begin(0.05f);
                         REQUIRE(kernel.run_exact_stage_direct("MissileGuidance"));
                         world.frame_end();
                     }

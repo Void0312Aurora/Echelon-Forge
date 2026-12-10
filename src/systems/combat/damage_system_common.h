@@ -474,7 +474,18 @@ inline double damage_segment_hitbox_fraction(const std::array<double, 3> &start,
         // of a crossing face, so the effects model sees the same intersection.
         return enter > 0.0 ? enter + (leave - enter) * 1.0e-9 : enter;
     }
-    std::sort(cuts.begin(), cuts.begin() + count);
+    // At most two endpoints plus two slab crossings per axis. Insertion sort
+    // keeps this tiny prefix explicitly bounded instead of sending a dynamic
+    // end iterator through the general-purpose introsort implementation.
+    for (size_t index = 1; index < count && index < cuts.size(); ++index) {
+        const double cut = cuts[index];
+        size_t position = index;
+        while (position > 0 && cut < cuts[position - 1]) {
+            cuts[position] = cuts[position - 1];
+            --position;
+        }
+        cuts[position] = cut;
+    }
     for (size_t index = 1; index < count; ++index) {
         const double lo = cuts[index - 1];
         const double hi = cuts[index];

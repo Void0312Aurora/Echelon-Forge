@@ -88,6 +88,15 @@ template <typename Derived, typename Base> std::size_t base_offset() {
     return static_cast<std::size_t>(base - derived);
 }
 
+template <typename Owner, typename Member> std::size_t member_offset(Member Owner::*member) {
+    // Like base_offset, measure a live object: command queues contain inherited
+    // command state and do not satisfy offsetof's standard-layout requirement.
+    Owner value{};
+    const auto *owner = reinterpret_cast<const std::byte *>(&value);
+    const auto *field = reinterpret_cast<const std::byte *>(&(value.*member));
+    return static_cast<std::size_t>(field - owner);
+}
+
 void register_standard_container_reflection(flecs::world &ecs) {
     ecs.component<std::string>().opaque(string_support);
     ecs.component<std::vector<double>>().opaque(vector_support<double>);
@@ -862,8 +871,8 @@ void register_command_scalar_reflection(flecs::world &ecs) {
         "deliver_time");
     ecs.component<MissionCommandPendingQueue>()
         .member<MissionCommandQueueEntry>("entries", kMissionCommandPendingQueueCapacity,
-                                          offsetof(MissionCommandPendingQueue, entries))
-        .member<std::uint64_t>("size", 1, offsetof(MissionCommandPendingQueue, size));
+                                          member_offset(&MissionCommandPendingQueue::entries))
+        .member<std::uint64_t>("size", 1, member_offset(&MissionCommandPendingQueue::size));
 }
 
 void register_physics_scalar_reflection(flecs::world &ecs) {

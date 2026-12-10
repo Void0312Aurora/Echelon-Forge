@@ -650,12 +650,12 @@ class DefaultSensorModel : public ISensorModel {
                     // IR: Prop to Heat / R^2. A flare radiates its authored IR
                     // intensity; chaff is not an IR source; any other entity
                     // keeps the platform proxy signature.
-                    const Decoy *decoy = target_e.get<Decoy>();
-                    if (decoy && decoy->kind == DecoyKind::Chaff) {
+                    const Decoy *ir_decoy = target_e.get<Decoy>();
+                    if (ir_decoy && ir_decoy->kind == DecoyKind::Chaff) {
                         return;
                     }
-                    if (decoy && decoy->kind == DecoyKind::Flare) {
-                        signal_strength = decoy->signature / dist_sq;
+                    if (ir_decoy && ir_decoy->kind == DecoyKind::Flare) {
+                        signal_strength = ir_decoy->signature / dist_sq;
                     } else {
                         signal_strength = 50.0 / dist_sq;
                     }

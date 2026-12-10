@@ -8,7 +8,7 @@
   "entries": [
     {
       "file": "src/runtime/contracts/authority/runtime_authority_contract.cpp",
-      "line": 16,
+      "line": 15,
       "include": "runtime/composition/composition_json.h",
       "from_group": "runtime_contracts",
       "to_group": "runtime_composition",

@@ -98,9 +98,9 @@ TEST_SUITE("fuze_stage") {
         const auto start = damage_local_body_point_to_world(target_pose, 12.0, 4.0, 0.0);
         const auto finish = damage_local_body_point_to_world(target_pose, 4.0, 4.0, 0.0);
         fixture.launch("contact", at(start[0], start[1], start[2]));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         fixture.munition.set<Transform>(at(finish[0], finish[1], finish[2]));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.fuze_evaluation_events.size() == 1);
         REQUIRE(events.effects_events.size() == 1);
@@ -122,9 +122,9 @@ TEST_SUITE("fuze_stage") {
         FuzeStageFixture fixture;
         fixture.target.set<Transform>(at(0.0));
         fixture.launch("contact", at(5.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         fixture.target.set<Transform>(at(10.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.effects_events.size() == 1);
         CHECK(events.effects_events[0].direct_hitbox_intersection);
@@ -139,9 +139,9 @@ TEST_SUITE("fuze_stage") {
         fixture.target.set<Transform>(at(0.0));
         fixture.launch("contact", at(-5.0), 0.25);
         fixture.munition.set<Velocity>({100.0, 0.0, 0.0});
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         fixture.munition.set<Transform>(at(5.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         REQUIRE(fixture.munition.is_alive());
         REQUIRE(fixture.events().fuze_evaluation_events.size() == 1);
         CHECK(fixture.events().effects_events.empty());
@@ -150,11 +150,11 @@ TEST_SUITE("fuze_stage") {
         CHECK(fixture.munition.get<Missile>()->rng_state == expected_state);
         CHECK(fixture.munition.get<Missile>()->fuze_detonation_time_s == doctest::Approx(0.39));
         fixture.target.set<Transform>(at(1.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         REQUIRE(fixture.munition.is_alive());
         CHECK(fixture.munition.get<Missile>()->rng_state == expected_state);
         fixture.target.set<Transform>(at(2.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         CHECK_FALSE(fixture.munition.is_alive());
         REQUIRE(fixture.events().effects_events.size() == 1);
         CHECK(fixture.events().fuze_evaluation_events.size() == 1);
@@ -170,9 +170,9 @@ TEST_SUITE("fuze_stage") {
         FuzeStageFixture fixture;
         fixture.target.set<Transform>(at(0.0));
         fixture.launch("contact", at(-5.0, 1.2));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         fixture.munition.set<Transform>(at(5.0, 1.2));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.effects_events.size() == 1);
         REQUIRE(events.fuze_evaluation_events.size() == 1);
@@ -184,9 +184,9 @@ TEST_SUITE("fuze_stage") {
     TEST_CASE("contact rounded tolerance rejects expanded-box corner false positive") {
         FuzeStageFixture fixture;
         fixture.launch("contact", at(-5.0, 1.2, 1.2));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         fixture.munition.set<Transform>(at(5.0, 1.2, 1.2));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         CHECK(fixture.events().effects_events.empty());
         CHECK(fixture.events().fuze_evaluation_events.empty());
         REQUIRE(fixture.munition.is_alive());
@@ -199,7 +199,7 @@ TEST_SUITE("fuze_stage") {
         fixture.target.set<Velocity>({100.0, 0.0, 0.0});
         fixture.launch("contact", at(5.0));
         fixture.munition.set<Velocity>({0.0, 0.0, 0.0});
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.effects_events.size() == 1);
         CHECK(events.effects_events[0].direct_hitbox_intersection);
@@ -210,7 +210,7 @@ TEST_SUITE("fuze_stage") {
     TEST_CASE("contact first observation inside authored box resolves immediately") {
         FuzeStageFixture fixture;
         fixture.launch("contact", at(0.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         REQUIRE(fixture.events().effects_events.size() == 1);
         CHECK(fixture.events().effects_events[0].direct_hitbox_intersection);
     }
@@ -218,13 +218,13 @@ TEST_SUITE("fuze_stage") {
     TEST_CASE("timed due success resolves in same stage with scheduled relative pose") {
         FuzeStageFixture fixture;
         fixture.launch("timed", at(-3.0), 0.15);
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         CHECK(fixture.events().fuze_evaluation_events.empty());
         REQUIRE(fixture.munition.is_alive());
         CHECK(fixture.munition.get<Missile>()->rng_state == 123);
         fixture.target.set<Transform>(at(1.0));
         fixture.munition.set<Transform>(at(3.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.fuze_evaluation_events.size() == 1);
         REQUIRE(events.effects_events.size() == 1);
@@ -242,7 +242,7 @@ TEST_SUITE("fuze_stage") {
         CHECK(events.fuze_evaluation_events[0].header.source_time_s == doctest::Approx(0.15));
         REQUIRE(fixture.target.is_alive());
         CHECK(fixture.target.get<Transform>()->x == doctest::Approx(1.0));
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         CHECK(fixture.events().effects_events.size() == 1);
     }
 
@@ -262,7 +262,7 @@ TEST_SUITE("fuze_stage") {
         fixture.target.set<Velocity>({10.0, 0.0, 0.0});
         fixture.launch("timed", at(2.0), 0.05);
         fixture.munition.set<Velocity>({20.0, 0.0, 0.0});
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.effects_events.size() == 1);
         CHECK(events.effects_events[0].detonation_time_s == doctest::Approx(0.05));
@@ -283,7 +283,7 @@ TEST_SUITE("fuze_stage") {
         profile.deterministic_fuze_authority = true;
         fixture.target.set<AircraftVulnerabilityProfile>(profile);
         fixture.launch("timed", at(0.0), 0.0, 0.75);
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.effects_events.size() == 1);
         REQUIRE(events.fuze_evaluation_events.size() == 1);
@@ -298,7 +298,7 @@ TEST_SUITE("fuze_stage") {
     TEST_CASE("timed dud records one sampled fuze and no-load effects damage report") {
         FuzeStageFixture fixture;
         fixture.launch("timed", at(0.0), 0.0, 0.0);
-        fixture.world.progress(0.1);
+        fixture.world.progress(0.1f);
         const auto events = fixture.events();
         REQUIRE(events.fuze_evaluation_events.size() == 1);
         REQUIRE(events.effects_events.size() == 1);

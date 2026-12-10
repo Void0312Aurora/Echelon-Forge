@@ -1899,7 +1899,6 @@ class DefaultUnitFactory : public IUnitFactory {
         // Basic Dimensions
         double L = af.length_m;
         double W = af.wingspan_m;
-        double H = af.height_m;
 
         if (af.configuration == "Flanker") {
             // Widespread engines, heavy fighter

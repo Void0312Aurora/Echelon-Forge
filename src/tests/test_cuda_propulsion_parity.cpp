@@ -25,9 +25,10 @@ TEST_CASE("CUDA propulsion matches CPU after multiple windows above the idle dea
         spawn.type_name = std::string(kFixedAirFixtureTypeName);
         spawn.entity_name = "MultiTickPropulsion" + std::to_string(world);
         spawn.is_agent = true;
-        spawn.x = 1000 + world * 100;
+        // world is 0 or 1, exactly representable in the double-valued kinematics fields.
+        spawn.x = 1000.0 + static_cast<double>(world) * 100.0;
         spawn.z = 1500;
-        spawn.vx = 200 + world;
+        spawn.vx = 200.0 + static_cast<double>(world);
         spawn.heading = 90;
         spawns.push_back(spawn);
     }

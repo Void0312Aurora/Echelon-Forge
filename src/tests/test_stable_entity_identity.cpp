@@ -7,6 +7,7 @@
 
 #include "core/engine/simulation_kernel.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
+#include "core/engine/process_environment.h"
 #include "components/combat/scoring.h"
 
 #include "components/basic/common.h"
@@ -100,7 +101,7 @@ void require_every_key_entity_stamped(flecs::world &world) {
     CHECK(std::adjacent_find(serials.begin(), serials.end()) == serials.end());
 }
 
-std::vector<flecs::entity> station_children(flecs::world &world, flecs::entity parent) {
+std::vector<flecs::entity> station_children(flecs::world & /*world*/, flecs::entity parent) {
     std::vector<flecs::entity> out;
     parent.children([&](flecs::entity child) {
         if (child.has<Munition>()) out.push_back(child);
@@ -148,8 +149,8 @@ TEST_SUITE("stable_entity_identity") {
     }
 
     TEST_CASE("process invariant fault probe" * doctest::skip()) {
-        const char *fault = std::getenv("EF_TEST_INVARIANT_FAULT");
-        REQUIRE(fault != nullptr);
+        const auto fault = process_environment::read("EF_TEST_INVARIANT_FAULT");
+        REQUIRE(fault.has_value());
         // The subprocess must observe a real abort, not doctest's signal-to-failure conversion.
         std::signal(SIGABRT, SIG_DFL);
 #ifdef _MSC_VER
@@ -158,10 +159,10 @@ TEST_SUITE("stable_entity_identity") {
         flecs::world world;
         install_stable_identity_state(world, 17);
         auto entity = world.entity();
-        if (std::string(fault) == "stamp") {
+        if (*fault == "stamp") {
             stamp_stable_serial(entity);
             stamp_stable_serial(entity); // deliberately restamp an internal entity
-        } else if (std::string(fault) == "draw") {
+        } else if (*fault == "draw") {
             (void)stochastic_draw::draw_seed(world, stochastic_draw::DrawSite::radar_detection, 0.0,
                                              {entity}); // deliberately unstamped
         } else {
@@ -482,7 +483,8 @@ TEST_SUITE("stable_entity_identity") {
     }
 
     TEST_CASE("site 1 (debug synthetic missile): reset seed drives the proximity-hit outcome") {
-        auto run_once = [](std::uint64_t reset_seed) {
+        // Match the public reset seed domain; the stochastic draw seeds remain 64-bit.
+        auto run_once = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             flecs::entity target;
             kernel.reset(reset_seed);
@@ -503,7 +505,7 @@ TEST_SUITE("stable_entity_identity") {
         // A different reset seed must draw a different seed at this site. The HP outcome is a
         // thresholded function of the draw and may coincide for two seeds, so the check is on
         // the drawn seed itself, with the production participants (P5 review S3).
-        auto site1_seed_at = [](std::uint64_t reset_seed) {
+        auto site1_seed_at = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             flecs::entity target;
             kernel.reset(reset_seed);
@@ -521,7 +523,7 @@ TEST_SUITE("stable_entity_identity") {
         // `set_unit_command` on a non-ship only creates PendingMovementCommand when the
         // command-link drop roll delivers (roll >= drop_prob); a dropped roll leaves it unset.
         // Both are valid, seed-determined outcomes, so the observable is "delivered or not".
-        auto run_once = [](std::uint64_t reset_seed) {
+        auto run_once = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             REQUIRE(kernel.load_database("examples/config/database"));
             kernel.reset(reset_seed);
@@ -540,7 +542,7 @@ TEST_SUITE("stable_entity_identity") {
 
         // A different reset seed must draw a different drop roll (P5 review S3). The boolean
         // outcome can coincide, so compare the roll itself, with the production call shape.
-        auto site7_roll_at = [](std::uint64_t reset_seed) {
+        auto site7_roll_at = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             REQUIRE(kernel.load_database("examples/config/database"));
             kernel.reset(reset_seed);
@@ -556,7 +558,7 @@ TEST_SUITE("stable_entity_identity") {
     }
 
     TEST_CASE("site 3 (naval gun/CIWS): reset seed drives the hit roll") {
-        auto naval_hit_at = [](std::uint64_t reset_seed) {
+        auto naval_hit_at = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             REQUIRE(kernel.load_database("examples/config/database"));
             kernel.reset(reset_seed);
@@ -592,7 +594,7 @@ TEST_SUITE("stable_entity_identity") {
 
         // A different reset seed must draw a different hit roll (P5 review S3). Two misses
         // leave HP equal, so compare the roll itself, with the production call shape.
-        auto site3_roll_at = [](std::uint64_t reset_seed) {
+        auto site3_roll_at = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             REQUIRE(kernel.load_database("examples/config/database"));
             kernel.reset(reset_seed);
@@ -612,7 +614,7 @@ TEST_SUITE("stable_entity_identity") {
     }
 
     TEST_CASE("site 4 (ground direct fire): reset seed drives the hit roll") {
-        auto ground_hit_at = [](std::uint64_t reset_seed) {
+        auto ground_hit_at = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             REQUIRE(kernel.load_database("examples/config/database"));
             // The rifle gate fails closed without measured terrain, so the draw is
@@ -643,7 +645,7 @@ TEST_SUITE("stable_entity_identity") {
         };
         CHECK(ground_hit_at(606) == ground_hit_at(606));
 
-        auto ground_roll_at = [](std::uint64_t reset_seed) {
+        auto ground_roll_at = [](unsigned int reset_seed) {
             SimulationKernel kernel;
             REQUIRE(kernel.load_database("examples/config/database"));
             kernel.reset(reset_seed);

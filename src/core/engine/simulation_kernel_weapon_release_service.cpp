@@ -1100,7 +1100,10 @@ flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attack
     missile.seeker_resolution_cell_m = std::isfinite(resolved_tuning.seeker_resolution_cell_m)
                                            ? resolved_tuning.seeker_resolution_cell_m
                                            : 0.0;
-    missile.autopilot_order = nonnegative_or_default(resolved_tuning.autopilot_order, 1);
+    // This field is integral: do not round-trip it through the floating-point
+    // fallback helper before assigning it back to the missile.
+    missile.autopilot_order =
+        resolved_tuning.autopilot_order >= 0 ? resolved_tuning.autopilot_order : 1;
     missile.autopilot_damping = positive_or_default(resolved_tuning.autopilot_damping, 1.0);
     missile.guidance_mach_transonic_start = resolved_tuning.mach_transonic_start;
     missile.guidance_mach_transonic_end = resolved_tuning.mach_transonic_end;

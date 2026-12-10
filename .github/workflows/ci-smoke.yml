@@ -176,7 +176,8 @@ jobs:
 
       - name: Configure CMake
         run: |
-          cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python"
 
       - name: Install Cordis runtime producer dependencies
         working-directory: packages/cordis-runtime

@@ -246,7 +246,7 @@ inline const SystemTrack *select_target(flecs::world world, const TrackDatabase 
                                         const ContactList *contacts, const MissionCommand &mission,
                                         std::uint64_t source_id,
                                         const NavalWeaponSystem *weapons = nullptr,
-                                        double current_time = 0.0) {
+                                        double /*current_time*/ = 0.0) {
     const NavalWeaponType weapon_type = weapon_type_for_command(mission.command_code);
     if (mission.assigned_target_id != 0) {
         // An explicit assignment is an authority decision, never a hint for

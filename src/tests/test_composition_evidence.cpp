@@ -4,6 +4,7 @@
 #include "runtime/contracts/runtime_composition_evidence_contract.h"
 #include "runtime/facade/runtime_facade.h"
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/process_environment.h"
 #include "systems/system_contribution_registry.h"
 #include "components/physics/forces.h"
 
@@ -821,9 +822,9 @@ TEST_CASE("P7-A default CPU-exact native host and batch parity probe") {
         {"metrics", metrics},
     };
 
-    if (const char *output = std::getenv("EF_P7_PARITY_REPORT");
-        output != nullptr && output[0] != '\0') {
-        const std::filesystem::path report_path(output);
+    if (const auto output = process_environment::read("EF_P7_PARITY_REPORT");
+        output.has_value() && !output->empty()) {
+        const std::filesystem::path report_path(*output);
         if (!report_path.parent_path().empty()) {
             std::filesystem::create_directories(report_path.parent_path());
         }

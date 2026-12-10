@@ -157,7 +157,7 @@ StructuralStepResult run_single_aircraft_structural_step(const ComponentDamageSt
     auto aircraft =
         world.entity().set<KeyEntity>({UnitType::Aircraft}).set<ComponentDamageState>(damage);
 
-    world.progress(1.0 / 60.0);
+    world.progress(1.0f / 60.0f);
 
     StructuralStepResult result{};
     if (const StructuralBreakupState *state = aircraft.get<StructuralBreakupState>()) {
@@ -386,7 +386,7 @@ TEST_SUITE("structural_failure_state") {
                            .set<KeyEntity>({UnitType::Missile})
                            .set<ComponentDamageState>(missile_damage);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const StructuralBreakupState *aircraft_state = aircraft.get<StructuralBreakupState>();
         REQUIRE(aircraft_state != nullptr);
@@ -624,7 +624,7 @@ TEST_SUITE("structural_consequence") {
                             .set<PlatformDamageState>(PlatformDamageState{})
                             .set<AircraftDamageState>(AircraftDamageState{});
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const StructuralBreakupState *breakup = aircraft.get<StructuralBreakupState>();
         REQUIRE(breakup != nullptr);
@@ -659,7 +659,7 @@ TEST_SUITE("structural_consequence") {
                             .set<PlatformDamageState>(PlatformDamageState{})
                             .set<AircraftDamageState>(AircraftDamageState{});
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const StructuralBreakupState *breakup = aircraft.get<StructuralBreakupState>();
         REQUIRE(breakup != nullptr);
@@ -690,7 +690,7 @@ TEST_SUITE("structural_consequence") {
         CHECK(lifecycle.header.consumer_visibility == "diagnostics_only");
         CHECK(aircraft.is_alive());
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const RecentEngagementEvents after_second_tick = store.export_recent_events_sorted();
         CHECK(after_second_tick.structural_breakup_events.size() == 1);
@@ -715,7 +715,7 @@ TEST_SUITE("structural_consequence") {
                             .set<PlatformDamageState>(PlatformDamageState{})
                             .set<AircraftDamageState>(AircraftDamageState{});
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const RecentEngagementEvents after_wing_loss = store.export_recent_events_sorted();
         REQUIRE(after_wing_loss.platform_consequence_events.size() == 1);
@@ -728,7 +728,7 @@ TEST_SUITE("structural_consequence") {
         set_component_damage(follow_on_damage, "engine_core", 0.10, "structural_weakening");
         aircraft.set<ComponentDamageState>(follow_on_damage);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const RecentEngagementEvents after_engine_detach = store.export_recent_events_sorted();
         REQUIRE(after_engine_detach.platform_consequence_events.size() == 2);
@@ -799,7 +799,7 @@ TEST_SUITE("aircraft_damage_lifecycle") {
                             .set<Mass>({10000.0, 0.0, 0.0})
                             .set<GroundState>({false, 0.0, 0.6, GroundImpactLifecycle::None});
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const GroundState *ground = aircraft.get<GroundState>();
         REQUIRE(ground != nullptr);
@@ -845,7 +845,7 @@ TEST_SUITE("aircraft_damage_lifecycle") {
                             .set<Propulsion>(Propulsion{})
                             .set<Sensor>(Sensor{});
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         CHECK(aircraft.is_alive());
         const AircraftDamageState *airborne_damage = aircraft.get<AircraftDamageState>();
@@ -858,7 +858,7 @@ TEST_SUITE("aircraft_damage_lifecycle") {
 
         aircraft.set<GroundState>({true, 0.0, 0.6, GroundImpactLifecycle::CrashedWreck});
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         CHECK_FALSE(aircraft.is_alive());
     }
@@ -1019,14 +1019,14 @@ TEST_SUITE("structural_failure_break_modes") {
         auto aircraft =
             world.entity().set<KeyEntity>({UnitType::Aircraft}).set<ComponentDamageState>(damaged);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
         REQUIRE(recorder.structural_events.size() == 2);
 
         ComponentDamageState restored{};
         set_component_damage(restored, "wing_spar_center", 1.0, "puncture");
         aircraft.set<ComponentDamageState>(restored);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const StructuralBreakupState *state = aircraft.get<StructuralBreakupState>();
         REQUIRE(state != nullptr);
@@ -1053,7 +1053,7 @@ TEST_SUITE("structural_failure_events") {
         auto aircraft =
             world.entity().set<KeyEntity>({UnitType::Aircraft}).set<ComponentDamageState>(damage);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
         REQUIRE(recorder.structural_events.size() == 2);
         REQUIRE(recorder.lifecycle_transition_events.size() == 2);
         CHECK(recorder.structural_events[0].breakup_state == "partial_detachment");
@@ -1065,7 +1065,7 @@ TEST_SUITE("structural_failure_events") {
         CHECK(recorder.structural_events[1].detached_part_count == 2);
         CHECK(aircraft.get<StructuralBreakupState>() != nullptr);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
         CHECK(recorder.structural_events.size() == 2);
         CHECK(recorder.lifecycle_transition_events.size() == 2);
 
@@ -1073,7 +1073,7 @@ TEST_SUITE("structural_failure_events") {
         set_component_damage(damage_with_engine, "engine_core", 0.10, "structural_weakening");
         aircraft.set<ComponentDamageState>(damage_with_engine);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
         REQUIRE(recorder.structural_events.size() == 3);
         REQUIRE(recorder.lifecycle_transition_events.size() == 3);
         CHECK(recorder.structural_events[2].break_mode == "engine_detach");
@@ -1082,7 +1082,7 @@ TEST_SUITE("structural_failure_events") {
         CHECK(recorder.lifecycle_transition_events[2].header.parent_event_id ==
               recorder.structural_events[2].header.event_id);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
         CHECK(recorder.structural_events.size() == 3);
         CHECK(recorder.lifecycle_transition_events.size() == 3);
     }
@@ -1098,7 +1098,7 @@ TEST_SUITE("structural_failure_events") {
                             .set<KeyEntity>({UnitType::Aircraft})
                             .set<ComponentDamageState>(ComponentDamageState{});
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         CHECK(recorder.structural_events.empty());
         const StructuralBreakupState *state = aircraft.get<StructuralBreakupState>();
@@ -1119,7 +1119,7 @@ TEST_SUITE("structural_failure_events") {
         set_component_damage(damage, "center_fuselage_fuel_cell", 0.20, "blast_deformation");
         world.entity().set<KeyEntity>({UnitType::Aircraft}).set<ComponentDamageState>(damage);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         REQUIRE(recorder.structural_events.size() == 5);
         REQUIRE(recorder.lifecycle_transition_events.size() == 5);
@@ -1184,7 +1184,7 @@ TEST_SUITE("structural_failure_events") {
         set_component_damage(damage, "engine_core", 0.10, "structural_weakening");
         world.entity().set<KeyEntity>({UnitType::Aircraft}).set<ComponentDamageState>(damage);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const RecentEngagementEvents recent = store.export_recent_events_sorted();
         REQUIRE(recent.structural_breakup_events.size() == 1);
@@ -1204,7 +1204,7 @@ TEST_SUITE("structural_failure_events") {
         CHECK_FALSE(lifecycle.terminal);
         CHECK(lifecycle.terminal_projection_id == structural.header.event_id);
 
-        world.progress(1.0 / 60.0);
+        world.progress(1.0f / 60.0f);
 
         const RecentEngagementEvents after_second_tick = store.export_recent_events_sorted();
         CHECK(after_second_tick.structural_breakup_events.size() == 1);

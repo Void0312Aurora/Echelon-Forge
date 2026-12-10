@@ -534,7 +534,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         // Raster initialized above.
     }
 
-    AtmosphericData get_atmosphere_at(double x, double y, double z) override {
+    AtmosphericData get_atmosphere_at(double /*x*/, double /*y*/, double z) override {
         AtmosphericData data;
         constexpr double kG = 9.80665, kR = 287.0, kL = 0.0065, kT0 = 288.15, kP0 = 101325.0;
         double h = std::max(0.0, z);
@@ -1273,6 +1273,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             .maritime_state = maritime_state_,
             .geodetic_anchor = geodetic_anchor_,
             .flat_terrain = flat_terrain_,
+            .zones = {},
         };
         settings.zones.reserve(zones_.size());
         for (const Zone &zone : zones_) {

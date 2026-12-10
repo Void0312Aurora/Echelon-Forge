@@ -79,7 +79,8 @@ struct SeverityHit {
 // Exercise the production model, not a copy of its scalar helper. The same
 // hitbox, profile, initial state and RNG seed isolate damage-scalar sensitivity
 // within each domain. This is an engineering fixture, not weapon calibration.
-SeverityHit run_severity_hit(UnitType domain, double damage, std::uint64_t seed = 412,
+// Match reset's unsigned-int seed domain; Missile::rng_state widens the same fixture seed.
+SeverityHit run_severity_hit(UnitType domain, double damage, unsigned int seed = 412,
                              bool authoritative_evidence = false) {
     SimulationKernel kernel;
     kernel.reset(seed);
@@ -183,7 +184,7 @@ TEST_SUITE("default_effects_model") {
         // fallback with the existing air-only mechanism-load machinery.
         for (const auto domain :
              {UnitType::Aircraft, UnitType::Ground, UnitType::Ship, UnitType::Submarine}) {
-            for (const std::uint64_t seed : {412ULL, 20260620ULL}) {
+            for (const unsigned int seed : {412U, 20260620U}) {
                 CAPTURE(static_cast<int>(domain));
                 CAPTURE(seed);
                 const auto light = run_severity_hit(domain, 120.0, seed);

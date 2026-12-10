@@ -59,10 +59,8 @@ inline void register_force_system(flecs::world &ecs) {
             while (it.next()) {
                 auto forces = it.field<ForceAccumulator>(0);
                 auto transform = it.field<const Transform>(1);
-                auto velocity = it.field<const Velocity>(2);
                 auto mass = it.field<const Mass>(3);
                 auto propulsion = it.field<const Propulsion>(4);
-                auto flight_model = it.field<const FlightModel>(5);
 
                 for (auto i : it) {
                     // Maintain a single bridge-owned compatibility seam for flight input presence.
@@ -79,13 +77,6 @@ inline void register_force_system(flecs::world &ecs) {
 
                     // Thrust remains command-dependent; do not synthesize privileged input.
                     if (!control_input.has_primary_flight_control_input) continue;
-
-                    // Current speed
-                    double vx = velocity[i].vx;
-                    double vy = velocity[i].vy;
-                    double vz = velocity[i].vz;
-                    double speed_sq = vx * vx + vy * vy + vz * vz;
-                    double speed = std::sqrt(speed_sq);
 
                     // === 1. THRUST ===
                     // Acts along nose direction

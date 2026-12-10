@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace flecs {
-class world;
+struct world;
 }
 
 class IAcousticModel;

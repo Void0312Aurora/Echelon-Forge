@@ -376,7 +376,8 @@ void SimulationKernel::begin_exact_stage_trace_frame() {
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error("exact-stage trace frame already active");
     }
-    ecs_frame_begin(ecs.c_ptr(), time_step);
+    // Match the Flecs clock representation used by SimulationKernel::step.
+    ecs_frame_begin(ecs.c_ptr(), static_cast<ecs_ftime_t>(time_step));
     exact_stage_trace_frame_active_ = true;
 }
 
@@ -410,7 +411,7 @@ bool SimulationKernel::run_exact_stage_trace_stage(const std::string &stage_name
     if (!system.is_valid()) {
         throw std::runtime_error("exact-stage trace system lookup failed for stage: " + stage_name);
     }
-    ecs_run(ecs.c_ptr(), system.id(), time_step, nullptr);
+    ecs_run(ecs.c_ptr(), system.id(), static_cast<ecs_ftime_t>(time_step), nullptr);
     return true;
 }
 
@@ -429,7 +430,7 @@ bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
     if (!system.is_valid()) {
         return false;
     }
-    ecs_run(ecs.c_ptr(), system.id(), time_step, nullptr);
+    ecs_run(ecs.c_ptr(), system.id(), static_cast<ecs_ftime_t>(time_step), nullptr);
     world_state_mutated_ = true;
     return true;
 }
