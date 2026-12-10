@@ -266,6 +266,97 @@ def test_cached_builders_resolve_the_live_declared_view_owner(
     np.testing.assert_array_equal(result[0]["mission"], ils_sentinel)
 
 
+def test_c20_post_launch_assessment_forwards_the_live_declared_view_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if WorldBatchVecEnv is None:
+        pytest.skip("optional RL VecEnv dependencies are unavailable")
+    truth = object()  # Any direct x/y attribute read must fail.
+    inst = SimpleNamespace(alt_baro=100.0)
+    owner_calls: list[tuple[object, str]] = []
+    reward_calls: list[float] = []
+    ils_sentinel = (13.5, -5.25, 10.0, 15.75)
+
+    class _Loader:
+        scenario_data = {"environment": {"time_step": 0.05}}
+
+        def get_ils_observation(self, x, y, altitude):
+            assert (x, y, altitude) == (12.5, -3.25, 100.0)
+            return [x + 1.0, y - 2.0, altitude / 10.0, x - y]
+
+        def update_behaviors(self, *_args, **_kwargs):
+            pass
+
+    handle = SimpleNamespace(
+        loader=_Loader(), agent_id=1, steps=0, max_steps=10,
+        last_truth=None, last_inst=inst,
+    )
+    # Keep the assessment loop, action/limit logic and C20 helper real; omit world setup.
+    env = object.__new__(WorldBatchVecEnv)
+    env.__dict__.update(
+        _handles=[handle], action_mode="air_combat_hybrid_v1",
+        action_space=SimpleNamespace(shape=(12,), low=-1.0, high=1.0),
+        air_combat_post_launch_assessment_max_steps=1,
+        air_combat_post_launch_assessment_timeout_s=0.0,
+        air_combat_post_launch_assessment_blue_throttle=0.65,
+        air_combat_post_launch_assessment_gamma=0.5, max_contacts=2, max_rwr=3,
+        _runtime_adapter=SimpleNamespace(
+            typed_observation_view_spec=_valid_spec(),
+            set_pilot_actions_batch=lambda _assignments: None,
+            step_worlds=lambda _indices: None, get_time_step=lambda _idx: 0.05,
+        ),
+        _read_truth_and_inst_batch=lambda _indices: ([0], [truth], [inst]),
+        _sync_command_chain_batch=lambda _indices: None,
+        _build_observation_from_cached_state=lambda _idx: {},
+    )
+    provider = WorldBatchVecEnv._observation_own_ship_field_reader
+    assert env._observation_own_ship_field_reader is provider
+    assessment_module = env._run_air_combat_post_launch_assessment.__module__
+
+    def checked_vector(*args, **kwargs):
+        assert kwargs["own_ship_field_reader"] is provider
+        assert kwargs["observation_view_spec"] is env._runtime_adapter.typed_observation_view_spec
+        return vec_env_support._execution_instrument_vector(*args, **kwargs)
+
+    monkeypatch.setattr(f"{assessment_module}._execution_instrument_vector", checked_vector)
+
+    def patched_owner(value, field):
+        owner_calls.append((value, field))
+        return {"x": 12.5, "y": -3.25}[field]
+
+    # Capture the production provider before patching its declared owner, as in C3.
+    monkeypatch.setattr(observation_view, "own_ship_attr", patched_owner)
+
+    def fake_kernel(inst_value, truth_value, *args):
+        assert inst_value is inst and truth_value is truth
+        assert args == (*ils_sentinel, 2, 3)
+        return np.asarray(args[:4], dtype=np.float64) * 2.0 + 1.0, [], []
+
+    monkeypatch.setattr(
+        vec_env_support.ef_py, "compute_execution_observation_runtime_numpy", fake_kernel,
+    )
+
+    def checked_reward(loader, *, obs, truth, inst_state, **_kwargs):
+        assert truth is handle.last_truth and inst_state is inst
+        vector = obs["instruments"]
+        assert vector.dtype == np.float32
+        np.testing.assert_array_equal(vector, [28.0, -9.5, 21.0, 32.5])
+        reward_calls.append(float(vector[0]))
+        loader.last_reward_breakdown = {"air_combat_target_hit": float(vector[0])}
+        return 0.0, True, False, "assessed"
+
+    monkeypatch.setattr(f"{assessment_module}._compute_loader_step_outcome", checked_reward)
+    _obs, reward, terminated, truncated, status, info = env._run_air_combat_post_launch_assessment(
+        0, obs={}, reward=1.0, terminated=False, truncated=False, mission_status=None,
+    )
+
+    assert owner_calls == [(truth, "x"), (truth, "y")]
+    assert reward_calls == [28.0]
+    assert reward == 15.0  # Original reward plus gamma * the kernel-derived consequence.
+    assert terminated and not truncated and status == "assessed"
+    assert handle.steps == info["post_launch_assessment_steps"] == 1
+
+
 def test_c3_opt_in_and_default_off_observations_are_exactly_equal() -> None:
     if WorldBatchVecEnv is None:
         pytest.skip("optional RL VecEnv dependencies are unavailable")
