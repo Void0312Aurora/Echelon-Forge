@@ -22,7 +22,7 @@ NANOBIND = {
     "nb_func.h": (
         "cap->func(in.template get<Is>().operator cast_t<Args>()...);\n"
         "cap->func((in.template get<Is>())\n"
-        "                                      .operator cast_t<Args>()...),\n"
+        "                                     .operator cast_t<Args>()...),\n"
     ),
 }
 FMT = (

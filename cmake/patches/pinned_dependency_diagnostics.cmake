@@ -68,7 +68,7 @@ if (DEFINED NANOBIND_SOURCE_DIR)
         "cap->func(caster_explicit_cast<Args>(in.template get<Is>())...);"
         "nanobind void binding conversion")
     stage_replacement("${nb_include}/nb_func.h"
-        "cap->func((in.template get<Is>())\n                                      .operator cast_t<Args>()...),"
+        "cap->func((in.template get<Is>())\n                                     .operator cast_t<Args>()...),"
         "cap->func(caster_explicit_cast<Args>(in.template get<Is>())...),"
         "nanobind value binding conversion")
 endif()
