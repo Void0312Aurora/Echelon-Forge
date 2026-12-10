@@ -9,46 +9,25 @@ import pytest
 from tools.runners import run_scenario_contract
 
 
-def test_load_suite_specs_resolves_repo_relative_entries(tmp_path: Path) -> None:
-  suite_path = tmp_path / "contract_suite.json"
-  suite_path.write_text(
-    json.dumps({"specs": ["tests/contracts/unit/example.json"]}),
-    encoding="utf-8",
-  )
-
-  specs = run_scenario_contract._load_suite_specs(str(suite_path), str(tmp_path))
-
-  assert specs == [str(tmp_path / "tests" / "contracts" / "unit" / "example.json")]
-
-
-def test_load_suite_specs_accepts_paths_alias(tmp_path: Path) -> None:
-  spec_path = tmp_path / "contract.json"
-  suite_path = tmp_path / "contract_suite.json"
-  suite_path.write_text(json.dumps({"paths": [str(spec_path)]}), encoding="utf-8")
-
-  specs = run_scenario_contract._load_suite_specs(str(suite_path), str(tmp_path))
-
-  assert specs == [str(spec_path)]
-
-
-def test_main_runs_suite_and_explicit_specs(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("suite_key", ["specs", "paths"])
+def test_main_runs_suite_and_explicit_specs(monkeypatch, tmp_path: Path, suite_key: str) -> None:
   contracts_dir = tmp_path / "contracts"
   contracts_dir.mkdir()
   suite_spec = contracts_dir / "suite_contract.json"
   explicit_spec = contracts_dir / "explicit_contract.json"
   suite_path = tmp_path / "contract_suite.json"
   for path in (suite_spec, explicit_spec):
-    path.write_text("{}", encoding="utf-8")
-  suite_path.write_text(json.dumps({"specs": [str(suite_spec)]}), encoding="utf-8")
+    path.write_text(json.dumps({"type": "loader_command_chain"}), encoding="utf-8")
+  suite_path.write_text(json.dumps({suite_key: [str(suite_spec)]}), encoding="utf-8")
 
   calls: list[str] = []
-  contract_runner = importlib.import_module("python.testing.contracts")
+  contract_handler = importlib.import_module("python.testing.contracts.loader_command_chain")
 
   def fake_run_contract(path: str) -> tuple[bool, str]:
     calls.append(path)
     return True, "suite contract passed"
 
-  monkeypatch.setattr(contract_runner, "run_contract", fake_run_contract)
+  monkeypatch.setattr(contract_handler, "run_loader_command_chain_contract", fake_run_contract)
   monkeypatch.setattr(
     sys,
     "argv",

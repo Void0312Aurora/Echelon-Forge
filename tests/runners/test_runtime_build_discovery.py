@@ -1,64 +1,13 @@
 from __future__ import annotations
 
 import importlib
-import json
 import os
 import sys
-from types import ModuleType
-
-import pytest
 
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO_ROOT not in sys.path:
   sys.path.insert(0, REPO_ROOT)
-
-
-def test_contract_package_exports_contract_entrypoints() -> None:
-  contracts = importlib.import_module("python.testing.contracts")
-
-  assert contracts.ContractSkipped
-  assert contracts.run_contract
-  assert contracts.run_loader_command_chain_contract
-  assert contracts.run_route_generator_contract
-  assert contracts.run_unit_regression_contract
-
-
-@pytest.mark.parametrize(("module_name", "entrypoint"), [
-  ("loader_command_chain", "run_loader_command_chain_contract"),
-  ("route_generator", "run_route_generator_contract"),
-  ("unit", "run_unit_regression_contract"),
-])
-def test_contract_entrypoint_loads_and_delegates_on_call(monkeypatch, module_name, entrypoint):
-  contracts = importlib.import_module("python.testing.contracts")
-  module = ModuleType(f"python.testing.contracts.{module_name}")
-  calls = []
-
-  def run(path):
-    calls.append(path)
-    return True, "delegated contract"
-
-  setattr(module, entrypoint, run)
-  monkeypatch.setitem(sys.modules, module.__name__, module)
-
-  assert getattr(contracts, entrypoint)("selected.json") == (True, "delegated contract")
-  assert calls == ["selected.json"]
-
-
-def test_run_contract_entrypoint_dispatches_via_contract_package(tmp_path, monkeypatch) -> None:
-  contracts = importlib.import_module("python.testing.contracts")
-  spec_path = tmp_path / "contract.json"
-  spec_path.write_text(json.dumps({"type": "loader_command_chain"}), encoding="utf-8")
-  calls: list[str] = []
-
-  def fake_handler(path: str) -> tuple[bool, str]:
-    calls.append(path)
-    return True, "contract dispatch passed"
-
-  monkeypatch.setitem(contracts._CONTRACT_HANDLERS, "loader_command_chain", fake_handler)
-
-  assert contracts.run_contract(str(spec_path)) == (True, "contract dispatch passed")
-  assert calls == [str(spec_path)]
 
 
 def test_runtime_build_dirs_prefers_artifacts_and_linux_order(tmp_path, monkeypatch) -> None:

@@ -29,6 +29,8 @@ class UnavailableCoverageReportError(RuntimeError):
 
 
 def _resolve_repo_or_abs(path: str) -> Path:
+    # Report destinations are host filesystem paths (including symlink
+    # resolution), not the portable slash-separated suite-entry contract.
     raw = str(path).strip()
     if not raw:
         raise ValueError("paths must be non-empty")
@@ -36,18 +38,6 @@ def _resolve_repo_or_abs(path: str) -> Path:
     if not candidate.is_absolute():
         candidate = REPO_ROOT / candidate
     return candidate.resolve()
-
-
-def _load_suite_paths(suite_path: Path) -> list[str]:
-    manifest = load_pytest_suite_manifest(suite_path, REPO_ROOT)
-    if manifest.missing_entries:
-        missing = "\n".join(
-            f"  - {entry.raw}" for entry in manifest.missing_entries
-        )
-        raise FileNotFoundError(
-            f"pytest suite {suite_path} has stale entries:\n{missing}"
-        )
-    return [entry.resolved for entry in manifest.entries]
 
 
 def _module_available(name: str) -> bool:
@@ -122,7 +112,11 @@ def _python_coverage(
             resolved_paths.append(resolved.resolved)
     else:
         assert suite_path is not None, "a suite or explicit pytest paths are required"
-        resolved_paths = _load_suite_paths(suite_path)
+        manifest = load_pytest_suite_manifest(suite_path, REPO_ROOT)
+        if manifest.missing_entries:
+            missing = "\n".join(f"  - {entry.raw}" for entry in manifest.missing_entries)
+            raise FileNotFoundError(f"pytest suite {suite_path} has stale entries:\n{missing}")
+        resolved_paths = [entry.resolved for entry in manifest.entries]
     source_arg = ",".join(sources)
     results: list[dict[str, Any]] = []
 
@@ -159,14 +153,24 @@ def _python_coverage(
             case.find("skipped") is None and case.find("error") is None
             for case in report.iter("testcase")
         )
+        execution_errors = sum(1 for _ in report.iter("error"))
         reason = "pytest reported no executed test outcomes (passed or failed)"
     except (OSError, ET.ParseError) as exc:
         executed = 0
+        execution_errors = 0
         reason = f"pytest execution report is unavailable or invalid: {exc}"
     results.append({
         "name": "python-test-execution", "returncode": 0 if executed else 1,
         "executed_tests": executed, "report": str(junit_path),
         **({"reason": reason} if not executed else {}),
+    })
+    results.append({
+        "name": "python-test-execution-errors",
+        "returncode": 1 if execution_errors else 0,
+        "execution_errors": execution_errors,
+        "report": str(junit_path),
+        **({"reason": "pytest reported one or more testcase execution errors"}
+           if execution_errors else {}),
     })
 
     report_cmd = [
