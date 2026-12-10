@@ -169,7 +169,9 @@ TEST_SUITE("propulsion_logistics") {
                 entity.set<EngineTuning>(tuning);
             }
             // Exercise the registered damage owner, not just a manually pre-scaled DTO.
-            ecs_run(world.c_ptr(), world.lookup("AircraftDamageStateUpdate").id(), kStep, nullptr);
+            // kStep is the fixed 0.1 s fixture step; keep the kernel's double-valued step above.
+            ecs_run(world.c_ptr(), world.lookup("AircraftDamageStateUpdate").id(),
+                    static_cast<ecs_ftime_t>(kStep), nullptr);
             CHECK(entity.get<Propulsion>()->mil_thrust_n ==
                   doctest::Approx(kMilThrust * kHalfIntegrityScale));
             CHECK(entity.get<Propulsion>()->ab_thrust_n ==

@@ -19,6 +19,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -580,7 +581,7 @@ TEST_SUITE("native_world_state_codec") {
         }
         auto snapshot =
             nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
-        int removed = 0;
+        std::size_t removed = 0;
         const auto strip = [&](auto &&self, nlohmann::json &node) -> void {
             if (node.is_object()) {
                 removed += node.erase("manual_control_active");

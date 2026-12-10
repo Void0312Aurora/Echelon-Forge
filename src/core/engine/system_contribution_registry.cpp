@@ -446,9 +446,8 @@ struct ValidationResult {
 };
 
 ValidationResult validate_registry() {
-    if (std::size(kDefaultComponents) != 94) {
-        return {false, "component contribution count is not the admitted default count"};
-    }
+    static_assert(std::size(kDefaultComponents) == 94,
+                  "component contribution count is not the admitted default count");
     std::unordered_set<std::string_view> component_ids;
     for (const auto &row : kDefaultComponents) {
         if (row.component_id.empty() || row.registration_id.empty() ||
@@ -456,9 +455,8 @@ ValidationResult validate_registry() {
             return {false, "component contribution registry is empty or duplicated"};
         }
     }
-    if (std::size(kDefaultSystems) != 37) {
-        return {false, "system contribution count is not the admitted default count"};
-    }
+    static_assert(std::size(kDefaultSystems) == 37,
+                  "system contribution count is not the admitted default count");
     if (std::size(kKernelSystems) != 3 || kKernelSystems[0].stage_order != 0 ||
         kKernelSystems[1].stage_order != 1 || kKernelSystems[2].stage_order != 2) {
         return {false, "kernel-owned pre-update system admission mismatch"};

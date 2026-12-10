@@ -380,7 +380,7 @@ TEST_SUITE("reference_physics_execution") {
                 model.heater_power_w = -1.0;
             }
             auto room = rig.room(0.0, model);
-            REQUIRE(rig.world.progress(invalid_heater ? 1.0 : 300.0));
+            REQUIRE(rig.world.progress(invalid_heater ? 1.0f : 300.0f));
             CHECK_FALSE(rig.failure().reason.empty());
             CHECK(room.get<reference::ThermalState>()->publication_index == 0);
             CHECK(room.get<reference::ThermalState>()->temperature_k == 285.15);

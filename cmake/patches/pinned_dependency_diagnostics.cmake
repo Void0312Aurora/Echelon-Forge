@@ -5,8 +5,9 @@
 # NANOBIND_SOURCE_DIR: disambiguate dependent conversion-type-ids through a
 # local non-template alias, preserving the explicit conversion-operator call;
 # include CPython before standard headers, as required by the Python C API.
-# SPDLOG_SOURCE_DIR: backport fmt f61f15cc5b11582d50d02ba0514c5344f7b2600e's
-# make_value workaround, including its normalized sentinel type checks.
+# SPDLOG_SOURCE_DIR: preserve fmt's exact mapped value/reference type so
+# prvalue string views are stored by value and custom arguments stay references.
+# Normalize sentinel checks independently of that mapped type (GCC 15.2).
 
 if (NOT DEFINED NANOBIND_SOURCE_DIR AND NOT DEFINED SPDLOG_SOURCE_DIR)
     message(FATAL_ERROR "Define NANOBIND_SOURCE_DIR or SPDLOG_SOURCE_DIR")
@@ -77,8 +78,8 @@ if (DEFINED SPDLOG_SOURCE_DIR)
     set(fmt_header "${SPDLOG_SOURCE_DIR}/include/spdlog/fmt/bundled/core.h")
     stage_replacement("${fmt_header}"
         "  const auto& arg = arg_mapper<Context>().map(FMT_FORWARD(val));\n\n"
-        "  auto&& arg = arg_mapper<Context>().map(FMT_FORWARD(val));\n  using arg_type = remove_cvref_t<decltype(arg)>;\n\n"
-        "fmt make_value lifetime workaround")
+        "  decltype(arg_mapper<Context>().map(FMT_FORWARD(val))) arg =\n      arg_mapper<Context>().map(FMT_FORWARD(val));\n  using arg_type = remove_cvref_t<decltype(arg)>;\n\n"
+        "fmt make_value mapped value/reference type")
     foreach(sentinel IN ITEMS unformattable_char unformattable_const unformattable_pointer unformattable)
         stage_replacement("${fmt_header}"
             "std::is_same<decltype(arg), const ${sentinel}&>::value"

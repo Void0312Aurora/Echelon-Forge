@@ -1051,6 +1051,9 @@ target_link_libraries(ef_test PRIVATE
     doctest::doctest
 )
 target_include_directories(ef_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(ef_test PRIVATE
+    EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
+)
 # Faults inside a running Flecs callback must be exercised in a disposable
 # process. This probe is a test executable, never a runtime provider or binding.
 add_executable(ef_native_system_fault_probe src/tests/native_system_fault_probe.cpp)
@@ -1338,6 +1341,7 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_gpu_comm_candidate_phase0_probe
     ef_gpu_visual_candidate_phase0_probe
     ef_test
+    ef_weapon_release_boundary
     ef_environment_terrain_point_test
     ef_runtime_contracts_compile_test
     ef_runtime_authority_contract_test

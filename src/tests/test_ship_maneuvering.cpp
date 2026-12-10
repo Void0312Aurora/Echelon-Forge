@@ -555,7 +555,7 @@ TEST_SUITE("submarine_motion") {
                 command.cmd_speed_mps = 8.0;
                 command.cmd_depth_m = target_depth;
                 unit.set<NavalCommandIntent>(command);
-                world.progress(0.1);
+                world.progress(0.1f);
                 const auto &position = *unit.get<Transform>();
                 const auto &velocity = *unit.get<Velocity>();
                 const double sign = target_depth < 50.0 ? 1.0 : target_depth > 50.0 ? -1.0 : 0.0;
@@ -648,7 +648,8 @@ TEST_SUITE("submarine_motion") {
             REQUIRE(damage != nullptr);
             damage->flooding_severity = 0.5;
             damage->ongoing_hull_breach = 0.8;
-            world.progress(dt_s);
+            // The two fixture steps (0.5 s and 1.0 s) are exact in Flecs' time type.
+            world.progress(static_cast<ecs_ftime_t>(dt_s));
             return unit.get<PlatformDamageState>()->flooding_severity;
         };
 
@@ -694,7 +695,7 @@ TEST_SUITE("naval_instruments") {
             command.cmd_depth_m = 80;
             unit.set<NavalCommandIntent>(command);
             for (int step = 0; step < 10; ++step)
-                world.progress(0.1);
+                world.progress(0.1f);
             const auto &position = *unit.get<Transform>();
             const auto &velocity = *unit.get<Velocity>();
             const auto &inst = *unit.get<InstrumentState>();
@@ -723,7 +724,7 @@ TEST_SUITE("naval_instruments") {
             egi.gps_available = true;
             egi.position_uncertainty_m = 5;
             unit.set<EGI>(egi);
-            world.progress(0.1);
+            world.progress(0.1f);
             const auto &reported = *unit.get<InstrumentState>();
             CHECK(reported.ground_speed_mps == 5);
             CHECK(reported.vn_mps == 3);

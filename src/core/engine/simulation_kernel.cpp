@@ -1,5 +1,6 @@
 #include "simulation_kernel.h"
 #include "state_transfer_component_reflection.h"
+#include "process_environment.h"
 
 #include "components/basic/stable_identity.h"
 #include "components/physics/instruments.h"
@@ -44,7 +45,7 @@ void require_fixed_builtin_physics_environment() {
         "CMO_FBW_PROTECTION_MODE",
     };
     for (const char *name : overrides) {
-        if (std::getenv(name) != nullptr) {
+        if (process_environment::read(name).has_value()) {
             throw std::invalid_argument(
                 std::string("builtin.default_physics.v1 refuses process override ") + name +
                 "; unset it before constructing a runtime");
@@ -272,7 +273,9 @@ void SimulationKernel::step() {
         throw std::logic_error("SimulationKernel step requires StableIdentityState");
     }
     world_state_mutated_ = true;
-    ecs.progress(time_step);
+    // Flecs uses ecs_ftime_t (float); set_time_step already validates this
+    // representation, including finite range and positive nonzero magnitude.
+    ecs.progress(static_cast<ecs_ftime_t>(time_step));
     require_reference_healthy();
 }
 

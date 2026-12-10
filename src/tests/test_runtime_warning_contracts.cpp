@@ -5,10 +5,12 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
 
+#include "core/engine/simulation_kernel.h"
 #include "runtime/contracts/parity_budget_profiles.h"
 #include "runtime/contracts/runtime_composition_projection_contract.h"
 
@@ -66,6 +68,40 @@ bool has_issue(const projection::ProjectionValidationResult &result, std::string
 } // namespace
 
 TEST_SUITE("runtime_warning_contracts") {
+
+    TEST_CASE("missile autopilot order retains the integral tuning domain at release") {
+        SimulationKernel kernel;
+        for (const int order : {-1, 0, 1, 2, std::numeric_limits<int>::max()}) {
+            INFO(order);
+            kernel.reset(42U);
+            MissileTuning tuning{};
+            tuning.set_autopilot_order_override(order);
+            kernel.set_missile_tuning(tuning);
+            const auto shooter = kernel.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 3000.0, 0.0,
+                                                   0.0, 0.0, 0.0, 200.0, 0.0);
+            const auto target = kernel.spawn_unit(Side::Red, "Aircraft", 0.0, 5000.0, 3000.0, 180.0,
+                                                  0.0, 0.0, 0.0, -200.0, 0.0);
+            REQUIRE(shooter.is_valid());
+            REQUIRE(target.is_valid());
+            {
+                auto lease = kernel.acquire_world_lease();
+                Detection contact{};
+                contact.target_id = target.id();
+                contact.range = 5000.0;
+                contact.signal_strength = 1.0;
+                contact.local_sensor_hit = true;
+                lease.world().entity(shooter.id()).set<ContactList>({{contact}}).set<Ammo>({4, 4});
+            }
+            const auto missile = kernel.fire_missile(shooter.id(), target.id());
+            REQUIRE(missile.is_valid());
+            auto lease = kernel.acquire_world_lease();
+            const auto *state = lease.world().entity(missile.id()).get<Missile>();
+            REQUIRE(state != nullptr);
+            // Overlay admission retains only positive orders; 0/negative inputs
+            // keep the default. Positive values must not be narrowed via float.
+            CHECK(state->autopilot_order == (order >= 1 ? order : 1));
+        }
+    }
 
     TEST_CASE("serialized comparison domains retain all pre-fix aggregate defaults") {
         const std::array records = {

@@ -64,7 +64,8 @@ struct EmbarkedRig {
         helo.get_mut<GroundState>()->on_ground = false;
     }
 
-    void step(double dt = 0.5) { world.progress(dt); }
+    // Fixture steps are bounded to 0.1, 0.5 and 3.0 seconds before the Flecs conversion.
+    void step(double dt = 0.5) { world.progress(static_cast<ecs_ftime_t>(dt)); }
 
     double time() const { return ecs_get_world_info(world.c_ptr())->world_time_total; }
 };
