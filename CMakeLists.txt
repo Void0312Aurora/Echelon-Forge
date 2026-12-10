@@ -1348,6 +1348,7 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_composition_lifecycle_test
     ef_backend_provider_migration_test
     ef_composition_evidence_test
+    ef_cordis_runtime_conformance_test
     ef_cuda_resident_lifecycle_test
     ef_cuda_resident_replay_test
     ef_cuda_resident_full_window_test

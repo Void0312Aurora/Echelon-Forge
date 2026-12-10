@@ -67,8 +67,12 @@ def _apply(root: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_dependency_diagnostics_patch_is_idempotent(tmp_path: Path) -> None:
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_dependency_diagnostics_patch_is_idempotent(tmp_path: Path, newline: str) -> None:
     paths = _sources(tmp_path)
+    for path in paths.values():
+        normalized = path.read_bytes().replace(b"\r\n", b"\n")
+        path.write_bytes(normalized.replace(b"\n", newline.encode("ascii")))
     result = _apply(tmp_path)
     assert result.returncode == 0, result.stderr
     contents = {name: path.read_bytes() for name, path in paths.items()}
@@ -78,15 +82,16 @@ def test_dependency_diagnostics_patch_is_idempotent(tmp_path: Path) -> None:
     assert contents["nanobind.h"].count(b'#include "nb_python.h"') == 1
     assert b"return caster.operator result_type();" in contents["nb_cast.h"]
     assert contents["nb_func.h"].count(b"caster_explicit_cast<Args>") == 2
+    normalized_core = contents["core.h"].replace(b"\r\n", b"\n")
     assert (
         b"decltype(arg_mapper<Context>().map(FMT_FORWARD(val))) arg =\n"
         b"      arg_mapper<Context>().map(FMT_FORWARD(val));"
-    ) in contents["core.h"]
-    assert b"auto&& arg" not in contents["core.h"]
-    assert b"using arg_type = remove_cvref_t<decltype(arg)>;" in contents["core.h"]
+    ) in normalized_core
+    assert b"auto&& arg" not in normalized_core
+    assert b"using arg_type = remove_cvref_t<decltype(arg)>;" in normalized_core
     for sentinel in ("unformattable_char", "unformattable_const", "unformattable_pointer", "unformattable"):
-        assert contents["core.h"].count(f"std::is_same<arg_type, {sentinel}>::value".encode()) == 1
-    assert b"const unformattable" not in contents["core.h"]
+        assert normalized_core.count(f"std::is_same<arg_type, {sentinel}>::value".encode()) == 1
+    assert b"const unformattable" not in normalized_core
     second = _apply(tmp_path)
     assert second.returncode == 0, second.stderr
     assert {name: path.read_bytes() for name, path in paths.items()} == contents
