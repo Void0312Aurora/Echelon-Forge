@@ -26,10 +26,6 @@ bool vec3_is_finite(const Vec3 &value) {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
-Vec3 math_to_vec3(const Math::Vector3 &value) {
-    return {value.x, value.y, value.z};
-}
-
 Vec3 math_body_to_local_right_frame(const Math::Vector3 &value) {
     return {value.x, -value.y, value.z};
 }

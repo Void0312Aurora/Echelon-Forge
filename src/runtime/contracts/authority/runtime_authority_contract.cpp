@@ -5,11 +5,10 @@
 #include <array>
 #include <algorithm>
 #include <cstdint>
-#include <codecvt>
 #include <iomanip>
-#include <locale>
 #include <sstream>
 #include <set>
+#include <stdexcept>
 #include <vector>
 #include <utility>
 
@@ -102,8 +101,56 @@ bool generation_window(const Json &value, const char *minimum, const char *maxim
 }
 
 std::u16string utf16_key(const std::string &text) {
-    static std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> converter;
-    return converter.from_bytes(text);
+    // Array identities use UTF-16 code-unit order, including surrogate pairs.
+    // Object canonicalization above deliberately retains its UTF-8 byte order.
+    std::u16string result;
+    result.reserve(text.size());
+    std::size_t index = 0U;
+    while (index < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[index++]);
+        std::uint32_t code_point = 0U;
+        std::uint32_t minimum = 0U;
+        std::size_t continuation_count = 0U;
+        if (lead <= 0x7FU) {
+            code_point = lead;
+        } else if (lead >= 0xC2U && lead <= 0xDFU) {
+            code_point = lead & 0x1FU;
+            minimum = 0x80U;
+            continuation_count = 1U;
+        } else if (lead >= 0xE0U && lead <= 0xEFU) {
+            code_point = lead & 0x0FU;
+            minimum = 0x800U;
+            continuation_count = 2U;
+        } else if (lead >= 0xF0U && lead <= 0xF4U) {
+            code_point = lead & 0x07U;
+            minimum = 0x10000U;
+            continuation_count = 3U;
+        } else {
+            throw std::range_error("invalid UTF-8 authority sort key");
+        }
+        if (text.size() - index < continuation_count) {
+            throw std::range_error("truncated UTF-8 authority sort key");
+        }
+        for (std::size_t offset = 0U; offset < continuation_count; ++offset) {
+            const auto continuation = static_cast<unsigned char>(text[index++]);
+            if ((continuation & 0xC0U) != 0x80U) {
+                throw std::range_error("invalid UTF-8 authority sort key continuation");
+            }
+            code_point = (code_point << 6U) | (continuation & 0x3FU);
+        }
+        if (code_point < minimum || code_point > 0x10FFFFU ||
+            (code_point >= 0xD800U && code_point <= 0xDFFFU)) {
+            throw std::range_error("invalid UTF-8 authority sort key scalar");
+        }
+        if (code_point <= 0xFFFFU) {
+            result.push_back(static_cast<char16_t>(code_point));
+        } else {
+            code_point -= 0x10000U;
+            result.push_back(static_cast<char16_t>(0xD800U + (code_point >> 10U)));
+            result.push_back(static_cast<char16_t>(0xDC00U + (code_point & 0x3FFU)));
+        }
+    }
+    return result;
 }
 
 bool sorted_unique_strings(const Json &value, bool identifiers) {

@@ -153,10 +153,11 @@ class IntProviderFactory final : public composition::IProviderFactory {
                        std::string implementation_version = "1.0.0",
                        std::string canonical_configuration_json = "{}", bool handover_safe = true)
         : trace_(trace), provider_id_(std::move(provider_id)),
-          offered_service_(std::move(offered_service)), scope_(scope), base_value_(base_value),
+          offered_service_(std::move(offered_service)), scope_(scope),
           implementation_version_(std::move(implementation_version)),
           canonical_configuration_json_(std::move(canonical_configuration_json)),
-          required_services_(std::move(required_services)), handover_safe_(handover_safe) {}
+          base_value_(base_value), required_services_(std::move(required_services)),
+          handover_safe_(handover_safe) {}
 
     composition::ProviderFactoryMetadata metadata() const override {
         if (throw_metadata_on_access_) {

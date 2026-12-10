@@ -100,7 +100,7 @@ void require_every_key_entity_stamped(flecs::world &world) {
     CHECK(std::adjacent_find(serials.begin(), serials.end()) == serials.end());
 }
 
-std::vector<flecs::entity> station_children(flecs::world &world, flecs::entity parent) {
+std::vector<flecs::entity> station_children(flecs::world & /*world*/, flecs::entity parent) {
     std::vector<flecs::entity> out;
     parent.children([&](flecs::entity child) {
         if (child.has<Munition>()) out.push_back(child);

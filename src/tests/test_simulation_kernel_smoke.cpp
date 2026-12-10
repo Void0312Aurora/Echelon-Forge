@@ -316,14 +316,14 @@ TEST_SUITE("simulation_kernel_smoke") {
         {
             auto lease = kernel.acquire_world_lease();
             auto moved = std::move(lease);
-            CHECK_THROWS_AS(lease.world(), std::logic_error);
+            CHECK_THROWS_AS(static_cast<void>(lease.world()), std::logic_error);
             CHECK(moved.world().count<SimObject>() == 0);
         }
         {
             const auto &const_kernel = kernel;
             auto lease = const_kernel.acquire_world_lease();
             auto moved = std::move(lease);
-            CHECK_THROWS_AS(lease.world(), std::logic_error);
+            CHECK_THROWS_AS(static_cast<void>(lease.world()), std::logic_error);
             CHECK(moved.world().count<SimObject>() == 0);
         }
     }

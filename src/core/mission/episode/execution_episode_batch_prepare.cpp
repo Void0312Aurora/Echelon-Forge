@@ -218,9 +218,6 @@ prepare_step_evaluations_batch(const StepEvaluationBatchConfig &config,
         double curr_gear = safe_get(resolved_state.inst_vec, 18);
         double curr_ias = safe_get(resolved_state.inst_vec, 0);
         double curr_alt_agl = safe_get(resolved_state.inst_vec, 3, resolved_state.truth_z);
-        double curr_ground_speed =
-            safe_get(resolved_state.inst_vec, 29,
-                     std::hypot(resolved_state.truth_vx, resolved_state.truth_vy));
 
         // Compute heading errors (simplified - assumes target_heading is in config)
         double heading_error_deg = config.target_heading_deg - resolved_state.truth_heading;
@@ -233,8 +230,6 @@ prepare_step_evaluations_batch(const StepEvaluationBatchConfig &config,
         // ILS values
         double ils_valid = safe_get(resolved_state.ils_vec, 0);
         double ils_loc = safe_get(resolved_state.ils_vec, 1);
-        double ils_gs = safe_get(resolved_state.ils_vec, 2);
-        double ils_dme = safe_get(resolved_state.ils_vec, 3);
 
         // Check finite state
         bool finite_state_valid = check_finite_state(resolved_state) && is_finite(curr_ias) &&
@@ -242,8 +237,7 @@ prepare_step_evaluations_batch(const StepEvaluationBatchConfig &config,
                                   is_finite(curr_roll) && is_finite(curr_g);
 
         // Determine flight phase
-        bool on_ground = curr_alt_agl <= 1.0; // Simplified threshold
-        bool airborne = curr_alt_agl >= 5.0;  // Simplified threshold
+        bool airborne = curr_alt_agl >= 5.0; // Simplified threshold
         bool preliftoff = !airborne;
         bool on_runway_task = false; // Simplified - would need runway geometry
         bool runway_surface_phase = preliftoff;

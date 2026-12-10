@@ -30,6 +30,7 @@ function(ef_enable_project_warnings target_name)
         $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wpedantic>
         $<$<COMPILE_LANG_AND_ID:C,MSVC>:/W4>
         $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4>
+        $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>
     )
 endfunction()
 
@@ -175,9 +176,19 @@ FetchContent_Declare(
     spdlog
     GIT_REPOSITORY https://github.com/gabime/spdlog.git
     GIT_TAG        7c02e204c92545f869e2f04edaab1f19fe8b19fd # v1.13.0
+    PATCH_COMMAND "${CMAKE_COMMAND}"
+                  "-DSPDLOG_SOURCE_DIR=<SOURCE_DIR>"
+                  -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
     ${EF_FETCHCONTENT_PIN_MODE}
 )
 FetchContent_MakeAvailable(spdlog)
+# FetchContent source overrides and cached disconnected checkouts skip the
+# populate patch step. Verify/apply the same idempotent patch in those modes too.
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" "-DSPDLOG_SOURCE_DIR=${spdlog_SOURCE_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
+    COMMAND_ERROR_IS_FATAL ANY
+)
 
 # 3. nanobind (Python Bindings)
 #
@@ -191,8 +202,10 @@ FetchContent_MakeAvailable(spdlog)
 #
 # Bumping to v2.0.0 is not currently viable: it changes the nb::shape and
 # ndarray/lambda-signature APIs that src/interfaces/python uses.  Until those
-# bindings are migrated, backport just the visibility guard.  The patch is a
+# bindings are migrated, backport the visibility guard.  The patch is a
 # no-op on MSVC and Linux GCC, which already take the intended code path.
+# A second exact-preimage patch repairs dependent conversion spelling without
+# changing the caster's explicit-conversion semantics and includes CPython first.
 #
 FetchContent_Declare(
     nanobind
@@ -201,9 +214,26 @@ FetchContent_Declare(
     PATCH_COMMAND  "${CMAKE_COMMAND}"
                    "-DNANOBIND_DEFS_HEADER=<SOURCE_DIR>/include/nanobind/nb_defs.h"
                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nanobind_mingw_visibility.cmake"
+           COMMAND "${CMAKE_COMMAND}"
+                   "-DNANOBIND_SOURCE_DIR=<SOURCE_DIR>"
+                   -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
     ${EF_FETCHCONTENT_PIN_MODE}
 )
 FetchContent_MakeAvailable(nanobind)
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" "-DNANOBIND_SOURCE_DIR=${nanobind_SOURCE_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
+    COMMAND_ERROR_IS_FATAL ANY
+)
+
+function(ef_binding_dependency_headers target_name)
+    # nanobind intentionally uses zero-length arrays on GCC/Clang. Treat only
+    # that external header tree as SYSTEM; project TUs retain -Wpedantic. Keep
+    # MSVC includes ordinary so the C4864 spelling repair remains observable.
+    if (NOT MSVC)
+        target_include_directories(${target_name} SYSTEM PRIVATE "${nanobind_SOURCE_DIR}/include")
+    endif()
+endfunction()
 
 # 4. nlohmann_json (Config Loading)
 FetchContent_Declare(
@@ -649,6 +679,7 @@ endif()
 nanobind_add_module(ef_py
     ${EF_PYTHON_BINDING_SOURCES}
 )
+ef_binding_dependency_headers(ef_py)
 target_include_directories(ef_py PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -684,6 +715,7 @@ if (EF_BUILD_DIAGNOSTICS_BINDINGS)
     nanobind_add_module(ef_py_diagnostics
         ${EF_PYTHON_DIAGNOSTICS_BINDING_SOURCES}
     )
+    ef_binding_dependency_headers(ef_py_diagnostics)
     target_compile_definitions(ef_py_diagnostics PRIVATE EF_PYTHON_DIAGNOSTICS_MODULE=1)
     target_link_libraries(ef_py_diagnostics PRIVATE ef_facade ef_core ef_gpu_experiments)
     install(TARGETS ef_py_diagnostics DESTINATION diagnostics)
@@ -863,6 +895,7 @@ add_executable(ef_runtime_contracts_compile_test
 add_executable(ef_runtime_authority_contract_test
     src/tests/test_main.cpp
     src/tests/test_runtime_authority_contract.cpp
+    src/tests/test_runtime_authority_unicode.cpp
 )
 target_link_libraries(ef_runtime_authority_contract_test PRIVATE
     ef_runtime_authority_contracts
@@ -888,6 +921,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(doctest)
 
+add_test(NAME pinned_dependency_diagnostics_patch
+    COMMAND "${Python_EXECUTABLE}" -B -m pytest -q --confcutdir=tests/architecture
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/build_system/test_pinned_dependency_diagnostics_patch.py"
+)
+set_tests_properties(pinned_dependency_diagnostics_patch PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" LABELS "qualification;release;build-system")
+
 # The terrain point candidate is tested against the actual provider without
 # pulling in kernel, Ground systems, bindings or the GPU compatibility provider.
 add_executable(ef_environment_terrain_point_test
@@ -905,6 +945,9 @@ set_tests_properties(environment_terrain_point PROPERTIES LABELS "fast;native")
 
 set(EF_TEST_SOURCES
     src/tests/test_main.cpp
+    src/tests/test_runtime_warning_contracts.cpp
+    src/tests/test_damage_intersection_bounds.cpp
+    src/tests/test_queue_reflection_offsets.cpp
     src/core/engine/testing/simulation_kernel_composition_test_access.cpp
     src/tests/test_simulation_kernel_smoke.cpp
     src/tests/test_components_basic.cpp
@@ -1177,6 +1220,10 @@ target_include_directories(ef_cuda_resident_full_window_test PRIVATE
 # CTest entries for all doctest suites plus focused structural-failure lanes.
 add_test(NAME ef_test_all COMMAND ef_test)
 set_tests_properties(ef_test_all PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+add_test(NAME native_warning_regressions COMMAND ef_test
+    --test-suite=runtime_warning_contracts,damage_intersection_bounds,queue_reflection_offsets)
+set_tests_properties(native_warning_regressions PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS "qualification;native;release")
 add_test(NAME structural_failure_state COMMAND ef_test --test-suite=structural_failure_state)
 add_test(NAME structural_failure_events COMMAND ef_test --test-suite=structural_failure_events)
 add_test(NAME structural_failure_break_modes COMMAND ef_test --test-suite=structural_failure_break_modes)
@@ -1273,6 +1320,7 @@ endif()
 
 set(EF_PROJECT_WARNING_TARGETS
     ef_runtime_contracts
+    ef_runtime_authority_contracts
     ef_composition
     ef_core
     ef_content
@@ -1292,6 +1340,7 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_test
     ef_environment_terrain_point_test
     ef_runtime_contracts_compile_test
+    ef_runtime_authority_contract_test
     ef_composition_lifecycle_test
     ef_backend_provider_migration_test
     ef_composition_evidence_test

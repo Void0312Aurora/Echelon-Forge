@@ -30,9 +30,6 @@ double normalize_angle(double angle) {
     return angle;
 }
 
-double to_degrees(double rad) {
-    return rad * 180.0 / std::numbers::pi_v<double>;
-}
 double to_radians(double deg) {
     return deg * std::numbers::pi_v<double> / 180.0;
 }
@@ -96,7 +93,7 @@ constexpr FbwProtectionMode get_fbw_protection_mode() noexcept {
 class DefaultControlModel : public IControlModel {
   public:
     void update(flecs::world /*world*/, flecs::entity entity, Velocity &velocity,
-                Transform &transform, const FlightModel &flight_model, double dt,
+                Transform &transform, const FlightModel & /*flight_model*/, double dt,
                 IEnvironmentModel *env_model) override {
 
         // --- 1. Get Inputs ---

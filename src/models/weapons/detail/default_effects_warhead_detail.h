@@ -540,14 +540,14 @@ estimate_warhead_mechanism_load(const Missile &missile, const Hitbox &target_sha
         const double rod_count = std::clamp(3.2 * mass_kg, 24.0, 96.0);
         const double rod_segment_mass_kg = std::clamp((0.42 * mass_kg) / rod_count, 0.035, 0.42);
 
-        const bool has_physics_warhead =
+        const bool has_physics_rod_warhead =
             std::isfinite(missile.warhead_profile.gurney_constant_mps) &&
             std::isfinite(missile.warhead_profile.explosive_mass_kg);
 
         double rod_velocity_mps;
         double cut_capacity_mm;
 
-        if (has_physics_warhead) {
+        if (has_physics_rod_warhead) {
             // Physics-based: weld-limited cap + striking velocity decay + cutting threshold
             rod_velocity_mps =
                 std::clamp(920.0 + 0.16 * closure, 450.0, 1150.0) * (0.50 + 0.50 * radius_quality);
@@ -1135,24 +1135,6 @@ std::string classify_closure_bucket(double closure_mps) {
 
 std::string classify_miss_distance_bucket(bool direct_structure_hit) {
     return direct_structure_hit ? "direct_hit" : "near_miss";
-}
-
-const AircraftVulnerabilityEvidenceRow *find_matching_vulnerability_evidence_row(
-    const AircraftVulnerabilityProfile &vulnerability, const std::string &family,
-    const std::string &aspect_bucket, const std::string &closure_bucket,
-    const std::string &miss_distance_bucket) {
-    if (!aircraft_vulnerability_has_calibrated_evidence(vulnerability)) {
-        return nullptr;
-    }
-    for (const AircraftVulnerabilityEvidenceRow &row : vulnerability.evidence_rows) {
-        if (row.weapon_family == family && row.aspect_bucket == aspect_bucket &&
-            row.closure_bucket == closure_bucket &&
-            row.miss_distance_bucket == miss_distance_bucket && row.component_name.empty() &&
-            row.component_system.empty() && row.component_redundancy_group_id.empty()) {
-            return &row;
-        }
-    }
-    return nullptr;
 }
 
 bool vulnerability_row_matches_component(const AircraftVulnerabilityEvidenceRow &row,

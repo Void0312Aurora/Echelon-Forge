@@ -222,33 +222,35 @@ void validate_request_value(const Json &request, ProjectionValidationResult &res
         add_issue(result, "projection.unsupported_schema_version", "$.schema_version",
                   "request schema version mismatch");
     }
-    string_field(request, "request_id", "$", result, true);
-    string_field(request, "request_version", "$", result, false, true);
+    // These validators append issues. Keep collecting independent failures; the
+    // caller derives validity from the complete issue list, not these booleans.
+    (void)string_field(request, "request_id", "$", result, true);
+    (void)string_field(request, "request_version", "$", result, false, true);
     if (request.contains("contract_versions") &&
         exact_object(request.at("contract_versions"), "$.contract_versions",
                      {"composition", "runtime", "content", "stage"}, result)) {
         for (const auto field : {"composition", "runtime", "content", "stage"}) {
-            string_field(request.at("contract_versions"), field, "$.contract_versions", result,
-                         false, true);
+            (void)string_field(request.at("contract_versions"), field, "$.contract_versions",
+                               result, false, true);
         }
     }
     if (request.contains("intent") &&
         exact_object(request.at("intent"), "$.intent",
                      {"simulation_id", "policy_id", "evaluation_id"}, result)) {
         for (const auto field : {"simulation_id", "policy_id", "evaluation_id"}) {
-            string_field(request.at("intent"), field, "$.intent", result, true);
+            (void)string_field(request.at("intent"), field, "$.intent", result, true);
         }
     }
     if (request.contains("requested_profile") &&
         exact_object(request.at("requested_profile"), "$.requested_profile",
                      {"profile_id", "profile_version"}, result)) {
-        string_field(request.at("requested_profile"), "profile_id", "$.requested_profile", result,
-                     true);
-        string_field(request.at("requested_profile"), "profile_version", "$.requested_profile",
-                     result, false, true);
+        (void)string_field(request.at("requested_profile"), "profile_id", "$.requested_profile",
+                           result, true);
+        (void)string_field(request.at("requested_profile"), "profile_version",
+                           "$.requested_profile", result, false, true);
     }
-    string_array(request, "required_capabilities", "$", result);
-    string_array(request, "required_policies", "$", result);
+    (void)string_array(request, "required_capabilities", "$", result);
+    (void)string_array(request, "required_policies", "$", result);
 }
 
 [[nodiscard]] std::string expected_owner(std::string_view category) {
@@ -262,8 +264,9 @@ void validate_request_value(const Json &request, ProjectionValidationResult &res
 }
 
 void validate_authority_value(const Json &authority, ProjectionValidationResult &result) {
-    string_field(authority, "registry_id", "$", result, true);
-    string_field(authority, "registry_version", "$", result, false, true);
+    // As with request fields, preserve every issue for the caller's final verdict.
+    (void)string_field(authority, "registry_id", "$", result, true);
+    (void)string_field(authority, "registry_version", "$", result, false, true);
     if (authority.at("registry_id") != std::string(kOwnerAuthorityRegistryId) ||
         authority.at("registry_version") != "1.0.0") {
         add_issue(result, "projection.authority_registry_mismatch", "$",
@@ -361,8 +364,8 @@ validate_runtime_composition_projection_json(std::string_view request_json,
         }
         validate_request_value(request, result);
         validate_authority_value(authority, result);
-        string_field(lock, "lock_id", "$", result, true);
-        string_field(lock, "lock_version", "$", result, false, true);
+        (void)string_field(lock, "lock_id", "$", result, true);
+        (void)string_field(lock, "lock_version", "$", result, false, true);
         if (!lock.at("contract_version").is_string() ||
             lock.at("contract_version") != std::string(kAdmittedCatalogLockContractVersion)) {
             add_issue(result, "projection.unsupported_contract_version", "$.contract_version",
