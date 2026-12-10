@@ -965,9 +965,9 @@ set(EF_TEST_SOURCES
 )
 
 # Compile the real release factory/service with the orchestration type unavailable.
-# This catches a kernel include, member, constructor argument or callback even if
-# the ordinary ef_core build would accept it. Only leaf dependencies are exposed;
-# no ef_core/ef_facade link can hide a callback dependency.
+# This catches an exact SimulationKernel include, member, constructor argument
+# or typed callback even if the ordinary ef_core build would accept it. It is a
+# compile boundary, not a link proof against erased callbacks or free helpers.
 add_library(ef_weapon_release_boundary OBJECT
     src/core/engine/simulation_kernel_services.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
