@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
-from tests.support.unit_database import station_for
+from python.content.unit_loadout import station_for
 
 
 ensure_repo_imports()

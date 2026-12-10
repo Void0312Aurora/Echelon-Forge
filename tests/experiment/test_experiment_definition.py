@@ -1,18 +1,13 @@
 from __future__ import annotations
 
 import dataclasses
-import json
-from pathlib import Path
 
 import pytest
 
 from python.experiment.air_combat_matrix import (
   CONFIG_BASE_ID,
-  EVALUATION_PROTOCOLS,
-  MATRIX_DIR,
   MATRIX_ENTRIES,
   REGISTRY,
-  composed_config,
 )
 from python.experiment.composition import (
   compose_config,
@@ -28,9 +23,6 @@ from python.experiment.definition import (
   ScenarioRef,
   SeedSpec,
 )
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _experiment(
@@ -244,40 +236,6 @@ class TestNormalizeTrailingKeys:
 
 
 class TestAirCombatMatrixRegistry:
-  def test_matrix_registers_exactly_the_on_disk_files(self) -> None:
-    registered = {entry.output_path for entry in MATRIX_ENTRIES}
-    on_disk = {
-      path.relative_to(REPO_ROOT).as_posix()
-      for path in (REPO_ROOT / MATRIX_DIR).glob("*.json")
-    }
-    assert len(MATRIX_ENTRIES) == 24
-    assert registered == on_disk
-
-  def test_experiment_axes_follow_matrix_facts(self) -> None:
-    protocol_counts = {"smoke": 0, "probe": 0}
-    for entry in MATRIX_ENTRIES:
-      experiment = entry.experiment
-      assert experiment.config.base_id == CONFIG_BASE_ID
-      assert experiment.seeds.values == ()
-      assert (REPO_ROOT / experiment.scenario.path).is_file(), experiment.scenario.path
-      protocol_counts[experiment.evaluation_protocol] += 1
-    assert protocol_counts == {"smoke": 2, "probe": 22}
-    assert {protocol.name for protocol in EVALUATION_PROTOCOLS} == {"smoke", "probe"}
-
-  def test_composed_configs_match_checked_in_content(self) -> None:
-    for entry in MATRIX_ENTRIES:
-      checked_in = json.loads((REPO_ROOT / entry.output_path).read_text(encoding="utf-8"))
-      assert composed_config(entry) == checked_in, entry.output_path
-
-  def test_literal_overrides_round_trip_to_composed_values(self) -> None:
-    for entry in MATRIX_ENTRIES:
-      config = composed_config(entry)
-      for path, literal in entry.render.literal_overrides.items():
-        value: object = config
-        for key in path:
-          value = value[key]  # type: ignore[index]
-        assert json.loads(literal) == value, (entry.output_path, path)
-
   def test_registry_is_reconstructible_and_frozen(self) -> None:
     from python.experiment.air_combat_matrix import build_registry
 

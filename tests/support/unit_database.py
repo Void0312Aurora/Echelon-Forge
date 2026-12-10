@@ -20,24 +20,7 @@ from python.content.unit_loadout import (
   DEFAULT_DATABASE_ROOT,
   find_unit_record,
   iter_unit_records,
-  station_for,
-  station_stores,
-  stations_carrying,
 )
-
-
-__all__ = [
-  "DEFAULT_DATABASE_ROOT",
-  "patched_database",
-  "station_for",
-  "station_stores",
-  "stations_carrying",
-  "unit_record",
-]
-
-
-def unit_record(name: str, *, root: Path = DEFAULT_DATABASE_ROOT) -> dict[str, Any]:
-  return find_unit_record(name, root=root)[1]
 
 
 @contextmanager
