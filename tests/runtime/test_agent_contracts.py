@@ -4,7 +4,6 @@ import pytest
 
 from python.tasking_contracts.common.agent_contracts import (
   ADAPTER_PROJECTION,
-  ALLOWED_MERGE_POLICIES,
   DIAGNOSTICS_ONLY,
   LAW14_MAINTAINED_READ_LABEL_ALLOWLIST,
   MAINTAINED,
@@ -26,28 +25,30 @@ from python.tasking_contracts.common.agent_contracts import (
   roster_slot_role,
   single_agent_role,
 )
-from python.tasking_contracts.common.agency_registry import MERGE_POLICIES
 
 
-def test_merge_policy_vocabulary_is_owned_by_the_agency_registry():
-  """I53 P1-1 mechanical convergence: the allowed merge-policy *set* is the T9
-  registry tuple (identity, not a copy), and each named local constant pins its
-  exact registry member by name+position so neither side can drift silently."""
-  assert ALLOWED_MERGE_POLICIES is MERGE_POLICIES
-  assert isinstance(ALLOWED_MERGE_POLICIES, tuple)
-  assert all(type(policy) is str for policy in ALLOWED_MERGE_POLICIES)
-  assert (
-    MERGE_LAST_WRITE_WINS,
-    MERGE_PRIORITY_OVERRIDE,
-    MERGE_REJECT_ON_CONFLICT,
-    MERGE_BY_FIELD,
-    MERGE_APPEND_ONLY,
-  ) == MERGE_POLICIES
-  assert MERGE_LAST_WRITE_WINS == "last_write_wins"
-  assert MERGE_PRIORITY_OVERRIDE == "priority_override"
-  assert MERGE_REJECT_ON_CONFLICT == "reject_on_conflict"
-  assert MERGE_BY_FIELD == "merge_by_field"
-  assert MERGE_APPEND_ONLY == "append_only"
+def test_intents_accept_public_merge_policy_values():
+  role = single_agent_role(
+    agent_id=1,
+    information_state_source=observation_provenance(OBS_AGENT_OBSERVATION_ADAPTER_PROJECTION),
+    maintained_status=ADAPTER_PROJECTION,
+  )
+  for policy, spelling in (
+    (MERGE_LAST_WRITE_WINS, "last_write_wins"),
+    (MERGE_PRIORITY_OVERRIDE, "priority_override"),
+    (MERGE_REJECT_ON_CONFLICT, "reject_on_conflict"),
+    (MERGE_BY_FIELD, "merge_by_field"),
+    (MERGE_APPEND_ONLY, "append_only"),
+  ):
+    assert policy == spelling
+    action = ActionIntent(
+      role=role, payload=object(), merge_policy=policy, maintained_status=ADAPTER_PROJECTION,
+    )
+    coordination = CoordinationIntent(
+      role=role, merge_policy=policy, maintained_status=ADAPTER_PROJECTION,
+    )
+    assert action.as_dict()["merge_policy"] == spelling
+    assert coordination.as_dict()["merge_policy"] == spelling
 
 
 def test_observation_provenance_labels_classify_boundaries():
