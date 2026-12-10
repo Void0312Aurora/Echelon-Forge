@@ -964,7 +964,31 @@ set(EF_TEST_SOURCES
     src/tests/test_ground_direct_fire_line_of_sight.cpp
 )
 
+# Compile the real release factory/service with the orchestration type unavailable.
+# This catches a kernel include, member, constructor argument or callback even if
+# the ordinary ef_core build would accept it. Only leaf dependencies are exposed;
+# no ef_core/ef_facade link can hide a callback dependency.
+add_library(ef_weapon_release_boundary OBJECT
+    src/core/engine/simulation_kernel_services.cpp
+    src/core/engine/simulation_kernel_weapon_release_service.cpp
+)
+target_include_directories(ef_weapon_release_boundary PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ef_weapon_release_boundary PRIVATE
+    flecs::flecs
+    spdlog::spdlog
+    nlohmann_json::nlohmann_json
+)
+set(release_boundary_header
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/tests/weapon_release_kernel_dependency_fence.h")
+if (MSVC)
+    target_compile_options(ef_weapon_release_boundary PRIVATE "/FI${release_boundary_header}")
+else()
+    target_compile_options(ef_weapon_release_boundary PRIVATE -include "${release_boundary_header}")
+endif()
+
 add_executable(ef_test ${EF_TEST_SOURCES})
+# Existing Linux and Windows native-suite builds must also compile this fence.
+add_dependencies(ef_test ef_weapon_release_boundary)
 # Compile the private rollback implementation only into test-enabled ef_core.
 # The public provider header and SimulationKernel API expose no callable seam.
 set_property(
