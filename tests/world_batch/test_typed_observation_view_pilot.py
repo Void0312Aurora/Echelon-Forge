@@ -314,7 +314,7 @@ def test_c20_post_launch_assessment_forwards_the_live_declared_view_reader(
     assessment_module = env._run_air_combat_post_launch_assessment.__module__
 
     def checked_vector(*args, **kwargs):
-        assert kwargs["own_ship_field_reader"] is provider
+        assert kwargs.get("own_ship_field_reader") is provider
         assert kwargs["observation_view_spec"] is env._runtime_adapter.typed_observation_view_spec
         return vec_env_support._execution_instrument_vector(*args, **kwargs)
 
