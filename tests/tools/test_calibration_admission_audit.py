@@ -243,24 +243,37 @@ def test_cli_writes_retained_report(tmp_path: Path) -> None:
     report_path = tmp_path / "report.json"
     manifest_path.write_text(json.dumps(_manifest(record)), encoding="utf-8")
 
-    subprocess.run(
-        [
-            sys.executable,
-            "tools/diagnostics/calibration_admission_audit.py",
-            "--manifest_json",
-            str(manifest_path),
-            "--json_out",
-            str(report_path),
-            "--report_surface",
-            "unit_test_retained_artifact",
-        ],
+    command = [
+        sys.executable,
+        "tools/diagnostics/calibration_admission_audit.py",
+        "--manifest_json",
+        str(manifest_path),
+        "--report_surface",
+        "unit_test_retained_artifact",
+    ]
+    plain = subprocess.run(
+        [*command, "--json_out", str(report_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    enveloped = subprocess.run(
+        [*command, "--report-envelope"],
+        capture_output=True,
+        text=True,
         check=True,
     )
 
     report = read_json(report_path)
+    assert plain.stdout == ""
+    assert "envelope_schema_version" not in report
     assert report["report_surface"] == "unit_test_retained_artifact"
     assert report["decision_counts"]["blocked"] == 1
     assert report["decision_counts"]["admitted"] == 0
+    envelope = json.loads(enveloped.stdout)
+    assert envelope["tool_id"] == "tools.diagnostics.calibration_admission_audit"
+    assert envelope["envelope_schema_version"] == "1"
+    assert envelope["payload"] == report
 
 
 def test_current_repository_manifest_remains_fail_closed() -> None:

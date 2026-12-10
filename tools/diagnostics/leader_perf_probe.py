@@ -8,9 +8,6 @@ import sys
 import time
 
 import numpy as np
-import torch
-from stable_baselines3.common.env_util import make_vec_env
-from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 
 _REPO_ROOT_HINT = os.path.dirname(os.path.abspath(__file__))
@@ -18,11 +15,8 @@ _REPO_ROOT_HINT = os.path.dirname(_REPO_ROOT_HINT)
 _REPO_ROOT_HINT = os.path.dirname(_REPO_ROOT_HINT)
 if _REPO_ROOT_HINT not in sys.path:
     sys.path.insert(0, _REPO_ROOT_HINT)
-from gym_envs.leader_env import LeaderTrainingEnv  # noqa: E402
-from python.rl.runtime.shared_memory_vec_env import SharedMemorySubprocVecEnv  # noqa: E402
 from python.runtime_bootstrap import configure_sim_log_level, ensure_repo_imports  # noqa: E402
 
-ensure_repo_imports()
 from tools.diagnostics.common import (  # noqa: E402
     add_model_load_args,
     add_probe_run_args,
@@ -140,6 +134,15 @@ def parse_args():
 
 def main():
     args = parse_args()
+    ensure_repo_imports()
+
+    import torch
+    from stable_baselines3.common.env_util import make_vec_env
+    from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
+
+    from gym_envs.leader_env import LeaderTrainingEnv
+    from python.rl.runtime.shared_memory_vec_env import SharedMemorySubprocVecEnv
+
     configure_sim_log_level(args.sim_log_level)
 
     scenario_path = os.path.abspath(args.scenario)

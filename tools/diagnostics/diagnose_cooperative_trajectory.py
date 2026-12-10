@@ -19,10 +19,6 @@ import os
 import sys
 from typing import Any, Callable
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 
 _REPO_ROOT_HINT = os.path.dirname(os.path.abspath(__file__))
@@ -30,32 +26,12 @@ _REPO_ROOT_HINT = os.path.dirname(_REPO_ROOT_HINT)
 _REPO_ROOT_HINT = os.path.dirname(_REPO_ROOT_HINT)
 if _REPO_ROOT_HINT not in sys.path:
     sys.path.insert(0, _REPO_ROOT_HINT)
-from python.runtime_bootstrap import ensure_repo_imports
+from python.runtime_bootstrap import configure_repo_imports, ensure_repo_imports
 
-REPO_ROOT = ensure_repo_imports()
+REPO_ROOT = configure_repo_imports(require_local=False)
 os.chdir(REPO_ROOT)
 
-from python.simulation import create_cooperative_backend
-from tools.diagnostics.common import add_model_load_args, add_probe_run_args
-from tools.diagnostics.cooperative_trajectory_base import (
-    SLOT_COLORS,
-    apply_curriculum_stage,
-    array_head,
-    clearance_segments,
-    cooperative_action_wrapper_kwargs,
-    first_step,
-    load_json_config,
-    load_policy_cpu,
-    make_env_settings,
-    mission_status_list,
-    pick_runway_beacon,
-    plot_clearance_trace,
-    plot_scalar_trace,
-    runway_outline,
-    run_episode,
-    success_from_mission_status,
-    to_jsonable,
-)
+from tools.diagnostics.common import add_model_load_args, add_probe_run_args, load_json_config
 
 
 TASK_TAKEOFF = "takeoff"
@@ -88,6 +64,12 @@ def _capture_takeoff_sample(
     reward: float | None,
     info: dict[str, Any] | None,
 ) -> dict[str, Any]:
+    from tools.diagnostics.cooperative_trajectory_base import (
+        array_head,
+        mission_status_list,
+        success_from_mission_status,
+    )
+
     loader = slot_state.loader
     truth = slot_state.last_truth
     inst = slot_state.last_inst
@@ -162,6 +144,12 @@ def _capture_takeoff_to_cruise_sample(
     reward: float | None,
     info: dict[str, Any] | None,
 ) -> dict[str, Any]:
+    from tools.diagnostics.cooperative_trajectory_base import (
+        array_head,
+        mission_status_list,
+        success_from_mission_status,
+    )
+
     loader = slot_state.loader
     truth = slot_state.last_truth
     inst = slot_state.last_inst
@@ -208,6 +196,13 @@ def _capture_takeoff_to_cruise_sample(
 
 
 def _build_takeoff_slot_summary(slot_meta: dict[str, Any], samples: list[dict[str, Any]], final_info: dict[str, Any]) -> dict[str, Any]:
+    from tools.diagnostics.cooperative_trajectory_base import (
+        clearance_segments,
+        first_step,
+        mission_status_list,
+        success_from_mission_status,
+    )
+
     final_sample = samples[-1]
     mission_status = mission_status_list(final_info)
     episode = final_info.get("episode", {}) if isinstance(final_info.get("episode", {}), dict) else {}
@@ -255,6 +250,13 @@ def _build_takeoff_to_cruise_slot_summary(
     samples: list[dict[str, Any]],
     final_info: dict[str, Any],
 ) -> dict[str, Any]:
+    from tools.diagnostics.cooperative_trajectory_base import (
+        clearance_segments,
+        first_step,
+        mission_status_list,
+        success_from_mission_status,
+    )
+
     mission_status = mission_status_list(final_info)
     episode = final_info.get("episode", {}) if isinstance(final_info.get("episode", {}), dict) else {}
     return {
@@ -293,6 +295,8 @@ def _plot_ground_track(
     *,
     mark_liftoff: bool,
 ) -> None:
+    from tools.diagnostics.cooperative_trajectory_base import SLOT_COLORS, first_step, runway_outline
+
     for slot_index, samples in enumerate(traces):
         color = SLOT_COLORS[slot_index % len(SLOT_COLORS)]
         x = np.asarray([sample["x_m"] for sample in samples], dtype=np.float64)
@@ -322,6 +326,8 @@ def _plot_ground_track(
 
 
 def _plot_waypoint_trace(ax, traces: list[list[dict[str, Any]]], slot_meta: list[dict[str, Any]]) -> None:
+    from tools.diagnostics.cooperative_trajectory_base import SLOT_COLORS
+
     ax2 = ax.twinx()
     for slot_index, samples in enumerate(traces):
         color = SLOT_COLORS[slot_index % len(SLOT_COLORS)]
@@ -371,6 +377,13 @@ def _save_plot(
     summary: dict[str, Any],
     output_path: str,
 ) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from tools.diagnostics.cooperative_trajectory_base import plot_clearance_trace, plot_scalar_trace
+
     if task == TASK_TAKEOFF:
         fig, axes = plt.subplots(2, 2, figsize=(15, 10), constrained_layout=True)
         _plot_ground_track(axes[0, 0], traces, slot_meta, runway_beacon, mark_liftoff=True)
@@ -466,9 +479,21 @@ def main() -> int:
     parser.add_argument("--max_world_steps", type=int, default=None)
     parser.add_argument("--output", required=True, help="PNG output path")
     args = parser.parse_args()
+    ensure_repo_imports()
 
     if bool(args.scripted) == bool(args.model):
         raise ValueError("choose exactly one of --model or --scripted")
+
+    from python.simulation import create_cooperative_backend
+    from tools.diagnostics.cooperative_trajectory_base import (
+        apply_curriculum_stage,
+        cooperative_action_wrapper_kwargs,
+        load_policy_cpu,
+        make_env_settings,
+        pick_runway_beacon,
+        run_episode,
+        to_jsonable,
+    )
 
     task = str(args.task)
     if task == TASK_TAKEOFF:

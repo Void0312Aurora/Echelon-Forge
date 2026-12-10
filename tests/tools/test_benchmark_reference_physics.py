@@ -32,32 +32,29 @@ def git_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(tmp_path, "add", "source.txt", ".gitignore")
     _git(
         tmp_path,
-        "-c",
-        "user.name=Benchmark Test",
-        "-c",
-        "user.email=benchmark@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "--quiet",
-        "-m",
-        "fixture",
+        "-c", "user.name=Benchmark Test",
+        "-c", "user.email=benchmark@example.invalid",
+        "-c", "commit.gpgsign=false",
+        "commit", "--quiet", "-m", "fixture",
     )
     monkeypatch.setattr(benchmark, "ROOT", tmp_path)
     return tmp_path
 
 
 def test_git_worktree_status_clean_ignores_ignored_files(git_repo: Path) -> None:
+    assert benchmark.git_revision()
+    assert benchmark.git_worktree_status() == "clean"
     (git_repo / "ignored").mkdir()
     (git_repo / "ignored" / "build.bin").write_bytes(b"not tracked")
 
-    assert benchmark.git_revision()
     assert benchmark.git_worktree_status() == "clean"
 
 
 @pytest.mark.parametrize("change", ["tracked", "staged", "untracked"])
 def test_git_worktree_status_dirty(git_repo: Path, change: str) -> None:
     revision = benchmark.git_revision()
+    assert revision
+    assert benchmark.git_worktree_status() == "clean"
     path = git_repo / ("new.txt" if change == "untracked" else "source.txt")
     path.write_bytes(b"changed\n")
     if change == "staged":
