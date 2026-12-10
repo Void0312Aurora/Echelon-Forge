@@ -215,6 +215,33 @@ def test_calibration_cli_consumes_default_report_surface_and_json_output(tmp_pat
     assert payload["report_surface"] == "standalone_retained_diagnostics_artifact"
 
 
+@pytest.mark.parametrize("mode", ["single", "cooperative"])
+def test_policy_cli_parse_args_preserves_run_defaults(mode: str) -> None:
+    """Both policy consumers receive the intended run defaults and inputs."""
+
+    from tools.eval.policy_execution_eval import parse_args
+
+    args = parse_args(
+        [
+            "--mode",
+            mode,
+            "--scenario",
+            "scenario.json",
+            "--train_config",
+            "train.json",
+            "--model",
+            "model.zip",
+        ]
+    )
+
+    assert args.mode == mode
+    assert args.scenario == "scenario.json"
+    assert args.train_config == "train.json"
+    assert args.model == "model.zip"
+    assert args.episodes == 8
+    assert args.seed == 0
+
+
 def test_task_cli_delivers_consumed_defaults_and_alias_to_real_dispatch_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
     """The executable entrypoint passes defaults/aliases into its consumer."""
 
