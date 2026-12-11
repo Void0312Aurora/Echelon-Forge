@@ -81,7 +81,7 @@ TEST_SUITE("runtime_authority_contract") {
         }
     }
 
-    TEST_CASE("native executes the P5-A closed resolved execution plan") {
+    TEST_CASE("native executes the closed resolved execution plan") {
         std::ifstream input(
             std::string(EF_SOURCE_ROOT) +
             "/tests/architecture/composition/fixtures/default_resolved_execution_plan.v1.json");
@@ -92,7 +92,7 @@ TEST_SUITE("runtime_authority_contract") {
         CHECK(result.valid);
     }
 
-    TEST_CASE("native rejects a P5-A owner-join substitution") {
+    TEST_CASE("native rejects a resolved execution plan owner-join substitution") {
         std::ifstream input(
             std::string(EF_SOURCE_ROOT) +
             "/tests/architecture/composition/fixtures/default_resolved_execution_plan.v1.json");
@@ -111,7 +111,7 @@ TEST_SUITE("runtime_authority_contract") {
         CHECK(result.code == "plan.owner_inputs");
     }
 
-    TEST_CASE("native rejects P5-A provider and resolver drift") {
+    TEST_CASE("native rejects resolved execution plan provider and resolver drift") {
         std::ifstream input(
             std::string(EF_SOURCE_ROOT) +
             "/tests/architecture/composition/fixtures/default_resolved_execution_plan.v1.json");

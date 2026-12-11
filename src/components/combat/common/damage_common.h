@@ -8,7 +8,7 @@
 #include <vector>
 
 inline constexpr std::string_view kDefaultStructuralTopologyProfile = "default_shared_spar_v1";
-inline constexpr std::string_view kTgP7SplitSurfaceTopologyProfile = "tg_p7_split_surface_v1";
+inline constexpr std::string_view kSplitSurfaceTopologyProfile = "tg_p7_split_surface_v1";
 
 struct DamageComponentDependency {
     std::string system;

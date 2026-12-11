@@ -1,11 +1,11 @@
-"""P5-A closed resolved execution-plan contract.
+"""Closed resolved execution-plan contract.
 
 The legacy resolved manifest remains an input-only compatibility artifact.  A
 closed plan records every owner-derived join needed to admit execution so a
 consumer cannot silently select a different request, catalog lock, profile
 projection, backend request, or manifest.  This module is intentionally a
-pure contract/compiler helper; durable storage and production cutover remain
-P5-B/P5-D responsibilities.
+pure contract/compiler helper; durable storage and production cutover are handled
+by the runtime artifact ledger and activation owners.
 """
 
 from __future__ import annotations

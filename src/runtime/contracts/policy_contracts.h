@@ -424,10 +424,9 @@ action_intent_packet_matches_action_interface(const ActionIntentPacket &intent,
 [[nodiscard]] inline AgentRoleAuthorizationResult
 authorize_maintained_action_intent(const AgentRole &role, const ActionIntentPacket &intent) {
     if (!agent_role_has_maintained_authority_shape(role)) {
-        return {false,
-                "WP12-B maintained AgentRole authority slice requires role, authority scope, "
-                "maintained information source, decision model ref, and action interface. "
-                "This is not full Agency Graph runtime dispatch."};
+        return {false, "maintained AgentRole authority slice requires role, authority scope, "
+                       "maintained information source, decision model ref, and action interface. "
+                       "This is not full Agency Graph runtime dispatch."};
     }
 
     if (!agent_role_action_interface_matches_authority_scope(role)) {
@@ -445,10 +444,9 @@ authorize_maintained_action_intent(const AgentRole &role, const ActionIntentPack
 authorize_maintained_coordination_intent(const AgentRole &role,
                                          const CoordinationIntentPacket &intent) {
     if (!agent_role_has_maintained_authority_shape(role)) {
-        return {false,
-                "WP12-B maintained AgentRole authority slice requires role, authority scope, "
-                "maintained information source, decision model ref, and action interface. "
-                "This is not full Agency Graph runtime dispatch."};
+        return {false, "maintained AgentRole authority slice requires role, authority scope, "
+                       "maintained information source, decision model ref, and action interface. "
+                       "This is not full Agency Graph runtime dispatch."};
     }
 
     if (!agent_role_action_interface_matches_authority_scope(role)) {

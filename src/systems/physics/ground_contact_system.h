@@ -15,7 +15,7 @@
 #include "components/physics/control_law.h" // For ControlLawState (FBW filtered inputs)
 #include "core/interfaces/engagement_event_recorder.h"
 #include "core/interfaces/environment_model.h"
-#include "systems/combat/mlf8_lifecycle_events.h"
+#include "systems/combat/ground_lifecycle_events.h"
 #include "systems/physics/ground_contact_solver.h"
 
 namespace {
@@ -101,7 +101,7 @@ inline double canonicalize_environment_scalar(double value) {
 inline void record_terminal_wreck_lifecycle(flecs::entity entity,
                                             IEngagementEventRecorder *recorder,
                                             GroundImpactLifecycle lifecycle, double source_time_s) {
-    mlf8_lifecycle::record_terminal_wreck_lifecycle(entity, recorder, lifecycle, source_time_s);
+    ground_lifecycle::record_terminal_wreck_lifecycle(entity, recorder, lifecycle, source_time_s);
 }
 
 // Gear pitch law: spring beyond the free rotation attitude plus damping outside the deadband.
@@ -304,7 +304,7 @@ inline void register_ground_contact_system(flecs::world &ecs) {
                         ground[i].lifecycle = severe_impact ? GroundImpactLifecycle::CrashedWreck
                                                             : GroundImpactLifecycle::LandedAirframe;
                         if (ground[i].lifecycle != prior_lifecycle &&
-                            mlf8_lifecycle::is_terminal_wreck_lifecycle(ground[i].lifecycle)) {
+                            ground_lifecycle::is_terminal_wreck_lifecycle(ground[i].lifecycle)) {
                             record_terminal_wreck_lifecycle(entity, recorder, ground[i].lifecycle,
                                                             current_time);
                         }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate and validate the host-neutral simulation composition contract.
 
-This module is the P1-B executable specification.  It owns schema generation,
+This module is the composition executable specification.  It owns schema generation,
 normalization, stable diagnostics, deterministic dependency ordering, and the
 default pre-migration compatibility fixture.  It does not construct runtime
 providers or execute simulation stages.

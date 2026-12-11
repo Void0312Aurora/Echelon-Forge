@@ -34,7 +34,8 @@ ReplayLaneResult run_cpu_reference(const ReplayTrace &trace) {
     using namespace runtime::cuda_resident::replay;
     if (trace.windows.size() != 1 ||
         trace.seeds.size() != kCudaResidentFlightDynamicsFirstExpected.size()) {
-        throw std::invalid_argument("RB8 fixed CPU oracle owns exactly one two-world window");
+        throw std::invalid_argument(
+            "fixed-air CPU replay oracle owns exactly one two-world window");
     }
     const std::vector<std::uint64_t> entity_ids(trace.seeds.size(), fixed_air_fixture_entity_id(0));
 
@@ -88,7 +89,7 @@ ReplayLaneResult run_cuda_resident(const ReplayTrace &trace) {
             },
     });
     if (setup.entity_ids.size() != trace.seeds.size()) {
-        throw std::runtime_error("RB8 CUDA setup cardinality mismatch");
+        throw std::runtime_error("CUDA replay setup cardinality mismatch");
     }
 
     ReplayLaneResult result{
@@ -130,7 +131,7 @@ ReplayLaneResult run_cuda_resident(const ReplayTrace &trace) {
 ReplayTrace make_trace() {
     using namespace runtime::cuda_resident;
     ReplayTrace trace{
-        .run_id = "rb8.fixed_air.replay.001",
+        .run_id = "fixed_air.replay.001",
         .seeds = {101, 202},
         .time_steps = {0.05, 0.125},
     };
@@ -138,7 +139,7 @@ ReplayTrace make_trace() {
         trace.spawns.push_back({
             .world_index = world,
             .type_name = std::string(kFixedAirFixtureTypeName),
-            .entity_name = "RB8Replay" + std::to_string(world),
+            .entity_name = "FixedAirReplay" + std::to_string(world),
             .is_agent = true,
             .x = 1000.0 + static_cast<double>(world) * 100.0,
             .y = -50.0 * static_cast<double>(world),
@@ -153,7 +154,7 @@ ReplayTrace make_trace() {
     }
     for (std::size_t window = 0; window < 1; ++window) {
         runtime::cuda_resident::replay::ReplayActionWindow actions{
-            .request_id = "rb8.window." + std::to_string(window),
+            .request_id = "fixed_air.window." + std::to_string(window),
         };
         for (std::size_t world = 0; world < trace.seeds.size(); ++world) {
             PilotAction action{};

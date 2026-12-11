@@ -1,4 +1,4 @@
-"""P5-A runtime composition evidence and strict comparison contract.
+"""Runtime composition evidence and strict comparison contract.
 
 The static identity bundle is derived from already accepted request, lock,
 profile-projection, resolved-manifest, backend-provider, and native executable

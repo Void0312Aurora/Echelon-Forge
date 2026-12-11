@@ -327,7 +327,7 @@ validate_resolved_platform_spawn_plan_structure(const ResolvedPlatformSpawnPlan 
     }
     if (!is_known_platform_spawn_request_kind(plan.source_request_kind)) {
         result.reject(std::string(kResolvedPlatformSpawnPlanRejectionUnsupportedSourceRequestKind));
-        result.add_error("source_request_kind is outside the maintained WP14-A vocabulary");
+        result.add_error("source_request_kind is outside the maintained platform spawn vocabulary");
         return result;
     }
     if (is_blank(plan.source_type_name)) {
@@ -373,7 +373,8 @@ validate_resolved_platform_spawn_plan_structure(const ResolvedPlatformSpawnPlan 
     if (!is_known_platform_materialization_strategy(plan.materialization_strategy)) {
         result.reject(
             std::string(kResolvedPlatformSpawnPlanRejectionUnsupportedMaterializationStrategy));
-        result.add_error("materialization_strategy is outside the maintained WP14-A vocabulary");
+        result.add_error(
+            "materialization_strategy is outside the maintained platform spawn vocabulary");
         return result;
     }
     if (is_blank(plan.template_evidence_ref)) {

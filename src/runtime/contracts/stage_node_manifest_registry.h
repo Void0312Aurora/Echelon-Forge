@@ -128,7 +128,7 @@ validate_stage_node_manifest(const StageNodeManifest &manifest) {
         result.add_error("owner_module is required");
     }
     if (manifest.input_packets.empty()) {
-        result.add_error("input_packets is required for the WP10 slice");
+        result.add_error("input_packets is required for a stage node manifest");
     }
     if (manifest.output_packets.empty()) {
         result.add_error("output_packets is required");

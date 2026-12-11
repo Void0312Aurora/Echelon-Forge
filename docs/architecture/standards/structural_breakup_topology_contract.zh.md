@@ -20,7 +20,7 @@ Last verified: `2026-10-10`
 - `tg_p7_split_surface_v1` 只有在八个 split receiver 全部存在时才准入：三个发动机
   分段、四个翼梁分段以及翼梁承力贯穿分段。
 - 已声明 TG-P7 profile 但 receiver 不完整时，状态明确记为
-  `TgP7IncompleteFallback`，并使用默认共享翼梁路径。
+  `IncompleteSplitSurfaceFallback`，并使用默认共享翼梁路径。
 - 未知 profile 标识符由 unit-definition loader 拒绝；直接构造的运行时未知 profile
   则 fail-closed 到默认路径。
 

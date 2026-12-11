@@ -1670,7 +1670,7 @@ bool parse_damage_model_json_fields(
             def.damage_model.structural_topology_profile = profile.get<std::string>();
         }
         if (def.damage_model.structural_topology_profile != kDefaultStructuralTopologyProfile &&
-            def.damage_model.structural_topology_profile != kTgP7SplitSurfaceTopologyProfile) {
+            def.damage_model.structural_topology_profile != kSplitSurfaceTopologyProfile) {
             if (error) {
                 *error = "unknown damage_model.structural_topology_profile: " +
                          def.damage_model.structural_topology_profile;

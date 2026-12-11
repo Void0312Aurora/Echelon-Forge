@@ -99,7 +99,7 @@ struct DiagnosticsLegacyEntityLease {
 
 inline DiagnosticsLegacyEntityLease
 diagnostics_legacy_binding_entity_quarantine_lookup(SimulationKernel &self, uint64_t entity_id) {
-    // WP22-R3 quarantine marker: raw entity binding access must stay localized
+    // Binding quarantine: raw entity binding access must stay localized
     // to diagnostics/legacy helpers while the lease keeps that access valid.
     auto world_lease = self.acquire_world_lease();
     auto entity = world_lease.world().entity(entity_id);

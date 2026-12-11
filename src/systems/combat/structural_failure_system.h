@@ -16,7 +16,7 @@
 #include "components/combat/structural_failure.h"
 #include "components/systems/logistics.h"
 #include "core/interfaces/engagement_event_recorder.h"
-#include "systems/combat/mlf8_lifecycle_events.h"
+#include "systems/combat/ground_lifecycle_events.h"
 
 namespace structural_failure {
 
@@ -51,8 +51,8 @@ inline double structural_near_field_mode_loss(std::string_view mode, double seve
 
 enum class StructuralTopologyAdmission : std::uint8_t {
     DefaultSharedSpar,
-    TgP7SplitSurface,
-    TgP7IncompleteFallback,
+    SplitSurface,
+    IncompleteSplitSurfaceFallback,
     UnknownFallback,
 };
 
@@ -68,7 +68,7 @@ structural_topology_admission(const ComponentDamageState &component_damage) {
     if (component_damage.structural_topology_profile == kDefaultStructuralTopologyProfile) {
         return StructuralTopologyAdmission::DefaultSharedSpar;
     }
-    if (component_damage.structural_topology_profile != kTgP7SplitSurfaceTopologyProfile) {
+    if (component_damage.structural_topology_profile != kSplitSurfaceTopologyProfile) {
         return StructuralTopologyAdmission::UnknownFallback;
     }
     const bool complete =
@@ -76,13 +76,13 @@ structural_topology_admission(const ComponentDamageState &component_damage) {
             return component_damage.component_integrity.find(std::string(name)) !=
                    component_damage.component_integrity.end();
         });
-    return complete ? StructuralTopologyAdmission::TgP7SplitSurface
-                    : StructuralTopologyAdmission::TgP7IncompleteFallback;
+    return complete ? StructuralTopologyAdmission::SplitSurface
+                    : StructuralTopologyAdmission::IncompleteSplitSurfaceFallback;
 }
 
-inline bool has_tg_p7_split_surface(const ComponentDamageState &component_damage) {
+inline bool has_split_surface_topology(const ComponentDamageState &component_damage) {
     return structural_topology_admission(component_damage) ==
-           StructuralTopologyAdmission::TgP7SplitSurface;
+           StructuralTopologyAdmission::SplitSurface;
 }
 
 inline bool component_failed_at(const ComponentDamageState &component_damage, std::string_view name,
@@ -314,10 +314,10 @@ inline bool stabilator_structural_detachment_at(const ComponentDamageState &comp
 inline StructuralBreakupState
 evaluate_structural_breakup_state(const ComponentDamageState &component_damage,
                                   const StructuralBreakupState &prior = StructuralBreakupState{}) {
-    const bool tg_p7 = has_tg_p7_split_surface(component_damage);
+    const bool split_surface_topology = has_split_surface_topology(component_damage);
     std::uint32_t newly_failed_groups = 0;
 
-    if (tg_p7) {
+    if (split_surface_topology) {
         constexpr double kWingNearFieldCumulativeLossThreshold = 0.20;
         constexpr double kWingNearFieldComponentLossThreshold = 0.05;
         constexpr std::uint32_t kWingNearFieldMinimumComponentCount = 2;
@@ -596,8 +596,8 @@ inline void register_structural_failure_system(flecs::world &ecs) {
                     entity.set<StructuralBreakupState>(next);
                     const GroundState *ground = entity.get<GroundState>();
                     if (recorder && last_event_id != 0 && ground &&
-                        mlf8_lifecycle::is_terminal_wreck_lifecycle(ground->lifecycle)) {
-                        mlf8_lifecycle::record_terminal_wreck_lifecycle_for_event(
+                        ground_lifecycle::is_terminal_wreck_lifecycle(ground->lifecycle)) {
+                        ground_lifecycle::record_terminal_wreck_lifecycle_for_event(
                             entity, recorder, ground->lifecycle, current_time, last_event_id);
                     }
                 }

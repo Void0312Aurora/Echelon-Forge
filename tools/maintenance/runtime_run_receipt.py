@@ -1,4 +1,4 @@
-"""Versioned native-owned RunReceipt contract for the P5-B durable ledger."""
+"""Versioned native-owned RunReceipt contract for the durable runtime artifact ledger."""
 
 from __future__ import annotations
 

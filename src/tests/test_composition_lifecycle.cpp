@@ -516,8 +516,7 @@ composition::CompositionRuntime realize(contracts::ResolvedSimulationComposition
 
 TEST_SUITE("composition_lifecycle") {
 
-    TEST_CASE(
-        "native P2-C0 projection revalidation reproduces request lock and authority fixtures") {
+    TEST_CASE("native projection revalidation reproduces request lock and authority fixtures") {
         const std::string request_path = std::string(EF_SOURCE_ROOT) +
                                          "/tests/architecture/composition/fixtures/"
                                          "default_runtime_composition_request.v1.json";
@@ -613,7 +612,7 @@ TEST_SUITE("composition_lifecycle") {
             [](const auto &issue) { return issue.code == "projection.invalid_version"; }));
     }
 
-    TEST_CASE("native JSON ingestion reproduces the frozen P1-B resolved fixture") {
+    TEST_CASE("native JSON ingestion reproduces the frozen resolved composition fixture") {
         const std::string requested_fixture_path = std::string(EF_SOURCE_ROOT) +
                                                    "/tests/architecture/composition/fixtures/"
                                                    "default_compatibility_manifest.requested.json";

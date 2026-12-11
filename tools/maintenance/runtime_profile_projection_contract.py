@@ -1,6 +1,6 @@
-"""P3-B capability/profile projection and owner-admitted bundle contract.
+"""Capability/profile projection and owner-admitted bundle contract.
 
-This contract is deliberately downstream of the P2-C0 request and catalog-lock
+This contract is deliberately downstream of the runtime composition request and catalog-lock
 contracts.  A named profile is only an explicit compatibility alias for a
 capability/policy set; it cannot select a component or system outside the
 owner-admitted lock and the native resolved artifact.

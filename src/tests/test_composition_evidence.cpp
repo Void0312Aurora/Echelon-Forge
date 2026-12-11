@@ -346,7 +346,7 @@ Json run_native_semantic_parity_workload() {
     const BatchWorldSetupResult setup =
         facade.apply_world_setup(parity_setup_request(kParitySemanticWorldCount));
     if (setup.entity_ids.size() != kParitySemanticWorldCount) {
-        throw std::runtime_error("P7-A semantic setup returned an unexpected entity count");
+        throw std::runtime_error("native parity setup returned an unexpected entity count");
     }
     std::vector<WorldEntityRef> refs;
     refs.reserve(kParitySemanticWorldCount);
@@ -365,7 +365,7 @@ Json run_native_semantic_parity_workload() {
     const Json final = parity_observations_json(facade.get_agent_observations_batch(refs));
     const RuntimeCompositionEvidenceResult composition = facade.export_composition_evidence();
     if (!composition.available) {
-        throw std::runtime_error("P7-A semantic workload has no composition evidence");
+        throw std::runtime_error("native parity workload has no composition evidence");
     }
     RuntimeWindowRequest window_request{};
     window_request.window_id = "window:host-batch-parity";
@@ -374,7 +374,7 @@ Json run_native_semantic_parity_workload() {
     const RuntimeWindowResult window = facade.run_window(window_request);
     const auto comparison = facade.compare_composition_evidence(composition.evidence);
     if (!comparison.compatible || !comparison.mismatches.empty()) {
-        throw std::runtime_error("P7-A semantic composition comparison was not admitted");
+        throw std::runtime_error("native parity composition comparison was not admitted");
     }
     const std::string composition_ref =
         "composition_evidence_sha256=" + composition.evidence.evidence_sha256;
@@ -410,7 +410,7 @@ Json run_native_batch_measurement() {
     BatchWorldSetupResult setup = facade->apply_world_setup(setup_request);
     const double setup_ms = elapsed_ms(setup_start);
     if (setup.entity_ids.size() != kParityMeasurementWorldCount) {
-        throw std::runtime_error("P7-A batch setup returned an unexpected entity count");
+        throw std::runtime_error("native parity batch setup returned an unexpected entity count");
     }
     const std::uint64_t rss_after_setup = current_rss_bytes();
 
@@ -444,7 +444,7 @@ Json run_native_batch_measurement() {
             setup = facade->apply_world_setup(setup_request);
             if (setup.entity_ids.size() != kParityMeasurementWorldCount) {
                 throw std::runtime_error(
-                    "P7-A repeated reset setup returned an unexpected entity count");
+                    "native parity repeated reset setup returned an unexpected entity count");
             }
             reset_refs = refs_for_setup();
             for (std::size_t step = 0; step < kParityWarmupSteps + kParityMeasurementSteps;
@@ -454,14 +454,15 @@ Json run_native_batch_measurement() {
             if (parity_state_without_entity_ids(facade->get_agent_observations_batch(reset_refs)) !=
                 representative_reset_state) {
                 throw std::runtime_error(
-                    "P7-A repeated reset did not receive the representative workload");
+                    "native parity repeated reset did not receive the representative workload");
             }
         }
         const SteadyClock::time_point reset_start = SteadyClock::now();
         facade->reset_batch();
         reset_total_ms += elapsed_ms(reset_start);
         if (!parity_reset_cleared_entities(facade->get_agent_observations_batch(reset_refs))) {
-            throw std::runtime_error("P7-A reset did not clear the representative workload");
+            throw std::runtime_error(
+                "native parity reset did not clear the representative workload");
         }
     }
     const std::uint64_t rss_after_resets = current_rss_bytes();
@@ -473,7 +474,7 @@ Json run_native_batch_measurement() {
     const std::uint64_t rss_after_teardown = current_rss_bytes();
     if (rss_before == 0 || rss_after_construct == 0 || rss_after_setup == 0 ||
         rss_after_steps == 0 || rss_after_resets == 0 || rss_after_teardown == 0) {
-        throw std::runtime_error("P7-A native RSS measurement is unavailable");
+        throw std::runtime_error("native parity RSS measurement is unavailable");
     }
     const SteadyClock::time_point warm_construct_start = SteadyClock::now();
     auto warm_facade = std::make_unique<RuntimeFacade>(config);
@@ -481,7 +482,7 @@ Json run_native_batch_measurement() {
     warm_facade.reset();
     const std::uint64_t peak_rss_after = peak_rss_bytes();
     if (peak_rss_before == 0 || peak_rss_after == 0 || peak_rss_after < peak_rss_before) {
-        throw std::runtime_error("P7-A native peak RSS measurement is unavailable");
+        throw std::runtime_error("native parity peak RSS measurement is unavailable");
     }
     const std::uint64_t sampled_peak_rss = std::max(
         {rss_before, rss_after_construct, rss_after_setup, rss_after_steps, rss_after_resets});
@@ -527,7 +528,7 @@ Json run_native_batch_measurement() {
 
 } // namespace
 
-TEST_CASE("P5-A default facade evidence exactly matches the generated owner fixture") {
+TEST_CASE("default facade evidence exactly matches the generated owner fixture") {
     RuntimeFacade facade(1);
     const RuntimeCompositionEvidenceResult result = facade.export_composition_evidence();
     INFO(result.error_code, ": ", result.error_detail);
@@ -560,14 +561,14 @@ TEST_CASE("P5-A default facade evidence exactly matches the generated owner fixt
     CHECK(evidence::validate_runtime_composition_evidence(actual).valid);
 }
 
-TEST_CASE("P5-A zero-world facade refuses to claim realized composition evidence") {
+TEST_CASE("zero-world facade refuses to claim realized composition evidence") {
     RuntimeFacade facade(0);
     const RuntimeCompositionEvidenceResult result = facade.export_composition_evidence();
     CHECK_FALSE(result.available);
     CHECK(result.error_code == "composition_evidence.no_realized_worlds");
 }
 
-TEST_CASE("P5-A exports every world and rejects strict composition mismatches") {
+TEST_CASE("facade exports every world and rejects strict composition mismatches") {
     RuntimeFacade facade(2);
     const RuntimeCompositionEvidenceResult result = facade.export_composition_evidence();
     REQUIRE(result.available);
@@ -613,7 +614,7 @@ TEST_CASE("P5-A exports every world and rejects strict composition mismatches") 
     CHECK(has_mismatch(comparison, "$.world_instances"));
 }
 
-TEST_CASE("P5-A host identity is explicit rather than inferred from process state") {
+TEST_CASE("composition host identity is explicit rather than inferred from process state") {
     RuntimeFacade facade(1);
     const RuntimeCompositionEvidenceResult result = facade.export_composition_evidence();
     REQUIRE(result.available);
@@ -630,7 +631,7 @@ TEST_CASE("P5-A host identity is explicit rather than inferred from process stat
                       [](const auto &issue) { return issue.code == "evidence.non_ascii_string"; }));
 }
 
-TEST_CASE("P5-A validation rejects duplicate providers and incomplete world scopes") {
+TEST_CASE("composition validation rejects duplicate providers and incomplete world scopes") {
     RuntimeFacade facade(1);
     const RuntimeCompositionEvidenceResult result = facade.export_composition_evidence();
     REQUIRE(result.available);
@@ -730,7 +731,7 @@ TEST_CASE("P5-A validation rejects duplicate providers and incomplete world scop
                       [](const auto &issue) { return issue.code == "evidence.non_ascii_string"; }));
 }
 
-TEST_CASE("P5-A shrink and regrow cannot reproduce an old composition incarnation") {
+TEST_CASE("shrink and regrow cannot reproduce an old composition incarnation") {
     RuntimeFacade facade(1);
     const RuntimeCompositionEvidenceResult before = facade.export_composition_evidence();
     REQUIRE(before.available);
@@ -762,7 +763,7 @@ TEST_CASE("P5-A shrink and regrow cannot reproduce an old composition incarnatio
     CHECK_FALSE(configured.compare_composition_evidence(configured_before.evidence).compatible);
 }
 
-TEST_CASE("P7-A default CPU-exact native host and batch parity probe") {
+TEST_CASE("default CPU-exact native host and batch parity probe") {
     const Json metrics = run_native_batch_measurement();
     const Json first = run_native_semantic_parity_workload();
     const Json second = run_native_semantic_parity_workload();
@@ -829,11 +830,12 @@ TEST_CASE("P7-A default CPU-exact native host and batch parity probe") {
             std::filesystem::create_directories(report_path.parent_path());
         }
         std::ofstream stream(report_path, std::ios::binary | std::ios::trunc);
-        REQUIRE_MESSAGE(stream.good(), "failed to open P7-A native report: ", report_path.string());
+        REQUIRE_MESSAGE(stream.good(),
+                        "failed to open native parity report: ", report_path.string());
         stream << report.dump(2) << '\n';
         stream.flush();
         REQUIRE_MESSAGE(stream.good(),
-                        "failed to write P7-A native report: ", report_path.string());
+                        "failed to write native parity report: ", report_path.string());
     }
 }
 
