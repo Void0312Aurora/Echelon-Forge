@@ -183,7 +183,7 @@ TEST_CASE("CUDA observation projection produces host export and a lease-scoped d
                                    "instrument", "observation", "reward", "termination", "events",
                                    "export_envelope"});
     CHECK(snapshot.envelope.schema_version ==
-          std::string(kCudaResidentObservationProjectionSnapshotSchemaV3));
+          std::string(kCudaResidentObservationProjectionSnapshotSchemaV5));
     CHECK(snapshot.envelope.provenance ==
           std::string(kCudaResidentObservationProjectionSnapshotProvenance));
     CHECK(snapshot.worlds[0].identity.lineage.source_backend_id ==

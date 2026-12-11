@@ -16,14 +16,11 @@ class CudaResidentBackendTestAccess;
 }
 
 inline constexpr std::string_view kCudaResidentControlPreparationBackendId =
-    // internal-code: compatibility -- backend identity emitted by stored snapshots
-    "cuda_resident.rb5_phase_a";
+    "cuda_resident.control_preparation";
 inline constexpr std::string_view kCudaResidentFlightDynamicsBackendId =
-    // internal-code: compatibility -- backend identity emitted by stored snapshots
-    "cuda_resident.rb6_phase_b";
+    "cuda_resident.flight_dynamics";
 inline constexpr std::string_view kCudaResidentObservationProjectionBackendId =
-    // internal-code: compatibility -- backend identity emitted by stored snapshots
-    "cuda_resident.rb7_phase_d";
+    "cuda_resident.observation_projection";
 
 struct CudaResidentBarrierEvidence {
     std::string barrier_id;

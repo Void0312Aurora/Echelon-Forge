@@ -13,8 +13,8 @@ namespace runtime::cuda_resident {
 inline constexpr std::string_view kCudaResidentFlightDynamicsFixtureId =
     // internal-code: compatibility -- serialized fixture schema v1
     "cuda_resident.phase_b.airframe_dynamics.v1";
-inline constexpr std::string_view kCudaResidentFlightDynamicsSnapshotSchemaV2 =
-    "cuda_resident.fixed_air_snapshot.v2";
+inline constexpr std::string_view kCudaResidentFlightDynamicsSnapshotSchemaV4 =
+    "cuda_resident.fixed_air_snapshot.v4";
 inline constexpr std::string_view kCudaResidentFlightDynamicsSnapshotProvenance =
     // internal-code: compatibility -- serialized snapshot provenance v2
     "cuda_resident.rb6.explicit_device_reconstruction";

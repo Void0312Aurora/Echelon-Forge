@@ -7,7 +7,7 @@ Document kind: `standard`
 Lifecycle: `maintained`
 Canonical: `docs/architecture/standards/backend_spi_setup_contract.md`
 Owner: `runtime/facade/internal/world_batch_backend.h`
-Last verified: `2026-10-10`
+Last verified: `2026-12-11`
 
 内部 `IWorldBatchBackend` 接收封闭的 `SetupOperation` 类型和。调用方必须构造
 `std::variant<BatchSetup, LayoutSetup, WorldSpawnSetup, TypedPlatformSpawnSetup>` 中的
@@ -35,5 +35,29 @@ Last verified: `2026-10-10`
 任务、队长意图、飞行员报告、单元消息和交战事件标志会被拒绝。观测投影必须在窗口
 提交后导出，并校验常驻实体身份引用。
 
-不支持的变体和载荷会在修改后端状态前抛出错误。本次迁移不改变公共 facade、Python、
-authority 或可序列化证据契约。
+不支持的变体和载荷会在修改后端状态前抛出错误。上述 setup 类型翻译保持公共 facade、
+Python 和 authority 契约不变；独立的 CUDA 产物身份破坏迁移见下节。
+
+## CUDA 产物身份
+
+当前 CUDA 产物世代使用语义化 backend 身份：
+`cuda_resident.control_preparation`、`cuda_resident.flight_dynamics`、
+`cuda_resident.observation_projection`。固定空战请求契约为
+`cuda_resident.fixed_air_fixture.v2`；新产物的基础重建 provenance 为
+`cuda_resident.explicit_device_reconstruction`。
+
+这是破坏式替换，不设置 alias 或旧 reader。飞行动力学快照使用
+`cuda_resident.fixed_air_snapshot.v4`，已提交的观测投影快照使用
+`cuda_resident.fixed_air_snapshot.v5`。字段布局和数值语义保持原样，lineage 中的
+backend 身份直接使用新值。CUDA SPI 没有快照 import/restore reader，也没有旧身份
+翻译；没有消费者的原始基础快照 schema 声明直接退休，不再分配新版本。
+
+Replay report 使用 `cuda_resident.replay_shadow_report.v2`，harness 身份为
+`cuda_resident.replay_shadow`。rerun 在调用两条 lane 前核对当前 schema 和 harness，
+stable signature 同时绑定这两个字段。旧 report 契约直接报错，不回退。
+Profile、capability manifest 和 parity budget 的能力准入、字段集合、阈值均保持
+原样，因此这些身份及版本不变。
+
+飞行动力学和观测投影的独立 fixture schema，以及其各自记录重建/device-copy 来源的
+历史 provenance，不在这次身份替换中改名。既有执行报告和真实历史来源保留原记录；
+它们不作为当前契约接纳。

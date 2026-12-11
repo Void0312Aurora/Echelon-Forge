@@ -123,7 +123,7 @@ TEST_CASE("fixed-air setup input barriers and export reconstruct exact device st
     CHECK_FALSE(snapshot.barrier.comparison_eligible);
     CHECK_FALSE(snapshot.barrier.host_truth_available);
     CHECK(snapshot.envelope.schema_version ==
-          std::string(kCudaResidentFlightDynamicsSnapshotSchemaV2));
+          std::string(kCudaResidentFlightDynamicsSnapshotSchemaV4));
     CHECK(snapshot.envelope.visibility_label == "export");
     CHECK(snapshot.envelope.provenance ==
           std::string(kCudaResidentFlightDynamicsSnapshotProvenance));

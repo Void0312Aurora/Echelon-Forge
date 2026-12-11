@@ -135,6 +135,8 @@ void append_mismatch(ReplayComparisonReport &report, std::size_t window_index,
 
 std::string build_stable_signature(const ReplayComparisonReport &report) {
     std::string signature;
+    append_token(signature, report.schema_version);
+    append_token(signature, report.harness_id);
     append_token(signature, report.run_id);
     append_token(signature, report.trace_signature);
     append_token(signature, report.backend_profile_id);
@@ -547,6 +549,26 @@ ReplayComparisonReport CudaResidentReplayHarness::run(const ReplayTrace &trace) 
 
 ReplayComparisonReport CudaResidentReplayHarness::rerun(const ReplayTrace &trace,
                                                         const ReplayComparisonReport &prior) const {
+    if (prior.schema_version != kCudaResidentReplaySchemaV2 ||
+        prior.harness_id != kCudaResidentReplayHarnessId) {
+        ReplayComparisonReport rejected{};
+        rejected.run_id = trace.run_id;
+        rejected.trace_signature = trace_signature(trace);
+        rejected.backend_profile_id = trace.backend_profile_id;
+        rejected.parity_budget_ref = trace.parity_budget_ref;
+        rejected.status = ReplayRunStatus::rejected;
+        rejected.rejection_reason = "rerun_report_contract_mismatch";
+        rejected.mismatch_domain = "report_identity";
+        rejected.sync_barrier_id = "input_injection";
+        rejected.mismatch_summary = "rerun_report_contract_mismatch:report_identity";
+        append_mismatch(rejected, 0, 0, "input_injection", "report_identity", "schema_and_harness",
+                        "rerun_report_contract_mismatch",
+                        std::string(kCudaResidentReplaySchemaV2) + "/" +
+                            std::string(kCudaResidentReplayHarnessId),
+                        prior.schema_version + "/" + prior.harness_id);
+        rejected.stable_signature = build_stable_signature(rejected);
+        return rejected;
+    }
     const std::string requested_trace_signature = trace_signature(trace);
     if (prior.run_id != trace.run_id || prior.backend_profile_id != trace.backend_profile_id ||
         prior.parity_budget_ref != trace.parity_budget_ref ||

@@ -152,7 +152,7 @@ ProjectedWorld make_projection_metadata(std::size_t world, std::uint64_t entity_
         .source_request_id = std::string(request_id),
     };
     projected.envelope.schema_version =
-        std::string(kCudaResidentObservationProjectionSnapshotSchemaV3);
+        std::string(kCudaResidentObservationProjectionSnapshotSchemaV5);
     projected.envelope.field_set = {
         "entity_ref",  "seed",     "reset_generation",  "clock",       "snapshot",
         "kinematics",  "dynamics", "instrument",        "observation", "reward",

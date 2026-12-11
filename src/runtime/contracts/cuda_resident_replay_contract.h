@@ -17,9 +17,9 @@
 
 namespace runtime::cuda_resident::replay {
 
-inline constexpr std::string_view kCudaResidentReplayHarnessId = "cuda_resident.rb8.replay_shadow";
-inline constexpr std::string_view kCudaResidentReplaySchemaV1 =
-    "cuda_resident.replay_shadow_report.v1";
+inline constexpr std::string_view kCudaResidentReplayHarnessId = "cuda_resident.replay_shadow";
+inline constexpr std::string_view kCudaResidentReplaySchemaV2 =
+    "cuda_resident.replay_shadow_report.v2";
 inline constexpr std::string_view kCudaResidentReplayProfileId =
     "resident_state.unmaintained_candidate";
 inline constexpr std::string_view kCudaResidentReplayBudgetRef =
@@ -112,7 +112,7 @@ struct ReplayCoverage {
 };
 
 struct ReplayComparisonReport {
-    std::string schema_version = std::string(kCudaResidentReplaySchemaV1);
+    std::string schema_version = std::string(kCudaResidentReplaySchemaV2);
     std::string harness_id = std::string(kCudaResidentReplayHarnessId);
     std::string run_id;
     std::string trace_signature;

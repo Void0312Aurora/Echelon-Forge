@@ -7,18 +7,16 @@
 
 namespace runtime::cuda_resident {
 
-// Baseline-locked identity contract for the RB4 CUDA-resident fixture. The
+// Baseline-locked identity contract for the CUDA-resident fixed-air fixture. The
 // resident backend owns this device-side identity; CPU/Flecs reference paths
 // use their runtime-issued entity ids and must not translate them to this
 // value. Production CUDA code never calls into Flecs to discover or translate
 // ids.
 inline constexpr std::uint64_t kFixedAirFixtureEntityBaseId = 581;
 inline constexpr std::string_view kFixedAirFixtureTypeName = "Aircraft";
-inline constexpr std::string_view kFixedAirFixtureRequestId = "rb4.fixed_air_fixture.v1";
-inline constexpr std::string_view kCudaResidentSnapshotSchemaV1 =
-    "cuda_resident.fixed_air_snapshot.v1";
+inline constexpr std::string_view kFixedAirFixtureRequestId = "cuda_resident.fixed_air_fixture.v2";
 inline constexpr std::string_view kCudaResidentSnapshotProvenance =
-    "cuda_resident.rb4.explicit_device_reconstruction";
+    "cuda_resident.explicit_device_reconstruction";
 
 [[nodiscard]] constexpr std::uint64_t
 fixed_air_fixture_entity_id(std::uint32_t generation) noexcept {

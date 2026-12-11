@@ -12,8 +12,8 @@ namespace runtime::cuda_resident {
 inline constexpr std::string_view kCudaResidentObservationProjectionFixtureId =
     // internal-code: compatibility -- serialized fixture schema v1
     "cuda_resident.phase_d.projection.v1";
-inline constexpr std::string_view kCudaResidentObservationProjectionSnapshotSchemaV3 =
-    "cuda_resident.fixed_air_snapshot.v3";
+inline constexpr std::string_view kCudaResidentObservationProjectionSnapshotSchemaV5 =
+    "cuda_resident.fixed_air_snapshot.v5";
 inline constexpr std::string_view kCudaResidentObservationProjectionSnapshotProvenance =
     // internal-code: compatibility -- serialized snapshot provenance v3
     "cuda_resident.rb7.explicit_phase_d_projection";
