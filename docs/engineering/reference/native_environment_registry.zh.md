@@ -48,6 +48,6 @@ reset、多世界和构造后的环境变化。
 ## 登记范围
 
 `src` 中的进程环境读取点包含这七项真值设置，以及原生测试中的
-`EF_P7_PARITY_REPORT`；后者只选择报告输出路径，保留为诊断设置。
+`EF_COMPOSITION_PARITY_REPORT_PATH`；后者只选择报告输出路径，保留为诊断设置。
 `CMO_BUILD_DIR`、`CMO_SIM_LOG_LEVEL` 等 Python 构建／日志设置沿用现有负责人。
 本登记不宣称覆盖第三方库或外部启动器自行解释的环境变量。
