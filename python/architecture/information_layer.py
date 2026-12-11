@@ -101,7 +101,7 @@ _VIEW_CONVERGED_CONSUMERS: tuple[str, ...] = (
 # adjudicated and each carrying a G4 declaration but keeping their own reads.
 # They are declaration-gated (they appear in MAINTAINED_INFORMATION_LAYER_CONSUMERS
 # below) but NOT ban-gated (their raw truth reads are intentional and not yet
-# view-converged). The adjudication (see g4_truth_leak_inventory.md §7):
+# view-converged). The adjudication (see information_state_truth_leak_inventory.md §7):
 #   * step_evaluation / execution mainline -- stage-bundling orchestrators whose
 #     own-ship reads feed reward/observation input-DTO assembly; declared, not
 #     migrated (orchestrators bundling DTOs, not leaf observation reads).

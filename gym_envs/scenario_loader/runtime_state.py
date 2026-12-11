@@ -589,7 +589,7 @@ def apply_execution_episode_state(loader, state) -> None:
 
 
 def rederive_loader_controller_caches_after_state_transfer(loader, native_state) -> None:
-    """Rebuild Python mirrors at a terminal P4-B replacement barrier.
+    """Rebuild Python mirrors at a terminal runtime replacement barrier.
 
     ``native_state`` must be read from the imported target runtime.  Source
     Python objects and their caches are deliberately not accepted as transfer

@@ -6,7 +6,7 @@ from examples.viz.runtime.environment_overlays import (
 )
 
 
-def test_g0_viz_environment_zones_become_surface_overlay_layer() -> None:
+def test_environment_zones_become_surface_overlay_layer() -> None:
   payload = build_environment_overlay_payload(
     {
       "environment": {
@@ -69,7 +69,7 @@ def test_g0_viz_environment_zones_become_surface_overlay_layer() -> None:
   }
 
 
-def test_g0_viz_accepts_metadata_only_derived_products_and_skips_held_products() -> None:
+def test_overlay_accepts_metadata_only_derived_products_and_skips_held_products() -> None:
   payload = build_environment_overlay_payload(
     {
       "environment": {

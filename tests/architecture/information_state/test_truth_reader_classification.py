@@ -116,8 +116,8 @@ def _real_violations(sources: dict[str, str]) -> list[str]:
     return classification_violations(
         raw_truth_readers=_raw_truth_readers(sources),
         classification=MAINTAINED_TRUTH_READER_CLASSIFICATION,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=_declared_semantic_stages(sources),
     )
 
@@ -175,12 +175,12 @@ def test_reward_reader_cannot_bypass_registration_with_a_command_classification(
     kwargs = dict(
         raw_truth_readers=[reader],
         classification={reader: COMMAND_ACTION_LOADING_READER},
-        g4_view_owners=(),
+        view_owners=(),
         declared_semantic_stages={},
     )
-    violations = classification_violations(g4_registered_consumers=(), **kwargs)
+    violations = classification_violations(registered_consumers=(), **kwargs)
     assert any(reader in value and "requires G4 registration" in value for value in violations)
-    assert classification_violations(g4_registered_consumers=(reader,), **kwargs) == []
+    assert classification_violations(registered_consumers=(reader,), **kwargs) == []
 
 
 # --- Tamper rehearsals (the working tree is never modified) -------------------
@@ -215,8 +215,8 @@ def test_injected_unregistered_consumer_goes_red(
     assert readers == [injected_dotted]
     kwargs = dict(
         raw_truth_readers=readers,
-        g4_registered_consumers=(),
-        g4_view_owners=(),
+        registered_consumers=(),
+        view_owners=(),
         declared_semantic_stages=gate._declared_semantic_stages(sources),
     )
     violations = classification_violations(classification={}, **kwargs)
@@ -242,8 +242,8 @@ def test_classification_lie_on_a_p10_declarer_goes_red() -> None:
     violations = classification_violations(
         raw_truth_readers=_raw_truth_readers(sources),
         classification=tampered_registry,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=stages,
     )
     assert any(liar in v and COMMAND_ACTION_LOADING_READER in v for v in violations), (
@@ -265,8 +265,8 @@ def test_reverse_lie_on_a_command_stage_declarer_goes_red() -> None:
     violations = classification_violations(
         raw_truth_readers=_raw_truth_readers(sources),
         classification=tampered_registry,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=stages,
     )
     assert any(liar in v and OBSERVATION_CONSUMER in v for v in violations), (
@@ -289,8 +289,8 @@ def test_stale_classification_row_goes_red() -> None:
     violations = classification_violations(
         raw_truth_readers=_raw_truth_readers(sources),
         classification=tampered_registry,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=_declared_semantic_stages(sources),
     )
     assert any(converged in v for v in violations), (
@@ -310,8 +310,8 @@ def test_view_owner_misclassification_goes_red() -> None:
     violations = classification_violations(
         raw_truth_readers=readers,
         classification=tampered_registry,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=stages,
     )
     assert any(owner in v and DECLARED_VIEW_OWNER in v for v in violations), (
@@ -325,8 +325,8 @@ def test_view_owner_misclassification_goes_red() -> None:
     violations = classification_violations(
         raw_truth_readers=readers,
         classification=tampered_registry,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=stages,
     )
     assert any(pretender in v and DECLARED_VIEW_OWNER in v for v in violations), (
@@ -343,8 +343,8 @@ def test_registered_consumer_cannot_hide_as_diagnostics() -> None:
     violations = classification_violations(
         raw_truth_readers=_raw_truth_readers(sources),
         classification=tampered_registry,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=_declared_semantic_stages(sources),
     )
     assert any(liar in v and DIAGNOSTICS in v for v in violations), (
@@ -389,13 +389,13 @@ def test_pending_declaration_pin_is_load_bearing_in_both_directions() -> None:
     violations = classification_violations(
         raw_truth_readers=readers,
         classification=MAINTAINED_TRUTH_READER_CLASSIFICATION,
-        g4_registered_consumers=shrunk_registry,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=shrunk_registry,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=stages,
         declaration_pending=(),
     )
     assert any(
-        registered_reader in v and "G4_DECLARATION_PENDING_CONSUMERS" in v
+        registered_reader in v and "INFORMATION_LAYER_DECLARATION_PENDING_CONSUMERS" in v
         for v in violations
     ), (
         "gate failed to demand a pin (or a G4 registration) for an unregistered consumer"
@@ -405,8 +405,8 @@ def test_pending_declaration_pin_is_load_bearing_in_both_directions() -> None:
     violations = classification_violations(
         raw_truth_readers=readers,
         classification=MAINTAINED_TRUTH_READER_CLASSIFICATION,
-        g4_registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
-        g4_view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
+        registered_consumers=MAINTAINED_INFORMATION_LAYER_CONSUMERS,
+        view_owners=MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS,
         declared_semantic_stages=stages,
         declaration_pending=(registered_reader,),
     )

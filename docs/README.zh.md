@@ -15,7 +15,7 @@
 
 | 目录 | 主要内容 |
 | --- | --- |
-| [architecture/](architecture/README.zh.md) | [架构总览](architecture/overview.md)、[技术标准与 ADR](architecture/standards/README.md)、[G4 真值泄漏清单](architecture/reference/g4_truth_leak_inventory.zh.md) |
+| [architecture/](architecture/README.zh.md) | [架构总览](architecture/overview.md)、[技术标准与 ADR](architecture/standards/README.md)、[信息状态真值泄漏清单](architecture/reference/information_state_truth_leak_inventory.zh.md) |
 | [domains/](domains/README.zh.md) | [多域成熟度与路线图](domains/status_and_roadmap.md)、[空中域](domains/air/README.zh.md)、[海军域](domains/naval/README.zh.md)、[地面域](domains/ground/README.zh.md)、[联合域](domains/joint/README.zh.md) |
 | [operations/](operations/README.zh.md) | [场景配置指南](operations/howto/scenario_configuration_guide.zh.md)、[可视化指南](operations/howto/visualization_guide.zh.md)、[引擎能力说明](operations/reference/engine_capabilities.zh.md)、[物理引擎清单](operations/reference/physics_engine_inventory.zh.md)、[代码层地图](operations/reference/src_layer_map.zh.md) |
 | [engineering/](engineering/README.zh.md) | [测试与 CI 指南](engineering/testing_and_ci.md)、[原生环境变量登记](engineering/reference/native_environment_registry.zh.md)、[发布政策](engineering/release/README.zh.md)、[工作区策略](engineering/workspace/README.zh.md) |

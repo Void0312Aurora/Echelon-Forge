@@ -112,12 +112,12 @@ def test_trigger_roles_name_the_causing_event() -> None:
     ]
 
 
-def test_base_cell_reproduces_the_phase1_benchmark(report: dict) -> None:
-    phase1 = evaluate(SMALL_BASE)
+def test_base_cell_reproduces_candidate_discovery_benchmark(report: dict) -> None:
+    baseline_report = evaluate(SMALL_BASE)
     cell = _cell(report["decoy_sweep"], decoy_reward=SMALL_BASE.decoy_reward)
-    assert cell["value_by_cue_feature_milli"] == phase1["value_by_cue_feature_milli"]
-    assert cell["manifest_digests"] == [seed["manifest_digest"] for seed in phase1["seeds"]]
-    for row in phase1["summary"]:
+    assert cell["value_by_cue_feature_milli"] == baseline_report["value_by_cue_feature_milli"]
+    assert cell["manifest_digests"] == [seed["manifest_digest"] for seed in baseline_report["seeds"]]
+    for row in baseline_report["summary"]:
         mine = _row(cell, row["selector"], row["lookback"], row["budget"])
         assert mine["mean_recall_milli"] == row["mean_recall_milli"]
         assert mine["mean_hazard_recall_milli"] == row["mean_hazard_recall_milli"]

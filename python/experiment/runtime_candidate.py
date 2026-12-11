@@ -1,6 +1,6 @@
 """Runtime-candidate session adapter with an explicit native branch seam.
 
-This module is the bounded P3 runtime adapter. It owns no runtime state and
+This module is the bounded native runtime adapter. It owns no runtime state and
 imports no runtime, gym, or binding package. A backend owns
 the authoritative world and supplies identity facts before and after each
 step; this adapter only validates those facts and projects them into the
@@ -73,7 +73,7 @@ class RuntimeNativeBranchAdmission:
 
 
 class RuntimeCandidateBackend(Protocol):
-    """Minimal owner-facing backend seam for the P3-A selected slice."""
+    """Owner-facing backend seam for authoritative runtime snapshots and steps."""
 
     def initial_snapshot(self) -> RuntimeSnapshotFacts: ...
 

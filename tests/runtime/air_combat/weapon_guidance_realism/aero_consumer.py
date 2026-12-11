@@ -15,10 +15,10 @@ configure_sim_log_level("error")
 # stochastic component-failure/fuze draw, so a single fixed seed can land on a site-1 draw for
 # which no `left_horizontal_tail_actuator_or_surface_component` damage event is recorded at all.
 # K = 16 fixed seeds, derived from the test's original seed (20260618).
-_MLF7_STABILATOR_SEED_BASE = 20260618
-_MLF7_STABILATOR_SEED_COUNT = 16
-_MLF7_STABILATOR_SEEDS = tuple(
-  _MLF7_STABILATOR_SEED_BASE + 97 * i for i in range(_MLF7_STABILATOR_SEED_COUNT)
+_STABILATOR_DAMAGE_SEED_BASE = 20260618
+_STABILATOR_DAMAGE_SEED_COUNT = 16
+_STABILATOR_DAMAGE_SEEDS = tuple(
+  _STABILATOR_DAMAGE_SEED_BASE + 97 * i for i in range(_STABILATOR_DAMAGE_SEED_COUNT)
 )
 
 
@@ -537,7 +537,7 @@ class AeroConsumerRuntimeMixin:
     self.assertGreater(beta_delta_deg, 5.0)
     self.assertTrue(damaged_active)
 
-  def test_mlf7_left_wing_loss_rolls_off_and_reaches_crashed_wreck_through_aero_path(
+  def test_left_wing_loss_rolls_off_and_reaches_crashed_wreck_through_aero_path(
     self,
   ) -> None:
     trace = _left_wing_loss_dynamic_trace()
@@ -578,7 +578,7 @@ class AeroConsumerRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_mlf7_fuselage_fuel_fire_burns_down_then_retires_after_terminal_loss(
+  def test_fuselage_fuel_fire_burns_down_then_retires_after_terminal_loss(
     self,
   ) -> None:
     trace = _fuselage_fuel_fire_terminal_trace()
@@ -627,7 +627,7 @@ class AeroConsumerRuntimeMixin:
     self.assertFalse(bool(trace["target_active"]))
     self.assertEqual(trace["final_health"][0], 0.0)
 
-  def test_mlf7_mirrored_right_wing_loss_reaches_symmetric_structural_consequence(
+  def test_mirrored_right_wing_loss_reaches_symmetric_structural_consequence(
     self,
   ) -> None:
     left = _structural_profiled_hit_snapshot(
@@ -672,7 +672,7 @@ class AeroConsumerRuntimeMixin:
       delta=0.01,
     )
 
-  def test_mlf7_stabilator_component_damage_stays_bounded_without_tail_loss(
+  def test_stabilator_component_damage_stays_bounded_without_tail_loss(
     self,
   ) -> None:
     """Stabilator component damage stays bounded, with no tail loss.
@@ -688,7 +688,7 @@ class AeroConsumerRuntimeMixin:
     """
     premise_failures: list[int] = []
     premise_satisfied = 0
-    for seed in _MLF7_STABILATOR_SEEDS:
+    for seed in _STABILATOR_DAMAGE_SEEDS:
       snapshot = _structural_profiled_hit_snapshot(
         local_forward_m=-6.0,
         local_right_m=-1.79,
@@ -752,7 +752,7 @@ class AeroConsumerRuntimeMixin:
       premise_satisfied,
       0,
       "no seed among "
-      f"{_MLF7_STABILATOR_SEEDS} produced a "
+      f"{_STABILATOR_DAMAGE_SEEDS} produced a "
       "left_horizontal_tail_actuator_or_surface_component damage event "
       f"(premise failed on all seeds: {premise_failures})",
     )

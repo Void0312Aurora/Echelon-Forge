@@ -8,6 +8,6 @@ Start with the living single-page **[Architecture Overview](overview.md)** for t
 
 - **[Architecture Overview](overview.md)** — Current C++/Python layering, execution routes (`facade_batch` and `world_batch`), and enforced invariants.
 - **[Standards & ADRs Index](standards/README.md)** — Active technical contracts and Architecture Decision Records (`#229`, `#236`, `#237`, `#238`, `#239`, `#251`).
-- **[G4 Truth-Leak Inventory](reference/g4_truth_leak_inventory.md)** ([中文](reference/g4_truth_leak_inventory.zh.md)) — Reference inventory documentation, not a live gate; code-only observation-view export checks live in `tests/architecture/information_state/test_observation_view_exports.py`.
+- **[Information-State Truth-Leak Inventory](reference/information_state_truth_leak_inventory.md)** ([中文](reference/information_state_truth_leak_inventory.zh.md)) — Reference inventory documentation, not a live gate; code-only observation-view export checks live in `tests/architecture/information_state/test_observation_view_exports.py`.
 
 Historical architecture work logs (`work/`), dated review packets (`reviews/`), and dark-host/ledger scaffolding were retired in 2026-12 (PRs `#355`–`#358`) and remain recoverable via `git log`.

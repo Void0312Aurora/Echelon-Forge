@@ -547,7 +547,7 @@ class LaunchGuidanceRuntimeMixin:
     self.assertGreater(float(runtime["proximity_min_dist_m"]), 0.0)
     self.assertGreater(float(runtime["proximity_last_dist_m"]), 0.0)
 
-  def test_phase0_pn_miss_distance_baseline_matrix_tracks_engagement_geometries(self) -> None:
+  def test_pn_miss_distance_baseline_matrix_tracks_engagement_geometries(self) -> None:
     cases = {
       "head_on": _run_miss_distance_case(
         red_x=0.0,

@@ -97,7 +97,7 @@ def _declaration_violations(source: str, consumer: str) -> list[str]:
 
 
 @pytest.mark.static_check
-def test_view_owner_declares_valid_g4_layer() -> None:
+def test_view_owner_declares_valid_information_layer() -> None:
     assert MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS, "no declared observation-view owner registered"
     for dotted in MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS:
         path = _module_path(dotted)
@@ -150,6 +150,23 @@ def test_diagnostic_marker_whitelists_a_single_truth_read() -> None:
         "    return a, b\n"
     )
     assert _raw_truth_read_lines(source) == [2]
+
+
+@pytest.mark.parametrize(
+    "marker",
+    (
+        "g4-diagnostic-truth-read",
+        "prefix-diagnostic-truth-read",
+        "prefix_diagnostic-truth-read",
+        "prefixdiagnostic-truth-read",
+        "diagnostic-truth-read-suffix",
+        "diagnostic-truth-read_suffix",
+        "diagnostic-truth-readsuffix",
+    ),
+)
+def test_embedded_diagnostic_marker_does_not_exempt_truth_read(marker: str) -> None:
+    source = f"value = truth.x  # {marker}: diagnostic probe\n"
+    assert _raw_truth_read_lines(source) == [1]
 
 
 @pytest.mark.static_check

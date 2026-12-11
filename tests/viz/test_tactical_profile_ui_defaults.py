@@ -82,7 +82,7 @@ def test_viz_profile_loader_filters_unknown_tactical_ui_defaults() -> None:
   }
 
 
-def test_viz_profile_fixtures_expose_p4_defaults_and_current_naval_action_mode() -> None:
+def test_viz_profile_fixtures_expose_tactical_defaults_and_current_naval_action_mode() -> None:
   air_profile = load_viz_profile(
     "examples/viz/profiles/air_combat_1v1_stage0_forced_fire_debug.json"
   )

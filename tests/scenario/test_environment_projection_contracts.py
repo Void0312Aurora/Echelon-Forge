@@ -73,7 +73,7 @@ def _scenario_with_projection_payload(payload: dict) -> dict:
   }
 
 
-def test_g0_j_projection_contract_emits_explicit_world_zone_evidence() -> None:
+def test_projection_contract_emits_explicit_world_zone_evidence() -> None:
   fixture = build_deterministic_environment_fixture()
 
   projection = project_manifest_to_world_zone_projection(
@@ -93,7 +93,7 @@ def test_g0_j_projection_contract_emits_explicit_world_zone_evidence() -> None:
   assert projection.evidence.dropped_attributes == ()
 
 
-def test_g0_j_projection_rejects_rich_components_without_dropped_attribute_permission() -> None:
+def test_projection_rejects_rich_components_without_dropped_attribute_permission() -> None:
   metadata = build_deterministic_environment_fixture().to_metadata()
   metadata["objects"][0]["components"].append(
     {
@@ -123,7 +123,7 @@ def test_g0_j_projection_rejects_rich_components_without_dropped_attribute_permi
   assert "network" in projection.errors[0]
 
 
-def test_g0_j_projection_rejects_misspelled_surface_type_instead_of_defaulting() -> None:
+def test_projection_rejects_misspelled_surface_type_instead_of_defaulting() -> None:
   metadata = build_deterministic_environment_fixture().to_metadata()
   metadata["objects"][0]["components"][0]["attributes"] = {"surface_type": "Concrete"}
   manifest = _manifest_from_metadata(metadata)
@@ -141,7 +141,7 @@ def test_g0_j_projection_rejects_misspelled_surface_type_instead_of_defaulting()
   )
 
 
-def test_g0_j_projection_rejects_non_rect_geometry_for_world_zone_target() -> None:
+def test_projection_rejects_non_rect_geometry_for_world_zone_target() -> None:
   metadata = build_deterministic_environment_fixture().to_metadata()
   metadata["objects"][0]["geometry"] = {
     "geometry_type": "polygon",
@@ -166,7 +166,7 @@ def test_g0_j_projection_rejects_non_rect_geometry_for_world_zone_target() -> No
   assert projection.rejection_reason == "environment_substrate_unsupported_geometry"
 
 
-def test_g0_j_projection_rejects_unreleased_runtime_targets() -> None:
+def test_projection_rejects_unreleased_runtime_targets() -> None:
   metadata = build_deterministic_environment_fixture().to_metadata()
   metadata["projection_profiles"][0]["target"] = "weather_runtime"
   manifest = _manifest_from_metadata(metadata)
@@ -181,7 +181,7 @@ def test_g0_j_projection_rejects_unreleased_runtime_targets() -> None:
   assert projection.rejection_reason == "environment_substrate_unsupported_target_field"
 
 
-def test_g0_l_world_zone_projection_setup_payload_is_deterministic_and_inert() -> None:
+def test_world_zone_projection_setup_payload_is_deterministic_and_inert() -> None:
   manifest = _fixture()
 
   result_a = build_world_zone_projection_setup_payload(
@@ -222,7 +222,7 @@ def test_g0_l_world_zone_projection_setup_payload_is_deterministic_and_inert() -
   assert "world_index" not in payload["zones"][0]
 
 
-def test_g0_l_projection_setup_rejects_unknown_profile_before_payload_creation() -> None:
+def test_projection_setup_rejects_unknown_profile_before_payload_creation() -> None:
   result = build_world_zone_projection_setup_payload(
     _fixture(),
     profile_id="terrain-zone-missing",
@@ -234,7 +234,7 @@ def test_g0_l_projection_setup_rejects_unknown_profile_before_payload_creation()
   assert result.rejection_reason == "environment_substrate_unknown_projection_profile"
 
 
-def test_g0_l_projection_setup_rejects_invalid_runtime_surface_code() -> None:
+def test_projection_setup_rejects_invalid_runtime_surface_code() -> None:
   metadata = _fixture().to_metadata()
   metadata["projection_profiles"][0]["surface_code_mapping"]["Concrete"] = "Mud"
   manifest = EnvironmentManifest(**metadata)
@@ -253,7 +253,7 @@ def test_g0_l_projection_setup_rejects_invalid_runtime_surface_code() -> None:
   )
 
 
-def test_g0_l_projection_setup_rejects_dropped_rich_attributes_even_when_recorded() -> None:
+def test_projection_setup_rejects_dropped_rich_attributes_even_when_recorded() -> None:
   metadata = _fixture().to_metadata()
   metadata["projection_profiles"][0]["dropped_attribute_policy"] = "record"
   metadata["objects"][0]["components"].append(
@@ -283,7 +283,7 @@ def test_g0_l_projection_setup_rejects_dropped_rich_attributes_even_when_recorde
   )
 
 
-def test_g0_l_projection_setup_rejects_held_runtime_claims_through_manifest_validation() -> None:
+def test_projection_setup_rejects_held_runtime_claims_through_manifest_validation() -> None:
   metadata = _fixture().to_metadata()
   metadata["capability_claims"] = ["movement"]
   manifest = EnvironmentManifest(**metadata)
@@ -299,7 +299,7 @@ def test_g0_l_projection_setup_rejects_held_runtime_claims_through_manifest_vali
   assert result.rejection_reason == "environment_substrate_held_capability_claim"
 
 
-def test_g0_l_f_ingests_projection_payload_before_layout_metadata() -> None:
+def test_projection_ingestion_precedes_layout_metadata() -> None:
   scenario = _scenario_with_projection_payload(_payload())
 
   compiled = ScenarioCompiler.compile_data(scenario)
@@ -329,7 +329,7 @@ def test_g0_l_f_ingests_projection_payload_before_layout_metadata() -> None:
   assert compiled.zone_count == 1
 
 
-def test_g0_l_f_ingestion_leaves_scenarios_without_payloads_unchanged() -> None:
+def test_projection_ingestion_leaves_scenarios_without_payloads_unchanged() -> None:
   scenario = {
     "scenario_name": "environment_substrate_no_payload_test",
     "environment": {"zones": []},
@@ -343,7 +343,7 @@ def test_g0_l_f_ingestion_leaves_scenarios_without_payloads_unchanged() -> None:
   assert result.scenario_data is not scenario
 
 
-def test_g0_l_f_ingestion_rejects_invalid_surface_before_compiler_defaulting() -> None:
+def test_projection_ingestion_rejects_invalid_surface_before_compiler_defaulting() -> None:
   payload = _payload()
   payload["zones"][0]["surface"] = "Mud"
   scenario = _scenario_with_projection_payload(payload)
@@ -355,7 +355,7 @@ def test_g0_l_f_ingestion_rejects_invalid_surface_before_compiler_defaulting() -
     ScenarioCompiler.compile_data(scenario)
 
 
-def test_g0_l_f_ingestion_rejects_runtime_world_index_payloads() -> None:
+def test_projection_ingestion_rejects_runtime_world_index_payloads() -> None:
   payload = _payload()
   payload["zones"][0]["world_index"] = 7
   result = ingest_projection_setup_payloads_into_scenario(
@@ -370,7 +370,7 @@ def test_g0_l_f_ingestion_rejects_runtime_world_index_payloads() -> None:
   )
 
 
-def test_g0_l_f_ingestion_rejects_existing_zone_name_conflicts() -> None:
+def test_projection_ingestion_rejects_existing_zone_name_conflicts() -> None:
   payload = _payload()
   scenario = _scenario_with_projection_payload(copy.deepcopy(payload))
   scenario["environment"]["zones"] = [copy.deepcopy(payload["zones"][0])]

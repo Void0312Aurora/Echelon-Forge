@@ -15,7 +15,7 @@ import numpy as np
 # As a mixed command/reward helper its reads are declared here (T8 third slice,
 # I56) but kept: an observation view is not the right owner for command-delivery
 # reads, so migration awaits a command/guidance read owner. Declared-but-open
-# (g4_truth_leak_inventory.md §7, TL20); NOT ban-gated. Pure metadata; no
+# (information_state_truth_leak_inventory.md §7, TL20); NOT ban-gated. Pure metadata; no
 # runtime cost.
 INFORMATION_LAYER_CONSUMED = ("World Truth",)
 INFORMATION_LAYER_PRODUCED = ()

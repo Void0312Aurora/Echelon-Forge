@@ -166,7 +166,7 @@ def test_facility_vocabulary_covers_world_batch_stage_contract_declarations() ->
 
 @pytest.mark.static_check
 @pytest.mark.parametrize("dotted", MAINTAINED_INFORMATION_LAYER_CONSUMERS)
-def test_every_maintained_consumer_declares_valid_g4_layer(dotted: str) -> None:
+def test_every_maintained_consumer_declares_valid_information_layer(dotted: str) -> None:
     path = _module_path(dotted)
     assert path.is_file(), f"registered G4 consumer module is missing: {dotted}"
     violations = _declaration_violations_for_source(
@@ -178,7 +178,7 @@ def test_every_maintained_consumer_declares_valid_g4_layer(dotted: str) -> None:
 @pytest.mark.static_check
 def test_maintained_registry_partitions_into_converged_and_deferred() -> None:
     # The declaration gate covers every maintained consumer; the truth-read ban
-    # gate (test_g4_truth_read_ban.py) covers only the view-converged subset. Keep
+    # gate (test_raw_truth_read_ban.py) covers only the view-converged subset. Keep
     # the two registries disjoint so no consumer is silently both migrated and
     # deferred. The production facility constructs MAINTAINED from their union.
     converged = set(VIEW_CONVERGED_INFORMATION_LAYER_CONSUMERS)

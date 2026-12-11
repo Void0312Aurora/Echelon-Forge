@@ -93,7 +93,7 @@ def _seeded_profiled_local_event_with_velocity(
   return events.effects_events[0]
 
 
-def test_mlf5c_synthetic_sigmoid_is_uncalibrated_and_load_sensitive() -> None:
+def test_synthetic_sigmoid_is_uncalibrated_and_load_sensitive() -> None:
   _low_overlay, low_event = _profiled_local_hit_overlay_and_event_with_velocity(
     "continuous_rod",
     (-0.8, 7.0, 0.0),
@@ -120,7 +120,7 @@ def test_mlf5c_synthetic_sigmoid_is_uncalibrated_and_load_sensitive() -> None:
   )
 
 
-def test_mlf5c_synthetic_blast_near_miss_uses_plausible_component_scale() -> None:
+def test_synthetic_blast_near_miss_uses_plausible_component_scale() -> None:
   _overlay, near_event = _profiled_local_hit_overlay_and_event_with_velocity(
     "blast_fragmentation",
     (-0.753, 6.0, 0.0),
@@ -151,7 +151,7 @@ def test_mlf5c_synthetic_blast_near_miss_uses_plausible_component_scale() -> Non
   assert not bool(near_event.vulnerability_deterministic_fuze_authority)
 
 
-def test_mlf5c_synthetic_rod_near_miss_uses_cut_exposure_scale() -> None:
+def test_synthetic_rod_near_miss_uses_cut_exposure_scale() -> None:
   _overlay, near_event = _profiled_local_hit_overlay_and_event_with_velocity(
     "continuous_rod",
     (-0.8, 6.0, 0.0),
@@ -180,7 +180,7 @@ def test_mlf5c_synthetic_rod_near_miss_uses_cut_exposure_scale() -> None:
   assert not bool(near_event.vulnerability_deterministic_fuze_authority)
 
 
-def test_mlf5c_debug_component_failure_sampling_varies_with_reset_seed() -> None:
+def test_debug_component_failure_sampling_varies_with_reset_seed() -> None:
   samples = []
   triggered = 0
   for offset in range(96):
@@ -201,7 +201,7 @@ def test_mlf5c_debug_component_failure_sampling_varies_with_reset_seed() -> None
   assert 0 < triggered < len(samples)
 
 
-def test_mlf5c_ideal_near_miss_samples_component_failure_at_expected_scale() -> None:
+def test_ideal_near_miss_samples_component_failure_at_expected_scale() -> None:
   triggered = 0
   total = 128
   for offset in range(total):
@@ -221,7 +221,7 @@ def test_mlf5c_ideal_near_miss_samples_component_failure_at_expected_scale() -> 
   assert 0.08 <= actual_rate <= 0.25
 
 
-def test_mlf5c_expanded_aspect_distance_surface_preserves_gradients() -> None:
+def test_expanded_aspect_distance_surface_preserves_gradients() -> None:
   def probability(
     family: str,
     local: tuple[float, float, float],
@@ -298,8 +298,8 @@ def test_mlf5c_expanded_aspect_distance_surface_preserves_gradients() -> None:
   assert rod_top_outside == 0.0
 
 
-def test_mlf5c_direct_hit_load_floor_prevents_blast_tail_valley() -> None:
-  _overlay, direct_event, near_event = _mlf5c_direct_hit_load_floor_events()
+def test_direct_hit_load_floor_prevents_blast_tail_valley() -> None:
+  _overlay, direct_event, near_event = _direct_hit_load_floor_events()
   engine_core_load = _row_for_component(direct_event, "engine_core")
 
   _assert_synthetic_probability(direct_event)
@@ -318,7 +318,7 @@ def test_mlf5c_direct_hit_load_floor_prevents_blast_tail_valley() -> None:
   )
 
 
-def _mlf5c_direct_hit_load_floor_events() -> tuple[object, object, object]:
+def _direct_hit_load_floor_events() -> tuple[object, object, object]:
   overlay, direct_event = _profiled_local_hit_overlay_and_event_with_velocity(
     "blast_fragmentation",
     (-6.0, 0.0, 0.0),
@@ -347,12 +347,12 @@ def _mlf5c_direct_hit_load_floor_events() -> tuple[object, object, object]:
     "attribution must XPASS."
   ),
 )
-def test_mlf5c_direct_hit_component_primary_name_matches_engine_core() -> None:
-  _overlay, direct_event, _near_event = _mlf5c_direct_hit_load_floor_events()
+def test_direct_hit_component_primary_name_matches_engine_core() -> None:
+  _overlay, direct_event, _near_event = _direct_hit_load_floor_events()
   assert str(direct_event.component_primary_name) == "engine_core"
 
 
-def test_mlf5c_continuous_rod_nose_direct_hit_is_not_axial_grazing() -> None:
+def test_continuous_rod_nose_direct_hit_is_not_axial_grazing() -> None:
   _overlay, grazing_event = _profiled_local_hit_overlay_and_event_with_velocity(
     "continuous_rod",
     (11.5, 0.0, 0.0),
@@ -377,7 +377,7 @@ def test_mlf5c_continuous_rod_nose_direct_hit_is_not_axial_grazing() -> None:
   assert float(direct_event.component_primary_mechanism_rod_cut_margin) > 1.0
 
 
-def test_mlf5c_synthetic_probability_responds_to_redundancy_and_pre_damage() -> None:
+def test_synthetic_probability_responds_to_redundancy_and_pre_damage() -> None:
   single_name = "F-16C_MLF5C_SingleCriticalActuator"
   redundant_name = "F-16C_MLF5C_RedundantActuator"
   overrides = [
@@ -452,7 +452,7 @@ def test_mlf5c_synthetic_probability_responds_to_redundancy_and_pre_damage() -> 
   )
 
 
-def test_mlf5c_authorized_component_specific_rows_override_generic_baseline() -> None:
+def test_authorized_component_specific_rows_override_generic_baseline() -> None:
   with tempfile.TemporaryDirectory(prefix="cmo_mlf5c_component_specific_") as tmpdir:
     db_dir = _copy_database_with_f16_vulnerability(
       tmpdir,
@@ -546,7 +546,7 @@ def test_mlf5c_authorized_component_specific_rows_override_generic_baseline() ->
   )
 
 
-def test_mlf5c_probability_rows_fail_closed_without_authority_or_matching_load_gate() -> None:
+def test_probability_rows_fail_closed_without_authority_or_matching_load_gate() -> None:
   with tempfile.TemporaryDirectory(prefix="cmo_mlf5c_authority_denied_") as tmpdir:
     db_dir = _copy_database_with_f16_vulnerability(
       tmpdir,
@@ -664,7 +664,7 @@ def test_mlf5c_probability_rows_fail_closed_without_authority_or_matching_load_g
   )
 
 
-def test_mlf5c_mechanism_load_buckets_can_select_fragment_density_and_surface_incidence() -> None:
+def test_mechanism_load_buckets_can_select_fragment_density_and_surface_incidence() -> None:
   with tempfile.TemporaryDirectory(prefix="cmo_mlf5c_fragment_gate_") as tmpdir:
     db_dir = _copy_database_with_f16_vulnerability(
       tmpdir,

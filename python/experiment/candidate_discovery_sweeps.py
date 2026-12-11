@@ -686,7 +686,7 @@ def _lookup(
     return dict(row)
 
 
-def _phase1_checks(
+def _baseline_finding_checks(
     sweep: SweepConfig,
     gamma_cells: Sequence[Mapping[str, Any]],
     decoy_cells: Sequence[Mapping[str, Any]],
@@ -828,7 +828,7 @@ def run_sweeps(sweep: SweepConfig | None = None) -> dict[str, Any]:
         "decoy_sweep": decoy_cells,
         "delay_sweep": delay_cells,
         "variant_sweep": variant_cells,
-        "phase1_checks": _phase1_checks(sweep, gamma_cells, decoy_cells, delay_cells),
+        "phase1_checks": _baseline_finding_checks(sweep, gamma_cells, decoy_cells, delay_cells),
     }
     report["report_digest"] = content_digest(REPORT_DOMAIN, report)
     return report

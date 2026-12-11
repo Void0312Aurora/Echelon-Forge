@@ -282,7 +282,7 @@ class BindingsEngagementSurfaceTests(unittest.TestCase):
       ),
     )
 
-  def test_lethality_chain_event_public_fields_expose_mlf1b_shape(self) -> None:
+  def test_lethality_chain_events_expose_common_header_and_public_fields(self) -> None:
     self.assertTrue(
       {
         "schema_version",

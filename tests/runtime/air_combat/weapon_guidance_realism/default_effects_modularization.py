@@ -111,7 +111,7 @@ class DefaultEffectsModularizationRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_dfm_p4_direct_component_hit_populates_primary_component_event_fields(self) -> None:
+  def test_direct_component_hit_populates_primary_component_event_fields(self) -> None:
     event, report = _local_hit_event_for_target(
       "F-16C_Block50",
       "blast_fragmentation",
@@ -165,7 +165,7 @@ class DefaultEffectsModularizationRuntimeMixin:
     self.assertLess(float(report.system_health_delta), 0.0)
     self.assertFalse(bool(report.destroyed))
 
-  def test_dfm_p4_structured_air_platform_loss_early_return_populates_effect_fields(self) -> None:
+  def test_structured_air_platform_loss_early_return_populates_effect_fields(self) -> None:
     event, report, hit_count = _destructive_structured_air_platform_hit_event()
 
     self.assertLessEqual(hit_count, 5)
@@ -207,7 +207,7 @@ class DefaultEffectsModularizationRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_dfm_p4_direct_hit_without_component_uses_protected_system_fallback(self) -> None:
+  def test_direct_hit_without_component_uses_protected_system_fallback(self) -> None:
     target_name = "F-16C_A2_DFM_P4_ProtectedFallback_Test"
     event, report = _local_hit_event_for_target(
       target_name,
@@ -238,7 +238,7 @@ class DefaultEffectsModularizationRuntimeMixin:
     self.assertEqual(str(report.loss_state_to), "combat_capable")
     self.assertFalse(bool(report.destroyed))
 
-  def test_dfm_p4_broad_spatial_near_miss_projects_boxes_and_component_rows(self) -> None:
+  def test_broad_spatial_near_miss_projects_boxes_and_component_rows(self) -> None:
     event, report = _local_hit_event_for_target(
       "F-16C_Block50",
       "blast_fragmentation",
@@ -295,7 +295,7 @@ class DefaultEffectsModularizationRuntimeMixin:
     self.assertLess(float(report.system_health_delta), 0.0)
     self.assertFalse(bool(report.destroyed))
 
-  def test_dfm_p4_component_limited_near_miss_does_not_expand_to_broad_box_projection(self) -> None:
+  def test_component_limited_near_miss_does_not_expand_to_broad_box_projection(self) -> None:
     event, report = _local_hit_event_for_target(
       "F-16C_Block50",
       "hit_to_kill",

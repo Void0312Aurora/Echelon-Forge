@@ -13,10 +13,10 @@ from .helpers import *
 # change. On most seeds the target is destroyed before or during the 80 steps, leaving
 # `_aircraft_damage_overlay` reading an inactive unit. K = 16 fixed seeds, derived from the
 # test's original seed (20260529).
-_PHASE2_FIRE_SUPPRESSION_SEED_BASE = 20260529
-_PHASE2_FIRE_SUPPRESSION_SEED_COUNT = 16
-_PHASE2_FIRE_SUPPRESSION_SEEDS = tuple(
-  _PHASE2_FIRE_SUPPRESSION_SEED_BASE + 97 * i for i in range(_PHASE2_FIRE_SUPPRESSION_SEED_COUNT)
+_FIRE_SUPPRESSION_SEED_BASE = 20260529
+_FIRE_SUPPRESSION_SEED_COUNT = 16
+_FIRE_SUPPRESSION_SEEDS = tuple(
+  _FIRE_SUPPRESSION_SEED_BASE + 97 * i for i in range(_FIRE_SUPPRESSION_SEED_COUNT)
 )
 
 
@@ -97,7 +97,7 @@ class AircraftDamageRuntimeMixin:
   # unittest.expectedFailure folds the subTest failures into one expected
   # failure so the strict xfail contract still reverse-alarms on recovery.
   @unittest.expectedFailure
-  def test_phase2_aircraft_hitboxes_produce_distinct_subsystem_effects(self) -> None:
+  def test_aircraft_hitboxes_produce_distinct_subsystem_effects(self) -> None:
     cases = {
       "nose_radar": {
         "local": (6.024, 0.0, 0.0),
@@ -204,7 +204,7 @@ class AircraftDamageRuntimeMixin:
   # unittest.expectedFailure folds the subTest failures into one expected
   # failure so the strict xfail contract still reverse-alarms on recovery.
   @unittest.expectedFailure
-  def test_phase2_aircraft_damage_overlay_tracks_air_specific_subsystems(self) -> None:
+  def test_aircraft_damage_overlay_tracks_air_specific_subsystems(self) -> None:
     cases = {
       "nose_crew_avionics": {
         "local": (6.024, 0.0, 0.0),
@@ -318,7 +318,7 @@ class AircraftDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase2_aircraft_consequence_flags_flow_into_damage_report(self) -> None:
+  def test_aircraft_consequence_flags_flow_into_damage_report(self) -> None:
     sim = _make_kernel()
     attacker_id, target_id = _spawn_structured_f16_pair(sim)
     profile = _make_warhead_profile("blast_fragmentation", damage=180.0, radius=35.0)
@@ -361,7 +361,7 @@ class AircraftDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase2_aileron_component_damage_derives_roll_axis_authority(self) -> None:
+  def test_aileron_component_damage_derives_roll_axis_authority(self) -> None:
     sim = ef_py.SimulationKernel()
     sim.reset(20260526)
     self.assertTrue(sim.load_database(_DB_PATH))
@@ -403,7 +403,7 @@ class AircraftDamageRuntimeMixin:
     self.assertTrue(sim.is_unit_active(target_id))
     self.assertLess(float(flight_after.max_turn_rate), float(flight_before.max_turn_rate))
 
-  def test_phase2_hydraulic_supply_damage_tracks_pressure_availability(self) -> None:
+  def test_hydraulic_supply_damage_tracks_pressure_availability(self) -> None:
     sim = _kernel_with_unit_overrides([])
     sim.set_time_step(0.5)
     attacker_id, target_id = _spawn_attacker_and_named_target(sim, "F-16C_Block50")
@@ -453,7 +453,7 @@ class AircraftDamageRuntimeMixin:
   # native subtest integration turns those into XPASS(strict) failures.
   # Unexpected success still fails hard once the behavior recovers.
   @unittest.expectedFailure
-  def test_phase2_named_control_components_derive_axis_specific_authority(
+  def test_named_control_components_derive_axis_specific_authority(
     self,
   ) -> None:
     cases = [
@@ -535,7 +535,7 @@ class AircraftDamageRuntimeMixin:
   # integration turns that into an XPASS(strict) failure.
   # Unexpected success still fails hard once the behavior recovers.
   @unittest.expectedFailure
-  def test_phase2_avionics_and_crew_damage_derives_sensor_performance(self) -> None:
+  def test_avionics_and_crew_damage_derives_sensor_performance(self) -> None:
     cases = {
       "nose_cockpit_avionics": {
         "local": (6.024, 0.0, 0.0),
@@ -612,7 +612,7 @@ class AircraftDamageRuntimeMixin:
   # subtest integration turns that into an XPASS(strict) failure.
   # Unexpected success still fails hard once the behavior recovers.
   @unittest.expectedFailure
-  def test_phase2_crew_consequences_distinguish_pilot_mission_and_command_roles(self) -> None:
+  def test_crew_consequences_distinguish_pilot_mission_and_command_roles(self) -> None:
     cases = [
       (
         "F-16C_Block50",
@@ -696,7 +696,7 @@ class AircraftDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase2_aircraft_fire_fuel_and_hydraulic_damage_cascade_over_time(self) -> None:
+  def test_aircraft_fire_fuel_and_hydraulic_damage_cascade_over_time(self) -> None:
     sim = ef_py.SimulationKernel()
     sim.reset(20260526)
     self.assertTrue(sim.load_database(_DB_PATH))
@@ -815,7 +815,7 @@ class AircraftDamageRuntimeMixin:
         msg=f"healthy {field} should remain unchanged",
       )
 
-  def test_phase2_fire_suppression_integrity_reduces_fire_cascade_growth(self) -> None:
+  def test_fire_suppression_integrity_reduces_fire_cascade_growth(self) -> None:
     """Fire-suppression integrity reduces fire-cascade growth, on seeds that reach it.
 
     Stable-identity package (SI-P4-B): the site-1 component-failure/fuze draw is now seeded
@@ -884,7 +884,7 @@ class AircraftDamageRuntimeMixin:
 
     premise_failures: list[int] = []
     premise_satisfied = 0
-    for seed in _PHASE2_FIRE_SUPPRESSION_SEEDS:
+    for seed in _FIRE_SUPPRESSION_SEEDS:
       intact_case = run_case(seed=seed, damage_suppression=False)
       degraded_case = run_case(
         seed=seed, damage_suppression=True
@@ -937,11 +937,11 @@ class AircraftDamageRuntimeMixin:
       premise_satisfied,
       0,
       "no seed among "
-      f"{_PHASE2_FIRE_SUPPRESSION_SEEDS} kept the E-3 target active through both the intact "
+      f"{_FIRE_SUPPRESSION_SEEDS} kept the E-3 target active through both the intact "
       f"and degraded 80-step runs (premise failed on all seeds: {premise_failures})",
     )
 
-  def test_phase2_fire_zone_scaffold_localizes_secondary_damage_paths(self) -> None:
+  def test_fire_zone_scaffold_localizes_secondary_damage_paths(self) -> None:
     zone_fields = (
       "engine_fire_zone",
       "wing_fire_zone",
@@ -1018,7 +1018,7 @@ class AircraftDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase2_smoke_heat_exposure_degrades_crew_roles_over_time(self) -> None:
+  def test_smoke_heat_exposure_degrades_crew_roles_over_time(self) -> None:
     def run_case(local: tuple[float, float, float]) -> tuple[dict[str, float], dict[str, float], object]:
       sim = _kernel_with_unit_overrides([])
       sim.set_time_step(0.5)
@@ -1069,7 +1069,7 @@ class AircraftDamageRuntimeMixin:
       mission_after,
     )
 
-  def test_phase2_damaged_airframe_high_speed_envelope_accumulates_structural_damage(self) -> None:
+  def test_damaged_airframe_high_speed_envelope_accumulates_structural_damage(self) -> None:
     cases = {
       "moderate": {
         "vx": 0.0,
