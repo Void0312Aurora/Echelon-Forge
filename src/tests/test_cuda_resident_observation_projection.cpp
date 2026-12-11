@@ -182,12 +182,10 @@ TEST_CASE("CUDA observation projection produces host export and a lease-scoped d
           std::vector<std::string>{"identity", "clock", "snapshot", "kinematics", "dynamics",
                                    "instrument", "observation", "reward", "termination", "events",
                                    "export_envelope"});
-    CHECK(snapshot.envelope.schema_version ==
-          std::string(kCudaResidentObservationProjectionSnapshotSchemaV3));
-    CHECK(snapshot.envelope.provenance ==
-          std::string(kCudaResidentObservationProjectionSnapshotProvenance));
+    CHECK(snapshot.envelope.schema_version == "cuda_resident.fixed_air_snapshot.v5");
+    CHECK(snapshot.envelope.provenance == "cuda_resident.explicit_observation_projection");
     CHECK(snapshot.worlds[0].identity.lineage.source_backend_id ==
-          std::string(kCudaResidentObservationProjectionBackendId));
+          "cuda_resident.observation_projection");
     CHECK(snapshot.worlds[0].observation_projection.observation.id == setup.entity_ids[0]);
 
     const std::vector<WorldEntityRef> refs = {
@@ -213,12 +211,19 @@ TEST_CASE("CUDA observation projection produces host export and a lease-scoped d
     CHECK(view.descriptor.element_count == 2 * kObservationProjectionObservationValueCount);
     CHECK(view.descriptor.source_snapshot == snapshot.envelope.source_snapshot_version);
     CHECK(view.descriptor.dtype == "float32");
+    CHECK(view.descriptor.sync_or_export_barrier == "export");
+    CHECK(view.descriptor.host_visible_availability == "host_snapshot_available");
+    CHECK(view.descriptor.diagnostics_label == "resident_observation_projection");
     CHECK(std::find(view.descriptor.consumer_constraints.begin(),
                     view.descriptor.consumer_constraints.end(),
                     "ownership_copy_d2d") != view.descriptor.consumer_constraints.end());
     CHECK(std::find(view.descriptor.consumer_constraints.begin(),
                     view.descriptor.consumer_constraints.end(),
                     "not_zero_copy") != view.descriptor.consumer_constraints.end());
+    CHECK(std::find(view.descriptor.consumer_constraints.begin(),
+                    view.descriptor.consumer_constraints.end(),
+                    "source_request_id:observation_projection.device_view") !=
+          view.descriptor.consumer_constraints.end());
 
     std::vector<float> first_values;
     std::vector<std::uint64_t> ids;

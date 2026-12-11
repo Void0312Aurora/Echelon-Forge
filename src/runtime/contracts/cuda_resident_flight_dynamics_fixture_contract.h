@@ -10,14 +10,10 @@ namespace runtime::cuda_resident {
 // This contract owns a deliberately closed, airborne flight-dynamics fixture. These constants
 // are the cold configuration uploaded with the fixture; they are not a claim
 // that every Flecs aircraft has the same mass, atmosphere, or tuning.
-inline constexpr std::string_view kCudaResidentFlightDynamicsFixtureId =
-    // internal-code: compatibility -- serialized fixture schema v1
-    "cuda_resident.phase_b.airframe_dynamics.v1";
-inline constexpr std::string_view kCudaResidentFlightDynamicsSnapshotSchemaV2 =
-    "cuda_resident.fixed_air_snapshot.v2";
+inline constexpr std::string_view kCudaResidentFlightDynamicsSnapshotSchemaV4 =
+    "cuda_resident.fixed_air_snapshot.v4";
 inline constexpr std::string_view kCudaResidentFlightDynamicsSnapshotProvenance =
-    // internal-code: compatibility -- serialized snapshot provenance v2
-    "cuda_resident.rb6.explicit_device_reconstruction";
+    "cuda_resident.explicit_device_reconstruction";
 inline constexpr double kFlightDynamicsGravityMps2 = 9.80665;
 inline constexpr double kFlightDynamicsMinTimeStepS = 1.0e-4;
 inline constexpr double kFlightDynamicsMaxTimeStepS = 0.25;

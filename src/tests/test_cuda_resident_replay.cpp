@@ -181,6 +181,58 @@ TEST_CASE("CUDA replay runner failure is rejected and cannot fall back") {
     CHECK(report.first_divergence()->mismatch_code == "runner_failed");
 }
 
+TEST_CASE("CUDA replay rejects prior report contracts before invoking either lane") {
+    using namespace runtime::cuda_resident;
+    using namespace runtime::cuda_resident::replay;
+    const ReplayTrace trace = make_trace();
+    std::size_t reference_calls = 0;
+    std::size_t shadow_calls = 0;
+    CudaResidentReplayHarness harness(
+        [&](const ReplayTrace &input) {
+            ++reference_calls;
+            return run_cpu_reference(input);
+        },
+        [&](const ReplayTrace &input) {
+            ++shadow_calls;
+            ReplayLaneResult result = run_cpu_reference(input);
+            result.lane = ReplayLaneKind::cuda_resident;
+            result.backend_id = std::string(kCudaResidentObservationProjectionBackendId);
+            return result;
+        });
+
+    const ReplayComparisonReport current = harness.run(trace);
+    CHECK(current.schema_version == "cuda_resident.replay_shadow_report.v2");
+    CHECK(current.harness_id == "cuda_resident.replay_shadow");
+    REQUIRE(current.status == ReplayRunStatus::passed);
+    const ReplayComparisonReport repeated = harness.rerun(trace, current);
+    CHECK(repeated.status == ReplayRunStatus::passed);
+    CHECK(repeated.deterministic);
+    REQUIRE(reference_calls == 2);
+    REQUIRE(shadow_calls == 2);
+
+    for (bool obsolete_schema : {false, true}) {
+        ReplayComparisonReport prior = current;
+        if (obsolete_schema) {
+            prior.schema_version = "cuda_resident.replay_shadow_report.v1";
+        } else {
+            prior.harness_id = "cuda_resident.rb8.replay_shadow";
+        }
+        const ReplayComparisonReport rejected = harness.rerun(trace, prior);
+        CHECK(rejected.schema_version == current.schema_version);
+        CHECK(rejected.harness_id == current.harness_id);
+        CHECK(rejected.status == ReplayRunStatus::rejected);
+        CHECK(rejected.rejection_reason == "rerun_report_contract_mismatch");
+        CHECK_FALSE(rejected.deterministic);
+        CHECK(rejected.quarantined);
+        CHECK(rejected.candidate_promotion_blocked);
+        CHECK_FALSE(rejected.maintained_claim_allowed);
+        REQUIRE(rejected.first_divergence() != nullptr);
+        CHECK(rejected.first_divergence()->field_family == "report_identity");
+        CHECK(reference_calls == 2);
+        CHECK(shadow_calls == 2);
+    }
+}
+
 TEST_CASE("CUDA replay malformed frame topology is rejected instead of being partially compared") {
     using namespace runtime::cuda_resident::replay;
     const ReplayTrace trace = make_trace();

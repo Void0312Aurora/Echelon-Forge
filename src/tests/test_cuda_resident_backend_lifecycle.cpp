@@ -145,8 +145,7 @@ TEST_CASE("CUDA resident backend keeps unsupported semantics fail closed") {
     using namespace runtime::cuda_resident;
 
     CudaResidentBackend backend;
-    CHECK(backend.diagnostics().backend_id ==
-          std::string(kCudaResidentObservationProjectionBackendId));
+    CHECK(backend.diagnostics().backend_id == "cuda_resident.observation_projection");
     CHECK(backend.configuration().world_count == 0);
     CHECK(backend.configuration().worker_threads == 1);
     CHECK(backend.configuration().effective_worker_threads == 1);

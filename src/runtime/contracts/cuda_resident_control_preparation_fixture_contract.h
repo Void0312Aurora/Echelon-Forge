@@ -3,16 +3,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <string_view>
 
 namespace runtime::cuda_resident {
 
 // This fixture freezes one bounded direct-pilot control-preparation trace against
 // the maintained CPU FlightControl stage. The CPU and CUDA tests execute independently and
 // consume these values only as fixture inputs and expected stage-local output.
-inline constexpr std::string_view kCudaResidentControlPreparationFixtureId =
-    // internal-code: compatibility -- serialized fixture schema v1
-    "cuda_resident.phase_a.direct_pilot.v1";
 inline constexpr double kCudaResidentControlPreparationManualDeadband = 0.05;
 inline constexpr double kCudaResidentControlPreparationStickTauS = 0.15;
 

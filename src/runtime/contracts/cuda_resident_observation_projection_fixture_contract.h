@@ -9,19 +9,10 @@ namespace runtime::cuda_resident {
 // This contract owns only the learner-facing projection of the fixed-air fixture.
 // These values are deliberately fixture constants; they are not a claim about
 // every maintained aircraft, mission, environment, or reward configuration.
-inline constexpr std::string_view kCudaResidentObservationProjectionFixtureId =
-    // internal-code: compatibility -- serialized fixture schema v1
-    "cuda_resident.phase_d.projection.v1";
-inline constexpr std::string_view kCudaResidentObservationProjectionSnapshotSchemaV3 =
-    "cuda_resident.fixed_air_snapshot.v3";
+inline constexpr std::string_view kCudaResidentObservationProjectionSnapshotSchemaV5 =
+    "cuda_resident.fixed_air_snapshot.v5";
 inline constexpr std::string_view kCudaResidentObservationProjectionSnapshotProvenance =
-    // internal-code: compatibility -- serialized snapshot provenance v3
-    "cuda_resident.rb7.explicit_phase_d_projection";
-inline constexpr std::string_view kCudaResidentObservationProjectionDeviceViewSchemaV1 =
-    "cuda_resident.device_observation_view.v1";
-inline constexpr std::string_view kCudaResidentObservationProjectionDeviceViewProvenance =
-    // internal-code: compatibility -- serialized device-view provenance v1
-    "cuda_resident.rb7.explicit_d2d_ownership_copy";
+    "cuda_resident.explicit_observation_projection";
 
 inline constexpr double kObservationProjectionHealth = 100.0;
 inline constexpr double kObservationProjectionTargetAltitudeM = 1500.0;

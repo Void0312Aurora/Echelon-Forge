@@ -452,8 +452,8 @@ CudaResidentBackend::export_snapshot(const std::string &request_id) const {
                                        "kinematics", "dynamics", "export_envelope"};
     result.barrier = barrier_evidence("export", materialized_shards);
     result.envelope.schema_version = std::string(
-        observation_projection_ready ? kCudaResidentObservationProjectionSnapshotSchemaV3
-                                     : kCudaResidentFlightDynamicsSnapshotSchemaV2);
+        observation_projection_ready ? kCudaResidentObservationProjectionSnapshotSchemaV5
+                                     : kCudaResidentFlightDynamicsSnapshotSchemaV4);
     result.envelope.field_set =
         observation_projection_ready
             ? std::vector<std::string>{"entity_ref",       "seed",
