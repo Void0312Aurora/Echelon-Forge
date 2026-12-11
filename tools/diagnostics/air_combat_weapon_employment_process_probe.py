@@ -123,7 +123,7 @@ from tools.diagnostics._air_combat_weapon_employment_process_probe_impl.summariz
     _summarize_episode,
     validate_learned_firing_gate,
 )
-from tools.diagnostics import mlf9_statistical_trends
+from tools.diagnostics import statistical_trends
 
 
 class _LazyProviderType:
@@ -588,25 +588,27 @@ def run_probe(args: argparse.Namespace) -> dict[str, Any]:
             _controlled_consequence_bridge_record(summary) for summary in episode_summaries
         ],
     }
-    mlf9_report = mlf9_statistical_trends.summarize_trends(
+    trends_report = statistical_trends.summarize_trends(
         lethality_chain_rows,
-        group_by=mlf9_statistical_trends.normalize_group_by(
-            getattr(args, "mlf9_group_by", "all")
+        group_by=statistical_trends.normalize_group_by(
+            getattr(args, "statistical_trends_group_by", "all")
         ),
-        confidence_level=float(getattr(args, "mlf9_confidence_level", 0.95)),
+        confidence_level=float(getattr(args, "statistical_trends_confidence_level", 0.95)),
         sample_source="process_probe_lethality_chain_rows",
         report_surface="process_probe_retained_diagnostics_artifact",
     )
-    payload["mlf9_statistical_trends"] = mlf9_report
+    payload["statistical_trends"] = trends_report
     if args.csv_out:
         write_csv(args.csv_out, rows)
         payload["csv_out"] = os.path.abspath(args.csv_out)
     if args.chain_csv_out:
         write_csv(args.chain_csv_out, lethality_chain_rows)
         payload["chain_csv_out"] = os.path.abspath(args.chain_csv_out)
-    if getattr(args, "mlf9_report_json_out", ""):
-        write_json(str(args.mlf9_report_json_out), mlf9_report)
-        payload["mlf9_report_json_out"] = os.path.abspath(str(args.mlf9_report_json_out))
+    if getattr(args, "statistical_trends_report_json_out", ""):
+        write_json(str(args.statistical_trends_report_json_out), trends_report)
+        payload["statistical_trends_report_json_out"] = os.path.abspath(
+            str(args.statistical_trends_report_json_out)
+        )
     if args.json_out:
         write_json(args.json_out, payload)
     if args.plot_out:
@@ -707,18 +709,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--csv_out", default="")
     parser.add_argument("--chain_csv_out", default="")
     parser.add_argument(
-        "--mlf9_report_json_out",
+        "--statistical_trends_report_json_out",
         default="",
-        help="Optional retained diagnostics-only MLF-9 trend report JSON path.",
+        help="Optional retained diagnostics-only statistical trend report JSON path.",
     )
     parser.add_argument(
-        "--mlf9_group_by",
+        "--statistical_trends_group_by",
         default="all",
-        help="Comma-separated MLF-9 trend grouping fields.",
+        help="Comma-separated statistical trend grouping fields.",
     )
     parser.add_argument(
-        "--mlf9_confidence_level",
-        type=mlf9_statistical_trends.parse_confidence_level,
+        "--statistical_trends_confidence_level",
+        type=statistical_trends.parse_confidence_level,
         default=0.95,
     )
     add_json_out_arg(parser)

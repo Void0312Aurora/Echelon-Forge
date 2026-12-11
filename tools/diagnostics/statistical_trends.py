@@ -18,7 +18,7 @@ if _REPO_ROOT_HINT not in sys.path:
 from tools.diagnostics.common import finite_float
 from tools.diagnostics import lethality_chain_contract as chain_contract
 
-SCHEMA_VERSION = "mlf9.statistical_trends.v1"
+SCHEMA_VERSION = "statistical_trends.v2"
 INTERVAL_METHOD = "wilson"
 DEFAULT_GROUP_BY = ("all",)
 
@@ -334,7 +334,7 @@ def _load_rows(path: str) -> list[dict[str, Any]]:
     return [dict(row) for row in payload if isinstance(row, dict)]
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Summarize MLF-9 simulation trend rows.")
+    parser = argparse.ArgumentParser(description="Summarize simulation statistical trend rows.")
     parser.add_argument("--rows_json", required=True)
     parser.add_argument("--json_out", default="")
     parser.add_argument(

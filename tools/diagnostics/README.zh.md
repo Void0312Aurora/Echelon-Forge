@@ -16,7 +16,17 @@
 - `fire_timing_fault_localization_probe.py` / `event_credit_head_probe.py` — 开火时机与首事件信用头故障定位工具。
 - `diagnose_cooperative_trajectory.py` / `flight_trajectory_diagnostics.py` — 协同/飞行轨迹回放与导出。
 - `trace_training_nonfinite_source.py` — 协同训练 NaN/Inf 追踪器。
-- `calibration_admission_audit.py`、`launch_decision_learned_firing_matrix.py`、`mlf9_statistical_trends.py` — 毁伤与发射决策校验辅助工具。
+- `calibration_admission_audit.py`、`launch_decision_learned_firing_matrix.py`、`statistical_trends.py` — 毁伤与发射决策校验辅助工具。
 - `arma_proxy_backend_stub.py` — Arma 桥接协议最小 TCP 桩。
+
+### 统计趋势报告
+
+`statistical_trends.py` 输出 `statistical_trends.v2` 仿真汇总，包含显式分母与 Wilson 区间；统计计算和证据权限边界保持不变。独立使用：
+
+```bash
+python tools/diagnostics/statistical_trends.py --rows_json chain_rows.json --json_out trends.json --group_by miss_distance_bucket,break_mode --confidence_level 0.95
+```
+
+武器运用过程探针使用 `--statistical_trends_report_json_out`、`--statistical_trends_group_by` 和 `--statistical_trends_confidence_level`。其 payload 包含 `statistical_trends`，请求单独报告时还包含 `statistical_trends_report_json_out`。这是直接破坏式迁移：调用方与产物读取方应一起更新；旧模块、参数和 payload 字段均不保留。
 
 可选 GPU 原生探针位于 [src/tools/experimental/gpu_probes/](../../src/tools/experimental/gpu_probes/README.zh.md)，均以 `EXCLUDE_FROM_ALL` 排除在默认构建之外。使用 CUDA 时显式开启 `-DEF_ENABLE_CUDA_EXPERIMENTS=ON`，再按需构建 `ef_gpu_*_probe` target。`interaction_broadphase` 基准默认查找 `build-gpu/ef_gpu_interaction_broadphase_probe`（Windows 带 `.exe`），其他构建位置可用 `--probe` 指定。上述 README 说明七个探针各自的手工用途。
