@@ -146,9 +146,17 @@ implicitly accepted by future use of the word "plugin" or "Cordis."
 
 The aggregate host-parity and migration-closure generators retired in #356.
 Their former Windows measurements, budget, semantic reference, and sealed closure
-are preserved byte-for-byte as [historical evidence](../work/issues/runtime_host_batch_parity_retirement_20261211/README.md),
-not as current fixtures or supported report formats. The unused aggregate schemas
-retired with those assets; old measurements are not re-sealed as new validation.
+remain byte-for-byte in Git history at commit
+`4960c26978f5084ec7aa3f08e1677f1df3bb7413`:
+
+- [Windows native/Python parity measurement](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_host_batch_parity.windows_msvc.v1.json)
+- [Original measurement budget](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_host_batch_parity_budget.v1.json)
+- [Original semantic reference](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_host_batch_semantic_reference.v1.json)
+- [Original sealed migration closure](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_composition_migration_closure.v1.json)
+
+These are historical records, not current fixtures or supported report formats.
+The unused aggregate schemas retired with those assets; old measurements are not
+re-sealed as new validation. The maintained tree keeps no dated archive copies.
 
 The maintained native composition test emits
 `echelon_forge.runtime_host_batch_native_probe.v2` when
