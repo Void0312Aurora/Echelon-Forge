@@ -122,9 +122,16 @@ held 残余不得削弱默认 producer/native 路径，也不会因未来使用�
 ## 当前验证与历史证据
 
 聚合 host-parity 与 migration-closure 生成器已在 #356 退休。原 Windows 测量、预算、
-语义参考及封存 closure 按原字节保存在[历史证据包](../work/issues/runtime_host_batch_parity_retirement_20261211/README.md)，
-不再作为当前 fixture 或受支持的报告格式；无消费者的聚合 schema 随之退休。
-历史测量不会重新封存为新一轮验证。
+语义参考及封存 closure 按原字节保存在 Git 历史提交
+`4960c26978f5084ec7aa3f08e1677f1df3bb7413`：
+
+- [Windows native/Python parity 测量](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_host_batch_parity.windows_msvc.v1.json)
+- [原测量预算](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_host_batch_parity_budget.v1.json)
+- [原语义参考](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_host_batch_semantic_reference.v1.json)
+- [原封存 migration closure](https://github.com/Void0312Aurora/Echelon-Forge/blob/4960c26978f5084ec7aa3f08e1677f1df3bb7413/tests/architecture/composition/fixtures/default_runtime_composition_migration_closure.v1.json)
+
+这些是历史记录，不再作为当前 fixture 或受支持的报告格式；无消费者的聚合 schema
+随之退休。历史测量不会重新封存为新一轮验证，维护树不另建日期归档副本。
 
 维护中的原生 composition test 在 `EF_COMPOSITION_PARITY_REPORT_PATH` 指定输出路径时，
 生成 `echelon_forge.runtime_host_batch_native_probe.v2`。该 native-only 报告记录既有
