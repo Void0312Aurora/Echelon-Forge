@@ -4,7 +4,7 @@ import math
 from statistics import NormalDist
 
 import pytest
-from tools.diagnostics import mlf9_statistical_trends as mlf9
+from tools.diagnostics import statistical_trends as trends
 
 
 def _row(chain_id: int, stage: str, **overrides):
@@ -64,15 +64,15 @@ def _rate(payload, outcome: str, denominator: str):
     )
 
 
-def test_mlf9_summary_reports_denominators_outcomes_and_non_claims():
-    payload = mlf9.summarize_trends(
+def test_statistical_trend_summary_reports_denominators_outcomes_and_non_claims():
+    payload = trends.summarize_trends(
         _fixture_rows(),
         sample_source="controlled_fixture_rows",
         report_surface="unit_test_retained_artifact",
     )
     group = payload["groups"][0]
 
-    assert payload["schema_version"] == "mlf9.statistical_trends.v1"
+    assert payload["schema_version"] == "statistical_trends.v2"
     assert math.isclose(
         payload["confidence_z"],
         NormalDist().inv_cdf((1.0 + payload["confidence_level"]) / 2.0),
@@ -107,7 +107,7 @@ def test_mlf9_summary_reports_denominators_outcomes_and_non_claims():
     assert terminal_given_structural["rate"] == 1.0
 
 
-def test_mlf9_summary_keeps_duplicate_chain_ids_separate_across_episodes():
+def test_statistical_trend_summary_keeps_duplicate_chain_ids_separate_across_episodes():
     rows = [
         _row(301, "nearest_approach", episode=0, event_id=1, source_event_id=1),
         _row(301, "fuze", episode=0, event_id=2, source_event_id=2, fuze_triggered=1),
@@ -130,7 +130,7 @@ def test_mlf9_summary_keeps_duplicate_chain_ids_separate_across_episodes():
         ),
     ]
 
-    payload = mlf9.summarize_trends(rows)
+    payload = trends.summarize_trends(rows)
     group = payload["groups"][0]
 
     assert payload["chain_count"] == 2
@@ -143,16 +143,16 @@ def test_mlf9_summary_keeps_duplicate_chain_ids_separate_across_episodes():
     ]
 
 
-def test_mlf9_summary_rejects_invalid_confidence_levels():
+def test_statistical_trend_summary_rejects_invalid_confidence_levels():
     with pytest.raises(ValueError, match="confidence_level"):
-        mlf9.summarize_trends(_fixture_rows(), confidence_level=1.5)
+        trends.summarize_trends(_fixture_rows(), confidence_level=1.5)
 
     with pytest.raises(ValueError, match="confidence_level"):
-        mlf9.summarize_trends(_fixture_rows(), confidence_level=0.0)
+        trends.summarize_trends(_fixture_rows(), confidence_level=0.0)
 
 
-def test_mlf9_summary_uses_requested_confidence_level_exactly():
-    payload = mlf9.summarize_trends(_fixture_rows(), confidence_level=0.975)
+def test_statistical_trend_summary_uses_requested_confidence_level_exactly():
+    payload = trends.summarize_trends(_fixture_rows(), confidence_level=0.975)
 
     assert payload["confidence_level"] == 0.975
     assert math.isclose(
@@ -161,10 +161,10 @@ def test_mlf9_summary_uses_requested_confidence_level_exactly():
     )
 
 
-def test_mlf9_summary_can_group_by_miss_distance_bucket_and_break_mode():
-    payload = mlf9.summarize_trends(
+def test_statistical_trend_summary_can_group_by_miss_distance_bucket_and_break_mode():
+    payload = trends.summarize_trends(
         _fixture_rows(),
-        group_by=mlf9.normalize_group_by("miss_distance_bucket, break_mode"),
+        group_by=trends.normalize_group_by("miss_distance_bucket, break_mode"),
     )
     groups = {tuple(group["group"].items()): group for group in payload["groups"]}
 

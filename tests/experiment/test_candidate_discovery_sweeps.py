@@ -164,7 +164,7 @@ def test_report_is_deterministic_labelled_synthetic_and_carries_its_grid(report:
 def test_sparsity_is_fixed_by_construction_and_vanishes_under_strong_discounting(
     report: dict,
 ) -> None:
-    sparsity = report["phase1_checks"]["f1_sparsity"]
+    sparsity = report["baseline_finding_checks"]["f1_sparsity"]
     # 5 decision events over 280 branchable steps in every cell: 1.7 %, not 2.7 %.
     assert sparsity["density_milli"] == [17]
     # gamma**6 * 20 - 3 = 2.24 < gain_threshold 5: no step is "important" at all.
@@ -196,7 +196,7 @@ def test_discounting_rescales_gains_without_changing_any_ranking(report: dict) -
 
 
 def test_decoys_dominate_triggers_only_once_they_outrank_the_hazard_penalty(report: dict) -> None:
-    domination = report["phase1_checks"]["f2_decoy_domination"]
+    domination = report["baseline_finding_checks"]["f2_decoy_domination"]
     expected = {"0": 0, "5": 0, "10": 0, "25": SEEDS, "50": SEEDS}
     assert domination["reward_all_topk_decoy_seeds"] == expected
     assert domination["td_all_topk_decoy_seeds"] == expected
@@ -220,7 +220,7 @@ def test_td_l0_hazard_recall_at_16_is_non_monotone_in_decoy_magnitude(report: di
     assert set(_by_decoy(report, "td", 0, 32, "mean_hazard_recall_milli").values()) == {1000}
     # Mechanism: once a decoy outranks the first pre-cue trigger, decoy windows are
     # spent before the lead step reaches a cue (at 10 a consequence trigger is also ahead).
-    assert report["phase1_checks"]["f2_decoy_domination"]["td_decoy_before_pre_cue_seeds"] == {
+    assert report["baseline_finding_checks"]["f2_decoy_domination"]["td_decoy_before_pre_cue_seeds"] == {
         "0": 0,
         "5": 0,
         "10": SEEDS,
@@ -233,7 +233,7 @@ def test_td_l0_hazard_recall_at_16_is_non_monotone_in_decoy_magnitude(report: di
 
 
 def test_reward_reaches_hazards_with_any_lookback_covering_the_delay(report: dict) -> None:
-    checks = report["phase1_checks"]["f3_reward_hazard_recall"]
+    checks = report["baseline_finding_checks"]["f3_reward_hazard_recall"]
     measured = {
         (int(delay), int(lookback)): (row["triggered"]["32"], row["triggered"]["64"])
         for delay, rows in checks.items()
@@ -263,7 +263,7 @@ def test_reward_lookback_beyond_the_delay_works_once_decoys_stop_leading(report:
 
 
 def test_td_l0_finds_every_cued_hazard_at_32_for_every_delay(report: dict) -> None:
-    checks = report["phase1_checks"]["f3_td_l0_hazard_recall"]
+    checks = report["baseline_finding_checks"]["f3_td_l0_hazard_recall"]
     assert {delay: row["triggered"]["32"] for delay, row in checks.items()} == {
         "2": 1000,
         "4": 1000,
@@ -282,7 +282,7 @@ def test_td_l0_finds_every_cued_hazard_at_32_for_every_delay(report: dict) -> No
 def test_td_backward_lookback_fails_only_when_decoys_outrank_the_hazard_triggers(
     report: dict,
 ) -> None:
-    by_lookback = report["phase1_checks"]["f4_td_recall_by_lookback"]
+    by_lookback = report["baseline_finding_checks"]["f4_td_recall_by_lookback"]
     assert {reward: rows["4"]["32"] for reward, rows in by_lookback.items()} == {
         "0": 600,
         "5": 600,
@@ -319,7 +319,7 @@ def test_decoy_aware_td_removes_decoy_domination(report: dict) -> None:
 
 
 def test_silent_opportunities_are_never_proposed_by_any_trigger(report: dict) -> None:
-    silent = report["phase1_checks"]["f5_silent_opportunities"]
+    silent = report["baseline_finding_checks"]["f5_silent_opportunities"]
     assert silent["opportunity_trigger_hits"] == 0
     uniform = silent["uniform_opportunity_recall_by_decoy"]
     assert len({tuple(sorted(row.items())) for row in uniform.values()}) == 1

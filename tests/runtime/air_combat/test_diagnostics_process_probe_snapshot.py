@@ -311,7 +311,7 @@ class DiagnosticsProcessProbeSnapshotTests(unittest.TestCase):
       probe._build_env = lambda *_args, **_kwargs: DummyEnv()
       with tempfile.TemporaryDirectory() as tmpdir:
         chain_csv_out = os.path.join(tmpdir, "chain.csv")
-        mlf9_report_json_out = os.path.join(tmpdir, "mlf9_report.json")
+        statistical_trends_report_json_out = os.path.join(tmpdir, "statistical_trends_report.json")
         payload = probe.run_probe(
           Namespace(
             scenario="dummy.json",
@@ -329,9 +329,9 @@ class DiagnosticsProcessProbeSnapshotTests(unittest.TestCase):
             stochastic=False,
             csv_out="",
             chain_csv_out=chain_csv_out,
-            mlf9_report_json_out=mlf9_report_json_out,
-            mlf9_group_by="miss_distance_bucket,break_mode",
-            mlf9_confidence_level=0.95,
+            statistical_trends_report_json_out=statistical_trends_report_json_out,
+            statistical_trends_group_by="miss_distance_bucket,break_mode",
+            statistical_trends_confidence_level=0.95,
             json_out="",
             plot_out="",
           )
@@ -390,26 +390,26 @@ class DiagnosticsProcessProbeSnapshotTests(unittest.TestCase):
         self.assertIn("stage", header)
         self.assertNotIn("last_effect_miss_distance_m", header)
         self.assertNotIn("last_damage_report_id", header)
-        self.assertIn("mlf9_statistical_trends", payload)
-        mlf9_report = payload["mlf9_statistical_trends"]
-        self.assertEqual(mlf9_report["schema_version"], "mlf9.statistical_trends.v1")
-        self.assertEqual(mlf9_report["sample_source"], "process_probe_lethality_chain_rows")
+        self.assertIn("statistical_trends", payload)
+        trends_report = payload["statistical_trends"]
+        self.assertEqual(trends_report["schema_version"], "statistical_trends.v2")
+        self.assertEqual(trends_report["sample_source"], "process_probe_lethality_chain_rows")
         self.assertEqual(
-          mlf9_report["report_surface"],
+          trends_report["report_surface"],
           "process_probe_retained_diagnostics_artifact",
         )
-        self.assertEqual(mlf9_report["authority_boundary"]["real_world_pk"], False)
-        self.assertEqual(mlf9_report["authority_boundary"]["reward_authority"], False)
-        self.assertEqual(mlf9_report["authority_boundary"]["calibration_authority"], False)
-        self.assertEqual(mlf9_report["source_row_count"], len(payload["lethality_chain_rows"]))
-        self.assertTrue(os.path.exists(mlf9_report_json_out))
-        with open(mlf9_report_json_out, "r", encoding="utf-8") as f:
+        self.assertEqual(trends_report["authority_boundary"]["real_world_pk"], False)
+        self.assertEqual(trends_report["authority_boundary"]["reward_authority"], False)
+        self.assertEqual(trends_report["authority_boundary"]["calibration_authority"], False)
+        self.assertEqual(trends_report["source_row_count"], len(payload["lethality_chain_rows"]))
+        self.assertTrue(os.path.exists(statistical_trends_report_json_out))
+        with open(statistical_trends_report_json_out, "r", encoding="utf-8") as f:
           disk_report = json.load(f)
-        self.assertEqual(disk_report["schema_version"], mlf9_report["schema_version"])
-        self.assertEqual(disk_report["sample_source"], mlf9_report["sample_source"])
-        self.assertEqual(disk_report["report_surface"], mlf9_report["report_surface"])
-        self.assertEqual(disk_report["source_row_count"], mlf9_report["source_row_count"])
-        self.assertEqual(disk_report["authority_boundary"], mlf9_report["authority_boundary"])
+        self.assertEqual(disk_report["schema_version"], trends_report["schema_version"])
+        self.assertEqual(disk_report["sample_source"], trends_report["sample_source"])
+        self.assertEqual(disk_report["report_surface"], trends_report["report_surface"])
+        self.assertEqual(disk_report["source_row_count"], trends_report["source_row_count"])
+        self.assertEqual(disk_report["authority_boundary"], trends_report["authority_boundary"])
     finally:
       probe._build_env = old_build_env
 

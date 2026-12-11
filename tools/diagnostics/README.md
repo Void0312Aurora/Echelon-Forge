@@ -16,8 +16,18 @@
 - `fire_timing_fault_localization_probe.py` / `event_credit_head_probe.py` — Unified fire-timing and first-event credit-head fault-localization probes.
 - `diagnose_cooperative_trajectory.py` / `flight_trajectory_diagnostics.py` — Trajectory replay/PNG/JSON diagnostics.
 - `trace_training_nonfinite_source.py` — Cooperative training NaN/Inf tracer.
-- `calibration_admission_audit.py`, `launch_decision_learned_firing_matrix.py`, `mlf9_statistical_trends.py` — Maintained lethality/calibration audit helpers.
+- `calibration_admission_audit.py`, `launch_decision_learned_firing_matrix.py`, `statistical_trends.py` — Maintained lethality/calibration audit helpers.
 - `arma_proxy_backend_stub.py` — Minimal local TCP stub for the Arma bridge protocol.
+
+### Statistical trend reports
+
+`statistical_trends.py` emits `statistical_trends.v2` simulation summaries with explicit denominators and Wilson intervals; statistical calculations and authority boundaries are unchanged. Standalone usage:
+
+```bash
+python tools/diagnostics/statistical_trends.py --rows_json chain_rows.json --json_out trends.json --group_by miss_distance_bucket,break_mode --confidence_level 0.95
+```
+
+The weapon-employment process probe accepts `--statistical_trends_report_json_out`, `--statistical_trends_group_by`, and `--statistical_trends_confidence_level`. Its payload contains `statistical_trends` and, when a separate report is requested, `statistical_trends_report_json_out`. This is a direct breaking migration: update callers and artifact readers together; no legacy module, flags, or payload fields are retained.
 
 ## Examples
 
