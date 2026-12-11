@@ -1,4 +1,4 @@
-"""Generate the P3-B cross-language authority vectors from their canonical owner."""
+"""Generate cross-language authority vectors from their canonical owner."""
 
 from __future__ import annotations
 

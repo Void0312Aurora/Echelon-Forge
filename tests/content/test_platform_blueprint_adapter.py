@@ -108,7 +108,7 @@ def _expand(blueprint, modules, plan, *, projection=None, source_type_name="Fixt
     )
 
 
-def test_entity_mechanism_bindings_reach_native_dto_and_fail_closed_until_p3() -> None:
+def test_entity_mechanism_bindings_reach_native_dto_but_fail_closed_without_execution_admission() -> None:
     from python.runtime_bootstrap import ensure_repo_imports
 
     ensure_repo_imports()

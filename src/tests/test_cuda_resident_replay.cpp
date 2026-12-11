@@ -14,7 +14,7 @@
 
 using namespace runtime::cuda_resident::replay::test_support;
 
-TEST_CASE("RB8 CUDA export projection detects every envelope-field mutation") {
+TEST_CASE("CUDA export projection detects every envelope-field mutation") {
     using namespace runtime::cuda_resident;
     using namespace runtime::cuda_resident::replay;
 
@@ -156,14 +156,14 @@ TEST_CASE("independent CPU/GPU replay consumes the maintained 90-field parity sl
     CHECK(rerun.quarantined);
 
     ReplayTrace changed_trace = trace;
-    changed_trace.run_id = "rb8.fixed_air.replay.changed";
+    changed_trace.run_id = "fixed_air.replay.changed";
     const ReplayComparisonReport rejected_rerun = harness.rerun(changed_trace, report);
     CHECK(rejected_rerun.status == ReplayRunStatus::rejected);
     CHECK(rejected_rerun.rejection_reason == "rerun_trace_identity_mismatch");
     CHECK(rejected_rerun.quarantined);
 }
 
-TEST_CASE("RB8 runner failure is rejected and cannot fall back") {
+TEST_CASE("CUDA replay runner failure is rejected and cannot fall back") {
     using namespace runtime::cuda_resident::replay;
     const ReplayTrace trace = make_trace();
     CudaResidentReplayHarness harness(
@@ -181,7 +181,7 @@ TEST_CASE("RB8 runner failure is rejected and cannot fall back") {
     CHECK(report.first_divergence()->mismatch_code == "runner_failed");
 }
 
-TEST_CASE("RB8 malformed frame topology is rejected instead of being partially compared") {
+TEST_CASE("CUDA replay malformed frame topology is rejected instead of being partially compared") {
     using namespace runtime::cuda_resident::replay;
     const ReplayTrace trace = make_trace();
     const auto malformed = [](const ReplayTrace &input, ReplayLaneKind lane) {

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""P2-C0 producer-neutral request and owner-derived catalog-lock contract.
+"""Producer-neutral request and owner-derived catalog-lock contract.
 
 This module deliberately stops at projection and admission.  It does not lower
-requests into the P1-B manifest and does not construct runtime providers.
+requests into the simulation composition manifest and does not construct runtime providers.
 """
 
 from __future__ import annotations

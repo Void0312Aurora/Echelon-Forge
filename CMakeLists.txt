@@ -380,7 +380,7 @@ set(EF_CORE_SOURCES
 # host publication. It does not claim a cross-release ABI or wire format, export
 # src/, link the engine/facade/composition graph, or activate a caller cutover.
 # Existing WorldEntityRef/facade surfaces remain transitional until the later
-# dark/shadow and P5-D gates.
+# dark/shadow qualification and owner cutover.
 set(EF_RUNTIME_CONTRACTS_SOURCES
     include/echelon_forge/runtime_contracts/runtime_identity.h
     include/echelon_forge/runtime_contracts/detail/runtime_identity_128_fields.inc
@@ -400,7 +400,7 @@ target_include_directories(ef_runtime_contracts PUBLIC
 )
 target_compile_features(ef_runtime_contracts PUBLIC cxx_std_20)
 
-# P3-B authority contract owner: native consumes canonical bytes and detached
+# Authority contract owner: native consumes canonical bytes and detached
 # digests from the same schema/vector surface as Python and Cordis.  The one
 # legacy `ef_composition` edge is a read-only parser adapter for validating the
 # current resolved artifact; this target cannot publish, persist, or replace
@@ -1072,7 +1072,7 @@ if (MSVC)
     target_compile_definitions(ef_native_system_fault_probe PRIVATE _USE_MATH_DEFINES)
 endif()
 
-# P2-A is intentionally a focused native target. It links only the isolated
+# The composition lifecycle test is intentionally focused. It links only the isolated
 # lifecycle library and doctest, so passing this target cannot be mistaken for
 # constructor, system, backend, binding, or Cordis integration.
 add_executable(ef_composition_lifecycle_test
@@ -1092,7 +1092,7 @@ target_compile_definitions(ef_composition_lifecycle_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-# P2-C1/P3-B conformance seam: Cordis-produced request, lock, manifest, and
+# Runtime conformance seam: Cordis-produced request, lock, manifest, and
 # profile-projection artifacts must survive native revalidation, then exercise
 # the production default provider composition for one native step.
 add_executable(ef_cordis_runtime_conformance_test
@@ -1108,7 +1108,7 @@ target_include_directories(ef_cordis_runtime_conformance_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-# P4-A focused target: the generated default backend request must be admitted
+# Backend provider admission: the generated default backend request must be admitted
 # by the native provider catalog, while diagnostics-only, candidate, unknown,
 # or capability-mismatched requests fail before any backend factory runs.
 add_executable(ef_backend_provider_migration_test
@@ -1140,7 +1140,7 @@ target_compile_definitions(ef_backend_provider_migration_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-# P5-A focused target: the facade must export owner-joined composition evidence
+# Composition evidence: the facade must export owner-joined composition evidence
 # from the realized backend/worlds and reject strict identity mismatches without
 # inventing a fallback profile.
 add_executable(ef_composition_evidence_test

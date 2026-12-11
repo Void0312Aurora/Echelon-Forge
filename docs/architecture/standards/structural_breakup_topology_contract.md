@@ -22,7 +22,7 @@ not admit the specialized path.
   split receivers are present: three engine segments, four wing-spar segments,
   and the wing-spar carry-through segment.
 - A declared TG-P7 profile with an incomplete receiver set is explicitly
-  classified as `TgP7IncompleteFallback` and uses the default shared-spar path.
+  classified as `IncompleteSplitSurfaceFallback` and uses the default shared-spar path.
 - Unknown profile identifiers are rejected by the unit-definition loader. A
   directly constructed runtime state with an unknown identifier fails closed to
   the default path.

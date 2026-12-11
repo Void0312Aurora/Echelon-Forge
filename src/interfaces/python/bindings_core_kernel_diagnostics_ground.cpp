@@ -8,7 +8,7 @@
 // (`python/rl/ground/native_probe.py`), whose authority is `native_probe_only`: they
 // are tooling for the bounded Ground slice, not maintained SimulationKernel API and
 // not a production training entry point. They stay on the diagnostics side of the
-// WP22 quarantine split, with every name on the explicit native-probe allowlist,
+// binding quarantine split, with every name on the explicit native-probe allowlist,
 // until a reviewed Ground owner package promotes a facade/contract replacement.
 // #490 keeps the complete endurance capability/state/work-sample query loop here;
 // native-probe availability does not promise maintained public API stability.

@@ -94,7 +94,7 @@ classify_runtime_window_inputs(const RuntimeWindowRequest &request) {
             continue;
         }
         if (!runtime_window_is_supported_merge_policy(intent.merge_policy)) {
-            record.reason = "merge_policy is not supported by the WP10-B window coordinator";
+            record.reason = "merge_policy is not supported by the runtime window coordinator";
             context.rejected_inputs.push_back(record);
             continue;
         }
@@ -102,7 +102,7 @@ classify_runtime_window_inputs(const RuntimeWindowRequest &request) {
             !runtime_window_is_supported_clock_merge_policy(
                 action_request.clock_domain_metadata.clock_merge_policy)) {
             record.reason = "clock_domain_metadata.clock_merge_policy is not supported by the "
-                            "WP16-B cadence gate";
+                            "runtime cadence admission";
             context.rejected_inputs.push_back(record);
             continue;
         }

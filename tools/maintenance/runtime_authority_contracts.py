@@ -592,9 +592,9 @@ def adapt_current_resolved_manifest(
 
 
 def build_resolved_execution_plan_authority(payload: Mapping[str, Any]) -> dict[str, Any]:
-  """Build the P5-A authority from a closed plan payload.
+  """Build the resolved execution authority from a closed plan payload.
 
-  The legacy manifest adapter remains available for the P3/P4 reader window;
+  The legacy manifest adapter remains available for the compatibility reader window;
   production plan admission uses this owner-complete authority instead.
   """
 
@@ -614,7 +614,7 @@ def build_state_checkpoint_shell(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def validate_authority_chain(plan: Mapping[str, Any], release: Mapping[str, Any], rollout: Mapping[str, Any], checkpoint: Mapping[str, Any]) -> None:
-  """Validate the cross-authority identity graph before P3-C storage."""
+  """Validate the cross-authority identity graph before durable storage."""
 
   p = validate_authority_envelope(plan)["payload"]
   r = validate_authority_envelope(release)["payload"]

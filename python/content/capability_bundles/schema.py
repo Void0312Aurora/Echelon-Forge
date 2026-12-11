@@ -3,7 +3,7 @@
 This module owns the ``t11.content_capability_bundle.v1`` document contract:
 a content-side JSON document that declares one platform's capability bundle
 as a truth source (T11 pilot, this iteration). Validation is fail-closed and
-mirrors the WP14-A capability-bundle rejection vocabulary of
+mirrors the native capability-bundle rejection vocabulary of
 ``src/runtime/contracts/platform_capability_contracts.h`` where the checks
 coincide, and adds content-level rejection reasons (schema version, platform
 family, reference definition) that only exist on the content face.
@@ -23,7 +23,7 @@ from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 CONTENT_CAPABILITY_BUNDLE_SCHEMA_VERSION = "t11.content_capability_bundle.v1"
 
-# The maintained WP14-A capability family vocabulary
+# The maintained native capability family vocabulary
 # (platform_capability_contracts.h, platform_capability_family_vocabulary()).
 PLATFORM_CAPABILITY_FAMILY_VOCABULARY: Tuple[str, ...] = (
     "mobility",
@@ -124,7 +124,7 @@ REJECTION_REFERENCE_DEFINITION_REQUIRED = (
 )
 REJECTION_DEFINITION_REF_REQUIRED = "content_capability_bundle_definition_ref_required"
 
-# Bundle-shape rejection reasons reused verbatim from the WP14-A vocabulary
+# Bundle-shape rejection reasons reused verbatim from the native vocabulary
 # so content-face diagnostics stay aligned with the runtime validators.
 REJECTION_MISSING_BUNDLE_ID = "platform_capability_bundle_id_required"
 REJECTION_MISSING_SOURCE_TYPE_NAME = "platform_capability_bundle_source_type_name_required"

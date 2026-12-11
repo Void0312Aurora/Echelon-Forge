@@ -20,7 +20,7 @@ def test_bindings_core_keeps_explicit_diagnostics_and_legacy_allowlists() -> Non
   for name in binding_set:
     if name.startswith("debug_"):
       assert name in BINDINGS_DIAGNOSTICS_ALLOWLIST | BINDINGS_LEGACY_ALLOWLIST, (
-        "new debug binding requires an explicit WP22-E allowlist entry: "
+        "new debug binding requires an explicit binding quarantine allowlist entry: "
         f"{name}"
       )
 

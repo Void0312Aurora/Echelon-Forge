@@ -33,7 +33,7 @@ REJECTION_DUPLICATE_FAMILY_REGISTRATION = (
     "content_capability_bundle_family_already_registered"
 )
 
-# Vocabulary shared with the runtime contracts (WP14-A).
+# Platform spawn vocabulary shared with the runtime contracts.
 TYPED_PLATFORM_REQUEST_KIND = "typed_platform_request"
 RESOLVED_SPAWN_PLAN_BRIDGE_STRATEGY = "resolved_spawn_plan_bridge"
 FACADE_EVIDENCE_TYPED_PLATFORM_SPAWN_REQUESTS = (

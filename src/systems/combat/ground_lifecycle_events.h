@@ -11,7 +11,7 @@
 
 #include <flecs.h>
 
-namespace mlf8_lifecycle {
+namespace ground_lifecycle {
 
 inline bool is_terminal_wreck_lifecycle(GroundImpactLifecycle lifecycle) {
     return lifecycle == GroundImpactLifecycle::CrashedWreck ||
@@ -75,4 +75,4 @@ inline void record_terminal_wreck_lifecycle(flecs::entity entity,
                                               breakup->last_breakup_event_id);
 }
 
-} // namespace mlf8_lifecycle
+} // namespace ground_lifecycle

@@ -43,7 +43,7 @@ namespace {
 // These X-macro field tables use deliberate continuation alignment. Keep the
 // generated member lists stable instead of letting clang-format rewrite them.
 // clang-format off
-#define EF_P4B_MISSILE_DOUBLE_FIELDS(X)                                                                                                    \
+#define EF_WORLD_STATE_MISSILE_DOUBLE_FIELDS(X)                                                                                                    \
     X(max_speed)                                                                                                                           \
     X(turn_rate) X(fuse_distance) X(damage) X(seeker_fov_deg) X(seeker_lock_range) X(guidance_delay_s) X(                                  \
         guidance_update_period_s) X(last_guidance_time) X(launch_time) X(max_flight_time_s)                                                \
@@ -94,7 +94,7 @@ namespace {
                                                                                                     X(guidance_cd0_power_on_ratio)         \
                                                                                                         X(seeker_activation_range_m)
 
-#define EF_P4B_MISSILE_BOOL_FIELDS(X)                                                              \
+#define EF_WORLD_STATE_MISSILE_BOOL_FIELDS(X)                                                              \
     X(active)                                                                                      \
     X(shared_launch_initialized) X(proximity_engaged) X(fuze_delay_armed)                          \
         X(fuze_contact_inside_hitbox) X(fuze_terminal_track_valid) X(fuze_target_detected)         \
@@ -102,12 +102,12 @@ namespace {
                 X(apn_rate_history_valid) X(target_kinematics_valid) X(use_kalman_seeker)          \
                     X(midcourse_datalink_supported) X(terminal_seeker_active)
 
-#define EF_P4B_MISSILE_STRING_FIELDS(X)                                                            \
+#define EF_WORLD_STATE_MISSILE_STRING_FIELDS(X)                                                            \
     X(fuze_signature_source)                                                                       \
     X(fuze_sensor_opportunity_source) X(fuze_target_detection_source)                              \
         X(fuze_detonation_point_source)
 
-#define EF_P4B_MISSILE_VECTOR_FIELDS(X)                                                            \
+#define EF_WORLD_STATE_MISSILE_VECTOR_FIELDS(X)                                                            \
     X(guidance_cd0_mach_breakpoints)                                                               \
     X(guidance_cd0_mach_values) X(guidance_induced_drag_k_mach_breakpoints)                        \
         X(guidance_induced_drag_k_mach_values)
@@ -144,13 +144,13 @@ namespace {
 
 #define EF_GUIDANCE_DIAGNOSTIC_FIELDS(X) X(capture) X(pn) X(apn) X(preclamp) X(postclamp)
 
-#define EF_P4B_VULNERABILITY_ROW_STRING_FIELDS(X)                                                  \
+#define EF_WORLD_STATE_VULNERABILITY_ROW_STRING_FIELDS(X)                                                  \
     X(row_id)                                                                                      \
     X(source_ref) X(provenance) X(weapon_family) X(aspect_bucket) X(closure_bucket)                \
         X(miss_distance_bucket) X(component_name) X(component_system)                              \
             X(component_redundancy_group_id)
 
-#define EF_P4B_VULNERABILITY_ROW_DOUBLE_FIELDS(X)                                                  \
+#define EF_WORLD_STATE_VULNERABILITY_ROW_DOUBLE_FIELDS(X)                                                  \
     X(family_scale)                                                                                \
     X(aspect_scale) X(closure_scale) X(miss_distance_scale) X(effect_scale)                        \
         X(component_failure_probability) X(min_fragment_energy_j) X(max_fragment_energy_j)         \
@@ -162,7 +162,7 @@ namespace {
                                 X(max_rod_cut_margin) X(min_surface_incidence_cos)                 \
                                     X(max_surface_incidence_cos)
 
-#define EF_P4B_VULNERABILITY_ROW_BOOL_FIELDS(X)                                                    \
+#define EF_WORLD_STATE_VULNERABILITY_ROW_BOOL_FIELDS(X)                                                    \
     X(has_component_failure_probability)                                                           \
     X(has_min_fragment_energy_j) X(has_max_fragment_energy_j)                                      \
         X(has_min_fragment_areal_density_per_m2) X(has_max_fragment_areal_density_per_m2)          \
@@ -174,7 +174,7 @@ namespace {
                                 X(has_max_rod_cut_margin) X(has_min_surface_incidence_cos)         \
                                     X(has_max_surface_incidence_cos)
 
-#define EF_P4B_VULNERABILITY_PROFILE_STRING_FIELDS(X)                                              \
+#define EF_WORLD_STATE_VULNERABILITY_PROFILE_STRING_FIELDS(X)                                              \
     X(provenance)                                                                                  \
     X(evidence_dataset_ref) X(calibration_status) X(evidence_schema_version)                       \
         X(evidence_source_kind) X(evidence_source_ref) X(evidence_validation_artifact_ref)         \
@@ -183,12 +183,12 @@ namespace {
                     X(evidence_validation_benchmark_ref) X(evidence_validation_metrics_ref)        \
                         X(evidence_validation_acceptance_criteria_ref)
 
-#define EF_P4B_VULNERABILITY_PROFILE_BOOL_FIELDS(X)                                                \
+#define EF_WORLD_STATE_VULNERABILITY_PROFILE_BOOL_FIELDS(X)                                                \
     X(synthetic)                                                                                   \
     X(calibrated) X(evidence_dataset_valid) X(effect_scale_authority)                              \
         X(component_failure_probability_authority) X(pk_authority) X(deterministic_fuze_authority)
 
-#define EF_P4B_VULNERABILITY_PROFILE_DOUBLE_FIELDS(X)                                              \
+#define EF_WORLD_STATE_VULNERABILITY_PROFILE_DOUBLE_FIELDS(X)                                              \
     X(blast_scale)                                                                                 \
     X(fragmentation_scale) X(continuous_rod_scale) X(hit_to_kill_scale) X(nose_aspect_scale)       \
         X(beam_aspect_scale) X(tail_aspect_scale) X(high_closure_scale) X(low_closure_scale)       \
@@ -428,11 +428,11 @@ nlohmann::json encode_missile(const Missile &missile) {
         {"seeker_mode", missile.seeker_mode}, {"autopilot_order", missile.autopilot_order},
     };
 #define EF_ENCODE_DOUBLE(name) encoded[#name] = f64_bits(missile.name);
-    EF_P4B_MISSILE_DOUBLE_FIELDS(EF_ENCODE_DOUBLE)
+    EF_WORLD_STATE_MISSILE_DOUBLE_FIELDS(EF_ENCODE_DOUBLE)
     EF_MISSILE_V5_DOUBLE_FIELDS(EF_ENCODE_DOUBLE)
 #undef EF_ENCODE_DOUBLE
 #define EF_ENCODE_BOOL(name) encoded[#name] = missile.name;
-    EF_P4B_MISSILE_BOOL_FIELDS(EF_ENCODE_BOOL)
+    EF_WORLD_STATE_MISSILE_BOOL_FIELDS(EF_ENCODE_BOOL)
     EF_MISSILE_V5_BOOL_FIELDS(EF_ENCODE_BOOL)
 #undef EF_ENCODE_BOOL
 #define EF_ENCODE_INT(name) encoded[#name] = missile.name;
@@ -444,10 +444,10 @@ nlohmann::json encode_missile(const Missile &missile) {
     encoded["guidance_acceleration_diagnostics"] =
         encode_guidance_diagnostics(missile.guidance_acceleration_diagnostics);
 #define EF_ENCODE_STRING(name) encoded[#name] = missile.name;
-    EF_P4B_MISSILE_STRING_FIELDS(EF_ENCODE_STRING)
+    EF_WORLD_STATE_MISSILE_STRING_FIELDS(EF_ENCODE_STRING)
 #undef EF_ENCODE_STRING
 #define EF_ENCODE_VECTOR(name) encoded[#name] = encode_f64_vector(missile.name);
-    EF_P4B_MISSILE_VECTOR_FIELDS(EF_ENCODE_VECTOR)
+    EF_WORLD_STATE_MISSILE_VECTOR_FIELDS(EF_ENCODE_VECTOR)
 #undef EF_ENCODE_VECTOR
     encoded["seeker_decoy_rejection"] = f64_bits(missile.seeker_decoy_rejection);
     encoded["seeker_resolution_cell_m"] = f64_bits(missile.seeker_resolution_cell_m);
@@ -563,11 +563,11 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
 #undef EF_DECODE_INTEGER
 #define EF_DECODE_DOUBLE(name)                                                                     \
     if (!decode_f64_bits(encoded.at(#name), &candidate.name)) return false;
-        EF_P4B_MISSILE_DOUBLE_FIELDS(EF_DECODE_DOUBLE)
+        EF_WORLD_STATE_MISSILE_DOUBLE_FIELDS(EF_DECODE_DOUBLE)
         EF_MISSILE_V5_DOUBLE_FIELDS(EF_DECODE_DOUBLE)
 #undef EF_DECODE_DOUBLE
 #define EF_DECODE_BOOL(name) candidate.name = encoded.at(#name).get<bool>();
-        EF_P4B_MISSILE_BOOL_FIELDS(EF_DECODE_BOOL)
+        EF_WORLD_STATE_MISSILE_BOOL_FIELDS(EF_DECODE_BOOL)
         EF_MISSILE_V5_BOOL_FIELDS(EF_DECODE_BOOL)
 #undef EF_DECODE_BOOL
         if (!decode_world_tracker(encoded.at("world_cv_target_tracker"),
@@ -578,11 +578,11 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
                                          &candidate.guidance_acceleration_diagnostics))
             return false;
 #define EF_DECODE_STRING(name) candidate.name = encoded.at(#name).get<std::string>();
-        EF_P4B_MISSILE_STRING_FIELDS(EF_DECODE_STRING)
+        EF_WORLD_STATE_MISSILE_STRING_FIELDS(EF_DECODE_STRING)
 #undef EF_DECODE_STRING
 #define EF_DECODE_VECTOR(name)                                                                     \
     if (!decode_f64_vector(encoded.at(#name), &candidate.name)) return false;
-        EF_P4B_MISSILE_VECTOR_FIELDS(EF_DECODE_VECTOR)
+        EF_WORLD_STATE_MISSILE_VECTOR_FIELDS(EF_DECODE_VECTOR)
 #undef EF_DECODE_VECTOR
         if (legacy_v3) {
             // v3 predates decoy discrimination.  Keep its inert component
@@ -1119,13 +1119,13 @@ bool decode_hitbox_config(const nlohmann::json &encoded, HitboxConfig *config) {
 nlohmann::json encode_vulnerability_row(const AircraftVulnerabilityEvidenceRow &row) {
     nlohmann::json encoded = nlohmann::json::object();
 #define EF_ENCODE_VULNERABILITY_STRING(name) encoded[#name] = row.name;
-    EF_P4B_VULNERABILITY_ROW_STRING_FIELDS(EF_ENCODE_VULNERABILITY_STRING)
+    EF_WORLD_STATE_VULNERABILITY_ROW_STRING_FIELDS(EF_ENCODE_VULNERABILITY_STRING)
 #undef EF_ENCODE_VULNERABILITY_STRING
 #define EF_ENCODE_VULNERABILITY_DOUBLE(name) encoded[#name] = f64_bits(row.name);
-    EF_P4B_VULNERABILITY_ROW_DOUBLE_FIELDS(EF_ENCODE_VULNERABILITY_DOUBLE)
+    EF_WORLD_STATE_VULNERABILITY_ROW_DOUBLE_FIELDS(EF_ENCODE_VULNERABILITY_DOUBLE)
 #undef EF_ENCODE_VULNERABILITY_DOUBLE
 #define EF_ENCODE_VULNERABILITY_BOOL(name) encoded[#name] = row.name;
-    EF_P4B_VULNERABILITY_ROW_BOOL_FIELDS(EF_ENCODE_VULNERABILITY_BOOL)
+    EF_WORLD_STATE_VULNERABILITY_ROW_BOOL_FIELDS(EF_ENCODE_VULNERABILITY_BOOL)
 #undef EF_ENCODE_VULNERABILITY_BOOL
     return encoded;
 }
@@ -1139,14 +1139,14 @@ bool decode_vulnerability_row(const nlohmann::json &encoded,
     AircraftVulnerabilityEvidenceRow candidate;
     try {
 #define EF_DECODE_VULNERABILITY_STRING(name) candidate.name = encoded.at(#name).get<std::string>();
-        EF_P4B_VULNERABILITY_ROW_STRING_FIELDS(EF_DECODE_VULNERABILITY_STRING)
+        EF_WORLD_STATE_VULNERABILITY_ROW_STRING_FIELDS(EF_DECODE_VULNERABILITY_STRING)
 #undef EF_DECODE_VULNERABILITY_STRING
 #define EF_DECODE_VULNERABILITY_DOUBLE(name)                                                       \
     if (!decode_f64_bits(encoded.at(#name), &candidate.name)) return false;
-        EF_P4B_VULNERABILITY_ROW_DOUBLE_FIELDS(EF_DECODE_VULNERABILITY_DOUBLE)
+        EF_WORLD_STATE_VULNERABILITY_ROW_DOUBLE_FIELDS(EF_DECODE_VULNERABILITY_DOUBLE)
 #undef EF_DECODE_VULNERABILITY_DOUBLE
 #define EF_DECODE_VULNERABILITY_BOOL(name) candidate.name = encoded.at(#name).get<bool>();
-        EF_P4B_VULNERABILITY_ROW_BOOL_FIELDS(EF_DECODE_VULNERABILITY_BOOL)
+        EF_WORLD_STATE_VULNERABILITY_ROW_BOOL_FIELDS(EF_DECODE_VULNERABILITY_BOOL)
 #undef EF_DECODE_VULNERABILITY_BOOL
     } catch (const nlohmann::json::exception &) {
         return false;
@@ -1159,13 +1159,13 @@ nlohmann::json encode_aircraft_vulnerability(const AircraftVulnerabilityProfile 
     nlohmann::json encoded{{"schema", "aircraft-vulnerability.v2"},
                            {"evidence_rows", nlohmann::json::array()}};
 #define EF_ENCODE_PROFILE_STRING(name) encoded[#name] = profile.name;
-    EF_P4B_VULNERABILITY_PROFILE_STRING_FIELDS(EF_ENCODE_PROFILE_STRING)
+    EF_WORLD_STATE_VULNERABILITY_PROFILE_STRING_FIELDS(EF_ENCODE_PROFILE_STRING)
 #undef EF_ENCODE_PROFILE_STRING
 #define EF_ENCODE_PROFILE_BOOL(name) encoded[#name] = profile.name;
-    EF_P4B_VULNERABILITY_PROFILE_BOOL_FIELDS(EF_ENCODE_PROFILE_BOOL)
+    EF_WORLD_STATE_VULNERABILITY_PROFILE_BOOL_FIELDS(EF_ENCODE_PROFILE_BOOL)
 #undef EF_ENCODE_PROFILE_BOOL
 #define EF_ENCODE_PROFILE_DOUBLE(name) encoded[#name] = f64_bits(profile.name);
-    EF_P4B_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_ENCODE_PROFILE_DOUBLE)
+    EF_WORLD_STATE_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_ENCODE_PROFILE_DOUBLE)
 #undef EF_ENCODE_PROFILE_DOUBLE
     for (const auto &row : profile.evidence_rows) {
         encoded["evidence_rows"].push_back(encode_vulnerability_row(row));
@@ -1183,14 +1183,14 @@ bool decode_aircraft_vulnerability(const nlohmann::json &encoded,
     AircraftVulnerabilityProfile candidate;
     try {
 #define EF_DECODE_PROFILE_STRING(name) candidate.name = encoded.at(#name).get<std::string>();
-        EF_P4B_VULNERABILITY_PROFILE_STRING_FIELDS(EF_DECODE_PROFILE_STRING)
+        EF_WORLD_STATE_VULNERABILITY_PROFILE_STRING_FIELDS(EF_DECODE_PROFILE_STRING)
 #undef EF_DECODE_PROFILE_STRING
 #define EF_DECODE_PROFILE_BOOL(name) candidate.name = encoded.at(#name).get<bool>();
-        EF_P4B_VULNERABILITY_PROFILE_BOOL_FIELDS(EF_DECODE_PROFILE_BOOL)
+        EF_WORLD_STATE_VULNERABILITY_PROFILE_BOOL_FIELDS(EF_DECODE_PROFILE_BOOL)
 #undef EF_DECODE_PROFILE_BOOL
 #define EF_DECODE_PROFILE_DOUBLE(name)                                                             \
     if (!decode_f64_bits(encoded.at(#name), &candidate.name)) return false;
-        EF_P4B_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_DECODE_PROFILE_DOUBLE)
+        EF_WORLD_STATE_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_DECODE_PROFILE_DOUBLE)
 #undef EF_DECODE_PROFILE_DOUBLE
         const auto &rows = encoded.at("evidence_rows");
         if (!rows.is_array()) {

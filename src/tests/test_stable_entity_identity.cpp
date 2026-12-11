@@ -718,7 +718,7 @@ TEST_SUITE("stable_entity_identity") {
         CHECK(seed_a == seed_b);
     }
 
-    TEST_CASE("kernel: fire_missile at a dead target id is rejected, not aborted (P5 B1)") {
+    TEST_CASE("kernel: fire_missile at a dead target id is rejected, not aborted") {
         // ContactList keeps dead ids for track memory, so firing at a target whose track outlived
         // it is a normal-play path. It must be rejected at the boundary, before either mt19937
         // draw, and never reach draw_seed.

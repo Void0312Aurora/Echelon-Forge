@@ -31,7 +31,7 @@ void check_device_metadata(const runtime::cuda_resident::CudaWorldStore &store,
 
 } // namespace
 
-TEST_CASE("RB3 CUDA world store lifecycle is instance owned and fail closed") {
+TEST_CASE("CUDA world store lifecycle is instance owned and fail closed") {
     using namespace runtime::cuda_resident;
     using testing::CudaWorldStoreTestAccess;
 
@@ -141,7 +141,7 @@ TEST_CASE("RB3 CUDA world store lifecycle is instance owned and fail closed") {
     CHECK(second.teardown());
 }
 
-TEST_CASE("RB4 backend shell keeps unsupported semantics fail closed") {
+TEST_CASE("CUDA resident backend keeps unsupported semantics fail closed") {
     using namespace runtime::cuda_resident;
 
     CudaResidentBackend backend;

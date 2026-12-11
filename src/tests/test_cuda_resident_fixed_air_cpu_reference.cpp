@@ -26,7 +26,7 @@ TEST_CASE("CUDA-resident CPU reference preserves fixed-air kinematics and reset 
         WorldSpawnRequest spawn{};
         spawn.world_index = world;
         spawn.type_name = std::string(kFixedAirFixtureTypeName);
-        spawn.entity_name = "RB4CpuLead" + std::to_string(world);
+        spawn.entity_name = "FixedAirCpuLead" + std::to_string(world);
         spawn.is_agent = true;
         spawn.x = 1000.0 + static_cast<double>(world) * 100.0;
         spawn.z = 1500.0;

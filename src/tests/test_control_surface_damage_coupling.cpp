@@ -1,4 +1,4 @@
-// M5 mechanism regression: battle damage acts on CONTROL-SURFACE EFFECTIVENESS.
+// Control-surface damage regression: battle damage acts on CONTROL-SURFACE EFFECTIVENESS.
 //
 // Historical subproject:
 // docs/systems/physics/reviews/flight_control_surface_model_20260620/
@@ -129,7 +129,7 @@ TorqueProbe run_surface_torque_probe(double elevator_pos, double aileron_pos, do
 
 } // namespace
 
-TEST_CASE("M5: intact elevator produces a nonzero pitch moment from deflection") {
+TEST_CASE("intact elevator produces a nonzero pitch moment from deflection") {
     const TorqueProbe intact = run_surface_torque_probe(0.5, 0.0, 0.0, 1.0, 1.0, 1.0);
     // A positive elevator deflection must produce a real (nonzero) pitch moment
     // through the effectiveness derivative; this is the baseline the damage
@@ -137,7 +137,7 @@ TEST_CASE("M5: intact elevator produces a nonzero pitch moment from deflection")
     CHECK(std::abs(intact.pitch_torque) > 1.0);
 }
 
-TEST_CASE("M5: degraded pitch control integrity reduces elevator pitch moment") {
+TEST_CASE("degraded pitch control integrity reduces elevator pitch moment") {
     const TorqueProbe intact = run_surface_torque_probe(0.5, 0.0, 0.0, 1.0, 1.0, 1.0);
     const TorqueProbe damaged = run_surface_torque_probe(0.5, 0.0, 0.0, 0.25, 1.0, 1.0);
 
@@ -150,7 +150,7 @@ TEST_CASE("M5: degraded pitch control integrity reduces elevator pitch moment") 
     CHECK(std::abs(damaged.pitch_torque) > 0.0);
 }
 
-TEST_CASE("M5: degraded roll control integrity reduces aileron roll moment") {
+TEST_CASE("degraded roll control integrity reduces aileron roll moment") {
     const TorqueProbe intact = run_surface_torque_probe(0.0, 0.5, 0.0, 1.0, 1.0, 1.0);
     const TorqueProbe damaged = run_surface_torque_probe(0.0, 0.5, 0.0, 1.0, 0.25, 1.0);
     const TorqueProbe no_surface = run_surface_torque_probe(0.0, 0.0, 0.0, 1.0, 0.25, 1.0);
@@ -160,7 +160,7 @@ TEST_CASE("M5: degraded roll control integrity reduces aileron roll moment") {
     CHECK(std::abs(no_surface.roll_torque) < 1.0e-6);
 }
 
-TEST_CASE("M5: degraded yaw control integrity reduces rudder yaw moment") {
+TEST_CASE("degraded yaw control integrity reduces rudder yaw moment") {
     const TorqueProbe intact = run_surface_torque_probe(0.0, 0.0, 0.5, 1.0, 1.0, 1.0);
     const TorqueProbe damaged = run_surface_torque_probe(0.0, 0.0, 0.5, 1.0, 1.0, 0.25);
     const TorqueProbe no_surface = run_surface_torque_probe(0.0, 0.0, 0.0, 1.0, 1.0, 0.25);
