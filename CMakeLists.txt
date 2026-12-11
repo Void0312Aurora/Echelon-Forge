@@ -833,59 +833,58 @@ elseif (NOT EF_PRODUCTION_FACADE_ONLY)
     target_link_libraries(ef_py PRIVATE ef_gpu_experiments)
 endif()
 
-# The phase-0 probes are diagnostics entry points with no test, CI or tooling
-# caller: the only references outside their own sources are the two
-# tools/diagnostics READMEs, which already build them by name.  Each one
-# still relinks the whole engine, and gpu_visual_candidate_phase0_probe.cpp
-# does not even compile under MSVC (it calls __builtin_popcount), so leaving
-# them in the default target made `cmake --build` fail on Windows for output
-# nobody consumes.  EXCLUDE_FROM_ALL keeps every probe buildable by name.
-add_executable(ef_gpu_visual_phase0_probe EXCLUDE_FROM_ALL
-    src/tools/experimental/gpu_phase0/gpu_visual_phase0_probe.cpp
+# Optional GPU parity/performance diagnostics, built explicitly by target name.
+# The interaction_broadphase benchmark invokes its native probe; the others
+# retain standalone manual workflows. None is registered with CTest. Keep them
+# outside default builds to avoid relinking the engine for optional diagnostics.
+# Broadphase/candidate probes still use __builtin_popcount; their MSVC
+# portability needs a separate fix.
+add_executable(ef_gpu_visual_probe EXCLUDE_FROM_ALL
+    src/tools/experimental/gpu_probes/gpu_visual_probe.cpp
 )
-target_link_libraries(ef_gpu_visual_phase0_probe PRIVATE
+target_link_libraries(ef_gpu_visual_probe PRIVATE
     ef_gpu_experiments
 )
 
-add_executable(ef_gpu_execution_observation_phase0_probe EXCLUDE_FROM_ALL
-    src/tools/experimental/gpu_phase0/gpu_execution_observation_phase0_probe.cpp
+add_executable(ef_gpu_execution_observation_probe EXCLUDE_FROM_ALL
+    src/tools/experimental/gpu_probes/gpu_execution_observation_probe.cpp
 )
-target_link_libraries(ef_gpu_execution_observation_phase0_probe PRIVATE
+target_link_libraries(ef_gpu_execution_observation_probe PRIVATE
     ef_gpu_experiments
 )
 
-add_executable(ef_gpu_flight_shaping_phase0_probe EXCLUDE_FROM_ALL
-    src/tools/experimental/gpu_phase0/gpu_flight_shaping_phase0_probe.cpp
+add_executable(ef_gpu_flight_shaping_probe EXCLUDE_FROM_ALL
+    src/tools/experimental/gpu_probes/gpu_flight_shaping_probe.cpp
 )
-target_link_libraries(ef_gpu_flight_shaping_phase0_probe PRIVATE
+target_link_libraries(ef_gpu_flight_shaping_probe PRIVATE
     ef_gpu_experiments
 )
 
-add_executable(ef_gpu_interaction_broadphase_phase0_probe EXCLUDE_FROM_ALL
-    src/tools/experimental/gpu_phase0/gpu_interaction_broadphase_phase0_probe.cpp
+add_executable(ef_gpu_interaction_broadphase_probe EXCLUDE_FROM_ALL
+    src/tools/experimental/gpu_probes/gpu_interaction_broadphase_probe.cpp
 )
-target_link_libraries(ef_gpu_interaction_broadphase_phase0_probe PRIVATE
+target_link_libraries(ef_gpu_interaction_broadphase_probe PRIVATE
     ef_gpu_experiments
 )
 
-add_executable(ef_gpu_sensor_candidate_phase0_probe EXCLUDE_FROM_ALL
-    src/tools/experimental/gpu_phase0/gpu_sensor_candidate_phase0_probe.cpp
+add_executable(ef_gpu_sensor_candidate_probe EXCLUDE_FROM_ALL
+    src/tools/experimental/gpu_probes/gpu_sensor_candidate_probe.cpp
 )
-target_link_libraries(ef_gpu_sensor_candidate_phase0_probe PRIVATE
+target_link_libraries(ef_gpu_sensor_candidate_probe PRIVATE
     ef_gpu_experiments
 )
 
-add_executable(ef_gpu_comm_candidate_phase0_probe EXCLUDE_FROM_ALL
-    src/tools/experimental/gpu_phase0/gpu_comm_candidate_phase0_probe.cpp
+add_executable(ef_gpu_comm_candidate_probe EXCLUDE_FROM_ALL
+    src/tools/experimental/gpu_probes/gpu_comm_candidate_probe.cpp
 )
-target_link_libraries(ef_gpu_comm_candidate_phase0_probe PRIVATE
+target_link_libraries(ef_gpu_comm_candidate_probe PRIVATE
     ef_gpu_experiments
 )
 
-add_executable(ef_gpu_visual_candidate_phase0_probe EXCLUDE_FROM_ALL
-    src/tools/experimental/gpu_phase0/gpu_visual_candidate_phase0_probe.cpp
+add_executable(ef_gpu_visual_candidate_probe EXCLUDE_FROM_ALL
+    src/tools/experimental/gpu_probes/gpu_visual_candidate_probe.cpp
 )
-target_link_libraries(ef_gpu_visual_candidate_phase0_probe PRIVATE
+target_link_libraries(ef_gpu_visual_candidate_probe PRIVATE
     ef_gpu_experiments
 )
 
@@ -1341,13 +1340,13 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_cuda_resident_backend
     ef_cuda_resident_full_window_runner
     ef_gpu_experiments
-    ef_gpu_visual_phase0_probe
-    ef_gpu_execution_observation_phase0_probe
-    ef_gpu_flight_shaping_phase0_probe
-    ef_gpu_interaction_broadphase_phase0_probe
-    ef_gpu_sensor_candidate_phase0_probe
-    ef_gpu_comm_candidate_phase0_probe
-    ef_gpu_visual_candidate_phase0_probe
+    ef_gpu_visual_probe
+    ef_gpu_execution_observation_probe
+    ef_gpu_flight_shaping_probe
+    ef_gpu_interaction_broadphase_probe
+    ef_gpu_sensor_candidate_probe
+    ef_gpu_comm_candidate_probe
+    ef_gpu_visual_candidate_probe
     ef_test
     ef_weapon_release_boundary
     ef_environment_terrain_point_test

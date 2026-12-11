@@ -79,7 +79,7 @@ Args parse_args(int argc, char **argv) {
                 1000.0 * parse_double(require_value("--query-range-km"), "--query-range-km");
         } else if (flag == "--help" || flag == "-h") {
             std::cout
-                << "Usage: ef_gpu_interaction_broadphase_phase0_probe [options]\n"
+                << "Usage: ef_gpu_interaction_broadphase_probe [options]\n"
                 << "  --worlds N             worlds in batch (default 16)\n"
                 << "  --entities N           entities per world (default 1024)\n"
                 << "  --queries N            queries per world (default 256)\n"
@@ -208,7 +208,7 @@ int main(int argc, char **argv) {
         config.hash_bucket_count = args.bucket_count;
         config.bucket_capacity = args.bucket_capacity;
 
-        std::cout << "GPU Interaction Broadphase Phase-0 Probe\n";
+        std::cout << "GPU Interaction Broadphase Probe\n";
         std::cout << "========================================\n";
         std::cout << "CUDA built: " << (device.cuda_runtime_built ? "yes" : "no") << '\n';
         std::cout << "CUDA runtime available: " << (device.cuda_runtime_available ? "yes" : "no")

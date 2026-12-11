@@ -273,7 +273,7 @@ SimulationKernel / WorldBatchRuntime
 
 - [src/tools/README.md](../../../src/tools/README.md)
 - [src/tools/experimental/README.md](../../../src/tools/experimental/README.md)
-- [src/tools/experimental/gpu_phase0/README.md](../../../src/tools/experimental/gpu_phase0/README.md)
+- [src/tools/experimental/gpu_probes/README.zh.md](../../../src/tools/experimental/gpu_probes/README.zh.md)
 
 ## 4. `python/` 层
 

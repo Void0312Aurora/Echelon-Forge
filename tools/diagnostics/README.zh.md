@@ -19,4 +19,4 @@
 - `calibration_admission_audit.py`、`launch_decision_learned_firing_matrix.py`、`mlf9_statistical_trends.py` — 毁伤与发射决策校验辅助工具。
 - `arma_proxy_backend_stub.py` — Arma 桥接协议最小 TCP 桩。
 
-可选 CUDA Phase-0 原生探针位于 `src/tools/experimental/gpu_phase0/`（需显式开启 `-DEF_ENABLE_CUDA_EXPERIMENTS=ON`）。
+可选 GPU 原生探针位于 [src/tools/experimental/gpu_probes/](../../src/tools/experimental/gpu_probes/README.zh.md)，均以 `EXCLUDE_FROM_ALL` 排除在默认构建之外。使用 CUDA 时显式开启 `-DEF_ENABLE_CUDA_EXPERIMENTS=ON`，再按需构建 `ef_gpu_*_probe` target。`interaction_broadphase` 基准默认查找 `build-gpu/ef_gpu_interaction_broadphase_probe`（Windows 带 `.exe`），其他构建位置可用 `--probe` 指定。上述 README 说明七个探针各自的手工用途。
