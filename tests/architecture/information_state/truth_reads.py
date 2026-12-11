@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import ast
+import re
 
 
 DIAGNOSTIC_ALLOW_MARKER = "diagnostic-truth-read"
+_DIAGNOSTIC_ALLOW_PATTERN = re.compile(
+    rf"(?<![\w-]){re.escape(DIAGNOSTIC_ALLOW_MARKER)}(?![\w-])"
+)
 
 
 def raw_truth_read_lines(source: str) -> list[int]:
@@ -30,5 +34,5 @@ def raw_truth_read_lines(source: str) -> list[int]:
             flagged.add(node.lineno)
     return sorted(
         lineno for lineno in flagged
-        if DIAGNOSTIC_ALLOW_MARKER not in source_lines[lineno - 1]
+        if not _DIAGNOSTIC_ALLOW_PATTERN.search(source_lines[lineno - 1])
     )
