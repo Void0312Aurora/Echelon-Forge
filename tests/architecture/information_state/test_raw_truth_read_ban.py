@@ -152,6 +152,23 @@ def test_diagnostic_marker_whitelists_a_single_truth_read() -> None:
     assert _raw_truth_read_lines(source) == [2]
 
 
+@pytest.mark.parametrize(
+    "marker",
+    (
+        "g4-diagnostic-truth-read",
+        "prefix-diagnostic-truth-read",
+        "prefix_diagnostic-truth-read",
+        "prefixdiagnostic-truth-read",
+        "diagnostic-truth-read-suffix",
+        "diagnostic-truth-read_suffix",
+        "diagnostic-truth-readsuffix",
+    ),
+)
+def test_embedded_diagnostic_marker_does_not_exempt_truth_read(marker: str) -> None:
+    source = f"value = truth.x  # {marker}: diagnostic probe\n"
+    assert _raw_truth_read_lines(source) == [1]
+
+
 @pytest.mark.static_check
 @pytest.mark.parametrize("dotted", DECLARED_DEFERRED_INFORMATION_LAYER_CONSUMERS)
 def test_declared_deferred_consumer_is_excluded_from_ban_and_keeps_raw_reads(dotted: str) -> None:
