@@ -200,19 +200,19 @@ _WORLD_BATCH_RUNTIME = {
     "observation_return_mode": "copy",
 }
 
-_TG_P7_PROXY_DATABASE = (
+_F16C_TARGET_GEOMETRY_PROXY_DATABASE = (
     "docs/systems/effects/reviews/f16c_target_geometry_20260614/"
     "review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613"
 )
 
-_TG_P7_PROXY_RUNTIME = {
+_F16C_TARGET_GEOMETRY_PROXY_RUNTIME = {
     **_WORLD_BATCH_RUNTIME,
-    "database_path": _TG_P7_PROXY_DATABASE,
+    "database_path": _F16C_TARGET_GEOMETRY_PROXY_DATABASE,
     "target_geometry_proxy": {
         "feature_flag": "A2_TARGET_GEOMETRY_PROXY_F16C_R22",
         "target_unit": "F-16C_Block50",
         "activation_scope": "f16c_block50_initial_training_geometry_proxy",
-        "source_manifest": _TG_P7_PROXY_DATABASE + ".json",
+        "source_manifest": _F16C_TARGET_GEOMETRY_PROXY_DATABASE + ".json",
         "default_component_count": 26,
         "proxy_component_count": 32,
         "split_receiver_component_count": 8,
@@ -431,7 +431,7 @@ _ENTRY_SPECS: tuple[tuple[str, str, str, Mapping[str, Any], RenderStyle], ...] =
         {
             "total_timesteps": 8192,
             "save_freq": 2048,
-            "runtime": _TG_P7_PROXY_RUNTIME,
+            "runtime": _F16C_TARGET_GEOMETRY_PROXY_RUNTIME,
             "env": {"action_mode": "full"},
             "diagnostics": {"nonfinite_probe_history": 768},
             "hyperparameters": _SCRIPTED_RED_PROBE_HYPERS,
@@ -443,7 +443,7 @@ _ENTRY_SPECS: tuple[tuple[str, str, str, Mapping[str, Any], RenderStyle], ...] =
         _SCENARIO_HEADON_SMOKE,
         "probe",
         {
-            "runtime": _TG_P7_PROXY_RUNTIME,
+            "runtime": _F16C_TARGET_GEOMETRY_PROXY_RUNTIME,
             "env": {"action_mode": "full"},
             "diagnostics": {"nonfinite_probe_history": 768},
             "hyperparameters": _SCRIPTED_RED_PROBE_HYPERS,

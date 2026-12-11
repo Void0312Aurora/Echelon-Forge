@@ -7,7 +7,7 @@ import pytest
 
 from tools.environment.arnis.cli import (
     ArnisCliError,
-    _phase1_export_command,
+    _frozen_request_export_command,
     _verify_bundle,
     _verify_checksums,
 )
@@ -26,7 +26,7 @@ _FIXTURE_ROOT = (
 
 def test_phase1_request_builds_frozen_export_command(tmp_path: Path) -> None:
     binary_path = Path("/opt/arnis-cmo")
-    command = _phase1_export_command(
+    command = _frozen_request_export_command(
         _FIXTURE_ROOT / "request.json",
         tmp_path / "output",
         binary_path,
@@ -64,7 +64,7 @@ def test_phase1_request_rejects_changed_osm_input(tmp_path: Path) -> None:
     request_path.write_text(json.dumps(request), encoding="utf-8")
 
     with pytest.raises(ArnisCliError, match="frozen OSM input"):
-        _phase1_export_command(
+        _frozen_request_export_command(
             request_path,
             tmp_path / "output",
             Path("/opt/arnis-cmo"),

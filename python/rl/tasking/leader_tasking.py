@@ -62,7 +62,7 @@ from python.scenario.identifiers import stable_ref_id as _stable_ref_id
 # so PRODUCED is empty. Declaring it is neutral (python.architecture), but the
 # reads are kept: routing them through gym_envs.observation_view would add a
 # python.rl -> gym_envs reverse dependency, so this is declared-but-open
-# (g4_truth_leak_inventory.md §7, TL16) and NOT ban-gated. Pure metadata; no
+# (information_state_truth_leak_inventory.md §7, TL16); NOT ban-gated. Pure metadata; no
 # runtime cost.
 INFORMATION_LAYER_CONSUMED = ("World Truth",)
 INFORMATION_LAYER_PRODUCED = ()

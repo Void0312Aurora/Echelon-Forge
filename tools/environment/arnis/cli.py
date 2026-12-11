@@ -62,7 +62,7 @@ def _resolve_from_request(request_path: Path, value: Any) -> Path:
     return path.resolve()
 
 
-def _phase1_export_command(
+def _frozen_request_export_command(
     request_path: Path,
     output_dir: Path,
     binary: Path,
@@ -267,7 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ArnisCliError(f"arnis-cmo binary is missing: {binary}")
             if output.exists() and (not output.is_dir() or any(output.iterdir())):
                 raise ArnisCliError(f"output directory must be absent or empty: {output}")
-            command = _phase1_export_command(request, output, binary)
+            command = _frozen_request_export_command(request, output, binary)
             subprocess.run(command, check=True)
             payload = _verify_bundle(output)
             _verify_request_expectations(request, output, payload)

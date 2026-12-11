@@ -60,7 +60,7 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 | --- | --- | --- |
 | **C++ include direction** | Upward/cyclic leaks across `content`, `components`, `systems`, `core`, `runtime/facade`, `interfaces/python` | `tests/architecture/governance/test_cpp_include_direction.py` |
 | **Python layer boundaries** | `python/scenario` or neutral `tasking_contracts` pulling in `gym_envs`/`python/rl`; unreviewed dependency drift | `tests/architecture/governance/test_python_dependency_boundaries.py` |
-| **G4 world-truth isolation** | Observation/reward consumers reading raw `truth.*` fields instead of `gym_envs/observation_view.py` | `tests/architecture/information_state/test_g4_*.py` |
+| **G4 world-truth isolation** | Observation/reward consumers reading raw `truth.*` fields instead of `gym_envs/observation_view.py` | `tests/architecture/information_state/test_information_layer_declarations.py`, `test_raw_truth_read_ban.py`, and `test_truth_reader_classification.py` |
 | **Deterministic RNG draws** | Raw Flecs entity ID arithmetic or private `splitmix64` copies outside `src/core/interfaces/stochastic_draw.h` | `tests/architecture/structural_boundaries/test_stochastic_draw_guard.py` |
 | **Pure state codec round-trip** | World/scenario serialization breaking entity parent/child hierarchy or state parity | `src/tests/test_native_world_state_codec.cpp` (`ef_test`) |
 | **DTO schema freshness** | Drift between C++ X-macro DTO definitions and generated schemas | `tests/architecture/governance/test_dto_schema_freshness.py` |
@@ -80,7 +80,7 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 ## 5. Where to Go Next
 
 - Technical contracts & ADRs: [docs/architecture/standards/README.md](standards/README.md)
-- G4 truth-leak reference inventory (documentation, not a live test authority): [docs/architecture/reference/g4_truth_leak_inventory.md](reference/g4_truth_leak_inventory.md)
+- Information-state truth-leak reference inventory (documentation, not a live test authority): [docs/architecture/reference/information_state_truth_leak_inventory.md](reference/information_state_truth_leak_inventory.md)
 - Domain maturity & roadmap: [docs/domains/status_and_roadmap.md](../domains/status_and_roadmap.md)
 - Build, testing & CI lanes: [docs/engineering/testing_and_ci.md](../engineering/testing_and_ci.md)
 - Detailed C++ directory boundaries: [src/README.md](../../src/README.md)

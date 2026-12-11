@@ -16,7 +16,7 @@ class ComponentDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase3_componentized_hitbox_localizes_damage_within_wing(self) -> None:
+  def test_componentized_hitbox_localizes_damage_within_wing(self) -> None:
     target_name = "F-16C_A2_ComponentWing_Test"
     overrides = [_make_f16_componentized_wing_override(target_name)]
 
@@ -60,7 +60,7 @@ class ComponentDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase3_database_f16_component_geometry_reports_primary_component(self) -> None:
+  def test_database_f16_component_geometry_reports_primary_component(self) -> None:
     fuel_overlay, _, fuel_event = _profiled_local_hit_overlay_for_target(
       "F-16C_Block50",
       "blast_fragmentation",
@@ -114,7 +114,7 @@ class ComponentDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase3_database_su35_component_geometry_reports_primary_component(self) -> None:
+  def test_database_su35_component_geometry_reports_primary_component(self) -> None:
     fuel_overlay, _, fuel_event = _profiled_local_hit_overlay_for_target(
       "Su-35S_Flanker-E",
       "blast_fragmentation",
@@ -163,7 +163,7 @@ class ComponentDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase3_engine_fuel_feed_damage_can_reduce_propulsion(self) -> None:
+  def test_engine_fuel_feed_damage_can_reduce_propulsion(self) -> None:
     storage_overlay, _, storage_event = _profiled_local_hit_overlay_for_target(
       "Su-35S_Flanker-E",
       "blast_fragmentation",
@@ -199,7 +199,7 @@ class ComponentDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase2_lateral_fuel_storage_damage_tracks_fuel_imbalance(self) -> None:
+  def test_lateral_fuel_storage_damage_tracks_fuel_imbalance(self) -> None:
     def run_case(local: tuple[float, float, float]) -> tuple[dict[str, float], dict[str, float], object]:
       sim = _kernel_with_unit_overrides([])
       sim.set_time_step(0.5)
@@ -255,7 +255,7 @@ class ComponentDamageRuntimeMixin:
   # unittest.expectedFailure folds the subTest failures into one expected
   # failure so the strict xfail contract still reverse-alarms on recovery.
   @unittest.expectedFailure
-  def test_phase3_fighter_component_geometry_covers_nose_avionics_and_engine_runtime_identity(
+  def test_fighter_component_geometry_covers_nose_avionics_and_engine_runtime_identity(
     self,
   ) -> None:
     cases = [
@@ -286,7 +286,7 @@ class ComponentDamageRuntimeMixin:
         self.assertGreater(float(event.component_threshold_scale), 1.0)
         self.assertLess(overlay[affected_overlay], 1.0)
 
-  def test_phase3_representative_aircraft_database_components_cover_uav_helo_c2(self) -> None:
+  def test_representative_aircraft_database_components_cover_uav_helo_c2(self) -> None:
     cases = {
       "mq9_reaper.json": {
         "eo_ir_sensor_turret",
@@ -372,7 +372,7 @@ class ComponentDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase3_e3_fire_bottles_are_authored_as_suppression_components(self) -> None:
+  def test_e3_fire_bottles_are_authored_as_suppression_components(self) -> None:
     with open(
       resolve_repo_path("examples", "config", "database", "aircraft", "units", "e3_sentry.json"),
       "r",
@@ -422,7 +422,7 @@ class ComponentDamageRuntimeMixin:
     self.assertAlmostEqual(overlay["fuel"], 1.0, delta=1.0e-6)
     self.assertAlmostEqual(overlay["fuel_leak"], 0.0, delta=1.0e-6)
 
-  def test_phase3_fighter_components_author_mechanism_specific_thresholds(self) -> None:
+  def test_fighter_components_author_mechanism_specific_thresholds(self) -> None:
     cases = [
       (
         "f16c_block50.json",
@@ -528,7 +528,7 @@ class ComponentDamageRuntimeMixin:
           self.assertTrue(required_families.issubset(set(thresholds)))
           self.assertGreater(len({float(value) for value in thresholds.values()}), 1)
 
-  def test_phase3_component_mechanism_thresholds_drive_failure_probability(self) -> None:
+  def test_component_mechanism_thresholds_drive_failure_probability(self) -> None:
     low_target = "F-16C_A2_LowRodThreshold_Test"
     high_target = "F-16C_A2_HighRodThreshold_Test"
     low_override = _make_f16_component_mechanism_threshold_override(
@@ -573,7 +573,7 @@ class ComponentDamageRuntimeMixin:
       float(high_event.component_failure_probability),
     )
 
-  def test_phase3_representative_aircraft_components_author_mechanism_thresholds(
+  def test_representative_aircraft_components_author_mechanism_thresholds(
     self,
   ) -> None:
     filenames = [
@@ -606,7 +606,7 @@ class ComponentDamageRuntimeMixin:
             self.assertGreater(float(thresholds[family]), 0.0)
           self.assertGreater(len({float(value) for value in thresholds.values()}), 1)
 
-  def test_phase3_current_aircraft_unit_database_has_20_plus_component_models(
+  def test_current_aircraft_unit_database_has_20_plus_component_models(
     self,
   ) -> None:
     units_dir = resolve_repo_path("examples", "config", "database", "aircraft", "units")
@@ -645,7 +645,7 @@ class ComponentDamageRuntimeMixin:
             self.assertGreater(float(thresholds[family]), 0.0)
           self.assertGreater(len({float(value) for value in thresholds.values()}), 1)
 
-  def test_phase3_current_aircraft_unit_component_centers_stay_inside_parent_hitboxes(
+  def test_current_aircraft_unit_component_centers_stay_inside_parent_hitboxes(
     self,
   ) -> None:
     units_dir = resolve_repo_path("examples", "config", "database", "aircraft", "units")
@@ -684,7 +684,7 @@ class ComponentDamageRuntimeMixin:
                 str(component.get("name", "")),
               )
 
-  def test_phase3_component_dependencies_are_authored_for_representative_control_and_mission_components(
+  def test_component_dependencies_are_authored_for_representative_control_and_mission_components(
     self,
   ) -> None:
     cases = [
@@ -716,7 +716,7 @@ class ComponentDamageRuntimeMixin:
         }
         self.assertTrue(expected_dependencies.issubset(dependency_systems))
 
-  def test_phase3_current_aircraft_units_author_mission_power_and_link_dependencies(
+  def test_current_aircraft_units_author_mission_power_and_link_dependencies(
     self,
   ) -> None:
     units_dir = resolve_repo_path("examples", "config", "database", "aircraft", "units")
@@ -750,7 +750,7 @@ class ComponentDamageRuntimeMixin:
         }
         self.assertTrue(expected_dependencies.issubset(dependency_systems))
 
-  def test_phase3_current_aircraft_dependencies_carry_typed_edge_metadata(self) -> None:
+  def test_current_aircraft_dependencies_carry_typed_edge_metadata(self) -> None:
     units_dir = resolve_repo_path("examples", "config", "database", "aircraft", "units")
     filenames = (
       "f16c_block50.json",
@@ -817,7 +817,7 @@ class ComponentDamageRuntimeMixin:
       "generic",
     )
 
-  def test_phase3_representative_aircraft_components_report_runtime_identity(self) -> None:
+  def test_representative_aircraft_components_report_runtime_identity(self) -> None:
     cases = [
       (
         "MQ-9_Reaper",
@@ -915,7 +915,7 @@ class ComponentDamageRuntimeMixin:
         if expected_axis_drop is not None:
           self.assertLess(overlay[expected_axis_drop], 1.0)
 
-  def test_phase3_component_dependency_damage_propagates_to_related_aircraft_systems(self) -> None:
+  def test_component_dependency_damage_propagates_to_related_aircraft_systems(self) -> None:
     sim = ef_py.SimulationKernel()
     sim.reset(20260526)
     self.assertTrue(sim.load_database(_DB_PATH))
@@ -964,7 +964,7 @@ class ComponentDamageRuntimeMixin:
     self.assertLess(after["flight_control"], before["flight_control"])
     self.assertLess(after["roll_control"], before["roll_control"])
 
-  def test_phase3_mission_component_dependency_damage_propagates_to_avionics_overlay(self) -> None:
+  def test_mission_component_dependency_damage_propagates_to_avionics_overlay(self) -> None:
     overlay, _, event = _profiled_local_hit_overlay_for_target(
       "E-3_Sentry_AWACS",
       "blast_fragmentation",
@@ -987,7 +987,7 @@ class ComponentDamageRuntimeMixin:
   # native subtest integration turns those into XPASS(strict) failures.
   # Unexpected success still fails hard once the behavior recovers.
   @unittest.expectedFailure
-  def test_phase3_power_and_data_link_dependencies_propagate_to_aircraft_overlay(self) -> None:
+  def test_power_and_data_link_dependencies_propagate_to_aircraft_overlay(self) -> None:
     cases = [
       (
         "F-16C_Block50",
@@ -1042,7 +1042,7 @@ class ComponentDamageRuntimeMixin:
         for overlay_name, baseline in expected_drops.items():
           self.assertLess(overlay[overlay_name], baseline)
 
-  def test_phase3_typed_dependency_target_system_alias_propagates(self) -> None:
+  def test_typed_dependency_target_system_alias_propagates(self) -> None:
     target_name = "F-16C_A2_TypedDependencyAlias_Test"
     overrides = [
       _make_f16_typed_dependency_override(
@@ -1084,7 +1084,7 @@ class ComponentDamageRuntimeMixin:
     self.assertLess(overlay["flight_control"], 1.0)
     self.assertAlmostEqual(overlay["fuel"], 1.0, delta=1.0e-6)
 
-  def test_phase3_typed_dependency_edges_remain_backward_compatible(self) -> None:
+  def test_typed_dependency_edges_remain_backward_compatible(self) -> None:
     target_name = "F-16C_A2_MixedDependencySchema_Test"
     overrides = [
       _make_f16_typed_dependency_override(
@@ -1126,7 +1126,7 @@ class ComponentDamageRuntimeMixin:
     self.assertGreater(overlay["fuel_leak"], 0.0)
     self.assertAlmostEqual(overlay["fuel_imbalance"], 0.0, delta=1.0e-6)
 
-  def test_phase3_typed_dependency_edge_types_route_to_distinct_aircraft_overlays(self) -> None:
+  def test_typed_dependency_edge_types_route_to_distinct_aircraft_overlays(self) -> None:
     def run_case(
       suffix: str,
       dependencies: list[dict],
@@ -1327,7 +1327,7 @@ class ComponentDamageRuntimeMixin:
     self.assertGreater(overlay["ignition_source"], 0.0)
     self.assertGreater(overlay["fire"], 0.0)
 
-  def test_phase3_typed_dependency_threshold_can_gate_propagation(self) -> None:
+  def test_typed_dependency_threshold_can_gate_propagation(self) -> None:
     permissive_name = "F-16C_A2_TypedDependencyThresholdPermissive_Test"
     gated_name = "F-16C_A2_TypedDependencyThresholdGated_Test"
     permissive_overrides = [
@@ -1384,7 +1384,7 @@ class ComponentDamageRuntimeMixin:
     self.assertLess(permissive_overlay["hydraulic"], gated_overlay["hydraulic"])
     self.assertAlmostEqual(gated_overlay["hydraulic"], 1.0, delta=1.0e-6)
 
-  def test_phase3_typed_dependency_delay_queues_then_applies_cascade(self) -> None:
+  def test_typed_dependency_delay_queues_then_applies_cascade(self) -> None:
     target_name = "F-16C_A2_TypedDependencyDelay_Test"
     delay_s = 0.20
     overrides = [
@@ -1457,7 +1457,7 @@ class ComponentDamageRuntimeMixin:
     )
     self.assertLess(min(platform_after_due), min(platform_before))
 
-  def test_phase3_component_redundancy_reduces_failure_probability(self) -> None:
+  def test_component_redundancy_reduces_failure_probability(self) -> None:
     single_name = "F-16C_A2_SingleCriticalActuator_Test"
     redundant_name = "F-16C_A2_RedundantActuator_Test"
     overrides = [
@@ -1501,7 +1501,7 @@ class ComponentDamageRuntimeMixin:
       float(redundant_event.component_failure_probability),
     )
 
-  def test_phase3_component_redundancy_group_tracks_cumulative_integrity(self) -> None:
+  def test_component_redundancy_group_tracks_cumulative_integrity(self) -> None:
     sim = ef_py.SimulationKernel()
     sim.reset(20260526)
     self.assertTrue(sim.load_database(_DB_PATH))
@@ -1554,7 +1554,7 @@ class ComponentDamageRuntimeMixin:
     self.assertLess(second_group_availability, first_group_availability)
     self.assertGreater(second_group_availability, second_integrity)
 
-  def test_phase3_component_availability_feeds_aircraft_structure_state(self) -> None:
+  def test_component_availability_feeds_aircraft_structure_state(self) -> None:
     sim = _make_kernel()
     attacker_id, target_id = _spawn_structured_f16_pair(sim)
     profile = _make_warhead_profile("blast_fragmentation", damage=140.0, radius=35.0)
@@ -1589,7 +1589,7 @@ class ComponentDamageRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase3_component_availability_feeds_control_axis_state(self) -> None:
+  def test_component_availability_feeds_control_axis_state(self) -> None:
     target_name = "F-16C_A2_SingleAxisAvailability_Test"
     overrides = [
       _make_f16_component_redundancy_override(
@@ -1631,7 +1631,7 @@ class ComponentDamageRuntimeMixin:
     tick_overlay = _aircraft_damage_overlay(sim, target_id)
     self.assertLessEqual(tick_overlay["roll_control"], group_availability + 1.0e-6)
 
-  def test_phase3_component_availability_consequences_flow_into_damage_report(self) -> None:
+  def test_component_availability_consequences_flow_into_damage_report(self) -> None:
     target_name = "F-16C_A2_ComponentConsequenceClosure_Test"
     overrides = [
       _make_f16_component_redundancy_override(
@@ -1688,7 +1688,7 @@ class ComponentDamageRuntimeMixin:
     self.assertEqual(bool(report.propulsion_kill), bool(overlay["propulsion_kill"]))
     self.assertEqual(bool(report.crew_kill), bool(overlay["crew_kill"]))
 
-  def test_phase3_component_failure_probability_is_sampled_and_reported(self) -> None:
+  def test_component_failure_probability_is_sampled_and_reported(self) -> None:
     wing = (-0.753, 4.0, 0.0)
 
     low_energy_overlay, _, low_event = _profiled_local_hit_overlay(
@@ -1731,7 +1731,7 @@ class ComponentDamageRuntimeMixin:
       low_energy_overlay["hydraulic"],
     )
 
-  def test_phase3_component_failure_probability_consumes_mechanism_load_evidence(self) -> None:
+  def test_component_failure_probability_consumes_mechanism_load_evidence(self) -> None:
     wing = (-0.753, 4.0, 0.0)
 
     _low_overlay, low_event = _profiled_local_hit_overlay_and_event_with_velocity(
@@ -1772,7 +1772,7 @@ class ComponentDamageRuntimeMixin:
       float(low_event.component_failure_probability),
     )
 
-  def test_phase3_blast_fragmentation_component_failure_probability_tracks_load(self) -> None:
+  def test_blast_fragmentation_component_failure_probability_tracks_load(self) -> None:
     wing = (-0.753, 4.0, 0.0)
 
     _low_overlay, _, low_event = _profiled_local_hit_overlay(
@@ -1799,7 +1799,7 @@ class ComponentDamageRuntimeMixin:
       float(low_event.component_failure_probability),
     )
 
-  def test_phase3_repeated_hits_raise_component_failure_probability_as_integrity_drops(self) -> None:
+  def test_repeated_hits_raise_component_failure_probability_as_integrity_drops(self) -> None:
     sim = ef_py.SimulationKernel()
     sim.reset(20260526)
     self.assertTrue(sim.load_database(_DB_PATH))

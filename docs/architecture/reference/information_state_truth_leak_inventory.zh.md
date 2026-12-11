@@ -1,19 +1,19 @@
-# G4 真值泄漏清单（2026-07-26）
+# 信息状态真值泄漏清单（2026-07-26）
 
 语言：
-- 英文正本：[g4_truth_leak_inventory.md](g4_truth_leak_inventory.md)
-- 中文对照：`g4_truth_leak_inventory.zh.md`
+- 英文正本：[information_state_truth_leak_inventory.md](information_state_truth_leak_inventory.md)
+- 中文对照：`information_state_truth_leak_inventory.zh.md`
 
 Document kind: `reference`
 Lifecycle: `maintained`
-Canonical: `docs/architecture/reference/g4_truth_leak_inventory.md`
+Canonical: `docs/architecture/reference/information_state_truth_leak_inventory.md`
 Owner: `architecture/information-state`
 Last verified: `2026-08-08`
 Verification boundary: 已复核所有者路径、生命周期、当前裁定摘要与命名门禁路由；
 日期化代码引证仍只对其记录的基线负责。
 基线提交：`dd292f4b`
 
-> **当前效力：**本文是参考清单文档，而非活跃门禁。日期章节保留其历史路径、命令与证据；测试不再断言文档与代码同步。当前检查覆盖[信息层声明](../../../tests/architecture/information_state/test_g4_layer_declarations.py)、[真值读取禁令](../../../tests/architecture/information_state/test_g4_truth_read_ban.py)和[观测视图导出](../../../tests/architecture/information_state/test_observation_view_exports.py)。
+> **当前效力：**本文是参考清单文档，而非活跃门禁。日期章节保留其历史路径、命令与证据；测试不再断言文档与代码同步。当前检查覆盖[信息层声明](../../../tests/architecture/information_state/test_information_layer_declarations.py)、[真值读取禁令](../../../tests/architecture/information_state/test_raw_truth_read_ban.py)和[观测视图导出](../../../tests/architecture/information_state/test_observation_view_exports.py)。
 
 状态：维护中的所有者本地信息状态登记册。本文源自已完成统一架构计划的
 T8（信息状态架构）切片，记录：(a) 维护面观测/奖励消费者普查；(b) G4 层声明机制的落地范围；(c) 策略路径上的 World Truth 直读，逐条裁定。参照
@@ -321,4 +321,4 @@ I76 后续先以声明方式收账；下方的 I87 已接受切片才是这两�
 - 设施：`python/architecture/information_layer.py`
 - 视图 owner：`gym_envs/observation_view.py`
 - 结构性事实导出：`RuntimeFacade::describe_maintained_observation_view`（`src/runtime/facade/runtime_facade.h` / `runtime_facade_query.cpp`）
-- 门：`tests/architecture/information_state/test_g4_layer_declarations.py`、`tests/architecture/information_state/test_g4_truth_read_ban.py`、`tests/architecture/information_state/test_observation_view_exports.py`
+- 门：`tests/architecture/information_state/test_information_layer_declarations.py`、`tests/architecture/information_state/test_raw_truth_read_ban.py`、`tests/architecture/information_state/test_observation_view_exports.py`

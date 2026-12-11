@@ -97,7 +97,7 @@ def _declaration_violations(source: str, consumer: str) -> list[str]:
 
 
 @pytest.mark.static_check
-def test_view_owner_declares_valid_g4_layer() -> None:
+def test_view_owner_declares_valid_information_layer() -> None:
     assert MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS, "no declared observation-view owner registered"
     for dotted in MAINTAINED_INFORMATION_LAYER_VIEW_OWNERS:
         path = _module_path(dotted)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 
 
-DIAGNOSTIC_ALLOW_MARKER = "g4-diagnostic-truth-read"
+DIAGNOSTIC_ALLOW_MARKER = "diagnostic-truth-read"
 
 
 def raw_truth_read_lines(source: str) -> list[int]:

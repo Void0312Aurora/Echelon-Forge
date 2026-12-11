@@ -81,7 +81,7 @@ def _request(seed: int = 20260606) -> EnvironmentGeneratorRequest:
     )
 
 
-def test_g0_j_static_environment_fixture_validates_deterministically() -> None:
+def test_static_environment_fixture_validates_deterministically() -> None:
     fixture_a = build_deterministic_environment_fixture()
     fixture_b = build_deterministic_environment_fixture()
 
@@ -96,7 +96,7 @@ def test_g0_j_static_environment_fixture_validates_deterministically() -> None:
     assert fixture_a.to_metadata()["objects"][1]["components"][0]["family"] == "structure"
 
 
-def test_g0_j_manifest_requires_the_shared_environment_branch_registry() -> None:
+def test_manifest_requires_the_shared_environment_branch_registry() -> None:
     metadata = build_deterministic_environment_fixture().to_metadata()
     metadata["branch_registry"] = [
         branch for branch in metadata["branch_registry"] if branch["branch_id"] != "hydrology"
@@ -111,7 +111,7 @@ def test_g0_j_manifest_requires_the_shared_environment_branch_registry() -> None
     assert "hydrology" in validation.errors[0]
 
 
-def test_g0_j_manifest_rejects_behavior_semantics_in_untyped_properties() -> None:
+def test_manifest_rejects_behavior_semantics_in_untyped_properties() -> None:
     metadata = build_deterministic_environment_fixture().to_metadata()
     metadata["objects"][0]["properties"]["speed_multiplier"] = 0.8
     manifest = _manifest_from_metadata(metadata)
@@ -123,7 +123,7 @@ def test_g0_j_manifest_rejects_behavior_semantics_in_untyped_properties() -> Non
     assert validation.rejection_reason == "environment_substrate_untyped_behavior_property"
 
 
-def test_g0_j_manifest_rejects_held_runtime_capability_claims() -> None:
+def test_manifest_rejects_held_runtime_capability_claims() -> None:
     metadata = build_deterministic_environment_fixture().to_metadata()
     metadata["capability_claims"] = ["movement"]
     manifest = _manifest_from_metadata(metadata)
@@ -135,7 +135,7 @@ def test_g0_j_manifest_rejects_held_runtime_capability_claims() -> None:
     assert validation.rejection_reason == "environment_substrate_held_capability_claim"
 
 
-def test_g0_j_manifest_rejects_missing_required_component_attributes() -> None:
+def test_manifest_rejects_missing_required_component_attributes() -> None:
     metadata = build_deterministic_environment_fixture().to_metadata()
     del metadata["objects"][0]["components"][0]["attributes"]["surface"]
     manifest = _manifest_from_metadata(metadata)
@@ -149,7 +149,7 @@ def test_g0_j_manifest_rejects_missing_required_component_attributes() -> None:
     )
 
 
-def test_g0_j_required_component_attributes_accept_false_and_zero_only_when_present() -> None:
+def test_required_component_attributes_accept_false_and_zero_only_when_present() -> None:
     metadata = build_deterministic_environment_fixture().to_metadata()
     metadata["objects"][0]["components"].extend(
         (
@@ -185,7 +185,7 @@ def test_g0_j_required_component_attributes_accept_false_and_zero_only_when_pres
         )
 
 
-def test_g0_k_catalog_template_attributes_accept_false_and_zero_only_when_present() -> None:
+def test_catalog_template_attributes_accept_false_and_zero_only_when_present() -> None:
     def catalog_with_source(source: object) -> EnvironmentCatalogDescriptor:
         return EnvironmentCatalogDescriptor(
             catalog_id="catalog:presence-regression",
@@ -227,7 +227,7 @@ def test_g0_k_catalog_template_attributes_accept_false_and_zero_only_when_presen
         )
 
 
-def test_g0_k_request_validates_tile_seed_and_provenance_contract() -> None:
+def test_generator_request_validates_tile_seed_and_provenance_contract() -> None:
     validation = validate_environment_generator_request(
         _request(),
         default_environment_catalog_descriptors(),
@@ -238,7 +238,7 @@ def test_g0_k_request_validates_tile_seed_and_provenance_contract() -> None:
     assert validation.rejection_reason == ""
 
 
-def test_g0_k_request_rejects_missing_generator_id() -> None:
+def test_generator_request_rejects_missing_generator_id() -> None:
     validation = validate_environment_generator_request(
         replace(_request(), generator_id=""),
         default_environment_catalog_descriptors(),
@@ -249,7 +249,7 @@ def test_g0_k_request_rejects_missing_generator_id() -> None:
     assert validation.rejection_reason == "environment_substrate_generator_id_required"
 
 
-def test_g0_k_request_rejects_tile_extent_gap() -> None:
+def test_generator_request_rejects_tile_extent_gap() -> None:
     bad_scheme = replace(_request().tile_scheme, columns=3)
 
     validation = validate_environment_generator_request(
@@ -262,7 +262,7 @@ def test_g0_k_request_rejects_tile_extent_gap() -> None:
     assert validation.rejection_reason == "environment_substrate_tile_extent_invalid"
 
 
-def test_g0_k_tile_extent_rejects_malformed_or_out_of_range_tile_ids() -> None:
+def test_tile_extent_rejects_malformed_or_out_of_range_tile_ids() -> None:
     scheme = _request().tile_scheme
 
     for tile_id in (
@@ -278,7 +278,7 @@ def test_g0_k_tile_extent_rejects_malformed_or_out_of_range_tile_ids() -> None:
             raise AssertionError(f"{tile_id!r} should be rejected")
 
 
-def test_g0_k_request_rejects_catalog_outside_branch_scope() -> None:
+def test_generator_request_rejects_catalog_outside_branch_scope() -> None:
     validation = validate_environment_generator_request(
         replace(_request(), branch_scope=("terrain",)),
         default_environment_catalog_descriptors(),
@@ -289,7 +289,7 @@ def test_g0_k_request_rejects_catalog_outside_branch_scope() -> None:
     assert validation.rejection_reason == "environment_substrate_generator_branch_scope_mismatch"
 
 
-def test_g0_k_catalog_descriptors_validate_and_reject_feature_schema_roots() -> None:
+def test_catalog_descriptors_validate_and_reject_feature_schema_roots() -> None:
     catalogs = default_environment_catalog_descriptors()
 
     validation = validate_environment_catalog_descriptors(catalogs)
@@ -304,7 +304,7 @@ def test_g0_k_catalog_descriptors_validate_and_reject_feature_schema_roots() -> 
     assert rejected.rejection_reason == "environment_substrate_catalog_feature_schema_root_rejected"
 
 
-def test_g0_k_catalog_admission_rejects_unknown_catalog_ref() -> None:
+def test_catalog_admission_rejects_unknown_catalog_ref() -> None:
     manifest = build_deterministic_generated_environment_manifest(
         _request(),
         default_environment_catalog_descriptors(),
@@ -323,7 +323,7 @@ def test_g0_k_catalog_admission_rejects_unknown_catalog_ref() -> None:
     assert validation.rejection_reason == "environment_substrate_catalog_ref_unknown"
 
 
-def test_g0_k_catalog_admission_rejects_branch_mismatch() -> None:
+def test_catalog_admission_rejects_branch_mismatch() -> None:
     manifest = build_deterministic_generated_environment_manifest(
         _request(),
         default_environment_catalog_descriptors(),
@@ -350,7 +350,7 @@ def test_g0_k_catalog_admission_rejects_branch_mismatch() -> None:
     assert validation.rejection_reason == "environment_substrate_catalog_branch_layer_mismatch"
 
 
-def test_g0_k_generated_manifest_is_canonical_and_deterministic() -> None:
+def test_generated_manifest_is_canonical_and_deterministic() -> None:
     request = _request()
     catalogs = default_environment_catalog_descriptors()
 
@@ -371,7 +371,7 @@ def test_g0_k_generated_manifest_is_canonical_and_deterministic() -> None:
         assert item.provenance["no_held_capability_release"] is True
 
 
-def test_g0_k_catalog_admission_rejects_missing_required_provenance() -> None:
+def test_catalog_admission_rejects_missing_required_provenance() -> None:
     catalogs = default_environment_catalog_descriptors()
     metadata = build_deterministic_generated_environment_manifest(
         _request(), catalogs
@@ -385,7 +385,7 @@ def test_g0_k_catalog_admission_rejects_missing_required_provenance() -> None:
     assert validation.rejection_reason == "environment_substrate_catalog_provenance_required"
 
 
-def test_g0_k_catalog_admission_rejects_mismatched_provenance() -> None:
+def test_catalog_admission_rejects_mismatched_provenance() -> None:
     catalogs = default_environment_catalog_descriptors()
     metadata = build_deterministic_generated_environment_manifest(
         _request(), catalogs
@@ -399,7 +399,7 @@ def test_g0_k_catalog_admission_rejects_mismatched_provenance() -> None:
     assert validation.rejection_reason == "environment_substrate_catalog_provenance_mismatch"
 
 
-def test_g0_k_different_seed_changes_generated_output_but_preserves_lineage() -> None:
+def test_different_seed_changes_generated_output_but_preserves_lineage() -> None:
     catalogs = default_environment_catalog_descriptors()
     manifest_a = build_deterministic_generated_environment_manifest(_request(1), catalogs)
     manifest_b = build_deterministic_generated_environment_manifest(_request(2), catalogs)
@@ -412,7 +412,7 @@ def test_g0_k_different_seed_changes_generated_output_but_preserves_lineage() ->
     assert manifest_a.objects[0].catalog_ref == manifest_b.objects[0].catalog_ref
 
 
-def test_g0_k_seed_derivation_is_stage_tile_and_catalog_scoped() -> None:
+def test_seed_derivation_is_stage_tile_and_catalog_scoped() -> None:
     request = _request()
     tile_a, tile_b = request.tile_scheme.tile_ids()
 
@@ -449,7 +449,7 @@ def test_g0_k_seed_derivation_is_stage_tile_and_catalog_scoped() -> None:
     assert seed_a != seed_c
 
 
-def test_g0_k_catalog_rejects_missing_required_component_template() -> None:
+def test_catalog_rejects_missing_required_component_template() -> None:
     invalid_catalog = EnvironmentCatalogDescriptor(
         catalog_id="catalog:bad-road",
         schema_version="1",
@@ -473,7 +473,7 @@ def test_g0_k_catalog_rejects_missing_required_component_template() -> None:
     assert validation.rejection_reason == "environment_substrate_catalog_required_component_missing"
 
 
-def test_g0_m_builds_deterministic_metadata_only_derived_product_bundle() -> None:
+def test_builds_deterministic_metadata_only_derived_product_bundle() -> None:
     manifest = _environment_fixture()
     request = EnvironmentDerivedProductRequest(
         request_id="g0-m-fixture",
@@ -538,7 +538,7 @@ def test_g0_m_builds_deterministic_metadata_only_derived_product_bundle() -> Non
     assert products["occlusion_candidate_index"]["evidence"]["no_cover_runtime_release"] is True
 
 
-def test_g0_m_rejects_held_derived_product_kinds() -> None:
+def test_derived_products_reject_held_product_kinds() -> None:
     result = build_environment_derived_products(
         _environment_fixture(),
         EnvironmentDerivedProductRequest(
@@ -553,7 +553,7 @@ def test_g0_m_rejects_held_derived_product_kinds() -> None:
     assert result.rejection_reason == "environment_substrate_derived_product_held_capability"
 
 
-def test_g0_m_rejects_held_capability_claims() -> None:
+def test_derived_products_reject_held_capability_claims() -> None:
     result = build_environment_derived_products(
         _environment_fixture(),
         EnvironmentDerivedProductRequest(
@@ -569,7 +569,7 @@ def test_g0_m_rejects_held_capability_claims() -> None:
     assert result.rejection_reason == "environment_substrate_derived_product_held_capability"
 
 
-def test_g0_m_surface_zone_index_requires_projection_profile() -> None:
+def test_surface_zone_index_requires_projection_profile() -> None:
     result = build_environment_derived_products(
         _environment_fixture(),
         EnvironmentDerivedProductRequest(

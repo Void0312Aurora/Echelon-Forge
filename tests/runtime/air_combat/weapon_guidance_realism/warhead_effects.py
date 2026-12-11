@@ -233,7 +233,7 @@ class WarheadEffectsRuntimeMixin:
       "registered residual, owner: unified architecture program T6 ledger"
     ),
   )
-  def test_phase3_warhead_family_changes_structured_air_effect_distribution(self) -> None:
+  def test_warhead_family_changes_structured_air_effect_distribution(self) -> None:
     fuselage = (0.0, 0.0, 0.3)
     wing = (-0.753, 4.0, 0.0)
     nose = (6.024, 0.0, 0.0)
@@ -277,7 +277,7 @@ class WarheadEffectsRuntimeMixin:
     self.assertLess(hit_to_kill_nose[0], blast_fragmentation_nose[0])
     self.assertLess(hit_to_kill_nose[3], blast_fragmentation_nose[3])
 
-  def test_phase3_proximity_field_projects_near_miss_onto_nearest_air_hitbox(self) -> None:
+  def test_proximity_field_projects_near_miss_onto_nearest_air_hitbox(self) -> None:
     direct_wing_overlay, direct_damage, _ = _profiled_local_hit_overlay(
       "blast_fragmentation",
       (-0.753, 4.0, 0.0),
@@ -326,7 +326,7 @@ class WarheadEffectsRuntimeMixin:
     self.assertGreater(near_wing_overlay["flight_control"], direct_wing_overlay["flight_control"])
     self.assertGreater(near_damage[1], direct_damage[1])
 
-  def test_phase3_spatial_projection_respects_warhead_family_footprint(self) -> None:
+  def test_spatial_projection_respects_warhead_family_footprint(self) -> None:
     near_wing = (-0.753, 7.1, 0.0)
     blast_fragmentation_overlay, _, blast_fragmentation_event = _profiled_local_hit_overlay(
       "blast_fragmentation",
@@ -362,7 +362,7 @@ class WarheadEffectsRuntimeMixin:
     self.assertAlmostEqual(hit_to_kill_overlay["avionics"], 1.0, delta=1.0e-6)
     self.assertAlmostEqual(hit_to_kill_overlay["crew"], 1.0, delta=1.0e-6)
 
-  def test_phase3_warhead_mechanism_sampling_consumes_hitbox_armor(self) -> None:
+  def test_warhead_mechanism_sampling_consumes_hitbox_armor(self) -> None:
     low_armor_name = "F-16C_A2_LowArmor_Test"
     high_armor_name = "F-16C_A2_HighArmor_Test"
     overrides = [
@@ -405,7 +405,7 @@ class WarheadEffectsRuntimeMixin:
     self.assertLess(low_armor_overlay["structure"], high_armor_overlay["structure"])
     self.assertLess(low_armor_damage[1], high_armor_damage[1])
 
-  def test_phase3_mechanism_load_tracks_target_geometry_intercept_scale(self) -> None:
+  def test_mechanism_load_tracks_target_geometry_intercept_scale(self) -> None:
     narrow_name = "F-16C_A2_NarrowWing_Test"
     wide_name = "F-16C_A2_WideWing_Test"
     overrides = [
@@ -446,7 +446,7 @@ class WarheadEffectsRuntimeMixin:
     self.assertGreater(int(narrow_event.component_hit_count), 0)
     self.assertGreater(int(wide_event.component_hit_count), 0)
 
-  def test_phase3_blast_fragmentation_mechanism_load_tracks_closure_intercept_scale(self) -> None:
+  def test_blast_fragmentation_mechanism_load_tracks_closure_intercept_scale(self) -> None:
     wing = (-0.753, 7.1, 0.0)
     _low_overlay, low_event = _profiled_local_hit_overlay_and_event_with_velocity(
       "blast_fragmentation",
@@ -483,7 +483,7 @@ class WarheadEffectsRuntimeMixin:
       float(low_event.component_failure_probability),
     )
 
-  def test_phase3_continuous_rod_near_miss_uses_relative_velocity_axis(self) -> None:
+  def test_continuous_rod_near_miss_uses_relative_velocity_axis(self) -> None:
     near_wing = (-0.753, 7.1, 0.0)
     broadside_sweep = _profiled_local_hit_overlay_with_velocity(
       "continuous_rod",
@@ -522,7 +522,7 @@ class WarheadEffectsRuntimeMixin:
       abs(broadside_sweep["flight_control"] - axial_pass["flight_control"]),
     )
 
-  def test_phase3_surface_incidence_cos_reports_obliquity_evidence(self) -> None:
+  def test_surface_incidence_cos_reports_obliquity_evidence(self) -> None:
     normal_side = (-0.8, 4.49, 0.0)
     oblique_side = (-0.36, 4.1, 0.0)
     _normal_overlay, normal_event = _profiled_local_hit_overlay_and_event_with_velocity(
@@ -566,7 +566,7 @@ class WarheadEffectsRuntimeMixin:
       1.0,
     )
 
-  def test_phase3_warhead_spatial_sampling_reports_fragment_and_rod_evidence(self) -> None:
+  def test_warhead_spatial_sampling_reports_fragment_and_rod_evidence(self) -> None:
     near_wing = (-0.753, 7.1, 0.0)
     _blast_overlay, _, blast_event = _profiled_local_hit_overlay(
       "blast_fragmentation",
@@ -641,7 +641,7 @@ class WarheadEffectsRuntimeMixin:
       float(axial_event.mechanism_rod_cut_margin),
     )
 
-  def test_phase3_warhead_mechanism_load_evidence_tracks_mechanism_family(self) -> None:
+  def test_warhead_mechanism_load_evidence_tracks_mechanism_family(self) -> None:
     direct_wing = (-0.8, 4.1, 0.0)
     _blast_overlay, blast_event = _profiled_local_hit_overlay_and_event_with_velocity(
       "blast",
@@ -684,7 +684,7 @@ class WarheadEffectsRuntimeMixin:
     self.assertGreater(float(rod_event.mechanism_penetration_margin), 0.0)
     self.assertAlmostEqual(float(rod_event.mechanism_blast_overpressure_kpa), 0.0, delta=1.0e-6)
 
-  def test_phase3_blast_scaled_distance_tracks_standoff_and_pressure(self) -> None:
+  def test_blast_scaled_distance_tracks_standoff_and_pressure(self) -> None:
     near_wing = (-0.753, 6.0, 0.0)
     far_wing = (-0.753, 10.0, 0.0)
     _near_overlay, near_event = _profiled_local_hit_overlay_and_event_with_velocity(
@@ -716,7 +716,7 @@ class WarheadEffectsRuntimeMixin:
       float(near_event.mechanism_blast_impulse_kpa_ms),
     )
 
-  def test_phase3_fragment_areal_density_tracks_standoff(self) -> None:
+  def test_fragment_areal_density_tracks_standoff(self) -> None:
     near_wing = (-0.753, 6.0, 0.0)
     far_wing = (-0.753, 10.0, 0.0)
     _near_overlay, near_event = _profiled_local_hit_overlay_and_event_with_velocity(
@@ -744,7 +744,7 @@ class WarheadEffectsRuntimeMixin:
       float(near_event.warhead_spatial_hit_estimate),
     )
 
-  def test_phase3_mechanism_load_tracks_authored_damage_scalar_when_mass_is_fixed(self) -> None:
+  def test_mechanism_load_tracks_authored_damage_scalar_when_mass_is_fixed(self) -> None:
     local = (-0.753, 6.0, 0.0)
     missile_velocity = (900.0, -250.0, 0.0)
     _low_overlay, low_event = _profiled_local_hit_overlay_and_event_with_velocity(
@@ -785,7 +785,7 @@ class WarheadEffectsRuntimeMixin:
       float(low_event.component_failure_probability),
     )
 
-  def test_phase3_mechanism_load_keeps_authored_mass_anchor_when_damage_scalar_is_synthetic(self) -> None:
+  def test_mechanism_load_keeps_authored_mass_anchor_when_damage_scalar_is_synthetic(self) -> None:
     local = (-0.753, 6.0, 0.0)
     velocity = (900.0, -250.0, 0.0)
 
@@ -835,7 +835,7 @@ class WarheadEffectsRuntimeMixin:
       delta=1.0e-9,
     )
 
-  def test_phase3_near_miss_component_failure_probability_is_meaningful_but_not_certain(self) -> None:
+  def test_near_miss_component_failure_probability_is_meaningful_but_not_certain(self) -> None:
     close_wing = (-0.753, 6.0, 0.0)
     far_wing = (-0.753, 10.0, 0.0)
     _close_overlay, close_event = _profiled_local_hit_overlay_and_event_with_velocity(
@@ -864,7 +864,7 @@ class WarheadEffectsRuntimeMixin:
       float(far_event.component_failure_probability),
     )
 
-  def test_phase3_primary_component_reports_mechanism_load_vector(self) -> None:
+  def test_primary_component_reports_mechanism_load_vector(self) -> None:
     direct_wing = (-0.8, 4.1, 0.0)
     _frag_overlay, frag_event = _profiled_local_hit_overlay_and_event_with_velocity(
       "blast_fragmentation",
@@ -1019,7 +1019,7 @@ class WarheadEffectsRuntimeMixin:
       delta=1.0e-6,
     )
 
-  def test_phase3_near_miss_component_primary_prefers_highest_consequence_projection(self) -> None:
+  def test_near_miss_component_primary_prefers_highest_consequence_projection(self) -> None:
     target_name = "F-16C_A2_ProjectionPriority_Test"
     overrides = [_make_f16_projection_priority_override(target_name)]
 
@@ -1050,7 +1050,7 @@ class WarheadEffectsRuntimeMixin:
     self.assertEqual(str(event.component_primary_system), "flight_control")
     self.assertLess(overlay["flight_control"], 1.0)
 
-  def test_phase3_warhead_orientation_axis_modulates_rod_pattern_evidence(self) -> None:
+  def test_warhead_orientation_axis_modulates_rod_pattern_evidence(self) -> None:
     near_wing = (-0.753, 7.1, 0.0)
     missile_velocity = (0.0, -900.0, 0.0)
     broadside_overlay, broadside_event = (
@@ -1094,7 +1094,7 @@ class WarheadEffectsRuntimeMixin:
       axial_overlay["flight_control"],
     )
 
-  def test_phase3_local_hit_geometry_respects_target_pitch_and_roll(self) -> None:
+  def test_local_hit_geometry_respects_target_pitch_and_roll(self) -> None:
     local_aileron = (-0.8, 4.1, 0.0)
     overlay, event = _profiled_local_hit_overlay_and_event_with_target_attitude(
       "continuous_rod",

@@ -20,7 +20,7 @@ changed the outcome. The pre-spawn node therefore spawns the unrelated units in 
 which is what flipped outcomes on main (E6), while leaving within-episode creation order
 unchanged.
 
-This reuses `test_phase2_fire_suppression_integrity_reduces_fire_cascade_growth`'s scenario
+This reuses `test_fire_suppression_integrity_reduces_fire_cascade_growth`'s scenario
 (`tests/runtime/air_combat/weapon_guidance_realism/aircraft_damage.py`): an E-3 Sentry AWACS
 target takes three profiled blast-fragmentation hits, then steps 80 times.
 """
@@ -38,7 +38,7 @@ from tests.runtime.air_combat.weapon_guidance_realism.helpers import (
 
 
 # The three local-frame hit points the P1/P2 measurement used: two wing hits, then a fuselage
-# hit (mirrors test_phase2_fire_suppression_integrity_reduces_fire_cascade_growth's damaged case).
+# hit (mirrors test_fire_suppression_integrity_reduces_fire_cascade_growth's damaged case).
 _HIT_LOCAL_POINTS = ((-7.0, -10.2, -0.2), (-7.0, 10.2, -0.2), (-2.0, 0.0, 0.0))
 _STEP_COUNT = 80
 

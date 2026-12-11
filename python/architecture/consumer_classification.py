@@ -13,7 +13,7 @@ maintained-consumer classifier the I63 register asked for: every maintained file
 on the scanned surface that performs a raw World-Truth read (``truth.<attr>`` or
 ``getattr(truth, ...)``, minus explicitly marked diagnostic reads) is classified
 here, per file, into one of four roles. The companion architecture gate
-(``tests/architecture/information_state/test_g4_consumer_classification.py``)
+(``tests/architecture/information_state/test_truth_reader_classification.py``)
 AST-scans the surface and enforces, in both directions, that the scan hits and
 this registry agree exactly -- so an injected unregistered truth reader goes red
 (it has no classification row) and a stale row goes red (its file no longer
@@ -36,7 +36,7 @@ Categories
   probes (design doc §15: diagnostics may read truth directly). No maintained
   file currently needs a whole-file diagnostics classification -- single
   diagnostic reads inside otherwise-clean files use the inline
-  ``g4-diagnostic-truth-read`` marker instead -- but the category is part of
+  ``diagnostic-truth-read`` marker instead -- but the category is part of
   the authoritative vocabulary so a future dedicated probe module registers
   instead of inventing a name.
 * ``declared-view-owner`` -- the declared observation-view read owner
@@ -69,10 +69,10 @@ G4-declaration follow-up
 Classification here is not a substitute for a G4 declaration. Classified
 observation/reward consumers that are not yet registered in
 ``MAINTAINED_INFORMATION_LAYER_CONSUMERS`` are pinned, exactly, in
-:data:`G4_DECLARATION_PENDING_CONSUMERS`; the gate fails if that set drifts in
-either direction, so a new observation/reward consumer cannot be classified
-without either carrying a G4 declaration or growing the pinned pending list in
-a reviewable diff. The two world-batch consumers the I63/I76 slices recorded as
+:data:`INFORMATION_LAYER_DECLARATION_PENDING_CONSUMERS`; the gate fails if that
+set drifts in either direction, so a new observation/reward consumer cannot be
+classified without either carrying a G4 declaration or growing the pinned pending
+list in a reviewable diff. The two world-batch consumers the I63/I76 slices recorded as
 pending were first registered with G4 declarations, then I87 routed their x/y
 leaf reads through the injected declared-view owner. They are now converged
 consumers and correctly have no raw-reader classification rows; the pinned
@@ -208,7 +208,7 @@ MAINTAINED_TRUTH_READER_CLASSIFICATION: dict[str, str] = {
 # a future classified observation/reward consumer without a declaration must
 # grow this tuple in a reviewable diff, and the gate's tamper rehearsals keep
 # both directions red.
-G4_DECLARATION_PENDING_CONSUMERS: tuple[str, ...] = ()
+INFORMATION_LAYER_DECLARATION_PENDING_CONSUMERS: tuple[str, ...] = ()
 
 
 # --- Pure validator (no I/O; every repo fact arrives as a parameter) ----------
@@ -217,10 +217,10 @@ def classification_violations(
     *,
     raw_truth_readers: Sequence[str],
     classification: Mapping[str, str],
-    g4_registered_consumers: Sequence[str],
-    g4_view_owners: Sequence[str],
+    registered_consumers: Sequence[str],
+    view_owners: Sequence[str],
     declared_semantic_stages: Mapping[str, Sequence[str]],
-    declaration_pending: Sequence[str] = G4_DECLARATION_PENDING_CONSUMERS,
+    declaration_pending: Sequence[str] = INFORMATION_LAYER_DECLARATION_PENDING_CONSUMERS,
 ) -> list[str]:
     """Return human-readable violations for one classification state.
 
@@ -232,7 +232,7 @@ def classification_violations(
     * ``classification`` -- the per-file registry (normally
       :data:`MAINTAINED_TRUTH_READER_CLASSIFICATION`, or an in-memory tamper
       copy under test);
-    * ``g4_registered_consumers`` / ``g4_view_owners`` -- the
+    * ``registered_consumers`` / ``view_owners`` -- the
       :mod:`python.architecture.information_layer` registries;
     * ``declared_semantic_stages`` -- dotted module -> its module-level
       ``SEMANTIC_STAGE`` tuple, for exactly the scanned files that declare one.
@@ -242,8 +242,8 @@ def classification_violations(
     """
     violations: list[str] = []
     readers = set(raw_truth_readers)
-    registered = set(g4_registered_consumers)
-    owners = set(g4_view_owners)
+    registered = set(registered_consumers)
+    owners = set(view_owners)
 
     # Reward-runtime readers must be G4 registered even without a stage
     # declaration; a command/loading classification cannot bypass this rule.
@@ -332,12 +332,12 @@ def classification_violations(
         violations.append(
             f"{dotted}: classified as an observation/reward consumer but neither registered "
             "in MAINTAINED_INFORMATION_LAYER_CONSUMERS nor pinned in "
-            "G4_DECLARATION_PENDING_CONSUMERS -- register a G4 declaration for it, or grow "
+            "INFORMATION_LAYER_DECLARATION_PENDING_CONSUMERS -- register a G4 declaration for it, or grow "
             "the pinned pending list in a reviewed diff"
         )
     for dotted in sorted(pending - unregistered_consumers):
         violations.append(
-            f"{dotted}: pinned in G4_DECLARATION_PENDING_CONSUMERS but is no longer a "
+            f"{dotted}: pinned in INFORMATION_LAYER_DECLARATION_PENDING_CONSUMERS but is no longer a "
             "classified unregistered observation/reward consumer -- prune the stale pin"
         )
 
@@ -349,7 +349,7 @@ __all__ = [
     "CONSUMER_CLASSIFICATION_CATEGORIES",
     "DECLARED_VIEW_OWNER",
     "DIAGNOSTICS",
-    "G4_DECLARATION_PENDING_CONSUMERS",
+    "INFORMATION_LAYER_DECLARATION_PENDING_CONSUMERS",
     "MAINTAINED_TRUTH_READER_CLASSIFICATION",
     "OBSERVATION_CONSUMER",
     "OBSERVATION_EXPORT_STAGE",

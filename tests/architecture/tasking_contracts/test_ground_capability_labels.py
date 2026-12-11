@@ -29,7 +29,7 @@ from python.tasking_contracts.ground.execution import (
 )
 
 
-# The held list is the WP5 boundary; it must not shrink without an owner
+# The held capability boundary must not shrink without an owner
 # admission package and a matching change to this test.
 EXPECTED_HELD = {
     "route_planning",

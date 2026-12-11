@@ -22,7 +22,7 @@ from .mission_observation import build_mission_observation_runtime_inputs
 # aggregator its own-ship reads are declared here (T8 third slice, I56) but kept
 # rather than routed through the observation view: it is an orchestrator that
 # bundles DTOs, not a leaf observation-read surface, so it is declared-but-open
-# (g4_truth_leak_inventory.md §7, TL14) and NOT ban-gated. Pure metadata; no
+# (information_state_truth_leak_inventory.md §7, TL14) and NOT ban-gated. Pure metadata; no
 # runtime cost.
 INFORMATION_LAYER_CONSUMED = ("World Truth",)
 INFORMATION_LAYER_PRODUCED = ()
