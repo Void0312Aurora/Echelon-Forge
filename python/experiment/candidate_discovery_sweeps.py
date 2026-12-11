@@ -47,6 +47,13 @@ the report says so instead of counting them as evidence:
   opportunity.
 
 Evidence boundary: ``synthetic``. Nothing here is a runtime or combat claim.
+
+Report contract (RFC #495): ``baseline_finding_checks`` replaces the former
+``phase1_checks`` field. Consumers must use the new key; no alias is emitted.
+The findings and calculations are unchanged, but ``report_digest`` covers the
+renamed payload through the existing ``content_digest(REPORT_DOMAIN, report)``
+path, so regenerated reports have a different digest. Historical reports retain
+their original keys and digests; they are not current-format inputs.
 """
 
 from __future__ import annotations
