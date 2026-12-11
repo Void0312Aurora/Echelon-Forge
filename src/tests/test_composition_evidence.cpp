@@ -792,13 +792,13 @@ TEST_CASE("default CPU-exact native host and batch parity probe") {
     CHECK(composition.at("world_count").get<std::size_t>() == kParitySemanticWorldCount);
 
     const Json report = {
-        {"schema_version", "echelon_forge.runtime_host_batch_native_probe.v1"},
+        {"schema_version", "echelon_forge.runtime_host_batch_native_probe.v2"},
         {"host_id", "native_cpp_direct"},
         {"runtime_owner",
          {
              {"execution_owner", "native_cpp"},
              {"backend_provider_id", std::string(generated::kBackendProviderId)},
-             {"node_host_status", "conditional_held_p6b_not_admitted"},
+             {"node_host_status", "conditional_held_not_admitted"},
          }},
         {"environment",
          {
@@ -823,7 +823,7 @@ TEST_CASE("default CPU-exact native host and batch parity probe") {
         {"metrics", metrics},
     };
 
-    if (const auto output = process_environment::read("EF_P7_PARITY_REPORT");
+    if (const auto output = process_environment::read("EF_COMPOSITION_PARITY_REPORT_PATH");
         output.has_value() && !output->empty()) {
         const std::filesystem::path report_path(*output);
         if (!report_path.parent_path().empty()) {

@@ -110,7 +110,7 @@ CUDA parity、Node host、外部 plugin distribution 和 state-complete replay �
 
 | 残余 | Owner | 激活 gate |
 | --- | --- | --- |
-| Node host adapter | `interfaces/node` | 明确批准的 host use case 与 P6-B dispatch |
+| Node host adapter | `interfaces/node` | 明确批准的 host use case 与 dispatch 准入 |
 | 更广 profile/provider | `architecture/runtime-composition` 加 category owner | owner admission 与 profile/provider parity evidence |
 | CUDA backend parity | `runtime/backend` | 独立 exact-runtime CUDA admission 与 parity gate |
 | 外部 plugin distribution/signing | `owner.security` | authenticity、ABI、distribution 与 trust policy |
@@ -119,17 +119,19 @@ CUDA parity、Node host、外部 plugin distribution 和 state-complete replay �
 held 残余不得削弱默认 producer/native 路径，也不会因未来使用“plugin”或“Cordis”字样而
 被隐式接受。
 
-## 可执行治理
+## 当前验证与历史证据
 
-P8 closure record 是
-[`default_runtime_composition_migration_closure.v1.json`](../../../tests/architecture/composition/fixtures/default_runtime_composition_migration_closure.v1.json)，
-由
-[`runtime_composition_migration_closure.py`](../../../tools/maintenance/runtime_composition_migration_closure.py)
-生成和校验。guard 清点维护中 caller，绑定已接受 authority hash，证明退场 surface 不存在，
-并拒绝重新封存的 authority、caller、setter、residual owner 或 Node-admission forgery。
+聚合 host-parity 与 migration-closure 生成器已在 #356 退休。原 Windows 测量、预算、
+语义参考及封存 closure 按原字节保存在[历史证据包](../work/issues/runtime_host_batch_parity_retirement_20261211/README.md)，
+不再作为当前 fixture 或受支持的报告格式；无消费者的聚合 schema 随之退休。
+历史测量不会重新封存为新一轮验证。
 
-修改本基线需要相关 owner、重生成 closure evidence、Cordis/native vertical conformance、
-聚焦 native/Python test 与 documentation/link validation。
+维护中的原生 composition test 在 `EF_COMPOSITION_PARITY_REPORT_PATH` 指定输出路径时，
+生成 `echelon_forge.runtime_host_batch_native_probe.v2`。该 native-only 报告记录既有
+重复性 workload 与实测成本，不声称重新完成 Python/native 聚合测量或预算判定。
+
+修改本基线需要相关 owner、由当前生产者生成的 composition evidence、
+Cordis/native vertical conformance、聚焦 native/Python test 与 documentation/link validation。
 
 ## RFC #458：实体级机制组合（有界实现检查点）
 

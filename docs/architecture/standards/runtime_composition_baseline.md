@@ -133,7 +133,7 @@ marketplace policy require a separately approved security program.
 
 | Residual | Owner | Activation gate |
 | --- | --- | --- |
-| Node host adapter | `interfaces/node` | explicit approved host use case and P6-B dispatch |
+| Node host adapter | `interfaces/node` | explicit approved host use case and dispatch admission |
 | broader profiles/providers | `architecture/runtime-composition` plus category owners | owner admission and profile/provider parity evidence |
 | CUDA backend parity | `runtime/backend` | separate exact-runtime CUDA admission and parity gate |
 | external plugin distribution/signing | `owner.security` | authenticity, ABI, distribution, and trust policy |
@@ -142,19 +142,23 @@ marketplace policy require a separately approved security program.
 Held residuals cannot weaken the default producer/native path and are not
 implicitly accepted by future use of the word "plugin" or "Cordis."
 
-## Executable Governance
+## Current Verification And Historical Evidence
 
-The P8 closure record is
-[`default_runtime_composition_migration_closure.v1.json`](../../../tests/architecture/composition/fixtures/default_runtime_composition_migration_closure.v1.json).
-It is regenerated and validated by
-[`runtime_composition_migration_closure.py`](../../../tools/maintenance/runtime_composition_migration_closure.py).
-The guard inventories maintained callers, binds the accepted authority hashes,
-proves the retired surfaces absent, and rejects re-sealed authority, caller,
-setter, residual-owner, or Node-admission forgery.
+The aggregate host-parity and migration-closure generators retired in #356.
+Their former Windows measurements, budget, semantic reference, and sealed closure
+are preserved byte-for-byte as [historical evidence](../work/issues/runtime_host_batch_parity_retirement_20261211/README.md),
+not as current fixtures or supported report formats. The unused aggregate schemas
+retired with those assets; old measurements are not re-sealed as new validation.
 
-Changes to this baseline require the relevant owner, regenerated closure
-evidence, Cordis/native vertical conformance, focused native/Python tests, and
-documentation/link validation.
+The maintained native composition test emits
+`echelon_forge.runtime_host_batch_native_probe.v2` when
+`EF_COMPOSITION_PARITY_REPORT_PATH` selects an output path. This native-only
+report records the existing repeatability workload and measured costs; it does
+not claim a newly measured Python/native aggregate or a budget verdict.
+
+Changes to this baseline require the relevant owner, current producer-generated
+composition evidence, Cordis/native vertical conformance, focused native/Python
+tests, and documentation/link validation.
 
 ## RFC #458: Entity-level mechanism composition (bounded implementation checkpoint)
 
