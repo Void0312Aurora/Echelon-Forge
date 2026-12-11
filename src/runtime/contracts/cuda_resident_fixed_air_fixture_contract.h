@@ -14,9 +14,6 @@ namespace runtime::cuda_resident {
 // ids.
 inline constexpr std::uint64_t kFixedAirFixtureEntityBaseId = 581;
 inline constexpr std::string_view kFixedAirFixtureTypeName = "Aircraft";
-inline constexpr std::string_view kFixedAirFixtureRequestId = "cuda_resident.fixed_air_fixture.v2";
-inline constexpr std::string_view kCudaResidentSnapshotProvenance =
-    "cuda_resident.explicit_device_reconstruction";
 
 [[nodiscard]] constexpr std::uint64_t
 fixed_air_fixture_entity_id(std::uint32_t generation) noexcept {

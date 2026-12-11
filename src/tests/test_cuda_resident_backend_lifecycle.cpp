@@ -144,15 +144,8 @@ TEST_CASE("CUDA world store lifecycle is instance owned and fail closed") {
 TEST_CASE("CUDA resident backend keeps unsupported semantics fail closed") {
     using namespace runtime::cuda_resident;
 
-    CHECK(kCudaResidentControlPreparationBackendId == "cuda_resident.control_preparation");
-    CHECK(kCudaResidentFlightDynamicsBackendId == "cuda_resident.flight_dynamics");
-    CHECK(kCudaResidentObservationProjectionBackendId == "cuda_resident.observation_projection");
-    CHECK(kFixedAirFixtureRequestId == "cuda_resident.fixed_air_fixture.v2");
-    CHECK(kCudaResidentSnapshotProvenance == "cuda_resident.explicit_device_reconstruction");
-
     CudaResidentBackend backend;
-    CHECK(backend.diagnostics().backend_id ==
-          std::string(kCudaResidentObservationProjectionBackendId));
+    CHECK(backend.diagnostics().backend_id == "cuda_resident.observation_projection");
     CHECK(backend.configuration().world_count == 0);
     CHECK(backend.configuration().worker_threads == 1);
     CHECK(backend.configuration().effective_worker_threads == 1);

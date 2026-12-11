@@ -122,11 +122,9 @@ TEST_CASE("fixed-air setup input barriers and export reconstruct exact device st
     CHECK_FALSE(snapshot.barrier.contract_satisfied);
     CHECK_FALSE(snapshot.barrier.comparison_eligible);
     CHECK_FALSE(snapshot.barrier.host_truth_available);
-    CHECK(snapshot.envelope.schema_version ==
-          std::string(kCudaResidentFlightDynamicsSnapshotSchemaV4));
+    CHECK(snapshot.envelope.schema_version == "cuda_resident.fixed_air_snapshot.v4");
     CHECK(snapshot.envelope.visibility_label == "export");
-    CHECK(snapshot.envelope.provenance ==
-          std::string(kCudaResidentFlightDynamicsSnapshotProvenance));
+    CHECK(snapshot.envelope.provenance == "cuda_resident.explicit_device_reconstruction");
     CHECK(snapshot.envelope.source_snapshot_version == 1);
     CHECK(snapshot.envelope.field_set ==
           std::vector<std::string>{"entity_ref", "seed", "reset_generation", "clock", "snapshot",
@@ -151,8 +149,7 @@ TEST_CASE("fixed-air setup input barriers and export reconstruct exact device st
                   .shard_versions[static_cast<std::size_t>(CudaResidentShard::export_envelope)]
                   .version == 1);
         CHECK(state.identity.lineage.source_snapshot_version == 1);
-        CHECK(state.identity.lineage.source_backend_id ==
-              std::string(kCudaResidentFlightDynamicsBackendId));
+        CHECK(state.identity.lineage.source_backend_id == "cuda_resident.flight_dynamics");
         CHECK(state.identity.lineage.source_request_id == "resident_state.setup");
         CHECK(state.source_barrier_id == "input_injection");
         CHECK(state.kinematics.x == doctest::Approx(fixture.spawns[world].x));

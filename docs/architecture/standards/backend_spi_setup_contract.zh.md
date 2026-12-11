@@ -42,15 +42,24 @@ Python 和 authority 契约不变；独立的 CUDA 产物身份破坏迁移见�
 
 当前 CUDA 产物世代使用语义化 backend 身份：
 `cuda_resident.control_preparation`、`cuda_resident.flight_dynamics`、
-`cuda_resident.observation_projection`。固定空战请求契约为
-`cuda_resident.fixed_air_fixture.v2`；新产物的基础重建 provenance 为
-`cuda_resident.explicit_device_reconstruction`。
+`cuda_resident.observation_projection`。快照与 device-view 导出携带调用方传入的
+非空 request 身份，而非固定的 fixture 请求身份。
 
 这是破坏式替换，不设置 alias 或旧 reader。飞行动力学快照使用
-`cuda_resident.fixed_air_snapshot.v4`，已提交的观测投影快照使用
-`cuda_resident.fixed_air_snapshot.v5`。字段布局和数值语义保持原样，lineage 中的
-backend 身份直接使用新值。CUDA SPI 没有快照 import/restore reader，也没有旧身份
-翻译；没有消费者的原始基础快照 schema 声明直接退休，不再分配新版本。
+`cuda_resident.fixed_air_snapshot.v4`，provenance 为
+`cuda_resident.explicit_device_reconstruction`。已提交的观测投影快照使用
+`cuda_resident.fixed_air_snapshot.v5`，provenance 为
+`cuda_resident.explicit_observation_projection`。前者重建常驻飞行状态，后者还从
+已提交窗口投影仪表、观测、奖励、终止和事件状态。字段布局和数值语义保持原样，
+lineage 和 provenance 直接使用新的语义身份。CUDA SPI 没有快照 import/restore
+reader，也没有旧身份翻译。
+
+Device observation view 保留独立的 D2D 所有权复制契约，与 host 重建和 zero-copy
+view 有别。实际 descriptor 的 diagnostics label 为
+`resident_observation_projection`，并携带 source snapshot，以及
+`ownership_copy_d2d`、`not_zero_copy`、`source_request_id:<request_id>` consumer
+约束。它没有 schema 或 provenance 字段。没有消费者的 device-view schema/provenance
+声明、fixture 身份声明和原始基础快照元数据直接退休，而非扩展为新的输出字段。
 
 Replay report 使用 `cuda_resident.replay_shadow_report.v2`，harness 身份为
 `cuda_resident.replay_shadow`。rerun 在调用两条 lane 前核对当前 schema 和 harness，
@@ -58,6 +67,4 @@ stable signature 同时绑定这两个字段。旧 report 契约直接报错，�
 Profile、capability manifest 和 parity budget 的能力准入、字段集合、阈值均保持
 原样，因此这些身份及版本不变。
 
-飞行动力学和观测投影的独立 fixture schema，以及其各自记录重建/device-copy 来源的
-历史 provenance，不在这次身份替换中改名。既有执行报告和真实历史来源保留原记录；
-它们不作为当前契约接纳。
+既有执行报告和真实历史来源保留原记录，不重写，也不翻译为当前契约。
