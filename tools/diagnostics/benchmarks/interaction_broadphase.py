@@ -14,7 +14,7 @@ from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_PROBE = REPO_ROOT / "build-gpu" / "ef_gpu_interaction_broadphase_phase0_probe"
+DEFAULT_PROBE = REPO_ROOT / "build-gpu" / "ef_gpu_interaction_broadphase_probe"
 
 
 def _csv_ints(value: str) -> list[int]:
@@ -38,7 +38,7 @@ def _find_probe(path: str | None) -> Path:
   if os.name == "nt" and candidate.with_suffix(".exe").is_file():
     return candidate.with_suffix(".exe")
   raise FileNotFoundError(
-    f"native broadphase probe not found at {candidate}; build ef_gpu_interaction_broadphase_phase0_probe first"
+    f"native broadphase probe not found at {candidate}; build ef_gpu_interaction_broadphase_probe first"
   )
 
 
@@ -207,7 +207,7 @@ def _run_case(
 
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("--probe", help="path to ef_gpu_interaction_broadphase_phase0_probe")
+  parser.add_argument("--probe", help="path to ef_gpu_interaction_broadphase_probe")
   parser.add_argument("--output", type=Path, required=True, help="JSON result path")
   parser.add_argument("--worlds", type=_csv_ints, default=[1, 4, 16])
   parser.add_argument("--entities", type=_csv_ints, default=[8, 32, 128, 512, 2048])

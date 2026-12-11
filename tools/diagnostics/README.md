@@ -26,4 +26,4 @@ source tools/maintenance/cmo_env.sh
 cmo_python tools/diagnostics/benchmark.py --family world_batch_vec_env --n-envs 8 --steps 128
 ```
 
-Optional CUDA phase-0 native probes (`EF_ENABLE_CUDA_EXPERIMENTS=ON`) live under `src/tools/experimental/gpu_phase0/` and are excluded from default builds (`EXCLUDE_FROM_ALL`).
+Optional GPU native probes live under [src/tools/experimental/gpu_probes/](../../src/tools/experimental/gpu_probes/README.md) and are excluded from default builds (`EXCLUDE_FROM_ALL`). Configure with `EF_ENABLE_CUDA_EXPERIMENTS=ON` to exercise CUDA and build the desired `ef_gpu_*_probe` target explicitly. The `interaction_broadphase` benchmark defaults to `build-gpu/ef_gpu_interaction_broadphase_probe` (`.exe` on Windows); use `--probe` for another build location. The linked README describes the standalone manual workflows for all seven probes.

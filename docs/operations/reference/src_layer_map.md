@@ -275,7 +275,7 @@ Boundary entry points:
 
 - [src/tools/README.md](../../../src/tools/README.md)
 - [src/tools/experimental/README.md](../../../src/tools/experimental/README.md)
-- [src/tools/experimental/gpu_phase0/README.md](../../../src/tools/experimental/gpu_phase0/README.md)
+- [src/tools/experimental/gpu_probes/README.md](../../../src/tools/experimental/gpu_probes/README.md)
 
 ## 4. The `python/` Layer
 

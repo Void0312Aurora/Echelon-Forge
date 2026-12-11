@@ -27,8 +27,8 @@ struct Args {
     int seed = 7;
 };
 
-int parse_int(const char* value, const char* name) {
-    char* end = nullptr;
+int parse_int(const char *value, const char *name) {
+    char *end = nullptr;
     const long parsed = std::strtol(value, &end, 10);
     if (end == value || *end != '\0') {
         throw std::invalid_argument(std::string("invalid integer for ") + name);
@@ -36,8 +36,8 @@ int parse_int(const char* value, const char* name) {
     return static_cast<int>(parsed);
 }
 
-double parse_double(const char* value, const char* name) {
-    char* end = nullptr;
+double parse_double(const char *value, const char *name) {
+    char *end = nullptr;
     const double parsed = std::strtod(value, &end);
     if (end == value || *end != '\0') {
         throw std::invalid_argument(std::string("invalid float for ") + name);
@@ -45,11 +45,11 @@ double parse_double(const char* value, const char* name) {
     return parsed;
 }
 
-Args parse_args(int argc, char** argv) {
+Args parse_args(int argc, char **argv) {
     Args args{};
     for (int i = 1; i < argc; ++i) {
         const std::string flag = argv[i];
-        auto require_value = [&](const char* name) -> const char* {
+        auto require_value = [&](const char *name) -> const char * {
             if (i + 1 >= argc) {
                 throw std::invalid_argument(std::string("missing value for ") + name);
             }
@@ -66,25 +66,27 @@ Args parse_args(int argc, char** argv) {
         } else if (flag == "--cell-size") {
             args.cell_size_m = parse_double(require_value("--cell-size"), "--cell-size");
         } else if (flag == "--max-object-radius") {
-            args.max_object_radius_m = parse_double(require_value("--max-object-radius"), "--max-object-radius");
+            args.max_object_radius_m =
+                parse_double(require_value("--max-object-radius"), "--max-object-radius");
         } else if (flag == "--bucket-count") {
             args.bucket_count = parse_int(require_value("--bucket-count"), "--bucket-count");
         } else if (flag == "--bucket-capacity") {
-            args.bucket_capacity = parse_int(require_value("--bucket-capacity"), "--bucket-capacity");
+            args.bucket_capacity =
+                parse_int(require_value("--bucket-capacity"), "--bucket-capacity");
         } else if (flag == "--seed") {
             args.seed = parse_int(require_value("--seed"), "--seed");
         } else if (flag == "--help" || flag == "-h") {
-            std::cout
-                << "Usage: ef_gpu_visual_candidate_phase0_probe [options]\n"
-                << "  --worlds N             worlds in batch (default 16)\n"
-                << "  --objects N            objects per world (default 1024)\n"
-                << "  --cameras N            cameras per world (default 64)\n"
-                << "  --far-range X          finite visual far range meters (default 25000)\n"
-                << "  --cell-size X          grid cell size meters (default 5000)\n"
-                << "  --max-object-radius X  conservative object radius meters (default 50)\n"
-                << "  --bucket-count N       hash bucket count (default 32768)\n"
-                << "  --bucket-capacity N    entries per bucket before overflow fallback (default 64)\n"
-                << "  --seed N               rng seed (default 7)\n";
+            std::cout << "Usage: ef_gpu_visual_candidate_probe [options]\n"
+                      << "  --worlds N             worlds in batch (default 16)\n"
+                      << "  --objects N            objects per world (default 1024)\n"
+                      << "  --cameras N            cameras per world (default 64)\n"
+                      << "  --far-range X          finite visual far range meters (default 25000)\n"
+                      << "  --cell-size X          grid cell size meters (default 5000)\n"
+                      << "  --max-object-radius X  conservative object radius meters (default 50)\n"
+                      << "  --bucket-count N       hash bucket count (default 32768)\n"
+                      << "  --bucket-capacity N    entries per bucket before overflow fallback "
+                         "(default 64)\n"
+                      << "  --seed N               rng seed (default 7)\n";
             std::exit(0);
         } else {
             throw std::invalid_argument("unknown flag: " + flag);
@@ -118,16 +120,20 @@ struct GeneratedBatch {
     std::vector<CameraPacked> cameras;
 };
 
-GeneratedBatch make_batch(const Args& args) {
+GeneratedBatch make_batch(const Args &args) {
     GeneratedBatch batch{};
-    batch.entities.reserve(static_cast<std::size_t>(args.worlds) * static_cast<std::size_t>(args.objects));
-    batch.queries.reserve(static_cast<std::size_t>(args.worlds) * static_cast<std::size_t>(args.cameras));
-    batch.cameras.reserve(static_cast<std::size_t>(args.worlds) * static_cast<std::size_t>(args.cameras));
+    batch.entities.reserve(static_cast<std::size_t>(args.worlds) *
+                           static_cast<std::size_t>(args.objects));
+    batch.queries.reserve(static_cast<std::size_t>(args.worlds) *
+                          static_cast<std::size_t>(args.cameras));
+    batch.cameras.reserve(static_cast<std::size_t>(args.worlds) *
+                          static_cast<std::size_t>(args.cameras));
 
     std::mt19937 rng(static_cast<std::uint32_t>(args.seed));
     std::uniform_real_distribution<double> pos_xy(-25000.0, 25000.0);
     std::uniform_real_distribution<double> pos_z(0.0, 12000.0);
-    std::uniform_real_distribution<double> radius(10.0, args.max_object_radius_m > 0.0 ? args.max_object_radius_m : 1.0);
+    std::uniform_real_distribution<double> radius(
+        10.0, args.max_object_radius_m > 0.0 ? args.max_object_radius_m : 1.0);
     std::uniform_real_distribution<double> heading(0.0, 360.0);
     std::uniform_real_distribution<double> pitch(-20.0, 20.0);
 
@@ -172,11 +178,8 @@ double to_radians(double deg) {
     return deg * 3.14159265358979323846 / 180.0;
 }
 
-bool visual_candidate_exact(
-    const CameraPacked& cam,
-    const gpu::InteractionEntityPacked& obj,
-    double far_range_m
-) {
+bool visual_candidate_exact(const CameraPacked &cam, const gpu::InteractionEntityPacked &obj,
+                            double far_range_m) {
     const double yaw_rad = to_radians(90.0 - cam.heading_deg);
     const double pitch_rad = to_radians(cam.pitch_deg);
     const double fwd_x = std::cos(yaw_rad) * std::cos(pitch_rad);
@@ -220,13 +223,14 @@ bool visual_candidate_exact(
     return true;
 }
 
-std::vector<std::uint32_t> compute_visual_exact_reference(const GeneratedBatch& batch, const Args& args) {
+std::vector<std::uint32_t> compute_visual_exact_reference(const GeneratedBatch &batch,
+                                                          const Args &args) {
     const std::size_t words_per_query = gpu::interaction_broadphase_word_count(args.objects);
     std::vector<std::uint32_t> out(batch.cameras.size() * words_per_query, 0u);
     for (std::size_t cam_idx = 0; cam_idx < batch.cameras.size(); ++cam_idx) {
-        const auto& cam = batch.cameras[cam_idx];
-        auto* dst = out.data() + cam_idx * words_per_query;
-        for (const auto& obj : batch.entities) {
+        const auto &cam = batch.cameras[cam_idx];
+        auto *dst = out.data() + cam_idx * words_per_query;
+        for (const auto &obj : batch.entities) {
             if (obj.world_index != cam.world_index) {
                 continue;
             }
@@ -240,7 +244,7 @@ std::vector<std::uint32_t> compute_visual_exact_reference(const GeneratedBatch& 
     return out;
 }
 
-std::size_t popcount_words(const std::vector<std::uint32_t>& words) {
+std::size_t popcount_words(const std::vector<std::uint32_t> &words) {
     std::size_t total = 0;
     for (const auto word : words) {
         total += static_cast<std::size_t>(__builtin_popcount(word));
@@ -254,10 +258,8 @@ struct CompareSummary {
     std::size_t missing_pairs = 0;
 };
 
-CompareSummary compare_superset(
-    const std::vector<std::uint32_t>& reference_bits,
-    const std::vector<std::uint32_t>& gpu_bits
-) {
+CompareSummary compare_superset(const std::vector<std::uint32_t> &reference_bits,
+                                const std::vector<std::uint32_t> &gpu_bits) {
     CompareSummary summary{};
     if (reference_bits.size() != gpu_bits.size()) {
         throw std::runtime_error("bitset size mismatch");
@@ -271,9 +273,9 @@ CompareSummary compare_superset(
     return summary;
 }
 
-}  // namespace
+} // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     try {
         const Args args = parse_args(argc, argv);
         const auto device = gpu::probe_device();
@@ -285,35 +287,32 @@ int main(int argc, char** argv) {
         config.hash_bucket_count = args.bucket_count;
         config.bucket_capacity = args.bucket_capacity;
 
-        std::cout << "GPU Visual Candidate Phase-0 Probe\n";
+        std::cout << "GPU Visual Candidate Probe\n";
         std::cout << "==================================\n";
         std::cout << "CUDA built: " << (device.cuda_runtime_built ? "yes" : "no") << '\n';
-        std::cout << "CUDA runtime available: " << (device.cuda_runtime_available ? "yes" : "no") << '\n';
-        std::cout << "Worlds: " << args.worlds
-                  << ", objects/world: " << args.objects
+        std::cout << "CUDA runtime available: " << (device.cuda_runtime_available ? "yes" : "no")
+                  << '\n';
+        std::cout << "Worlds: " << args.worlds << ", objects/world: " << args.objects
                   << ", cameras/world: " << args.cameras << "\n\n";
 
         const auto cpu_start = std::chrono::steady_clock::now();
         const auto cpu_reference = compute_visual_exact_reference(batch, args);
         const auto cpu_end = std::chrono::steady_clock::now();
-        const double cpu_ms = std::chrono::duration<double, std::milli>(cpu_end - cpu_start).count();
+        const double cpu_ms =
+            std::chrono::duration<double, std::milli>(cpu_end - cpu_start).count();
 
-        (void)gpu::build_interaction_broadphase_experiment_batch(batch.entities, batch.queries, config);
-        (void)gpu::build_interaction_broadphase_experiment_batch_device_resident(batch.entities, batch.queries, config);
+        (void)gpu::build_interaction_broadphase_experiment_batch(batch.entities, batch.queries,
+                                                                 config);
+        (void)gpu::build_interaction_broadphase_experiment_batch_device_resident(
+            batch.entities, batch.queries, config);
 
         const auto gpu_host = gpu::build_interaction_broadphase_experiment_batch(
-            batch.entities,
-            batch.queries,
-            config
-        );
+            batch.entities, batch.queries, config);
         const auto host_stats = gpu::last_interaction_broadphase_stats();
         const auto compare = compare_superset(cpu_reference, gpu_host);
 
         const bool device_ok = gpu::build_interaction_broadphase_experiment_batch_device_resident(
-            batch.entities,
-            batch.queries,
-            config
-        );
+            batch.entities, batch.queries, config);
         const auto device_stats = gpu::last_interaction_broadphase_stats();
 
         std::cout << std::fixed << std::setprecision(4);
@@ -333,18 +332,19 @@ int main(int argc, char** argv) {
         std::cout << "Reference candidate pairs: " << compare.reference_pairs << "\n";
         std::cout << "GPU candidate pairs: " << compare.gpu_pairs << "\n";
         std::cout << "Missing reference pairs: " << compare.missing_pairs << "\n";
-        std::cout << "Overflow buckets / queries: "
-                  << host_stats.overflow_bucket_count << " / " << host_stats.overflow_query_count << "\n";
+        std::cout << "Overflow buckets / queries: " << host_stats.overflow_bucket_count << " / "
+                  << host_stats.overflow_query_count << "\n";
         if (compare.reference_pairs > 0) {
             std::cout << "Expansion factor: "
-                      << (static_cast<double>(compare.gpu_pairs) / static_cast<double>(compare.reference_pairs))
+                      << (static_cast<double>(compare.gpu_pairs) /
+                          static_cast<double>(compare.reference_pairs))
                       << "x\n";
         }
         if (compare.missing_pairs != 0) {
             return 2;
         }
         return 0;
-    } catch (const std::exception& ex) {
+    } catch (const std::exception &ex) {
         std::cerr << "error: " << ex.what() << '\n';
         return 1;
     }

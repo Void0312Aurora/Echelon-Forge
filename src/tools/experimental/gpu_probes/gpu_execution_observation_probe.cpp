@@ -33,8 +33,8 @@ struct Args {
     MissionMode mission_mode = MissionMode::NavV2;
 };
 
-int parse_int(const char* value, const char* name) {
-    char* end = nullptr;
+int parse_int(const char *value, const char *name) {
+    char *end = nullptr;
     const long parsed = std::strtol(value, &end, 10);
     if (end == value || *end != '\0') {
         throw std::invalid_argument(std::string("invalid integer for ") + name);
@@ -42,11 +42,11 @@ int parse_int(const char* value, const char* name) {
     return static_cast<int>(parsed);
 }
 
-Args parse_args(int argc, char** argv) {
+Args parse_args(int argc, char **argv) {
     Args args{};
     for (int i = 1; i < argc; ++i) {
         const std::string flag = argv[i];
-        auto require_value = [&](const char* name) -> const char* {
+        auto require_value = [&](const char *name) -> const char * {
             if (i + 1 >= argc) {
                 throw std::invalid_argument(std::string("missing value for ") + name);
             }
@@ -75,20 +75,19 @@ Args parse_args(int argc, char** argv) {
             } else if (mode == "nav_v2_formation_v1") {
                 args.mission_mode = MissionMode::NavV2FormationV1;
             } else {
-                throw std::invalid_argument(
-                    "unknown value for --mission-mode, expected basic|nav_v1|nav_v2|nav_v2_formation_v1"
-                );
+                throw std::invalid_argument("unknown value for --mission-mode, expected "
+                                            "basic|nav_v1|nav_v2|nav_v2_formation_v1");
             }
         } else if (flag == "--help" || flag == "-h") {
-            std::cout
-                << "Usage: ef_gpu_execution_observation_phase0_probe [options]\n"
-                << "  --frames N         benchmark frames (default 512)\n"
-                << "  --envs N           batch worlds per frame (default 256)\n"
-                << "  --contacts N       contacts per world (default 8)\n"
-                << "  --rwr N            RWR warnings per world (default 4)\n"
-                << "  --max-contacts N   padded contact width (default 16)\n"
-                << "  --max-rwr N        padded RWR width (default 8)\n"
-                << "  --mission-mode M   basic|nav_v1|nav_v2|nav_v2_formation_v1 (default nav_v2)\n";
+            std::cout << "Usage: ef_gpu_execution_observation_probe [options]\n"
+                      << "  --frames N         benchmark frames (default 512)\n"
+                      << "  --envs N           batch worlds per frame (default 256)\n"
+                      << "  --contacts N       contacts per world (default 8)\n"
+                      << "  --rwr N            RWR warnings per world (default 4)\n"
+                      << "  --max-contacts N   padded contact width (default 16)\n"
+                      << "  --max-rwr N        padded RWR width (default 8)\n"
+                      << "  --mission-mode M   basic|nav_v1|nav_v2|nav_v2_formation_v1 (default "
+                         "nav_v2)\n";
             std::exit(0);
         } else {
             throw std::invalid_argument("unknown flag: " + flag);
@@ -107,16 +106,16 @@ int mission_mode_code(MissionMode mode) {
     return static_cast<int>(mode);
 }
 
-const char* mission_mode_name(MissionMode mode) {
+const char *mission_mode_name(MissionMode mode) {
     switch (mode) {
-        case MissionMode::Basic:
-            return "basic";
-        case MissionMode::NavV1:
-            return "nav_v1";
-        case MissionMode::NavV2:
-            return "nav_v2";
-        case MissionMode::NavV2FormationV1:
-            return "nav_v2_formation_v1";
+    case MissionMode::Basic:
+        return "basic";
+    case MissionMode::NavV1:
+        return "nav_v1";
+    case MissionMode::NavV2:
+        return "nav_v2";
+    case MissionMode::NavV2FormationV1:
+        return "nav_v2_formation_v1";
     }
     return "unknown";
 }
@@ -165,7 +164,7 @@ gpu::ExecutionObservationBatchRequest::InstrumentPacked make_instrument(int idx)
     return inst;
 }
 
-std::vector<gpu::ExecutionObservationBatchRequest> make_requests(const Args& args) {
+std::vector<gpu::ExecutionObservationBatchRequest> make_requests(const Args &args) {
     std::vector<gpu::ExecutionObservationBatchRequest> out;
     out.reserve(static_cast<std::size_t>(args.envs));
     for (int idx = 0; idx < args.envs; ++idx) {
@@ -189,8 +188,10 @@ std::vector<gpu::ExecutionObservationBatchRequest> make_requests(const Args& arg
         req.mission.route_dist_m = 9000.0 + (idx % 13) * 220.0;
         req.mission.route_reward_xtk_m = -250.0 + (idx % 11) * 55.0;
         req.mission.route_reward_dtg_m = 14000.0 + (idx % 17) * 180.0;
-        req.mission.route_direct_to_track_deg = std::fmod(req.inst.heading_deg + 12.0 + idx * 0.25, 360.0);
-        req.mission.route_reward_desired_track_deg = std::fmod(req.inst.heading_deg + 6.0 + idx * 0.15, 360.0);
+        req.mission.route_direct_to_track_deg =
+            std::fmod(req.inst.heading_deg + 12.0 + idx * 0.25, 360.0);
+        req.mission.route_reward_desired_track_deg =
+            std::fmod(req.inst.heading_deg + 6.0 + idx * 0.15, 360.0);
         req.mission.route_next_turn_deg = -35.0 + (idx % 9) * 8.0;
         req.mission.route_distance_to_turn_m = 2200.0 + (idx % 10) * 140.0;
         req.mission.nav_own_altitude_m = req.inst.alt_baro_m;
@@ -206,7 +207,7 @@ std::vector<gpu::ExecutionObservationBatchRequest> make_requests(const Args& arg
     return out;
 }
 
-std::vector<std::vector<TrackData>> make_contacts_batch(const Args& args) {
+std::vector<std::vector<TrackData>> make_contacts_batch(const Args &args) {
     std::vector<std::vector<TrackData>> out;
     out.reserve(static_cast<std::size_t>(args.envs));
     for (int world = 0; world < args.envs; ++world) {
@@ -229,7 +230,7 @@ std::vector<std::vector<TrackData>> make_contacts_batch(const Args& args) {
     return out;
 }
 
-std::vector<std::vector<RWREvent>> make_rwr_batch(const Args& args) {
+std::vector<std::vector<RWREvent>> make_rwr_batch(const Args &args) {
     std::vector<std::vector<RWREvent>> out;
     out.reserve(static_cast<std::size_t>(args.envs));
     for (int world = 0; world < args.envs; ++world) {
@@ -249,31 +250,28 @@ std::vector<std::vector<RWREvent>> make_rwr_batch(const Args& args) {
     return out;
 }
 
-}  // namespace
+} // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     try {
         const Args args = parse_args(argc, argv);
         const auto device = gpu::probe_device();
         const auto requests = make_requests(args);
         const auto contacts_batch = make_contacts_batch(args);
         const auto rwr_batch = make_rwr_batch(args);
-        const std::size_t per_request_floats =
-            gpu::execution_observation_output_float_count(
-                args.max_contacts,
-                args.max_rwr,
-                mission_mode_code(args.mission_mode)
-            );
+        const std::size_t per_request_floats = gpu::execution_observation_output_float_count(
+            args.max_contacts, args.max_rwr, mission_mode_code(args.mission_mode));
         const std::size_t batch_floats = per_request_floats * static_cast<std::size_t>(args.envs);
 
-        std::cout << "GPU Execution Observation Phase-0 Probe\n";
+        std::cout << "GPU Execution Observation Probe\n";
         std::cout << "=======================================\n";
         std::cout << "CUDA built: " << (device.cuda_runtime_built ? "yes" : "no") << '\n';
-        std::cout << "CUDA runtime available: " << (device.cuda_runtime_available ? "yes" : "no") << '\n';
+        std::cout << "CUDA runtime available: " << (device.cuda_runtime_available ? "yes" : "no")
+                  << '\n';
         std::cout << "CUDA device count: " << device.device_count << '\n';
         if (!device.device_name.empty()) {
-            std::cout << "Active device: " << device.device_name
-                      << " (sm_" << device.compute_major << device.compute_minor << ")\n";
+            std::cout << "Active device: " << device.device_name << " (sm_" << device.compute_major
+                      << device.compute_minor << ")\n";
         }
 
         std::cout << '\n';
@@ -287,14 +285,12 @@ int main(int argc, char** argv) {
         std::cout << "Batch bytes: " << gpu::format_bytes(batch_floats * sizeof(float)) << '\n';
 
         auto reference_once = gpu::compute_execution_observation_reference_cpu_batch(
-            requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr
-        );
+            requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr);
         auto gpu_once = gpu::compute_execution_observation_experiment_batch(
-            requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr
-        );
-        const bool device_resident_ready = gpu::compute_execution_observation_experiment_batch_device_resident(
-            requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr
-        );
+            requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr);
+        const bool device_resident_ready =
+            gpu::compute_execution_observation_experiment_batch_device_resident(
+                requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr);
         const auto device_output_ptr = gpu::last_execution_observation_output_device_ptr();
         const auto device_output_float_count = gpu::last_execution_observation_output_float_count();
 
@@ -302,7 +298,8 @@ int main(int argc, char** argv) {
         double mean_abs_diff = 0.0;
         if (reference_once.size() == gpu_once.size() && !reference_once.empty()) {
             for (std::size_t i = 0; i < reference_once.size(); ++i) {
-                const double diff = std::abs(static_cast<double>(reference_once[i]) - static_cast<double>(gpu_once[i]));
+                const double diff = std::abs(static_cast<double>(reference_once[i]) -
+                                             static_cast<double>(gpu_once[i]));
                 max_abs_diff = std::max(max_abs_diff, diff);
                 mean_abs_diff += diff;
             }
@@ -316,8 +313,7 @@ int main(int argc, char** argv) {
         const auto cpu_t0 = std::chrono::steady_clock::now();
         for (int frame = 0; frame < args.frames; ++frame) {
             auto rendered = gpu::compute_execution_observation_reference_cpu_batch(
-                requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr
-            );
+                requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr);
             cpu_checksum += std::accumulate(rendered.begin(), rendered.end(), 0.0);
         }
         const auto cpu_t1 = std::chrono::steady_clock::now();
@@ -326,8 +322,7 @@ int main(int argc, char** argv) {
         const auto gpu_t0 = std::chrono::steady_clock::now();
         for (int frame = 0; frame < args.frames; ++frame) {
             auto rendered = gpu::compute_execution_observation_experiment_batch(
-                requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr
-            );
+                requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr);
             gpu_checksum += std::accumulate(rendered.begin(), rendered.end(), 0.0);
         }
         const auto gpu_t1 = std::chrono::steady_clock::now();
@@ -341,8 +336,8 @@ int main(int argc, char** argv) {
             for (int frame = 0; frame < args.frames; ++frame) {
                 device_resident_ok =
                     gpu::compute_execution_observation_experiment_batch_device_resident(
-                        requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr
-                    ) && device_resident_ok;
+                        requests, contacts_batch, rwr_batch, args.max_contacts, args.max_rwr) &&
+                    device_resident_ok;
             }
             gpu_device_t1 = std::chrono::steady_clock::now();
         }
@@ -350,46 +345,61 @@ int main(int argc, char** argv) {
 
         const double cpu_total_s = std::chrono::duration<double>(cpu_t1 - cpu_t0).count();
         const double gpu_total_s = std::chrono::duration<double>(gpu_t1 - gpu_t0).count();
-        const double gpu_device_total_s = device_resident_ready
-            ? std::chrono::duration<double>(gpu_device_t1 - gpu_device_t0).count()
-            : 0.0;
+        const double gpu_device_total_s =
+            device_resident_ready
+                ? std::chrono::duration<double>(gpu_device_t1 - gpu_device_t0).count()
+                : 0.0;
 
         const double cpu_ms_per_batch = 1000.0 * cpu_total_s / static_cast<double>(args.frames);
         const double cpu_ms_per_world = cpu_ms_per_batch / static_cast<double>(args.envs);
         const double gpu_ms_per_batch = 1000.0 * gpu_total_s / static_cast<double>(args.frames);
         const double gpu_ms_per_world = gpu_ms_per_batch / static_cast<double>(args.envs);
-        const double gpu_device_ms_per_batch = 1000.0 * gpu_device_total_s / static_cast<double>(std::max(1, args.frames));
-        const double gpu_device_ms_per_world = gpu_device_ms_per_batch / static_cast<double>(args.envs);
+        const double gpu_device_ms_per_batch =
+            1000.0 * gpu_device_total_s / static_cast<double>(std::max(1, args.frames));
+        const double gpu_device_ms_per_world =
+            gpu_device_ms_per_batch / static_cast<double>(args.envs);
 
         std::cout << '\n';
         std::cout << "CPU reference baseline\n";
         std::cout << "----------------------\n";
         std::cout << "Frames: " << args.frames << '\n';
-        std::cout << "ms/batch-frame: " << std::fixed << std::setprecision(4) << cpu_ms_per_batch << '\n';
-        std::cout << "ms/world-frame: " << std::fixed << std::setprecision(4) << cpu_ms_per_world << '\n';
+        std::cout << "ms/batch-frame: " << std::fixed << std::setprecision(4) << cpu_ms_per_batch
+                  << '\n';
+        std::cout << "ms/world-frame: " << std::fixed << std::setprecision(4) << cpu_ms_per_world
+                  << '\n';
         std::cout << "batch-frames/s: " << std::fixed << std::setprecision(2)
                   << (static_cast<double>(args.frames) / std::max(cpu_total_s, 1.0e-9)) << '\n';
         std::cout << "world-frames/s: " << std::fixed << std::setprecision(2)
-                  << (static_cast<double>(args.frames) * static_cast<double>(args.envs) / std::max(cpu_total_s, 1.0e-9)) << '\n';
+                  << (static_cast<double>(args.frames) * static_cast<double>(args.envs) /
+                      std::max(cpu_total_s, 1.0e-9))
+                  << '\n';
         std::cout << "checksum: " << std::fixed << std::setprecision(6) << cpu_checksum << '\n';
 
         std::cout << '\n';
         std::cout << "GPU experiment path\n";
         std::cout << "-------------------\n";
-        std::cout << "ms/batch-frame: " << std::fixed << std::setprecision(4) << gpu_ms_per_batch << '\n';
-        std::cout << "ms/world-frame: " << std::fixed << std::setprecision(4) << gpu_ms_per_world << '\n';
+        std::cout << "ms/batch-frame: " << std::fixed << std::setprecision(4) << gpu_ms_per_batch
+                  << '\n';
+        std::cout << "ms/world-frame: " << std::fixed << std::setprecision(4) << gpu_ms_per_world
+                  << '\n';
         std::cout << "batch-frames/s: " << std::fixed << std::setprecision(2)
                   << (static_cast<double>(args.frames) / std::max(gpu_total_s, 1.0e-9)) << '\n';
         std::cout << "world-frames/s: " << std::fixed << std::setprecision(2)
-                  << (static_cast<double>(args.frames) * static_cast<double>(args.envs) / std::max(gpu_total_s, 1.0e-9)) << '\n';
+                  << (static_cast<double>(args.frames) * static_cast<double>(args.envs) /
+                      std::max(gpu_total_s, 1.0e-9))
+                  << '\n';
         std::cout << "checksum: " << std::fixed << std::setprecision(6) << gpu_checksum << '\n';
         std::cout << "speedup: " << std::fixed << std::setprecision(2)
                   << (gpu_ms_per_world > 0.0 ? cpu_ms_per_world / gpu_ms_per_world : 0.0) << "x\n";
         if (gpu_stats_once.used_cuda) {
-            std::cout << "last_frame_h2d_ms: " << std::fixed << std::setprecision(4) << gpu_stats_once.host_to_device_ms << '\n';
-            std::cout << "last_frame_kernel_ms: " << std::fixed << std::setprecision(4) << gpu_stats_once.kernel_ms << '\n';
-            std::cout << "last_frame_d2h_ms: " << std::fixed << std::setprecision(4) << gpu_stats_once.device_to_host_ms << '\n';
-            std::cout << "last_frame_total_ms: " << std::fixed << std::setprecision(4) << gpu_stats_once.total_ms << '\n';
+            std::cout << "last_frame_h2d_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_stats_once.host_to_device_ms << '\n';
+            std::cout << "last_frame_kernel_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_stats_once.kernel_ms << '\n';
+            std::cout << "last_frame_d2h_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_stats_once.device_to_host_ms << '\n';
+            std::cout << "last_frame_total_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_stats_once.total_ms << '\n';
         }
 
         std::cout << '\n';
@@ -399,34 +409,48 @@ int main(int argc, char** argv) {
         std::cout << "device_output_ptr: " << device_output_ptr << '\n';
         std::cout << "device_output_floats: " << device_output_float_count << '\n';
         if (device_resident_ready) {
-            std::cout << "ms/batch-frame: " << std::fixed << std::setprecision(4) << gpu_device_ms_per_batch << '\n';
-            std::cout << "ms/world-frame: " << std::fixed << std::setprecision(4) << gpu_device_ms_per_world << '\n';
+            std::cout << "ms/batch-frame: " << std::fixed << std::setprecision(4)
+                      << gpu_device_ms_per_batch << '\n';
+            std::cout << "ms/world-frame: " << std::fixed << std::setprecision(4)
+                      << gpu_device_ms_per_world << '\n';
             std::cout << "batch-frames/s: " << std::fixed << std::setprecision(2)
-                      << (static_cast<double>(args.frames) / std::max(gpu_device_total_s, 1.0e-9)) << '\n';
+                      << (static_cast<double>(args.frames) / std::max(gpu_device_total_s, 1.0e-9))
+                      << '\n';
             std::cout << "world-frames/s: " << std::fixed << std::setprecision(2)
-                      << (static_cast<double>(args.frames) * static_cast<double>(args.envs) / std::max(gpu_device_total_s, 1.0e-9)) << '\n';
+                      << (static_cast<double>(args.frames) * static_cast<double>(args.envs) /
+                          std::max(gpu_device_total_s, 1.0e-9))
+                      << '\n';
             std::cout << "speedup_vs_cpu: " << std::fixed << std::setprecision(2)
-                      << (gpu_device_ms_per_world > 0.0 ? cpu_ms_per_world / gpu_device_ms_per_world : 0.0) << "x\n";
+                      << (gpu_device_ms_per_world > 0.0 ? cpu_ms_per_world / gpu_device_ms_per_world
+                                                        : 0.0)
+                      << "x\n";
             std::cout << "uplift_vs_gpu_host: " << std::fixed << std::setprecision(2)
-                      << (gpu_device_ms_per_world > 0.0 ? gpu_ms_per_world / gpu_device_ms_per_world : 0.0) << "x\n";
+                      << (gpu_device_ms_per_world > 0.0 ? gpu_ms_per_world / gpu_device_ms_per_world
+                                                        : 0.0)
+                      << "x\n";
         } else {
             std::cout << "status: unavailable\n";
         }
         if (device_resident_ready && gpu_device_stats_once.used_cuda) {
-            std::cout << "last_frame_h2d_ms: " << std::fixed << std::setprecision(4) << gpu_device_stats_once.host_to_device_ms << '\n';
-            std::cout << "last_frame_kernel_ms: " << std::fixed << std::setprecision(4) << gpu_device_stats_once.kernel_ms << '\n';
-            std::cout << "last_frame_d2h_ms: " << std::fixed << std::setprecision(4) << gpu_device_stats_once.device_to_host_ms << '\n';
-            std::cout << "last_frame_total_ms: " << std::fixed << std::setprecision(4) << gpu_device_stats_once.total_ms << '\n';
+            std::cout << "last_frame_h2d_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_device_stats_once.host_to_device_ms << '\n';
+            std::cout << "last_frame_kernel_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_device_stats_once.kernel_ms << '\n';
+            std::cout << "last_frame_d2h_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_device_stats_once.device_to_host_ms << '\n';
+            std::cout << "last_frame_total_ms: " << std::fixed << std::setprecision(4)
+                      << gpu_device_stats_once.total_ms << '\n';
         }
 
         std::cout << '\n';
         std::cout << "Output agreement\n";
         std::cout << "----------------\n";
         std::cout << "max_abs_diff: " << std::fixed << std::setprecision(8) << max_abs_diff << '\n';
-        std::cout << "mean_abs_diff: " << std::fixed << std::setprecision(8) << mean_abs_diff << '\n';
+        std::cout << "mean_abs_diff: " << std::fixed << std::setprecision(8) << mean_abs_diff
+                  << '\n';
         return 0;
-    } catch (const std::exception& ex) {
-        std::cerr << "ef_gpu_execution_observation_phase0_probe failed: " << ex.what() << '\n';
+    } catch (const std::exception &ex) {
+        std::cerr << "ef_gpu_execution_observation_probe failed: " << ex.what() << '\n';
         return 1;
     }
 }
