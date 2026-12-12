@@ -65,6 +65,8 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 - [world_model/dreamer.py](world_model/dreamer.py)
 - [models/transformer.py](models/transformer.py)
 
+For shared Python value utilities, see [coercion.py](coercion.py) for integer coercion and [json_value.py](json_value.py) for the common JSON-value helpers. These are source locations, not separate interface specifications.
+
 ## Compatibility Shims
 
 - [scenario_compiler.py](scenario_compiler.py)
@@ -88,8 +90,6 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     - Main implementation for scenario JSON compilation, prefab merging, and preprocessing of routes, objectives, and layouts.
   - `runtime/`
     - Main implementation for realizing compiled scenarios into kernel/world-batch state, randomization, and roster mapping.
-  - `diagnostics/`
-    - Explicit diagnostics-only raw runtime setup helpers for low-level tests and benchmarks.
 - `rl/`
   - `control/`
     - Scripted takeoff, landing, and stable-flight controllers and wrappers.

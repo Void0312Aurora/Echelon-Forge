@@ -65,6 +65,8 @@ ef_py + python/scenario/{compiler,runtime}
 - [world_model/dreamer.py](world_model/dreamer.py)
 - [models/transformer.py](models/transformer.py)
 
+Python 通用值工具见 [coercion.py](coercion.py)（整数转换）和 [json_value.py](json_value.py)（通用 JSON 值工具）。这些链接指向维护中的源码，不另立接口规范。
+
 ## 兼容 shim
 
 - [scenario_compiler.py](scenario_compiler.py)
@@ -88,8 +90,6 @@ ef_py + python/scenario/{compiler,runtime}
     - 场景 JSON 编译、prefab 合并、route / objective / layout 预处理的主实现。
   - `runtime/`
     - compiled scenario 到 kernel/world-batch 的运行时落地、随机化与 roster 映射主实现。
-  - `diagnostics/`
-    - 仅供低层测试和 benchmark 使用的显式 diagnostics-only raw runtime setup helper。
 - `rl/`
   - `control/`
     - scripted takeoff / landing / stable-flight 控制器与 wrapper。
