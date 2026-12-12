@@ -45,6 +45,9 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 
 ## Recommended Reading
 
+- [core/README.md](core/README.md)
+- [interfaces/README.md](interfaces/README.md)
+- [runtime/README.md](runtime/README.md)
 - [components/README.md](components/README.md)
 - [components/domains/README.md](components/domains/README.md)
 - [components/command/README.md](components/command/README.md)
@@ -57,13 +60,11 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 - [components/domains/air/tasking/README.md](components/domains/air/tasking/README.md)
 - [components/domains/naval/tasking/README.md](components/domains/naval/tasking/README.md)
 - [content/README.md](content/README.md)
-- [core/README.md](core/README.md)
 - [core/engine/README.md](core/engine/README.md)
 - [core/mission/README.md](core/mission/README.md)
 - [core/mission/runtime/README.md](core/mission/runtime/README.md)
 - [core/mission/episode/README.md](core/mission/episode/README.md)
 - [core/mission/episode/detail/README.md](core/mission/episode/detail/README.md)
-- [runtime/README.md](runtime/README.md)
 - [runtime/contracts/README.md](runtime/contracts/README.md)
 - [runtime/facade/README.md](runtime/facade/README.md)
 - [models/README.md](models/README.md)
@@ -74,7 +75,6 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 - [systems/domains/README.md](systems/domains/README.md)
 - [systems/domains/air/README.md](systems/domains/air/README.md)
 - [systems/domains/naval/README.md](systems/domains/naval/README.md)
-- [interfaces/README.md](interfaces/README.md)
 - [interfaces/python/README.md](interfaces/python/README.md)
 - [gpu/README.md](gpu/README.md)
 

@@ -114,13 +114,13 @@ cmo_python -m pytest tests/architecture/information_state -q
 
 ## 仓库目录速览
 
-- [src/](src/README.md) — C++ ECS 内核、任务运行时、`RuntimeFacade`、`ef_py` 绑定与可选 CUDA 辅助模块。
-- [python/](python/README.md) — 场景编译器/运行时、仿真后端选择、通用任务契约、RL 向量环境、训练与实验工具。
+- [src/](src/README.zh.md) — C++ ECS 内核、任务运行时、`RuntimeFacade`、`ef_py` 绑定与可选 CUDA 辅助模块。
+- [python/](python/README.zh.md) — 场景编译器/运行时、仿真后端选择、通用任务契约、RL 向量环境、训练与实验工具。
 - [gym_envs/](gym_envs/README.md) — G4 `observation_view`、`scenario_loader`、长机/执行层环境封装。
 - [scenarios/](scenarios/README.md) — 现行场景定义（`takeoff`、`cruise`、`landing`、`combined`、`air_combat`、`naval`、`ground`）。
 - [examples/](examples/README.md) — 活跃/冻结训练配置、平台/武器/传感器数据库、Web 可视化（`examples/viz/`）。
-- [tests/](tests/README.md) — C++/Python 冒烟套件、JSON 契约规格与核心架构门禁。
-- [tools/](tools/README.md) — 评估工具（`eval/`）、基准与演示（`diagnostics/`）、测试运行器（`runners/`）、Arnis 地形工具（`environment/`）、环境引导脚本（`maintenance/`）。
+- [tests/](tests/README.zh.md) — C++/Python 冒烟套件、JSON 契约规格与核心架构门禁。
+- [tools/](tools/README.zh.md) — 评估工具（`eval/`）、基准与演示（`diagnostics/`）、测试运行器（`runners/`）、Arnis 地形工具（`environment/`）、环境引导脚本（`maintenance/`）。
 - [docs/](docs/README.zh.md) — 现行核心架构文档、多域路线图、测试与 CI 指南、技术标准与 ADR。
 
 ## 现行核心文档
