@@ -6,14 +6,9 @@ from typing import Any, Callable
 
 import numpy as np
 
-from python.tasking_contracts.common.timing_utils import coerce_timing_dict
-
-# I24 (W2 critical period): `coerce_timing_dict` moved to
-# `python.tasking_contracts.common.timing_utils` (pure, no dependency on this
-# file's other runtime classes) so `gym_envs.leader_env_parts.runtime_facade`
-# can use it without importing `python.rl`. Re-exported here for backward
-# compatibility; see the compat-shim assertIs test in
-# `tests/architecture/tasking_contracts/`.
+from python.tasking_contracts.common.timing_utils import (
+    coerce_timing_dict as _coerce_timing_dict,
+)
 
 
 def _normalize_runtime_action(action: Any) -> np.ndarray:
@@ -33,7 +28,7 @@ def unwrap_nested_env(env: Any) -> Any:
 
 
 def scale_timing_dict(raw: Any, scale: float) -> dict[str, float]:
-    base = coerce_timing_dict(raw)
+    base = _coerce_timing_dict(raw)
     if not base:
         return {}
     factor = float(scale)
@@ -201,3 +196,13 @@ class SingleExecutionRuntime(ExecutionRuntimeAdapter):
     @property
     def unwrapped(self) -> Any:
         return self.env.unwrapped
+
+
+__all__ = [
+    "ExecutionRuntimeAdapter",
+    "SingleExecutionRuntime",
+    "WrappedExecutionRuntimeAdapter",
+    "copy_info_with_scaled_timing",
+    "scale_timing_dict",
+    "unwrap_nested_env",
+]

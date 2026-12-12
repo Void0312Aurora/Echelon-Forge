@@ -7,19 +7,16 @@ import numpy as np
 
 from gym_envs.leader_env_parts import leader_runtime_services
 from python.angles import wrap_signed_deg
-from python.tasking_contracts.common.leader_decision_state import LeaderDecisionState
-from .execution_runtime import coerce_timing_dict
+from python.tasking_contracts.common.leader_decision_state import (
+    LeaderDecisionState as _LeaderDecisionState,
+)
+from python.tasking_contracts.common.timing_utils import (
+    coerce_timing_dict as _coerce_timing_dict,
+)
 
 
 # Local name preserved as a thin alias; semantics owned by python.angles.
 _wrap_deg = wrap_signed_deg
-
-# I24 (W2 critical period): `LeaderDecisionState` moved to
-# `python.tasking_contracts.common.leader_decision_state` (pure dataclass, no
-# dependency on this file's gym_envs entanglement) so `gym_envs.leader_env`
-# can use it without importing `python.rl`. Re-exported here for backward
-# compatibility; see the compat-shim assertIs test in
-# `tests/architecture/tasking_contracts/`.
 
 
 class LeaderWindowRuntimeAdapter:
@@ -83,21 +80,21 @@ class LocalLeaderWindowRuntime(LeaderWindowRuntimeAdapter):
     def __init__(self, env: Any) -> None:
         self.env = env
         self.services = leader_runtime_services(env)
-        self._pending_state: LeaderDecisionState | Any | None = None
+        self._pending_state: _LeaderDecisionState | Any | None = None
 
-    def _set_state(self, state: LeaderDecisionState | Any | None) -> None:
+    def _set_state(self, state: _LeaderDecisionState | Any | None) -> None:
         self._pending_state = state
         try:
             self.env._pending_leader_state = state
         except Exception:
             pass
 
-    def _state(self) -> LeaderDecisionState | Any | None:
+    def _state(self) -> _LeaderDecisionState | Any | None:
         if self._pending_state is not None:
             return self._pending_state
         return getattr(self.env, "_pending_leader_state", None)
 
-    def decision_state(self) -> LeaderDecisionState | Any | None:
+    def decision_state(self) -> _LeaderDecisionState | Any | None:
         return self._state()
 
     def begin(self, action: Any) -> None:
@@ -156,7 +153,7 @@ class LocalLeaderWindowRuntime(LeaderWindowRuntimeAdapter):
                 "execution_finalize_ms": 0.0,
                 "execution_c2_update_ms": 0.0,
             }
-        self._set_state(LeaderDecisionState(
+        self._set_state(_LeaderDecisionState(
             mapping=mapping,
             guard_info=dict(guard_info or {}),
             prev_mode=prev_mode,
@@ -409,7 +406,7 @@ class LocalLeaderWindowRuntime(LeaderWindowRuntimeAdapter):
         obs_build_ms = (time.perf_counter() - obs_t0) * 1000.0 if collect_step_timing else 0.0
         info_t0 = time.perf_counter() if collect_step_timing else 0.0
         info_out = dict(state.last_info)
-        execution_timing = coerce_timing_dict(info_out.get("timing"))
+        execution_timing = _coerce_timing_dict(info_out.get("timing"))
         if execution_timing:
             info_out["execution_timing"] = execution_timing
         info_out["leader_phase_bucket"] = str(state.mapping.phase_bucket)
@@ -510,6 +507,13 @@ class WorldBatchLeaderWindowRuntime(LocalLeaderWindowRuntime):
             on_step_result=self._record_finalized_execution_result,
         )
         if bool(getattr(self.env, "collect_step_timing", False)):
-            for key, value in coerce_timing_dict(runtime_timing).items():
+            for key, value in _coerce_timing_dict(runtime_timing).items():
                 state.timing[key] = float(state.timing.get(key, 0.0) + float(value))
         return int(steps)
+
+
+__all__ = [
+    "LeaderWindowRuntimeAdapter",
+    "LocalLeaderWindowRuntime",
+    "WorldBatchLeaderWindowRuntime",
+]

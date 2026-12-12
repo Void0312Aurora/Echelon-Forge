@@ -325,8 +325,8 @@ SimulationKernel / WorldBatchRuntime
 
 主入口：
 
-- [gym_envs/universal_env.py](../../../gym_envs/universal_env.py)
-  - 执行层 / 单进程主环境。
+- [gym_envs/universal_env_parts/](../../../gym_envs/universal_env_parts/)
+  - 供维护中 batch runtime 复用的执行层观测、动作、空间、时序与 step-info 共享辅助模块。
 - [gym_envs/leader_env.py](../../../gym_envs/leader_env.py)
   - 长机层环境。
 

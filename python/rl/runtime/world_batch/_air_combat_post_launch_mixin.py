@@ -6,12 +6,12 @@ import time
 import ef_py
 import numpy as np
 
-from gym_envs.universal_env import (
+from gym_envs.universal_env_parts.actions import (
     build_pilot_action,
     is_air_combat_hybrid_action_mode,
     normalize_action,
 )
-from python.rl.tasking.bridge import resolve_loader_time_step
+from python.tasking_contracts.common.bridge_views import resolve_loader_time_step
 
 from .runtime_support import compute_loader_step_outcome
 from ._vec_env_support import (

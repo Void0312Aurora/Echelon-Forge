@@ -24,7 +24,7 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 
 - maintained env 路径目前仍以 air/execution 与 cooperative/common training 最成熟。
 - maintained production training 会通过 `python.rl.runtime.world_batch.vec_env.WorldBatchVecEnv` 进入 execution runtime，并通过 `python.rl.runtime.cooperative_world_batch_vec_env.CooperativeWorldBatchVecEnv` 进入 cooperative execution。
-- `UniversalEnv` 保留兼容导入名称，但构造函数会立即报错，无法创建环境。active evaluation 与 diagnostics 应使用维护中的 world-batch/facade adapter，而不是构造 raw `ef_py.SimulationKernel` 路径。
+- 旧 `gym_envs/universal_env.py` 兼容壳已彻底退休；执行层共享辅助由 `gym_envs/universal_env_parts/` 直接拥有，active 训练、评估与诊断统一使用维护中的 world-batch/facade adapter，不再提供 raw `ef_py.SimulationKernel` 构造路径。
 - naval hook 只在明确列出的路径中存在，包括 station action、screen behavior、受限 reward surface，以及通过 runtime 路径承载的 N4 contact-evidence plumbing。
 - ground-domain 的 movement、sensing、terrain、fires、damage 与完整 runtime behavior 尚未在这里实现。README 中的 takeoff ground roll 或 runway geometry 指空域执行的跑道阶段逻辑，不代表 ground-domain 支持。
 
@@ -37,8 +37,6 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 
 ## 子目录约定
 
-- [universal_env.py](universal_env.py)
-  - 保留兼容导入名称的已退役构造函数；创建实例会报错。
 - [universal_env_parts/](universal_env_parts)
   - 维护批量环境复用的 action、observation、space、step-info 共享辅助逻辑。
 - [leader_env.py](leader_env.py)
@@ -50,7 +48,6 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 
 ## 当前阅读入口
 
-- [universal_env.py](universal_env.py)
 - [universal_env_parts/__init__.py](universal_env_parts/__init__.py)
 - [leader_env.py](leader_env.py)
 - [scenario_loader/__init__.py](scenario_loader/__init__.py)
@@ -59,8 +56,6 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 ## 当前文件落点
 
 - 根目录
-  - [universal_env.py](universal_env.py)
-    - 兼容导入名称，其构造函数已退役并立即报错。`universal_env_parts/` 中的共享辅助仍被维护中的批量运行时使用。
   - [leader_env.py](leader_env.py)
     - 长机训练环境、execution backend 接入、decision interval 控制。
 - `universal_env_parts/`
@@ -135,14 +130,14 @@ ef_py + python/scenario/compiler + python/scenario/runtime
   - 先看 `leader_env_parts/decision_runtime/`
 - “为什么 leader 环境会走 frozen/scripted execution backend”
   - 先看 `leader_env_parts/execution_runtime/` 与 [leader_env.py](leader_env.py)
-- “为什么直接构造 `UniversalEnv(...)` 会失败”
-  - active 调用方应使用 world-batch runtime adapter。raw single-env 构造已从维护中的 tools 与 tests 移除。
+- “为什么 `gym_envs.universal_env` / `UniversalEnv` 已不存在”
+  - 旧 raw single-env 兼容壳已彻底退休；active 调用方应使用维护中的 world-batch/facade runtime adapter，并直接从 `gym_envs.universal_env_parts.*` 导入共享辅助模块。
 
 ## 迁移备注
 
 - `scenario_loader/` 已经按运行时子域拆开，后续新增 loader 逻辑应进入相应子包，不要把 `core.py` 再次扩成总包。
 - `gym_envs/` 应使用 `python/scenario/compiler/` 与 `python/scenario/runtime/` 下的打包场景入口。
 - 旧 `python/scenario/diagnostics/` setup wrapper 已移除；环境 setup 应直接使用 `python/scenario/runtime/` 的 maintained helper。
-- `universal_env.py` 不再提供 raw 构造入口；maintained training、eval、diagnostics 与 regression tests 应保持在 runtime-facade / world-batch adapter 上。
+- 旧 `universal_env.py` 兼容壳已移除；共享辅助由 `gym_envs/universal_env_parts/` 直接拥有，maintained training、eval、diagnostics 与 regression tests 保持在 runtime-facade / world-batch adapter 上。
 - `leader_env.py` 仍保留为稳定入口，但实现应继续向 `leader_env_parts/` 下沉。
 - 如果未来只保留包入口而不再保留根级单文件 env，需要先保证 `tools/`、`tests/`、训练入口的导入路径同步切换。

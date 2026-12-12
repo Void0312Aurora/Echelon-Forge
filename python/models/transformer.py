@@ -18,7 +18,7 @@ from python.mission_obs_taxonomy import (
 
 _TRANSFORMER_FEATURE_CLAMP = 12.0
 
-# Execution observation layout from `gym_envs/universal_env.py`.
+# Execution observation layout owned by `gym_envs/universal_env_parts/observations.py`.
 _INST_IDX_IAS = 0
 _INST_IDX_MACH = 1
 _INST_IDX_ALT_BARO = 2

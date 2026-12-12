@@ -6,7 +6,8 @@ from typing import Any
 import ef_py
 import numpy as np
 
-from python.rl.tasking.bridge import resolve_loader_time_step, tasking_profile_for_loader
+from python.rl.tasking.bridge import tasking_profile_for_loader
+from python.tasking_contracts.common.bridge_views import resolve_loader_time_step
 
 from .state import CooperativeSlotState, CooperativeWorldState
 

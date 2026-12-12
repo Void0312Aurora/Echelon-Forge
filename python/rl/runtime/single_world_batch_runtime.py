@@ -15,18 +15,22 @@ except ModuleNotFoundError:  # pragma: no cover
 
 from python.rl.runtime.execution_runtime import ExecutionRuntimeAdapter, WrappedExecutionRuntimeAdapter
 from python.rl.control.wrappers import MultiTimescaleActionWrapper
-from gym_envs.universal_env import (
-    add_air_combat_event_action_info,
+from gym_envs.universal_env_parts.actions import (
     air_combat_hybrid_effective_action,
-    apply_air_combat_event_action_gate,
-    apply_naval_station_action,
     build_pilot_action,
-    finalize_air_combat_event_action_info,
     is_air_combat_hybrid_action_mode,
+    normalize_action,
+)
+from gym_envs.universal_env_parts.air_combat_event_action import (
+    add_air_combat_event_action_info,
+    apply_air_combat_event_action_gate,
+    finalize_air_combat_event_action_info,
+)
+from gym_envs.universal_env_parts.naval_actions import (
+    apply_naval_station_action,
     is_naval_station_action_mode,
     naval_action_family_for_mode,
     naval_station_action_command,
-    normalize_action,
 )
 from python.rl.runtime.world_batch import (
     WorldBatchCore,

@@ -329,8 +329,8 @@ Read this first:
 
 Primary entry points:
 
-- [gym_envs/universal_env.py](../../../gym_envs/universal_env.py)
-  - The execution-layer / single-process primary environment.
+- [gym_envs/universal_env_parts/](../../../gym_envs/universal_env_parts/)
+  - Shared execution-layer observation, action, space, history, and step-info helpers used by the maintained batch runtime.
 - [gym_envs/leader_env.py](../../../gym_envs/leader_env.py)
   - The leader-layer environment.
 

@@ -32,7 +32,7 @@ def _compare_kernel_summary_values(
 def _run_kernel_flight_contract(kernel_spec: dict[str, Any]) -> tuple[bool, str, dict[str, Any]]:
     import numpy as np
     import ef_py
-    from gym_envs.universal_env import half_to_unit
+    from gym_envs.universal_env_parts.actions import half_to_unit
     from python.rl.runtime.world_batch.adapter import RuntimeFacadeAdapter
 
     controller_kind = str(kernel_spec.get("controller_kind", "")).strip().lower()

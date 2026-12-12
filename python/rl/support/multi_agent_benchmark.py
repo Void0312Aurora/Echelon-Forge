@@ -13,7 +13,7 @@ import numpy as np
 from python.env_config import resolve_env_settings
 from python.mission_obs_taxonomy import BASE_MISSION_OBS_MODES, COOPERATIVE_MISSION_OBS_MODES, NAVAL_MISSION_OBS_MODES
 from python.rl.runtime.cooperative_world_batch_vec_env import CooperativeWorldBatchVecEnv
-from python.rl.runtime.execution_runtime import coerce_timing_dict
+from python.tasking_contracts.common.timing_utils import coerce_timing_dict
 from python.rl.runtime.single_world_batch_runtime import build_single_world_batch_execution_runtime
 
 

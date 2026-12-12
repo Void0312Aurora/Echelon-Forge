@@ -6,37 +6,13 @@ from typing import Any
 import ef_py
 
 from python.tasking_contracts.common.bridge_views import (
-    TASKING_INSTRUMENT_READ_BLOCKER,
-    TASKING_TRUTH_READ_BLOCKER,
-    LoaderOwnedRuntimeView,
-    LoaderOwnedScriptedOpponentKernelView,
-    MissionCommandView,
-    apply_loader_owned_world_layout_to_kernel,
-    get_policy_agent_observation,
-    get_policy_instrument_state,
-    has_mission_command_dict,
-    loader_owned_runtime_view,
-    loader_owned_scripted_opponent_kernel_view,
-    mission_command_dict,
-    mission_command_view,
-    resolve_loader_time_step,
-    sync_loader_command_chain,
-    sync_loader_command_chain_reentrant,
-    sync_loader_mission_command,
+    mission_command_dict as _mission_command_dict,
 )
 
-# I24 (W2 critical period) moved the loader-owned runtime views and the
-# profile-independent command-chain/mission-command helpers above into the
-# common `python.tasking_contracts.common.bridge_views` module so `gym_envs` no
-# longer has to import `python.rl` for them. Every re-exported name is the
-# exact same object as its neutral-layer counterpart (see the compat-shim
-# assertIs test in `tests/architecture/tasking_contracts/`).
-#
-# Everything below this line is the genuine entanglement point that stays
-# `python.rl`-internal: it dispatches to the air/ground/naval profile
-# implementations (`python.rl.tasking.{air,ground,naval}_adapter`, in turn
-# backed by `python.rl.profile.*`), which are themselves `python.rl`-internal
-# and out of scope for the neutral contracts layer.
+# Profile-independent loader views and command-chain helpers live in
+# `python.tasking_contracts.common.bridge_views`. This module owns only the
+# `python.rl`-internal profile dispatch surface that routes to the air/ground/
+# naval adapters (`python.rl.tasking.{air,ground,naval}_adapter`).
 
 
 class _ProfileModuleProxy:
@@ -136,7 +112,7 @@ def tasking_profile_for_loader(loader: Any):
         mission_cfg = scenario_data.get("mission_command", None)
 
     task_order = getattr(loader, "task_order", None)
-    mission_cmd = mission_command_dict(loader)
+    mission_cmd = _mission_command_dict(loader)
     explicit_profile_candidates = [
         scenario_data.get("tasking_profile", None) if isinstance(scenario_data, dict) else None,
         mission_cfg.get("tasking_profile", None) if isinstance(mission_cfg, dict) else None,
@@ -261,17 +237,8 @@ def landing_reference_heading_deg(loader: Any, default_heading_deg: float) -> fl
 
 
 __all__ = [
-    "TASKING_INSTRUMENT_READ_BLOCKER",
-    "TASKING_TRUTH_READ_BLOCKER",
-    "LoaderOwnedRuntimeView",
-    "LoaderOwnedScriptedOpponentKernelView",
-    "MissionCommandView",
-    "apply_loader_owned_world_layout_to_kernel",
     "build_kernel_mission_command",
-    "get_policy_agent_observation",
-    "get_policy_instrument_state",
     "has_active_waypoint_leg",
-    "has_mission_command_dict",
     "infer_recovery_approach_type",
     "infer_recovery_base_id",
     "infer_recovery_runway_id",
@@ -279,18 +246,10 @@ __all__ = [
     "is_patrol_task",
     "is_recover_task",
     "landing_reference_heading_deg",
-    "loader_owned_runtime_view",
-    "loader_owned_scripted_opponent_kernel_view",
     "make_rule_based_leader_phase_manager",
     "make_scripted_c2_task_manager",
-    "mission_command_dict",
-    "mission_command_view",
     "normalize_task_order_spec",
-    "resolve_loader_time_step",
     "resolve_tasking_profile",
-    "sync_loader_command_chain",
-    "sync_loader_command_chain_reentrant",
-    "sync_loader_mission_command",
     "task_observation_codes",
     "tasking_profile_for_loader",
 ]

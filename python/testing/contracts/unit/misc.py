@@ -339,7 +339,7 @@ def _check_env_config_resolution(spec: dict[str, Any]) -> tuple[bool, str]:
 def _check_takeoff_curriculum_auto_gear_agl(spec: dict[str, Any]) -> tuple[bool, str]:
     import numpy as np
     from types import SimpleNamespace
-    from gym_envs.universal_env import build_pilot_action
+    from gym_envs.universal_env_parts.actions import build_pilot_action
 
     inst_now = SimpleNamespace(
         alt_baro=float(spec.get("alt_baro", 500.0)),

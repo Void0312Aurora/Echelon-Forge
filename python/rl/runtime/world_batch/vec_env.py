@@ -21,25 +21,31 @@ from gym_envs import observation_view
 from gym_envs.scenario_loader import (
     normalize_execution_step_runtime_mode,
 )
-from gym_envs.universal_env import (
-    add_air_combat_event_action_info,
+from gym_envs.universal_env_parts.actions import (
     air_combat_hybrid_effective_action,
+    build_pilot_action,
+    is_air_combat_hybrid_action_mode,
+    normalize_action,
+)
+from gym_envs.universal_env_parts.air_combat_event_action import (
+    add_air_combat_event_action_info,
     apply_air_combat_event_action_gate,
+    finalize_air_combat_event_action_info,
+    reset_air_combat_event_action_state,
+)
+from gym_envs.universal_env_parts.history import make_temporal_history_buffer
+from gym_envs.universal_env_parts.info import build_step_info_minimal
+from gym_envs.universal_env_parts.naval_actions import (
     apply_naval_station_action,
     bind_naval_station_eval_reference,
-    build_pilot_action,
-    build_step_info_minimal,
-    finalize_air_combat_event_action_info,
-    is_air_combat_hybrid_action_mode,
     is_naval_station_action_mode,
-    make_action_space,
-    make_observation_space,
-    make_temporal_history_buffer,
     naval_station_action_command,
-    normalize_action,
-    reset_air_combat_event_action_state,
     reset_naval_station_action_state,
     validate_naval_action_mode_for_loader,
+)
+from gym_envs.universal_env_parts.spaces import (
+    make_action_space,
+    make_observation_space,
 )
 from python.env_config import EXECUTION_STEP_RUNTIME_MODES, VALID_STEP_INFO_MODES
 from python.rl.control.wrappers import MultiTimescaleActionController
@@ -50,7 +56,7 @@ from python.rl.support.sb3_vec_env_compat import (
     VecEnvStepReturn,
     obs_space_info,
 )
-from python.rl.tasking.bridge import resolve_loader_time_step
+from python.tasking_contracts.common.bridge_views import resolve_loader_time_step
 from python.scenario.runtime import (
     BatchWorldApplyBuffer,
     build_compiled_world_layout,

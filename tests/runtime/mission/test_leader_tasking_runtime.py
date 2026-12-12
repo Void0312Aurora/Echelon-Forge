@@ -10,7 +10,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 import ef_py # noqa: E402
-from python.rl.tasking.bridge import ( # noqa: E402
+from python.tasking_contracts.common.bridge_views import ( # noqa: E402
   apply_loader_owned_world_layout_to_kernel,
   loader_owned_runtime_view,
   loader_owned_scripted_opponent_kernel_view,

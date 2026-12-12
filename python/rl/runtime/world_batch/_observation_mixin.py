@@ -9,13 +9,15 @@ import ef_py
 import numpy as np
 import time
 
-from gym_envs.universal_env import (
+from gym_envs.universal_env_parts.history import (
     append_temporal_history,
     attach_temporal_history,
-    build_ew_state_observation,
     make_temporal_history_buffer,
-    naval_policy_instruments,
     temporal_history_enabled,
+)
+from gym_envs.universal_env_parts.observations import (
+    build_ew_state_observation,
+    naval_policy_instruments,
 )
 from python.rl.support.sb3_vec_env_compat import VecEnvObs, dict_to_obs
 from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader

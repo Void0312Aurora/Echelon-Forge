@@ -11,13 +11,15 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
     gym = None
 
-from gym_envs.universal_env import (
-    apply_naval_station_action,
+from gym_envs.universal_env_parts.actions import (
     build_pilot_action,
+    normalize_action,
+)
+from gym_envs.universal_env_parts.naval_actions import (
+    apply_naval_station_action,
     is_naval_station_action_mode,
     naval_action_family_for_mode,
     naval_station_action_command,
-    normalize_action,
 )
 from python.rl.runtime.execution_runtime import (
     ExecutionRuntimeAdapter,
