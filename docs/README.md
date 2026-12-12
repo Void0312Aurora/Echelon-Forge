@@ -41,10 +41,12 @@ Specialized material and machine-consumed records still use their existing paths
 | [systems/](systems/README.md) | [Gradient Realism Principles](systems/standards/gradient_realism_principles.md), [Environment](systems/environment/README.md) |
 | [research/](research/README.md) | [Book/PDF Sources](research/sources/README.md), [Public Data Admission](research/standards/public_data_source_admission.md) |
 
-## Resolve disagreements by source type
+## Authority rule
 
 - **Descriptive:** current code, configuration, and directly observed results describe what the software does.
 - **Normative:** accepted decisions, maintained standards, and supported contracts describe what the software should do.
 - **Historical:** dated task reports, acceptance records, and CI runs describe their recorded revision, not current status.
 
-When implementation and a maintained requirement disagree, establish whether the code drifted, the documentation is obsolete, or an approved change superseded the requirement. Take unresolved discrepancies to the existing owner and maintainer review process. A passing check does not supersede a requirement.
+When implementation and a maintained requirement disagree, establish whether the code drifted, the documentation is obsolete, or an approved change superseded the requirement. Take unresolved discrepancies to the existing owner and maintainer review process. Do not revise a standard merely to match drift or treat retired guidance as current because it is still in Git. A passing check does not supersede an accepted requirement.
+
+Use `git log -- <old-path>` to find revisions of retired prose and `git show <commit>:<old-path>` to inspect a specific version. This history is evidence of what was recorded then, not where new guidance belongs.
