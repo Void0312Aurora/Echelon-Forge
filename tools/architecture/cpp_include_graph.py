@@ -17,11 +17,7 @@ Used by:
 Fine-grained groups follow the boundary rules already documented in each
 `src/**/README.md` (see
 `docs/architecture/standards/simulation_system_architecture_design.md` S15 G2
-for the program-level framing). Each fine group rolls up into one of the
-coarse layers named by the
-T3 work order: `engine`, `mission`, `facade`, `content`, or `other` (the
-independent/exempt groups such as `components`, `models`, `systems`,
-`interfaces_python`, `gpu`, `tools`, `tests`, `main`).
+for the program-level framing).
 """
 
 from __future__ import annotations
@@ -64,54 +60,6 @@ _FINE_GROUP_PREFIXES: tuple[tuple[str, str], ...] = (
   ("tests", "tests"),
 )
 
-# Fine group -> coarse T3 layer (engine/mission/facade/content/other).
-COARSE_LAYER_OF_FINE: dict[str, str] = {
-  "core_engine": "engine",
-  "core_mission_runtime": "mission",
-  "core_mission_episode": "mission",
-  "core_mission_episode_detail": "mission",
-  "runtime_facade": "facade",
-  "runtime_providers": "other",
-  "runtime_crypto": "other",
-  "runtime_composition": "other",
-  "runtime_contracts": "facade",
-  "content": "content",
-  "core_geometry": "other",
-  "core_interfaces": "other",
-  "components": "other",
-  "models": "other",
-  "systems": "other",
-  "interfaces_python": "other",
-  "gpu": "other",
-  "tools": "other",
-  "tests": "other",
-  "main": "other",
-}
-
-# Fine group -> one-line description used in the census report legend.
-FINE_GROUP_DESCRIPTION: dict[str, str] = {
-  "core_engine": "src/core/engine (T3 engine layer: SimulationKernel, WorldBatchRuntime)",
-  "core_mission_runtime": "src/core/mission/runtime (T3 mission layer: pure runtime kernels)",
-  "core_mission_episode": "src/core/mission/episode (T3 mission layer: episode controller/state)",
-  "core_mission_episode_detail": "src/core/mission/episode/detail (T3 mission layer: private episode helpers)",
-  "runtime_facade": "src/runtime/facade (T3 facade layer: RuntimeFacade application API)",
-  "runtime_providers": "src/runtime/providers (native provider catalogs and composition-root adapters)",
-  "runtime_crypto": "src/runtime/crypto (dependency-neutral byte hashing primitives)",
-  "runtime_composition": "src/runtime/composition (isolated host-neutral composition realization/lifecycle owner)",
-  "runtime_contracts": "src/runtime/contracts (T3 facade layer per task mapping; shared leaf DTOs in the repo's own boundary docs)",
-  "content": "src/content (T3 content layer: unit/scenario content schemas and loaders)",
-  "core_geometry": "src/core/geometry (independent leaf: spatial query runtime)",
-  "core_interfaces": "src/core/interfaces (independent leaf: abstract model interfaces/contracts)",
-  "components": "src/components (independent leaf: ECS components/DTO-like structs)",
-  "models": "src/models (independent group: replaceable default model implementations)",
-  "systems": "src/systems (independent group: Flecs system registration/tick logic)",
-  "interfaces_python": "src/interfaces/python (exempt outermost layer: nanobind Python bindings)",
-  "gpu": "src/gpu (exempt group: GPU helper runtime and experimental probes)",
-  "tools": "src/tools (exempt group: dev-time/experimental tools)",
-  "tests": "src/tests (exempt group: C++ doctest suite)",
-  "main": "src/main.cpp (exempt: ef_app standalone entry point)",
-}
-
 
 def classify_fine_group(relative_posix_path: str) -> str:
   """Classify a `src/`-relative posix path into a fine-grained group name."""
@@ -132,14 +80,6 @@ class IncludeEdge:
   to_path: str  # POSIX path relative to REPO_ROOT (resolved)
   from_group: str
   to_group: str
-
-  @property
-  def from_layer(self) -> str:
-    return COARSE_LAYER_OF_FINE.get(self.from_group, "other")
-
-  @property
-  def to_layer(self) -> str:
-    return COARSE_LAYER_OF_FINE.get(self.to_group, "other")
 
   def fingerprint(self) -> str:
     """Stable (file, line, include-text) identity used by the ratchet allowlist."""
@@ -464,26 +404,6 @@ def is_violation(edge: IncludeEdge) -> bool:
   if allowed is None:
     return True  # unclassified from-group: fail closed
   return edge.to_group not in allowed
-
-
-def coarse_matrix(edges: list[IncludeEdge]) -> dict[tuple[str, str], int]:
-  matrix: dict[tuple[str, str], int] = {}
-  for edge in edges:
-    key = (edge.from_layer, edge.to_layer)
-    matrix[key] = matrix.get(key, 0) + 1
-  return matrix
-
-
-def fine_matrix(edges: list[IncludeEdge]) -> dict[tuple[str, str], int]:
-  matrix: dict[tuple[str, str], int] = {}
-  for edge in edges:
-    key = (edge.from_group, edge.to_group)
-    matrix[key] = matrix.get(key, 0) + 1
-  return matrix
-
-
-def violations(edges: list[IncludeEdge]) -> list[IncludeEdge]:
-  return [edge for edge in edges if is_violation(edge)]
 
 
 __all__ = tuple(name for name in globals() if not name.startswith("_"))

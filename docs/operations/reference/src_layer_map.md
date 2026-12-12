@@ -311,13 +311,13 @@ Typical questions:
 
 Implementation entry points:
 
-- [python/scenario_compiler.py](../../../python/scenario_compiler.py)
-  - Compatibility shim; the main implementation has moved to `python/scenario/compiler/`.
+- [python/scenario/compiler/](../../../python/scenario/compiler/)
+  - Canonical scenario compiler package (the retired `python/scenario_compiler.py` shim has been removed).
 - [python/scenario/runtime/](../../../python/scenario/runtime)
   - Main scenario-runtime implementation. The older `python/scenario_runtime.py`
     shim is not present in the current checkout.
 - [python/testing/contracts/](../../../python/testing/contracts/)
-  - Compatibility shim; the main implementation has moved to `python/testing/contracts/`.
+  - Canonical scenario and unit contract test handlers.
 
 ## 5. The `gym_envs/` Layer
 

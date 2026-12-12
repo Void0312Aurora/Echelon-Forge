@@ -17,21 +17,16 @@ ensure_repo_imports()
 
 import ef_py # noqa: E402
 from gym_envs.scenario_loader import ScenarioLoader # noqa: E402
-import python.scenario.compiler as canonical_scenario_compiler # noqa: E402
-import python.scenario_compiler as compatibility_scenario_compiler # noqa: E402
 from python.scenario.compiler import ( # noqa: E402
-  CompiledScenario as PackagedCompiledScenario,
-)
-from python.scenario.compiler import ScenarioCompiler as PackagedScenarioCompiler # noqa: E402
-from python.scenario.compiler.waypoint_cache import ( # noqa: E402
-  _normalize_runtime_mission_command,
-)
-from python.scenario_compiler import ( # noqa: E402
+  CompiledScenario,
   DEFAULT_TERRAIN_TYPE,
   ScenarioCompiler,
   TERRAIN_TYPE_SOURCE_COMPATIBILITY,
   TERRAIN_TYPE_SOURCE_DEFAULT,
   TERRAIN_TYPE_SOURCE_EXPLICIT,
+)
+from python.scenario.compiler.waypoint_cache import ( # noqa: E402
+  _normalize_runtime_mission_command,
 )
 from python.scenario.runtime import prepare_scenario_world_layout # noqa: E402
 
@@ -213,17 +208,6 @@ def _make_geometry() -> ef_py.CompiledScenarioGeometry:
 
 
 class ScenarioCompilerTests(unittest.TestCase):
-  def test_compatibility_facade_exports_the_canonical_surface(self) -> None:
-    self.assertEqual(
-      compatibility_scenario_compiler.__all__,
-      canonical_scenario_compiler.__all__,
-    )
-    for name in canonical_scenario_compiler.__all__:
-      self.assertIs(
-        getattr(compatibility_scenario_compiler, name),
-        getattr(canonical_scenario_compiler, name),
-      )
-
   def setUp(self) -> None:
     ScenarioCompiler.clear_cache()
     fd, self._scenario_path = tempfile.mkstemp(prefix="scenario_compiler_", suffix=".json")
@@ -305,11 +289,10 @@ class ScenarioCompilerTests(unittest.TestCase):
         self.assertFalse(compiled.is_fresh())
         self.assertIsNot(compiled, ScenarioCompiler.compile_path(self._scenario_path))
 
-  def test_packaged_import_path_preserves_public_types(self) -> None:
-    compiled = PackagedScenarioCompiler.compile_path(self._scenario_path)
+  def test_canonical_package_import_returns_compiled_scenario(self) -> None:
+    compiled = ScenarioCompiler.compile_path(self._scenario_path)
 
-    self.assertIs(ScenarioCompiler, PackagedScenarioCompiler)
-    self.assertIsInstance(compiled, PackagedCompiledScenario)
+    self.assertIsInstance(compiled, CompiledScenario)
 
   def test_compile_path_rejects_non_object_root(self) -> None:
     with open(self._scenario_path, "w", encoding="utf-8") as f:

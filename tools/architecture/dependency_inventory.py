@@ -16,7 +16,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from tools.architecture import cmake_target_graph, cpp_include_graph
-from tools.architecture.graph_algorithms import strongly_connected_components
+from tools.architecture.graph_algorithms import (
+  strongly_connected_components as _strongly_connected_components,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_ROOTS = ("python", "gym_envs", "_world_model_train_impl", "tests", "tools", "examples", "scripts")
@@ -192,15 +194,15 @@ def summary(inventory: Inventory) -> dict[str, object]:
     "python_modules": len(inventory.python_modules),
     "python_import_sites": len(inventory.python_edges),
     "python_module_edges": len(python_pairs),
-    "python_multi_module_scc": strongly_connected_components(inventory.python_edges),
+    "python_multi_module_scc": _strongly_connected_components(inventory.python_edges),
     "python_package_edges": {f"{a} -> {b}": count for (a, b), count in sorted(package_edges.items())},
     "cpp_files": len(inventory.cpp_files),
     "cpp_include_sites": len(inventory.cpp_edges),
     "cpp_file_edges": len(cpp_pairs),
-    "cpp_multi_file_scc": strongly_connected_components(inventory.cpp_edges),
+    "cpp_multi_file_scc": _strongly_connected_components(inventory.cpp_edges),
     "cmake_target_link_sites": len(inventory.cmake_edges),
     "cmake_target_edges": len({(edge.source, edge.target) for edge in inventory.cmake_edges}),
-    "cmake_target_multi_target_scc": cmake_target_graph.strongly_connected_components(inventory.cmake_edges),
+    "cmake_target_multi_target_scc": _strongly_connected_components(inventory.cmake_edges),
     "unresolved_internal_python_imports": list(inventory.unresolved_python_imports),
   }
 

@@ -10,7 +10,7 @@ ensure_repo_imports()
 
 import ef_py # noqa: E402
 from python.rl.runtime.world_batch import RuntimeFacadeAdapter # noqa: E402
-from python.scenario_compiler import ScenarioCompiler # noqa: E402
+from python.scenario.compiler import ScenarioCompiler # noqa: E402
 from python.scenario.runtime import active_roster_world_entity_refs # noqa: E402
 from python.scenario.runtime import find_active_roster_member # noqa: E402
 from python.scenario.runtime import load_compiled_scenario_for_setup_target # noqa: E402
