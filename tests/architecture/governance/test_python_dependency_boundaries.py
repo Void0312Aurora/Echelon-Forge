@@ -106,16 +106,20 @@ def test_python_dependency_inventory_has_no_unresolved_internal_imports_or_cycle
   assert strongly_connected_components(inventory.python_edges) == []
 
 
-def test_scripted_opponent_has_a_scenario_owner_and_legacy_export_is_identity_preserving(
+def test_scripted_opponent_has_a_scenario_owner_and_retired_examples_shim_is_absent(
   inventory: Inventory,
 ) -> None:
-  from python.runtime_bootstrap import ensure_repo_imports
-
-  ensure_repo_imports()
-  from examples.agents import RedScriptedAgent as legacy_red_scripted_agent
+  import importlib
   from python.scenario.runtime import RedScriptedAgent as scenario_red_scripted_agent
+  from python.scenario.runtime.red_scripted_agent import (
+    RedScriptedAgent as canonical_red_scripted_agent,
+  )
 
-  assert legacy_red_scripted_agent is scenario_red_scripted_agent
+  assert scenario_red_scripted_agent is canonical_red_scripted_agent
+  with pytest.raises(ModuleNotFoundError):
+    importlib.import_module("examples.agents.red_agent")
+  assert "examples.agents" not in inventory.python_modules
+  assert "examples.agents.red_agent" not in inventory.python_modules
   assert not any(
     edge.source.startswith("gym_envs") and edge.target.startswith("examples")
     for edge in inventory.python_edges

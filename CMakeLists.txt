@@ -1375,11 +1375,6 @@ set_target_properties(ef_py PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
 # Python runtime resolves these paths from the wheel root, matching the source
 # checkout layout.
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/config" DESTINATION examples)
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/examples/__init__.py" DESTINATION examples)
-install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/agents" DESTINATION examples
-    PATTERN "__pycache__" EXCLUDE
-    PATTERN "*.pyc" EXCLUDE
-)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scenarios" DESTINATION .)
 
 # Public-contract consumer boundary. Only the explicit focused native consumer
