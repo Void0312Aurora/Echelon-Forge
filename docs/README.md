@@ -8,7 +8,7 @@ Use this index to find maintained material. Git history and the original issue o
 
 1. **[Architecture Overview](architecture/overview.md)** — C++/Python runtime topology, build targets, live architecture invariants, and layer ownership.
 2. **[Domain Maturity & Roadmap](domains/status_and_roadmap.md)** — Honest capability matrix across Air, Naval/CSG, Ground, Joint, Viz, and GPU, plus next engineering directions.
-3. **[Change maintained documentation](guides/engineering/documentation_changes.md)** and **[work with linked checkouts](guides/engineering/linked_worktrees.md)**.
+3. **[Change maintained documentation](guides/engineering/documentation_changes.md)**, **[work with linked checkouts](guides/engineering/linked_worktrees.md)**, or **[check changed source files](guides/engineering/check_changed_source.md)**.
 4. **[Architecture Standards & ADRs](architecture/standards/README.md)** — Categorized index of retained technical contracts and ADRs (`#229`, `#236`, `#237`, `#238`, `#239`, `#251`).
 
 ## Where generic engineering prose belongs

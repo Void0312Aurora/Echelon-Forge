@@ -178,6 +178,6 @@ option. Review skip reasons for optional benchmarks separately from coverage.
 
 ## 5. C++ Formatting & Code Hygiene
 
-- Run `clang-format --dry-run -Werror` on modified C++ files under `src/` before pushing.
-- Run `ruff check .` on modified Python files.
+For generic formatting and lint, see [Check changed source files](../guides/engineering/check_changed_source.md).
+
 - Prefer adding new scenario regressions as JSON contracts under `tests/contracts/` and running them with `tools/runners/run_scenario_contract.py`.

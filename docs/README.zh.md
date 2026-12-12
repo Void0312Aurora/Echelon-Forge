@@ -8,7 +8,7 @@
 
 1. **[架构总览](architecture/overview.md)** — C++/Python 运行时拓扑、CMake 目标边界、保留的硬性工程门禁与纯状态序列化编解码器说明。
 2. **[多域成熟度与路线图](domains/status_and_roadmap.md)** — 空战/飞行执行、海军/CSG、陆战/地面、联合任务、可视化与 GPU 的真实成熟度矩阵与后续研发方向。
-3. **[修改现行文档](guides/engineering/documentation_changes.zh.md)**和**[使用链接检出](guides/engineering/linked_worktrees.zh.md)**。
+3. **[修改现行文档](guides/engineering/documentation_changes.zh.md)**和**[使用链接检出](guides/engineering/linked_worktrees.zh.md)**，或**[检查改动过的源文件](guides/engineering/check_changed_source.zh.md)**。
 4. **[技术标准与 ADR 索引](architecture/standards/README.md)** — 按主题归类的现行技术契约与 ADR（`#229`、`#236`、`#237`、`#238`、`#239`、`#251`）。
 
 ## 通用工程文档的归属
