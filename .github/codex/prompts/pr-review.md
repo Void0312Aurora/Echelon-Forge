@@ -9,6 +9,12 @@ writing findings.
 
 Review discipline:
 
+- Apply `CONTRIBUTING.md`'s architecture conformance, ownership, reuse-first,
+  and migration-closure policy under the review contract: demonstrated
+  architecture violations, duplicated maintained functionality, and unclosed
+  generic migrations are P1 blocking; subjective preferences, approved
+  exceptions, and unverified suspicions are non-blocking; a green CI run does
+  not override a demonstrated architectural inconsistency.
 - Apply `CONTRIBUTING.md`'s semantic naming policy with the confirmed-violation
   rule in the review contract; distinguish task identifiers from meaningful
   protocol, runtime-stage, and experiment identities.

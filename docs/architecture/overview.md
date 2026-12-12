@@ -1,6 +1,6 @@
 # Echelon Forge — Architecture Overview (2026-12)
 
-This is the single-page living architecture reference for the maintained Echelon Forge codebase. When any historical standard or older note conflicts with the live tree, trust code, tests, and this overview first.
+This is the single-page living architecture reference for the maintained Echelon Forge codebase. Follow the [documentation authority rule](../README.md#authority-rule): live code, configurations, and execution evidence establish what the software currently does (descriptive authority), while accepted ADRs, standards, and contracts establish what implementations are expected to satisfy (normative authority); resolve mismatches explicitly rather than assuming either side silently wins.
 
 ## 1. System Topology
 

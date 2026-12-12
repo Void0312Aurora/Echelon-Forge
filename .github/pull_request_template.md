@@ -16,7 +16,10 @@ document if one exists. -->
 <!-- The shape of the solution and the key decisions. Call out anything a
 reviewer would otherwise have to reverse-engineer: new contracts or contract
 version bumps, changed invariants, touched governance boundaries
-(fail-closed paths, display/adjudication separation, engine authority). -->
+(fail-closed paths, display/adjudication separation, engine authority).
+For changes that materially affect module ownership, dependency boundaries,
+new abstractions, or generic migrations, note the owning module, reuse check,
+and migration closure (routine local changes do not need a design report). -->
 
 ## Validation
 

@@ -25,4 +25,21 @@ Git history is the archive for historical reviews, dated work packages, and reti
 
 ## Authority Rule
 
-Current code, scenarios, configs, and passing tests always outrank prose. Historical review packets retired in 2026-12 remain recoverable via `git log` / `git show <commit>:<path>`.
+Distinguish three kinds of authority rather than treating all documents and
+code as one flat hierarchy:
+
+- **Descriptive authority:** Current source code, scenarios, configurations,
+  and actual execution evidence establish what the software *currently does*.
+- **Normative authority:** Accepted architecture decisions, approved technical
+  standards, and maintained contracts establish what implementations are
+  *expected to satisfy*.
+- **Historical evidence:** Dated task reports, acceptance records, and past CI
+  results describe a specific revision or run, not current status.
+
+When descriptive and normative sources disagree, investigate whether
+implementation drift, obsolete documentation, or an approved design change
+caused the mismatch and resolve it through maintainer review. Do not silently
+edit a normative standard to bless drift, do not treat retired prose as current
+merely because it is documented, and do not treat passing tests alone as proof
+of full architectural conformance. Historical review packets retired in 2026-12
+remain recoverable via `git log` / `git show <commit>:<path>`.
