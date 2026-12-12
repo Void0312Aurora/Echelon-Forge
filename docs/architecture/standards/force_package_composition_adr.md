@@ -59,7 +59,7 @@ orders remain the authority for dynamic group changes.
 
 Compiled relationships now survive identity calculation with instance-scoped endpoints. Nested role capabilities and reused package instances are validated; frame, anchor and provenance are retained. The qualification CSG adapter binds explicit entity and assembly maps to each existing compiled group, checks group/entity/inventory metadata, and delegates a fresh fully qualified snapshot to the existing loader. Full named and mirror S0 fixtures preserve native entity positions and replay frames. CSG placement, geodesy and native materialization remain its owners. Executable command/inventory migration remains open; relationships are evidence, not granted authority.
 
-See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
+Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`, retired to Git history in PRs `#355`–`#358`) remain recoverable via `git log`. Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
 
 ## Qualification snapshot and digest ownership (Issue #294)
 

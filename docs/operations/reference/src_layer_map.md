@@ -407,9 +407,13 @@ Current mainline split:
 
 If you want to understand why the layers look this way, not just read directory README files, start with:
 
-1. [docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md](../../architecture/work/issues/system_layering_and_engine_encapsulation_plan.md)
-2. [docs/architecture/work/issues/architecture_and_performance_research_followup.md](../../architecture/work/issues/architecture_and_performance_research_followup.md)
-3. docs/plan/archive/architecture/src_layered_refactor_freeze.zh.md (`git show 3dc34673:docs/plan/archive/architecture/src_layered_refactor_freeze.zh.md`)
+1. [Architecture Overview](../../architecture/overview.md)
+2. [Simulation System Architecture Design](../../architecture/standards/simulation_system_architecture_design.md)
+3. [Architecture Standards & ADRs Index](../../architecture/standards/README.md)
+
+(Earlier planning packets `docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md`,
+`architecture_and_performance_research_followup.md`, `runtime_facade_contract_plan.md`, and
+`docs/plan/archive/architecture/src_layered_refactor_freeze.zh.md` were retired to Git history in PRs `#355`–`#358`.)
 
 These documents answer:
 
@@ -435,7 +439,7 @@ If the problem you are facing is:
 - "Why is the binding surface inconsistent?"
   - Start from `src/interfaces/python/` and `tests/runtime/`.
 - "Why is the facade contract designed this way?"
-  - Start from `src/runtime/` and the [runtime facade issue](../../architecture/work/issues/runtime_facade_contract_plan.md).
+  - Start from [src/runtime/README.md](../../../src/runtime/README.md) and [Runtime Workflow and Contract Baseline](../../architecture/standards/runtime_workflow_and_contract_baseline.md).
 - "Why is batch rollout / world-batch slow?"
   - Start from `src/core/engine/`, `python/rl/runtime/`, and `tools/diagnostics/`.
 
@@ -443,8 +447,8 @@ If the problem you are facing is:
 
 When entering the repository for the first time, read in this order:
 
-1. [README.md](../../README.md)
-2. [docs/README.md](../README.md)
+1. [AGENTS.md](../../../AGENTS.md) and [README.md](../../../README.md)
+2. [docs/README.md](../../README.md)
 3. [src/README.md](../../../src/README.md)
 4. [src/core/README.md](../../../src/core/README.md)
 5. [src/runtime/README.md](../../../src/runtime/README.md)
@@ -457,7 +461,7 @@ When entering the repository for the first time, read in this order:
 If you are mainly working on architecture or boundary questions, continue with:
 
 1. [Architecture owner](../../architecture/README.md)
-2. [docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md](../../architecture/work/issues/system_layering_and_engine_encapsulation_plan.md)
+2. [Architecture Overview](../../architecture/overview.md)
 3. [src/runtime/facade/README.md](../../../src/runtime/facade/README.md)
 4. [src/core/mission/README.md](../../../src/core/mission/README.md)
 5. [tests/architecture/runtime_facade](../../../tests/architecture/runtime_facade)

@@ -130,8 +130,8 @@ Navy service profile 拥有军种层组织与权限解释。本 Naval 参考页�
   `3.57 * (sqrt(15 m owner antenna) + sqrt(5 m target)) = 19.6 nmi` 推导
 
 自 `2026-09-29` 起，配置的 `max_range` 只是仪表量程上限。所有视距类传感器还要经过
-[大地坐标框架](../../../systems/physics/work/active/geodetic_frame/README.zh.md)
-工作包提供的共享光滑地球地平线判定：射频传感器用 4/3 等效地球，可见光与红外传感器用
+[geodesy.h](../../../../src/components/physics/geodesy.h)
+提供的共享光滑地球地平线判定：射频传感器用 4/3 等效地球，可见光与红外传感器用
 NGA Pub. No. 9 的光学折射系数，高度取传感器挂载高度与目标雷达显著高度。对 25 m 的
 SPS-67 天线和 `T-AKE-1`（雷达显著高度 7.5 m），该地平线为 31.9 km，因此约束水面探测的
 是地平线，而不是 `max_range`。
@@ -160,4 +160,4 @@ SPS-67 天线和 `T-AKE-1`（雷达显著高度 7.5 m），该地平线为 31.9 
 - [海军最小任务结构](../standards/minimal_task_structure.zh.md)
 - [海军观测合同](../standards/observation_contract.zh.md)
 - [美国海军画像](../../joint/service_profiles/standards/navy_profile.zh.md)
-- [文档对齐映射](../../../engineering/documentation/reference/document_alignment_map.zh.md)
+- [文档地图](../../../README.zh.md)

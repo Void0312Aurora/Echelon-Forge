@@ -27,32 +27,37 @@ owner and schema exist.
 
 ## Subdirectory Conventions
 
-- `contracts/`: Stable DTOs shared by facade, engine, and binding; must not contain runtime owner or engine headers.
-- `composition/`: Isolated native composition ingestion, provider catalog,
-  transaction, scope generation, typed-handle, and teardown owner.
-- `facade/`: Current maintained typed runtime facade.
-- `host/`: Non-production dark/shadow host candidate for host-bound publication,
-  replacement, state-transfer admission, generation fencing, and bounded
-  shutdown. It is not a second facade and does not authorize production caller
-  cutover.
+- `contracts/`: Stable DTOs and authority contract validators shared across facade, engine, composition, and bindings; must not pull in engine or facade headers.
+- `crypto/`: Dependency-neutral byte hashing primitives (`sha256.h`) shared by runtime owners.
+- `composition/`: Isolated host-neutral composition ingestion, provider catalog, transaction, scope generation, typed-handle, and teardown owner.
+- `providers/`: Native provider catalogs and composition-root adapters binding admitted native implementations to `ef_core`.
+- `facade/`: Current maintained typed runtime facade (`ef_facade` / `ef_facade_backend`) and isolated experimental CUDA-resident backend sources under `facade/internal/cuda_resident/`.
+- `compatibility/`: Narrow visual-observation facade compatibility helper (`runtime_facade_visual_observation.*`) compiled into the production facade-only binding slice.
+
+(The former non-production dark/shadow host tree `src/runtime/host/` was retired in PR `#356` and remains recoverable only in Git history.)
 
 ## Current Entry Points for Reading
 
 - [contracts/README.md](contracts/README.md)
+- [crypto/README.md](crypto/README.md)
 - [composition/README.md](composition/README.md)
+- [providers/README.md](providers/README.md)
 - [facade/README.md](facade/README.md)
-- [host/README.md](host/README.md)
 
 ## Current File Locations
 
 - `contracts/`
-  - `world_batch_contracts.h`, `engagement_contracts.h`, `platform_capability_contracts.h`
+  - `world_batch_contracts.h`, `engagement_contracts.h`, `platform_capability_contracts.h`, `authority/runtime_authority_contract.h`
+- `crypto/`
+  - `sha256.h`
 - `composition/`
   - `composition_json.h`, `provider_catalog.h`, `composition_runtime.h`
+- `providers/`
+  - `default_simulation_provider_catalog.h`, `default_simulation_provider_catalog.cpp`
 - `facade/`
   - `runtime_facade.h`, `runtime_facade.cpp`, `runtime_facade_types.h`
-- `host/`
-  - `runtime_host_candidate.h` and the host-bound candidate lifecycle seams.
+- `compatibility/`
+  - `runtime_facade_visual_observation.h`, `runtime_facade_visual_observation.cpp`
 
 ## Migration Notes
 

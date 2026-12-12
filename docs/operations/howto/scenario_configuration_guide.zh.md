@@ -21,7 +21,7 @@ Last verified: `2026-08-08`
 建议与下列文档配合阅读：
 
 - [操作文档总览](../README.zh.md)
-- [文档对齐映射](../../engineering/documentation/reference/document_alignment_map.zh.md)
+- [文档地图](../../README.zh.md)
 - [运行时工作流与合同基线](../../architecture/standards/runtime_workflow_and_contract_baseline.zh.md)
 
 ## 本文档负责什么

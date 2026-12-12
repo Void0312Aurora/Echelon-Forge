@@ -169,7 +169,7 @@ establish native execution, completion or comparability. The opt-in native train
 WorldBatch execution owner. Receipt-bound full Air repeat/A-B runs on a CUDA-capable GPU host remain
 a separate execution gate.
 
-See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
+Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`, retired to Git history in PRs `#355`–`#358`) remain recoverable via `git log`. Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
 
 
 ### Opt-in native training RunRecorder

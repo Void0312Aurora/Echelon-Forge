@@ -146,8 +146,8 @@ Horizon-derived configured ranges (historical rationale):
 
 Since `2026-09-29` the configured `max_range` is only an instrumented-range
 ceiling. Every line-of-sight sensor is also gated by the shared smooth-earth
-horizon of the [Geodetic Frame](../../../systems/physics/work/active/geodetic_frame/README.md)
-package: the 4/3 effective earth for radio-frequency sensors and the NGA
+horizon in [geodesy.h](../../../../src/components/physics/geodesy.h):
+the 4/3 effective earth for radio-frequency sensors and the NGA
 Pub. No. 9 optical factor for visual and infrared sensors, over the sensor's
 mount height and the target's radar-significant height. For the 25 m SPS-67
 antenna against a `T-AKE-1` (7.5 m radar-significant height) that horizon is
@@ -180,4 +180,4 @@ in scenario/task documents rather than migrating into this reference page.
 - [Naval Minimal Task Structure](../standards/minimal_task_structure.md)
 - [Naval Observation Contract](../standards/observation_contract.md)
 - [US Navy Profile](../../joint/service_profiles/standards/navy_profile.md)
-- [Document Alignment Map](../../../engineering/documentation/reference/document_alignment_map.md)
+- [Documentation Map](../../../README.md)

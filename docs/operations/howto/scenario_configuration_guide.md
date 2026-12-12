@@ -20,7 +20,7 @@ current runtime workflow.
 Read this after:
 
 - [Operations Documentation Overview](../README.md)
-- [Document Alignment Map](../../engineering/documentation/reference/document_alignment_map.md)
+- [Documentation Map](../../README.md)
 - [Runtime Workflow and Contract Baseline](../../architecture/standards/runtime_workflow_and_contract_baseline.md)
 
 ## Scope

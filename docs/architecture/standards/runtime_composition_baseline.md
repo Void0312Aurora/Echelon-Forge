@@ -18,7 +18,7 @@ Related authority:
 
 - [Simulation system architecture design](simulation_system_architecture_design.md)
 - [Runtime workflow and contract baseline](runtime_workflow_and_contract_baseline.md)
-- [Archived Cordis composition program](../work/archive/cordis_simulation_composition_kernel/README.md)
+- Archived Cordis composition program (`docs/architecture/work/archive/cordis_simulation_composition_kernel/README.md`, retired to Git history in PRs `#355`–`#358`)
 
 ## Accepted Boundary
 

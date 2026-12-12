@@ -359,7 +359,8 @@ guard 52 为 **2 failed、7 passed**：maintained binding surface 含
 `get_ground_infantry_endurance_state`、`get_ground_infantry_work_sample`、
 `has_ground_infantry_endurance`，broad-surface count 因此比 pin 多三项。该债来自 Ground change
 `b4eb9a1cc90b1f6c03630aa76505dc58b7f9fd7e`，不是本 reference slice。
-[隔离 baseline replay](../../../../artifacts/hei-preflight/guard52-baseline/comparison.json)
+隔离 baseline replay（`rfc458-hei-evidence-20261207` 补证归档中的
+`artifacts/hei-preflight/guard52-baseline/comparison.json`）
 使用 `b84d717c1737ce06543b2b88b6ac3c080695774c` 与 frozen `4401e4941…` source-only bundle，
 在同 Python 3.12.4 / pytest 7.4.3 环境均复现相同 2 failure / 7 pass；guard、helper、被解析
 binding source 三份输入 byte-identical。maintained binding TU 本轮也无 diff。Ground owner
@@ -395,7 +396,8 @@ Ground owner package 提供明确 facade/contract 和独立准入证据。
 原 header selector 选了不存在的 `bindings_runtime_contracts_platform.cpp.o`；12 份实际
 selected object dependency record 存在，两份关键 world-batch/runtime-engine 的
 `stage_node_manifest_registry.h` proof 均通过。
-`2026-12-07T08:27:50Z` 的[只读补证](../../../../artifacts/hei-preflight/hei-p3d-supplement/objects-existing.json)
+`2026-12-07T08:27:50Z` 的只读补证（`rfc458-hei-evidence-20261207` 补证归档中的
+`artifacts/hei-preflight/hei-p3d-supplement/objects-existing.json`）
 检查真实 `bindings_runtime_platform.cpp.o`，确认其 `platform_capability_contracts.h` 依赖
 存在（`ninja -t deps` rc 0）；它本就不直接 include reference admission header。不宣称额外检查
 另一 platform TU。source 保持 frozen SHA/clean，module hash 未变；没有 rebuild、benchmark

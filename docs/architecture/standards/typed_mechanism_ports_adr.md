@@ -285,7 +285,7 @@ clock/barrier and failure evidence remain prerequisites for broader admission.
 Lifecycle stays `proposed`; projections remain `qualification_only=true` and
 `executable=false`.
 
-See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
+Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`, retired to Git history in PRs `#355`–`#358`) remain recoverable via `git log`. Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.
 
 ## RFC #458: entity-scoped mechanism contracts and bounded native lowering
 

@@ -40,16 +40,26 @@ ef_py + python/scenario/{compiler,runtime}
 
 ## 子目录约定
 
+- `architecture/`
+  - 供架构验证复用的信息层与消费者分类声明（`information_layer.py`、`consumer_classification.py`）。
+- `content/`
+  - 平台蓝图、能力包与单元挂载底板辅助模块。
+- `mechanisms/`
+  - 类型化机制端口契约以及受限参考物理/空域感知/地面效应图定义。
+- `tasking_contracts/`
+  - 跨领域共享的 stdlib-first 指令、任务下达、决策运行时与故障域协议层。
 - `simulation/`
-  - Provider 协议/选择、`facade_batch`、Air 脚本场景与重放，以及显式加载的 RL `world_batch` Provider。
+  - Provider 协议/选择、`facade_batch`、Air/Joint 脚本场景与重放，以及显式加载的 RL `world_batch` Provider。
 - `scenario/`
-  - 打包后的场景编译与运行时主实现，按 `compiler/` 与 `runtime/` 子域维护。
+  - 打包后的场景编译与运行时主实现，按 `compiler/` 与 `runtime/` 子域维护（另含 `environment_substrate/` 与 `force_package*`）。
 - `rl/`
-  - Python RL 主线，含 runtime、policy_algo、tasking、planning、profile、support。
+  - Python RL 主线，含 `runtime/`（规范实现 `world_batch/vec_env.py` 与 `cooperative_world_batch_vec_env.py`）、`policy_algo/`、`tasking/`、`planning/`、`profile/`、`ground/` 与 `support/`。
 - `training/`
-  - `train.py` 主线入口复用的 CLI、bootstrap、实验目录与运行时 orchestration 支撑。
+  - `train.py` 主线入口复用的 CLI、bootstrap、实验目录、输入锁、课程与运行时 orchestration 支撑。
+- `experiment/`
+  - 实验定义契约、矩阵、已解析输入锁与报告信封。
 - `testing/`
-  - 测试运行时支撑，以及 `contracts/` 下的 contract runner 主实现。
+  - 测试运行时支撑（`suite_manifest.py`、`naval/csg_s2_acceptance.py`），以及 `contracts/` 下的 contract runner 主实现。
 - `world_model/`
   - Dreamer、replay、feature、network 等 world model 支撑。
 - `models/`
@@ -59,6 +69,8 @@ ef_py + python/scenario/{compiler,runtime}
 
 - [scenario/compiler/](scenario/compiler)
 - [scenario/runtime/](scenario/runtime)
+- [simulation/__init__.py](simulation/__init__.py)
+- [tasking_contracts/__init__.py](tasking_contracts/__init__.py)
 - [rl/__init__.py](rl/__init__.py)
 - [testing/contracts/](testing/contracts)
 - [runtime_bootstrap.py](runtime_bootstrap.py)
@@ -73,12 +85,20 @@ ef_py + python/scenario/{compiler,runtime}
 ## 当前文件落点
 
 - 根目录
+  - [angles.py](angles.py)
+    - 无上层依赖的规范角度/航向/方位辅助函数。
   - [artifact_paths.py](artifact_paths.py)
     - artifact 路径解析和 contract / eval 路径归一化。
+  - [coercion.py](coercion.py)
+    - 无上层依赖的规范标量转换辅助。
   - [env_config.py](env_config.py)
-    - 训练配置到 env 设置的解析入口。
+    - 训练配置到 env 设置的解析入口与确定性无随机化覆盖辅助。
+  - [json_value.py](json_value.py)
+    - 无上层依赖的 JSON 值校验与冻结辅助。
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)
     - mission observation 维度、字段索引、模式枚举。
+  - [runtime_bootstrap.py](runtime_bootstrap.py)
+    - 规范的 `ef_py` 构建发现与 `sys.path` 导入引导。
   - [scenario_compiler.py](scenario_compiler.py)
     - 兼容 shim；主实现已下沉到 `python/scenario/compiler/`。
   - [training_callbacks.py](training_callbacks.py)
@@ -87,16 +107,16 @@ ef_py + python/scenario/{compiler,runtime}
   - `compiler/`
     - 场景 JSON 编译、prefab 合并、route / objective / layout 预处理的主实现。
   - `runtime/`
-    - compiled scenario 到 kernel/world-batch 的运行时落地、随机化与 roster 映射主实现。
-  - `diagnostics/`
-    - 仅供低层测试和 benchmark 使用的显式 diagnostics-only raw runtime setup helper。
+    - compiled scenario 到 kernel/world-batch 的运行时落地、随机化、CSG 回放捕获/校验与 roster 映射主实现。
+  - `environment_substrate/`
+    - 地形/环境底板导入与投影辅助。
 - `rl/`
   - `control/`
     - scripted takeoff / landing / stable-flight 控制器与 wrapper。
   - `tasking/`
     - leader/tasking bridge、air/naval/ground adapter、common-core profile glue。
   - `runtime/`
-    - single-world、world-batch、leader-window、cooperative runtime 与 vec-env 适配。
+    - single-world、规范 `world_batch/vec_env.py`、leader-window、cooperative runtime 与 vec-env 适配。
   - `policy_algo/`
     - PPO adaptive KL、custom rollout buffer、policy、HMoE routing。
   - `planning/`
@@ -106,13 +126,15 @@ ef_py + python/scenario/{compiler,runtime}
   - `support/`
     - benchmark、nonfinite probe、SB3 vec-env 兼容支撑。
 - `testing/`
+  - `suite_manifest.py`
+    - 共享的 pytest 与 contract suite manifest 加载及路径解析。
   - `contracts/`
     - JSON contract 执行器主实现，按 `loader_command_chain`、`route_generator`、`unit` 等子模块维护。
+  - `naval/`
+    - 集成 CSG-S2 验收辅助。
 - `training/`
-  - `cli.py`
-    - `train.py` 入口的 argparse 参数表。
-  - `bootstrap.py`
-    - 场景/配置校验、resume 目录约定、lock、seed、torch runtime bootstrap。
+  - `cli.py`、`bootstrap.py`、`deps.py`、`action_bias.py`、`vec_env_factory.py`、`curriculum.py`、`input_lock.py`、`cooperative_policy_dispatch.py`
+    - `train.py` 入口侧编排与 bootstrap 支撑。见 [training/README.zh.md](training/README.zh.md)。
 - `world_model/`
   - `dreamer.py`, `networks.py`, `features.py`, `replay.py`, `utils.py`
     - world model 训练、网络、特征和数据集支持。

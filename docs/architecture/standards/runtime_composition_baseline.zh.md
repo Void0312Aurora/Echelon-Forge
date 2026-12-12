@@ -18,7 +18,7 @@ Last verified: `2026-12-07`（有界 RFC #458 证据更新；保留原基线范�
 
 - [仿真系统架构设计](simulation_system_architecture_design.zh.md)
 - [Runtime workflow 与 contract 基线](runtime_workflow_and_contract_baseline.zh.md)
-- [已归档 Cordis composition 计划](../work/archive/cordis_simulation_composition_kernel/README.zh.md)
+- 已归档 Cordis composition 计划（`docs/architecture/work/archive/cordis_simulation_composition_kernel/README.zh.md`，已于 PR `#355`–`#358` 归档至 Git 历史）
 
 ## 已接受边界
 

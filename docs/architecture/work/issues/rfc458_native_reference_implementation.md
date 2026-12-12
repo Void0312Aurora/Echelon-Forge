@@ -439,7 +439,8 @@ Guard 52 reported **2 failed, 7 passed**: the maintained binding surface contain
 `has_ground_infantry_endurance`, and the broad-surface count is correspondingly
 three above its pinned value. This debt originates in Ground change
 `b4eb9a1cc90b1f6c03630aa76505dc58b7f9fd7e`, not this reference slice.
-The [isolated baseline replay](../../../../artifacts/hei-preflight/guard52-baseline/comparison.json)
+The isolated baseline replay (`artifacts/hei-preflight/guard52-baseline/comparison.json`
+in the `rfc458-hei-evidence-20261207` supplement archive)
 uses source-only bundles at `b84d717c1737ce06543b2b88b6ac3c080695774c` and the frozen
 `4401e4941…` source under the same Python 3.12.4 / pytest 7.4.3 environment. Both
 reproduce the same 2 failures / 7 passes; the guard, helper and parsed binding
@@ -483,8 +484,9 @@ an explicit facade/contract and its own admission evidence.
 The original header selector asked for nonexistent
 `bindings_runtime_contracts_platform.cpp.o`; 12 actual selected object dependency
 records were present, and both critical world-batch/runtime-engine
-`stage_node_manifest_registry.h` proofs passed. The
-[read-only supplement](../../../../artifacts/hei-preflight/hei-p3d-supplement/objects-existing.json)
+`stage_node_manifest_registry.h` proofs passed. The read-only supplement
+(`artifacts/hei-preflight/hei-p3d-supplement/objects-existing.json` in the
+`rfc458-hei-evidence-20261207` supplement archive)
 at `2026-12-07T08:27:50Z` checks the real `bindings_runtime_platform.cpp.o`, whose
 dependency on `platform_capability_contracts.h` is present (`ninja -t deps` rc 0).
 It does not directly include the reference admission header. No other platform TU

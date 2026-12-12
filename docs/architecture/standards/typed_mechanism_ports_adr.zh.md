@@ -162,7 +162,7 @@ seam。第二领域评估证明了 vocabulary 组合与共享 native contract pr
 stage manifest、owner 评审的 runtime graph lowering，以及 scheduler、clock/barrier 和 failure
 证据。Lifecycle 保持 `proposed`；projection 保持 `qualification_only=true`、`executable=false`。
 
-延迟边必须声明正的延迟窗口，并将边的源节点声明为状态拥有者，且源节点的状态窗口必须覆盖该边；组合机制保留节点/边声明的最大延迟窗口。详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
+延迟边必须声明正的延迟窗口，并将边的源节点声明为状态拥有者，且源节点的状态窗口必须覆盖该边；组合机制保留节点/边声明的最大延迟窗口。历史原型资格验证记录（`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`，已于 PR `#355`–`#358` 归档至 Git 历史）可通过 `git log` 查阅。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
 
 ## RFC #458：实体作用域机制契约与有界原生 lowering
 

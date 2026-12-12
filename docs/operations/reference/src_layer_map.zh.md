@@ -403,9 +403,11 @@ SimulationKernel / WorldBatchRuntime
 
 如果你要看“为什么这样分层”，而不是只看目录 README，优先读：
 
-1. [docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md](../../architecture/work/issues/system_layering_and_engine_encapsulation_plan.md)
-2. [docs/architecture/work/issues/architecture_and_performance_research_followup.md](../../architecture/work/issues/architecture_and_performance_research_followup.md)
-3. docs/plan/archive/architecture/src_layered_refactor_freeze.zh.md (`git show 3dc34673:docs/plan/archive/architecture/src_layered_refactor_freeze.zh.md`)
+1. [架构总览](../../architecture/overview.md)
+2. [仿真系统架构设计](../../architecture/standards/simulation_system_architecture_design.zh.md)
+3. [技术标准与 ADR 索引](../../architecture/standards/README.md)
+
+（早期规划包 `docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md`、`architecture_and_performance_research_followup.md`、`runtime_facade_contract_plan.md` 与 `docs/plan/archive/architecture/src_layered_refactor_freeze.zh.md` 已于 PR `#355`–`#358` 归档至 Git 历史。）
 
 这些文档回答的是：
 
@@ -431,7 +433,7 @@ SimulationKernel / WorldBatchRuntime
 - “binding surface 为什么不一致”
   - 从 `src/interfaces/python/` 和 `tests/runtime/` 开始。
 - “facade contract 为什么这样设计”
-  - 从 `src/runtime/` 和 [runtime facade issue](../../architecture/work/issues/runtime_facade_contract_plan.md) 开始。
+  - 从 [src/runtime/README.zh.md](../../../src/runtime/README.zh.md) 和 [运行时工作流与契约基线](../../architecture/standards/runtime_workflow_and_contract_baseline.zh.md) 开始。
 - “批量 rollout / world-batch 为什么慢”
   - 从 `src/core/engine/`、`python/rl/runtime/`、`tools/diagnostics/` 开始。
 
@@ -439,21 +441,21 @@ SimulationKernel / WorldBatchRuntime
 
 第一次进仓库，建议按这个顺序读：
 
-1. [README.md](../../README.md)
-2. [docs/README.md](../README.md)
-3. [src/README.md](../../../src/README.md)
+1. [AGENTS.md](../../../AGENTS.md) 与 [README.zh.md](../../../README.zh.md)
+2. [docs/README.zh.md](../../README.zh.md)
+3. [src/README.zh.md](../../../src/README.zh.md)
 4. [src/core/README.md](../../../src/core/README.md)
-5. [src/runtime/README.md](../../../src/runtime/README.md)
+5. [src/runtime/README.zh.md](../../../src/runtime/README.zh.md)
 6. [src/interfaces/python/README.md](../../../src/interfaces/python/README.md)
-7. [python/README.md](../../../python/README.md)
-8. [gym_envs/README.md](../../../gym_envs/README.md)
-9. [tests/README.md](../../../tests/README.md)
-10. [tools/README.md](../../../tools/README.md)
+7. [python/README.zh.md](../../../python/README.zh.md)
+8. [gym_envs/README.zh.md](../../../gym_envs/README.zh.md)
+9. [tests/README.zh.md](../../../tests/README.zh.md)
+10. [tools/README.zh.md](../../../tools/README.zh.md)
 
 如果主要做架构 / 边界工作，再继续读：
 
 1. [Architecture owner](../../architecture/README.zh.md)
-2. [docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md](../../architecture/work/issues/system_layering_and_engine_encapsulation_plan.md)
+2. [架构总览](../../architecture/overview.md)
 3. [src/runtime/facade/README.md](../../../src/runtime/facade/README.md)
 4. [src/core/mission/README.md](../../../src/core/mission/README.md)
 5. [tests/architecture/runtime_facade](../../../tests/architecture/runtime_facade)

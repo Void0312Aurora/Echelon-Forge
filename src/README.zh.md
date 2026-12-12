@@ -63,8 +63,11 @@ gpu
 - [core/mission/episode/README.md](core/mission/episode/README.md)
 - [core/mission/episode/detail/README.md](core/mission/episode/detail/README.md)
 - [runtime/README.md](runtime/README.md)
+- [runtime/composition/README.zh.md](runtime/composition/README.zh.md)
 - [runtime/contracts/README.md](runtime/contracts/README.md)
+- [runtime/crypto/README.md](runtime/crypto/README.md)
 - [runtime/facade/README.md](runtime/facade/README.md)
+- [runtime/providers/README.zh.md](runtime/providers/README.zh.md)
 - [models/README.md](models/README.md)
 - [models/domains/README.md](models/domains/README.md)
 - [models/core/README.md](models/core/README.md)
@@ -79,7 +82,7 @@ gpu
 
 ## CMake 分组
 
-`ef_core` 已不再是唯一的维护链接单元：`content/` 编译进独立的 `ef_content` 静态库（由 `ef_core` 单向链接），`runtime/facade` 编译进独立的 `ef_facade` 静态库（自上而下单向链接 `ef_core`）。`CMakeLists.txt` 中其余源码仍按未来构建目标边界分组：
+`ef_core` 已不再是唯一的维护链接单元：`content/` 编译进 `ef_content`，`runtime/composition/` 编译进 `ef_composition`，`include/echelon_forge/runtime_contracts/` 与 `src/runtime/contracts/public/` 编译进 `ef_runtime_contracts`，`src/runtime/contracts/authority/` 编译进 `ef_runtime_authority_contracts`，`runtime/facade/` 编译进 `ef_facade` / `ef_facade_backend`（同级 `packages/cordis-runtime/` 承载 Cordis 生产端包）。`CMakeLists.txt` 中的源码按显式目标边界分组：
 
 - `EF_CORE_ENGINE_SOURCES`
 - `EF_CORE_GEOMETRY_SOURCES`
@@ -87,12 +90,18 @@ gpu
 - `EF_CORE_MISSION_EPISODE_SOURCES`
 - `EF_CORE_MISSION_EPISODE_DETAIL_SOURCES`
 - `EF_CORE_MISSION_SOURCES`
+- `EF_CORE_SOURCES`
+- `EF_RUNTIME_CONTRACTS_SOURCES`
+- `EF_COMPOSITION_SOURCES`
 - `EF_RUNTIME_FACADE_SOURCES`
 - `EF_MODEL_DEFAULT_SOURCES`
 - `EF_CONTENT_SOURCES`
 - `EF_PYTHON_BINDING_SOURCES`
+- `EF_PYTHON_DIAGNOSTICS_BINDING_SOURCES`
 - `EF_GPU_MAINTAINED_HELPER_SOURCES`
 - `EF_GPU_EXPERIMENT_SOURCES`
+- `EF_CUDA_RESIDENT_BACKEND_SOURCES`
+- `EF_TEST_SOURCES`
 
 新增源码应先归入明确的源码分组；不要直接把 `src/...` 文件追加到 `add_library(ef_core)`、`add_library(ef_content)`、`add_library(ef_facade)` 或 `nanobind_add_module(ef_py)`。
 

@@ -34,9 +34,8 @@ git -C D:\workshop\Research\Echelon-Forge worktree add .worktrees/<name> -b <bra
 `C:\Users\<user>\.codex\visualizations\<date>\<uuid>\`。后者不但跨卷，还带来 101 字符
 前缀——仅此一项就让 419 个已跟踪文件越过 Windows 路径上限。
 
-`tools/maintenance/audit_worktrees.py` 会报出任何不在主仓库根或 `.worktrees/` 下的
-worktree。真正的例外用 `--allow-path` 显式传入；白名单默认为空，因此每次使用例外都
-必须被论证。
+日常通过 `git worktree list` 复查，除非存在明确临时理由，所有链接 worktree 均应位于
+`.worktrees/` 下。
 
 ### 名字长度也是预算的一部分
 
@@ -89,10 +88,8 @@ git -C D:\workshop\Research\Echelon-Forge worktree prune
 
 **已跟踪的仓库相对路径不得超过 200 字符。**
 
-该预算由 `tests/architecture/governance/test_path_length_budget.py` 以棘轮方式针对
-`tests/architecture/governance/path_length_baseline.json` 执行。已超限的路径在基线中
-获得豁免，新增的则被拒绝。从基线中移除条目永远允许，路径缩短后主动裁剪基线值得
-鼓励。预算不会为了容纳新文件而放宽。
+编写与评审时须将新增已跟踪路径控制在 200 字符预算内，并在修改旧路径时顺势缩短超限
+路径（早期的路径长度棘轮元测试与基线 JSON 已在 `#494` 验证系统简化中退役）。
 
 预算落在相对路径上，因为那是仓库能控制的部分。真正失败的是绝对路径，而绝对路径
 取决于检出位置：
@@ -202,21 +199,18 @@ git config --global --add safe.directory "D:/workshop/Research/Echelon-Forge/.wo
 堵墙；这条抑制是按用户生效的，不会随仓库传播；而且每废弃一棵 worktree 就会在全局
 配置里积一条陈旧条目。只有在你即将删除某棵树、仅需读一下它时才用它。
 
-## 审计命令
+## 快速排查命令
 
 ```powershell
-# worktree 位置、status 可达性与未跟踪残留。
-python tools/maintenance/audit_worktrees.py
-python tools/maintenance/audit_worktrees.py --format json
+# 查看 worktree 放置位置与分支清单。
+git worktree list
 
-# 相对路径预算棘轮。
-python -m pytest tests/architecture/governance/test_path_length_budget.py
+# 检查最长的已跟踪仓库相对路径（对照 200 字符预算）。
+git ls-files | Sort-Object Length -Descending | Select-Object -First 10 | ForEach-Object { "$($_.Length) $_" }
 ```
 
-`audit_worktrees.py` 是只读的：它只报告并以非零退出，绝不创建、移动、prune 或修复
-任何东西。它的 status 探测会用 `git -c safe.directory=*` 重试一次，好让属主异常的
-worktree 被记为 finding 而不是中断整个审计；finding 中记录的是普通会话真正看到的
-报错。
+如果链接 worktree 在普通会话中报 `dubious ownership`，请使用 `Get-Acl` 核实目录属主，
+并按上文提权 shell 手册修复。
 
 ## 复核触发条件
 
