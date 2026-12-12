@@ -131,6 +131,7 @@ Run narrower targeted tests when your change only touches a maintained slice.
 
 - English `.md` is canonical; maintain Chinese `.zh.md` companions where supported. Keep each prose body in one language where practical, with matching semantics rather than literal translation.
 - Use the [documentation index](docs/README.md) for type-first placement and the distinction between normative, descriptive, and historical authority.
+- Use source-local READMEs for orientation and links, not duplicate standards or long procedures.
 - Update affected living docs in the same change or migration stack. For moves and removals, follow the [documentation changes guide](docs/guides/engineering/documentation_changes.md).
 
 ## Licensing Status

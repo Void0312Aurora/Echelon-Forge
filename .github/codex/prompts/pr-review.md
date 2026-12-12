@@ -12,6 +12,10 @@ Review discipline:
 - Apply `CONTRIBUTING.md`'s semantic naming policy with the confirmed-violation
   rule in the review contract; distinguish task identifiers from meaningful
   protocol, runtime-stage, and experiment identities.
+- For documentation changes, use `docs/README.md` to check authority and
+  canonical placement. Check sustained accuracy, affected links and readers
+  of renamed or removed paths. Do not turn routine changes into a new report
+  or checklist requirement.
 - Only report high-confidence issues. Avoid style-only comments, broad
   refactors, speculative suggestions, and duplicate findings.
 - If prior review context is provided, read it first. Do not re-raise

@@ -22,7 +22,8 @@ version bumps, changed invariants, touched governance boundaries
 
 <!-- Test evidence: suites run and their results, new tests added and what
 they pin, manual/live verification performed. "CI will tell us" is not
-validation. -->
+validation. For substantive documentation changes, note affected links,
+examples or procedures actually checked and any checks not run. -->
 
 ## Risks and residual items
 
