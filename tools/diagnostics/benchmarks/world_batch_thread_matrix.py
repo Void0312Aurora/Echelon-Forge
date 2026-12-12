@@ -26,7 +26,7 @@ from python.runtime_bootstrap import configure_sim_log_level, ensure_repo_import
 REPO_ROOT = ensure_repo_imports()
 os.chdir(REPO_ROOT)
 
-from tools.diagnostics.common import write_json_output  # noqa: E402
+from tools.io_utils import write_json_output  # noqa: E402
 
 
 def _parse_int_list(raw: str, *, name: str) -> list[int]:

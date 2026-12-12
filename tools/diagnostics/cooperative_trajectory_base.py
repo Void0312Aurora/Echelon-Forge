@@ -37,11 +37,6 @@ CLEARANCE_LABELS = {
 SLOT_COLORS = ["#2563eb", "#d97706", "#16a34a", "#dc2626"]
 
 
-# Re-exported for diagnose_cooperative_trajectory; implementation lives in
-# tools.diagnostics.common (identical behavior, previously duplicated).
-from tools.diagnostics.common import load_json_config as load_json_config  # noqa: E402
-
-
 def load_policy_cpu(model_path: str, algo: str):
     return load_execution_policy(
         model_path,

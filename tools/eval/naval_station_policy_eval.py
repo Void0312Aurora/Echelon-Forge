@@ -37,8 +37,8 @@ from python.tasking_contracts.common.decision_runtime import (
 from python.simulation import create_cooperative_backend
 from python.training.bootstrap import validate_declared_training_entry_env_surface, validate_declared_training_entry_paths
 from python.experiment.report_envelope import add_report_envelope_arg, apply_report_envelope
-from tools.diagnostics.common import add_json_out_arg, add_model_load_args, add_probe_run_args
-from tools.eval.sb3_eval_base import load_json_config, write_json_output
+from tools.cli_args import add_json_out_arg, add_model_load_args, add_probe_run_args
+from tools.io_utils import load_json_config, write_json_output
 
 _TOOL_ID = "tools.eval.naval_station_policy_eval"
 

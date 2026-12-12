@@ -28,13 +28,16 @@ from python.rl.policy_algo.grouped_stopping import (  # noqa: E402
     GroupedStoppingEvidence,
     compute_grouped_stopping_loss,
 )
-from tools.diagnostics.common import (  # noqa: E402
-    EpisodeStepTransition,
+from tools.cli_args import (  # noqa: E402
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
+)
+from tools.diagnostics.common import (  # noqa: E402
+    EpisodeStepTransition,
     collect_episode_steps,
 )
+from tools.io_utils import load_json_config  # noqa: E402
 from tools.diagnostics.event_credit_head.offline_fit import (  # noqa: E402
     _concat_obs,
     _finite_float,
@@ -47,7 +50,7 @@ from tools.diagnostics.event_credit_head.offline_fit import (  # noqa: E402
     _to_serializable,
 )
 from tools.diagnostics.air_combat_weapon_employment_process_probe import _build_env  # noqa: E402
-from tools.eval.sb3_eval_base import load_json_config, load_sb3_policy  # noqa: E402
+from python.rl.policy_checkpoint import load_sb3_policy  # noqa: E402
 
 
 DEFAULT_SCENARIO = resolve_repo_path(

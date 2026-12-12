@@ -16,7 +16,7 @@ if _REPO_ROOT_HINT not in sys.path:
     sys.path.insert(0, _REPO_ROOT_HINT)
 
 from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
-from tools.diagnostics.common import write_json_output
+from tools.io_utils import write_json_output
 
 REPO_ROOT = ensure_repo_imports()
 os.chdir(REPO_ROOT)

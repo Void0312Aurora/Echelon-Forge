@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 
-from tools.diagnostics.common import build_mode_dispatch_parser, dispatch_mode_module
+from tools.cli_args import build_mode_dispatch_parser, dispatch_mode_module
 from tools.diagnostics.flight_trajectory import runway_drift_sweep, takeoff_to_landing
 
 

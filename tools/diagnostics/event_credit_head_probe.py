@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from tools.diagnostics.common import (
+from tools.cli_args import (
     build_mode_dispatch_parser,
     extract_mode,
     strip_mode_args,

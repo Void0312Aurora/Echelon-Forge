@@ -17,9 +17,11 @@ if _REPO_ROOT_HINT not in sys.path:
     sys.path.insert(0, _REPO_ROOT_HINT)
 from python.runtime_bootstrap import configure_sim_log_level, ensure_repo_imports  # noqa: E402
 
-from tools.diagnostics.common import (  # noqa: E402
+from tools.cli_args import (  # noqa: E402
     add_model_load_args,
     add_probe_run_args,
+)
+from tools.diagnostics.common import (  # noqa: E402
     average_timing_sums,
     merge_timing_sums,
 )

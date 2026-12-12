@@ -35,14 +35,17 @@ from python.rl.policy_algo.first_event_projection import (  # noqa: E402
     project_air_combat_c2_roe_legal_open_observations,
 )
 from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO  # noqa: E402
-from tools.diagnostics.common import (  # noqa: E402
-    EpisodeEnd,
-    EpisodeStepTransition,
+from tools.cli_args import (  # noqa: E402
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
+)
+from tools.diagnostics.common import (  # noqa: E402
+    EpisodeEnd,
+    EpisodeStepTransition,
     collect_episode_steps,
 )
+from tools.io_utils import load_json_config  # noqa: E402
 from tools.diagnostics.event_credit_head.offline_fit import (  # noqa: E402
     DEFAULT_MODEL,
     DEFAULT_SCENARIO,
@@ -62,7 +65,7 @@ from tools.diagnostics.event_credit_head.offline_fit import (  # noqa: E402
     evaluate_label_summary,
 )
 from tools.diagnostics.air_combat_weapon_employment_process_probe import _build_env  # noqa: E402
-from tools.eval.sb3_eval_base import load_json_config, load_sb3_policy  # noqa: E402
+from python.rl.policy_checkpoint import load_sb3_policy  # noqa: E402
 
 
 PARAM_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (

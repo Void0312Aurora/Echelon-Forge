@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from typing import Any
@@ -22,16 +21,10 @@ from python.env_config import (
     resolve_env_settings,
 )
 from python.mission_obs_taxonomy import BASE_MISSION_OBS_MODES, COOPERATIVE_MISSION_OBS_MODES, NAVAL_MISSION_OBS_MODES
-from python.rl.policy_checkpoint import load_sb3_policy
-# load_json_config / write_json_output are re-exported for the eval entry
-# points that import them from here; the implementations live in
-# tools.diagnostics.common (identical behavior, previously duplicated).
-from tools.diagnostics.common import (
+from tools.cli_args import (
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
-    load_json_config as load_json_config,
-    write_json_output as write_json_output,
 )
 
 

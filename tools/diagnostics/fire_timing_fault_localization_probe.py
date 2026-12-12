@@ -14,7 +14,7 @@ if _REPO_ROOT_HINT not in sys.path:
 from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
-from tools.diagnostics.common import build_mode_dispatch_parser, dispatch_mode_module
+from tools.cli_args import build_mode_dispatch_parser, dispatch_mode_module
 from tools.diagnostics.fire_timing_fault_localization import (
     chain_breakpoint,
     learnability_audit,

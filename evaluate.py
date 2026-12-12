@@ -10,11 +10,11 @@ configure_repo_imports()
 
 import numpy as np
 
-from python.env_config import resolve_env_settings
+from python.env_config import ACTION_MODES, resolve_env_settings
+from python.mission_obs_taxonomy import MISSION_OBS_MODE_NAMES
 from python.rl.policy_checkpoint import load_sb3_policy
-from python.training.cli import ACTION_MODE_CHOICES, MISSION_OBS_MODE_CHOICES
 from python.rl.control.wrappers import get_action_wrapper_spec
-from tools.diagnostics.common import add_model_load_args, add_probe_run_args
+from tools.cli_args import add_model_load_args, add_probe_run_args
 
 
 def _build_evaluation_env(
@@ -83,7 +83,7 @@ def main() -> int:
         "--mission_obs_mode",
         type=str,
         default=None,
-        choices=MISSION_OBS_MODE_CHOICES,
+        choices=list(MISSION_OBS_MODE_NAMES),
         help="Mission observation format (defaults to train_config env settings).",
     )
     parser.add_argument(
@@ -102,7 +102,7 @@ def main() -> int:
         "--action_mode",
         type=str,
         default=None,
-        choices=ACTION_MODE_CHOICES,
+        choices=list(ACTION_MODES),
         help="Action space mode (defaults to train_config env settings).",
     )
     add_model_load_args(
