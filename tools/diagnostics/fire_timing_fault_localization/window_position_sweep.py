@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import os
@@ -22,14 +21,16 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from tools.diagnostics.common import (
+from tools.cli_args import (
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
+)
+from tools.diagnostics.common import (
     finite_float,
     mean_finite,
-    write_json_output,
 )
+from tools.io_utils import write_csv_rows, write_json_output
 from tools.diagnostics import air_combat_weapon_employment_process_probe as process_probe  # noqa: E402
 from tools.diagnostics import lethality_chain_contract as chain_contract  # noqa: E402
 
@@ -1742,19 +1743,7 @@ def _json_safe(value: Any) -> Any:
     return value
 
 def write_csv(path: str, rows: list[dict[str, Any]]) -> None:
-    if not rows:
-        return
-    out_path = os.path.abspath(path)
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    fieldnames: list[str] = []
-    for row in rows:
-        for key in row.keys():
-            if key not in fieldnames:
-                fieldnames.append(key)
-    with open(out_path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
+    write_csv_rows(path, rows)
 
 def render_plot(path: str, payload: dict[str, Any]) -> None:
     try:

@@ -20,14 +20,16 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from tools.diagnostics.common import (
+from tools.cli_args import (
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
+)
+from tools.diagnostics.common import (
     finite_float,
     mean_finite,
-    write_json_output,
 )
+from tools.io_utils import write_json_output
 from tools.diagnostics import air_combat_weapon_employment_process_probe as process_probe  # noqa: E402
 
 DEFAULT_SCENARIO = resolve_repo_path(

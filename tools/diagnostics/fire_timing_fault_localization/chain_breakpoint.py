@@ -21,11 +21,12 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 ensure_repo_imports()
 
 from python.rl.policy_algo.model_contracts import FaultLocalizationResult, FaultStage  # noqa: E402
-from tools.diagnostics.common import (  # noqa: E402
+from tools.cli_args import (  # noqa: E402
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
 )
+from tools.io_utils import load_json_config  # noqa: E402
 from tools.diagnostics.fire_timing_fault_localization.real_update import (  # noqa: E402
     DEFAULT_SCENARIO,
     DEFAULT_TRAIN_CONFIG,
@@ -33,7 +34,7 @@ from tools.diagnostics.fire_timing_fault_localization.real_update import (  # no
     _to_serializable,
     collect_real_batch,
 )
-from tools.eval.sb3_eval_base import load_json_config, load_sb3_policy  # noqa: E402
+from python.rl.policy_checkpoint import load_sb3_policy  # noqa: E402
 
 
 DEFAULT_MODEL = resolve_repo_path(

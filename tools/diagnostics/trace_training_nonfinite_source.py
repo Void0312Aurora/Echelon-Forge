@@ -24,7 +24,7 @@ from python.runtime_bootstrap import configure_repo_imports, configure_sim_log_l
 REPO_ROOT = configure_repo_imports(require_local=False)
 os.chdir(REPO_ROOT)
 
-from tools.diagnostics.common import add_model_load_args, add_probe_run_args
+from tools.cli_args import add_model_load_args, add_probe_run_args
 
 if TYPE_CHECKING:
     import torch as th

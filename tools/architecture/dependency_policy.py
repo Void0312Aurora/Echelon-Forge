@@ -51,11 +51,15 @@ _PREFIX_ROLES = (
   ("python.env_config", "shared"),
   ("python.runtime_bootstrap", "shared"),
   ("tests", "external"),
+  ("tools.cli_args", "tool_shared"),
+  ("tools.io_utils", "tool_shared"),
+  ("tools.eval", "tool_eval"),
+  ("evaluate", "tool_eval"),
+  ("tools.diagnostics", "tool_diagnostics"),
   ("tools", "external"),
   ("examples", "external"),
   ("scripts", "external"),
   ("train", "external"),
-  ("evaluate", "external"),
   ("world_model_train", "external"),
 )
 
@@ -68,8 +72,11 @@ ALLOWED_TARGETS = {
   "policy": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "compatibility"}),
   "runtime_adapter": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "compatibility"}),
   "orchestration": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility"}),
-  "test_support": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "external"}),
-  "external": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "external"}),
+  "tool_shared": frozenset({"tool_shared"}),
+  "tool_eval": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_eval", "external"}),
+  "tool_diagnostics": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_diagnostics", "external"}),
+  "test_support": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "external"}),
+  "external": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "external"}),
 }
 
 

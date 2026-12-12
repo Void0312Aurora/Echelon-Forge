@@ -31,7 +31,8 @@ from python.runtime_bootstrap import configure_repo_imports, ensure_repo_imports
 REPO_ROOT = configure_repo_imports(require_local=False)
 os.chdir(REPO_ROOT)
 
-from tools.diagnostics.common import add_model_load_args, add_probe_run_args, load_json_config
+from tools.cli_args import add_model_load_args, add_probe_run_args
+from tools.io_utils import load_json_config
 
 
 TASK_TAKEOFF = "takeoff"

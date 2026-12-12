@@ -14,9 +14,9 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
+from python.rl.policy_checkpoint import load_sb3_policy  # noqa: E402
 from tools.eval.policy_execution_eval import _build_single_env # noqa: E402
 from tools.eval.naval_station_policy_eval import run_baseline_eval, run_offstation_command_probe # noqa: E402
-from tools.eval.sb3_eval_base import load_sb3_policy # noqa: E402
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

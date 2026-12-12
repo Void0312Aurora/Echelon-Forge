@@ -20,12 +20,13 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 ensure_repo_imports()
 
 from python.simulation import create_single_backend, resolve_execution_wrapper_spec
-from tools.eval.sb3_eval_base import load_json_config, load_sb3_policy
-from tools.diagnostics.common import (
+from python.rl.policy_checkpoint import load_sb3_policy
+from tools.cli_args import (
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
 )
+from tools.io_utils import load_json_config
 from tools.diagnostics._air_combat_weapon_employment_process_probe_impl.schema import (
     FIRE_MASK_COMPONENT_NAMES,
     ACTION_SIGNAL_NAMES,

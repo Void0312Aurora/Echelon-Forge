@@ -21,14 +21,17 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from tools.diagnostics.common import (
-    EpisodeStepTransition,
+from tools.cli_args import (
     add_json_out_arg,
     add_model_load_args,
     add_probe_run_args,
+)
+from tools.diagnostics.common import (
+    EpisodeStepTransition,
     collect_episode_steps,
     finite_float,
 )
+from tools.io_utils import load_json_config
 
 # Compatibility re-export for real_update / online_update callers.
 _finite_float = finite_float
@@ -49,7 +52,7 @@ from python.rl.policy_algo.first_event_hazard import (
 )
 from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
 from tools.diagnostics.air_combat_weapon_employment_process_probe import _base_action, _base_env, _build_env
-from tools.eval.sb3_eval_base import load_json_config, load_sb3_policy
+from python.rl.policy_checkpoint import load_sb3_policy
 
 DEFAULT_SCENARIO = resolve_repo_path(
     "scenarios",

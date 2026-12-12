@@ -37,7 +37,7 @@ from python.runtime_bootstrap import configure_repo_imports, ensure_repo_imports
 
 BASE_DIR = configure_repo_imports(require_local=False)
 
-from tools.diagnostics.common import add_model_load_args, add_probe_run_args
+from tools.cli_args import add_model_load_args, add_probe_run_args
 
 
 def _finite_json(value: Any) -> Any:

@@ -160,6 +160,38 @@ def test_unowned_python_package_is_rejected_as_unclassified(inventory: Inventory
   )
 
 
+@pytest.mark.parametrize(
+  ("source", "target", "path"),
+  [
+    ("evaluate", "tools.diagnostics.common", "evaluate.py"),
+    ("tools.eval.eval_utils", "tools.diagnostics.common", "tools/eval/eval_utils.py"),
+    ("tools.diagnostics.leader_perf_probe", "tools.eval.sb3_eval_base", "tools/diagnostics/leader_perf_probe.py"),
+    ("tools.cli_args", "tools.diagnostics.common", "tools/cli_args.py"),
+    ("tools.io_utils", "python.env_config", "tools/io_utils.py"),
+  ],
+)
+def test_tool_shared_eval_and_diagnostics_boundaries_reject_cross_dependencies(
+  inventory: Inventory,
+  source: str,
+  target: str,
+  path: str,
+) -> None:
+  injected = DependencyEdge("python_import", source, target, path, 1)
+  changed = Inventory(
+    inventory.python_modules,
+    (*inventory.python_edges, injected),
+    inventory.cpp_files,
+    inventory.cpp_edges,
+    inventory.cmake_edges,
+    inventory.unresolved_python_imports,
+  )
+
+  assert any(
+    finding.code == "new_forbidden_edge" and finding.source == source and finding.target == target
+    for finding in check_python_policy(changed, load_transitions())
+  )
+
+
 def test_transition_growth_is_rejected(inventory: Inventory) -> None:
   transitions = load_transitions()
   synthetic_transition = False

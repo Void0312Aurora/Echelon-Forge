@@ -18,19 +18,19 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
+from python.rl.policy_checkpoint import load_sb3_policy
 from python.simulation import (
     create_cooperative_backend,
     create_single_execution_runtime,
     resolve_execution_wrapper_spec,
 )
+from tools.cli_args import extract_mode
 from tools.eval.eval_utils import format_stats
 from tools.eval.sb3_eval_base import (
     add_common_sb3_eval_args,
-    load_json_config,
-    load_sb3_policy,
     make_env_settings,
-    write_json_output,
 )
+from tools.io_utils import load_json_config, write_json_output
 from python.training.cooperative_policy_dispatch import (
     CooperativeRouteLayout,
     CooperativeRoutePolicyDispatcher,
@@ -534,17 +534,6 @@ def _run_cooperative_eval(args: argparse.Namespace) -> int:
         env.close()
 
 
-def _extract_mode(argv: list[str]) -> str | None:
-    for idx, arg in enumerate(argv):
-        if arg == "--mode" and idx + 1 < len(argv):
-            mode = str(argv[idx + 1]).strip().lower()
-            return mode if mode in VALID_MODES else None
-        if arg.startswith("--mode="):
-            mode = str(arg.split("=", 1)[1]).strip().lower()
-            return mode if mode in VALID_MODES else None
-    return None
-
-
 def _build_mode_parser(mode: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Evaluate single-agent and cooperative learned execution policies.")
     parser.add_argument("--mode", default=mode, choices=sorted(VALID_MODES), help="Evaluation mode.")
@@ -583,7 +572,7 @@ def _build_mode_parser(mode: str) -> argparse.ArgumentParser:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     argv = list(sys.argv[1:] if argv is None else argv)
-    mode = _extract_mode(argv)
+    mode = extract_mode(argv, valid_modes=VALID_MODES, default=None, case_insensitive=True)
     if mode is None:
         parser = argparse.ArgumentParser(description="Evaluate single-agent and cooperative learned execution policies.")
         parser.add_argument("--mode", required=True, choices=sorted(VALID_MODES), help="Evaluation mode.")

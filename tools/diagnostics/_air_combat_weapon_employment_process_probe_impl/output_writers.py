@@ -2,28 +2,15 @@
 
 from __future__ import annotations
 
-import csv
 import os
 from typing import Any
 
-from tools.diagnostics.common import write_json_output
+from tools.io_utils import write_csv_rows, write_json_output
 
 import numpy as np
 
 def write_csv(path: str, rows: list[dict[str, Any]]) -> None:
-    if not rows:
-        return
-    out_path = os.path.abspath(path)
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    fieldnames: list[str] = []
-    for row in rows:
-        for key in row.keys():
-            if key not in fieldnames:
-                fieldnames.append(key)
-    with open(out_path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
+    write_csv_rows(path, rows)
 
 def write_json(path: str, payload: dict[str, Any]) -> None:
     write_json_output(path, payload, skip_empty_path=False)

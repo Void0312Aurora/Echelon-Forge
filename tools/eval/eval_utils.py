@@ -7,7 +7,7 @@ import numpy as np
 from python.angles import wrap_signed_deg
 from python.env_config import ACTION_MODES, no_randomization_overrides
 from python.runtime_bootstrap import ensure_repo_imports
-from tools.diagnostics.common import add_probe_run_args
+from tools.cli_args import add_probe_run_args
 
 
 ACTION_MODE_CHOICES = tuple(ACTION_MODES)

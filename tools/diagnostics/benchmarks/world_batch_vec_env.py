@@ -35,8 +35,8 @@ from tools.diagnostics.common import (  # noqa: E402
     gpu_device_info_dict,
     merge_timing_sums,
     visual_runtime_stats_dict,
-    write_json_output,
 )
+from tools.io_utils import write_json_output  # noqa: E402
 
 
 def _time_reset(vec_env, *, iters: int, seed_base: int) -> tuple[float, dict[str, float]]:
