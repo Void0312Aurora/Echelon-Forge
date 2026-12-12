@@ -27,7 +27,7 @@ Its positioning is not to replace the algorithm, policy, or vec-env logic in `py
 - [deps.py](deps.py)
   - Lazy loader for the heavyweight SB3/torch/policy/vec-env imports used by the training entry, plus `get_policy_kwargs`.
 - [action_bias.py](action_bias.py)
-  - Safe action-head bias initialization (`apply_safe_action_bias`, `apply_leader_action_bias`, `infer_full_action_safe_defaults`) and HMoE shared-head bootstrap (`maybe_initialize_hmoe_from_shared`). `train.py` re-exports these names for historical `from train import ...` callers.
+  - Safe action-head bias initialization (`apply_safe_action_bias`, `apply_leader_action_bias`, `infer_full_action_safe_defaults`) and HMoE shared-head bootstrap (`maybe_initialize_hmoe_from_shared`). Callers should import these helpers directly from `python.training.action_bias` rather than `train.py`.
 - [vec_env_factory.py](vec_env_factory.py)
   - Vec-env backend selection (`resolve_vec_env_spec`) and per-agent-layer vec-env construction/runtime-summary printing for `train.py`.
 

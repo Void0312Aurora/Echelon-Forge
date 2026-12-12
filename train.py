@@ -1,13 +1,10 @@
-"""Universal training entrypoint (thin orchestration).
+"""Universal training CLI entrypoint (thin orchestration).
 
 Implementation lives in `python/training/`:
 - `python.training.bootstrap`: config/scenario validation, run layout, seeding
 - `python.training.deps`: lazy torch/SB3/policy dependency loading
 - `python.training.action_bias`: initial action-head bias helpers
 - `python.training.vec_env_factory`: vec-env backend selection and construction
-
-The module-level names re-exported below are a compatibility surface for
-existing callers (tests and diagnostics tools import them from `train`).
 """
 
 from __future__ import annotations
@@ -15,45 +12,40 @@ from __future__ import annotations
 import argparse
 import math
 import os
-import sys
 
 from python.runtime_bootstrap import configure_repo_imports
 
 
 configure_repo_imports()
 
-from python.training import (
+from python.training import (  # noqa: E402
     build_train_arg_parser,
     prepare_training_bootstrap,
     print_training_bootstrap_summary,
     warn_execution_visual_rollout_memory,
 )
-from python.training.action_bias import (
+from python.training.action_bias import (  # noqa: E402
     apply_leader_action_bias,
     apply_safe_action_bias,
-    infer_full_action_safe_defaults,
     maybe_initialize_hmoe_from_shared,
 )
-from python.training.bootstrap import apply_global_seed
-from python.training.curriculum import apply_initial_curriculum_stage
-from python.training.deps import (
+from python.training.curriculum import apply_initial_curriculum_stage  # noqa: E402
+from python.training.deps import (  # noqa: E402
     apply_policy_kwargs_feature_extractor_classes,
-    get_policy_kwargs,
     load_training_dependencies,
 )
-from python.training.vec_env_factory import (
+from python.training.vec_env_factory import (  # noqa: E402
     build_cooperative_world_batch_vec_env,
     build_execution_world_batch_vec_env,
     build_leader_vec_env,
     print_test_only_preflight_runtime_summary,
-    resolve_vec_env_spec,
 )
-from python.training.cooperative_policy_dispatch import (
+from python.training.cooperative_policy_dispatch import (  # noqa: E402
     CooperativeRouteLayout,
     CooperativeRoutePolicyDispatcher,
     resolve_cooperative_policy_models,
 )
-from python.rl.policy_checkpoint import (
+from python.rl.policy_checkpoint import (  # noqa: E402
     LaunchDecisionMigrationError,
     launch_decision_config_fingerprint,
     launch_decision_surface_active,
@@ -62,25 +54,9 @@ from python.rl.policy_checkpoint import (
     write_sb3_launch_decision_sidecar,
     load_sb3_policy,
 )
-from python.experiment.resolved_input_lock import InputLockError
-from python.rl.policy_algo.model_contracts import resolve_launch_decision_contract
+from python.rl.policy_algo.model_contracts import resolve_launch_decision_contract  # noqa: E402
 
-__all__ = [
-    "apply_global_seed",
-    "apply_leader_action_bias",
-    "apply_safe_action_bias",
-    "get_policy_kwargs",
-    "infer_full_action_safe_defaults",
-    "load_training_dependencies",
-    "main",
-    "maybe_initialize_hmoe_from_shared",
-    "resolve_vec_env_spec",
-]
-
-
-def _load_training_dependencies():
-    """Compatibility shim for the historical in-module dependency loader."""
-    return load_training_dependencies()
+__all__ = ["main"]
 
 
 def _resolve_test_only_load_path(args: argparse.Namespace, exp_dir: str) -> str | None:

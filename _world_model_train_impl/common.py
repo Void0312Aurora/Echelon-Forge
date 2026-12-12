@@ -6,13 +6,11 @@ import argparse
 import json
 from typing import Any
 
-import numpy as np
-import torch
-
-from _world_model_train_impl.bootstrap import configure_repo_imports
+from python.runtime_bootstrap import configure_repo_imports
 
 configure_repo_imports()
 
+from python.env_config import no_randomization_overrides  # noqa: E402
 from python.world_model.features import DEFAULT_ANGLE_DEG_INDICES  # noqa: E402
 from python.world_model.networks import WorldModel  # noqa: E402
 
@@ -57,20 +55,12 @@ def _format_metrics(metrics: dict[str, float], *, compact: bool) -> str:
     return " ".join(f"{k}={v:.4f}" for k, v in items)
 
 
-def _no_randomization_overrides() -> dict:
-    from python.env_config import no_randomization_overrides
-
-    return no_randomization_overrides()
-
-
 def _apply_env_overrides(env: Any, args: argparse.Namespace) -> None:
     if bool(getattr(args, "no_randomization", False)):
-        env.set_randomization_overrides(_no_randomization_overrides())
+        env.set_randomization_overrides(no_randomization_overrides())
 
 
 def _load_curriculum(path: str) -> list[dict]:
-    import json
-
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
     if isinstance(data, dict) and isinstance(data.get("stages", None), list):
@@ -101,51 +91,6 @@ def _get_stage_overrides(stage: dict) -> dict:
     if not isinstance(overrides, dict):
         raise TypeError(f"curriculum stage overrides must be a dict, got {type(overrides)}")
     return dict(overrides)
-
-
-def _downsample_visual(visual: np.ndarray, factor: int) -> np.ndarray:
-    if factor <= 1:
-        return visual
-    h, w, c = visual.shape
-    if h % factor != 0 or w % factor != 0:
-        raise ValueError(f"visual shape {visual.shape} not divisible by downsample factor {factor}")
-    nh, nw = h // factor, w // factor
-    return visual.reshape(nh, factor, nw, factor, c).mean(axis=(1, 3))
-
-
-def _flatten_obs(obs: dict) -> np.ndarray:
-    # Strict realism: only include pilot-observable avionics + mission command.
-    # Do NOT include contacts/rwr arrays here until they are implemented as real sensor fusion outputs.
-    inst = np.asarray(obs["instruments"], dtype=np.float32).reshape(-1)
-    mission = np.asarray(obs["mission"], dtype=np.float32).reshape(-1)
-    proprio = np.asarray(obs.get("proprio", []), dtype=np.float32).reshape(-1)
-    if proprio.size > 0:
-        return np.concatenate([inst, mission, proprio], axis=0).astype(np.float32, copy=False)
-    return np.concatenate([inst, mission], axis=0).astype(np.float32, copy=False)
-
-
-def _normalize_action(action: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
-    action = np.asarray(action, dtype=np.float32).reshape(-1)
-    low = np.asarray(low, dtype=np.float32).reshape(-1)
-    high = np.asarray(high, dtype=np.float32).reshape(-1)
-    denom = high - low
-    denom = np.where(np.abs(denom) < 1e-8, 1.0, denom)
-    out = 2.0 * (action - low) / denom - 1.0
-    return np.clip(out, -1.0, 1.0).astype(np.float32, copy=False)
-
-
-def _unnormalize_action(action: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
-    action = np.asarray(action, dtype=np.float32).reshape(-1)
-    low = np.asarray(low, dtype=np.float32).reshape(-1)
-    high = np.asarray(high, dtype=np.float32).reshape(-1)
-    out = low + 0.5 * (action + 1.0) * (high - low)
-    return np.clip(out, low, high).astype(np.float32, copy=False)
-
-
-def _apply_norm_clip(t: torch.Tensor, clip: float | None) -> torch.Tensor:
-    if clip is None:
-        return t
-    return torch.clamp(t, -float(clip), float(clip))
 
 
 def _parse_angle_deg_indices(value: str | None) -> tuple[int, ...]:

@@ -36,11 +36,11 @@ from tools.cli_args import (  # noqa: E402
 from tools.diagnostics.common import (  # noqa: E402
     EpisodeStepTransition,
     collect_episode_steps,
+    finite_float,
 )
 from tools.io_utils import load_json_config  # noqa: E402
 from tools.diagnostics.event_credit_head.offline_fit import (  # noqa: E402
     _concat_obs,
-    _finite_float,
     _hold_action,
     _hyper,
     _obs_to_cpu,
@@ -602,8 +602,8 @@ def run_probe(args: argparse.Namespace) -> dict[str, Any]:
     initial = summarize_real_logits(base_model.policy, obs, groups, hyper)
     del base_model
 
-    learning_rate = float(args.learning_rate) if args.learning_rate is not None else _finite_float(hyper.get("learning_rate", 3.0e-5), 3.0e-5)
-    max_grad_norm = float(args.max_grad_norm) if args.max_grad_norm is not None else _finite_float(hyper.get("event_window_max_grad_norm", 2.0), 2.0)
+    learning_rate = float(args.learning_rate) if args.learning_rate is not None else finite_float(hyper.get("learning_rate", 3.0e-5), 3.0e-5)
+    max_grad_norm = float(args.max_grad_norm) if args.max_grad_norm is not None else finite_float(hyper.get("event_window_max_grad_norm", 2.0), 2.0)
     scopes = [scope.strip() for scope in str(args.scopes).split(",") if scope.strip()]
     updates = [
         run_update_scope(

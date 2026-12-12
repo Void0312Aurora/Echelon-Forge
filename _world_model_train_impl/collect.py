@@ -7,23 +7,18 @@ import argparse
 import numpy as np
 import torch
 
-from _world_model_train_impl.bootstrap import configure_repo_imports
-from _world_model_train_impl.common import (
-    _apply_env_overrides,
-    _apply_norm_clip,
-    _build_world_model,
-    _downsample_visual,
-    _flatten_obs,
-    _get_stage_overrides,
-    _load_curriculum,
-    _normalize_action,
-    _resolve_visual_encoder_settings,
-    _select_curriculum_stage,
-    _unnormalize_action,
-)
+from python.runtime_bootstrap import configure_repo_imports
 
 configure_repo_imports()
 
+from _world_model_train_impl.common import (  # noqa: E402
+    _apply_env_overrides,
+    _build_world_model,
+    _get_stage_overrides,
+    _load_curriculum,
+    _resolve_visual_encoder_settings,
+    _select_curriculum_stage,
+)
 from _world_model_train_impl.runtime_env import build_world_model_execution_env  # noqa: E402
 from python.tasking_contracts.air.execution.stable_flight import ScriptedStableFlightController  # noqa: E402
 from python.tasking_contracts.air.execution.takeoff import ScriptedTakeoffController, scripted_takeoff_action  # noqa: E402
@@ -35,6 +30,13 @@ from python.world_model.features import (  # noqa: E402
 )
 from python.world_model.networks import Actor, GRUActor  # noqa: E402
 from python.world_model.replay import DatasetSpec, Episode, EpisodeStore  # noqa: E402
+from python.world_model.transforms import (  # noqa: E402
+    apply_norm_clip,
+    downsample_visual,
+    flatten_obs,
+    normalize_action,
+    unnormalize_action,
+)
 from python.world_model.utils import DeviceConfig, set_seed  # noqa: E402
 
 
@@ -55,11 +57,11 @@ def collect_dataset(args: argparse.Namespace) -> None:
 
     # Build dataset spec from a single reset.
     obs, _ = env.reset(seed=int(args.seed))
-    obs_vec0 = _flatten_obs(obs)
+    obs_vec0 = flatten_obs(obs)
     visual_shape = None
     if args.include_visual:
         v0 = np.asarray(obs["visual"], dtype=np.float32)
-        v0 = _downsample_visual(v0, int(args.visual_downsample))
+        v0 = downsample_visual(v0, int(args.visual_downsample))
         visual_shape = tuple(int(x) for x in v0.shape)
 
     try:
@@ -133,7 +135,7 @@ def collect_dataset(args: argparse.Namespace) -> None:
                 )
             # Validate downsample factor matches the checkpoint visual shape.
             v0_raw = np.asarray(obs["visual"], dtype=np.float32)
-            v0_ds = _downsample_visual(v0_raw, int(args.visual_downsample))
+            v0_ds = downsample_visual(v0_raw, int(args.visual_downsample))
             if tuple(int(x) for x in v0_ds.shape) != tuple(
                 int(x) for x in np.asarray(ckpt_visual_shape).reshape(-1).tolist()
             ):
@@ -271,11 +273,11 @@ def collect_dataset(args: argparse.Namespace) -> None:
                 env.set_randomization_overrides(_get_stage_overrides(curriculum[idx]))
                 active_stage_idx = idx
         obs, _ = env.reset(seed=seed)
-        obs_vecs = [_flatten_obs(obs)]
+        obs_vecs = [flatten_obs(obs)]
         visuals = []
         if args.include_visual:
             v = np.asarray(obs["visual"], dtype=np.float32)
-            v = _downsample_visual(v, int(args.visual_downsample)).astype(np.float16)
+            v = downsample_visual(v, int(args.visual_downsample)).astype(np.float16)
             visuals.append(v)
 
         actions = []
@@ -311,17 +313,17 @@ def collect_dataset(args: argparse.Namespace) -> None:
                 .unsqueeze(0)
             )
             obs_t = (obs_t - student_obs_mean.view(1, -1)) / student_obs_std.view(1, -1)
-            obs_t = _apply_norm_clip(obs_t, student_obs_norm_clip)
+            obs_t = apply_norm_clip(obs_t, student_obs_norm_clip)
             if args.include_visual:
                 assert student_visual_mean is not None and student_visual_std is not None
                 v0 = np.asarray(obs["visual"], dtype=np.float32)
-                v0 = _downsample_visual(v0, int(args.visual_downsample))
+                v0 = downsample_visual(v0, int(args.visual_downsample))
                 v0 = np.clip(v0, -10.0, 10.0).astype(np.float32, copy=False)
                 vis_t = torch.from_numpy(v0).to(student_device).float().unsqueeze(0)  # (1,H,W,C)
                 vis_t = (vis_t - student_visual_mean.view(1, 1, 1, -1)) / student_visual_std.view(
                     1, 1, 1, -1
                 )
-                vis_t = _apply_norm_clip(vis_t, student_visual_norm_clip)
+                vis_t = apply_norm_clip(vis_t, student_visual_norm_clip)
                 vis_t = vis_t.reshape(1, -1)
             else:
                 vis_t = None
@@ -435,7 +437,7 @@ def collect_dataset(args: argparse.Namespace) -> None:
                         .unsqueeze(0)
                     )
                     obs_t = (obs_raw - student_obs_mean.view(1, -1)) / student_obs_std.view(1, -1)
-                    obs_t = _apply_norm_clip(obs_t, student_obs_norm_clip)
+                    obs_t = apply_norm_clip(obs_t, student_obs_norm_clip)
                     if str(student_actor_input) in (
                         "obs_sincos",
                         "obs_sincos_gru",
@@ -540,7 +542,7 @@ def collect_dataset(args: argparse.Namespace) -> None:
                 student_action_norm = (
                     a_norm_t.squeeze(0).detach().cpu().numpy().astype(np.float32, copy=False)
                 )
-                student_action_env = _unnormalize_action(
+                student_action_env = unnormalize_action(
                     student_action_norm, spec.action_low, spec.action_high
                 )
                 if float(rng.random()) < dagger_teacher_prob:
@@ -552,7 +554,7 @@ def collect_dataset(args: argparse.Namespace) -> None:
 
             # Normalize executed action for storage / model training.
             if spec.action_low is not None and spec.action_high is not None:
-                exec_action = _normalize_action(exec_action_env, spec.action_low, spec.action_high)
+                exec_action = normalize_action(exec_action_env, spec.action_low, spec.action_high)
             else:
                 exec_action = np.asarray(exec_action_env, dtype=np.float32)
 
@@ -561,7 +563,7 @@ def collect_dataset(args: argparse.Namespace) -> None:
                 and spec.action_low is not None
                 and spec.action_high is not None
             ):
-                expert_action = _normalize_action(
+                expert_action = normalize_action(
                     teacher_action_env, spec.action_low, spec.action_high
                 )
             elif teacher_action_env is not None:
@@ -592,10 +594,10 @@ def collect_dataset(args: argparse.Namespace) -> None:
             dones.append(done)
 
             obs = next_obs
-            obs_vecs.append(_flatten_obs(next_obs))
+            obs_vecs.append(flatten_obs(next_obs))
             if args.include_visual:
                 v = np.asarray(next_obs["visual"], dtype=np.float32)
-                v = _downsample_visual(v, int(args.visual_downsample)).astype(np.float16)
+                v = downsample_visual(v, int(args.visual_downsample)).astype(np.float16)
                 visuals.append(v)
 
             # Advance the student policy internal state (DAgger).
@@ -615,17 +617,17 @@ def collect_dataset(args: argparse.Namespace) -> None:
                     .unsqueeze(0)
                 )
                 obs_t = (obs_t - student_obs_mean.view(1, -1)) / student_obs_std.view(1, -1)
-                obs_t = _apply_norm_clip(obs_t, student_obs_norm_clip)
+                obs_t = apply_norm_clip(obs_t, student_obs_norm_clip)
                 if args.include_visual:
                     assert student_visual_mean is not None and student_visual_std is not None
                     v1 = np.asarray(next_obs["visual"], dtype=np.float32)
-                    v1 = _downsample_visual(v1, int(args.visual_downsample))
+                    v1 = downsample_visual(v1, int(args.visual_downsample))
                     v1 = np.clip(v1, -10.0, 10.0).astype(np.float32, copy=False)
                     vis_t = torch.from_numpy(v1).to(student_device).float().unsqueeze(0)
                     vis_t = (
                         vis_t - student_visual_mean.view(1, 1, 1, -1)
                     ) / student_visual_std.view(1, 1, 1, -1)
-                    vis_t = _apply_norm_clip(vis_t, student_visual_norm_clip)
+                    vis_t = apply_norm_clip(vis_t, student_visual_norm_clip)
                     vis_t = vis_t.reshape(1, -1)
                 else:
                     vis_t = None

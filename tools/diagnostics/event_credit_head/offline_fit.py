@@ -33,9 +33,6 @@ from tools.diagnostics.common import (
 )
 from tools.io_utils import load_json_config
 
-# Compatibility re-export for real_update / online_update callers.
-_finite_float = finite_float
-
 from python.rl.policy_algo.first_event_hazard import (
     FIRST_EVENT_SOURCE_ACCEPTED,
     FIRST_EVENT_SOURCE_CENSORED,
