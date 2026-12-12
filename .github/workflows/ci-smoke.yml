@@ -294,7 +294,7 @@ jobs:
 
           import ef_py
           import python as cmo_python
-          from python.rl.runtime.world_batch_vec_env import WorldBatchVecEnv
+          from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
 
           wheel_root = Path(cmo_python.__file__).resolve().parent.parent
           database = wheel_root / "examples" / "config" / "database"

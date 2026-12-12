@@ -13,7 +13,7 @@
 
 ## 已实现的训练表面
 
-- `agent_layer="execution"` 是单策略 air/execution 路径。维护中的 production setup 使用 `runtime.world_batch_vec_env=true` 和 `python.rl.runtime.world_batch_vec_env.WorldBatchVecEnv`；raw `UniversalEnv` / SB3 vec-env compatibility 不再通过维护中的 training config 接受。
+- `agent_layer="execution"` 是单策略 air/execution 路径。维护中的 production setup 使用 `runtime.world_batch_vec_env=true` 和 `python.rl.runtime.world_batch.vec_env.WorldBatchVecEnv`；raw `UniversalEnv` / SB3 vec-env compatibility 不再通过维护中的 training config 接受。
 - `agent_layer="cooperative_execution"` 是 cooperative/common 集成主线。它构建 `python.rl.runtime.cooperative_world_batch_vec_env.CooperativeWorldBatchVecEnv`，支持维护中的 multi-timescale wrapper，是当前 active cooperative training surface。
 - `agent_layer="leader"` 构建 `gym_envs.leader_env.LeaderTrainingEnv`，用于 leader-layer policy 工作。单进程 batched leader inference 仍是 opt-in experimental；默认使用常规多进程 vec-env。
 - naval N4 训练配置可以声明 `naval_entry`；bootstrap 会校验声明的 scenario/contract 路径，并要求 `action_mode="naval_station3"` 与 `mission_obs_mode="naval_screen_station_v1"`。这是受限的 pre-fire/tasking/contact gate，不是 learned naval weapon-outcome acceptance。
@@ -42,5 +42,5 @@
 
 - 这里可以放训练入口的参数解析、实验目录管理、运行时 bootstrap，以及入口侧编排（依赖加载、动作偏置初始化、vec-env 构造接线）。
 - 算法、policy、vec-env 的*实现*仍留在 `python/rl/`；本包只负责选择、构造与摘要打印，不要把实现复制进来。
-- maintained-execution 的 `runtime.world_batch_vec_env=true` 守卫消息保留在 `train.py`（架构测试会扫描入口源码）。
+- `train.py` 对维护中的 execution 配置执行 fail-closed 的 `runtime.world_batch_vec_env=true` 校验。
 - `world_model_train.py` 的后续拆分不在这个子域当前阶段的范围内。

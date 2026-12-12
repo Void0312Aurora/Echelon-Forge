@@ -99,7 +99,7 @@ Training runtime config also supports:
   - Pipe traffic is reduced to reward/done/info/reset metadata, which avoids large per-step observation serialization costs.
 
 - `runtime.world_batch_vec_env`
-  - Uses [world_batch_vec_env.py](../../../python/rl/runtime/world_batch_vec_env.py) for execution-layer training instead of `DummyVecEnv`/`SubprocVecEnv`.
+  - Uses [world_batch/vec_env.py](../../../python/rl/runtime/world_batch/vec_env.py) for execution-layer training instead of `DummyVecEnv`/`SubprocVecEnv`.
   - This routes execution rollouts through one `ef_py.WorldBatchRuntime`, so stepping and readback use batch C++ APIs instead of per-env Python loops.
   - The maintained post-freeze execution `p5` configs now use this path with
     `batch_observation_backend=compiled` and `batch_visual_backend=compiled`.

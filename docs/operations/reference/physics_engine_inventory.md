@@ -174,9 +174,9 @@ Entry:
 The current maintained entry points have converged to a universal env and batch runtime, rather than an early per-task
 `f16_*_env.py` file:
 
-- `gym_envs/universal_env.py`: execution-layer single-aircraft environment entry; can cover takeoff / cruise / landing / air-combat etc. task lines via scenario and action mode.
+- `gym_envs/universal_env_parts/`: shared execution-layer observation, action, space, and step-info helpers consumed by the maintained batch runtime (`gym_envs/universal_env.py` retains only a fail-fast retired constructor compatibility symbol).
 - `gym_envs/leader_env.py`: leader/high-level decision environment entry, drives lower-level flight through an execution backend.
-- `python/rl/runtime/world_batch_vec_env.py`: maintained execution-layer batch rollout entry.
+- `python/rl/runtime/world_batch/vec_env.py`: maintained execution-layer batch rollout entry (`WorldBatchVecEnv`).
 - `python/rl/runtime/cooperative_world_batch_vec_env.py`: multi-aircraft cooperative execution rollout entry.
 
 Historical note: Early documentation and experiments used dedicated filenames such as `gym_envs/f16_takeoff_env.py`,
@@ -185,9 +185,9 @@ and `gym_envs/f16_landing_waypoint_env.py`. These are no longer maintained entry
 points in the current repository; if old reports mention them, interpret them as legacy references.
 
 Entry:
-- `gym_envs/universal_env.py`
+- `gym_envs/universal_env_parts/`
 - `gym_envs/leader_env.py`
-- `python/rl/runtime/world_batch_vec_env.py`
+- `python/rl/runtime/world_batch/vec_env.py`
 - `python/rl/runtime/cooperative_world_batch_vec_env.py`
 
 ---

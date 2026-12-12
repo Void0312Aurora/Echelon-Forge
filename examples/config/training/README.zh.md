@@ -99,7 +99,7 @@
   - 管道流量减少为奖励/完成/信息/重置元数据，避免了每步大型观测序列化的开销。
 
 - `runtime.world_batch_vec_env`
-  - 使用[world_batch_vec_env.py](../../../python/rl/runtime/world_batch_vec_env.py)进行执行层训练，替代`DummyVecEnv`/`SubprocVecEnv`。
+  - 使用[world_batch/vec_env.py](../../../python/rl/runtime/world_batch/vec_env.py)进行执行层训练，替代`DummyVecEnv`/`SubprocVecEnv`。
   - 这将执行轨迹通过一个`ef_py.WorldBatchRuntime`路由，因此步进和回读使用批处理C++ API而不是每环境Python循环。
   - 维护的冻结后执行`p5`配置现在使用此路径，并带有`batch_observation_backend=compiled`和`batch_visual_backend=compiled`。
   - 维护的基线：精确的世界步进仍然是CPU `SimulationKernel::step()`。保留的`gpu_host/fullgpu`辅助线路现在仅为基准测试使用，不再是默认执行路径的一部分。
