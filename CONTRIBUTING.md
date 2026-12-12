@@ -24,8 +24,9 @@ scope confirmation before investing in a pull request.
 
 Please check the following first:
 
+- [AGENTS.md](AGENTS.md) for the concise architecture and ownership routing entry point
 - [README.md](README.md) for project layout, build flow, and validation entrypoints
-- [docs/README.md](docs/README.md) for maintained documentation navigation
+- [docs/README.md](docs/README.md) for maintained documentation navigation and authority rules
 - [SECURITY.md](SECURITY.md) before reporting anything security-sensitive
 
 For changes that affect architecture, runtime contracts, or maintained
@@ -69,6 +70,41 @@ If a pull request is invited or clearly in-scope, keep it focused:
   corresponding issue/PR; keep reusable tests and maintained documentation
   in the repository. Review the staged diff before committing.
 
+## Architecture conformance, ownership, reuse-first, and migration closure
+
+Before a nontrivial generic engineering change, locate the relevant accepted
+architecture decision, owning module, public/internal boundary, and existing
+implementation that may already satisfy the need. Start from
+[AGENTS.md](AGENTS.md), [docs/architecture/overview.md](docs/architecture/overview.md),
+and the owning tree README, then inspect the actual code rather than relying
+only on document headings.
+
+- **Reuse before reimplementation:** Use existing maintained facilities where
+  their contracts fit. Do not duplicate maintained helpers, force reuse across
+  semantically different functions, or introduce speculative abstractions
+  without a second real consumer.
+- **Respect accepted architectural decisions:** If a task conflicts with an
+  accepted decision or boundary, do not silently bypass it or build a parallel
+  subsystem. Explain the mismatch and obtain a scoped decision through the
+  existing issue/ADR review process first.
+- **Resolve authority conflicts honestly:** Distinguish descriptive authority
+  (what current code and execution do), normative authority (what accepted
+  architecture/standards require), and historical evidence (dated reports/runs).
+  See [docs/README.md](docs/README.md#authority-rule). Do not silently edit a
+  specification to bless drift or treat retired prose as current.
+- **Close generic migrations:** A migration is not complete merely because the
+  replacement landed. Reconcile affected callers, references, CI/test selectors,
+  and living documentation together; retire superseded internal generic
+  facilities when no legitimate consumer remains, and preserve real external
+  contracts and meaningful historical records. Do not leave permanent
+  re-export shells solely for internal historical continuity.
+- **Proportionate evidence without bureaucracy:** For changes that materially
+  affect ownership, dependency boundaries, new abstractions, or architecture,
+  state the owner, reuse decision, and migration closure in the PR description.
+  Routine local changes do not require a design report, per-task ADR, or
+  permanent exception ledger. A passing CI run does not override a demonstrated
+  architectural inconsistency.
+
 ## Semantic naming
 
 Maintained files, functions, types, fixtures, scripts, build targets, options,
@@ -111,13 +147,12 @@ Run narrower targeted tests when your change only touches a maintained slice.
 ## Documentation Rules
 
 - English `.md` files are the canonical maintained documents
-- Chinese `.zh.md` files are companion documents where maintained
+- Chinese `.zh.md` files are companion documents where maintained; keep living
+  companion documents factually aligned with their English canonical pages
 - keep one language per file body whenever practical
 - preserve repository paths, command lines, identifiers, and code fences
-
-For the maintained documentation policy, see:
-
-- [docs/engineering/documentation/standards/bilingual_documentation_policy.md](docs/engineering/documentation/standards/bilingual_documentation_policy.md)
+- retire obsolete living documents (both English and Chinese companions) rather
+  than maintaining dead prose; Git history is the archive
 
 ## Licensing Status
 

@@ -21,11 +21,19 @@ it belongs to and takes its severity from the ladder below.
 4. **Security** — within the threat-model boundary defined below.
 5. **Complexity** — the audit defined below.
 6. **Architecture consistency** — the change follows the repository's
-   governance patterns rather than inventing parallel ones. In this
-   repository that includes: fail-closed validation over silent fallbacks;
-   display/adjudication separation (viz consumes truth, never fabricates
-   it); authority lives in the engine/backend, frontends render; explicit
-   evidence/release flags on derived data. Violations are P1.
+   accepted architecture decisions, ownership boundaries, and governance
+   patterns rather than inventing parallel ones. In this repository that
+   includes: fail-closed validation over silent fallbacks; display/adjudication
+   separation (viz consumes truth, never fabricates it); authority lives in
+   the engine/backend, frontends render; explicit evidence/release flags on
+   derived data; respecting module ownership and public/private boundaries;
+   reusing maintained facilities before reimplementing; and closing generic
+   migrations (reconciling callers, references, and living docs, and retiring
+   superseded internal shims when no legitimate consumer remains).
+   Demonstrated violations or unnecessary parallel implementations are P1;
+   subjective design preferences, approved exceptions, and unverified
+   suspicions are non-blocking. A green CI run does not override a
+   demonstrated architectural inconsistency.
 7. **Documentation sync** — user-visible behavior changes update the
    affected living docs (for example `README.md`, `docs/architecture/overview.md`,
    `docs/domains/status_and_roadmap.md`, or `docs/engineering/testing_and_ci.md`).
@@ -46,6 +54,16 @@ Blocking means "should change before merge". P2/P3 findings must be listed
 separately under a "Follow-up suggestions" heading and must not be counted
 toward an approve/reject verdict. A review whose only findings are P2/P3
 concludes: "No blocking issues; N follow-up suggestions."
+
+Apply [CONTRIBUTING.md's architecture conformance, ownership, reuse-first, and migration closure policy](../../CONTRIBUTING.md#architecture-conformance-ownership-reuse-first-and-migration-closure).
+A demonstrated bypass of an accepted architecture decision, an unnecessary
+parallel implementation of maintained functionality, an unjustified new
+internal re-export shell, or an unclosed generic migration that leaves active
+callers or maintained docs pointing at retired paths is a P1
+architecture-consistency violation. Cite the actual accepted decision, owner,
+or live consumer; do not treat subjective style preferences, approved
+exceptions, or unverified suspicions as blocking, and do not demand extra
+design reports for routine local changes.
 
 Apply [CONTRIBUTING.md's semantic naming policy](../../CONTRIBUTING.md#semantic-naming).
 A confirmed transient task identifier in a new or renamed maintained engineering
