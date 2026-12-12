@@ -5,12 +5,8 @@
 
 Document kind: `standard`
 Lifecycle: `maintained`
-Canonical: `docs/engineering/release/standards/release_and_dependency_policy.md`
+Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
-Last verified: `2026-08-07`
-
-状态：已核验的依赖与发布治理基线。
-
 本政策定义 Echelon Forge 最小发布治理面。由于仓库当前还没有覆盖整个仓库或
 训练环境的 lockfile，本政策刻意保持轻量。个别工具或导入资源可以拥有局部 lock
 产物，但它们不能证明整个项目环境已经得到完整解析。
@@ -35,10 +31,7 @@ smoke constraints 中硬性固定完整训练栈。
 
 `requirements/constraints-smoke.txt` 是 CI/smoke 可复现性的入口。constraints 文件及
 使用它的 CI workflow 是权威 package inventory；正文不得另行维护
-范围更窄的重复清单。截至 `2026-08-07` 的核验，受约束表面包括
-`pytest`、`numpy`、`ruff`、`gymnasium`、`coverage`、`gcovr` 等直接
-smoke/lint/coverage 依赖，以及专门测试 package build/install 时使用的 Python
-构建前端/后端包。
+范围更窄的重复清单。其当前范围见[现行依赖输入](../../../requirements/README.md)。
 
 它不应膨胀成隐藏的训练 lockfile。除非消费它的 CI lane 确有需要，或单独批准训练
 锁政策，否则不要为 `torch`、`stable-baselines3`、`tensorboard` 或类似可选
@@ -63,9 +56,7 @@ release candidate 必须审查两个项目版本面：
 release notes 中必须给出明确例外说明，解释为什么 native artifact 与 Python artifact
 需要不同版本。
 
-截至 `2026-08-07` 的核验，`CMakeLists.txt` 与 `pyproject.toml` 当前都声明
-`0.2.0`。这项观察不构成永久豁免：每次 release checklist 都必须重新读取两个文件，
-在切 release tag 前确认版本同步，或记录已批准的例外。
+每份发布检查清单都必须重新读取这两个文件，在打标签前确认版本同步，或记录已批准的例外。以前的清单是历史证据，不构成豁免。
 
 ## 发布门禁
 
@@ -78,9 +69,7 @@ release candidate 发布前，release owner 必须记录：
 - 第三方包、源码、模型、媒体、场景和留存产物许可证审查；
 - 对再分发文件的资产 provenance 审查，包括生成、下载、转换或解包资产。
 
-仓库当前缺少 canonical `CHANGELOG` 和专用 release checklist 文档。这是发布治理缺口，
-不是跳过 release notes 的理由。在这些文件出现前，release owner 必须先创建等价的
-release-note 与 checklist packet，再切 tag。
+如果没有适用的现行 `CHANGELOG` 或发布检查清单，发布负责人必须在打标签前提供等价的发布说明和清单。
 
 ## 第三方与资产门禁
 
