@@ -129,14 +129,9 @@ Run narrower targeted tests when your change only touches a maintained slice.
 
 ## Documentation Rules
 
-- English `.md` files are the canonical maintained documents
-- Chinese `.zh.md` files are companion documents where maintained
-- keep one language per file body whenever practical
-- preserve repository paths, command lines, identifiers, and code fences
-
-For the maintained documentation policy, see:
-
-- [docs/engineering/documentation/standards/bilingual_documentation_policy.md](docs/engineering/documentation/standards/bilingual_documentation_policy.md)
+- English `.md` is canonical; maintain Chinese `.zh.md` companions where supported. Keep each prose body in one language where practical, with matching semantics rather than literal translation.
+- Use the [documentation index](docs/README.md) for type-first placement and the distinction between normative, descriptive, and historical authority.
+- Update affected living docs in the same change or migration stack. For moves and removals, follow the [documentation changes guide](docs/guides/engineering/documentation_changes.md).
 
 ## Licensing Status
 

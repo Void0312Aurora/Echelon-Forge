@@ -127,6 +127,7 @@ cmo_python -m pytest tests/architecture/information_state -q
 
 - **[架构总览](docs/architecture/overview.md)**
 - **[多域成熟度与路线图](docs/domains/status_and_roadmap.md)**
+- **[开发者文档指南](docs/guides/engineering/documentation_changes.zh.md)**
 - **[测试与 CI 指南](docs/engineering/testing_and_ci.md)**
 - **[技术标准与 ADR 索引](docs/architecture/standards/README.md)**
 - **[文档总索引](docs/README.zh.md)**

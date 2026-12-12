@@ -127,6 +127,7 @@ cmo_python -m pytest tests/architecture/information_state -q
 
 - **[Architecture Overview](docs/architecture/overview.md)**
 - **[Domain Maturity & Roadmap](docs/domains/status_and_roadmap.md)**
+- **[Developer documentation guide](docs/guides/engineering/documentation_changes.md)**
 - **[Testing & CI Guide](docs/engineering/testing_and_ci.md)**
 - **[Architecture Standards & ADRs](docs/architecture/standards/README.md)**
 - **[Documentation Index](docs/README.md)**
