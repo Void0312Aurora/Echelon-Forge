@@ -290,11 +290,21 @@ jobs:
             numpy gymnasium
 
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" - <<'PY'
+          import importlib.util
           from pathlib import Path
 
           import ef_py
           import python as cmo_python
+          import python.rl.runtime as rl_runtime
           from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+
+          assert "world_batch_vec_env" not in rl_runtime.__all__
+          assert "world_batch" in rl_runtime.__all__
+          assert importlib.util.find_spec("python.rl.runtime.world_batch_vec_env") is None
+          assert all(
+              importlib.util.find_spec(f"python.rl.runtime.{name}") is not None
+              for name in rl_runtime.__all__
+          )
 
           wheel_root = Path(cmo_python.__file__).resolve().parent.parent
           database = wheel_root / "examples" / "config" / "database"

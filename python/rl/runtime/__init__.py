@@ -7,7 +7,7 @@ __all__ = [
     "single_world_batch_runtime",
     "leader_world_batch_runtime",
     "leader_batched_vec_env",
-    "world_batch_vec_env",
+    "world_batch",
     "shared_memory_vec_env",
     "cooperative_world_batch_vec_env",
 ]

@@ -13,7 +13,6 @@ from typing import Any
 
 from python.runtime_bootstrap import resolve_repo_path
 from python.simulation import create_scenario_runtime_adapter
-from .csg_transit import CsgTransitController
 
 
 CSG_REPLAY_SCHEMA = "csg.s0.replay.v1"
@@ -163,6 +162,8 @@ def capture_csg_replay(scenario_path: str, *, seed: int, max_steps: int | None =
     if steps < 0:
         raise ValueError("CSG replay max_steps must be non-negative")
     time_step_s = float(environment.get("time_step", 0.5))
+    from .csg_transit import CsgTransitController
+
     frames = [{"tick": 0, "sim_time_s": 0.0, "units": _csg_replay_unit_frame(sim, loader)}]
     transit = CsgTransitController(loader)
     native_wall_s = 0.0
@@ -253,6 +254,8 @@ def iter_csg_spectator_frames(
     if loader.load_scenario(scenario_abs, seed=int(seed)) is not None:
         raise RuntimeError(f"CSG spectator scenario must remain agent-free: {scenario_abs}")
 
+    from .csg_transit import CsgTransitController
+
     transit = CsgTransitController(loader)
     yield {"tick": 0, "sim_time_s": 0.0, "units": _csg_replay_unit_frame(sim, loader)}
     for step in range(1, steps + 1):
@@ -281,12 +284,15 @@ def write_csg_replay_artifact(
     return artifact
 
 
+_UNSET: Any = object()
+
+
 def verify_csg_replay_artifact(
     replay_ref: str,
     *,
     scenario_ref: str | None = None,
-    seed: int | None = None,
-    max_steps: int | None = None,
+    seed: Any = _UNSET,
+    max_steps: Any = _UNSET,
 ) -> tuple[bool, str]:
     """Verify a stored CSG replay artifact against deterministic native regeneration."""
     replay_text = str(replay_ref or "").strip()
@@ -303,9 +309,9 @@ def verify_csg_replay_artifact(
     resolved_scenario = str(scenario_ref or artifact.get("scenario") or "").strip()
     if not resolved_scenario:
         return False, "CSG replay has no scenario reference"
-    resolved_seed = int(artifact.get("seed", 0) if seed is None else seed)
-    resolved_max_steps = int(artifact.get("max_steps", 0) if max_steps is None else max_steps)
     try:
+        resolved_seed = int(artifact.get("seed", 0) if seed is _UNSET else seed)
+        resolved_max_steps = int(artifact.get("max_steps", 0) if max_steps is _UNSET else max_steps)
         expected = capture_csg_replay(
             resolved_scenario,
             seed=resolved_seed,

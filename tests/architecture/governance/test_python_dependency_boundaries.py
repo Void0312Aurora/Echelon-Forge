@@ -291,3 +291,18 @@ def test_cmake_target_graph_preserves_command_line_numbers(tmp_path: Path) -> No
   edges = build_edges(cmake)
   edge = next(edge for edge in edges if edge.source == "ef_core" and edge.target == "ef_content")
   assert edge.line == 4
+
+
+def test_rl_runtime_package_exports_resolve_without_retired_world_batch_shim() -> None:
+  import importlib.util
+  import python.rl.runtime as rl_runtime
+
+  assert "world_batch_vec_env" not in rl_runtime.__all__
+  assert "world_batch" in rl_runtime.__all__
+  assert importlib.util.find_spec("python.rl.runtime.world_batch_vec_env") is None
+  missing = [
+    name
+    for name in rl_runtime.__all__
+    if importlib.util.find_spec(f"python.rl.runtime.{name}") is None
+  ]
+  assert missing == []
