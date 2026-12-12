@@ -13,17 +13,29 @@ from tools.architecture.dependency_inventory import DependencyEdge, Inventory, b
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXCEPTION_PATH = REPO_ROOT / "tests/architecture/fixtures/python_dependency_transitions.json"
 
+# Exact matches for namespace/package roots whose submodules must each carry an
+# explicit architectural role rather than falling back to a broad catch-all.
+_EXACT_ROLES: dict[str, str] = {
+  "python": "shared",
+}
+
 # These are responsibility groups, not top-level package names. In particular,
 # python/ contains both low-level contracts and high-level training code.
+# Do not add an unconditional ("python", "shared") catch-all here: new packages
+# under python/ must declare an explicit architectural role so unowned modules
+# surface as unclassified_module findings.
 _PREFIX_ROLES = (
   ("python.tasking_contracts", "contracts"),
   ("python.architecture", "contracts"),
   ("python.angles", "contracts"),
   ("python.coercion", "contracts"),
+  ("python.json_value", "contracts"),
   ("python.mission_obs_taxonomy", "contracts"),
   ("python.scenario_compiler", "substrate"),
   ("python.scenario", "substrate"),
   ("python.content", "substrate"),
+  ("python.mechanisms", "substrate"),
+  ("python.simulation", "substrate"),
   ("python.rl.tasking.bridge", "compatibility"),
   ("python.rl.runtime", "runtime_adapter"),
   ("python.rl", "policy"),
@@ -38,7 +50,6 @@ _PREFIX_ROLES = (
   ("python.artifact_paths", "shared"),
   ("python.env_config", "shared"),
   ("python.runtime_bootstrap", "shared"),
-  ("python", "shared"),
   ("tests", "external"),
   ("tools", "external"),
   ("examples", "external"),
@@ -63,6 +74,9 @@ ALLOWED_TARGETS = {
 
 
 def role_of(module: str) -> str:
+  exact = _EXACT_ROLES.get(module)
+  if exact is not None:
+    return exact
   for prefix, role in _PREFIX_ROLES:
     if module == prefix or module.startswith(prefix + "."):
       return role

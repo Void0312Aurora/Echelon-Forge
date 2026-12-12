@@ -279,3 +279,59 @@ def write_csg_replay_artifact(
     output_abs.parent.mkdir(parents=True, exist_ok=True)
     output_abs.write_text(json.dumps(artifact, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     return artifact
+
+
+def verify_csg_replay_artifact(
+    replay_ref: str,
+    *,
+    scenario_ref: str | None = None,
+    seed: int | None = None,
+    max_steps: int | None = None,
+) -> tuple[bool, str]:
+    """Verify a stored CSG replay artifact against deterministic native regeneration."""
+    replay_text = str(replay_ref or "").strip()
+    if not replay_text:
+        return False, "naval_csg_replay requires a replay path"
+    replay_path = resolve_repo_path(replay_text)
+    try:
+        with open(replay_path, "r", encoding="utf-8") as handle:
+            artifact = json.load(handle)
+    except Exception as exc:
+        return False, f"failed to load CSG replay {replay_path}: {exc}"
+    if artifact.get("schema") != CSG_REPLAY_SCHEMA:
+        return False, f"unexpected CSG replay schema: {artifact.get('schema')!r}"
+    resolved_scenario = str(scenario_ref or artifact.get("scenario") or "").strip()
+    if not resolved_scenario:
+        return False, "CSG replay has no scenario reference"
+    resolved_seed = int(artifact.get("seed", 0) if seed is None else seed)
+    resolved_max_steps = int(artifact.get("max_steps", 0) if max_steps is None else max_steps)
+    try:
+        expected = capture_csg_replay(
+            resolved_scenario,
+            seed=resolved_seed,
+            max_steps=resolved_max_steps,
+        )
+    except Exception as exc:
+        return False, f"native CSG replay regeneration failed: {exc}"
+    if artifact.get("scenario_sha256") != expected["scenario_sha256"]:
+        return False, "CSG replay scenario hash does not match the checked-in scenario"
+    if int(artifact.get("seed", -1)) != int(expected["seed"]):
+        return False, "CSG replay seed mismatch"
+    frames = artifact.get("frames")
+    expected_frames = expected["frames"]
+    if not isinstance(frames, list) or len(frames) != len(expected_frames):
+        return False, f"CSG replay frame count mismatch: {len(frames) if isinstance(frames, list) else 'invalid'} != {len(expected_frames)}"
+    for index, (actual_frame, expected_frame) in enumerate(zip(frames, expected_frames)):
+        if int(actual_frame.get("tick", -1)) != int(expected_frame["tick"]):
+            return False, f"CSG replay tick mismatch at frame {index}"
+        actual_units = actual_frame.get("units")
+        expected_units = expected_frame["units"]
+        if not isinstance(actual_units, list) or len(actual_units) != len(expected_units):
+            return False, f"CSG replay roster mismatch at frame {index}"
+        for actual_unit, expected_unit in zip(actual_units, expected_units):
+            if int(actual_unit.get("id", -1)) != int(expected_unit["id"]):
+                return False, f"CSG replay entity mismatch at frame {index}"
+            for field in ("x", "y", "z", "heading"):
+                if not math.isclose(float(actual_unit.get(field)), float(expected_unit[field]), rel_tol=1e-9, abs_tol=1e-6):
+                    return False, f"CSG replay {field} mismatch at frame {index}, entity {expected_unit['id']}"
+    return True, f"naval CSG replay contract passed ({len(frames)} frames)"

@@ -168,3 +168,19 @@ def resolve_env_settings(train_config: dict[str, Any] | None, args: Any) -> dict
         "step_info_mode": step_info_mode,
         "flight_shaping_backend": flight_shaping_backend,
     }
+
+
+def no_randomization_overrides() -> dict[str, Any]:
+    """Return deterministic environment overrides that zero wind and world-yaw randomization."""
+    return {
+        "world_yaw_range": [0.0, 0.0],
+        # Global wind sampling
+        "wind_speed_range": [0.0, 0.0],
+        "wind_dir_from_range": [0.0, 0.0],
+        # Runway-relative wind sampling (takeoff/landing scenarios)
+        "wind_headwind_range": [0.0, 0.0],
+        "wind_crosswind_range": [0.0, 0.0],
+        "wind_tailwind_max_mps": 0.0,
+        # Shear (both modes share this key)
+        "wind_shear_range": [0.0, 0.0],
+    }

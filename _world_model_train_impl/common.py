@@ -58,20 +58,9 @@ def _format_metrics(metrics: dict[str, float], *, compact: bool) -> str:
 
 
 def _no_randomization_overrides() -> dict:
-    # Deterministic baseline: remove wind and world-yaw randomization.
-    # This does NOT leak privileged information; it only fixes environment conditions.
-    return {
-        "world_yaw_range": [0.0, 0.0],
-        # Global wind sampling
-        "wind_speed_range": [0.0, 0.0],
-        "wind_dir_from_range": [0.0, 0.0],
-        # Runway-relative wind sampling (takeoff/landing scenarios)
-        "wind_headwind_range": [0.0, 0.0],
-        "wind_crosswind_range": [0.0, 0.0],
-        "wind_tailwind_max_mps": 0.0,
-        # Shear (both modes share this key)
-        "wind_shear_range": [0.0, 0.0],
-    }
+    from python.env_config import no_randomization_overrides
+
+    return no_randomization_overrides()
 
 
 def _apply_env_overrides(env: Any, args: argparse.Namespace) -> None:

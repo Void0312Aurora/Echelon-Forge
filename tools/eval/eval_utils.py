@@ -5,7 +5,7 @@ import argparse
 import numpy as np
 
 from python.angles import wrap_signed_deg
-from python.env_config import ACTION_MODES
+from python.env_config import ACTION_MODES, no_randomization_overrides
 from python.runtime_bootstrap import ensure_repo_imports
 from tools.diagnostics.common import add_probe_run_args
 
@@ -63,9 +63,7 @@ def make_single_world_batch_env_from_args(args, *, mission_obs_mode: str | None 
     )
 
     if bool(getattr(args, "no_randomization", False)):
-        from world_model_train import _no_randomization_overrides
-
-        env.set_randomization_overrides(_no_randomization_overrides())
+        env.set_randomization_overrides(no_randomization_overrides())
     return env
 
 

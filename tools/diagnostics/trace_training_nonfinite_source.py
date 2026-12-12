@@ -591,7 +591,7 @@ def main() -> int:
 
     import torch as th
 
-    from train import apply_global_seed
+    from python.training.bootstrap import apply_global_seed
     from python.rl.policy_algo.policies import SquashedMultiInputPolicy
     from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
 

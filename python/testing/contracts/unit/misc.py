@@ -17,7 +17,7 @@ def _check_takeoff_safe_action_bias(spec: dict[str, Any]) -> tuple[bool, str]:
     try:
         import gymnasium as gym
         from stable_baselines3 import PPO
-        from train import apply_safe_action_bias
+        from python.training.action_bias import apply_safe_action_bias
     except ModuleNotFoundError as exc:
         raise ContractSkipped(f"optional dependency missing: {exc.name}") from exc
     import numpy as np
