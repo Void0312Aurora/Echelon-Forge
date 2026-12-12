@@ -24,7 +24,10 @@ def main() -> int:
     from python.runtime_bootstrap import ensure_repo_imports
 
     ensure_repo_imports()
-    from python.scenario.runtime.csg_replay import write_csg_replay_artifact
+    from python.scenario.runtime.csg_replay import (
+        verify_csg_replay_artifact,
+        write_csg_replay_artifact,
+    )
 
     artifact = write_csg_replay_artifact(
         args.scenario,
@@ -39,15 +42,11 @@ def main() -> int:
     if not args.verify:
         return 0
 
-    from python.testing.contracts.unit.comm import _check_naval_csg_replay
-
-    ok, message = _check_naval_csg_replay(
-        {
-            "replay": args.output,
-            "scenario": args.scenario,
-            "seed": int(args.seed),
-            "max_steps": int(artifact["max_steps"]),
-        }
+    ok, message = verify_csg_replay_artifact(
+        args.output,
+        scenario_ref=args.scenario,
+        seed=int(args.seed),
+        max_steps=int(artifact["max_steps"]),
     )
     print(f"{'PASS' if ok else 'FAIL'}: {message}")
     return 0 if ok else 1

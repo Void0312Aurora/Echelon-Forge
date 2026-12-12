@@ -39,39 +39,44 @@ def test_real_native_dependency_graphs_have_no_cycles(inventory: Inventory) -> N
   _assert_native_dependency_graphs_acyclic(inventory)
 
 
-def _assert_candidate_targets_unreachable(edges) -> None:
+def _assert_experimental_targets_unreachable_from_production(edges) -> None:
   graph: dict[str, set[str]] = {}
   for edge in edges:
     graph.setdefault(edge.source, set()).add(edge.target)
-  candidates = {"ef_runtime_host_candidate", "ef_runtime_kernel_candidate",
-                "ef_runtime_state_transfer_candidate", "ef_runtime_state_owner_adapters_candidate"}
-  for production in ("ef_py", "ef_facade", "ef_facade_backend"):
+  experimental = {
+    "ef_cuda_resident_backend",
+    "ef_cuda_resident_full_window_runner",
+    "ef_py_diagnostics",
+  }
+  for production in ("ef_py", "ef_facade", "ef_facade_backend", "ef_core"):
     pending, seen = [production], set()
     while pending:
       node = pending.pop()
       if node in seen:
         continue
       seen.add(node)
-      assert node not in candidates, f"candidate target reachable from {production}: {node}"
+      assert (
+        node not in experimental and not node.startswith("ef_gpu_") or node == "ef_gpu_experiments"
+      ), f"non-production experimental target reachable from {production}: {node}"
       pending.extend(graph.get(node, ()))
 
 
 @pytest.mark.static_check
-def test_candidate_targets_are_transitively_excluded_from_production(inventory: Inventory) -> None:
-  _assert_candidate_targets_unreachable(inventory.cmake_edges)
+def test_experimental_targets_are_transitively_excluded_from_production(inventory: Inventory) -> None:
+  _assert_experimental_targets_unreachable_from_production(inventory.cmake_edges)
 
 
-def test_candidate_link_guard_rejects_a_renamed_intermediate_target(tmp_path: Path) -> None:
+def test_experimental_link_guard_rejects_a_renamed_intermediate_target(tmp_path: Path) -> None:
   path = tmp_path / "CMakeLists.txt"
   path.write_text("""
 add_library(ef_facade STATIC facade.cpp)
 add_library(ef_hidden_adapter STATIC helper.cpp)
-add_library(ef_runtime_host_candidate STATIC candidate.cpp)
+add_library(ef_cuda_resident_backend STATIC resident.cpp)
 target_link_libraries(ef_facade PRIVATE ef_hidden_adapter)
-target_link_libraries(ef_hidden_adapter PRIVATE ef_runtime_host_candidate)
+target_link_libraries(ef_hidden_adapter PRIVATE ef_cuda_resident_backend)
 """, encoding="utf-8")
-  with pytest.raises(AssertionError, match="candidate target reachable from ef_facade"):
-    _assert_candidate_targets_unreachable(build_edges(path))
+  with pytest.raises(AssertionError, match="non-production experimental target reachable from ef_facade"):
+    _assert_experimental_targets_unreachable_from_production(build_edges(path))
 
 
 def test_cpp_cycle_gate_rejects_injected_back_edge(inventory: Inventory) -> None:
@@ -133,6 +138,24 @@ def test_new_reverse_dependency_is_rejected(inventory: Inventory) -> None:
 
   assert any(
     finding.code == "new_forbidden_edge" and finding.source == "gym_envs.synthetic"
+    for finding in check_python_policy(changed, load_transitions())
+  )
+
+
+def test_unowned_python_package_is_rejected_as_unclassified(inventory: Inventory) -> None:
+  modules = dict(inventory.python_modules)
+  modules["python.unowned_pkg.helper"] = "python/unowned_pkg/helper.py"
+  changed = Inventory(
+    modules,
+    inventory.python_edges,
+    inventory.cpp_files,
+    inventory.cpp_edges,
+    inventory.cmake_edges,
+    inventory.unresolved_python_imports,
+  )
+
+  assert any(
+    finding.code == "unclassified_module" and finding.source == "python.unowned_pkg.helper"
     for finding in check_python_policy(changed, load_transitions())
   )
 
