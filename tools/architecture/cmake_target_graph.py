@@ -12,8 +12,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.architecture.graph_algorithms import strongly_connected_components as strongly_connected_components
-
 
 @dataclass(frozen=True, order=True)
 class CMakeTargetEdge:

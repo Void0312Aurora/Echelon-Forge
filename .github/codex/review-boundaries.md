@@ -15,7 +15,12 @@ it belongs to and takes its severity from the ladder below.
    the mainline paths, without breaking existing behavior?
 2. **Contracts & compatibility** — versioned wire/data contracts evolve
    additively or with an explicit version bump; changed shapes update every
-   consumer (search for them); migrations and rollback stay possible.
+   consumer (search for them); migrations and rollback stay possible. Apply the
+   [compatibility lifecycle policy](../../CONTRIBUTING.md#compatibility-lifecycle):
+   distinguish an obsolete internal path from a supported contract. Check
+   consumers and actual promises before removing a path. For a retained
+   transitional alias, look for a documented consumer, reason, and exit
+   condition; a historical spelling alone is not a compatibility obligation.
 3. **Tests** — new behavior is pinned by tests at the right level; changed
    behavior updates the tests that encoded the old behavior.
 4. **Security** — within the threat-model boundary defined below.

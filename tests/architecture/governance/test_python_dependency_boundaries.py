@@ -9,18 +9,17 @@ import pytest
 from tools.architecture.cmake_target_graph import (
   CMakeTargetEdge,
   build_edges,
-  strongly_connected_components as strongly_connected_components_cmake,
 )
 from tools.architecture.dependency_inventory import (
   DependencyEdge,
   Inventory,
   build_inventory,
-  strongly_connected_components,
 )
 from tools.architecture.dependency_policy import (
   check_python_policy,
   load_transitions,
 )
+from tools.architecture.graph_algorithms import strongly_connected_components
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +29,7 @@ def inventory() -> Inventory:
 
 def _assert_native_dependency_graphs_acyclic(inventory: Inventory) -> None:
   assert strongly_connected_components(inventory.cpp_edges) == [], "C++ include cycle"
-  assert strongly_connected_components_cmake(inventory.cmake_edges) == [], "CMake target cycle"
+  assert strongly_connected_components(inventory.cmake_edges) == [], "CMake target cycle"
 
 
 @pytest.mark.static_check
@@ -182,7 +181,7 @@ def test_transition_growth_is_rejected(inventory: Inventory) -> None:
   )
 
 
-def test_dependency_cycle_detection_shared_by_both_scanners() -> None:
+def test_dependency_cycle_detection_accepts_python_and_cmake_edges() -> None:
   pairs = [("b", "a"), ("a", "b"), ("b", "a"), ("b", "c"),
            ("c", "d"), ("d", "c"), ("d", "sink"), ("self", "self")]
   expected = [["a", "b"], ["c", "d"]]
@@ -192,7 +191,7 @@ def test_dependency_cycle_detection_shared_by_both_scanners() -> None:
       DependencyEdge("python", source, target, "example.py", 1)
       for source, target in ordered
     )) == want
-    assert strongly_connected_components_cmake(tuple(
+    assert strongly_connected_components(tuple(
       CMakeTargetEdge(source, target, "CMakeLists.txt", 1)
       for source, target in ordered
     )) == want
@@ -218,7 +217,7 @@ def test_cmake_target_graph_rejects_a_synthetic_back_edge(tmp_path: Path) -> Non
     ("ef_content", "ef_core"),
     ("ef_core", "ef_content"),
   ]
-  assert strongly_connected_components_cmake(edges) == [["ef_content", "ef_core"]]
+  assert strongly_connected_components(edges) == [["ef_content", "ef_core"]]
   with pytest.raises(AssertionError, match="CMake target cycle"):
     _assert_native_dependency_graphs_acyclic(Inventory({}, (), (), (), tuple(edges), ()))
 

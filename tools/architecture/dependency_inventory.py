@@ -200,7 +200,7 @@ def summary(inventory: Inventory) -> dict[str, object]:
     "cpp_multi_file_scc": strongly_connected_components(inventory.cpp_edges),
     "cmake_target_link_sites": len(inventory.cmake_edges),
     "cmake_target_edges": len({(edge.source, edge.target) for edge in inventory.cmake_edges}),
-    "cmake_target_multi_target_scc": cmake_target_graph.strongly_connected_components(inventory.cmake_edges),
+    "cmake_target_multi_target_scc": strongly_connected_components(inventory.cmake_edges),
     "unresolved_internal_python_imports": list(inventory.unresolved_python_imports),
   }
 
