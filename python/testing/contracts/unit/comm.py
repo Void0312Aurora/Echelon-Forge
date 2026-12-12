@@ -1059,12 +1059,12 @@ def _check_naval_csg_s2_aaw(spec: dict[str, Any]) -> tuple[bool, str]:
 def _check_naval_csg_replay(spec: dict[str, Any]) -> tuple[bool, str]:
     from python.scenario.runtime.csg_replay import verify_csg_replay_artifact
 
-    return verify_csg_replay_artifact(
-        str(spec.get("replay", "")),
-        scenario_ref=spec.get("scenario"),
-        seed=spec.get("seed"),
-        max_steps=spec.get("max_steps"),
-    )
+    kwargs: dict[str, Any] = {"scenario_ref": spec.get("scenario")}
+    if "seed" in spec:
+        kwargs["seed"] = spec["seed"]
+    if "max_steps" in spec:
+        kwargs["max_steps"] = spec["max_steps"]
+    return verify_csg_replay_artifact(str(spec.get("replay", "")), **kwargs)
 
 
 _COMM_CONTRACT_CHECKS = {
