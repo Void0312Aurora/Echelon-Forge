@@ -2,7 +2,11 @@
 
 English | [简体中文](check_changed_source.zh.md)
 
-Run these narrow formatting and lint checks from the repository root before opening a review. Use the repository's [.clang-format](../../../.clang-format) and [Python tooling configuration](../../../pyproject.toml), and choose Ruff from the range in the [smoke constraints](../../../requirements/constraints-smoke.txt).
+Run these narrow formatting and lint checks from the repository root before opening a review. Use the repository's [.clang-format](../../../.clang-format) and [Python tooling configuration](../../../pyproject.toml), and choose Ruff from the range in the [smoke constraints](../../../requirements/constraints-smoke.txt). With the intended virtual environment active, install Ruff on its own if needed; a standalone lint check does not require installing or building the project.
+
+```bash
+python -m pip install -c requirements/constraints-smoke.txt ruff
+```
 
 - For a changed C++ file, run `clang-format --dry-run -Werror -- path/to/changed.cpp`. This reports formatting differences without rewriting the file.
 - For a changed Python file, run `ruff check -- path/to/changed.py`. Pass only the files you changed for this local check, rather than scanning the whole tree.

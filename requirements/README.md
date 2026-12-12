@@ -22,10 +22,10 @@ For the maintained test loop, use the shared installation input and constraints:
 ```bash
 python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
 python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
-# Add the tools needed by the selected lane:
-python -m pip install -c requirements/constraints-smoke.txt ruff
 # Instrumented coverage adds gcovr; coverage is already in test.txt.
 ```
+
+For a lint-only change, see [check changed source files](../docs/guides/engineering/check_changed_source.md) for the standalone Ruff install.
 
 Source-only tests do not need a native build. Native tests still need the local
 C++/Python extension, built separately with CMake; dependency installation does

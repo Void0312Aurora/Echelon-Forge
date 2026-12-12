@@ -125,7 +125,7 @@ cmo_env_validate
 cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
 ```
 
-Run narrower targeted tests when your change only touches a maintained slice.
+Run narrower targeted tests when your change only touches a maintained slice. For standalone formatting and lint commands, see [check changed source files](docs/guides/engineering/check_changed_source.md).
 
 ## Documentation Rules
 
