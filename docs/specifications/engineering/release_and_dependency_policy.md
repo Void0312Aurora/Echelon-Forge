@@ -4,12 +4,8 @@ Language: English canonical; [Chinese companion](release_and_dependency_policy.z
 
 Document kind: `standard`
 Lifecycle: `maintained`
-Canonical: `docs/engineering/release/standards/release_and_dependency_policy.md`
+Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
-Last verified: `2026-08-07`
-
-Status: verified baseline for dependency and release governance.
-
 This policy defines the minimum release governance surface for Echelon Forge.
 It is intentionally lightweight because the repository does not currently carry
 a repository-wide or training-environment lockfile. Scoped lock artifacts may
@@ -40,10 +36,7 @@ environment.
 `requirements/constraints-smoke.txt` is the CI/smoke reproducibility entry
 point. The constraints file and the CI workflows that consume it are the
 authoritative package inventory; prose must not maintain a narrower duplicate
-list. As verified on `2026-08-07`, the constrained surface covers direct
-smoke/lint/coverage dependencies such as `pytest`, `numpy`, `ruff`, `gymnasium`,
-`coverage`, and `gcovr`, plus Python build frontend/backend packages used when
-package build/install smoke is deliberately exercised.
+list. See the [maintained dependency inputs](../../../requirements/README.md) for their current scope.
 
 It must not grow into a hidden training lockfile. Do not add hard pins for
 `torch`, `stable-baselines3`, `tensorboard`, or similar optional
@@ -71,10 +64,7 @@ For a release tag, the CMake project version and Python distribution version
 must either match or carry an explicit release-note exception explaining why the
 native and Python artifacts are intentionally versioned differently.
 
-As verified on `2026-08-07`, `CMakeLists.txt` and `pyproject.toml` both declare
-`0.2.0`. This observation is not a permanent waiver: every release checklist
-must re-read both files and either confirm synchronization or record an approved
-exception before a release tag is cut.
+Every release checklist must re-read both files and either confirm synchronization or record an approved exception before tagging. A previous checklist is historical evidence, not a waiver.
 
 ## Release Gate
 
@@ -91,10 +81,7 @@ A release candidate must not be published until the release owner records:
 - asset provenance review for redistributed files, including generated,
   downloaded, converted, or extracted assets.
 
-The repository currently lacks a canonical CHANGELOG and a dedicated release
-checklist document. That is a release-governance gap, not a reason to publish
-without release notes. Until those files exist, the release owner must create an
-equivalent release-note and checklist packet before tagging.
+If no maintained CHANGELOG or release checklist applies, the release owner must provide equivalent release notes and a checklist before tagging.
 
 ## Third-Party And Asset Gate
 

@@ -83,5 +83,4 @@ constraints.
 - Validate changes with every consuming smoke or coverage workflow before
   treating them as release evidence.
 
-See `docs/engineering/release/standards/release_and_dependency_policy.md` for the
-release gate policy.
+See the [release and dependency policy](../docs/specifications/engineering/release_and_dependency_policy.md) for the release gate.
