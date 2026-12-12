@@ -69,6 +69,25 @@ If a pull request is invited or clearly in-scope, keep it focused:
   corresponding issue/PR; keep reusable tests and maintained documentation
   in the repository. Review the staged diff before committing.
 
+## Compatibility lifecycle
+
+Obsolete internal module paths, aliases, forwarding exports, private helpers,
+and test-only entry points have no default compatibility guarantee. When their
+maintained generic callers can migrate together, use the authoritative owner
+and remove the obsolete path in the same change. Delete unused historical
+routes rather than replacing them with another alias.
+
+Before removal, check callers, dynamic import strings, package exports,
+documented commands, workflows, and tests. A test of a spelling alone does
+not make it a supported interface; preserve tests of actual contracts. Keep
+supported public or external interfaces, persisted-data readers, intentional
+adapters, and promised optional-dependency support. If the obligation is
+unclear, verify it before breaking the interface.
+
+A necessary transition must identify the supported consumer, reason, and
+retirement condition in the existing issue, pull request, or maintained
+interface documentation. No separate register is needed.
+
 ## Semantic naming
 
 Maintained files, functions, types, fixtures, scripts, build targets, options,
