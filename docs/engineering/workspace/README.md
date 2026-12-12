@@ -23,16 +23,7 @@ and test organization belong to other engineering owners.
 
 ## Enforcement
 
-| Surface | What it holds |
-| --- | --- |
-| [`tools/maintenance/audit_worktrees.py`](../../../tools/maintenance/audit_worktrees.py) | Read-only audit: worktree placement, `git status` reachability, untracked residue. Exits non-zero on any finding. |
-| [`tests/architecture/governance/test_path_length_budget.py`](../../../tests/architecture/governance/test_path_length_budget.py) | Ratchet gate on the relative-path budget, baselined in `path_length_baseline.json`. |
-| [`tests/architecture/governance/test_worktree_audit_contract.py`](../../../tests/architecture/governance/test_worktree_audit_contract.py) | Classification contract for the audit script, run against synthetic inventories only. |
-
-The audit script is deliberately not wired into a test. The repository's live
-worktree inventory is developer-local state that no commit can fix, so a gate
-asserting it is clean would fail on machines whose checkout is fine. Run the
-audit when a worktree misbehaves, and before handing a machine to someone else.
+This policy is applied through ordinary developer workflow and review (`git worktree list`, `git status`, `Get-Acl` on Windows, and keeping new tracked repository-relative paths within the 200-character budget). The earlier standalone worktree-audit script (`tools/maintenance/audit_worktrees.py`) and path-length meta-tests were retired in the `#477` / `#494` cleanup and remain in Git history only.
 
 ## Routing Boundary
 

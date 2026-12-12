@@ -39,10 +39,8 @@ parents, including one under `<repo>/.codex/worktrees/` and one under
 different volume and adds a 101-character prefix, which by itself puts 419
 tracked files past the Windows path limit.
 
-`tools/maintenance/audit_worktrees.py` reports any worktree outside the main
-root or `.worktrees/`. Genuine exceptions are passed explicitly with
-`--allow-path`; the allowlist is empty by default so an exception has to be
-argued each time it is used.
+Check `git worktree list` periodically and keep every linked worktree under
+`.worktrees/` unless a specific temporary exception is warranted.
 
 ### Name Length Is Part of the Budget
 
@@ -106,12 +104,10 @@ it up.
 
 **A tracked repository-relative path must not exceed 200 characters.**
 
-The budget is enforced as a ratchet by
-`tests/architecture/governance/test_path_length_budget.py` against
-`tests/architecture/governance/path_length_baseline.json`. Paths already over
-budget are grandfathered in the baseline; new ones are rejected. Removing a
-baselined path is always allowed, and pruning the baseline as paths shorten is
-encouraged. The budget is never widened to admit a new file.
+Keep new tracked paths within this 200-character budget during authoring and
+review, and shorten older over-budget paths opportunistically when touching
+them. (The earlier ratchet meta-test and baseline JSON were retired during the
+`#494` verification cleanup.)
 
 The budget sits on the relative path because that is the part the repository
 controls. What actually fails is the absolute path, and the absolute path
@@ -235,22 +231,18 @@ suppression is per-user so it does not travel, and it accumulates one stale
 global entry per abandoned worktree. Use it only to read a tree you are about to
 delete.
 
-## Audit Commands
+## Quick Inspection Commands
 
 ```powershell
-# Worktree placement, status reachability, and untracked residue.
-python tools/maintenance/audit_worktrees.py
-python tools/maintenance/audit_worktrees.py --format json
+# Worktree placement and branch inventory.
+git worktree list
 
-# Relative-path budget ratchet.
-python -m pytest tests/architecture/governance/test_path_length_budget.py
+# Check longest tracked repository-relative paths against the 200-char budget.
+git ls-files | Sort-Object Length -Descending | Select-Object -First 10 | ForEach-Object { "$($_.Length) $_" }
 ```
 
-`audit_worktrees.py` is read-only: it reports and exits non-zero, and never
-creates, moves, prunes, or repairs anything. Its status probe retries with
-`git -c safe.directory=*` so that a mis-owned worktree is reported as a finding
-instead of aborting the audit; the finding records what an ordinary session
-sees.
+If a linked worktree fails with `dubious ownership` in an ordinary shell, verify
+its owner with `Get-Acl` and repair it using the elevated-shell procedure above.
 
 ## Reverification Triggers
 

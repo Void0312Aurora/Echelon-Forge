@@ -19,17 +19,9 @@ Last verified: `2026-08-13`
 - [Worktree 与路径策略](worktree_and_path_policy.zh.md)：worktree 放置与生命周期、
   提权 shell 的属主陷阱、200 字符仓库相对路径预算，以及两者的修复手册。
 
-## 执行面
+## 执行方式
 
-| 执行面 | 约束内容 |
-| --- | --- |
-| [`tools/maintenance/audit_worktrees.py`](../../../tools/maintenance/audit_worktrees.py) | 只读审计：worktree 位置、`git status` 可达性、未跟踪残留。有任何 finding 即返回非零。 |
-| [`tests/architecture/governance/test_path_length_budget.py`](../../../tests/architecture/governance/test_path_length_budget.py) | 相对路径预算的棘轮门禁，基线存于 `path_length_baseline.json`。 |
-| [`tests/architecture/governance/test_worktree_audit_contract.py`](../../../tests/architecture/governance/test_worktree_audit_contract.py) | 审计脚本的分类契约，只针对合成清单运行。 |
-
-审计脚本刻意不接入测试。仓库当前的 worktree 清单属于开发者本地状态，任何提交都
-修不好它；若用门禁断言它必须干净，反而会在检出本来正常的机器上失败。请在 worktree
-行为异常时、以及把机器交给他人之前运行该审计。
+本策略通过常规开发流程与评审落实（使用 `git worktree list`、`git status`、Windows `Get-Acl` 检查，以及将新增已跟踪相对路径控制在 200 字符预算内）。早期的独立 worktree 审计脚本（`tools/maintenance/audit_worktrees.py`）与路径长度元测试已在 `#477` / `#494` 清理中退役，仅留存于 Git 历史。
 
 ## 边界
 

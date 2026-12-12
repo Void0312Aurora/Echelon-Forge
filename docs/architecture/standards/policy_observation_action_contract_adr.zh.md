@@ -180,7 +180,7 @@ catalogue、真实 action-space bounds、`PilotAction` 投影和 native endpoint
 
 试点复用 mission_obs_taxonomy 的 basic 任务字段和现有 Air action 维度、边界，校验来源、frame、时序、显式可选默认值、确定性选择及 legacy kind。binding 通过现有 `DecisionRuntimeAgent` 运行，模型仍拥有 reset/decide/close；维护中的 observation view 在 binding 前准入，owner authorizer 可在 projector 前拒绝实时 mask、authority 或 expiry 不满足的 action。checkpoint digest 校验及 owner-loader 协议 seam 已覆盖；第三方训练 checkpoint 的生产接纳仍待验收；维护中的 scripted profile 与 native wiring 见下文。
 
-详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。此历史资格验证检查点不代表生产准入。
+历史原型资格验证记录（`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`，已于 PR `#355`–`#358` 归档至 Git 历史）可通过 `git log` 查阅。此历史资格验证检查点不代表生产准入。
 
 ## 外部 checkpoint 到 native consumer 的证明
 

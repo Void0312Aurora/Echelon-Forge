@@ -23,29 +23,37 @@
 
 ## 子目录约定
 
-- `contracts/`：facade、engine、binding 可共享的稳定 DTO，不能包含 runtime owner 或 engine headers。
-- `composition/`：隔离的原生 composition ingestion、provider catalog、transaction、scope
-  generation、typed handle 与 teardown owner。
-- `facade/`：当前维护中的 typed runtime facade。
-- `host/`：非生产的 dark/shadow host candidate，负责 host-bound publication、replacement、state-transfer admission、generation fencing 与有界 shutdown。它不是第二套 facade，也不授权生产 caller cutover。
+- `contracts/`：facade、engine、composition 与 binding 共享的稳定 DTO 及权威契约校验器，不能反向包含 engine 或 facade 头文件。
+- `crypto/`：供运行时各 owner 复用的无上层依赖字节哈希原语（`sha256.h`）。
+- `composition/`：隔离的原生 host-neutral composition ingestion、provider catalog、transaction、scope generation、typed handle 与 teardown owner。
+- `providers/`：将已准入的原生实现与 `ef_core` 对接的原生 provider catalog 与组合根适配器。
+- `facade/`：当前维护中的 typed runtime facade（`ef_facade` / `ef_facade_backend`），以及位于 `facade/internal/cuda_resident/` 的隔离实验性 CUDA-resident 后端源码。
+- `compatibility/`：供生产 facade-only 绑定切片使用的窄范围视觉观测兼容辅助（`runtime_facade_visual_observation.*`）。
+
+（此前的非生产 dark/shadow host 目录 `src/runtime/host/` 已于 PR `#356` 退役，仅存于 Git 历史中。）
 
 ## 当前阅读入口
 
 - [contracts/README.md](contracts/README.md)
-- [composition/README.md](composition/README.zh.md)
+- [crypto/README.md](crypto/README.md)
+- [composition/README.zh.md](composition/README.zh.md)
+- [providers/README.zh.md](providers/README.zh.md)
 - [facade/README.md](facade/README.md)
-- [host/README.md](host/README.md)
 
 ## 当前文件落点
 
 - `contracts/`
-  - `world_batch_contracts.h`, `engagement_contracts.h`, `platform_capability_contracts.h`
+  - `world_batch_contracts.h`, `engagement_contracts.h`, `platform_capability_contracts.h`, `authority/runtime_authority_contract.h`
+- `crypto/`
+  - `sha256.h`
 - `composition/`
   - `composition_json.h`, `provider_catalog.h`, `composition_runtime.h`
+- `providers/`
+  - `default_simulation_provider_catalog.h`, `default_simulation_provider_catalog.cpp`
 - `facade/`
   - `runtime_facade.h`, `runtime_facade.cpp`, `runtime_facade_types.h`
-- `host/`
-  - `runtime_host_candidate.h` 与 host-bound candidate 生命周期 seam。
+- `compatibility/`
+  - `runtime_facade_visual_observation.h`, `runtime_facade_visual_observation.cpp`
 
 ## 迁移备注
 

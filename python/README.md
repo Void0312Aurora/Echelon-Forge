@@ -40,16 +40,26 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 
 ## Subdirectory Conventions
 
+- `architecture/`
+  - Architecture classification declarations (`information_layer.py`, `consumer_classification.py`) shared by architecture verification.
+- `content/`
+  - Platform blueprint, capability bundles, and unit loadout substrate helpers.
+- `mechanisms/`
+  - Typed mechanism port contracts and closed reference-physics / air-perception / ground-effects graph authoring.
+- `tasking_contracts/`
+  - Neutral stdlib-first command, tasking, decision-runtime, and failure-domain protocol definitions shared across domains.
 - `simulation/`
-  - Provider selection/protocols, `facade_batch`, Air scripted scenario lifecycle and replay, and an explicitly loaded RL `world_batch` provider.
+  - Provider selection/protocols, `facade_batch`, Air/Joint scripted scenario lifecycle and replay, and an explicitly loaded RL `world_batch` provider.
 - `scenario/`
-  - Main implementation for packaged scenario compilation and runtime, maintained in the `compiler/` and `runtime/` subdomains. The scenario runtime owns the diagnostic scripted-opponent fixture at `runtime/red_scripted_agent.py`; it is not a playable-policy admission.
+  - Main implementation for packaged scenario compilation and runtime, maintained in the `compiler/` and `runtime/` subdomains (plus `environment_substrate/` and `force_package*`). The scenario runtime owns the diagnostic scripted-opponent fixture at `runtime/red_scripted_agent.py`; it is not a playable-policy admission.
 - `rl/`
-  - Main Python RL line, including runtime, policy_algo, tasking, planning, profile, and support.
+  - Main Python RL line, including `runtime/` (canonical `world_batch/vec_env.py` and `cooperative_world_batch_vec_env.py`), `policy_algo/`, `tasking/`, `planning/`, `profile/`, `ground/`, and `support/`.
 - `training/`
-  - Support for the main `train.py` entry point, including CLI, bootstrap, experiment directories, and runtime orchestration.
+  - Support for the main `train.py` entry point, including CLI, bootstrap, experiment directories, input lock, curriculum, and runtime orchestration.
+- `experiment/`
+  - Experiment definition contracts, matrices, resolved input lock, and report envelopes.
 - `testing/`
-  - Testing runtime support, plus the main contract runner implementation under `contracts/`.
+  - Testing runtime support (`suite_manifest.py`, `naval/csg_s2_acceptance.py`), plus the main contract runner implementation under `contracts/`.
 - `world_model/`
   - World model support such as Dreamer, replay, features, and networks.
 - `models/`
@@ -59,6 +69,8 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 
 - [scenario/compiler/](scenario/compiler)
 - [scenario/runtime/](scenario/runtime)
+- [simulation/__init__.py](simulation/__init__.py)
+- [tasking_contracts/__init__.py](tasking_contracts/__init__.py)
 - [rl/__init__.py](rl/__init__.py)
 - [testing/contracts/](testing/contracts)
 - [runtime_bootstrap.py](runtime_bootstrap.py)
@@ -73,12 +85,20 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 ## Current File Locations
 
 - Root
+  - [angles.py](angles.py)
+    - Canonical dependency-free scalar angle/heading/bearing helpers.
   - [artifact_paths.py](artifact_paths.py)
     - Artifact path resolution and contract/eval path normalization.
+  - [coercion.py](coercion.py)
+    - Canonical dependency-free scalar coercion helpers.
   - [env_config.py](env_config.py)
-    - Entry point for resolving training configs into environment settings.
+    - Entry point for resolving training configs into environment settings and deterministic no-randomization overrides.
+  - [json_value.py](json_value.py)
+    - Shared dependency-free JSON value validation and freezing helpers.
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)
     - Mission observation dimensions, field indices, and mode enums.
+  - [runtime_bootstrap.py](runtime_bootstrap.py)
+    - Canonical `ef_py` build discovery and `sys.path` import bootstrap.
   - [scenario_compiler.py](scenario_compiler.py)
     - Compatibility shim; the main implementation has moved down into `python/scenario/compiler/`.
   - [training_callbacks.py](training_callbacks.py)
@@ -87,16 +107,16 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
   - `compiler/`
     - Main implementation for scenario JSON compilation, prefab merging, and preprocessing of routes, objectives, and layouts.
   - `runtime/`
-    - Main implementation for realizing compiled scenarios into kernel/world-batch state, randomization, and roster mapping.
-  - `diagnostics/`
-    - Explicit diagnostics-only raw runtime setup helpers for low-level tests and benchmarks.
+    - Main implementation for realizing compiled scenarios into kernel/world-batch state, randomization, CSG replay capture/verification, and roster mapping.
+  - `environment_substrate/`
+    - Terrain/environment substrate ingestion and projection helpers.
 - `rl/`
   - `control/`
     - Scripted takeoff, landing, and stable-flight controllers and wrappers.
   - `tasking/`
     - Leader/tasking bridge, air/naval/ground adapters, and common-core profile glue.
   - `runtime/`
-    - Single-world, world-batch, leader-window, cooperative runtime, and vec-env adapters.
+    - Single-world, canonical `world_batch/vec_env.py`, leader-window, cooperative runtime, and vec-env adapters.
   - `policy_algo/`
     - PPO adaptive KL, custom rollout buffers, policies, and HMoE routing.
   - `planning/`
@@ -106,13 +126,15 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
   - `support/`
     - Benchmarking, nonfinite probes, and SB3 vec-env compatibility support.
 - `testing/`
+  - `suite_manifest.py`
+    - Shared pytest and contract suite manifest loading and path resolution.
   - `contracts/`
     - Main JSON contract runner implementation, organized into submodules such as `loader_command_chain`, `route_generator`, and `unit`.
+  - `naval/`
+    - Integrated CSG-S2 acceptance helpers.
 - `training/`
-  - `cli.py`
-    - The argparse parameter table for the `train.py` entry point.
-  - `bootstrap.py`
-    - Scenario/config validation, resume directory conventions, locks, seeds, and torch runtime bootstrap.
+  - `cli.py`, `bootstrap.py`, `deps.py`, `action_bias.py`, `vec_env_factory.py`, `curriculum.py`, `input_lock.py`, `cooperative_policy_dispatch.py`
+    - Entry-side orchestration and bootstrap support for `train.py`. See [training/README.md](training/README.md).
 - `world_model/`
   - `dreamer.py`, `networks.py`, `features.py`, `replay.py`, `utils.py`
     - World model training, networks, features, and dataset support.

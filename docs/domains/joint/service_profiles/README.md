@@ -53,6 +53,6 @@ grant Joint ownership over domain execution.
 ## Related Legacy Routes
 
 - [Simulation Conventions](../../../architecture/standards/simulation_conventions.md)
-- [Document Alignment Map](../../../engineering/documentation/reference/document_alignment_map.md)
+- [Documentation Map](../../../README.md)
 - [Scenario Configuration Guide](../../../operations/howto/scenario_configuration_guide.md)
 - [Runtime Workflow and Contract Baseline](../../../architecture/standards/runtime_workflow_and_contract_baseline.md)

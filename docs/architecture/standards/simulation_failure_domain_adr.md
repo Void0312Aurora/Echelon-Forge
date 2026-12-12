@@ -126,7 +126,7 @@ scopes reject reset and raw step, while the batch owner reports
 `terminate_generation`. Dangerous controls run only in disposable subprocesses;
 the damaged exception-test process exits without claiming safe Flecs teardown.
 
-See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md).
+Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`, retired to Git history in PRs `#355`–`#358`) remain recoverable via `git log`.
 
 ## Maintained mutating entrypoint trace (single native failure authority)
 

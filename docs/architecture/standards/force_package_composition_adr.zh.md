@@ -30,7 +30,7 @@ schema/identity、native Joint/tasking admission 和领域 owner 审查。
 
 编译结果及身份计算已保留实例作用域内的关系，校验嵌套角色能力，并保留 frame、anchor 与 provenance 引用。资格适配器要求显式提供 entity 与 assembly 映射，校验 group/entity/inventory 元数据，并只把新鲜且完整通过资格的快照交给现有 loader。named 和 mirror 两个 S0 fixture 的 native 坐标与 replay 帧保持一致；CSG 位置、geodesy 和 native materialization 仍由原 owner 负责。命令和库存迁移仍待验收；关系记录本身不会授予指挥权限。
 
-详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
+历史原型资格验证记录（`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`，已于 PR `#355`–`#358` 归档至 Git 历史）可通过 `git log` 查阅。Lifecycle 仍为 proposed；此检查点不代表 owner 批准或生产准入。
 
 ## 资格快照与摘要归属（Issue #294）
 

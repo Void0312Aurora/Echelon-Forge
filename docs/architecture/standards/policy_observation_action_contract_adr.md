@@ -303,7 +303,7 @@ agent-facing compatibility layer.
 
 The pilot consumes the basic mission field catalogue from mission_obs_taxonomy and actual Air action dimensions/bounds. It checks source/frame, action timing/bounds, explicit optional defaults, deterministic selection and legacy-kind mismatch. The binding is exercised through the existing `DecisionRuntimeAgent`; the wrapped model still owns reset/decide/close. The maintained observation view is admitted before binding, and an owner authorizer can reject an actual action for current mask, authority or expiry before the owner projector creates the domain DTO. Checkpoint digest verification and the owner-loader protocol seam are covered; third-party trained checkpoint admission remains open; the post-stack section records the maintained scripted profile and native wiring.
 
-See [qualification evidence and remaining gates](../work/issues/rfc_qualified_composition_implementation.md). This historical qualification checkpoint does not establish production admission.
+Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`, retired to Git history in PRs `#355`–`#358`) remain recoverable via `git log`. This historical qualification checkpoint does not establish production admission.
 
 ## External checkpoint and native consumer proof
 

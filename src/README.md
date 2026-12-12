@@ -64,8 +64,11 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 - [core/mission/episode/README.md](core/mission/episode/README.md)
 - [core/mission/episode/detail/README.md](core/mission/episode/detail/README.md)
 - [runtime/README.md](runtime/README.md)
+- [runtime/composition/README.md](runtime/composition/README.md)
 - [runtime/contracts/README.md](runtime/contracts/README.md)
+- [runtime/crypto/README.md](runtime/crypto/README.md)
 - [runtime/facade/README.md](runtime/facade/README.md)
+- [runtime/providers/README.md](runtime/providers/README.md)
 - [models/README.md](models/README.md)
 - [models/domains/README.md](models/domains/README.md)
 - [models/core/README.md](models/core/README.md)
@@ -80,7 +83,7 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 
 ## CMake Source Groups
 
-`ef_core` is no longer the only maintained link unit: `content/` compiles into its own `ef_content` static archive (linked by `ef_core` one-way), and `runtime/facade` compiles into its own `ef_facade` static archive (which links `ef_core` one-way from above). The remaining source files in `CMakeLists.txt` stay grouped along the future target boundaries:
+`ef_core` is no longer the only maintained link unit: `content/` compiles into `ef_content`, `runtime/composition/` into `ef_composition`, `include/echelon_forge/runtime_contracts/` + `src/runtime/contracts/public/` into `ef_runtime_contracts`, `src/runtime/contracts/authority/` into `ef_runtime_authority_contracts`, and `runtime/facade/` into `ef_facade` / `ef_facade_backend` (with `packages/cordis-runtime/` holding the sibling Cordis producer package). The source files in `CMakeLists.txt` stay grouped along explicit target boundaries:
 
 - `EF_CORE_ENGINE_SOURCES`
 - `EF_CORE_GEOMETRY_SOURCES`
@@ -88,12 +91,18 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 - `EF_CORE_MISSION_EPISODE_SOURCES`
 - `EF_CORE_MISSION_EPISODE_DETAIL_SOURCES`
 - `EF_CORE_MISSION_SOURCES`
+- `EF_CORE_SOURCES`
+- `EF_RUNTIME_CONTRACTS_SOURCES`
+- `EF_COMPOSITION_SOURCES`
 - `EF_RUNTIME_FACADE_SOURCES`
 - `EF_MODEL_DEFAULT_SOURCES`
 - `EF_CONTENT_SOURCES`
 - `EF_PYTHON_BINDING_SOURCES`
+- `EF_PYTHON_DIAGNOSTICS_BINDING_SOURCES`
 - `EF_GPU_MAINTAINED_HELPER_SOURCES`
 - `EF_GPU_EXPERIMENT_SOURCES`
+- `EF_CUDA_RESIDENT_BACKEND_SOURCES`
+- `EF_TEST_SOURCES`
 
 New source files should first be placed into an explicit source group. Do not append `src/...` files directly to `add_library(ef_core)`, `add_library(ef_content)`, `add_library(ef_facade)`, or `nanobind_add_module(ef_py)`.
 

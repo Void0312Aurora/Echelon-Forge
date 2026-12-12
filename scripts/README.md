@@ -8,7 +8,7 @@ shells, not general multi-domain product entrypoints.
 Current retained scripts:
 
 - [compare_cuda_resident_evidence.py](compare_cuda_resident_evidence.py)
-  - Merges the separately built RB9 CPU/CUDA diagnostic evidence reports into a
+  - Merges separately built CPU/CUDA resident-backend diagnostic evidence reports into a
     provisional comparison that stays outside the maintained-backend claim.
 - [benchmark_multi_agent.py](benchmark_multi_agent.py)
   - Thin compatibility launcher for `python.rl.support.multi_agent_benchmark.main`.
@@ -29,7 +29,6 @@ Maintenance guidance:
 - Retained shell workflows should source
   [tools/maintenance/cmo_env.sh](../tools/maintenance/cmo_env.sh)
   so `.venv` and build-dir detection stay unified.
-- If a script becomes historical or machine-specific, delete it and add a
-  line to the retirement register in `tools/README.md` (git history is the
-  archive).
+- If a script becomes historical or machine-specific, delete it directly after
+  checking active callers and docs (Git history is the archive).
 - Workspace cleanup helpers belong under `tools/maintenance/`, not here.

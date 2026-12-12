@@ -69,7 +69,7 @@ fence。全部 world 未知时结果为 `failed`，要求显式 reset/recreate�
 `batch_requires_host_recreate()` 由 Python 转译为 `terminate_generation`。
 危险控制只在独立子进程中执行；受损异常测试进程直接退役，不宣称 Flecs 析构安全。
 
-详见[原型证据和剩余门槛](../work/issues/rfc_qualified_composition_implementation.md)。
+历史原型资格验证记录（`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`，已于 PR `#355`–`#358` 归档至 Git 历史）可通过 `git log` 查阅。
 
 ## 维护写路径调用链清单（单一 native 故障权威）
 

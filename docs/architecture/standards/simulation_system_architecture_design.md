@@ -17,8 +17,8 @@ Navigation:
 
 - Architecture index: [Architecture Documentation](../README.md)
 - Chinese companion: [simulation_system_architecture_design.zh.md](simulation_system_architecture_design.zh.md)
-- Prior layering plan: [system_layering_and_engine_encapsulation_plan.md](../work/issues/system_layering_and_engine_encapsulation_plan.md)
-- Performance follow-up: [architecture_and_performance_research_followup.md](../work/issues/architecture_and_performance_research_followup.md)
+- Prior layering plan (retired to Git history in PRs `#355`–`#358`): `docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md`
+- Performance follow-up (retired to Git history in PRs `#355`–`#358`): `docs/architecture/work/issues/architecture_and_performance_research_followup.md`
 
 Status: maintained strict architecture baseline. The experiment face, stage
 contracts, kernel invariants, representation strategy, and Learning face were
@@ -755,11 +755,11 @@ future batch and training use.
 Current authority routes through owner-local documents. Historical evidence is
 retained only where a maintained gate still consumes it:
 
-- [system_layering_and_engine_encapsulation_plan.md](../work/issues/system_layering_and_engine_encapsulation_plan.md)
+- `docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md` (retired to Git history in PRs `#355`–`#358`)
   remains the source for layer motivation and engine encapsulation background.
-- [architecture_and_performance_research_followup.md](../work/issues/architecture_and_performance_research_followup.md)
+- `docs/architecture/work/issues/architecture_and_performance_research_followup.md` (retired to Git history in PRs `#355`–`#358`)
   remains the source for performance route ordering and backend trade-offs.
-- [../runtime_facade/runtime_facade_contract_plan.md](../work/issues/runtime_facade_contract_plan.md)
+- `docs/architecture/work/issues/runtime_facade_contract_plan.md` (retired to Git history in PRs `#355`–`#358`)
   remains the facade contract input.
 - [Domain owner index](../../domains/README.md) is the current route for the
   Air, Naval, Ground, and Joint ownership split.

@@ -16,8 +16,8 @@ Verification boundary: 已复核所有者路径、生命周期、权威关系与
 
 - 架构索引：[架构文档](../README.zh.md)
 - 英文主文：[simulation_system_architecture_design.md](simulation_system_architecture_design.md)
-- 既有分层方案：[system_layering_and_engine_encapsulation_plan.md](../work/issues/system_layering_and_engine_encapsulation_plan.md)
-- 性能路线调研：[architecture_and_performance_research_followup.md](../work/issues/architecture_and_performance_research_followup.md)
+- 既有分层方案（已于 PR `#355`–`#358` 归档至 Git 历史）：`docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md`
+- 性能路线调研（已于 PR `#355`–`#358` 归档至 Git 历史）：`docs/architecture/work/issues/architecture_and_performance_research_followup.md`
 
 状态：维护中的严格架构基线。实验面、阶段契约、内核不变式、表示策略与
 Learning face 已于 2026-07-20 纳入本基线；所有者路径和当前权威边界于
@@ -554,11 +554,11 @@ Platform =
 
 当前权威通过 owner-local 文档路由；历史证据仅在仍有维护门禁消费时保留：
 
-- [system_layering_and_engine_encapsulation_plan.md](../work/issues/system_layering_and_engine_encapsulation_plan.md)
+- `docs/architecture/work/issues/system_layering_and_engine_encapsulation_plan.md`（已于 PR `#355`–`#358` 归档至 Git 历史）
   仍作为分层动机和引擎封装背景。
-- [architecture_and_performance_research_followup.md](../work/issues/architecture_and_performance_research_followup.md)
+- `docs/architecture/work/issues/architecture_and_performance_research_followup.md`（已于 PR `#355`–`#358` 归档至 Git 历史）
   仍作为性能路线排序和后端取舍依据。
-- [../runtime_facade/runtime_facade_contract_plan.md](../work/issues/runtime_facade_contract_plan.md)
+- `docs/architecture/work/issues/runtime_facade_contract_plan.md`（已于 PR `#355`–`#358` 归档至 Git 历史）
   仍作为 facade 契约输入。
 - [领域 owner 索引](../../domains/README.zh.md) 是 Air、Naval、Ground 与 Joint
   ownership 拆分的当前路由。
