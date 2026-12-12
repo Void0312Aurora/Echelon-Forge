@@ -55,15 +55,18 @@ separately under a "Follow-up suggestions" heading and must not be counted
 toward an approve/reject verdict. A review whose only findings are P2/P3
 concludes: "No blocking issues; N follow-up suggestions."
 
-Apply [CONTRIBUTING.md's architecture conformance, ownership, reuse-first, and migration closure policy](../../CONTRIBUTING.md#architecture-conformance-ownership-reuse-first-and-migration-closure).
+Apply [CONTRIBUTING.md's architecture conformance, ownership, reuse-first, and migration closure policy](../../CONTRIBUTING.md#architecture-conformance-ownership-reuse-first-and-migration-closure)
+and [compatibility lifecycle policy](../../CONTRIBUTING.md#compatibility-lifecycle).
 A demonstrated bypass of an accepted architecture decision, an unnecessary
 parallel implementation of maintained functionality, an unjustified new
 internal re-export shell, or an unclosed generic migration that leaves active
-callers or maintained docs pointing at retired paths is a P1
-architecture-consistency violation. Cite the actual accepted decision, owner,
-or live consumer; do not treat subjective style preferences, approved
-exceptions, or unverified suspicions as blocking, and do not demand extra
-design reports for routine local changes.
+callers, package/build exports, or maintained docs pointing at retired paths is
+a P1 architecture-consistency violation. Intentional retirement of unjustified
+internal generic shims is not a defect when real public, persisted-data, and
+optional-dependency contracts remain protected. Cite the actual accepted
+decision, owner, or live consumer; do not treat subjective style preferences,
+approved exceptions, or unverified suspicions as blocking, and do not demand
+extra design reports for routine local changes.
 
 Apply [CONTRIBUTING.md's semantic naming policy](../../CONTRIBUTING.md#semantic-naming).
 A confirmed transient task identifier in a new or renamed maintained engineering
