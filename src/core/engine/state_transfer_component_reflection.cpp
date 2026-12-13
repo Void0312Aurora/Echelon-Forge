@@ -989,16 +989,26 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<double>("chaff_rcs_m2")
         .member<double>("flare_ir_intensity")
         .member<double>("chaff_lifetime_s")
-        .member<double>("flare_lifetime_s");
+        .member<double>("flare_lifetime_s")
+        .member<double>("chaff_drag_coeff_per_s")
+        .member<double>("chaff_wind_coupling")
+        .member<double>("flare_drag_coeff_per_s")
+        .member<double>("flare_gravity_mps2");
     ecs.component<Decoy>()
         .member<std::int32_t>("kind", 1, offsetof(Decoy, kind))
         .member<std::uint64_t>("owner_id")
         .member<double>("release_time_s")
-        .member<double>("signature");
+        .member<double>("signature")
+        .member<double>("drag_coeff_per_s")
+        .member<double>("wind_coupling")
+        .member<double>("gravity_mps2");
     ecs.component<RCSProfile>()
         .member<double>("frontal_rcs")
         .member<double>("side_rcs")
-        .member<double>("rear_rcs");
+        .member<double>("rear_rcs")
+        .member<double>("dorsal_rcs")
+        .member<double>("ventral_rcs")
+        .member<bool>("use_legacy_step_bands");
     ecs.component<FuelSystem>()
         .member<double>("internal_fuel_kg")
         .member<double>("max_internal_fuel_kg")
