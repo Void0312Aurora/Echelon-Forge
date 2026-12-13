@@ -1240,4 +1240,62 @@ TEST_SUITE("world_batch_runtime") {
         }
     }
 
+    TEST_CASE("per-world fault isolation allows healthy sibling stepping and single-world reset") {
+        WorldBatchRuntime runtime(2);
+        runtime.reset_batch({11, 22});
+        REQUIRE(runtime.batch_healthy());
+        REQUIRE(runtime.world_healthy(0));
+        REQUIRE(runtime.world_healthy(1));
+
+        WorldSpawnRequest req0{};
+        req0.world_index = 0;
+        req0.side = Side::Blue;
+        req0.type_name = "Aircraft";
+        req0.z = 1000.0;
+        req0.vx = 200.0;
+        const auto id0 = runtime.spawn_unit_from_world_spawn_request(req0);
+        REQUIRE(id0 != 0);
+
+        WorldSpawnRequest req1 = req0;
+        req1.world_index = 1;
+        const auto id1 = runtime.spawn_unit_from_world_spawn_request(req1);
+        REQUIRE(id1 != 0);
+
+        // Inject a deterministic failure scoped to world 0.
+        WorldBatchRuntimeTestAccess::set_mutation_hook(
+            runtime, []() { throw std::runtime_error("injected_world0_fault"); });
+        WorldEntityKinematics kin{};
+        kin.z = 1200.0;
+        kin.vx = 200.0;
+        CHECK_THROWS_AS(runtime.try_set_entity_kinematics({0, id0}, kin), std::runtime_error);
+        WorldBatchRuntimeTestAccess::set_mutation_hook(runtime, {});
+
+        // World 0 is failed-closed, while sibling world 1 remains healthy and can step in
+        // isolation.
+        CHECK_FALSE(runtime.world_healthy(0));
+        CHECK(runtime.world_failure_reason(0).find("injected_world0_fault") != std::string::npos);
+        CHECK(runtime.world_healthy(1));
+        CHECK(runtime.world_failure_reason(1).empty());
+        CHECK_FALSE(runtime.batch_healthy());
+
+        auto world_time = [&](size_t idx) {
+            auto lease = runtime.world_raw_quarantine(idx).acquire_world_lease();
+            return static_cast<double>(ecs_get_world_info(lease.world().c_ptr())->world_time_total);
+        };
+
+        CHECK_THROWS_AS(runtime.step_world_isolated(0), std::logic_error);
+        const double w1_t_before = world_time(1);
+        CHECK_NOTHROW(runtime.step_world_isolated(1));
+        CHECK(world_time(1) > w1_t_before);
+
+        // Resetting only world 0 restores world 0 and batch health without resetting world 1.
+        const double w1_t_after_step = world_time(1);
+        CHECK_NOTHROW(runtime.reset_world(0, 101));
+        CHECK(runtime.world_healthy(0));
+        CHECK(runtime.world_failure_reason(0).empty());
+        CHECK(runtime.world_healthy(1));
+        CHECK(runtime.batch_healthy());
+        CHECK(world_time(1) == doctest::Approx(w1_t_after_step));
+    }
+
 } // TEST_SUITE("world_batch_runtime")

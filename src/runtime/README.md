@@ -62,3 +62,14 @@ owner and schema exist.
 ## Migration Notes
 
 New mainline capabilities should first take the form of a facade request/result, then be bound by Python or other interface layers. Do not let external callers continue to expand their direct dependency on `WorldBatchRuntime` or `SimulationKernel`.
+
+## Compatibility Shell Sunset Inventory (#429)
+
+Remaining runtime compatibility shells tracked for staged retirement:
+
+| Surface | Location | Maintained Replacement | Retirement Gate |
+| --- | --- | --- | --- |
+| Visual observation facade compatibility | `src/runtime/compatibility/runtime_facade_visual_observation.*` | Maintained facade packet / GPU visual binding pipeline | Retire after all facade-only visual consumers migrate off compatibility rendering |
+| Visual binding scene compatibility | `src/core/engine/world_batch_visual_binding_compatibility_*` | Candidate-id-driven `collect_visual_binding_compatibility_scenes_from_candidate_ids_batch` | Remove deprecated `environment` raw pointer field and raw escape hatch |
+| Tasking/command compatibility shells | `src/runtime/contracts/*_compatibility_shell_*` (`mission_command`, `task_order`, `leader_intent`, `pilot_report`) | Maintained batch contracts (`*_maintained_batch_contract`) | Retire once Python/legacy binding tests drop direct shell conversion hooks |
+| Frozen compatibility manifest chunks | `src/runtime/contracts/composition/default_compatibility_manifest.v1.generated.h` | Per-domain modular manifests (`system_contribution_registry`, #392) | Keep pinned for certified release/Cordis qualification profiles; do not expand for new dev domains |
