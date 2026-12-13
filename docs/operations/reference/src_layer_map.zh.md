@@ -307,13 +307,13 @@ SimulationKernel / WorldBatchRuntime
 
 实现入口：
 
-- [python/scenario_compiler.py](../../../python/scenario_compiler.py)
-  - 兼容性 shim，主实现已下沉到 `python/scenario/compiler/`。
+- [python/scenario/compiler/](../../../python/scenario/compiler/)
+  - 规范的场景编译器包（旧 `python/scenario_compiler.py` 兼容 shim 已退休）。
 - [python/scenario/runtime/](../../../python/scenario/runtime)
   - 当前 scenario-runtime 主实现。旧的 `python/scenario_runtime.py` shim 在当前
     checkout 中不存在。
 - [python/testing/contracts/](../../../python/testing/contracts/)
-  - 兼容性 shim，主实现已下沉到 `python/testing/contracts/`。
+  - 规范的场景与单元契约测试处理器。
 
 ## 5. `gym_envs/` 层
 

@@ -83,7 +83,7 @@ def native_bindings():
 
     ensure_repo_imports()
     import ef_py
-    from python.scenario_compiler import ScenarioCompiler
+    from python.scenario.compiler import ScenarioCompiler
     from python.simulation.air.action import air_action_dimension, build_pilot_action
     from python.simulation.air.observation import build_air_mission_vector
     from gym_envs.universal_env_parts.spaces import make_action_space

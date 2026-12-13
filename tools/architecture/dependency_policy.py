@@ -31,7 +31,6 @@ _PREFIX_ROLES = (
   ("python.coercion", "contracts"),
   ("python.json_value", "contracts"),
   ("python.mission_obs_taxonomy", "contracts"),
-  ("python.scenario_compiler", "substrate"),
   ("python.scenario", "substrate"),
   ("python.content", "substrate"),
   ("python.mechanisms", "substrate"),

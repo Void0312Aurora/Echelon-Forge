@@ -77,11 +77,6 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 - [world_model/dreamer.py](world_model/dreamer.py)
 - [models/transformer.py](models/transformer.py)
 
-## Compatibility Shims
-
-- [scenario_compiler.py](scenario_compiler.py)
-  - Root-level compatibility shim that only re-exports `python/scenario/compiler/`.
-
 ## Current File Locations
 
 - Root
@@ -99,8 +94,6 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     - Mission observation dimensions, field indices, and mode enums.
   - [runtime_bootstrap.py](runtime_bootstrap.py)
     - Canonical `ef_py` build discovery and `sys.path` import bootstrap.
-  - [scenario_compiler.py](scenario_compiler.py)
-    - Compatibility shim; the main implementation has moved down into `python/scenario/compiler/`.
   - [training_callbacks.py](training_callbacks.py)
     - SB3 training diagnostics, curriculum, and training-time statistics callbacks.
 - `scenario/`

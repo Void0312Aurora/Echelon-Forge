@@ -25,9 +25,9 @@ import ef_py # noqa: E402
 from gym_envs.scenario_loader import ScenarioLoader # noqa: E402
 from python.rl.runtime.world_batch import RuntimeFacadeAdapter # noqa: E402
 from python.rl.tasking.leader_tasking import infer_route_ref_id # noqa: E402
-from python.scenario_compiler import ScenarioCompiler # noqa: E402
-from python.scenario_compiler import ( # noqa: E402
+from python.scenario.compiler import ( # noqa: E402
   DEFAULT_TERRAIN_TYPE,
+  ScenarioCompiler,
   TERRAIN_TYPE_SOURCE_COMPATIBILITY,
   TERRAIN_TYPE_SOURCE_DEFAULT,
   _clone_runtime_mission_command,

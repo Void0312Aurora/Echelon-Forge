@@ -16,7 +16,7 @@ from gym_envs.scenario_loader import ScenarioLoader # noqa: E402
 from python.mission_obs_taxonomy import mission_observation_dim, mission_observation_field_index # noqa: E402
 from python.rl.runtime.multi_agent_runtime import MultiAgentWorldRuntimeView # noqa: E402
 from python.scenario.runtime import load_compiled_scenario_for_setup_target # noqa: E402
-from python.scenario_compiler import ScenarioCompiler # noqa: E402
+from python.scenario.compiler import ScenarioCompiler # noqa: E402
 
 
 def _cooperative_scenario() -> dict:

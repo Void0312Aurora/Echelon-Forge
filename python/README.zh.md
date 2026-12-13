@@ -77,11 +77,6 @@ ef_py + python/scenario/{compiler,runtime}
 - [world_model/dreamer.py](world_model/dreamer.py)
 - [models/transformer.py](models/transformer.py)
 
-## 兼容 shim
-
-- [scenario_compiler.py](scenario_compiler.py)
-  - 根级兼容 shim，仅重导出 `python/scenario/compiler/`。
-
 ## 当前文件落点
 
 - 根目录
@@ -99,8 +94,6 @@ ef_py + python/scenario/{compiler,runtime}
     - mission observation 维度、字段索引、模式枚举。
   - [runtime_bootstrap.py](runtime_bootstrap.py)
     - 规范的 `ef_py` 构建发现与 `sys.path` 导入引导。
-  - [scenario_compiler.py](scenario_compiler.py)
-    - 兼容 shim；主实现已下沉到 `python/scenario/compiler/`。
   - [training_callbacks.py](training_callbacks.py)
     - SB3 训练诊断、curriculum 与训练期统计回调。
 - `scenario/`
