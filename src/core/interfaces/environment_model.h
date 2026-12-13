@@ -23,6 +23,12 @@ class IEnvironmentModel {
         double sea_state = 0.0;
         double wave_heading_deg = 0.0;
         double wave_period_s = 8.0;
+        // Optional explicit thermocline / sonic-layer-depth acoustic contract (#399).
+        // When thermocline_configured is false, acoustic propagation retains the
+        // legacy |dz| > 45 m layer_break_penalty_db proxy for compatibility.
+        bool thermocline_configured = false;
+        double sonic_layer_depth_m = 0.0;
+        double thermocline_loss_db = 0.0;
     };
 
     // Bathymetry is an environment observation, not a naval movement or

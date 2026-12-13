@@ -4,7 +4,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <numbers>
+#include <unordered_map>
 
 #include "components/domains/naval/platform/ship_platform.h"
 #include "components/domains/naval/platform/submarine_platform.h"
@@ -66,12 +69,52 @@ double target_source_level_db(const flecs::entity &target, double speed_mps) {
     return source_level;
 }
 
-double transmission_loss_db(double range_m, const Sonar &sonar) {
+double transmission_loss_db(double range_m, const Sonar &sonar, double cross_layer_loss_db = 0.0) {
     const double safe_range = std::max(1.0, range_m);
     const double spreading_db = 20.0 * std::log10(safe_range);
     const double absorption_db =
         std::max(0.0, sonar.transmission_loss_alpha_db_per_km) * (safe_range / 1000.0);
-    return spreading_db + absorption_db;
+    return spreading_db + absorption_db + std::max(0.0, cross_layer_loss_db);
+}
+
+double thermocline_cross_layer_loss_db(const IEnvironmentModel::MaritimeState &maritime,
+                                       const Transform &owner_transform,
+                                       const Transform &target_transform, const Sonar &sonar) {
+    if (maritime.thermocline_configured && std::isfinite(maritime.sonic_layer_depth_m) &&
+        maritime.sonic_layer_depth_m > 0.0) {
+        const double owner_depth_m = std::max(0.0, -owner_transform.z);
+        const double target_depth_m = std::max(0.0, -target_transform.z);
+        const bool crosses_layer = (owner_depth_m < maritime.sonic_layer_depth_m &&
+                                    target_depth_m > maritime.sonic_layer_depth_m) ||
+                                   (owner_depth_m > maritime.sonic_layer_depth_m &&
+                                    target_depth_m < maritime.sonic_layer_depth_m);
+        if (!crosses_layer) {
+            return 0.0;
+        }
+        if (std::isfinite(maritime.thermocline_loss_db) && maritime.thermocline_loss_db > 0.0) {
+            return maritime.thermocline_loss_db;
+        }
+        return std::max(0.0, sonar.layer_break_penalty_db);
+    }
+    const double dz = target_transform.z - owner_transform.z;
+    return std::abs(dz) > 45.0 ? std::max(0.0, sonar.layer_break_penalty_db) : 0.0;
+}
+
+// Model-owned cached target query keyed by ecs_world_t* with ecs_atfini
+// cleanup so no extra Flecs component id is allocated and no dangling handle
+// survives kernel reset or teardown (#399).
+struct AcousticQueryCacheState {
+    std::mutex mutex;
+    std::unordered_map<const ecs_world_t *, flecs::query<const KeyEntity, const Transform>> queries;
+};
+
+void evict_acoustic_query_cache_on_world_fini(ecs_world_t *world, void *ctx) {
+    std::unique_ptr<std::weak_ptr<AcousticQueryCacheState>> weak_owner(
+        static_cast<std::weak_ptr<AcousticQueryCacheState> *>(ctx));
+    if (auto state = weak_owner->lock()) {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->queries.erase(world);
+    }
 }
 
 IEnvironmentModel::MaritimeState maritime_state_for(const EnvironmentModelRef *env_ref,
@@ -128,11 +171,11 @@ class DefaultAcousticModel : public IAcousticModel {
                                                      owner_velocity->vy * owner_velocity->vy +
                                                      owner_velocity->vz * owner_velocity->vz)
                                          : 0.0;
+        const auto maritime_state = maritime_state_for(env_ref, owner);
         const double maritime_noise_bias_db = maritime_ambient_noise_bias_db(env_ref, owner, sonar);
 
-        auto target_query = world.query<const KeyEntity, const Transform>();
-        target_query.each([&](flecs::entity target, const KeyEntity &key,
-                              const Transform &target_transform) {
+        auto process_target = [&](flecs::entity target, const KeyEntity &key,
+                                  const Transform &target_transform) {
             if (target == owner) return;
             if (key.type != UnitType::Ship && key.type != UnitType::Submarine) return;
             if (owner_alliance) {
@@ -160,14 +203,13 @@ class DefaultAcousticModel : public IAcousticModel {
                                             target_velocity->vz * target_velocity->vz)
                                 : 0.0;
 
+            const double cross_layer_loss_db = thermocline_cross_layer_loss_db(
+                maritime_state, owner_transform, target_transform, sonar);
             double snr_db = target_source_level_db(target, target_speed_mps);
-            snr_db -= transmission_loss_db(range_m, sonar);
+            snr_db -= transmission_loss_db(range_m, sonar, cross_layer_loss_db);
             snr_db += sonar.directivity_gain_db;
             snr_db -= ((sonar.ambient_noise_db + maritime_noise_bias_db) - 50.0);
             snr_db -= platform_self_noise_bias_db(owner, own_speed_mps);
-            if (std::abs(dz) > 45.0) {
-                snr_db -= std::max(0.0, sonar.layer_break_penalty_db);
-            }
 
             const double margin_db = snr_db - sonar.detection_threshold_db;
             if (margin_db < 0.0) return;
@@ -222,9 +264,32 @@ class DefaultAcousticModel : public IAcousticModel {
             detection.local_sensor_hit = true;
             detection.timestamp = current_time;
             out_contacts.contacts.push_back(detection);
-        });
+        };
+
+        const ecs_world_t *world_key = world.c_ptr();
+        if (!world.is_deferred() && world_key != nullptr) {
+            std::lock_guard<std::mutex> lock(query_cache_->mutex);
+            auto it = query_cache_->queries.find(world_key);
+            if (it == query_cache_->queries.end()) {
+                auto [inserted, did_insert] = query_cache_->queries.emplace(
+                    world_key, world.query<const KeyEntity, const Transform>());
+                if (did_insert) {
+                    ecs_atfini(world.c_ptr(), &evict_acoustic_query_cache_on_world_fini,
+                               new std::weak_ptr<AcousticQueryCacheState>(query_cache_));
+                }
+                it = inserted;
+            }
+            it->second.each(process_target);
+        } else {
+            auto fallback_query = world.query<const KeyEntity, const Transform>();
+            fallback_query.each(process_target);
+        }
         return AcousticScanStatus::Completed;
     }
+
+  private:
+    std::shared_ptr<AcousticQueryCacheState> query_cache_ =
+        std::make_shared<AcousticQueryCacheState>();
 };
 
 } // namespace
