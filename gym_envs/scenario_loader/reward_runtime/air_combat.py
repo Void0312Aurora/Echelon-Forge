@@ -155,7 +155,7 @@ def _normalized_token(value: Any) -> str:
 def _as_int(value: Any, default: int = 0) -> int:
     try:
         return int(float(value))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return int(default)
 
 
@@ -190,7 +190,7 @@ def _cfg_value(loader: Any, name: str, default: Any = None) -> Any:
 def _cfg_float(loader: Any, name: str, default: float) -> float:
     try:
         return float(_cfg_value(loader, name, default))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return float(default)
 
 
@@ -463,7 +463,7 @@ def _recent_engagement_events(sim: Any) -> Any | None:
         return None
     try:
         return observation_view.recent_engagement_events(sim)
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
 
 
@@ -472,7 +472,7 @@ def _recent_damage_reports_from_events(events: Any) -> list[Any]:
         return []
     try:
         reports = list(getattr(events, "damage_reports", []) or [])
-    except Exception:
+    except (AttributeError, TypeError, ValueError):
         return []
     reports.sort(key=lambda report: int(getattr(report, "report_id", 0) or 0))
     return reports
@@ -485,7 +485,7 @@ def _recent_damage_reports(sim: Any) -> list[Any]:
 def _entity_id_from_ref(value: Any) -> int:
     try:
         return int(getattr(value, "entity_id", 0) or 0)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -500,7 +500,7 @@ def _header_event_id(value: Any) -> int:
             continue
         try:
             parsed = int(getattr(owner, field, 0) or 0)
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             parsed = 0
         if parsed > 0:
             return parsed
@@ -519,7 +519,7 @@ def _header_target_id(value: Any) -> int:
 def _finite_attr(value: Any, field: str, default: float = 0.0) -> float:
     try:
         parsed = float(getattr(value, field, default) or default)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return float(default)
     return parsed if math.isfinite(parsed) else float(default)
 
@@ -536,7 +536,7 @@ def _parse_platform_damage_delta(value: Any) -> dict[str, float]:
             continue
         try:
             parsed = float(raw)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             continue
         if not math.isfinite(parsed):
             continue
@@ -658,21 +658,21 @@ def _recent_damage_fact_projections(events: Any) -> list[dict[str, Any]]:
 def _damage_fact_id(fact: dict[str, Any]) -> int:
     try:
         return int(fact.get("event_id", 0) or 0)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return 0
 
 
 def _damage_fact_target_id(fact: dict[str, Any]) -> int:
     try:
         return int(fact.get("target_id", 0) or 0)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return 0
 
 
 def _float_state_map(values: Any, field_names: tuple[str, ...]) -> dict[str, float]:
     try:
         raw_values = list(values) if values is not None else []
-    except Exception:
+    except (TypeError, ValueError):
         return {}
     out: dict[str, float] = {}
     for idx, field in enumerate(field_names):
@@ -680,7 +680,7 @@ def _float_state_map(values: Any, field_names: tuple[str, ...]) -> dict[str, flo
             break
         try:
             parsed = float(raw_values[idx])
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             continue
         if math.isfinite(parsed):
             out[field] = parsed
@@ -709,7 +709,7 @@ def _damage_consequence_snapshot(sim: Any, entity_id: int) -> dict[str, Any]:
                 observation_view.debug_aircraft_damage_state(sim, int(entity_id)),
                 _AIRCRAFT_DAMAGE_STATE_FIELDS,
             )
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             snapshot["aircraft"] = {}
     if hasattr(sim, "debug_get_ground_contact_state"):
         try:
@@ -717,7 +717,7 @@ def _damage_consequence_snapshot(sim: Any, entity_id: int) -> dict[str, Any]:
                 observation_view.debug_ground_contact_state(sim, int(entity_id)),
                 _GROUND_CONTACT_STATE_FIELDS,
             )
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             snapshot["ground"] = {}
     return snapshot
 
@@ -730,7 +730,7 @@ def _ground_contact_terminal_state(sim: Any, entity_id: int) -> dict[str, Any]:
             observation_view.debug_ground_contact_state(sim, int(entity_id)),
             _GROUND_CONTACT_STATE_FIELDS,
         )
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return {}
     lifecycle = int(float(ground.get("lifecycle", 0.0) or 0.0))
     if lifecycle >= 2:
@@ -748,7 +748,7 @@ def _ground_contact_terminal_state(sim: Any, entity_id: int) -> dict[str, Any]:
 def _ground_lifecycle_ordinal(value: Any) -> int:
     try:
         return int(float(value))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         token = _normalized_token(value)
     if token in {"ground_crashed_wreck", "crashed_wreck", "wreck"}:
         return 2
@@ -979,14 +979,14 @@ def _loss_progress_states(fact: dict[str, Any]) -> set[str]:
 def _report_id(report: Any) -> int:
     try:
         return int(getattr(report, "report_id", 0) or 0)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return 0
 
 
 def _report_target_id(report: Any) -> int:
     try:
         return int(getattr(getattr(report, "target", None), "entity_id", 0) or 0)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -1011,7 +1011,7 @@ def _last_weapon_chain_state(loader: Any) -> dict[str, Any]:
         }
     try:
         values = [float(v) for v in action]
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         values = []
     mode = str(getattr(loader, "_last_action_mode", "") or "")
     if mode == "air_combat_hybrid_v1":
@@ -1040,7 +1040,7 @@ def _last_weapon_chain_state(loader: Any) -> dict[str, Any]:
     if len(values) > weapon_idx:
         try:
             weapon_select_id = max(0, int(round(float(values[weapon_idx]))))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             weapon_select_id = 0
     return {
         "radar_active": _flag("radar_active"),
@@ -1247,7 +1247,7 @@ def _apply_release_shaping(
     previous_missiles = getattr(loader, "_air_combat_reward_prev_missiles", None)
     try:
         previous_missiles = None if previous_missiles is None else int(previous_missiles)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         previous_missiles = None
 
     release_count = 0
@@ -1322,7 +1322,7 @@ def _apply_damage_fact_shaping(
 
     try:
         system_delta = float(fact.get("system_health_delta", 0.0) or 0.0)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         system_delta = 0.0
     if math.isfinite(system_delta):
         magnitude = max(0.0, -system_delta)
@@ -1480,7 +1480,7 @@ def combat_entity_terminal_state(loader: Any, sim: Any, entity_id: int) -> dict[
     if sim is not None and entity_id > 0 and hasattr(sim, "is_unit_active"):
         try:
             active = bool(observation_view.unit_active(sim, entity_id))
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             active = False
 
     state: dict[str, Any] = {

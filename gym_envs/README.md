@@ -34,6 +34,13 @@ python/rl/runtime (explicit provider assembly and batch adapters)
 - Adding more isomorphic env scripts for a single experiment instead of reusing the existing loader/runtime subdomains.
 - Further growing single-file monster modules; prefer the existing split subpackages.
 
+## Defensive Boundary Policy (Two-Gate Rule)
+
+Boundary handling in `gym_envs/` follows a strict two-gate discipline (tracked under `#430`):
+
+1. **Ingress gate (scenario & input boundaries):** Validate scenario payloads, randomization overrides, and command/config fields explicitly at load/ingress boundaries (`python/scenario/compiler/`, `scenario_loader/loading.py`, `python/coercion.py`). Narrow exception handlers to expected conversion/lookup errors (such as `(TypeError, ValueError, OverflowError)` or specific boundary exceptions) instead of broad `except Exception:` blocks that silently swallow programming bugs.
+2. **Egress gate (`NanGuard` before sanitization):** Evaluate `finite_state_valid` / `NanGuard` strictly against raw kernel truth and raw `InstrumentState` fields (`scenario_loader/step_evaluation.py`) **before** any observation projection, clipping, or `nan_to_num` sanitization runs. Sanitization must never mask non-finite simulation state as a healthy step.
+
 ## Subdirectory Conventions
 
 - [universal_env_parts/](universal_env_parts)

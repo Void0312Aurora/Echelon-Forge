@@ -194,7 +194,7 @@ def _enum_name_or_default(value: Any, default: str = "None") -> str:
             name = str(value.name).strip()
             if name:
                 return name
-    except Exception:
+    except (AttributeError, TypeError, ValueError):
         pass
     text = str(value or "").strip()
     if not text:
@@ -277,87 +277,81 @@ def _canonical_runtime_mission_command_json(
 
 def _sync_command_chain_runtime_mirror(loader) -> None:
     cmd_view = mission_command_view(loader)
+
+    def _set_mirror_attr(target: Any, attr: str, getter, *, require_existing: bool = False) -> None:
+        if require_existing and not hasattr(target, attr):
+            return
+        try:
+            setattr(target, attr, getter())
+        except (AttributeError, TypeError, ValueError):
+            pass
+
     leader_intent = getattr(loader, "leader_intent", None)
     if leader_intent is not None:
-        try:
-            leader_intent.command_code = cmd_view.int_field("command_code", 0)
-        except Exception:
-            pass
-        try:
-            leader_intent.cmd_heading_deg = cmd_view.float_field("target_heading", 0.0)
-        except Exception:
-            pass
-        try:
-            leader_intent.cmd_altitude_m = cmd_view.float_field("target_altitude", 0.0)
-        except Exception:
-            pass
-        try:
-            leader_intent.cmd_speed_mps = cmd_view.float_field("target_speed", 0.0)
-        except Exception:
-            pass
-        if hasattr(leader_intent, "route_ref_id"):
-            try:
-                leader_intent.route_ref_id = cmd_view.int_field("route_ref_id", 0)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "recovery_base_id"):
-            try:
-                leader_intent.recovery_base_id = cmd_view.int_field("recovery_base_id", 0)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "recovery_runway_id"):
-            try:
-                leader_intent.recovery_runway_id = cmd_view.int_field("recovery_runway_id", 0)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "authorization_to_fire"):
-            try:
-                leader_intent.authorization_to_fire = cmd_view.bool_field("authorization_to_fire", False)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "threat_state"):
-            try:
-                leader_intent.threat_state = cmd_view.int_field("threat_state", 0)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "assigned_target_id"):
-            try:
-                leader_intent.assigned_target_id = cmd_view.int_field("assigned_target_id", 0)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "assigned_target_track_id"):
-            try:
-                leader_intent.assigned_target_track_id = cmd_view.int_field("assigned_target_track_id", 0)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "assigned_target_source_id"):
-            try:
-                leader_intent.assigned_target_source_id = cmd_view.int_field("assigned_target_source_id", 0)
-            except Exception:
-                pass
-        if hasattr(leader_intent, "assigned_target_snapshot_time_s"):
-            try:
-                leader_intent.assigned_target_snapshot_time_s = cmd_view.float_field(
-                    "assigned_target_snapshot_time_s",
-                    0.0,
-                )
-            except Exception:
-                pass
+        _set_mirror_attr(leader_intent, "command_code", lambda: cmd_view.int_field("command_code", 0))
+        _set_mirror_attr(leader_intent, "cmd_heading_deg", lambda: cmd_view.float_field("target_heading", 0.0))
+        _set_mirror_attr(leader_intent, "cmd_altitude_m", lambda: cmd_view.float_field("target_altitude", 0.0))
+        _set_mirror_attr(leader_intent, "cmd_speed_mps", lambda: cmd_view.float_field("target_speed", 0.0))
+        _set_mirror_attr(
+            leader_intent,
+            "route_ref_id",
+            lambda: cmd_view.int_field("route_ref_id", 0),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "recovery_base_id",
+            lambda: cmd_view.int_field("recovery_base_id", 0),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "recovery_runway_id",
+            lambda: cmd_view.int_field("recovery_runway_id", 0),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "authorization_to_fire",
+            lambda: cmd_view.bool_field("authorization_to_fire", False),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "threat_state",
+            lambda: cmd_view.int_field("threat_state", 0),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "assigned_target_id",
+            lambda: cmd_view.int_field("assigned_target_id", 0),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "assigned_target_track_id",
+            lambda: cmd_view.int_field("assigned_target_track_id", 0),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "assigned_target_source_id",
+            lambda: cmd_view.int_field("assigned_target_source_id", 0),
+            require_existing=True,
+        )
+        _set_mirror_attr(
+            leader_intent,
+            "assigned_target_snapshot_time_s",
+            lambda: cmd_view.float_field("assigned_target_snapshot_time_s", 0.0),
+            require_existing=True,
+        )
 
     task_order = getattr(loader, "task_order", None)
     if task_order is not None:
-        try:
-            task_order.target_altitude_m = cmd_view.float_field("target_altitude", 0.0)
-        except Exception:
-            pass
-        try:
-            task_order.target_speed_mps = cmd_view.float_field("target_speed", 0.0)
-        except Exception:
-            pass
-        try:
-            task_order.station_heading_deg = cmd_view.float_field("target_heading", 0.0)
-        except Exception:
-            pass
+        _set_mirror_attr(task_order, "target_altitude_m", lambda: cmd_view.float_field("target_altitude", 0.0))
+        _set_mirror_attr(task_order, "target_speed_mps", lambda: cmd_view.float_field("target_speed", 0.0))
+        _set_mirror_attr(task_order, "station_heading_deg", lambda: cmd_view.float_field("target_heading", 0.0))
 
 
 def build_execution_episode_state(loader):
@@ -382,7 +376,7 @@ def build_execution_episode_state(loader):
             state.mission_command = build_kernel_mission_command(loader)
             state.has_mission_command = True
             mission_json = _canonical_runtime_mission_command_json(mission_cmd, state.mission_command)
-        except Exception:
+        except (AttributeError, ImportError, KeyError, RuntimeError, TypeError, ValueError):
             state.has_mission_command = False
         state.mission_command_json = stable_json_dumps(mission_json)
 

@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import math
+import unittest
+from types import SimpleNamespace
+
+from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
+
+ensure_repo_imports()
+
+import ef_py  # noqa: E402
+from gym_envs.scenario_loader import ScenarioLoader  # noqa: E402
+from gym_envs.scenario_loader.reward_runtime import air_combat as air_combat_reward  # noqa: E402
+from gym_envs.scenario_loader.step_evaluation import build_step_evaluation_inputs  # noqa: E402
+from python.content.unit_loadout import station_for  # noqa: E402
+
+_DB_PATH = resolve_repo_path("examples", "config", "database")
+_AMRAAM_STATION = station_for("F-16C_Block50", "AIM-120C-7")
+
+
+def _make_headon_air_kernel(*, range_m: float = 6000.0, ammo_count: int = 2) -> tuple[ef_py.SimulationKernel, int, int]:
+    sim = ef_py.SimulationKernel()
+    if not sim.load_database(_DB_PATH):
+        raise AssertionError("failed to load runtime database")
+    sim.set_time_step(0.05)
+    sim.set_terrain_type("flat")
+    sim.set_wind(0.0, 0.0, 0.0)
+
+    blue_id = int(
+        sim.spawn_unit(
+            ef_py.Side.Blue,
+            "F-16C_Block50",
+            0.0,
+            0.0,
+            2500.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            220.0,
+            0.0,
+        )
+    )
+    red_id = int(
+        sim.spawn_unit(
+            ef_py.Side.Red,
+            "F-16C_Block50",
+            0.0,
+            float(range_m),
+            2500.0,
+            180.0,
+            0.0,
+            0.0,
+            0.0,
+            -220.0,
+            0.0,
+        )
+    )
+    sim.set_unit_ammo(blue_id, ammo_count, max(ammo_count, 4))
+    sim.set_unit_ammo(red_id, 0, 4)
+    sim.set_weapon_cooldown(blue_id, 0.0, -1.0)
+    return sim, blue_id, red_id
+
+
+def _wait_for_contact(sim: ef_py.SimulationKernel, shooter_id: int, target_id: int, *, max_steps: int = 80) -> None:
+    for _ in range(max_steps):
+        sim.step()
+        obs = sim.get_agent_observation(shooter_id)
+        if any(int(getattr(track, "id", 0)) == target_id for track in getattr(obs, "contacts", [])):
+            return
+    raise AssertionError(f"shooter {shooter_id} did not acquire contact {target_id} within {max_steps} steps")
+
+
+def _authorize_fire(sim: ef_py.SimulationKernel, shooter_id: int, target_id: int) -> None:
+    mission = ef_py.MissionCommand()
+    mission.active = True
+    mission.authorization_to_fire = True
+    mission.assigned_target_id = int(target_id)
+    mission.engagement_authority_holder_id = int(shooter_id)
+    sim.set_mission_command(shooter_id, mission)
+
+
+class DomainInvariantsTests(unittest.TestCase):
+    def test_fuel_conservation_monotonic_and_nonnegative(self) -> None:
+        sim = ef_py.SimulationKernel()
+        self.assertTrue(sim.load_database(_DB_PATH))
+        sim.set_time_step(0.05)
+        sim.set_terrain_type("flat")
+        sim.set_wind(0.0, 0.0, 0.0)
+        aircraft_id = int(
+            sim.spawn_unit(
+                ef_py.Side.Blue,
+                "F-16C_Block50",
+                0.0,
+                0.0,
+                3000.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                220.0,
+                0.0,
+            )
+        )
+        sim.set_stick_command(aircraft_id, 0.0, 0.0, 0.85, False)
+
+        initial_fuel = list(sim.get_unit_fuel(aircraft_id))
+        self.assertEqual(len(initial_fuel), 4)
+        prev_total = float(initial_fuel[0]) + float(initial_fuel[2])
+        self.assertGreater(prev_total, 0.0)
+        first_total = prev_total
+
+        for _ in range(60):
+            sim.step()
+            fuel = list(sim.get_unit_fuel(aircraft_id))
+            internal, max_internal, external, max_external = [float(v) for v in fuel]
+            self.assertTrue(all(math.isfinite(v) for v in fuel))
+            self.assertGreaterEqual(internal, 0.0)
+            self.assertGreaterEqual(external, 0.0)
+            self.assertLessEqual(internal, max_internal + 1e-6)
+            self.assertLessEqual(external, max_external + 1e-6)
+            total = internal + external
+            self.assertLessEqual(total, prev_total + 1e-6)
+            prev_total = total
+
+        self.assertLess(prev_total, first_total)
+
+    def test_ammo_conservation_and_exhaustion_boundary(self) -> None:
+        sim, blue_id, red_id = _make_headon_air_kernel(range_m=8000.0, ammo_count=2)
+        _authorize_fire(sim, blue_id, red_id)
+        _wait_for_contact(sim, blue_id, red_id)
+
+        obs0 = sim.get_agent_observation(blue_id)
+        self.assertEqual(int(obs0.missiles_remaining), 2)
+
+        m1 = int(sim.fire_missile(blue_id, red_id))
+        self.assertGreater(m1, 0)
+        self.assertEqual(int(sim.get_agent_observation(blue_id).missiles_remaining), 1)
+
+        m2 = int(sim.fire_missile(blue_id, red_id))
+        self.assertGreater(m2, 0)
+        self.assertNotEqual(m1, m2)
+        self.assertEqual(int(sim.get_agent_observation(blue_id).missiles_remaining), 0)
+
+        # Third launch attempt with empty inventory must be rejected and never underflow.
+        m3 = int(sim.fire_missile(blue_id, red_id))
+        self.assertEqual(m3, 0)
+        self.assertEqual(int(sim.get_agent_observation(blue_id).missiles_remaining), 0)
+
+    def test_damage_monotonicity_without_self_healing(self) -> None:
+        sim, blue_id, red_id = _make_headon_air_kernel(range_m=6000.0, ammo_count=3)
+        _authorize_fire(sim, blue_id, red_id)
+        pilot = ef_py.PilotAction()
+        pilot.active = True
+        pilot.weapon_select_id = _AMRAAM_STATION
+        sim.set_pilot_action(blue_id, pilot)
+        _wait_for_contact(sim, blue_id, red_id)
+
+        initial_health = list(sim.get_unit_health(red_id))
+        self.assertEqual(len(initial_health), 2)
+        prev_hp = float(initial_health[0])
+        max_hp = float(initial_health[1])
+        self.assertGreater(prev_hp, 0.0)
+        self.assertLessEqual(prev_hp, max_hp + 1e-9)
+        prev_caps = [float(v) for v in sim.get_unit_damage_state(red_id)]
+        self.assertEqual(len(prev_caps), 4)
+
+        launched = int(sim.fire_missile(blue_id, red_id))
+        self.assertGreater(launched, 0)
+
+        observed_inactive = False
+        observed_damage = False
+        for tick in range(200):
+            if tick == 20 and not observed_inactive:
+                _ = sim.fire_missile(blue_id, red_id)
+            sim.step()
+            active = bool(sim.is_unit_active(red_id))
+            if observed_inactive:
+                # Destroyed / inactive platforms never spontaneously resurrect.
+                self.assertFalse(active)
+                continue
+            if not active:
+                observed_inactive = True
+                observed_damage = True
+                prev_hp = 0.0
+                prev_caps = [0.0, 0.0, 0.0, 0.0]
+                continue
+            hp = float(sim.get_unit_health(red_id)[0])
+            self.assertTrue(math.isfinite(hp))
+            self.assertGreaterEqual(hp, 0.0)
+            self.assertLessEqual(hp, prev_hp + 1e-6)
+            caps = [float(v) for v in sim.get_unit_damage_state(red_id)]
+            self.assertEqual(len(caps), 4)
+            for cur_cap, prev_cap in zip(caps, prev_caps, strict=True):
+                self.assertTrue(math.isfinite(cur_cap))
+                self.assertGreaterEqual(cur_cap, 0.0)
+                self.assertLessEqual(cur_cap, prev_cap + 1e-6)
+                if cur_cap < prev_cap - 1e-6:
+                    observed_damage = True
+            if hp < prev_hp - 1e-6:
+                observed_damage = True
+            prev_hp = hp
+            prev_caps = caps
+
+        self.assertTrue(
+            observed_damage,
+            "expected AMRAAM engagement to inflict monotonic health or subsystem capability damage",
+        )
+
+    def test_alliance_and_domain_profile_isolation_and_nanguard_before_sanitization(self) -> None:
+        # 1. Alliance isolation: friendly fire is rejected without consuming ammo.
+        sim = ef_py.SimulationKernel()
+        self.assertTrue(sim.load_database(_DB_PATH))
+        sim.set_time_step(0.05)
+        sim.set_terrain_type("flat")
+        blue_lead = int(
+            sim.spawn_unit(ef_py.Side.Blue, "F-16C_Block50", 0.0, 0.0, 2000.0, 0.0, 0.0, 0.0, 0.0, 200.0, 0.0)
+        )
+        blue_wing = int(
+            sim.spawn_unit(ef_py.Side.Blue, "F-16C_Block50", 0.0, 3000.0, 2000.0, 0.0, 0.0, 0.0, 0.0, 200.0, 0.0)
+        )
+        sim.set_unit_ammo(blue_lead, 2, 4)
+        sim.set_weapon_cooldown(blue_lead, 0.0, -1.0)
+        _authorize_fire(sim, blue_lead, blue_wing)
+        for _ in range(10):
+            sim.step()
+        self.assertEqual(int(sim.fire_missile(blue_lead, blue_wing)), 0)
+        self.assertEqual(int(sim.get_agent_observation(blue_lead).missiles_remaining), 2)
+
+        # 2. Domain-profile isolation: naval profile disables air runway / flight shaping.
+        naval_scenario = {
+            "scenario_name": "naval_isolation_invariant",
+            "tasking_profile": "naval",
+            "environment": {
+                "time_step": 0.5,
+                "terrain_type": "flat",
+                "wind": {"speed_mps": 0.0, "dir_from_deg": 0.0, "shear_mps_per_km": 0.0},
+            },
+            "mission_command": {
+                "command_code": 0,
+                "tasking_profile": "naval",
+                "target_heading": 0.0,
+                "target_altitude": 0.0,
+                "target_speed": 10.0,
+            },
+            "entities": [
+                {
+                    "name": "Blue_DDG",
+                    "type": "Ship",
+                    "side": "Blue",
+                    "is_agent": True,
+                    "pos": [0.0, 0.0, 0.0],
+                    "vel": [0.0, 10.0, 0.0],
+                    "heading": 0.0,
+                }
+            ],
+            "objectives": [],
+            "rewards": {},
+        }
+        naval_sim = ef_py.SimulationKernel()
+        self.assertTrue(naval_sim.load_database(_DB_PATH))
+        loader = ScenarioLoader(naval_sim)
+        agent_id = int(loader.load_scenario_data(naval_scenario, seed=7))
+        truth = naval_sim.get_agent_observation(agent_id)
+        inst = naval_sim.get_instrument_state(agent_id)
+        inst_vec = [0.0] * 38
+        ils_vec = [0.0, 0.0, 0.0, 0.0]
+        prepared = build_step_evaluation_inputs(
+            loader,
+            truth=truth,
+            inst_obj=inst,
+            inst_vec=inst_vec,
+            ils_vec=ils_vec,
+            steps=1,
+            max_steps=100,
+        )
+        self.assertTrue(bool(prepared["finite_state_valid"]))
+        self.assertFalse(bool(prepared["domain_flight_shaping_enabled"]))
+        self.assertFalse(bool(prepared["runway_surface_phase"]))
+        self.assertFalse(bool(prepared["on_runway_task"]))
+        self.assertIsNone(prepared["shaping_inputs"])
+
+        # 3. Two-gate egress invariant: NanGuard evaluates raw inst_obj before sanitized inst_vec.
+        corrupted_inst = SimpleNamespace(
+            ias=float("nan"),
+            alt_baro=0.0,
+            alt_radar=0.0,
+            aoa=0.0,
+            roll=0.0,
+            g_load=1.0,
+            ground_track=0.0,
+            on_runway=False,
+            gear_collapsed=False,
+            gear_stress=0.0,
+        )
+        corrupted_prepared = build_step_evaluation_inputs(
+            loader,
+            truth=truth,
+            inst_obj=corrupted_inst,
+            inst_vec=inst_vec,  # sanitized finite zeros must NOT mask raw NaN
+            ils_vec=ils_vec,
+            steps=1,
+            max_steps=100,
+        )
+        self.assertFalse(bool(corrupted_prepared["finite_state_valid"]))
+
+    def test_deterministic_native_snapshot_roundtrip_via_branch_fork(self) -> None:
+        # Native branch forks require the built-in reproducible unit catalog.
+        facade = ef_py.RuntimeFacade(1)
+        setup = ef_py.BatchWorldSetupRequest()
+        setup.seeds = [12345]
+        setup.time_steps = [0.05]
+        spawn = ef_py.WorldSpawnRequest()
+        spawn.type_name = "Aircraft"
+        spawn.entity_name = "Blue_Lead"
+        spawn.is_agent = True
+        spawn.z = 3000.0
+        spawn.vy = 210.0
+        setup.spawn_requests = [spawn]
+        entity_id = int(facade.apply_world_setup(setup).entity_ids[0])
+        ref = ef_py.WorldEntityRef()
+        ref.entity_id = entity_id
+
+        action = ef_py.PilotAction()
+        action.active = True
+        action.throttle = 0.75
+        action.stick_roll = 0.1
+        assignment = ef_py.WorldPilotActionAssignment()
+        assignment.entity_id = entity_id
+        assignment.action = action
+
+        for _ in range(5):
+            facade.set_pilot_actions_batch([assignment])
+            facade.step_batch()
+
+        parent_before = facade.native_snapshot_facts()
+        child = facade.fork_native_branch(0, "b" * 64, 10)
+        self.assertIsNotNone(child)
+        self.assertTrue(child.valid())
+        child_before = child.snapshot_facts()
+        self.assertEqual(child_before.step, parent_before.step)
+        self.assertEqual(child_before.state_digest, parent_before.state_digest)
+        self.assertEqual(child_before.rng_digest, parent_before.rng_digest)
+        self.assertEqual(child_before.episode_seed, parent_before.episode_seed)
+
+        for _ in range(10):
+            facade.set_pilot_actions_batch([assignment])
+            facade.step_batch()
+            self.assertTrue(child.step_pilot_actions([assignment]))
+
+        parent_after = facade.native_snapshot_facts()
+        child_after = child.snapshot_facts()
+        self.assertEqual(child_after.step, parent_after.step)
+        self.assertEqual(child_after.state_digest, parent_after.state_digest)
+        self.assertEqual(child_after.rng_digest, parent_after.rng_digest)
+
+        parent_obs = facade.export_observation_packet([ref]).agent_observations[0]
+        child_obs = child.read_observation_packet([ref]).agent_observations[0]
+        for field in ("x", "y", "z", "vx", "vy", "vz", "speed", "heading", "health"):
+            self.assertEqual(float(getattr(child_obs, field)), float(getattr(parent_obs, field)))
+
+    def test_narrowed_conversion_helpers_propagate_unexpected_programming_errors(self) -> None:
+        class _BrokenFloat:
+            def __float__(self) -> float:
+                raise ZeroDivisionError("unexpected internal programming bug")
+
+        # Expected invalid inputs degrade cleanly to defaults.
+        self.assertEqual(air_combat_reward._as_int("invalid", 7), 7)
+        self.assertEqual(air_combat_reward._as_int("12.9", 0), 12)
+
+        # Unexpected internal failures must fail fast instead of being silently swallowed.
+        with self.assertRaises(ZeroDivisionError):
+            air_combat_reward._as_int(_BrokenFloat(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

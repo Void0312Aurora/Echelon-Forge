@@ -57,7 +57,7 @@ def _apply_naval_screen_runtime_state(loader, *, truth=None) -> None:
     ):
         try:
             setattr(task, attr, value)
-        except Exception:
+        except (AttributeError, TypeError, ValueError):
             pass
     mission_cmd["target_heading"] = float(result["target_heading_deg"])
     mission_cmd["target_speed"] = float(result["target_speed_mps"])
@@ -71,7 +71,7 @@ def sync_kernel_mission_command(loader) -> None:
         return
     try:
         _apply_naval_screen_runtime_state(loader)
-    except Exception:
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
         pass
     try:
         # Deferred: `build_kernel_mission_command` stays python.rl-resident (profile dispatch).
@@ -80,7 +80,7 @@ def sync_kernel_mission_command(loader) -> None:
         cmd = build_kernel_mission_command(loader)
         _apply_dynamic_naval_screen_command_overrides(loader, cmd)
         sync_loader_mission_command(loader, cmd)
-    except Exception:
+    except (AttributeError, ImportError, KeyError, RuntimeError, TypeError, ValueError):
         pass
 
 
@@ -106,7 +106,7 @@ def sync_kernel_command_chain(loader) -> None:
         return
     try:
         ensure_command_chain_owner(loader)._leader_phase_manager.sync_to_kernel(loader)
-    except Exception:
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
         pass
 
 
@@ -155,7 +155,7 @@ def update_command_chain(loader, sim_time: float, *, truth=None, inst=None, sync
             cmd = build_kernel_mission_command(loader)
             _apply_dynamic_naval_screen_command_overrides(loader, cmd)
             sync_loader_mission_command(loader, cmd)
-        except Exception:
+        except (AttributeError, ImportError, KeyError, RuntimeError, TypeError, ValueError):
             pass
         sync_kernel_command_chain(loader)
 
