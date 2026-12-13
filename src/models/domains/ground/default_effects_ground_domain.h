@@ -60,14 +60,14 @@ inline bool is_structured_ground_damage_target(flecs::entity target_entity,
         spdlog::warn("GROUND SELECT entity={} key_type={} state={} hitbox={} sys={} platform={}",
                      static_cast<uint64_t>(target_entity.id()), static_cast<int>(key->type),
                      target_entity.has(ground_damage_component) ? 1 : 0,
-                     target_entity.get<HitboxConfig>() != nullptr ? 1 : 0,
+                     resolve_hitbox_config(target_entity) != nullptr ? 1 : 0,
                      target_entity.get<SystemHealth>() != nullptr ? 1 : 0,
                      target_entity.get<PlatformDamageState>() != nullptr ? 1 : 0);
     }
     if (!target_entity.has(ground_damage_component)) {
         return false;
     }
-    if (target_entity.get<HitboxConfig>() == nullptr ||
+    if (resolve_hitbox_config(target_entity) == nullptr ||
         target_entity.get<SystemHealth>() == nullptr ||
         target_entity.get<PlatformDamageState>() == nullptr) {
         return false;

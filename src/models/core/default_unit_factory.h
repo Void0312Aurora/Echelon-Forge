@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <unordered_map>
 #include <string_view>
@@ -829,6 +830,8 @@ class DefaultUnitFactory : public IUnitFactory {
         for (const auto &def : loaded) {
             only_builtin_definitions_ = false;
             definitions_[def.name] = def;
+            shared_hitbox_configs_.erase(def.name);
+            shared_aircraft_vulnerabilities_.erase(def.name);
         }
         return true;
     }
@@ -844,8 +847,70 @@ class DefaultUnitFactory : public IUnitFactory {
     [[nodiscard]] std::string validate_default_loadout(const UnitDefinition &def) const;
 
     std::unordered_map<std::string, UnitDefinition> definitions_;
+    std::unordered_map<std::string, std::shared_ptr<const HitboxConfig>> shared_hitbox_configs_;
+    std::unordered_map<std::string, std::shared_ptr<const AircraftVulnerabilityProfile>>
+        shared_aircraft_vulnerabilities_;
+    std::shared_ptr<const HitboxConfig> shared_ground_bootstrap_hitbox_;
     bool only_builtin_definitions_ = true;
     const bool reference_physics_enabled_ = false;
+
+    std::shared_ptr<const HitboxConfig> resolve_shared_hitbox_config(const UnitDefinition &def) {
+        if (def.shared_damage_model) {
+            return def.shared_damage_model;
+        }
+        auto it = shared_hitbox_configs_.find(def.name);
+        if (it != shared_hitbox_configs_.end() && it->second) {
+            return it->second;
+        }
+        if (!def.damage_model.hitboxes.empty()) {
+            auto shared = std::make_shared<const HitboxConfig>(def.damage_model);
+            shared_hitbox_configs_[def.name] = shared;
+            return shared;
+        }
+        if (def.airframe.length_m > 0.0) {
+            auto shared =
+                std::make_shared<const HitboxConfig>(generate_default_hitboxes(def.airframe));
+            shared_hitbox_configs_[def.name] = shared;
+            return shared;
+        }
+        if (def.type == UnitType::Ground) {
+            if (!shared_ground_bootstrap_hitbox_) {
+                HitboxConfig whole_body;
+                Hitbox whole_body_hitbox{};
+                whole_body_hitbox.id = 0;
+                whole_body_hitbox.offset_x = 0.0;
+                whole_body_hitbox.offset_y = 0.0;
+                whole_body_hitbox.offset_z = 0.0;
+                whole_body_hitbox.dim_l = 2.0;
+                whole_body_hitbox.dim_w = 2.0;
+                whole_body_hitbox.dim_h = 2.0;
+                whole_body_hitbox.armor_mm = 0.0;
+                whole_body.hitboxes.push_back(whole_body_hitbox);
+                shared_ground_bootstrap_hitbox_ =
+                    std::make_shared<const HitboxConfig>(std::move(whole_body));
+            }
+            return shared_ground_bootstrap_hitbox_;
+        }
+        return nullptr;
+    }
+
+    std::shared_ptr<const AircraftVulnerabilityProfile>
+    resolve_shared_aircraft_vulnerability(const UnitDefinition &def) {
+        if (!def.has_aircraft_vulnerability) {
+            return nullptr;
+        }
+        if (def.shared_aircraft_vulnerability) {
+            return def.shared_aircraft_vulnerability;
+        }
+        auto it = shared_aircraft_vulnerabilities_.find(def.name);
+        if (it != shared_aircraft_vulnerabilities_.end() && it->second) {
+            return it->second;
+        }
+        auto shared =
+            std::make_shared<const AircraftVulnerabilityProfile>(def.aircraft_vulnerability);
+        shared_aircraft_vulnerabilities_[def.name] = shared;
+        return shared;
+    }
 
     static void resolve_spawn_orientation(const SpawnParams &params, double &heading_init,
                                           double &pitch_init, double roll_init) {
@@ -1633,15 +1698,17 @@ class DefaultUnitFactory : public IUnitFactory {
     }
 
     void initialize_spawn_damage_model(flecs::entity &e, const UnitDefinition &def) {
-        // Damage Model Initialization
+        // Damage Model Initialization — attach lightweight shared read-only handles
+        // to catalog-owned immutable HitboxConfig / AircraftVulnerabilityProfile (#427).
         if (!def.damage_model.hitboxes.empty()) {
-            e.set<HitboxConfig>(def.damage_model);
-            if (def.has_aircraft_vulnerability) {
-                e.set<AircraftVulnerabilityProfile>(def.aircraft_vulnerability);
+            const auto shared_hitboxes = resolve_shared_hitbox_config(def);
+            e.set<HitboxConfigRef>({shared_hitboxes});
+            if (const auto shared_vuln = resolve_shared_aircraft_vulnerability(def)) {
+                e.set<AircraftVulnerabilityProfileRef>({shared_vuln});
             }
 
             SystemHealth initial_health;
-            for (const auto &hb : def.damage_model.hitboxes) {
+            for (const auto &hb : shared_hitboxes->hitboxes) {
                 for (const auto &sys_name : hb.protected_systems) {
                     initial_health.systems[sys_name] = 1.0;
                 }
@@ -1656,11 +1723,12 @@ class DefaultUnitFactory : public IUnitFactory {
                     }
                 }
             }
+            initial_health.sync_slots_from_map();
             e.set<SystemHealth>(initial_health);
             ComponentDamageState component_damage;
             component_damage.structural_topology_profile =
-                def.damage_model.structural_topology_profile;
-            for (const auto &hb : def.damage_model.hitboxes) {
+                shared_hitboxes->structural_topology_profile;
+            for (const auto &hb : shared_hitboxes->hitboxes) {
                 for (const auto &component : hb.components) {
                     const std::string component_key = damage_component_key(component);
                     const std::string group_key = damage_component_redundancy_group_key(component);
@@ -1681,62 +1749,38 @@ class DefaultUnitFactory : public IUnitFactory {
                 }
             }
             if (!component_damage.component_integrity.empty()) {
+                component_damage.sync_subsystem_slots();
                 e.set<ComponentDamageState>(component_damage);
             }
             e.set<PlatformDamageState>({});
             initialize_spawn_structured_domain_damage_state(e, def.type,
                                                             def.has_ground_infantry_capability);
         } else if (def.airframe.length_m > 0.0) {
-            // Procedural Generation
-            HitboxConfig generated = generate_default_hitboxes(def.airframe);
-            e.set<HitboxConfig>(generated);
-            if (def.has_aircraft_vulnerability) {
-                e.set<AircraftVulnerabilityProfile>(def.aircraft_vulnerability);
+            // Procedural Generation (cached per definition name in factory)
+            const auto shared_hitboxes = resolve_shared_hitbox_config(def);
+            e.set<HitboxConfigRef>({shared_hitboxes});
+            if (const auto shared_vuln = resolve_shared_aircraft_vulnerability(def)) {
+                e.set<AircraftVulnerabilityProfileRef>({shared_vuln});
             }
 
             SystemHealth initial_health;
-            for (const auto &hb : generated.hitboxes) {
+            for (const auto &hb : shared_hitboxes->hitboxes) {
                 for (const auto &sys_name : hb.protected_systems) {
                     initial_health.systems[sys_name] = 1.0;
                 }
             }
+            initial_health.sync_slots_from_map();
             e.set<SystemHealth>(initial_health);
             e.set<PlatformDamageState>({});
             initialize_spawn_structured_domain_damage_state(e, def.type,
                                                             def.has_ground_infantry_capability);
         } else if (def.type == UnitType::Ground) {
-            // Ground bootstrap: reach the shared structured damage path.
-            //
-            // Ground definitions carry `health.current_hp` but none of them
-            // declare a `damage_model` or an `airframe`, so without this branch
-            // a ground unit has no HitboxConfig/SystemHealth/PlatformDamageState
-            // at all and every hit falls through to the legacy HP path, which
-            // destroys the unit on the first hit before any ground mechanism can
-            // run. One whole-body hitbox is synthesized from the declared unit
-            // dimensions so the shared structured pipeline has something to
-            // resolve against. This declares no ground-specific geometry and
-            // claims no ground damage fidelity: a real ground damage model, when
-            // one is authored, takes the branch above and supersedes this.
-            HitboxConfig whole_body;
-            Hitbox whole_body_hitbox{};
-            whole_body_hitbox.id = 0;
-            whole_body_hitbox.offset_x = 0.0;
-            whole_body_hitbox.offset_y = 0.0;
-            whole_body_hitbox.offset_z = 0.0;
-            // Neutral vehicle-scale extent. `UnitDefinition` declares no ground
-            // dimensions today, and inventing ground-specific geometry here
-            // would be a ground mechanism claim this bootstrap does not make, so
-            // the synthesized extent is deliberately generic and documented as
-            // provisional rather than derived from a ground content field.
-            whole_body_hitbox.dim_l = 2.0;
-            whole_body_hitbox.dim_w = 2.0;
-            whole_body_hitbox.dim_h = 2.0;
-            whole_body_hitbox.armor_mm = 0.0;
-            whole_body.hitboxes.push_back(whole_body_hitbox);
-            e.set<HitboxConfig>(whole_body);
+            // Ground bootstrap: reach the shared structured damage path via a
+            // single shared immutable whole-body hitbox handle.
+            e.set<HitboxConfigRef>({resolve_shared_hitbox_config(def)});
 
             SystemHealth initial_health;
-            initial_health.systems["structure"] = 1.0;
+            initial_health.set_system_health("structure", 1.0);
             e.set<SystemHealth>(initial_health);
             e.set<PlatformDamageState>({});
             initialize_spawn_structured_domain_damage_state(e, def.type,

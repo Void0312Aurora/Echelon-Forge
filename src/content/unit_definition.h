@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -130,8 +131,10 @@ struct MissileTuningDefinition {
     double seeker_resolution_cell_m = std::numeric_limits<double>::quiet_NaN();
     WarheadProfile warhead_profile{};
     bool has_warhead_profile = false;
+    std::shared_ptr<const WarheadProfile> shared_warhead_profile;
     FuzeProfile fuze_profile{};
     bool has_fuze_profile = false;
+    std::shared_ptr<const FuzeProfile> shared_fuze_profile;
 };
 
 // Data Structs for Modules
@@ -244,8 +247,10 @@ struct UnitDefinition {
     // GroundInfantryCapability. Zero (unauthored) fails closed in consumers.
     GroundInfantryCapability ground_infantry_posture{};
     HitboxConfig damage_model;
+    std::shared_ptr<const HitboxConfig> shared_damage_model;
     bool has_aircraft_vulnerability = false;
     AircraftVulnerabilityProfile aircraft_vulnerability;
+    std::shared_ptr<const AircraftVulnerabilityProfile> shared_aircraft_vulnerability;
 
     // Legacy Inline Components (Backwards Compat)
     Health health;

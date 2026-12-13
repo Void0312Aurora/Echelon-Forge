@@ -264,7 +264,7 @@ bool SimulationKernel::debug_apply_proximity_hit(uint64_t attacker_id, uint64_t 
     const bool structured_air_target =
         target_key &&
         (target_key->type == UnitType::Aircraft || target_key->type == UnitType::C2Node) &&
-        target.get<HitboxConfig>() != nullptr && target.get<SystemHealth>() != nullptr &&
+        resolve_hitbox_config(target) != nullptr && target.get<SystemHealth>() != nullptr &&
         target.get<PlatformDamageState>() != nullptr;
 
     const Transform impact_transform = local_body_point_to_world_transform(

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <algorithm>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "components/combat/common/damage_common.h"
@@ -110,6 +112,26 @@ aircraft_vulnerability_deterministic_fuze_authority(const AircraftVulnerabilityP
            profile.deterministic_fuze_authority;
 }
 
+// Lightweight read-only handle to a catalog-owned immutable
+// AircraftVulnerabilityProfile (#427). Eliminates per-entity copies of
+// provenance/validation strings and evidence rows while preserving per-entity
+// inline AircraftVulnerabilityProfile overrides.
+struct AircraftVulnerabilityProfileRef {
+    std::shared_ptr<const AircraftVulnerabilityProfile> profile;
+};
+
+template <typename EntityT>
+inline const AircraftVulnerabilityProfile *
+resolve_aircraft_vulnerability_profile(const EntityT &entity) {
+    if (const auto *inline_profile = entity.template get<AircraftVulnerabilityProfile>()) {
+        return inline_profile;
+    }
+    if (const auto *ref = entity.template get<AircraftVulnerabilityProfileRef>()) {
+        return ref->profile.get();
+    }
+    return nullptr;
+}
+
 struct AircraftDamageState {
     double structural_integrity = 1.0;
     double flight_control_integrity = 1.0;
@@ -145,35 +167,35 @@ struct AircraftDamageState {
     bool crew_kill = false;
 };
 
-inline bool damage_dependency_system_name_matches(const std::string &system, const char *token) {
-    return system.find(token) != std::string::npos;
+inline bool damage_dependency_system_name_matches(std::string_view system, const char *token) {
+    return system.find(token) != std::string_view::npos;
 }
 
-inline bool damage_dependency_system_is_air_control_surface(const std::string &system) {
+inline bool damage_dependency_system_is_air_control_surface(std::string_view system) {
     return damage_dependency_system_name_matches(system, "flight_control") ||
            damage_dependency_system_name_matches(system, "control") ||
            damage_dependency_system_name_matches(system, "hydraulic");
 }
 
-inline bool damage_dependency_system_is_air_sensor(const std::string &system) {
+inline bool damage_dependency_system_is_air_sensor(std::string_view system) {
     return damage_dependency_system_name_matches(system, "radar") ||
            damage_dependency_system_name_matches(system, "sensor") ||
            damage_dependency_system_name_matches(system, "rwr") ||
            damage_dependency_system_name_matches(system, "esm");
 }
 
-inline bool damage_dependency_system_is_air_propulsion(const std::string &system) {
+inline bool damage_dependency_system_is_air_propulsion(std::string_view system) {
     return damage_dependency_system_name_matches(system, "engineering") ||
            damage_dependency_system_name_matches(system, "engine") ||
            damage_dependency_system_name_matches(system, "propeller") ||
            damage_dependency_system_name_matches(system, "transmission");
 }
 
-inline bool damage_dependency_system_is_air_fuel(const std::string &system) {
+inline bool damage_dependency_system_is_air_fuel(std::string_view system) {
     return damage_dependency_system_name_matches(system, "fuel");
 }
 
-inline bool damage_dependency_system_is_air_structure(const std::string &system) {
+inline bool damage_dependency_system_is_air_structure(std::string_view system) {
     return damage_dependency_system_name_matches(system, "wing") ||
            damage_dependency_system_name_matches(system, "airframe") ||
            damage_dependency_system_name_matches(system, "fuselage") ||
@@ -182,14 +204,14 @@ inline bool damage_dependency_system_is_air_structure(const std::string &system)
            damage_dependency_system_name_matches(system, "tail");
 }
 
-inline bool damage_dependency_system_is_fire_suppression(const std::string &system) {
+inline bool damage_dependency_system_is_fire_suppression(std::string_view system) {
     return damage_dependency_system_name_matches(system, "fire_suppression") ||
            damage_dependency_system_name_matches(system, "fire_bottle") ||
            damage_dependency_system_name_matches(system, "suppression") ||
            damage_dependency_system_name_matches(system, "extinguish");
 }
 
-inline bool damage_dependency_system_is_mission_or_combat(const std::string &system) {
+inline bool damage_dependency_system_is_mission_or_combat(std::string_view system) {
     return damage_dependency_system_name_matches(system, "combat") ||
            damage_dependency_system_name_matches(system, "command") ||
            damage_dependency_system_name_matches(system, "data_link") ||
@@ -201,36 +223,36 @@ inline bool damage_dependency_system_is_mission_or_combat(const std::string &sys
            damage_dependency_system_name_matches(system, "mission");
 }
 
-inline bool damage_dependency_edge_is_fuel_feed(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_fuel_feed(std::string_view edge_type) {
     return edge_type == "fuel_feed" || edge_type == "fuel-feed";
 }
 
-inline bool damage_dependency_edge_is_hydraulic_power(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_hydraulic_power(std::string_view edge_type) {
     return edge_type == "hydraulic_power" || edge_type == "hydraulic-power";
 }
 
-inline bool damage_dependency_edge_is_electrical_power(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_electrical_power(std::string_view edge_type) {
     return edge_type == "electrical_power" || edge_type == "electrical-power" ||
            edge_type == "supply";
 }
 
-inline bool damage_dependency_edge_is_data_path(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_data_path(std::string_view edge_type) {
     return edge_type == "data_path" || edge_type == "data";
 }
 
-inline bool damage_dependency_edge_is_control_signal(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_control_signal(std::string_view edge_type) {
     return edge_type == "control_signal" || edge_type == "control-signal";
 }
 
-inline bool damage_dependency_edge_is_cooling(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_cooling(std::string_view edge_type) {
     return edge_type == "cooling";
 }
 
-inline bool damage_dependency_edge_is_crew_operated(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_crew_operated(std::string_view edge_type) {
     return edge_type == "crew_operated" || edge_type == "crew-operated";
 }
 
-inline bool damage_dependency_edge_is_structural_support(const std::string &edge_type) {
+inline bool damage_dependency_edge_is_structural_support(std::string_view edge_type) {
     return edge_type == "structural_support" || edge_type == "structural-support";
 }
 
@@ -406,8 +428,7 @@ inline void apply_damage_component_dependency_impulse(const std::string &target_
     }
 
     if (sys_health) {
-        sys_health->systems[target_system] =
-            std::min(sys_health->systems[target_system], bounded_availability);
+        (void)sys_health->lower_system_health(target_system, bounded_availability);
     }
 
     if (aircraft_damage) {

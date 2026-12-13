@@ -754,10 +754,14 @@ nlohmann::json encode_system_health(const SystemHealth &health) {
 }
 
 bool decode_system_health(const nlohmann::json &encoded, SystemHealth *health) {
-    return health != nullptr && encoded.is_object() && encoded.size() == 2 &&
-           only_object_keys(encoded, {"schema", "systems"}) && encoded.contains("systems") &&
-           encoded.value("schema", "") == "system-health.v2" &&
-           decode_double_map(encoded.value("systems", nlohmann::json{}), &health->systems);
+    if (health == nullptr || !encoded.is_object() || encoded.size() != 2 ||
+        !only_object_keys(encoded, {"schema", "systems"}) || !encoded.contains("systems") ||
+        encoded.value("schema", "") != "system-health.v2" ||
+        !decode_double_map(encoded.value("systems", nlohmann::json{}), &health->systems)) {
+        return false;
+    }
+    health->sync_slots_from_map();
+    return true;
 }
 
 nlohmann::json encode_component_damage(const ComponentDamageState &damage) {
@@ -875,6 +879,7 @@ bool decode_component_damage(const nlohmann::json &encoded, ComponentDamageState
     } catch (const nlohmann::json::exception &) {
         return false;
     }
+    candidate.sync_subsystem_slots();
     *damage = std::move(candidate);
     return true;
 }
@@ -1748,6 +1753,15 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
                     component_value = encode_hitbox_config(*config);
                     continue;
                 }
+                if (component_name == "HitboxConfigRef" && component_value.is_null()) {
+                    const auto *ref = kernel.ecs.entity(local_entity_id).get<HitboxConfigRef>();
+                    if (ref == nullptr || !ref->config) {
+                        throw std::runtime_error(
+                            "Flecs HitboxConfigRef missing target config during snapshot");
+                    }
+                    component_value = encode_hitbox_config(*ref->config);
+                    continue;
+                }
                 if (component_name == "AircraftVulnerabilityProfile" && component_value.is_null()) {
                     const auto *profile =
                         kernel.ecs.entity(local_entity_id).get<AircraftVulnerabilityProfile>();
@@ -1756,6 +1770,18 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
                             "Flecs AircraftVulnerabilityProfile disappeared during snapshot");
                     }
                     component_value = encode_aircraft_vulnerability(*profile);
+                    continue;
+                }
+                if (component_name == "AircraftVulnerabilityProfileRef" &&
+                    component_value.is_null()) {
+                    const auto *ref =
+                        kernel.ecs.entity(local_entity_id).get<AircraftVulnerabilityProfileRef>();
+                    if (ref == nullptr || !ref->profile) {
+                        throw std::runtime_error(
+                            "Flecs AircraftVulnerabilityProfileRef missing target profile during "
+                            "snapshot");
+                    }
+                    component_value = encode_aircraft_vulnerability(*ref->profile);
                     continue;
                 }
                 if (component_value.is_null()) {
@@ -1827,11 +1853,12 @@ static bool validate_component_payload(ecs_world_t *world, std::string_view comp
         ComponentDamageState value;
         return decode_component_damage(decoded_value, &value);
     }
-    if (component_name == "HitboxConfig") {
+    if (component_name == "HitboxConfig" || component_name == "HitboxConfigRef") {
         HitboxConfig value;
         return decode_hitbox_config(decoded_value, &value);
     }
-    if (component_name == "AircraftVulnerabilityProfile") {
+    if (component_name == "AircraftVulnerabilityProfile" ||
+        component_name == "AircraftVulnerabilityProfileRef") {
         AircraftVulnerabilityProfile value;
         return decode_aircraft_vulnerability(decoded_value, &value);
     }
@@ -2153,12 +2180,30 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     entity.set<HitboxConfig>(config);
                     continue;
                 }
+                if (component_name == "HitboxConfigRef") {
+                    HitboxConfig config;
+                    if (!decode_hitbox_config(decoded_value, &config)) {
+                        return false;
+                    }
+                    entity.set<HitboxConfigRef>(
+                        {std::make_shared<const HitboxConfig>(std::move(config))});
+                    continue;
+                }
                 if (component_name == "AircraftVulnerabilityProfile") {
                     AircraftVulnerabilityProfile profile;
                     if (!decode_aircraft_vulnerability(decoded_value, &profile)) {
                         return false;
                     }
                     entity.set<AircraftVulnerabilityProfile>(profile);
+                    continue;
+                }
+                if (component_name == "AircraftVulnerabilityProfileRef") {
+                    AircraftVulnerabilityProfile profile;
+                    if (!decode_aircraft_vulnerability(decoded_value, &profile)) {
+                        return false;
+                    }
+                    entity.set<AircraftVulnerabilityProfileRef>(
+                        {std::make_shared<const AircraftVulnerabilityProfile>(std::move(profile))});
                     continue;
                 }
                 const ecs_entity_t component_id =

@@ -13,6 +13,7 @@
 #include "components/combat/scoring.h"
 #include "components/domains/air/combat/damage_air.h"
 #include "components/domains/ground/combat/damage_ground.h"
+#include "core/engine/native_world_state_codec.h"
 #include "core/interfaces/effects_model.h"
 
 namespace {
@@ -394,6 +395,89 @@ TEST_SUITE("default_effects_model") {
         for (const ComponentMechanismLoadRow &row : effects.component_mechanism_load_rows) {
             CHECK(row.mechanism_rod_cut_margin == doctest::Approx(0.0));
         }
+    }
+
+    TEST_CASE(
+        "spawned entities share immutable HitboxConfigRef and AircraftVulnerabilityProfileRef "
+        "handles with copy-on-write inline override") {
+        SimulationKernel kernel;
+        REQUIRE(kernel.load_database(resolve_database_path()));
+        kernel.reset(42);
+
+        const auto f16_a_handle = kernel.spawn_unit(Side::Blue, "F-16C_Block50", 0.0, 0.0, 3000.0,
+                                                    90.0, 0.0, 0.0, 200.0, 0.0, 0.0);
+        const auto f16_b_handle = kernel.spawn_unit(Side::Blue, "F-16C_Block50", 500.0, 0.0, 3000.0,
+                                                    90.0, 0.0, 0.0, 200.0, 0.0, 0.0);
+        REQUIRE(f16_a_handle.is_valid());
+        REQUIRE(f16_b_handle.is_valid());
+
+        {
+            auto lease = kernel.acquire_world_lease();
+            auto f16_a = lease.world().entity(f16_a_handle.id());
+            auto f16_b = lease.world().entity(f16_b_handle.id());
+
+            // Catalog-spawned entities carry shared handles rather than inline deep copies.
+            CHECK(f16_a.get<HitboxConfig>() == nullptr);
+            CHECK(f16_b.get<HitboxConfig>() == nullptr);
+            REQUIRE(f16_a.get<HitboxConfigRef>() != nullptr);
+            REQUIRE(f16_b.get<HitboxConfigRef>() != nullptr);
+            CHECK(resolve_hitbox_config(f16_a) == resolve_hitbox_config(f16_b));
+            CHECK(resolve_hitbox_config(f16_a) != nullptr);
+
+            const auto *vuln_a = resolve_aircraft_vulnerability_profile(f16_a);
+            REQUIRE(vuln_a != nullptr);
+            CHECK(f16_a.get<AircraftVulnerabilityProfile>() == nullptr);
+            CHECK(f16_b.get<AircraftVulnerabilityProfile>() == nullptr);
+            CHECK(vuln_a == resolve_aircraft_vulnerability_profile(f16_b));
+
+            // Per-entity inline override supersedes only the overridden entity.
+            HitboxConfig custom_box = *resolve_hitbox_config(f16_a);
+            custom_box.structural_topology_profile = "custom_override_profile";
+            f16_a.set<HitboxConfig>(custom_box);
+            CHECK(resolve_hitbox_config(f16_a)->structural_topology_profile ==
+                  "custom_override_profile");
+            CHECK(resolve_hitbox_config(f16_b)->structural_topology_profile !=
+                  "custom_override_profile");
+        }
+
+        // Snapshot/restore round-trip preserves shared-handle and overridden entities cleanly.
+        const std::string snapshot = runtime::contracts::serialize_native_world_state(kernel);
+        REQUIRE_FALSE(snapshot.empty());
+        const std::vector<std::uint8_t> bytes(snapshot.begin(), snapshot.end());
+        CHECK(runtime::contracts::restore_native_world_state(kernel, bytes));
+    }
+
+    TEST_CASE("SystemHealth and ComponentDamageState maintain enum-indexed SubsystemSlot arrays") {
+        SystemHealth health{};
+        health.set_system_health("engine", 0.8);
+        health.set_system_health("radar", 0.65);
+        health.set_system_health("flight_control", 0.9);
+        health.set_system_health("custom_probe", 0.4);
+
+        CHECK(health.has_slot(SubsystemSlot::Engine));
+        CHECK(health.get_slot_health(SubsystemSlot::Engine) == doctest::Approx(0.8));
+        CHECK(health.get_slot_health(SubsystemSlot::Sensor) == doctest::Approx(0.65));
+        CHECK(health.get_slot_health(SubsystemSlot::FlightControl) == doctest::Approx(0.9));
+        CHECK_FALSE(health.has_slot(SubsystemSlot::Weapon));
+        CHECK(health.get_system_health("engine") == doctest::Approx(0.8));
+        CHECK(health.get_system_health("custom_probe") == doctest::Approx(0.4));
+
+        (void)health.lower_system_health("engine", 0.35);
+        CHECK(health.get_slot_health(SubsystemSlot::Engine) == doctest::Approx(0.35));
+        CHECK(health.systems.at("engine") == doctest::Approx(0.35));
+
+        ComponentDamageState comp{};
+        comp.component_integrity["engine_core"] = 0.45;
+        comp.component_system["engine_core"] = "engine";
+        comp.component_integrity["engine_aux"] = 0.75;
+        comp.component_system["engine_aux"] = "engine";
+        comp.sync_subsystem_slots();
+        CHECK(comp.get_slot_min_integrity(SubsystemSlot::Engine) == doctest::Approx(0.45));
+        CHECK(comp.get_slot_min_integrity(SubsystemSlot::Avionics) == doctest::Approx(1.0));
+
+        CHECK(is_known_part_failure_mode("blast-deformation"));
+        CHECK(is_known_part_failure_mode("structural_weakening"));
+        CHECK_FALSE(is_known_part_failure_mode("unknown_mode"));
     }
 
 } // TEST_SUITE("default_effects_model")

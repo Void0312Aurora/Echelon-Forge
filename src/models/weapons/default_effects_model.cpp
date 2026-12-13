@@ -98,7 +98,7 @@ class DefaultEffectsModel : public IEffectsModel {
         }
 
         // --- 2. Geometric Damage Logic (New) ---
-        const HitboxConfig *hitboxes = target_entity.get<HitboxConfig>();
+        const HitboxConfig *hitboxes = resolve_hitbox_config(target_entity);
         SystemHealth *sys_health = target_entity.get_mut<SystemHealth>();
         PlatformDamageState *platform_damage = target_entity.get_mut<PlatformDamageState>();
         AircraftDamageState *aircraft_damage = domain_target.aircraft_damage;
