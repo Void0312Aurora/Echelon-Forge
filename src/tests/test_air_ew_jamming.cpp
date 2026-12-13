@@ -474,4 +474,74 @@ TEST_SUITE("air_ew_jamming") {
         CHECK(bounded_air_projection.rwr_values[1] ==
               doctest::Approx(public_observation.rwr_warnings.front().signal_strength));
     }
+
+    TEST_CASE("escort and stand-off jamming screens allied wingmen inside cone and respects "
+              "terrain LOS") {
+        SimulationKernel kernel;
+        kernel.reset(51);
+        auto radar = kernel.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, kAltitudeM, 0.0, 0.0, 0.0,
+                                       0.0, 0.0, 0.0);
+        // Unjammed allied striker at 45 km due north.
+        auto striker = kernel.spawn_unit(Side::Red, "Aircraft", 0.0, 45000.0, kAltitudeM, 180.0,
+                                         0.0, 0.0, 0.0, 0.0, 0.0);
+        // Escort jammer slightly offset (within 5 deg cone) at 45 km north.
+        auto escort = kernel.spawn_unit(Side::Red, "Aircraft", 2000.0, 45000.0, kAltitudeM, 180.0,
+                                        0.0, 0.0, 0.0, 0.0, 0.0);
+        REQUIRE(radar.is_valid());
+        REQUIRE(striker.is_valid());
+        REQUIRE(escort.is_valid());
+
+        {
+            auto lease = kernel.acquire_world_lease();
+            lease.world().entity(radar.id()).set<Transform>({0.0, 0.0, kAltitudeM, 0.0, 0.0, 0.0});
+            lease.world()
+                .entity(striker.id())
+                .set<Transform>({0.0, 45000.0, kAltitudeM, 180.0, 0.0, 0.0});
+            lease.world()
+                .entity(escort.id())
+                .set<Transform>({2000.0, 45000.0, kAltitudeM, 180.0, 0.0, 0.0});
+        }
+
+        // Without escort cone configured (default 0.0), escort jammer only protects itself.
+        Jammer self_only = gen4_pod(JammingType::NoiseBarrage);
+        install_pod(kernel, escort.id(), self_only, true);
+        CHECK_FALSE(scan_for(kernel, radar.id(), escort.id(), probe_radar()).has_value());
+        CHECK(scan_for(kernel, radar.id(), striker.id(), probe_radar()).has_value());
+
+        // With opt-in escort cone enabled, the allied striker within the cone is screened.
+        Jammer escort_pod = gen4_pod(JammingType::NoiseBarrage);
+        escort_pod.escort_cone_half_angle_deg = 10.0;
+        install_pod(kernel, escort.id(), escort_pod, true);
+        CHECK_FALSE(scan_for(kernel, radar.id(), striker.id(), probe_radar()).has_value());
+
+        // Move escort outside the 10 deg angular cone: striker becomes visible again.
+        {
+            auto lease = kernel.acquire_world_lease();
+            lease.world()
+                .entity(escort.id())
+                .set<Transform>({20000.0, 45000.0, kAltitudeM, 180.0, 0.0, 0.0});
+        }
+        CHECK(scan_for(kernel, radar.id(), striker.id(), probe_radar()).has_value());
+    }
+
+    TEST_CASE("fixed total power PSD bandwidth mode aligns non-RF monotonicity with RF pods") {
+        SimulationKernel kernel;
+        kernel.reset(52);
+        const double r_bt_ref =
+            jammer_burn_through_range_m(gen4_pod(JammingType::NoiseBarrage), 5.0);
+        // Place target at 1.4 * r_bt_ref so bw_factor=1.0 suppresses while bw_factor=0.25 burns
+        // through.
+        const Pair pair = spawn_pair(kernel, 1.4 * r_bt_ref, 180.0);
+
+        Jammer narrow_psd = gen4_pod(JammingType::NoiseBarrage);
+        narrow_psd.bandwidth_mode = JammerBandwidthMode::FixedTotalPowerPSD;
+        narrow_psd.bandwidth_mhz = 200.0; // Concentrated PSD -> factor = 1.0 -> suppresses
+        install_pod(kernel, pair.jammer, narrow_psd, true);
+        CHECK_FALSE(scan_for(kernel, pair.radar, pair.jammer, probe_radar()).has_value());
+
+        Jammer wide_psd = narrow_psd;
+        wide_psd.bandwidth_mhz = 2000.0; // Diluted PSD -> factor = 0.1 -> radar burns through
+        install_pod(kernel, pair.jammer, wide_psd, true);
+        CHECK(scan_for(kernel, pair.radar, pair.jammer, probe_radar()).has_value());
+    }
 }

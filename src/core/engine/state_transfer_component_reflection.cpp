@@ -975,7 +975,9 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<double>("max_continuous_transmit_s")
         .member<double>("cooldown_s")
         .member<double>("transmit_elapsed_s")
-        .member<double>("cooldown_until_time_s");
+        .member<double>("cooldown_until_time_s")
+        .member<std::int32_t>("bandwidth_mode", 1, offsetof(Jammer, bandwidth_mode))
+        .member<double>("escort_cone_half_angle_deg");
     ecs.component<Countermeasures>()
         .member<int>("chaff_count")
         .member<int>("flare_count")
