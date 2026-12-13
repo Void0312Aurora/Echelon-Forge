@@ -8,7 +8,7 @@ Last verified: `2026-09-28`
 
 Language: English canonical only; no Chinese companion (dated research evidence).
 
-Status: `2026-09-28` research-grade, non-authoritative order of battle for [Carrier Strike Group Engagement](../../work/active/carrier_strike_group_engagement/README.md) cluster `S0-A`. Values are public-source candidates; none is calibrated runtime authority. Sources are listed in the [CSG source ledger](csg_source_ledger_20260928.md).
+Status: `2026-09-28` research-grade, non-authoritative order of battle for [Carrier Strike Group Engagement (historical snapshot)](https://github.com/Void0312Aurora/Echelon-Forge/blob/35a18b31d9e93b0070f4b96f2a48e5df445a5724/docs/domains/naval/work/active/carrier_strike_group_engagement/README.md) cluster `S0-A`. Values are public-source candidates; none is calibrated runtime authority. Sources are listed in the [CSG source ledger (historical snapshot)](https://github.com/Void0312Aurora/Echelon-Forge/blob/35a18b31d9e93b0070f4b96f2a48e5df445a5724/docs/domains/naval/reviews/csg_order_of_battle_20260928/csg_source_ledger_20260928.md).
 
 ## Scope And Conventions
 
