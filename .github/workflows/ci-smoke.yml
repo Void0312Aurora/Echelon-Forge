@@ -266,7 +266,8 @@ jobs:
           assert any(name.startswith("ef_py") and name.endswith((".so", ".pyd")) for name in names)
           assert any(name == "python/__init__.py" for name in names)
           assert any(name.startswith("gym_envs/scenario_loader/") for name in names)
-          assert "examples/agents/red_agent.py" in names
+          assert "python/scenario/runtime/red_scripted_agent.py" in names
+          assert not any(name.startswith("examples/agents/") for name in names)
           assert any(name.startswith("examples/config/database/") and name.endswith(".json") for name in names)
           assert "scenarios/test/test_free_fall.json" in names
 
@@ -290,6 +291,7 @@ jobs:
             numpy gymnasium
 
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" - <<'PY'
+          import importlib
           import importlib.util
           from pathlib import Path
 
@@ -297,7 +299,14 @@ jobs:
           import python as cmo_python
           import python.rl.runtime as rl_runtime
           from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+          from python.scenario.runtime.red_scripted_agent import RedScriptedAgent
 
+          assert RedScriptedAgent is not None
+          try:
+              importlib.import_module("examples.agents.red_agent")
+              raise AssertionError("retired examples.agents.red_agent must not exist in wheel")
+          except ModuleNotFoundError:
+              pass
           assert "world_batch_vec_env" not in rl_runtime.__all__
           assert "world_batch" in rl_runtime.__all__
           assert importlib.util.find_spec("python.rl.runtime.world_batch_vec_env") is None
