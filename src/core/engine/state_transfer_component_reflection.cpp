@@ -203,7 +203,8 @@ void register_ground_combat_reflection(flecs::world &ecs) {
     ecs.component<GroundInfantryCapability>()
         .member<GroundInfantryPostureGeometry>("stand")
         .member<GroundInfantryPostureGeometry>("crouch")
-        .member<GroundInfantryPostureGeometry>("prone");
+        .member<GroundInfantryPostureGeometry>("prone")
+        .member<double>("max_speed_mps");
     ecs.component<GroundWeapon>()
         .member<std::int32_t>("weapon_type", 1, offsetof(GroundWeapon, weapon_type))
         .member<int>("ammunition")

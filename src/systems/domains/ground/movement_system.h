@@ -59,6 +59,7 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
                 auto velocity = it.field<Velocity>(1);
                 auto key = it.field<const KeyEntity>(2);
                 auto command = it.field<const MissionCommand>(3);
+                auto capability = it.field<const GroundInfantryCapability>(4);
                 auto ground_damage = it.field<const GroundPlatformDamageState>(5);
                 auto endurance_state = it.field<GroundInfantryEnduranceState>(7);
                 auto work_sample = it.field<GroundInfantryWorkSample>(8);
@@ -89,11 +90,11 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
                                 std::min(damage_mobility_scale, std::min(capability, 1.0));
                         }
                     }
+                    const double capped_requested_speed = clamp_ground_infantry_requested_speed(
+                        command[i].cmd_speed_mps, capability[i]);
                     if (has_endurance) {
                         work_sample[i] = {};
-                        work_sample[i].requested_speed_mps =
-                            ground_infantry_movement_detail::finite_nonnegative(
-                                command[i].cmd_speed_mps);
+                        work_sample[i].requested_speed_mps = capped_requested_speed;
                         work_sample[i].command_active = command[i].active;
                     }
                     if (key[i].type != UnitType::Ground || environment == nullptr) {
@@ -150,9 +151,7 @@ inline void register_ground_infantry_movement_system(flecs::world &ecs) {
                     const double stance_multiplier =
                         ground_infantry_movement_detail::stance_speed_multiplier(
                             ground_task.stance);
-                    const double requested_speed =
-                        ground_infantry_movement_detail::finite_nonnegative(
-                            command[i].cmd_speed_mps);
+                    const double requested_speed = capped_requested_speed;
                     const double current_effective_speed =
                         requested_speed * surface_multiplier * slope_multiplier *
                         vegetation_multiplier * stance_multiplier;
