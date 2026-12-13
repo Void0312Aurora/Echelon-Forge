@@ -1065,6 +1065,7 @@ set(EF_TEST_SOURCES
     src/tests/test_world_cv_alpha_beta_tracker.cpp
     src/tests/test_air_perception_qualification.cpp
     src/tests/test_reference_physics_execution.cpp
+    src/tests/test_data_link_c2_ew.cpp
     src/tests/test_track_manager_system.cpp
     src/tests/test_kalman_seeker.cpp
     src/tests/test_structural_failure_system.cpp
