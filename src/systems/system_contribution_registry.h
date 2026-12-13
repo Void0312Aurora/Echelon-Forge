@@ -2,6 +2,7 @@
 
 #include "runtime/contracts/builtin_execution_profile.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -104,6 +105,42 @@ validate_contribution_topology(std::span<const ComponentContribution> components
                                std::string *error = nullptr) noexcept;
 [[nodiscard]] bool validate_selected_contribution_graph(BuiltinExecutionProfile profile,
                                                         std::string *error = nullptr) noexcept;
+enum class SemanticPipelinePhase : std::uint8_t {
+    PreTickReset = 0,
+    CommandIngress = 1,
+    EWAndEmissions = 2,
+    MotionAndKinematics = 3,
+    Sensing = 4,
+    TrackFusionAndDataLink = 5,
+    WeaponReleaseAndGuidance = 6,
+    EffectsAndDamage = 7,
+    PostTickProjection = 8,
+    Count = 9,
+};
+
+inline constexpr std::size_t kSemanticPipelinePhaseCount =
+    static_cast<std::size_t>(SemanticPipelinePhase::Count);
+
+enum class PipelinePhasePolicy : std::uint8_t {
+    LegacyRegistrationOrder = 0,
+    SemanticCausalPhases = 1,
+};
+
+struct SemanticPhaseHandles {
+    std::array<std::uint64_t, kSemanticPipelinePhaseCount> phase_ids{};
+
+    [[nodiscard]] std::uint64_t id(SemanticPipelinePhase phase) const noexcept {
+        return phase_ids[static_cast<std::size_t>(phase)];
+    }
+};
+
+[[nodiscard]] std::string_view semantic_pipeline_phase_name(SemanticPipelinePhase phase) noexcept;
+[[nodiscard]] SemanticPipelinePhase
+semantic_pipeline_phase_for_contribution(std::string_view contribution_id);
+[[nodiscard]] SemanticPhaseHandles register_semantic_pipeline_phases(flecs::world &ecs);
+void apply_semantic_pipeline_phases(
+    flecs::world &ecs, const std::vector<std::pair<std::string, std::string>> &installed_nodes);
+
 // Registers the complete native owner view. The reference profile first
 // bootstraps the common schema before appending its types, so Flecs' process-
 // global C++ type ids agree across default and reference worlds.
@@ -111,10 +148,18 @@ void register_selected_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
 
+void register_selected_contributions(
+    flecs::world &ecs, BuiltinExecutionProfile profile, PipelinePhasePolicy phase_policy,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
+
 // Registers a domain-scoped subset of components and systems composed from the
 // per-domain manifests (always including Core).
 void register_domain_profile(
     flecs::world &ecs, ContributionDomain domain_mask,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
+
+void register_domain_profile(
+    flecs::world &ecs, ContributionDomain domain_mask, PipelinePhasePolicy phase_policy,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
 
 // Compatibility entry for existing raw component fixtures; delegates to the

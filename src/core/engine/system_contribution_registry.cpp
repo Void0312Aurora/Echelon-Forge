@@ -812,6 +812,134 @@ void register_default_component_contributions(flecs::world &ecs) {
     register_selected_component_contributions(ecs, BuiltinExecutionProfile::DefaultCompatibility);
 }
 
+std::string_view semantic_pipeline_phase_name(SemanticPipelinePhase phase) noexcept {
+    switch (phase) {
+    case SemanticPipelinePhase::PreTickReset:
+        return "EchelonPhase.PreTickReset";
+    case SemanticPipelinePhase::CommandIngress:
+        return "EchelonPhase.CommandIngress";
+    case SemanticPipelinePhase::EWAndEmissions:
+        return "EchelonPhase.EWAndEmissions";
+    case SemanticPipelinePhase::MotionAndKinematics:
+        return "EchelonPhase.MotionAndKinematics";
+    case SemanticPipelinePhase::Sensing:
+        return "EchelonPhase.Sensing";
+    case SemanticPipelinePhase::TrackFusionAndDataLink:
+        return "EchelonPhase.TrackFusionAndDataLink";
+    case SemanticPipelinePhase::WeaponReleaseAndGuidance:
+        return "EchelonPhase.WeaponReleaseAndGuidance";
+    case SemanticPipelinePhase::EffectsAndDamage:
+        return "EchelonPhase.EffectsAndDamage";
+    case SemanticPipelinePhase::PostTickProjection:
+        return "EchelonPhase.PostTickProjection";
+    case SemanticPipelinePhase::Count:
+        break;
+    }
+    return {};
+}
+
+SemanticPipelinePhase semantic_pipeline_phase_for_contribution(std::string_view contribution_id) {
+    if (contribution_id == "builtin.kernel.system.rwr_reset" ||
+        contribution_id == "builtin.kernel.system.esm_reset" ||
+        contribution_id == "builtin.kernel.system.maws_update") {
+        return SemanticPipelinePhase::PreTickReset;
+    }
+    if (contribution_id == "builtin.system.command_link" ||
+        contribution_id == "builtin.system.action_mapping" ||
+        contribution_id == "builtin.system.command_lag") {
+        return SemanticPipelinePhase::CommandIngress;
+    }
+    if (contribution_id == "builtin.system.ew") {
+        return SemanticPipelinePhase::EWAndEmissions;
+    }
+    if (contribution_id == "builtin.system.control" ||
+        contribution_id == "builtin.system.force_clear" ||
+        contribution_id == "builtin.system.aero_state" ||
+        contribution_id == "builtin.system.propulsion" ||
+        contribution_id == "builtin.system.force" || contribution_id == "builtin.system.actuator" ||
+        contribution_id == "builtin.system.aerodynamics" ||
+        contribution_id == "builtin.system.ground_contact" ||
+        contribution_id == "builtin.system.rotational_integration" ||
+        contribution_id == "builtin.system.leapfrog_integration" ||
+        contribution_id == "builtin.system.ship_motion" ||
+        contribution_id == "builtin.system.submarine_motion" ||
+        contribution_id == "builtin.system.navigation" ||
+        contribution_id == "builtin.system.ground_infantry_endurance_prepare" ||
+        contribution_id == "builtin.system.ground_infantry_movement" ||
+        contribution_id == "builtin.system.ground_infantry_endurance_commit") {
+        return SemanticPipelinePhase::MotionAndKinematics;
+    }
+    if (contribution_id == "builtin.system.sensor" || contribution_id == "builtin.system.sonar") {
+        return SemanticPipelinePhase::Sensing;
+    }
+    if (contribution_id == "builtin.system.track_manager" ||
+        contribution_id == "builtin.system.data_link" ||
+        contribution_id == "builtin.system.embarked_air_ops") {
+        return SemanticPipelinePhase::TrackFusionAndDataLink;
+    }
+    if (contribution_id == "builtin.system.pilot_weapon_release" ||
+        contribution_id == "builtin.system.naval_weapon_release" ||
+        contribution_id == "builtin.system.guidance") {
+        return SemanticPipelinePhase::WeaponReleaseAndGuidance;
+    }
+    if (contribution_id == "builtin.system.damage_common" ||
+        contribution_id == "builtin.system.aircraft_damage" ||
+        contribution_id == "builtin.system.structural_failure" ||
+        contribution_id == "builtin.system.structural_consequence" ||
+        contribution_id == "builtin.system.naval_damage" ||
+        contribution_id == "builtin.system.ground_damage") {
+        return SemanticPipelinePhase::EffectsAndDamage;
+    }
+    if (contribution_id == "builtin.system.instrument" ||
+        contribution_id == "builtin.system.logistics" ||
+        contribution_id == "builtin.system.naval_logistics" ||
+        contribution_id.starts_with("builtin.system.reference.")) {
+        return SemanticPipelinePhase::PostTickProjection;
+    }
+    throw std::invalid_argument("unknown system contribution id for semantic pipeline phase: " +
+                                std::string(contribution_id));
+}
+
+SemanticPhaseHandles register_semantic_pipeline_phases(flecs::world &ecs) {
+    SemanticPhaseHandles handles{};
+    flecs::entity previous = ecs.entity(flecs::PreUpdate);
+    for (std::size_t idx = 0; idx < kSemanticPipelinePhaseCount; ++idx) {
+        const auto phase = static_cast<SemanticPipelinePhase>(idx);
+        const std::string name(semantic_pipeline_phase_name(phase));
+        flecs::entity phase_entity = ecs.entity(name.c_str()).add(flecs::Phase);
+        phase_entity.depends_on(previous);
+        handles.phase_ids[idx] = static_cast<std::uint64_t>(phase_entity.id());
+        previous = phase_entity;
+    }
+    // Anchor the semantic phase chain strictly between PreUpdate and OnUpdate
+    // so flecs::world::progress executes all semantic phases in causal order
+    // before any remaining OnUpdate / PostUpdate systems.
+    ecs.entity(flecs::OnUpdate).depends_on(previous);
+    return handles;
+}
+
+void apply_semantic_pipeline_phases(
+    flecs::world &ecs, const std::vector<std::pair<std::string, std::string>> &installed_nodes) {
+    const SemanticPhaseHandles handles = register_semantic_pipeline_phases(ecs);
+    for (const auto &[node_path, contribution_id] : installed_nodes) {
+        const SemanticPipelinePhase phase =
+            semantic_pipeline_phase_for_contribution(contribution_id);
+        const ecs_entity_t target_phase_id = static_cast<ecs_entity_t>(handles.id(phase));
+        ecs_entity_t sys_id =
+            ecs_lookup_path_w_sep(ecs.c_ptr(), 0, node_path.c_str(), "::", nullptr, false);
+        if (sys_id == 0 && node_path.starts_with("::")) {
+            sys_id =
+                ecs_lookup_path_w_sep(ecs.c_ptr(), 0, node_path.c_str() + 2, "::", nullptr, false);
+        }
+        if (sys_id == 0) {
+            continue;
+        }
+        ecs_remove_pair(ecs.c_ptr(), sys_id, EcsDependsOn, EcsPreUpdate);
+        ecs_remove_pair(ecs.c_ptr(), sys_id, EcsDependsOn, EcsOnUpdate);
+        ecs_add_pair(ecs.c_ptr(), sys_id, EcsDependsOn, target_phase_id);
+    }
+}
+
 void ensure_process_wide_component_ids_seeded() {
     // Flecs caches C++ component type ids process-wide. Seeding once in the
     // canonical SimulationKernel prefix order guarantees every manifested,
@@ -837,42 +965,63 @@ void ensure_process_wide_component_ids_seeded() {
 void register_selected_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile,
     std::vector<std::pair<std::string, std::string>> *installed_nodes) {
+    register_selected_contributions(ecs, profile, PipelinePhasePolicy::LegacyRegistrationOrder,
+                                    installed_nodes);
+}
+
+void register_selected_contributions(
+    flecs::world &ecs, BuiltinExecutionProfile profile, PipelinePhasePolicy phase_policy,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes) {
     ensure_process_wide_component_ids_seeded();
     std::string error;
     if (!validate_selected_contribution_graph(profile, &error)) throw std::logic_error(error);
+    std::vector<std::pair<std::string, std::string>> local_installed;
+    auto *capture_target =
+        (installed_nodes != nullptr)
+            ? installed_nodes
+            : (phase_policy == PipelinePhasePolicy::SemanticCausalPhases ? &local_installed
+                                                                         : nullptr);
     constexpr auto common = BuiltinExecutionProfile::DefaultCompatibility;
     register_selected_component_contributions(ecs, common);
-    register_selected_system_contributions(ecs, common, installed_nodes);
-    if (profile == common) {
-        return;
+    register_selected_system_contributions(ecs, common, capture_target);
+    if (profile != common) {
+        // C++ component ids are cached process-wide by Flecs. A reference-only
+        // type must not consume a low id before the common value schema (string,
+        // vector and nested reflected types) has reclaimed its cached ids in this
+        // world. Preserve the entire default registration prefix, then append the
+        // reference branch; no fixed ids or second type registry are introduced.
+        register_state_transfer_component_reflection(ecs);
+        // Default reset implicitly registers this kernel lifecycle cleanup tag
+        // after reflection. Reclaim its shared C++ id before reference types: an
+        // implicit add/delete otherwise accepts an occupied id without validating
+        // its symbol, silently tagging spawned motion entities as ThermalModel.
+        // This is not a manifest component contribution or a new default row.
+        ecs.component<SimObject>();
+        const auto view = selected_contribution_view(profile);
+        for (const auto &row : view.components.subspan(default_components().size())) {
+            row.register_component(ecs);
+        }
+        std::vector<std::pair<std::string, std::string>> extension_nodes;
+        register_system_rows(ecs, {}, view.systems.subspan(default_systems().size()),
+                             capture_target != nullptr ? &extension_nodes : nullptr);
+        if (capture_target != nullptr) {
+            capture_target->insert(capture_target->end(), extension_nodes.begin(),
+                                   extension_nodes.end());
+        }
     }
-
-    // C++ component ids are cached process-wide by Flecs. A reference-only
-    // type must not consume a low id before the common value schema (string,
-    // vector and nested reflected types) has reclaimed its cached ids in this
-    // world. Preserve the entire default registration prefix, then append the
-    // reference branch; no fixed ids or second type registry are introduced.
-    register_state_transfer_component_reflection(ecs);
-    // Default reset implicitly registers this kernel lifecycle cleanup tag
-    // after reflection. Reclaim its shared C++ id before reference types: an
-    // implicit add/delete otherwise accepts an occupied id without validating
-    // its symbol, silently tagging spawned motion entities as ThermalModel.
-    // This is not a manifest component contribution or a new default row.
-    ecs.component<SimObject>();
-    const auto view = selected_contribution_view(profile);
-    for (const auto &row : view.components.subspan(default_components().size())) {
-        row.register_component(ecs);
-    }
-    std::vector<std::pair<std::string, std::string>> extension_nodes;
-    register_system_rows(ecs, {}, view.systems.subspan(default_systems().size()),
-                         installed_nodes != nullptr ? &extension_nodes : nullptr);
-    if (installed_nodes != nullptr) {
-        installed_nodes->insert(installed_nodes->end(), extension_nodes.begin(),
-                                extension_nodes.end());
+    if (phase_policy == PipelinePhasePolicy::SemanticCausalPhases && capture_target != nullptr) {
+        apply_semantic_pipeline_phases(ecs, *capture_target);
     }
 }
 
 void register_domain_profile(flecs::world &ecs, ContributionDomain domain_mask,
+                             std::vector<std::pair<std::string, std::string>> *installed_nodes) {
+    register_domain_profile(ecs, domain_mask, PipelinePhasePolicy::LegacyRegistrationOrder,
+                            installed_nodes);
+}
+
+void register_domain_profile(flecs::world &ecs, ContributionDomain domain_mask,
+                             PipelinePhasePolicy phase_policy,
                              std::vector<std::pair<std::string, std::string>> *installed_nodes) {
     ensure_process_wide_component_ids_seeded();
     const ComposedDomainProfile composed = compose_domain_profile(domain_mask);
@@ -884,7 +1033,16 @@ void register_domain_profile(flecs::world &ecs, ContributionDomain domain_mask,
     for (const auto &row : composed.components) {
         row.register_component(ecs);
     }
-    register_system_rows(ecs, composed.kernel_systems, composed.systems, installed_nodes);
+    std::vector<std::pair<std::string, std::string>> local_installed;
+    auto *capture_target =
+        (installed_nodes != nullptr)
+            ? installed_nodes
+            : (phase_policy == PipelinePhasePolicy::SemanticCausalPhases ? &local_installed
+                                                                         : nullptr);
+    register_system_rows(ecs, composed.kernel_systems, composed.systems, capture_target);
+    if (phase_policy == PipelinePhasePolicy::SemanticCausalPhases && capture_target != nullptr) {
+        apply_semantic_pipeline_phases(ecs, *capture_target);
+    }
 }
 
 } // namespace runtime::systems
