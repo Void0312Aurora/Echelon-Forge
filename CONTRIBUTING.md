@@ -157,21 +157,12 @@ merge; subjective naming preferences remain non-blocking.
 
 ## Local Validation
 
-Use the repository-local environment and maintained helpers described in
-[README.md](README.md).
-
-Typical Linux/macOS validation flow:
-
-```bash
-source .venv/bin/activate
-cmake -S . -B build-workshop -DCMAKE_BUILD_TYPE=Release
-cmake --build build-workshop --target ef_core ef_py -j2
-source tools/maintenance/cmo_env.sh
-cmo_env_validate
-cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
-```
-
-Run narrower targeted tests when your change only touches a maintained slice.
+Use the repository-local environment and the maintained commands in the
+[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md), including explicit
+interpreter selection and the complete build targets for the selected lane.
+The root [Quick Start](README.md#quick-start-build--test) is a bounded native
+check, not full Qualification. Run narrower targeted tests when your change only
+touches a maintained slice and report that scope.
 
 ## Documentation Rules
 
@@ -180,6 +171,9 @@ Run narrower targeted tests when your change only touches a maintained slice.
   companion documents factually aligned with their English canonical pages
 - keep one language per file body whenever practical
 - preserve repository paths, command lines, identifiers, and code fences
+- organize general engineering documents by type, then topic; use the
+  [documentation map](docs/README.md#general-engineering-by-document-type) for
+  placement and protected specialized material, rather than duplicating guidance
 - retire obsolete living documents (both English and Chinese companions) rather
   than maintaining dead prose; Git history is the archive
 

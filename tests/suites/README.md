@@ -22,7 +22,7 @@ Inspect them directly rather than maintain a second workflow/job manifest.
 `tests/architecture/build_system/test_ctest_lane_labels.py` checks that focused
 qualification entries do not repeat the release aggregate. It is not a mirrored
 inventory of every test or CI job.
-See the [testing and CI guide](../../docs/engineering/testing_and_ci.md) for
+See the [testing and CI guide](../../docs/guides/engineering/testing_and_ci.md) for
 the lane audiences, compatibility check names, and local commands.
 
 ## Focused Architecture Checks
@@ -35,7 +35,7 @@ cmo_python -m pytest tests/architecture/information_state -q
 ```
 
 Use the setup required by that selection; see
-[docs/engineering/testing_and_ci.md](../../docs/engineering/testing_and_ci.md).
+[Testing & CI Guide](../../docs/guides/engineering/testing_and_ci.md).
 Release CI discovers marked source checks across `tests/architecture`, except
 the configured CTest-label invariant which runs against its configured build.
 This does not promote all architecture behavior into CI.

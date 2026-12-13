@@ -48,7 +48,7 @@
   - 这些文件不属于活跃 pytest 或 JSON contract 覆盖；只有移回维护态测试 surface 并被选中执行后，才应重新视为活跃覆盖。
 - `suites/`
   - 说明 workflow/CTest 的直接选择与维护态 smoke 入口。
-  - CI lane 与本地命令见 [测试与 CI 指南](../docs/engineering/testing_and_ci.md)。
+  - CI lane 与本地命令见[测试与 CI 指南](../docs/guides/engineering/testing_and_ci.md)。
 - `gpu/`
   - GPU 运行时绑定和 CUDA 集成回归测试。与 `src/gpu/` 和 Python GPU bindings 对齐。
   - GPU 测试默认通过 `EF_ENABLE_CUDA_EXPERIMENTS` 门控；CUDA 不可用时应优雅跳过。
@@ -149,7 +149,7 @@ CI smoke 与顶层 smoke 命令应引用这条 suite runner，而不是重复书
 
 Coverage 直接选择 pytest 路径，与 smoke 成员资格相互独立；既有 `--suite`
 模式继续保留。留存报告须含实际执行的源码行，而非仅有工具输出。
-[覆盖率证据指南](../docs/engineering/testing_and_ci.md#4-retained-coverage-evidence)
+[覆盖率证据指南](../docs/guides/engineering/testing_and_ci.md#4-retained-coverage-evidence)
 列出定时选择范围、插桩要求、空执行失败判定与本地诊断选项。
 
 ## Tests、Checks 与 Audits
@@ -176,7 +176,7 @@ cmo_python -m pytest tests/architecture/runtime_facade -q
 除非 workflow 显式执行。Release CI 收集已标记的 architecture 源码检查，
 不代表将整个 architecture 行为测试树升级为 CI gate。
 
-五条 CI lane 与完整本地验证流程见 [测试与 CI 指南](../docs/engineering/testing_and_ci.md)。
+五条 CI lane 与完整本地验证流程见[测试与 CI 指南](../docs/guides/engineering/testing_and_ci.md)。
 
 ## 依赖说明
 

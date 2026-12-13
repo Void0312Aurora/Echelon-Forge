@@ -17,8 +17,9 @@ follow the authoritative documents linked below.
   distinguishes descriptive authority (live code/execution), normative authority
   (accepted architecture/standards), and historical evidence.
 - **Architecture topology & live gates:**
-  [docs/architecture/overview.md](docs/architecture/overview.md) and
-  [docs/architecture/standards/README.md](docs/architecture/standards/README.md).
+  [docs/architecture/overview.md](docs/architecture/overview.md),
+  [specialized contracts/proposals](docs/architecture/standards/README.md), and the
+  accepted [policy observation/action decision](docs/decisions/policy_observation_action_contract_adr.md).
 
 ## Ownership Maps by Tree
 

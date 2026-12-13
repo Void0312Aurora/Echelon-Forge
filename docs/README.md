@@ -2,26 +2,56 @@
 
 Language: English (`docs/README.md`) | [简体中文](README.zh.md)
 
-Git history is the archive for historical reviews, dated work packages, and retired governance logs. `docs/` keeps only **living architecture references, technical standards, operational guides, and exact fixture files read by active tests/scenarios**.
+Use living documentation to understand the current software, its accepted
+contracts, and maintained developer tasks. Git history is the archive for retired
+generic reports and work logs. Specialized technical records and required
+evidence remain where their owners and real consumers need them.
 
 ## Start Here (2026-12 Living Core Docs)
 
 1. **[Architecture Overview](architecture/overview.md)** — C++/Python runtime topology, build targets, live architecture invariants, and layer ownership.
 2. **[Domain Maturity & Roadmap](domains/status_and_roadmap.md)** — Honest capability matrix across Air, Naval/CSG, Ground, Joint, Viz, and GPU, plus next engineering directions.
-3. **[Testing & CI Guide](engineering/testing_and_ci.md)** — The five CI lanes (`fast`, `qualification`, `release`, `nightly`, `research`), CTest labels, smoke/contract suites, and local Linux/Windows verification commands.
-4. **[Architecture Standards & ADRs](architecture/standards/README.md)** — Categorized index of retained technical contracts and ADRs (`#229`, `#236`, `#237`, `#238`, `#239`, `#251`).
+3. **[Testing & CI Guide](guides/engineering/testing_and_ci.md)** — Dependency setup, complete Windows Qualification, focused checks, and coverage boundaries.
+4. **[Code Navigation](reference/architecture/code_navigation.md)** — Developer question to implementation owner and existing verification.
 
-## Documentation Map
+## General Engineering by Document Type
 
-| Area | Contents |
+| Type | Maintained documents |
 | --- | --- |
-| [architecture/](architecture/README.md) | [Overview](architecture/overview.md), [Standards & ADRs](architecture/standards/README.md), [Information-State Truth-Leak Inventory](architecture/reference/information_state_truth_leak_inventory.md) |
+| Architecture | [System topology and live gates](architecture/overview.md) |
+| Specifications | [Release and dependencies](specifications/engineering/release_and_dependency_policy.md) ([中文](specifications/engineering/release_and_dependency_policy.zh.md)), [worktree and path policy](specifications/engineering/worktree_and_path_policy.md) ([中文](specifications/engineering/worktree_and_path_policy.zh.md)), [binding registration order](specifications/python/binding_registration_order.md) ([中文](specifications/python/binding_registration_order.zh.md); proposed) |
+| Decisions | [Policy observation/action admission (#238)](decisions/policy_observation_action_contract_adr.md) ([中文](decisions/policy_observation_action_contract_adr.zh.md); accepted) |
+| Reference | [Code navigation by developer task](reference/architecture/code_navigation.md) ([中文](reference/architecture/code_navigation.zh.md)) |
+| Guides | [Testing and CI](guides/engineering/testing_and_ci.md), [worktree setup and repair](guides/engineering/worktree_setup_and_repair.md) ([中文](guides/engineering/worktree_setup_and_repair.zh.md)) |
+
+Types come first and topics second. Add tutorials or explanations only for an
+independent reader task; do not create empty categories, duplicate standards, or
+old-path forwarding pages. A directory does not approve a proposed contract.
+Source-tree READMEs remain concise local responsibility and implementation routes,
+not a second copy of the general specifications.
+
+## Specialized Material and Retained Paths
+
+These are owner-maintained simulation, domain, training, presentation, or research
+materials, not a parallel general-engineering classification. Their technical
+meaning, data, and necessary provenance are outside a generic directory cleanup.
+
+| Owner area | Contents and reason to retain its path |
+| --- | --- |
+| [architecture/](architecture/README.md) | [Specialized contracts/proposals](architecture/standards/README.md), information-state census, and bounded native reference evidence; preserve technical adjudications and frozen identities. |
 | [domains/](domains/README.md) | [Status & Roadmap](domains/status_and_roadmap.md), [Air](domains/air/README.md), [Naval](domains/naval/README.md), [Ground](domains/ground/README.md), [Joint](domains/joint/README.md) |
-| [operations/](operations/README.md) | [Scenario Configuration Guide](operations/howto/scenario_configuration_guide.md), [Visualization Guide](operations/howto/visualization_guide.md), [Engine Capabilities](operations/reference/engine_capabilities.md), [Physics Inventory](operations/reference/physics_engine_inventory.md), [Code Layer Map](operations/reference/src_layer_map.md) |
-| [engineering/](engineering/README.md) | [Testing & CI](engineering/testing_and_ci.md), [Native Environment Registry](engineering/reference/native_environment_registry.md), [Release Policy](engineering/release/README.md), [Workspace Policy](engineering/workspace/README.md) |
+| [operations/](operations/README.md) | [Scenario configuration](operations/howto/scenario_configuration_guide.md) maps professional tasking/mission fields; [spectator operation](operations/howto/visualization_guide.md) is an end-to-end native/replay and source-capability task, including its setup. [Engine capabilities](operations/reference/engine_capabilities.md) and [physics inventory](operations/reference/physics_engine_inventory.md) describe bounded simulation behavior. |
+| Fixed-physics contract | [Native environment registry](engineering/reference/native_environment_registry.md) ([中文](engineering/reference/native_environment_registry.zh.md)) owns refused physics overrides and replay limits, not a general environment-variable registry. |
 | [learning/](learning/README.md) | [Policy Execution Architecture](learning/standards/policy_execution_architecture.md) |
 | [systems/](systems/README.md) | [Gradient Realism Principles](systems/standards/gradient_realism_principles.md), [Environment](systems/environment/README.md) |
 | [research/](research/README.md) | [Book/PDF Sources](research/sources/README.md), [Public Data Admission](research/standards/public_data_source_admission.md) |
+
+In particular, OOB provenance files, EW fixtures, fixed-physics parameters, and the
+RFC458 manifest/retrieval records retain their paths and ownership. Do not delete
+a dated record solely because it looks historical: check scenario/test/tool and
+human readback consumers first. Splitting or moving specialized conclusions or
+required evidence needs a separate owner decision. Proposals retained in the
+specialized index do not become accepted ADRs through this reorganization.
 
 ## Authority Rule
 

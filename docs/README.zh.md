@@ -2,26 +2,48 @@
 
 语言：[English](README.md) | 简体中文（`docs/README.zh.md`）
 
-历史评审包、阶段性工作日志与旧版治理台账统一由 Git 历史归档。`docs/` 仅保留**现行核心架构文档、有效技术标准/ADR、操作手册，以及被活跃测试/场景直接引用的固定数据工件**。
+现行文档用于理解软件、已接受契约和维护中的开发任务。退休的通用报告与工作日志由 Git
+历史归档；专业技术记录和必要证据按实际 owner 与消费者需要保留。
 
 ## 核心现行文档（2026-12）
 
 1. **[架构总览](architecture/overview.md)** — C++/Python 运行时拓扑、CMake 目标边界、保留的硬性工程门禁与纯状态序列化编解码器说明。
 2. **[多域成熟度与路线图](domains/status_and_roadmap.md)** — 空战/飞行执行、海军/CSG、陆战/地面、联合任务、可视化与 GPU 的真实成熟度矩阵与后续研发方向。
-3. **[测试与 CI 指南](engineering/testing_and_ci.md)** — 5 条 CI 通道（`fast`、`qualification`、`release`、`nightly`、`research`）、CTest 标签、冒烟/契约套件及 Linux/Windows 本地验证命令。
-4. **[技术标准与 ADR 索引](architecture/standards/README.md)** — 按主题归类的现行技术契约与 ADR（`#229`、`#236`、`#237`、`#238`、`#239`、`#251`）。
+3. **[测试与 CI 指南](guides/engineering/testing_and_ci.md)** — 依赖安装、完整 Windows Qualification、局部检查与覆盖率边界。
+4. **[代码导航](reference/architecture/code_navigation.zh.md)** — 从开发问题定位实现 owner 和已有验证。
 
-## 目录导航
+## 按类型组织的通用工程文档
 
-| 目录 | 主要内容 |
+| 类型 | 维护文档 |
 | --- | --- |
-| [architecture/](architecture/README.zh.md) | [架构总览](architecture/overview.md)、[技术标准与 ADR](architecture/standards/README.md)、[信息状态真值泄漏清单](architecture/reference/information_state_truth_leak_inventory.zh.md) |
+| Architecture | [系统拓扑与现行门禁](architecture/overview.md) |
+| Specifications | [发布与依赖](specifications/engineering/release_and_dependency_policy.zh.md)（[English](specifications/engineering/release_and_dependency_policy.md)）、[worktree 与路径策略](specifications/engineering/worktree_and_path_policy.zh.md)（[English](specifications/engineering/worktree_and_path_policy.md)）、[binding 注册顺序](specifications/python/binding_registration_order.zh.md)（[English](specifications/python/binding_registration_order.md)；proposed） |
+| Decisions | [Policy 观测/动作接纳（#238）](decisions/policy_observation_action_contract_adr.zh.md)（[English](decisions/policy_observation_action_contract_adr.md)；accepted） |
+| Reference | [按开发任务定位代码](reference/architecture/code_navigation.zh.md)（[English](reference/architecture/code_navigation.md)） |
+| Guides | [测试与 CI](guides/engineering/testing_and_ci.md)、[worktree 创建与修复](guides/engineering/worktree_setup_and_repair.zh.md)（[English](guides/engineering/worktree_setup_and_repair.md)） |
+
+第一层是类型，第二层是主题。仅为独立读者任务新增 tutorial/explanation；不创建空分类、
+重复规范或旧路径转发页。目录位置不代表批准 proposed 契约。源码树 README 保留简短职责
+和实现入口，不复制通用规范。
+
+## 专业材料与保留路径
+
+以下是仿真、领域、训练、展示或研究 owner 的材料，不是平行的通用工程分类。
+专业语义、数据和必要 provenance 不属于通用目录清理范围。
+
+| Owner 区域 | 内容与保留原因 |
+| --- | --- |
+| [architecture/](architecture/README.zh.md) | [专业契约与提案](architecture/standards/README.md)、信息状态清单及受限原生参考证据；保留专业裁定和冻结身份。 |
 | [domains/](domains/README.zh.md) | [多域成熟度与路线图](domains/status_and_roadmap.md)、[空中域](domains/air/README.zh.md)、[海军域](domains/naval/README.zh.md)、[地面域](domains/ground/README.zh.md)、[联合域](domains/joint/README.zh.md) |
-| [operations/](operations/README.zh.md) | [场景配置指南](operations/howto/scenario_configuration_guide.zh.md)、[可视化指南](operations/howto/visualization_guide.zh.md)、[引擎能力说明](operations/reference/engine_capabilities.zh.md)、[物理引擎清单](operations/reference/physics_engine_inventory.zh.md)、[代码层地图](operations/reference/src_layer_map.zh.md) |
-| [engineering/](engineering/README.zh.md) | [测试与 CI 指南](engineering/testing_and_ci.md)、[原生环境变量登记](engineering/reference/native_environment_registry.zh.md)、[发布政策](engineering/release/README.zh.md)、[工作区策略](engineering/workspace/README.zh.md) |
+| [operations/](operations/README.zh.md) | [场景配置](operations/howto/scenario_configuration_guide.zh.md)映射专业 tasking/mission 字段；[spectator 操作](operations/howto/visualization_guide.zh.md)包含 setup、native/replay 到 source capability 解读的完整任务。[引擎能力](operations/reference/engine_capabilities.zh.md)和[物理清单](operations/reference/physics_engine_inventory.zh.md)描述有界仿真行为。 |
+| 固定物理契约 | [原生环境变量登记](engineering/reference/native_environment_registry.zh.md)（[English](engineering/reference/native_environment_registry.md)）拥有被禁用的物理覆写与 replay 边界，不是通用环境变量清单。 |
 | [learning/](learning/README.zh.md) | [策略执行架构基线](learning/standards/policy_execution_architecture.zh.md) |
 | [systems/](systems/README.zh.md) | [梯度真实性原则](systems/standards/gradient_realism_principles.zh.md)、[环境系统](systems/environment/README.zh.md) |
 | [research/](research/README.zh.md) | [书籍与参考来源](research/sources/README.zh.md)、[公开数据准入标准](research/standards/public_data_source_admission.zh.md) |
+
+OOB provenance、EW fixture、固定物理参数及 RFC458 manifest/读取记录保留原路径和 owner。
+带日期不构成删除理由：先检查场景、测试、工具及人工 readback 消费者。
+拆分或移动专业结论和必要证据须单独 owner 决策；本次重组不将保留的 proposed 提案升级 accepted。
 
 ## 权威顺序
 

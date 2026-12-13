@@ -1,12 +1,12 @@
 # Python binding 注册顺序
 
 语言：
-- 英文规范页：[python_binding_registration_order.md](python_binding_registration_order.md)
-- 中文配套页：`python_binding_registration_order.zh.md`
+- 英文规范页：[binding_registration_order.md](binding_registration_order.md)
+- 中文配套页：`binding_registration_order.zh.md`
 
 Document kind: `standard`
 Lifecycle: `proposed`
-Canonical: `docs/architecture/standards/python_binding_registration_order.md`
+Canonical: `docs/specifications/python/binding_registration_order.md`
 Owner: `architecture/python-bindings`
 Last verified: `2026-10-10`
 

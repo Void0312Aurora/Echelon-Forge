@@ -29,4 +29,4 @@ $env:CMO_BUILD_DIR = "D:\workshop\Research\Echelon-Forge\build-local-win"
 .\tools\maintenance\cmo_env.ps1 python -m pytest -q tests\runtime\core\test_env_config.py
 ```
 
-See [docs/engineering/testing_and_ci.md](../../docs/engineering/testing_and_ci.md) for complete build and CI instructions.
+See the [Testing & CI Guide](../../docs/guides/engineering/testing_and_ci.md) for complete build and CI instructions.
