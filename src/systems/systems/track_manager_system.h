@@ -156,17 +156,34 @@ inline void alpha_beta_update(SystemTrack &track, double meas_x, double meas_y, 
 
 inline SystemTrack make_track_from_contact(const Detection &contact, const Transform &own_transform,
                                            const Alliance *owner_alliance, flecs::world world,
-                                           double current_time, const Sensor *sensor_cfg) {
+                                           double current_time, const Sensor *sensor_cfg,
+                                           TrackDatabase *db = nullptr) {
     SystemTrack track{};
-    track.entity_id = contact.target_id;
-    track.track_id = contact.target_id;
+    const bool kinematic_mode = db && db->kinematic_association_enabled;
+    const bool independent_id = db && db->independent_iff_nctr_enabled;
+    if (kinematic_mode) {
+        track.track_id = db->next_local_track_id++;
+        track.entity_id = 0;
+        track.provenance_entity_id = contact.target_id;
+    } else {
+        track.entity_id = contact.target_id;
+        track.track_id = contact.target_id;
+        track.provenance_entity_id = contact.target_id;
+    }
     track.range = contact.range;
     track.azimuth = contact.bearing;
     track.elevation = contact.elevation;
     track.main_source = local_track_source_from_contact(contact);
     track.local_source = track.main_source;
-    const Alliance *target_alliance = referenced_entity_alliance(world, contact.target_id);
-    track.classification = classify_track_from_alliance(owner_alliance, target_alliance);
+    if (independent_id) {
+        track.classification = TrackClass::Unknown;
+        track.id_state = TrackIdentificationState::PendingIFF;
+        track.iff_known = false;
+        track.classification_confidence = 0.0;
+    } else {
+        const Alliance *target_alliance = referenced_entity_alliance(world, contact.target_id);
+        track.classification = classify_track_from_alliance(owner_alliance, target_alliance);
+    }
     track.status = TrackStatus::Tentative;
     track.confidence = 0.25;
     track.quality = 0.25;
@@ -189,7 +206,14 @@ inline SystemTrack make_track_from_contact(const Detection &contact, const Trans
     refresh_track_source(track, current_time,
                          sensor_cfg ? track_recent_local_support_window_s(sensor_cfg->scan_period)
                                     : 1.0);
-    refresh_track_identification(track, current_time);
+    if (independent_id) {
+        const bool nctr_obs = track.local_source == TrackSource::Radar && contact.range > 0.0;
+        update_independent_iff_nctr_identification(track, current_time, false, false, nctr_obs,
+                                                   db->nctr_max_range_m,
+                                                   db->nctr_confirm_observations);
+    } else {
+        refresh_track_identification(track, current_time);
+    }
     return track;
 }
 
@@ -302,7 +326,9 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                                                   track.time_since_update);
                         track.confidence = track.quality;
                         refresh_track_source(track, current_time, local_support_window_s);
-                        refresh_track_identification(track, current_time);
+                        if (!db.independent_iff_nctr_enabled) {
+                            refresh_track_identification(track, current_time);
+                        }
                     }
                     for (auto &track : db.tentative_tracks) {
                         track.time_since_update += dt;
@@ -312,42 +338,267 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                                                   track.time_since_update);
                         track.confidence = track.quality;
                         refresh_track_source(track, current_time, local_support_window_s);
-                        refresh_track_identification(track, current_time);
+                        if (!db.independent_iff_nctr_enabled) {
+                            refresh_track_identification(track, current_time);
+                        }
                     }
 
                     double own_heading = trans[i].heading;
 
                     // 2. Process Local Sensor Contacts
-                    for (const auto &contact : contacts) {
-                        const bool fresh_contact_for_new_track =
-                            contact.timestamp > (current_time - std::max(1.0e-6, dt * 0.5));
-                        double meas_x = 0.0;
-                        double meas_y = 0.0;
-                        double meas_z = 0.0;
-                        spherical_to_cartesian(trans[i].x, trans[i].y, trans[i].z, own_heading,
-                                               contact.range, contact.bearing, contact.elevation,
-                                               meas_x, meas_y, meas_z);
+                    if (db.kinematic_association_enabled) {
+                        struct ProjectedContact {
+                            size_t index = 0;
+                            double x = 0.0;
+                            double y = 0.0;
+                            double z = 0.0;
+                            bool fresh = false;
+                        };
+                        std::vector<ProjectedContact> projected;
+                        projected.reserve(contacts.size());
+                        for (size_t ci = 0; ci < contacts.size(); ++ci) {
+                            const auto &contact = contacts[ci];
+                            ProjectedContact pc{};
+                            pc.index = ci;
+                            pc.fresh =
+                                contact.timestamp > (current_time - std::max(1.0e-6, dt * 0.5));
+                            spherical_to_cartesian(trans[i].x, trans[i].y, trans[i].z, own_heading,
+                                                   contact.range, contact.bearing,
+                                                   contact.elevation, pc.x, pc.y, pc.z);
+                            projected.push_back(pc);
+                        }
 
-                        bool found = false;
-                        for (auto &track : db.tracks) {
-                            if (track.entity_id == contact.target_id) {
+                        const double sigma = std::max(1.0, db.association_pos_sigma_m);
+                        const double inv_var = 1.0 / (sigma * sigma);
+                        const double gate_maha_sq =
+                            std::max(1.0e-6, db.association_gate_mahalanobis_sq);
+                        const double max_euclid =
+                            std::max(db.fusion_radius_m, sigma * std::sqrt(gate_maha_sq));
+                        const double max_euclid_sq = max_euclid * max_euclid;
+
+                        struct AssocPair {
+                            double maha_sq = 0.0;
+                            size_t contact_idx = 0;
+                            bool is_tentative = false;
+                            size_t track_idx = 0;
+                        };
+                        std::vector<AssocPair> candidates;
+                        auto eval_pool = [&](const std::vector<SystemTrack> &pool,
+                                             bool is_tentative) {
+                            for (size_t ti = 0; ti < pool.size(); ++ti) {
+                                const auto &tr = pool[ti];
+                                for (const auto &pc : projected) {
+                                    const double dx = pc.x - tr.x;
+                                    const double dy = pc.y - tr.y;
+                                    const double dz = pc.z - tr.z;
+                                    const double dist_sq = dx * dx + dy * dy + dz * dz;
+                                    const double maha_sq = dist_sq * inv_var;
+                                    if (maha_sq <= gate_maha_sq && dist_sq <= max_euclid_sq) {
+                                        candidates.push_back({maha_sq, pc.index, is_tentative, ti});
+                                    }
+                                }
+                            }
+                        };
+                        eval_pool(db.tracks, false);
+                        eval_pool(db.tentative_tracks, true);
+
+                        std::sort(candidates.begin(), candidates.end(),
+                                  [](const AssocPair &a, const AssocPair &b) {
+                                      if (a.maha_sq != b.maha_sq) return a.maha_sq < b.maha_sq;
+                                      if (a.is_tentative != b.is_tentative) {
+                                          return !a.is_tentative;
+                                      }
+                                      if (a.contact_idx != b.contact_idx) {
+                                          return a.contact_idx < b.contact_idx;
+                                      }
+                                      return a.track_idx < b.track_idx;
+                                  });
+
+                        std::vector<bool> contact_assigned(contacts.size(), false);
+                        std::vector<bool> confirmed_assigned(db.tracks.size(), false);
+                        std::vector<bool> tentative_assigned(db.tentative_tracks.size(), false);
+                        std::vector<size_t> promoted_tentative_indices;
+
+                        for (const auto &cand : candidates) {
+                            auto &tr_assigned =
+                                cand.is_tentative ? tentative_assigned : confirmed_assigned;
+                            if (contact_assigned[cand.contact_idx] || tr_assigned[cand.track_idx]) {
+                                continue;
+                            }
+                            // Detect close-formation association ambiguity: another gated candidate
+                            // exists for this contact or track within 1.5x Mahalanobis cost.
+                            bool ambiguous = false;
+                            for (const auto &other : candidates) {
+                                const bool same_contact = other.contact_idx == cand.contact_idx;
+                                const bool same_track = other.is_tentative == cand.is_tentative &&
+                                                        other.track_idx == cand.track_idx;
+                                if (same_contact && same_track) {
+                                    continue;
+                                }
+                                if ((same_contact || same_track) &&
+                                    other.maha_sq <= std::max(1.0, cand.maha_sq * 1.5)) {
+                                    ambiguous = true;
+                                    break;
+                                }
+                            }
+
+                            contact_assigned[cand.contact_idx] = true;
+                            tr_assigned[cand.track_idx] = true;
+
+                            const auto &contact = contacts[cand.contact_idx];
+                            const auto &pc = projected[cand.contact_idx];
+                            SystemTrack &track = cand.is_tentative
+                                                     ? db.tentative_tracks[cand.track_idx]
+                                                     : db.tracks[cand.track_idx];
+                            if (contact.timestamp <= track.last_local_update_time + 1.0e-6) {
+                                continue;
+                            }
+                            track.time_since_update = 0.0;
+                            track.range = contact.range;
+                            track.azimuth = contact.bearing;
+                            track.elevation = contact.elevation;
+                            track.local_source = local_track_source_from_contact(contact);
+                            track.provenance_entity_id = contact.target_id;
+                            track.last_local_update_time = current_time;
+                            track.confirm_hit_count = std::min(track.confirm_hit_count + 1,
+                                                               std::max(confirm_window_n, 1));
+                            track.confirm_window_progress = std::min(
+                                track.confirm_window_progress + 1, std::max(confirm_window_n, 1));
+                            alpha_beta_update(track, pc.x, pc.y, pc.z, std::max(dt, scan_period));
+                            track.quality = track_quality_from_counts(track.confirm_hit_count,
+                                                                      std::max(confirm_window_n, 1),
+                                                                      track.time_since_update);
+                            track.confidence = track.quality;
+                            refresh_track_source(track, current_time, local_support_window_s);
+
+                            if (db.independent_iff_nctr_enabled) {
+                                const bool nctr_obs =
+                                    track.local_source == TrackSource::Radar && contact.range > 0.0;
+                                update_independent_iff_nctr_identification(
+                                    track, current_time, ambiguous, false, nctr_obs,
+                                    db.nctr_max_range_m, db.nctr_confirm_observations);
+                            } else {
+                                const Alliance *target_alliance =
+                                    referenced_entity_alliance(it.world(), contact.target_id);
+                                track.classification =
+                                    classify_track_from_alliance(owner_alliance, target_alliance);
+                                refresh_track_identification(track, current_time);
+                            }
+
+                            if (!cand.is_tentative) {
+                                track.status = TrackStatus::Confirmed;
+                            } else if (track.confirm_hit_count >= std::max(confirm_hits_m, 1) &&
+                                       track.confirm_window_progress <=
+                                           std::max(confirm_window_n, 1)) {
+                                track.status = TrackStatus::Confirmed;
+                                promoted_tentative_indices.push_back(cand.track_idx);
+                            }
+                        }
+
+                        std::sort(promoted_tentative_indices.rbegin(),
+                                  promoted_tentative_indices.rend());
+                        for (const size_t idx : promoted_tentative_indices) {
+                            db.tracks.push_back(db.tentative_tracks[idx]);
+                            db.tentative_tracks.erase(db.tentative_tracks.begin() +
+                                                      static_cast<std::ptrdiff_t>(idx));
+                        }
+
+                        for (const auto &pc : projected) {
+                            if (contact_assigned[pc.index] || !pc.fresh) {
+                                continue;
+                            }
+                            if ((db.tracks.size() + db.tentative_tracks.size()) >=
+                                static_cast<size_t>(db.max_tracks)) {
+                                break;
+                            }
+                            auto created_track = make_track_from_contact(
+                                contacts[pc.index], trans[i], owner_alliance, it.world(),
+                                current_time, sensor_cfg, &db);
+                            refresh_track_source(created_track, current_time,
+                                                 local_support_window_s);
+                            db.tentative_tracks.push_back(std::move(created_track));
+                        }
+                    } else {
+                        for (const auto &contact : contacts) {
+                            const bool fresh_contact_for_new_track =
+                                contact.timestamp > (current_time - std::max(1.0e-6, dt * 0.5));
+                            double meas_x = 0.0;
+                            double meas_y = 0.0;
+                            double meas_z = 0.0;
+                            spherical_to_cartesian(trans[i].x, trans[i].y, trans[i].z, own_heading,
+                                                   contact.range, contact.bearing,
+                                                   contact.elevation, meas_x, meas_y, meas_z);
+
+                            bool found = false;
+                            for (auto &track : db.tracks) {
+                                if (track.entity_id == contact.target_id) {
+                                    if (contact.timestamp <=
+                                        track.last_local_update_time + 1.0e-6) {
+                                        found = true;
+                                        break;
+                                    }
+                                    track.time_since_update = 0.0;
+                                    track.range = contact.range;
+                                    track.azimuth = contact.bearing;
+                                    track.elevation = contact.elevation;
+                                    track.local_source = local_track_source_from_contact(contact);
+                                    track.status = TrackStatus::Confirmed;
+                                    track.last_local_update_time = current_time;
+                                    track.confirm_hit_count = std::min(
+                                        track.confirm_hit_count + 1, std::max(confirm_window_n, 1));
+                                    track.confirm_window_progress =
+                                        std::min(track.confirm_window_progress + 1,
+                                                 std::max(confirm_window_n, 1));
+                                    alpha_beta_update(track, meas_x, meas_y, meas_z,
+                                                      std::max(dt, scan_period));
+                                    track.quality = track_quality_from_counts(
+                                        track.confirm_hit_count, std::max(confirm_window_n, 1),
+                                        track.time_since_update);
+                                    track.confidence = track.quality;
+                                    refresh_track_source(track, current_time,
+                                                         local_support_window_s);
+                                    if (db.independent_iff_nctr_enabled) {
+                                        const bool nctr_obs =
+                                            track.local_source == TrackSource::Radar &&
+                                            contact.range > 0.0;
+                                        update_independent_iff_nctr_identification(
+                                            track, current_time, false, false, nctr_obs,
+                                            db.nctr_max_range_m, db.nctr_confirm_observations);
+                                    } else {
+                                        const Alliance *target_alliance =
+                                            referenced_entity_alliance(it.world(),
+                                                                       contact.target_id);
+                                        track.classification = classify_track_from_alliance(
+                                            owner_alliance, target_alliance);
+                                        refresh_track_identification(track, current_time);
+                                    }
+
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (found) {
+                                continue;
+                            }
+
+                            for (auto it_tent = db.tentative_tracks.begin();
+                                 it_tent != db.tentative_tracks.end(); ++it_tent) {
+                                auto &track = *it_tent;
+                                if (track.entity_id != contact.target_id) {
+                                    continue;
+                                }
                                 if (contact.timestamp <= track.last_local_update_time + 1.0e-6) {
                                     found = true;
                                     break;
                                 }
+
                                 track.time_since_update = 0.0;
                                 track.range = contact.range;
                                 track.azimuth = contact.bearing;
                                 track.elevation = contact.elevation;
                                 track.local_source = local_track_source_from_contact(contact);
-                                const Alliance *target_alliance =
-                                    referenced_entity_alliance(it.world(), contact.target_id);
-                                track.classification =
-                                    classify_track_from_alliance(owner_alliance, target_alliance);
-                                track.status = TrackStatus::Confirmed;
                                 track.last_local_update_time = current_time;
-                                track.confirm_hit_count = std::min(track.confirm_hit_count + 1,
-                                                                   std::max(confirm_window_n, 1));
+                                track.confirm_hit_count += 1;
                                 track.confirm_window_progress =
                                     std::min(track.confirm_window_progress + 1,
                                              std::max(confirm_window_n, 1));
@@ -358,70 +609,44 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                     track.time_since_update);
                                 track.confidence = track.quality;
                                 refresh_track_source(track, current_time, local_support_window_s);
-                                refresh_track_identification(track, current_time);
+                                if (db.independent_iff_nctr_enabled) {
+                                    const bool nctr_obs =
+                                        track.local_source == TrackSource::Radar &&
+                                        contact.range > 0.0;
+                                    update_independent_iff_nctr_identification(
+                                        track, current_time, false, false, nctr_obs,
+                                        db.nctr_max_range_m, db.nctr_confirm_observations);
+                                } else {
+                                    const Alliance *target_alliance =
+                                        referenced_entity_alliance(it.world(), contact.target_id);
+                                    track.classification = classify_track_from_alliance(
+                                        owner_alliance, target_alliance);
+                                    refresh_track_identification(track, current_time);
+                                }
 
+                                if (track.confirm_hit_count >= std::max(confirm_hits_m, 1) &&
+                                    track.confirm_window_progress <=
+                                        std::max(confirm_window_n, 1)) {
+                                    track.status = TrackStatus::Confirmed;
+                                    db.tracks.push_back(track);
+                                    db.tentative_tracks.erase(it_tent);
+                                }
                                 found = true;
                                 break;
                             }
-                        }
-                        if (found) {
-                            continue;
-                        }
 
-                        for (auto it_tent = db.tentative_tracks.begin();
-                             it_tent != db.tentative_tracks.end(); ++it_tent) {
-                            auto &track = *it_tent;
-                            if (track.entity_id != contact.target_id) {
-                                continue;
+                            if (!found && (db.tracks.size() + db.tentative_tracks.size()) <
+                                              static_cast<size_t>(db.max_tracks)) {
+                                if (!fresh_contact_for_new_track) {
+                                    continue;
+                                }
+                                auto created_track = make_track_from_contact(
+                                    contact, trans[i], owner_alliance, it.world(), current_time,
+                                    sensor_cfg, &db);
+                                refresh_track_source(created_track, current_time,
+                                                     local_support_window_s);
+                                db.tentative_tracks.push_back(std::move(created_track));
                             }
-                            if (contact.timestamp <= track.last_local_update_time + 1.0e-6) {
-                                found = true;
-                                break;
-                            }
-
-                            track.time_since_update = 0.0;
-                            track.range = contact.range;
-                            track.azimuth = contact.bearing;
-                            track.elevation = contact.elevation;
-                            track.local_source = local_track_source_from_contact(contact);
-                            const Alliance *target_alliance =
-                                referenced_entity_alliance(it.world(), contact.target_id);
-                            track.classification =
-                                classify_track_from_alliance(owner_alliance, target_alliance);
-                            track.last_local_update_time = current_time;
-                            track.confirm_hit_count += 1;
-                            track.confirm_window_progress = std::min(
-                                track.confirm_window_progress + 1, std::max(confirm_window_n, 1));
-                            alpha_beta_update(track, meas_x, meas_y, meas_z,
-                                              std::max(dt, scan_period));
-                            track.quality = track_quality_from_counts(track.confirm_hit_count,
-                                                                      std::max(confirm_window_n, 1),
-                                                                      track.time_since_update);
-                            track.confidence = track.quality;
-                            refresh_track_source(track, current_time, local_support_window_s);
-                            refresh_track_identification(track, current_time);
-
-                            if (track.confirm_hit_count >= std::max(confirm_hits_m, 1) &&
-                                track.confirm_window_progress <= std::max(confirm_window_n, 1)) {
-                                track.status = TrackStatus::Confirmed;
-                                db.tracks.push_back(track);
-                                db.tentative_tracks.erase(it_tent);
-                            }
-                            found = true;
-                            break;
-                        }
-
-                        if (!found && (db.tracks.size() + db.tentative_tracks.size()) <
-                                          static_cast<size_t>(db.max_tracks)) {
-                            if (!fresh_contact_for_new_track) {
-                                continue;
-                            }
-                            auto created_track =
-                                make_track_from_contact(contact, trans[i], owner_alliance,
-                                                        it.world(), current_time, sensor_cfg);
-                            refresh_track_source(created_track, current_time,
-                                                 local_support_window_s);
-                            db.tentative_tracks.push_back(std::move(created_track));
                         }
                     }
 
@@ -437,8 +662,20 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                         ? static_cast<TrackClass>(msg.status_code)
                                         : TrackClass::Unknown;
                                 for (auto &track : db.tracks) {
-                                    if (track.entity_id == msg.entity_ref ||
-                                        track.track_id == msg.track_ref) {
+                                    const bool matched =
+                                        db.kinematic_association_enabled
+                                            ? ((msg.track_ref != 0 &&
+                                                track.track_id == msg.track_ref) ||
+                                               ((track.x - msg.location_x) *
+                                                    (track.x - msg.location_x) +
+                                                (track.y - msg.location_y) *
+                                                    (track.y - msg.location_y) +
+                                                (track.z - msg.location_z) *
+                                                    (track.z - msg.location_z)) <=
+                                                   db.fusion_radius_m * db.fusion_radius_m)
+                                            : (track.entity_id == msg.entity_ref ||
+                                               track.track_id == msg.track_ref);
+                                    if (matched) {
                                         if (msg.timestamp <=
                                             track.last_datalink_update_time + 1.0e-6) {
                                             found = true;
@@ -465,34 +702,61 @@ inline void register_track_manager_system(flecs::world &ecs) {
                                             track.vy = 0.75 * track.vy + 0.25 * msg.velocity_y;
                                             track.vz = 0.75 * track.vz + 0.25 * msg.velocity_z;
                                         }
-                                        const Alliance *target_alliance =
-                                            referenced_entity_alliance(it.world(), msg.entity_ref);
-                                        const TrackClass local_classification =
-                                            classify_track_from_alliance(owner_alliance,
-                                                                         target_alliance);
-                                        if (track_has_recent_local_support(
-                                                track, current_time, local_support_window_s) &&
-                                            local_classification != TrackClass::Unknown) {
-                                            track.classification = local_classification;
-                                        } else if (msg_classification != TrackClass::Unknown) {
-                                            track.classification = msg_classification;
+                                        if (db.independent_iff_nctr_enabled) {
+                                            if (msg_classification != TrackClass::Unknown) {
+                                                track.classification = msg_classification;
+                                            }
+                                            track.status = TrackStatus::Confirmed;
+                                            track.last_datalink_update_time = current_time;
+                                            track.quality = std::max(track.quality, msg.quality);
+                                            track.confidence =
+                                                std::max(track.confidence, msg.quality);
+                                            track.confirm_hit_count =
+                                                std::max(track.confirm_hit_count,
+                                                         std::max(confirm_hits_m, 1));
+                                            cartesian_to_spherical(trans[i].x, trans[i].y,
+                                                                   trans[i].z, own_heading, track.x,
+                                                                   track.y, track.z, track.range,
+                                                                   track.azimuth, track.elevation);
+                                            refresh_track_source(track, current_time,
+                                                                 local_support_window_s);
+                                            update_independent_iff_nctr_identification(
+                                                track, current_time, false,
+                                                msg_classification == TrackClass::Friendly, false,
+                                                db.nctr_max_range_m, db.nctr_confirm_observations);
                                         } else {
-                                            track.classification = local_classification;
-                                        }
-                                        track.status = TrackStatus::Confirmed;
-                                        track.last_datalink_update_time = current_time;
-                                        track.quality = std::max(track.quality, msg.quality);
-                                        track.confidence = std::max(track.confidence, msg.quality);
-                                        track.confirm_hit_count = std::max(
-                                            track.confirm_hit_count, std::max(confirm_hits_m, 1));
+                                            const Alliance *target_alliance =
+                                                referenced_entity_alliance(it.world(),
+                                                                           msg.entity_ref);
+                                            const TrackClass local_classification =
+                                                classify_track_from_alliance(owner_alliance,
+                                                                             target_alliance);
+                                            if (track_has_recent_local_support(
+                                                    track, current_time, local_support_window_s) &&
+                                                local_classification != TrackClass::Unknown) {
+                                                track.classification = local_classification;
+                                            } else if (msg_classification != TrackClass::Unknown) {
+                                                track.classification = msg_classification;
+                                            } else {
+                                                track.classification = local_classification;
+                                            }
+                                            track.status = TrackStatus::Confirmed;
+                                            track.last_datalink_update_time = current_time;
+                                            track.quality = std::max(track.quality, msg.quality);
+                                            track.confidence =
+                                                std::max(track.confidence, msg.quality);
+                                            track.confirm_hit_count =
+                                                std::max(track.confirm_hit_count,
+                                                         std::max(confirm_hits_m, 1));
 
-                                        cartesian_to_spherical(trans[i].x, trans[i].y, trans[i].z,
-                                                               own_heading, track.x, track.y,
-                                                               track.z, track.range, track.azimuth,
-                                                               track.elevation);
-                                        refresh_track_source(track, current_time,
-                                                             local_support_window_s);
-                                        refresh_track_identification(track, current_time);
+                                            cartesian_to_spherical(trans[i].x, trans[i].y,
+                                                                   trans[i].z, own_heading, track.x,
+                                                                   track.y, track.z, track.range,
+                                                                   track.azimuth, track.elevation);
+                                            refresh_track_source(track, current_time,
+                                                                 local_support_window_s);
+                                            refresh_track_identification(track, current_time);
+                                        }
 
                                         found = true;
                                         break;

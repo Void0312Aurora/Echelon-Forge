@@ -124,4 +124,150 @@ TEST_SUITE("track_manager_system") {
         CHECK(referenced_entity_alliance(world, dead_id) == nullptr);
     }
 
+    TEST_CASE("kinematic association decouples track IDs from truth IDs and handles close "
+              "formation crossing") {
+        flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
+        register_track_manager_system(world);
+
+        auto t1 = world.entity().set<Alliance>({Side::Red});
+        auto t2 = world.entity().set<Alliance>({Side::Red});
+        TrackDatabase cfg{};
+        cfg.kinematic_association_enabled = true;
+        cfg.independent_iff_nctr_enabled = true;
+        cfg.association_pos_sigma_m = 300.0;
+        cfg.association_gate_mahalanobis_sq = 9.0;
+        cfg.nctr_max_range_m = 30000.0;
+        cfg.nctr_confirm_observations = 2;
+
+        Sensor sensor{};
+        sensor.confirm_hits_m = 2;
+        sensor.confirm_window_n = 3;
+        sensor.scan_period = 0.5;
+        sensor.track_memory_s = 10.0;
+
+        auto owner = world.entity()
+                         .set<Alliance>({Side::Blue})
+                         .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+                         .set<ContactList>(ContactList{})
+                         .set<Sensor>(sensor)
+                         .set<TrackDatabase>(cfg);
+
+        auto make_det = [](std::uint64_t truth_id, double range, double bearing, double ts) {
+            Detection d{};
+            d.target_id = truth_id;
+            d.range = range;
+            d.bearing = bearing;
+            d.elevation = 0.0;
+            d.signal_strength = 1.0;
+            d.sensor_type = static_cast<int>(SensorType::Radar);
+            d.local_sensor_hit = true;
+            d.timestamp = ts;
+            return d;
+        };
+
+        // Frame 1 (t=0.5): two well-separated targets open local tracks with independent IDs.
+        {
+            ContactList list{};
+            list.contacts.push_back(make_det(t1.id(), 10000.0, -10.0, 0.5));
+            list.contacts.push_back(make_det(t2.id(), 10000.0, 10.0, 0.5));
+            owner.set<ContactList>(list);
+            world.progress(0.5);
+        }
+        const auto *db = owner.get<TrackDatabase>();
+        REQUIRE(db != nullptr);
+        REQUIRE(db->tentative_tracks.size() == 2);
+        CHECK(db->tentative_tracks[0].entity_id == 0);
+        CHECK(db->tentative_tracks[1].entity_id == 0);
+        CHECK(db->tentative_tracks[0].track_id != t1.id());
+        CHECK(db->tentative_tracks[1].track_id != t2.id());
+        CHECK(db->tentative_tracks[0].provenance_entity_id == t1.id());
+        CHECK(db->tentative_tracks[0].classification == TrackClass::Unknown);
+        CHECK(db->tentative_tracks[0].id_state == TrackIdentificationState::NCTRSuspectHostile);
+
+        // Frame 2 (t=1.0): second radar observation within NCTR range confirms both tracks
+        // purely via kinematic gating (even with swapped/opaque truth IDs).
+        {
+            ContactList list{};
+            list.contacts.push_back(make_det(999991, 9950.0, -9.8, 1.0));
+            list.contacts.push_back(make_det(999992, 9950.0, 9.8, 1.0));
+            owner.set<ContactList>(list);
+            world.progress(0.5);
+        }
+        REQUIRE(db->tracks.size() == 2);
+        CHECK(db->tracks[0].status == TrackStatus::Confirmed);
+        CHECK(db->tracks[0].entity_id == 0);
+        CHECK(db->tracks[0].id_state == TrackIdentificationState::NCTRConfirmedHostile);
+        CHECK(db->tracks[0].classification == TrackClass::Hostile);
+        CHECK(db->tracks[0].iff_known);
+
+        // Frame 3 (t=1.5): close-formation crossing where two targets converge inside gate
+        // triggers Ambiguous identification state instead of silently trusting truth Alliance.
+        auto *db_mut = owner.get_mut<TrackDatabase>();
+        db_mut->tracks[0].x = 0.0;
+        db_mut->tracks[0].y = 10000.0;
+        db_mut->tracks[0].vx = 0.0;
+        db_mut->tracks[0].vy = 0.0;
+        db_mut->tracks[1].x = 120.0;
+        db_mut->tracks[1].y = 10000.0;
+        db_mut->tracks[1].vx = 0.0;
+        db_mut->tracks[1].vy = 0.0;
+        {
+            ContactList list{};
+            list.contacts.push_back(make_det(t1.id(), 10000.0, 0.2, 1.5));
+            list.contacts.push_back(make_det(t2.id(), 10000.0, 0.5, 1.5));
+            owner.set<ContactList>(list);
+            world.progress(0.5);
+        }
+        REQUIRE(db->tracks.size() == 2);
+        CHECK(db->tracks[0].id_state == TrackIdentificationState::Ambiguous);
+        CHECK(db->tracks[0].classification == TrackClass::Unknown);
+        CHECK_FALSE(db->tracks[0].iff_known);
+    }
+
+    TEST_CASE("independent IFF/NCTR keeps out-of-range targets Unknown until DataLink or NCTR") {
+        flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
+        register_track_manager_system(world);
+
+        auto far_enemy = world.entity().set<Alliance>({Side::Red});
+        TrackDatabase cfg{};
+        cfg.kinematic_association_enabled = true;
+        cfg.independent_iff_nctr_enabled = true;
+        cfg.nctr_max_range_m = 20000.0;
+        cfg.nctr_confirm_observations = 2;
+
+        Sensor sensor{};
+        sensor.confirm_hits_m = 1;
+        sensor.confirm_window_n = 1;
+        sensor.scan_period = 0.5;
+        sensor.track_memory_s = 10.0;
+
+        auto owner = world.entity()
+                         .set<Alliance>({Side::Blue})
+                         .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+                         .set<ContactList>(ContactList{})
+                         .set<Sensor>(sensor)
+                         .set<TrackDatabase>(cfg);
+
+        Detection far_det{};
+        far_det.target_id = far_enemy.id();
+        far_det.range = 60000.0; // Beyond nctr_max_range_m
+        far_det.bearing = 0.0;
+        far_det.sensor_type = static_cast<int>(SensorType::Radar);
+        far_det.local_sensor_hit = true;
+        far_det.timestamp = 0.5;
+        ContactList list{};
+        list.contacts.push_back(far_det);
+        owner.set<ContactList>(list);
+        world.progress(0.5);
+
+        const auto *db = owner.get<TrackDatabase>();
+        REQUIRE(db != nullptr);
+        REQUIRE(db->tentative_tracks.size() == 1);
+        CHECK(db->tentative_tracks[0].classification == TrackClass::Unknown);
+        CHECK(db->tentative_tracks[0].id_state == TrackIdentificationState::PendingIFF);
+        CHECK_FALSE(db->tentative_tracks[0].iff_known);
+    }
+
 } // TEST_SUITE("track_manager_system")
