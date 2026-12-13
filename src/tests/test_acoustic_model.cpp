@@ -5,8 +5,10 @@
 #include "components/systems/sensor.h"
 #include "components/physics/dynamics.h"
 #include "core/interfaces/acoustic_model.h"
+#include "core/interfaces/environment_model.h"
 #include "systems/system_contribution_registry.h"
 
+#include <cmath>
 #include <doctest/doctest.h>
 
 namespace {
@@ -71,4 +73,153 @@ TEST_CASE("passive target source level follows target speed") {
     REQUIRE(slow_target.contacts == 1);
     REQUIRE(fast_target.contacts == 1);
     CHECK(fast_target.snr_db > slow_target.snr_db);
+}
+
+namespace {
+struct ThermoclineTestEnv final : IEnvironmentModel {
+    MaritimeState maritime{};
+
+    AtmosphericData get_atmosphere_at(double, double, double) override {
+        return {1.225, 340.0, 101325.0, 288.15, {0.0, 0.0, 0.0}};
+    }
+    double get_terrain_elevation(double, double) override { return 0.0; }
+    bool check_line_of_sight(double, double, double, double, double, double) override {
+        return true;
+    }
+    double get_weather_attenuation(double, double, double, double, double, double, int) override {
+        return 0.0;
+    }
+    Vec3 get_sun_direction() override { return {0.0, 0.0, 1.0}; }
+    TerrainCell get_terrain_at(double, double) override {
+        return {0.0, SurfaceType::Water, 1.0, 0.0, 0.0, 0.0};
+    }
+    void clear_zones() override {}
+    void add_zone(const std::string &, double, double, double, double, double,
+                  SurfaceType) override {}
+    MaritimeState get_maritime_state() const override { return maritime; }
+};
+
+AcousticProbe run_thermocline_probe(IAcousticModel &model,
+                                    const IEnvironmentModel::MaritimeState &m, double owner_z,
+                                    double target_z, double slant_range_m,
+                                    double sonar_layer_penalty_db = 4.0) {
+    flecs::world world;
+    runtime::systems::register_default_component_contributions(world);
+    world.set<StableIdentityState>({3, 77});
+    ThermoclineTestEnv env{};
+    env.maritime = m;
+    world.set<EnvironmentModelRef>({&env});
+
+    const double dz = target_z - owner_z;
+    const double dx = std::sqrt(std::max(1.0, slant_range_m * slant_range_m - dz * dz));
+    auto owner = world.entity()
+                     .set<KeyEntity>({UnitType::Ship})
+                     .set<StableEntitySerial>({1})
+                     .set<Transform>({0.0, 0.0, owner_z, 90.0, 0.0, 0.0})
+                     .set<Velocity>({0.0, 0.0, 0.0});
+    world.entity()
+        .set<KeyEntity>({UnitType::Submarine})
+        .set<StableEntitySerial>({2})
+        .set<Transform>({dx, 0.0, target_z, 0.0, 0.0, 0.0})
+        .set<Velocity>({10.0, 0.0, 0.0})
+        .set<SubmarinePlatform>({});
+
+    Sonar sonar{};
+    sonar.max_range_m = 10000.0;
+    sonar.detection_threshold_db = -100.0;
+    sonar.ambient_noise_db = 50.0;
+    sonar.directivity_gain_db = 0.0;
+    sonar.baffle_exclusion_deg = 0.0;
+    sonar.layer_break_penalty_db = sonar_layer_penalty_db;
+    sonar.passive_only = true;
+    sonar.mode = static_cast<int>(SonarMode::Passive);
+
+    ContactList contacts{};
+    model.scan(world, owner, *owner.get<Transform>(), sonar, contacts, 0.0);
+    AcousticProbe out{};
+    out.contacts = contacts.contacts.size();
+    if (!contacts.contacts.empty()) out.snr_db = contacts.contacts.front().snr_db;
+    return out;
+}
+} // namespace
+
+TEST_CASE("explicit thermocline attenuates cross-layer targets at equal range while preserving "
+          "same-layer and unconfigured behavior") {
+    auto model = make_default_acoustic_model();
+
+    IEnvironmentModel::MaritimeState thermocline{};
+    thermocline.configured = true;
+    thermocline.sea_state = 0.0;
+    thermocline.thermocline_configured = true;
+    thermocline.sonic_layer_depth_m = 50.0;
+    thermocline.thermocline_loss_db = 12.0;
+
+    // Equal slant range (2000 m): shallow target above layer vs deep target below layer.
+    const AcousticProbe same_shallow =
+        run_thermocline_probe(*model, thermocline, -10.0, -30.0, 2000.0);
+    const AcousticProbe cross_layer =
+        run_thermocline_probe(*model, thermocline, -10.0, -80.0, 2000.0);
+    const AcousticProbe same_deep =
+        run_thermocline_probe(*model, thermocline, -70.0, -120.0, 2000.0);
+
+    REQUIRE(same_shallow.contacts == 1);
+    REQUIRE(cross_layer.contacts == 1);
+    REQUIRE(same_deep.contacts == 1);
+    CHECK(same_shallow.snr_db - cross_layer.snr_db == doctest::Approx(12.0));
+    CHECK(same_deep.snr_db == doctest::Approx(same_shallow.snr_db));
+
+    // When thermocline_loss_db is 0, fallback to sonar.layer_break_penalty_db across layer.
+    thermocline.thermocline_loss_db = 0.0;
+    const AcousticProbe fallback_cross =
+        run_thermocline_probe(*model, thermocline, -10.0, -80.0, 2000.0, 7.5);
+    REQUIRE(fallback_cross.contacts == 1);
+    CHECK(same_shallow.snr_db - fallback_cross.snr_db == doctest::Approx(7.5));
+
+    // Unconfigured thermocline preserves legacy |dz| > 45 m behavior.
+    IEnvironmentModel::MaritimeState legacy{};
+    legacy.configured = true;
+    legacy.thermocline_configured = false;
+    const AcousticProbe legacy_same =
+        run_thermocline_probe(*model, legacy, -10.0, -40.0, 2000.0, 6.0);
+    const AcousticProbe legacy_far_dz =
+        run_thermocline_probe(*model, legacy, -10.0, -70.0, 2000.0, 6.0);
+    REQUIRE(legacy_same.contacts == 1);
+    REQUIRE(legacy_far_dz.contacts == 1);
+    CHECK(legacy_same.snr_db - legacy_far_dz.snr_db == doctest::Approx(6.0));
+}
+
+TEST_CASE("acoustic target query cache stays safe across repeated scans and multiple worlds") {
+    auto model = make_default_acoustic_model();
+    for (int world_iter = 0; world_iter < 3; ++world_iter) {
+        flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
+        world.set<StableIdentityState>({3, static_cast<std::uint64_t>(100 + world_iter)});
+        auto owner = world.entity()
+                         .set<KeyEntity>({UnitType::Ship})
+                         .set<StableEntitySerial>({1})
+                         .set<Transform>({0.0, 0.0, -15.0, 90.0, 0.0, 0.0})
+                         .set<Velocity>({0.0, 0.0, 0.0});
+        world.entity()
+            .set<KeyEntity>({UnitType::Submarine})
+            .set<StableEntitySerial>({2})
+            .set<Transform>({1500.0, 0.0, -30.0, 0.0, 0.0, 0.0})
+            .set<Velocity>({8.0, 0.0, 0.0})
+            .set<SubmarinePlatform>({});
+        Sonar sonar{};
+        sonar.max_range_m = 5000.0;
+        sonar.detection_threshold_db = -100.0;
+        sonar.ambient_noise_db = 50.0;
+        sonar.baffle_exclusion_deg = 0.0;
+        sonar.passive_only = true;
+        sonar.mode = static_cast<int>(SonarMode::Passive);
+
+        ContactList c1{}, c2{};
+        CHECK(model->scan(world, owner, *owner.get<Transform>(), sonar, c1, 0.0) ==
+              AcousticScanStatus::Completed);
+        CHECK(model->scan(world, owner, *owner.get<Transform>(), sonar, c2, 0.0) ==
+              AcousticScanStatus::Completed);
+        REQUIRE(c1.contacts.size() == 1);
+        REQUIRE(c2.contacts.size() == 1);
+        CHECK(c1.contacts.front().snr_db == doctest::Approx(c2.contacts.front().snr_db));
+    }
 }
