@@ -64,7 +64,8 @@ $python = (Resolve-Path .venv\Scripts\python.exe).Path
 & $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
 cmake -S . -B build-local-win -G "Visual Studio 17 2022" -A x64 `
-  -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY
+  -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
+  "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 cmake --build build-local-win --config Release --target ef_py ef_test --parallel 2
 ctest --test-dir build-local-win -C Release -R '^ef_test_all$' --output-on-failure --no-tests=error
 ```
