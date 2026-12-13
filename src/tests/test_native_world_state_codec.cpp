@@ -8,6 +8,7 @@
 #include "components/combat/common/weapon_common.h"
 #include "components/systems/sensor.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
+#include "core/engine/legacy_snapshot_migrator.h"
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
@@ -765,6 +766,57 @@ TEST_SUITE("native_world_state_codec") {
         source.set_contact_list(blue.id(), {track});
         CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(source),
                         std::runtime_error);
+    }
+
+    TEST_CASE("legacy_snapshot_migrator normalizes N-1 sensor reflection and opt-in rollback "
+              "pre-image preserves live world on rejected payloads") {
+        using json = nlohmann::json;
+        json legacy_doc = {{"results", json::array({{{"components",
+                                                      {{"Sensor",
+                                                        {{"enforce_radar_horizon", true},
+                                                         {"enable_ducting", false},
+                                                         {"sea_clutter_enabled", true},
+                                                         {"bearing_only", false}}}}}}})}};
+        REQUIRE(
+            runtime::contracts::legacy_snapshot_migrator::normalize_legacy_ecs_sensors(legacy_doc));
+        const auto &migrated_sensor = legacy_doc.at("results").at(0).at("components").at("Sensor");
+        CHECK_FALSE(migrated_sensor.contains("enforce_radar_horizon"));
+        CHECK(migrated_sensor.at("enable_ducting").get<bool>() == true);
+        CHECK(migrated_sensor.at("sea_clutter_enabled").get<bool>() == false);
+        CHECK(migrated_sensor.at("bearing_only").get<bool>() == true);
+
+        json mixed_rf_doc = {{"results", json::array({{{"components",
+                                                        {{"Sensor",
+                                                          {{"enforce_radar_horizon", true},
+                                                           {"enable_ducting", false},
+                                                           {"sea_clutter_enabled", true},
+                                                           {"bearing_only", false},
+                                                           {"rf_eirp_watts", 1000.0}}}}}}})}};
+        CHECK_FALSE(runtime::contracts::legacy_snapshot_migrator::normalize_legacy_ecs_sensors(
+            mixed_rf_doc));
+
+        // Default restore (no pre-image overhead) leaves the live world intact when validation
+        // fails.
+        SimulationKernel kernel;
+        kernel.reset(314);
+        const auto unit = kernel.spawn_unit(Side::Blue, "Aircraft", 100.0, 200.0, 1500.0, 45.0, 0.0,
+                                            0.0, 100.0, 100.0, 0.0);
+        REQUIRE(unit.is_valid());
+        const std::string baseline = runtime::contracts::serialize_native_world_state(kernel);
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(kernel, to_bytes("{invalid")));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(kernel)) ==
+              json::parse(baseline));
+
+        // Opt-in rollback pre-image path restores valid payloads and rejects malformed ones
+        // cleanly.
+        runtime::contracts::WorldRestoreOptions rollback_opts{};
+        rollback_opts.capture_rollback_preimage = true;
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(kernel, to_bytes("{invalid"),
+                                                                   rollback_opts));
+        CHECK(runtime::contracts::restore_native_world_state(kernel, to_bytes(baseline),
+                                                             rollback_opts));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(kernel)) ==
+              json::parse(baseline));
     }
 
 } // TEST_SUITE

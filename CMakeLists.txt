@@ -275,6 +275,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/systems/track_manager_system.cpp
     src/systems/physics/reference_physics_systems.cpp
     src/core/engine/state_transfer_component_reflection.cpp
+    src/core/engine/legacy_snapshot_migrator.cpp
     src/core/engine/native_world_state_codec.cpp
     src/core/engine/native_scenario_settings_codec.cpp
     src/runtime/providers/default_simulation_provider_catalog.cpp
