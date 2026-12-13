@@ -184,7 +184,10 @@ void register_nested_value_reflection(flecs::world &ecs) {
         .member<double>("alpha_beta_alpha")
         .member<double>("alpha_beta_beta")
         .member<bool>("iff_known")
-        .member<double>("classification_confidence");
+        .member<double>("classification_confidence")
+        .member<std::int32_t>("id_state", 1, offsetof(SystemTrack, id_state))
+        .member<int>("nctr_observations")
+        .member<std::uint64_t>("provenance_entity_id");
 
     ecs.component<std::vector<CommPacket>>().opaque(vector_support<CommPacket>);
 
@@ -1115,7 +1118,14 @@ void register_sensor_and_queue_reflection(flecs::world &ecs) {
         .member<std::vector<SystemTrack>>("tracks")
         .member<std::vector<SystemTrack>>("tentative_tracks")
         .member<double>("fusion_radius_m")
-        .member<int>("max_tracks");
+        .member<int>("max_tracks")
+        .member<bool>("kinematic_association_enabled")
+        .member<bool>("independent_iff_nctr_enabled")
+        .member<double>("association_gate_mahalanobis_sq")
+        .member<double>("association_pos_sigma_m")
+        .member<double>("nctr_max_range_m")
+        .member<int>("nctr_confirm_observations")
+        .member<std::uint64_t>("next_local_track_id");
 
     ecs.component<Sensor>()
         .member<double>("max_range")
