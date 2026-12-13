@@ -4,6 +4,7 @@
 #include <spdlog/spdlog.h>
 #include "components/basic/common.h"
 #include "components/basic/tags.h"
+#include "core/interfaces/environment_model.h"
 #include "core/interfaces/stable_entity_identity.h"
 #include "components/command/legacy_command_bridge.h"
 #include "components/physics/instruments.h"
@@ -107,7 +108,9 @@ inline void register_ew_system(flecs::world &ecs) {
                                                 0.0})
                                 .set<Decoy>({DecoyKind::Chaff,
                                              static_cast<std::uint64_t>(it.entity(i).id()),
-                                             current_time, chaff_rcs})
+                                             current_time, chaff_rcs,
+                                             std::max(0.0, cm[i].chaff_drag_coeff_per_s),
+                                             std::clamp(cm[i].chaff_wind_coupling, 0.0, 1.0), 0.0})
                                 .set<KeyEntity>({UnitType::Unknown})
                                 .add<SimObject>();
                             stamp_stable_serial(chaff);
@@ -154,7 +157,9 @@ inline void register_ew_system(flecs::world &ecs) {
                                              static_cast<std::uint64_t>(it.entity(i).id()),
                                              current_time,
                                              countermeasure_positive_or(cm[i].flare_ir_intensity,
-                                                                        kDefaultFlareIrIntensity)})
+                                                                        kDefaultFlareIrIntensity),
+                                             std::max(0.0, cm[i].flare_drag_coeff_per_s), 0.0,
+                                             std::max(0.0, cm[i].flare_gravity_mps2)})
                                 .set<KeyEntity>({UnitType::Unknown})
                                 .add<SimObject>();
                             stamp_stable_serial(flare);
@@ -168,23 +173,82 @@ inline void register_ew_system(flecs::world &ecs) {
             }
         });
 
-    // 3. Lifetime Management System
-    // Released expendables are intentionally outside the rigid-body integrator:
-    // they have no Mass/ForceAccumulator. Advance only Decoy entities once per
-    // frame, preserving their release velocity and avoiding aircraft double-step.
-    ecs.system<Decoy, Transform, const Velocity>("EW_Decoy_Kinematics")
+    // 3. Decoy Kinematics System (#388)
+    // Released expendables are outside the rigid-body integrator (no Mass /
+    // ForceAccumulator). When drag/wind/gravity parameters are zero, preserve
+    // exact constant-velocity backward compatibility; otherwise apply exact
+    // exponential drag + wind drift (chaff) or drag + gravity (flares).
+    ecs.system<Decoy, Transform, Velocity>("EW_Decoy_Kinematics")
         .kind(flecs::OnUpdate)
         .run([](flecs::iter &it) {
+            const EnvironmentModelRef *env_ref = it.world().get<EnvironmentModelRef>();
+            IEnvironmentModel *env = env_ref ? env_ref->model : nullptr;
             while (it.next()) {
                 auto decoys = it.field<Decoy>(0);
                 auto transforms = it.field<Transform>(1);
-                auto velocities = it.field<const Velocity>(2);
+                auto velocities = it.field<Velocity>(2);
                 const double dt = std::max(0.0, static_cast<double>(it.delta_time()));
+                if (dt <= 0.0) {
+                    continue;
+                }
                 for (auto i : it) {
-                    (void)decoys;
-                    transforms[i].x += velocities[i].vx * dt;
-                    transforms[i].y += velocities[i].vy * dt;
-                    transforms[i].z += velocities[i].vz * dt;
+                    const Decoy &decoy = decoys[i];
+                    const double drag =
+                        (std::isfinite(decoy.drag_coeff_per_s) && decoy.drag_coeff_per_s > 0.0)
+                            ? decoy.drag_coeff_per_s
+                            : 0.0;
+                    const double wind_coupling =
+                        (decoy.kind == DecoyKind::Chaff && std::isfinite(decoy.wind_coupling) &&
+                         decoy.wind_coupling > 0.0)
+                            ? std::clamp(decoy.wind_coupling, 0.0, 1.0)
+                            : 0.0;
+                    const double gravity =
+                        (decoy.kind == DecoyKind::Flare && std::isfinite(decoy.gravity_mps2) &&
+                         decoy.gravity_mps2 > 0.0)
+                            ? decoy.gravity_mps2
+                            : 0.0;
+
+                    if (drag <= 0.0 && wind_coupling <= 0.0 && gravity <= 0.0) {
+                        transforms[i].x += velocities[i].vx * dt;
+                        transforms[i].y += velocities[i].vy * dt;
+                        transforms[i].z += velocities[i].vz * dt;
+                        continue;
+                    }
+
+                    Vec3 eq_vel{0.0, 0.0, 0.0};
+                    if (wind_coupling > 0.0 && env != nullptr) {
+                        const AtmosphericData atm = env->get_atmosphere_at(
+                            transforms[i].x, transforms[i].y, transforms[i].z);
+                        eq_vel.x = atm.wind_velocity.x * wind_coupling;
+                        eq_vel.y = atm.wind_velocity.y * wind_coupling;
+                        eq_vel.z = atm.wind_velocity.z * wind_coupling;
+                    }
+
+                    if (drag > 0.0) {
+                        const double decay = std::exp(-drag * dt);
+                        const double integ = (1.0 - decay) / drag;
+                        const double terminal_vz = eq_vel.z - (gravity / drag);
+
+                        transforms[i].x += eq_vel.x * dt + (velocities[i].vx - eq_vel.x) * integ;
+                        transforms[i].y += eq_vel.y * dt + (velocities[i].vy - eq_vel.y) * integ;
+                        transforms[i].z +=
+                            terminal_vz * dt + (velocities[i].vz - terminal_vz) * integ;
+
+                        velocities[i].vx = eq_vel.x + (velocities[i].vx - eq_vel.x) * decay;
+                        velocities[i].vy = eq_vel.y + (velocities[i].vy - eq_vel.y) * decay;
+                        velocities[i].vz = terminal_vz + (velocities[i].vz - terminal_vz) * decay;
+                    } else {
+                        // Wind coupling without drag (chaff) or pure gravity without drag (flare).
+                        if (wind_coupling > 0.0) {
+                            velocities[i].vx = eq_vel.x;
+                            velocities[i].vy = eq_vel.y;
+                            velocities[i].vz = eq_vel.z;
+                        }
+                        transforms[i].x += velocities[i].vx * dt;
+                        transforms[i].y += velocities[i].vy * dt;
+                        transforms[i].z += velocities[i].vz * dt - 0.5 * gravity * dt * dt;
+                        velocities[i].vz -= gravity * dt;
+                    }
                 }
             }
         });

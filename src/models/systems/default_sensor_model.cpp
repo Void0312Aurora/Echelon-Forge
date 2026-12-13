@@ -2,6 +2,7 @@
 #include "core/interfaces/environment_model.h"
 #include "components/basic/common.h"
 #include "components/systems/ew.h"
+#include "components/systems/rcs_aspect.h"
 #include "components/systems/rf_signal.h"
 #include "components/combat/common/weapon_common.h"
 #include "core/interfaces/stochastic_draw.h"
@@ -50,27 +51,7 @@ double clamp_sensor_probability(double value) {
 
 double rcs_for_detection(const flecs::entity &target_e, const Transform &owner_t,
                          const Transform &target_t) {
-    double rcs = 5.0;
-    const RCSProfile *rcs_prof = target_e.get<RCSProfile>();
-    if (!rcs_prof) {
-        return rcs;
-    }
-
-    double los_math_deg = std::atan2(owner_t.y - target_t.y, owner_t.x - target_t.x) * 180.0 /
-                          std::numbers::pi_v<double>;
-    double los_nav_deg = math_deg_to_nav_deg(los_math_deg);
-    double aspect_deg = normalize_angle_deg(los_nav_deg - target_t.heading);
-    const double aspect_abs = std::abs(aspect_deg);
-
-    if (aspect_abs <= 45.0) {
-        rcs = rcs_prof->frontal_rcs;
-    } else if (aspect_abs >= 135.0) {
-        rcs = rcs_prof->rear_rcs;
-    } else {
-        rcs = rcs_prof->side_rcs;
-    }
-
-    return std::max(1.0e-6, rcs);
+    return rcs_aspect::compute_aspect_rcs_m2(target_e.get<RCSProfile>(), target_t, owner_t);
 }
 
 double compute_snr_db(const Sensor &sensor, double dist_m, double rcs_m2, double attenuation_factor,
