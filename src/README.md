@@ -115,7 +115,7 @@ New source files should first be placed into an explicit source group. Do not ap
 
 ## Migration Principles
 
-- Add README files and compatibility umbrella headers before moving includes.
-- Keep the public API and Python-exposed names stable before splitting implementation files.
+- Follow the [compatibility lifecycle](../CONTRIBUTING.md#compatibility-lifecycle): migrate internal callers together and retire obsolete paths rather than adding compatibility umbrella headers by default.
+- Preserve supported public/Python contracts and concrete external or persisted-data obligations when splitting implementation files.
 - Narrow oversized files first, then consider splitting CMake targets.
-- When an old path enters a compatibility period, document the target path in the README or in header comments.
+- If a bounded compatibility bridge is required, record its consumer, reason, target path, and retirement condition in the existing issue, PR, or owning interface documentation.
