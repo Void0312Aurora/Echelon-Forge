@@ -7,8 +7,9 @@ follow the authoritative documents linked below.
 ## Authoritative Sources
 
 - **Contribution & engineering governance:** [CONTRIBUTING.md](CONTRIBUTING.md)
-  — defensive boundaries, semantic naming, architecture conformance, ownership,
-  reuse-first development, migration closure, validation, and documentation rules.
+  — defensive boundaries, architecture conformance, ownership, reuse-first
+  development, migration closure, compatibility lifecycle, semantic naming,
+  validation, and documentation rules.
 - **Review contract & severity ladder:**
   [.github/codex/review-boundaries.md](.github/codex/review-boundaries.md) —
   blocking vs. non-blocking criteria, complexity/reuse audit, and convergence rules.

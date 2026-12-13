@@ -105,6 +105,35 @@ only on document headings.
   permanent exception ledger. A passing CI run does not override a demonstrated
   architectural inconsistency.
 
+## Compatibility lifecycle
+
+Internal module paths, private helpers/classes, historical task interfaces,
+redundant re-exports, and test-only entry points do not acquire an indefinite
+backward-compatibility promise merely by existing. The default for obsolete
+internal generic infrastructure is coordinated migration and deletion, not
+preservation through forwarding shims.
+
+- **Retain compatibility only for concrete obligations:** Preserve supported
+  public or external contracts, persisted-data/checkpoint readers, intentional
+  interface adapters/facades, explicit optional-dependency support, and bounded
+  approved transitions. Do not mistake an active adapter, optional-dependency
+  fallback, or versioned contract for a dead shim merely because its name
+  contains `compat` or `legacy`.
+- **Check reachability and close the full export surface before removal:** Check
+  callers, dynamic import strings, package `__all__` and lazy `__getattr__`
+  exports, CMake/wheel install rules, workflows, documented commands, and tests.
+  A spelling-only or identity-only test does not make an internal path a
+  supported contract; preserve tests of real behavior and supported contracts.
+  Where public status or external obligations are unclear, obtain a scoped
+  maintainer decision before breaking them.
+- **Bound any required transition without new bureaucracy:** When a temporary
+  compatibility bridge is genuinely required, record its supported consumer,
+  reason, and concrete retirement condition (for example, migration complete or
+  supported format retired) in the existing issue, PR, or maintained interface
+  documentation, and delete it once the condition is met. Do not add a
+  permanent compatibility ledger, automated deprecation framework, or numerical
+  deletion quota.
+
 ## Semantic naming
 
 Maintained files, functions, types, fixtures, scripts, build targets, options,
