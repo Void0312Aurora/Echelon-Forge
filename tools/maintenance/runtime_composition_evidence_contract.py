@@ -119,21 +119,22 @@ def _registry_graph() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[
   import re
 
   source = REGISTRY_PATH.read_text(encoding="utf-8")
-  component_block = source.split("#define EF_DEFAULT_COMPONENT_CONTRIBUTIONS", 1)[1].split(
-    "#define EF_DEFAULT_SYSTEM_CONTRIBUTIONS", 1
+  component_block = source.split("kCoreComponentEntries[]", 1)[1].split(
+    "#undef EF_DOMAIN_COMPONENT", 1
   )[0]
-  component_block = re.sub(r"\\\s*", "", component_block)
-  components = [
-    {"component_id": component_id, "registration_id": registration_id}
-    for _, component_id, registration_id in re.findall(
-      r'X\(([^,]+),\s*"([^"]+)",\s*"([^"]+)"\)', component_block
+  ordered_components = [
+    (int(order), {"component_id": component_id, "registration_id": registration_id})
+    for order, component_id, registration_id in re.findall(
+      r'EF_DOMAIN_COMPONENT\(\s*(\d+),\s*[^,]+,\s*"([^"]+)",\s*"([^"]+)"\s*\)',
+      component_block,
     )
   ]
+  ordered_components.sort(key=lambda item: item[0])
+  components = [row for _, row in ordered_components]
 
-  system_block = source.split("#define EF_DEFAULT_SYSTEM_CONTRIBUTIONS", 1)[1].split(
-    "#define EF_KERNEL_SYSTEM_CONTRIBUTIONS", 1
+  system_block = source.split("kCoreSystemManifest[]", 1)[1].split(
+    "kKernelSystems[]", 1
   )[0]
-  system_block = re.sub(r"\\\s*", "", system_block)
   systems = [
     {
       "contribution_id": contribution_id,
@@ -144,19 +145,17 @@ def _registry_graph() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[
       "after_contribution_id": after,
     }
     for contribution_id, factory, domain, stage_id, order, after in re.findall(
-      r'X\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*(\d+),\s*"([^"]*)"',
+      r'\{\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*(\d+),\s*"([^"]*)"',
       system_block,
     )
   ]
+  systems.sort(key=lambda row: row["stage_order"])
 
-  kernel_block = source.split("#define EF_KERNEL_SYSTEM_CONTRIBUTIONS", 1)[1].split(
-    "#define EF_COMPONENT_ROW", 1
-  )[0]
-  kernel_block = re.sub(r"\\\s*", "", kernel_block)
+  kernel_block = source.split("kKernelSystems[]", 1)[1].split("};", 1)[0]
   kernel_systems = [
     {"contribution_id": contribution_id, "stage_id": stage_id, "stage_order": int(order)}
     for contribution_id, stage_id, order in re.findall(
-      r'X\("([^"]+)",\s*"([^"]+)",\s*(\d+),', kernel_block
+      r'\{\s*"([^"]+)",\s*"([^"]+)",\s*(\d+),', kernel_block
     )
   ]
   # Census tripwire. A change to the registry is a change to what the simulation

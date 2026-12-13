@@ -3,6 +3,7 @@
 #include "runtime/contracts/builtin_execution_profile.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,6 +17,29 @@ struct world;
 namespace runtime::systems {
 
 using RegistrationFunction = void (*)(flecs::world &);
+
+enum class ContributionDomain : std::uint32_t {
+    Core = 1u << 0,
+    Air = 1u << 1,
+    Naval = 1u << 2,
+    Ground = 1u << 3,
+    EW = 1u << 4,
+    All = Core | Air | Naval | Ground | EW,
+};
+
+constexpr ContributionDomain operator|(ContributionDomain lhs, ContributionDomain rhs) noexcept {
+    return static_cast<ContributionDomain>(static_cast<std::uint32_t>(lhs) |
+                                           static_cast<std::uint32_t>(rhs));
+}
+
+constexpr ContributionDomain operator&(ContributionDomain lhs, ContributionDomain rhs) noexcept {
+    return static_cast<ContributionDomain>(static_cast<std::uint32_t>(lhs) &
+                                           static_cast<std::uint32_t>(rhs));
+}
+
+constexpr bool has_domain(ContributionDomain mask, ContributionDomain domain) noexcept {
+    return static_cast<std::uint32_t>(mask & domain) == static_cast<std::uint32_t>(domain);
+}
 
 struct ComponentContribution {
     std::string_view component_id;
@@ -40,6 +64,20 @@ struct KernelSystemContribution {
     RegistrationFunction register_system;
 };
 
+struct DomainContributionManifest {
+    ContributionDomain domain;
+    std::string_view domain_name;
+    std::span<const ComponentContribution> components;
+    std::span<const SystemContribution> systems;
+};
+
+struct ComposedDomainProfile {
+    ContributionDomain domain_mask = ContributionDomain::Core;
+    std::vector<ComponentContribution> components;
+    std::vector<SystemContribution> systems;
+    std::vector<KernelSystemContribution> kernel_systems;
+};
+
 using composition_contracts::BuiltinExecutionProfile;
 using composition_contracts::kDefaultCompatibilityProfileId;
 using composition_contracts::kMechanismReferenceProfileId;
@@ -56,6 +94,14 @@ struct SelectedContributionView {
 };
 
 [[nodiscard]] SelectedContributionView selected_contribution_view(BuiltinExecutionProfile profile);
+[[nodiscard]] DomainContributionManifest domain_contribution_manifest(ContributionDomain domain);
+[[nodiscard]] std::span<const DomainContributionManifest> all_domain_contribution_manifests();
+[[nodiscard]] ComposedDomainProfile compose_domain_profile(ContributionDomain domain_mask);
+[[nodiscard]] bool
+validate_contribution_topology(std::span<const ComponentContribution> components,
+                               std::span<const SystemContribution> systems,
+                               std::span<const KernelSystemContribution> kernel_systems,
+                               std::string *error = nullptr) noexcept;
 [[nodiscard]] bool validate_selected_contribution_graph(BuiltinExecutionProfile profile,
                                                         std::string *error = nullptr) noexcept;
 // Registers the complete native owner view. The reference profile first
@@ -63,6 +109,12 @@ struct SelectedContributionView {
 // global C++ type ids agree across default and reference worlds.
 void register_selected_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile,
+    std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
+
+// Registers a domain-scoped subset of components and systems composed from the
+// per-domain manifests (always including Core).
+void register_domain_profile(
+    flecs::world &ecs, ContributionDomain domain_mask,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
 
 // Compatibility entry for existing raw component fixtures; delegates to the
