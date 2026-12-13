@@ -143,6 +143,11 @@ struct EngineTuning {
 
     double tsfc_mil_kg_per_nh = 0.10;
     double tsfc_ab_kg_per_nh = 0.25;
+    // Optional independent dry-thrust lag time constant (s).
+    // Negative (< 0) preserves the legacy cascaded response using spool_tau;
+    // 0.0 selects single-stage spool lag; positive values apply an independent
+    // second-stage combustion/nozzle thrust lag.
+    double tau_thrust_lag_s = -1.0;
 };
 
 struct StallState {
