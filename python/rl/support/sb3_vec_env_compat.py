@@ -1,3 +1,12 @@
+"""Optional Stable-Baselines3 VecEnv compatibility adapter.
+
+Uses the real ``stable_baselines3`` symbols when SB3 is installed, and falls
+back to minimal local equivalents only when the top-level
+``stable_baselines3`` package itself is absent. Transitive missing dependencies
+and incompatible SB3 installs propagate their import errors rather than being
+silently downgraded.
+"""
+
 from __future__ import annotations
 
 from collections import OrderedDict
@@ -10,7 +19,9 @@ import numpy as np
 try:
     from stable_baselines3.common.vec_env.base_vec_env import VecEnv, VecEnvIndices, VecEnvObs, VecEnvStepReturn
     from stable_baselines3.common.vec_env.util import dict_to_obs, obs_space_info
-except Exception:
+except ModuleNotFoundError as exc:
+    if exc.name != "stable_baselines3":
+        raise
     VecEnvObs: TypeAlias = Any
     VecEnvIndices: TypeAlias = int | Iterable[int] | None
     VecEnvStepReturn: TypeAlias = tuple[VecEnvObs, np.ndarray, np.ndarray, list[dict[str, Any]]]
@@ -80,3 +91,13 @@ except Exception:
 
         def _reset_options(self) -> None:
             self._options = [{} for _ in range(self.num_envs)]
+
+
+__all__ = [
+    "VecEnv",
+    "VecEnvIndices",
+    "VecEnvObs",
+    "VecEnvStepReturn",
+    "dict_to_obs",
+    "obs_space_info",
+]
