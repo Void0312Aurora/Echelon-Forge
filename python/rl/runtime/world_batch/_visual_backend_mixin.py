@@ -11,7 +11,7 @@ except Exception:  # pragma: no cover - training envs are expected to have torch
     torch = None
 
 from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
-from gym_envs.universal_env import temporal_history_enabled
+from gym_envs.universal_env_parts.history import temporal_history_enabled
 
 from .observation_batching import refresh_visual_cache_batch
 from ._shared_ops import (

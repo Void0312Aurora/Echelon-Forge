@@ -27,7 +27,7 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 
 - Air/execution remains the most mature Python runtime path.
 - Cooperative/common is the main integration line for shared runtime, tasking, and policy orchestration.
-- Active execution training/eval parity is centered on runtime-facade/world-batch adapters; raw `UniversalEnv` use is compatibility/diagnostic-only unless explicitly enabled by the caller.
+- Active execution training/eval parity is centered on runtime-facade/world-batch adapters; the former raw `UniversalEnv` compatibility shell has been retired.
 - Naval support is present in scoped tasking/profile/runtime paths, including N4 stationing and contact-evidence plumbing, but should not be read as a complete maritime simulation layer.
 - Ground includes `python/rl/ground/` native probes and Gym adapters for bounded infantry movement, terrain effects, and weapon/damage evidence. This does not admit a production Ground `WorldBatch` training runtime, general sensing, or a full land-combat capability.
 

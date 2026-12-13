@@ -170,7 +170,7 @@
 当前维护入口已经收敛到通用 env 与 batch runtime，而不是早期每个任务一个
 `f16_*_env.py` 文件：
 
-- `gym_envs/universal_env_parts/`：供维护中 batch runtime 复用的执行层观测、动作、空间与 step-info 共享辅助模块（`gym_envs/universal_env.py` 仅保留 fail-fast 退役构造兼容名）。
+- `gym_envs/universal_env_parts/`：供维护中 batch runtime 复用的执行层观测、动作、空间与 step-info 共享辅助模块（已退役的 `gym_envs/universal_env.py` 兼容壳已移除）。
 - `gym_envs/leader_env.py`：长机/上层决策环境入口，通过 execution backend
   驱动底层飞行。
 - `python/rl/runtime/world_batch/vec_env.py`：维护中的 execution-layer batch

@@ -8,7 +8,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 from gym_envs.scenario_loader import ScenarioLoader # noqa: E402
-from gym_envs.universal_env import mission_observation_dim as env_mission_observation_dim # noqa: E402
+from gym_envs.universal_env_parts.spaces import mission_observation_dim as env_mission_observation_dim # noqa: E402
 from python.mission_obs_taxonomy import ( # noqa: E402
   AIR_COMBAT_MISSION_OBS_MODES,
   BASE_MISSION_OBS_MODES,

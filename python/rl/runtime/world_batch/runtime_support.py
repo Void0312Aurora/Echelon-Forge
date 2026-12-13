@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from gym_envs.universal_env import build_step_info
+from gym_envs.universal_env_parts.info import build_step_info
 
 
 def resolve_loader_runtime_sim(loader: Any) -> Any:

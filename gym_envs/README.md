@@ -24,7 +24,7 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 
 - The maintained environment path is still strongest for air/execution and cooperative/common training.
 - Maintained production training reaches the runtime through `python.rl.runtime.world_batch.vec_env.WorldBatchVecEnv` for execution and `python.rl.runtime.cooperative_world_batch_vec_env.CooperativeWorldBatchVecEnv` for cooperative execution.
-- `UniversalEnv` remains an importable compatibility name; its constructor fails fast and cannot create an environment. Active evaluation and diagnostics should use maintained world-batch/facade adapters instead of constructing the raw `ef_py.SimulationKernel` route.
+- The former `gym_envs/universal_env.py` compatibility shell has been retired; shared execution-layer helpers live in `gym_envs/universal_env_parts/`, and active training, evaluation, and diagnostics use maintained world-batch/facade adapters instead of constructing the removed raw `ef_py.SimulationKernel` route.
 - Naval hooks exist where explicitly listed, including station actions, screen behavior, scoped reward surfaces, and N4 contact-evidence plumbing through the runtime path.
 - Ground-domain movement, sensing, terrain, fires, damage, and full runtime behavior are not implemented here. References to takeoff ground roll or runway geometry are air/execution runway-phase logic, not ground-domain support.
 
@@ -37,8 +37,6 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 
 ## Subdirectory Conventions
 
-- [universal_env.py](universal_env.py)
-  - Retired constructor with an importable compatibility name; construction raises an error.
 - [universal_env_parts/](universal_env_parts)
   - Shared action, observation, space, and step-info helpers consumed by the maintained batch environment.
 - [leader_env.py](leader_env.py)
@@ -50,7 +48,6 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 
 ## Current Entry Points for Reading
 
-- [universal_env.py](universal_env.py)
 - [universal_env_parts/__init__.py](universal_env_parts/__init__.py)
 - [leader_env.py](leader_env.py)
 - [scenario_loader/__init__.py](scenario_loader/__init__.py)
@@ -59,8 +56,6 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 ## Current File Locations
 
 - Root
-  - [universal_env.py](universal_env.py)
-    - Compatibility import with a retired, fail-fast constructor. Shared action/observation/space/info helpers remain in `universal_env_parts/` and are used by the maintained batch runtime.
   - [leader_env.py](leader_env.py)
     - Leader training environment, execution backend integration, and decision-interval control.
 - `universal_env_parts/`
@@ -135,14 +130,14 @@ If you are looking into:
   - Start with `leader_env_parts/decision_runtime/`
 - "Why does the leader environment use the frozen/scripted execution backend?"
   - Start with `leader_env_parts/execution_runtime/` and [leader_env.py](leader_env.py)
-- "Why does direct `UniversalEnv(...)` construction fail?"
-  - Active callers should use world-batch runtime adapters. Raw single-env construction has been removed from maintained tools and tests.
+- "Why does `gym_envs.universal_env` / `UniversalEnv` no longer exist?"
+  - The raw single-env compatibility shell has been retired. Active callers should use maintained world-batch/facade runtime adapters and import shared helpers directly from `gym_envs.universal_env_parts.*`.
 
 ## Migration Notes
 
 - `scenario_loader/` has already been split by runtime subdomain. New loader logic should go into the corresponding package instead of expanding `core.py` into a grab bag again.
 - `gym_envs/` should use the packaged scenario entry points under `python/scenario/compiler/` and `python/scenario/runtime/`.
 - The former `python/scenario/diagnostics/` setup wrapper has been removed; environment setup should use `python/scenario/runtime/` maintained helpers directly.
-- `universal_env.py` no longer offers a raw constructor entry point; maintained training, eval, diagnostics, and regression tests should stay on runtime-facade/world-batch adapters.
+- The former `universal_env.py` compatibility shell has been removed; shared helpers are owned directly by `gym_envs/universal_env_parts/`, and maintained training, eval, diagnostics, and regression tests stay on runtime-facade/world-batch adapters.
 - `leader_env.py` remains the stable entry point, but its implementation should continue to move down into `leader_env_parts/`.
 - If the future design keeps only package entry points instead of root-level single-file env modules, make sure the import paths in `tools/`, `tests/`, and training entry points are migrated together first.

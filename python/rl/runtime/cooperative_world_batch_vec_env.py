@@ -21,30 +21,38 @@ from gym_envs.scenario_loader import (
     ScenarioLoader,
     normalize_execution_step_runtime_mode,
 )
-from gym_envs.universal_env import (
-    add_air_combat_event_action_info,
+from gym_envs.universal_env_parts.actions import (
     air_combat_hybrid_effective_action,
-    apply_air_combat_event_action_gate,
-    build_ew_state_observation,
-    build_step_info_minimal,
-    finalize_air_combat_event_action_info,
     is_air_combat_hybrid_action_mode,
-    make_action_space,
-    make_observation_space,
-    naval_policy_instruments,
-    naval_station_action_command,
     normalize_action,
 )
-from gym_envs.universal_env_parts import (
-    append_temporal_history,
-    apply_naval_station_action,
-    attach_temporal_history,
-    bind_naval_station_eval_reference,
+from gym_envs.universal_env_parts.air_combat_event_action import (
+    add_air_combat_event_action_info,
+    apply_air_combat_event_action_gate,
+    finalize_air_combat_event_action_info,
     reset_air_combat_event_action_state,
-    is_naval_station_action_mode,
+)
+from gym_envs.universal_env_parts.history import (
+    append_temporal_history,
+    attach_temporal_history,
     make_temporal_history_buffer,
     temporal_history_enabled,
+)
+from gym_envs.universal_env_parts.info import build_step_info_minimal
+from gym_envs.universal_env_parts.naval_actions import (
+    apply_naval_station_action,
+    bind_naval_station_eval_reference,
+    is_naval_station_action_mode,
+    naval_station_action_command,
     validate_naval_action_mode_for_loader,
+)
+from gym_envs.universal_env_parts.observations import (
+    build_ew_state_observation,
+    naval_policy_instruments,
+)
+from gym_envs.universal_env_parts.spaces import (
+    make_action_space,
+    make_observation_space,
 )
 from python.env_config import VALID_FLIGHT_SHAPING_BACKENDS, VALID_STEP_INFO_MODES
 from python.tasking_contracts.air.ew.formation import AirFormationEWRuntime
@@ -88,7 +96,8 @@ from python.rl.runtime.world_batch._shared_ops import (
     assemble_observation_dict,
 )
 from python.rl.control.wrappers import MultiTimescaleActionController
-from python.rl.tasking.bridge import resolve_loader_time_step, resolve_tasking_profile, tasking_profile_for_loader
+from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
+from python.tasking_contracts.common.bridge_views import resolve_loader_time_step
 from python.scenario.compiler import ScenarioCompiler
 from python.scenario.runtime import build_compiled_world_layout
 

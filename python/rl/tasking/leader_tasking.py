@@ -8,17 +8,19 @@ from python.angles import wrap_signed_deg
 from python.coercion import coerce_nonnegative_int
 from python.rl.tasking.bridge import (
     build_kernel_mission_command as _bridge_build_kernel_mission_command,
-    get_policy_agent_observation,
-    get_policy_instrument_state,
     has_active_waypoint_leg as _bridge_has_active_waypoint_leg,
     infer_recovery_approach_type as _bridge_infer_recovery_approach_type,
     infer_recovery_base_id as _bridge_infer_recovery_base_id,
     infer_recovery_runway_id as _bridge_infer_recovery_runway_id,
     infer_route_ref_id as _bridge_infer_route_ref_id,
     landing_reference_heading_deg as _bridge_landing_reference_heading_deg,
+    tasking_profile_for_loader,
+)
+from python.tasking_contracts.common.bridge_views import (
+    get_policy_agent_observation,
+    get_policy_instrument_state,
     mission_command_view,
     sync_loader_command_chain,
-    tasking_profile_for_loader,
 )
 from .common_core_profile import (
     apply_leader_intent_common_core_defaults,

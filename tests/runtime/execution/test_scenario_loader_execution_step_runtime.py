@@ -20,7 +20,8 @@ from gym_envs.scenario_loader import ScenarioLoader # noqa: E402
 from gym_envs.scenario_loader import normalize_execution_step_runtime_mode # noqa: E402
 from gym_envs.scenario_loader import normalize_flight_shaping_backend # noqa: E402
 from gym_envs.scenario_loader.behavior_runtime.post_waypoint_transition import post_waypoint_transition_ready # noqa: E402
-from gym_envs.universal_env import build_step_info, build_universal_observation # noqa: E402
+from gym_envs.universal_env_parts.info import build_step_info # noqa: E402
+from gym_envs.universal_env_parts.observations import build_universal_observation # noqa: E402
 
 
 def _legacy_runway_environment() -> dict:

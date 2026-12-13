@@ -1,8 +1,4 @@
-"""Tasking subdomain package.
-
-This package hosts the concrete tasking/profile implementation while the
-root-level `python.rl.*` modules remain temporary compatibility shims.
-"""
+"""Tasking subdomain package hosting domain profile dispatch and leader tasking."""
 
 from .bridge import (
     build_kernel_mission_command,

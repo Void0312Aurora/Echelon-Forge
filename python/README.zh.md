@@ -27,7 +27,7 @@ ef_py + python/scenario/{compiler,runtime}
 
 - air/execution 仍是最成熟的 Python runtime 路径。
 - cooperative/common 是 shared runtime、tasking 与 policy orchestration 的集成主线。
-- active execution training/eval parity 以 runtime-facade / world-batch adapter 为中心；raw `UniversalEnv` 只有在调用方显式启用时才属于 compatibility/diagnostic path。
+- active execution training/eval parity 以 runtime-facade / world-batch adapter 为中心；旧 raw `UniversalEnv` 兼容壳已退休。
 - naval 已有受限的 tasking/profile/runtime 路径，包括 N4 stationing 与 contact-evidence plumbing；不要据此解读为完整海上仿真层。
 - ground 的 `python/rl/ground/` 已提供受限单兵移动、地形效果和武器/毁伤验证所用的原生探针与 Gym adapter；这并非生产级 Ground `WorldBatch` 训练运行时，也不代表通用感知或完整陆战能力。
 

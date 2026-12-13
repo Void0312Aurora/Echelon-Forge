@@ -110,7 +110,7 @@ def apply_safe_action_bias(
                 if int(b.shape[0]) < 17:
                     return
                 throttle_default, gear_default, flaps_default, speedbrake_default = infer_full_action_safe_defaults(scenario_path)
-                # Safe defaults for the 17D "full" action layout in `gym_envs/universal_env.py`.
+                # Safe defaults for the 17D "full" action layout owned by `gym_envs/universal_env_parts/spaces.py`.
                 # - throttle/gear are scenario-aware: takeoff starts on-ground, cruise starts airborne
                 # - keep brakes/speedbrake/flaps and combat switches off by default
                 if squash:

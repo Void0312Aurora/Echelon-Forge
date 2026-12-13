@@ -309,3 +309,84 @@ def test_rl_runtime_package_exports_resolve_without_retired_world_batch_shim() -
     if importlib.util.find_spec(f"python.rl.runtime.{name}") is None
   ]
   assert missing == []
+
+
+@pytest.mark.static_check
+def test_retired_universal_env_shim_is_absent_and_parts_stay_lazy(inventory: Inventory) -> None:
+  import importlib
+  import subprocess
+  import sys
+
+  assert "gym_envs.universal_env" not in inventory.python_modules
+  with pytest.raises(ModuleNotFoundError):
+    importlib.import_module("gym_envs.universal_env")
+
+  repo_root = Path(__file__).resolve().parents[3]
+  script = (
+    "import sys\n"
+    "import gym_envs.universal_env_parts as parts\n"
+    "eager = [\n"
+    "    m for m in (\n"
+    "        'gym_envs.universal_env_parts.common',\n"
+    "        'gym_envs.universal_env_parts.info',\n"
+    "        'gym_envs.universal_env_parts.naval_actions',\n"
+    "        'gym_envs.universal_env_parts.observations',\n"
+    "        'python.rl',\n"
+    "    )\n"
+    "    if m in sys.modules\n"
+    "]\n"
+    "assert not eager, f'universal_env_parts eagerly imported: {eager}'\n"
+    "assert parts.temporal_history_enabled(4) is True\n"
+    "assert 'gym_envs.universal_env_parts.history' in sys.modules\n"
+    "assert 'gym_envs.universal_env_parts.observations' not in sys.modules\n"
+    "assert 'python.rl' not in sys.modules\n"
+  )
+  result = subprocess.run(
+    [sys.executable, "-c", script],
+    cwd=repo_root,
+    capture_output=True,
+    text=True,
+    check=False,
+  )
+  assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.static_check
+def test_tasking_bridge_and_runtime_adapters_do_not_reexport_neutral_contracts() -> None:
+  import subprocess
+  import sys
+  import python.rl.runtime.execution_runtime as execution_runtime
+  import python.rl.runtime.leader_window_runtime as leader_window_runtime
+
+  assert not hasattr(execution_runtime, "coerce_timing_dict")
+  assert "coerce_timing_dict" not in execution_runtime.__all__
+  assert all(hasattr(execution_runtime, name) for name in execution_runtime.__all__)
+
+  assert not hasattr(leader_window_runtime, "coerce_timing_dict")
+  assert not hasattr(leader_window_runtime, "LeaderDecisionState")
+  assert "coerce_timing_dict" not in leader_window_runtime.__all__
+  assert "LeaderDecisionState" not in leader_window_runtime.__all__
+  assert all(hasattr(leader_window_runtime, name) for name in leader_window_runtime.__all__)
+
+  repo_root = Path(__file__).resolve().parents[3]
+  script = (
+    "import sys, types\n"
+    "sys.modules['ef_py'] = types.ModuleType('ef_py')\n"
+    "import python.rl.tasking.bridge as bridge\n"
+    "import python.tasking_contracts.common.bridge_views as bridge_views\n"
+    "assert bridge.__all__, 'python.rl.tasking.bridge must declare __all__'\n"
+    "leaked_all = sorted(set(bridge.__all__) & set(bridge_views.__all__))\n"
+    "assert leaked_all == [], f'leaked in __all__: {leaked_all}'\n"
+    "leaked_attr = sorted(name for name in bridge_views.__all__ if hasattr(bridge, name))\n"
+    "assert leaked_attr == [], f'leaked attributes: {leaked_attr}'\n"
+    "missing = sorted(name for name in bridge.__all__ if not hasattr(bridge, name))\n"
+    "assert missing == [], f'missing __all__ attributes: {missing}'\n"
+  )
+  result = subprocess.run(
+    [sys.executable, "-c", script],
+    cwd=repo_root,
+    capture_output=True,
+    text=True,
+    check=False,
+  )
+  assert result.returncode == 0, result.stderr

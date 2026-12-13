@@ -7,7 +7,8 @@ import numpy as np
 
 import ef_py
 
-from gym_envs.universal_env import build_pilot_action, build_universal_observation, normalize_action
+from gym_envs.universal_env_parts.actions import build_pilot_action, normalize_action
+from gym_envs.universal_env_parts.observations import build_universal_observation
 from python.scenario.compiler import _clone_runtime_mission_command
 from python.scenario.runtime import AppliedScenarioRosterMember, active_roster_world_entity_refs
 
