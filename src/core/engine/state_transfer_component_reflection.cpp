@@ -745,7 +745,15 @@ void register_command_scalar_reflection(flecs::world &ecs) {
         .member<double>("target_speed")
         .member<double>("target_altitude")
         .member<bool>("active");
-    ecs.component<CommandLink>().member<double>("latency_s").member<double>("drop_prob");
+    ecs.component<CommandLink>()
+        .member<double>("latency_s")
+        .member<double>("drop_prob")
+        .member<bool>("enable_terrain_los")
+        .member<bool>("enable_jamming_sinr")
+        .member<double>("tx_power_watts")
+        .member<double>("sinr_threshold_db")
+        .member<double>("receiver_noise_floor_watts")
+        .member<std::uint64_t>("sender_entity_id");
 
     ecs.component<MissionCommandTypedAirControlState>()
         .member<double>("throttle_command")
@@ -1052,7 +1060,12 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<std::uint64_t>("reports_sent_total")
         .member<std::uint64_t>("messages_sent_total")
         .member<std::uint64_t>("reports_dropped_total")
-        .member<std::uint64_t>("messages_dropped_total");
+        .member<std::uint64_t>("messages_dropped_total")
+        .member<bool>("enable_terrain_los")
+        .member<bool>("enable_jamming_sinr")
+        .member<double>("tx_power_watts")
+        .member<double>("sinr_threshold_db")
+        .member<double>("receiver_noise_floor_watts");
 }
 
 void register_sensor_and_queue_reflection(flecs::world &ecs) {
