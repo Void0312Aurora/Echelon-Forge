@@ -35,6 +35,13 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 - 为单一实验继续新增同构 env 脚本，而不复用已有 loader/runtime 子域。
 - 继续扩大单文件 monster module；应优先进入现有拆分子包。
 
+## 防御边界策略（双闸门规则）
+
+`gym_envs/` 中的边界处理遵循严格的双闸门纪律（参见 `#430`）：
+
+1. **入口闸门（场景与输入边界）：** 在加载/入口边界（`python/scenario/compiler/`、`scenario_loader/loading.py`、`python/coercion.py`）显式校验场景载荷、随机化覆写与命令/配置字段。将异常捕获收窄至预期的类型转换或查询错误（如 `(TypeError, ValueError, OverflowError)` 或具体边界异常），避免宽泛的 `except Exception:` 静默吞掉实现缺陷。
+2. **出口闸门（清洗前的 `NanGuard`）：** 在任何观测投影、裁剪或 `nan_to_num` 清洗之前，严格基于原始 kernel 真值与原始 `InstrumentState` 字段（`scenario_loader/step_evaluation.py`）评估 `finite_state_valid` / `NanGuard`，禁止清洗逻辑将非有限仿真状态伪装为健康步。
+
 ## 子目录约定
 
 - [universal_env_parts/](universal_env_parts)

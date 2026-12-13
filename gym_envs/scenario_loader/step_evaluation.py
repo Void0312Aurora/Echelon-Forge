@@ -111,7 +111,7 @@ def build_step_evaluation_inputs(
     def _finite(x) -> bool:
         try:
             return math.isfinite(float(x))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return False
 
     raw_instrument_values = ()
@@ -206,7 +206,7 @@ def build_step_evaluation_inputs(
 
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         cmd_code = 0
     landing_mode = str(loader.mission_cmd.get("landing_mode", "")).strip().lower()
     is_landing_task = bool(is_landing_command_code(cmd_code) or landing_mode)
@@ -255,7 +255,7 @@ def build_step_evaluation_inputs(
             ils_loc = float(ils_vec[1])
             ils_gs = float(ils_vec[2])
             ils_dme = float(ils_vec[3])
-        except Exception:
+        except (IndexError, TypeError, ValueError):
             ils_valid = 0.0
             ils_loc = 0.0
             ils_gs = 0.0
@@ -406,7 +406,7 @@ def build_step_evaluation_batch_env_state(
         try:
             state.episode_state = loader.build_execution_episode_state()
             state.has_episode_state = True
-        except Exception:
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
             state.has_episode_state = False
 
     prepared = prepared_entry if isinstance(prepared_entry, dict) else None
