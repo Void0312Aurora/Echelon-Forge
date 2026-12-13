@@ -17,9 +17,13 @@ from python.world_model.features import (  # noqa: E402
     nav_tracking_features,
 )
 from python.world_model.networks import Actor, GRUActor, WorldModel  # noqa: E402
+from python.world_model.transforms import (  # noqa: E402
+    apply_norm_clip,
+    downsample_visual,
+    flatten_obs,
+    unnormalize_action,
+)
 from python.world_model.utils import DeviceConfig  # noqa: E402
-
-import world_model_train as wmt  # noqa: E402
 
 
 RAW_OBS_ACTOR_INPUTS = {
@@ -200,20 +204,20 @@ class WorldModelPolicyRunner:
         factor_w = visual.shape[1] // w
         if factor_h != factor_w:
             raise ValueError(f"Non-uniform visual downsample factors: h={factor_h}, w={factor_w}")
-        visual = wmt._downsample_visual(visual, int(factor_h))
+        visual = downsample_visual(visual, int(factor_h))
         visual = np.clip(visual, -10.0, 10.0).astype(np.float32, copy=False)
         vis_t = torch.from_numpy(visual).to(self.device).float().unsqueeze(0)
         vis_t = (vis_t - self.bundle.visual_mean_t) / self.bundle.visual_std_t  # type: ignore[operator]
-        vis_t = wmt._apply_norm_clip(vis_t, self.bundle.visual_norm_clip)
+        vis_t = apply_norm_clip(vis_t, self.bundle.visual_norm_clip)
         return vis_t.reshape(1, -1)
 
     def _set_obs(self, obs: dict[str, Any]) -> None:
-        obs_vec = wmt._flatten_obs(obs)
+        obs_vec = flatten_obs(obs)
         if obs_vec.shape[0] != self.bundle.obs_vec_dim:
             raise ValueError(f"obs_vec_dim mismatch: got {obs_vec.shape[0]}, expected {self.bundle.obs_vec_dim}")
         self.obs_raw_t = torch.from_numpy(obs_vec).to(self.device).float().unsqueeze(0)
         self.obs_t = (self.obs_raw_t - self.bundle.obs_mean) / self.bundle.obs_std
-        self.obs_t = wmt._apply_norm_clip(self.obs_t, self.bundle.obs_norm_clip)
+        self.obs_t = apply_norm_clip(self.obs_t, self.bundle.obs_norm_clip)
         self.vis_t = self._preprocess_visual(obs)
         if self._needs_embed():
             self.embed = self.wm.encoder(self.obs_t, self.vis_t) if self.vis_t is not None else self.wm.encoder(self.obs_t)
@@ -285,7 +289,7 @@ class WorldModelPolicyRunner:
                 mean, _std = self.actor(feat)  # type: ignore[union-attr]
             action_norm = torch.tanh(mean)
         self._last_action_norm = action_norm.detach()
-        return wmt._unnormalize_action(
+        return unnormalize_action(
             action_norm.squeeze(0).cpu().numpy().astype(np.float32, copy=False),
             self.bundle.action_low,
             self.bundle.action_high,

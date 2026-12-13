@@ -44,6 +44,7 @@ from tools.diagnostics.common import (  # noqa: E402
     EpisodeEnd,
     EpisodeStepTransition,
     collect_episode_steps,
+    finite_float,
 )
 from tools.io_utils import load_json_config  # noqa: E402
 from tools.diagnostics.event_credit_head.offline_fit import (  # noqa: E402
@@ -52,7 +53,6 @@ from tools.diagnostics.event_credit_head.offline_fit import (  # noqa: E402
     DEFAULT_TRAIN_CONFIG,
     SOURCE_NAMES,
     _concat_obs,
-    _finite_float,
     _hyper,
     _labels_to_device,
     _obs_to_cpu,
@@ -193,17 +193,17 @@ def _compute_credit_loss_parts(
         window_id=labels["window_id"],
         value_coef=float(value_coef),
         delta_align_coef=float(delta_align_coef),
-        delta_align_clip=_finite_float(hyper.get("event_credit_delta_align_clip", 4.0), 4.0),
+        delta_align_clip=finite_float(hyper.get("event_credit_delta_align_clip", 4.0), 4.0),
         delta_align_active=delta_align_active,
-        positive_mass_cap=_finite_float(hyper.get("event_credit_positive_mass_cap", 1.0), 1.0),
-        negative_mass_cap=_finite_float(hyper.get("event_credit_negative_mass_cap", 1.0), 1.0),
+        positive_mass_cap=finite_float(hyper.get("event_credit_positive_mass_cap", 1.0), 1.0),
+        negative_mass_cap=finite_float(hyper.get("event_credit_negative_mass_cap", 1.0), 1.0),
     )
     if not bool(include_projection):
         return base_loss
     if not bool(hyper.get("event_credit_legal_projection_enabled", False)):
         return base_loss
-    projection_value_coef = _finite_float(hyper.get("event_credit_projection_value_coef", 0.0), 0.0)
-    projection_delta_coef = _finite_float(hyper.get("event_credit_projection_delta_align_coef", 0.0), 0.0)
+    projection_value_coef = finite_float(hyper.get("event_credit_projection_value_coef", 0.0), 0.0)
+    projection_delta_coef = finite_float(hyper.get("event_credit_projection_delta_align_coef", 0.0), 0.0)
     if projection_value_coef <= 0.0 and projection_delta_coef <= 0.0:
         return base_loss
 
@@ -250,10 +250,10 @@ def _compute_credit_loss_parts(
         window_id=labels["window_id"].to(device=projected_q_values.device),
         value_coef=float(projection_value_coef) if float(value_coef) > 0.0 else 0.0,
         delta_align_coef=float(projection_delta_coef) if float(delta_align_coef) > 0.0 else 0.0,
-        delta_align_clip=_finite_float(hyper.get("event_credit_delta_align_clip", 4.0), 4.0),
+        delta_align_clip=finite_float(hyper.get("event_credit_delta_align_clip", 4.0), 4.0),
         delta_align_active=projected_active.to(device=projected_q_values.device),
-        positive_mass_cap=_finite_float(hyper.get("event_credit_positive_mass_cap", 1.0), 1.0),
-        negative_mass_cap=_finite_float(hyper.get("event_credit_negative_mass_cap", 1.0), 1.0),
+        positive_mass_cap=finite_float(hyper.get("event_credit_positive_mass_cap", 1.0), 1.0),
+        negative_mass_cap=finite_float(hyper.get("event_credit_negative_mass_cap", 1.0), 1.0),
     )
     combined_active = int(base_loss.active_count) + int(projection_loss.active_count)
     combined_positive = int(base_loss.positive_count) + int(projection_loss.positive_count)
@@ -290,8 +290,8 @@ def _compute_ppo_loss(policy, batch: OnlineRolloutBatch, indices: th.Tensor, hyp
     values, log_prob, entropy = policy.evaluate_actions(obs, actions)
     values = values.flatten()
     log_prob = log_prob.flatten()
-    clip_range = _finite_float(hyper.get("clip_range", 0.2), 0.2)
-    clip_range_vf = _finite_float(hyper.get("clip_range_vf", clip_range), clip_range)
+    clip_range = finite_float(hyper.get("clip_range", 0.2), 0.2)
+    clip_range_vf = finite_float(hyper.get("clip_range_vf", clip_range), clip_range)
     ratio = th.exp(log_prob - old_log_prob)
     policy_loss = -th.min(
         advantages * ratio,
@@ -304,9 +304,9 @@ def _compute_ppo_loss(policy, batch: OnlineRolloutBatch, indices: th.Tensor, hyp
     approx_kl = th.mean((th.exp(log_ratio) - 1.0) - log_ratio)
     loss = (
         policy_loss
-        + _finite_float(hyper.get("ent_coef", 0.0), 0.0) * entropy_loss
-        + _finite_float(hyper.get("vf_coef", 0.0), 0.0) * value_loss
-        + _finite_float(hyper.get("kl_penalty_coef", 0.0), 0.0) * approx_kl
+        + finite_float(hyper.get("ent_coef", 0.0), 0.0) * entropy_loss
+        + finite_float(hyper.get("vf_coef", 0.0), 0.0) * value_loss
+        + finite_float(hyper.get("kl_penalty_coef", 0.0), 0.0) * approx_kl
     )
     meta = {
         "policy_loss": float(policy_loss.detach().cpu().item()),
@@ -337,7 +337,7 @@ def _loss_for_kind(
             obs,
             labels,
             hyper,
-            value_coef=_finite_float(hyper.get("event_credit_value_coef", 0.0), 0.0),
+            value_coef=finite_float(hyper.get("event_credit_value_coef", 0.0), 0.0),
             delta_align_coef=0.0,
             include_projection=include_projection,
         )
@@ -349,7 +349,7 @@ def _loss_for_kind(
             labels,
             hyper,
             value_coef=0.0,
-            delta_align_coef=_finite_float(hyper.get("event_credit_delta_align_coef", 0.0), 0.0),
+            delta_align_coef=finite_float(hyper.get("event_credit_delta_align_coef", 0.0), 0.0),
             include_projection=include_projection,
         )
         return loss_obj.loss, _credit_loss_meta(loss_obj)
@@ -359,8 +359,8 @@ def _loss_for_kind(
             obs,
             labels,
             hyper,
-            value_coef=_finite_float(hyper.get("event_credit_value_coef", 0.0), 0.0),
-            delta_align_coef=_finite_float(hyper.get("event_credit_delta_align_coef", 0.0), 0.0),
+            value_coef=finite_float(hyper.get("event_credit_value_coef", 0.0), 0.0),
+            delta_align_coef=finite_float(hyper.get("event_credit_delta_align_coef", 0.0), 0.0),
             include_projection=include_projection,
         )
         return loss_obj.loss, _credit_loss_meta(loss_obj)
@@ -377,8 +377,8 @@ def _loss_for_kind(
             obs,
             labels,
             hyper,
-            value_coef=_finite_float(hyper.get("event_credit_value_coef", 0.0), 0.0),
-            delta_align_coef=_finite_float(hyper.get("event_credit_delta_align_coef", 0.0), 0.0),
+            value_coef=finite_float(hyper.get("event_credit_value_coef", 0.0), 0.0),
+            delta_align_coef=finite_float(hyper.get("event_credit_delta_align_coef", 0.0), 0.0),
             include_projection=include_projection,
         )
         meta = dict(ppo_meta)
@@ -680,8 +680,8 @@ def collect_online_rollout_batch(
 ) -> OnlineRolloutBatch:
     policy = model.policy
     hyper = _hyper(train_config)
-    gamma = _finite_float(hyper.get("gamma", 0.99), 0.99)
-    gae_lambda = _finite_float(hyper.get("gae_lambda", 0.95), 0.95)
+    gamma = finite_float(hyper.get("gamma", 0.99), 0.99)
+    gae_lambda = finite_float(hyper.get("gae_lambda", 0.95), 0.95)
     env = _build_env(scenario, train_config)
     obs_items: list[dict[str, th.Tensor]] = []
     actions: list[np.ndarray] = []
@@ -827,16 +827,16 @@ def collect_online_rollout_batch(
         episode_id=episode_id,
         launch_window_open=launch_window_open if bool(hyper.get("first_event_launch_window_enabled", False)) else None,
         launch_window_min_window_age_steps=int(hyper.get("first_event_launch_window_min_window_age_steps", 1)),
-        launch_window_prewindow_hold_weight=_finite_float(hyper.get("event_credit_prewindow_hold_weight", 0.0), 0.0),
-        launch_window_early_accept_weight=_finite_float(hyper.get("event_credit_early_accept_weight", 1.0), 1.0),
-        curriculum_weight=_finite_float(hyper.get("event_credit_curriculum_coef", 0.0), 0.0),
+        launch_window_prewindow_hold_weight=finite_float(hyper.get("event_credit_prewindow_hold_weight", 0.0), 0.0),
+        launch_window_early_accept_weight=finite_float(hyper.get("event_credit_early_accept_weight", 1.0), 1.0),
+        curriculum_weight=finite_float(hyper.get("event_credit_curriculum_coef", 0.0), 0.0),
         curriculum_min_window_age_steps=int(hyper.get("event_credit_curriculum_min_window_age_steps", 32)),
-        censored_survival_weight=_finite_float(hyper.get("event_credit_censored_survival_weight", 0.0), 0.0),
-        deadline_weight=_finite_float(hyper.get("event_credit_deadline_weight", 0.0), 0.0),
+        censored_survival_weight=finite_float(hyper.get("event_credit_censored_survival_weight", 0.0), 0.0),
+        deadline_weight=finite_float(hyper.get("event_credit_deadline_weight", 0.0), 0.0),
         deadline_min_window_age_steps=int(hyper.get("event_credit_deadline_min_window_age_steps", 96)),
-        shadow_quality_after_early_accept=bool(_finite_float(hyper.get("event_credit_shadow_quality_weight", 0.0), 0.0) > 0.0),
-        shadow_quality_positive_weight=_finite_float(hyper.get("event_credit_shadow_quality_weight", 0.0), 0.0),
-        legal_open_quality_weight=_finite_float(hyper.get("event_credit_legal_open_quality_weight", 0.0), 0.0),
+        shadow_quality_after_early_accept=bool(finite_float(hyper.get("event_credit_shadow_quality_weight", 0.0), 0.0) > 0.0),
+        shadow_quality_positive_weight=finite_float(hyper.get("event_credit_shadow_quality_weight", 0.0), 0.0),
+        legal_open_quality_weight=finite_float(hyper.get("event_credit_legal_open_quality_weight", 0.0), 0.0),
         legal_open_quality_min_window_age_steps=int(hyper.get("event_credit_legal_open_quality_min_window_age_steps", 1)),
         device="cpu",
     )
@@ -900,8 +900,8 @@ def run_probe(args: argparse.Namespace) -> dict[str, Any]:
     model_path = os.path.abspath(args.model)
     train_config = load_json_config(train_config_path)
     hyper = _hyper(train_config)
-    learning_rate = _finite_float(hyper.get("learning_rate", 3.0e-5), 3.0e-5)
-    max_grad_norm = _finite_float(hyper.get("max_grad_norm", 0.5), 0.5)
+    learning_rate = finite_float(hyper.get("learning_rate", 3.0e-5), 3.0e-5)
+    max_grad_norm = finite_float(hyper.get("max_grad_norm", 0.5), 0.5)
     model = load_sb3_policy(model_path, algo=str(args.algo), device=str(args.device))
     _set_optimizer_lrs(model.policy, learning_rate)
     fixed_obs, fixed_labels, fixed_collection = collect_fixed_batch(

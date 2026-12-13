@@ -11,7 +11,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 from python.rl.policy_algo.policies import HierarchicalMoEExecutionPolicy
-from train import maybe_initialize_hmoe_from_shared
+from python.training.action_bias import maybe_initialize_hmoe_from_shared
 
 
 class _ConstantSchedule:

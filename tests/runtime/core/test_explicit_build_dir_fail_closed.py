@@ -16,7 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
     [
         "train",
         "evaluate",
-        "_world_model_train_impl.bootstrap",
+        "world_model_train",
+        "_world_model_train_impl.common",
         "gym_envs.universal_env_parts.common",
         "gym_envs.leader_env",
         "scripts.benchmark_multi_agent",
@@ -75,3 +76,52 @@ def test_windows_multi_config_extension_directory_is_importable(tmp_path: Path) 
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "multi-config-release"
+
+
+def test_world_model_train_bootstrap_handles_valid_and_missing_build_dir(tmp_path: Path) -> None:
+    valid_build = tmp_path / "valid-build"
+    pkg_dir = valid_build / "ef_py"
+    pkg_dir.mkdir(parents=True)
+    (pkg_dir / "__init__.py").write_text("SENTINEL = 'valid-wm-build'\n", encoding="utf-8")
+
+    env_valid = os.environ.copy()
+    env_valid["CMO_BUILD_DIR"] = str(valid_build)
+    ok = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import world_model_train, ef_py; print(ef_py.SENTINEL)",
+        ],
+        cwd=REPO_ROOT,
+        env=env_valid,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert ok.stdout.strip() == "valid-wm-build"
+
+    env_missing = os.environ.copy()
+    env_missing["CMO_BUILD_DIR"] = str(tmp_path / "does-not-exist")
+    missing = subprocess.run(
+        [sys.executable, "-c", "import world_model_train"],
+        cwd=REPO_ROOT,
+        env=env_missing,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing.returncode != 0
+    assert "CMO_BUILD_DIR does not exist" in missing.stderr
+
+    env_unset = os.environ.copy()
+    env_unset.pop("CMO_BUILD_DIR", None)
+    unset = subprocess.run(
+        [sys.executable, "-c", "import world_model_train; assert world_model_train.__all__ == ('main',)"],
+        cwd=REPO_ROOT,
+        env=env_unset,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert unset.returncode == 0, unset.stderr

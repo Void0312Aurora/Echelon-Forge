@@ -15,19 +15,14 @@ from _world_model_train_impl.checkpoint import (
 )
 from _world_model_train_impl.common import (
     _apply_env_overrides,
-    _apply_norm_clip,
     _apply_preset,
     _build_world_model,
-    _downsample_visual,
-    _flatten_obs,
     _format_metrics,
     _get_stage_overrides,
     _load_curriculum,
-    _normalize_action,
     _parse_angle_deg_indices,
     _resolve_visual_encoder_settings,
     _select_curriculum_stage,
-    _unnormalize_action,
 )
 
 from _world_model_train_impl.runtime_env import build_world_model_execution_env
@@ -40,6 +35,13 @@ from python.world_model.features import (
     nav_tracking_features,
 )
 from python.world_model.replay import Episode, EpisodeDataset, EpisodeStore
+from python.world_model.transforms import (
+    apply_norm_clip,
+    downsample_visual,
+    flatten_obs,
+    normalize_action,
+    unnormalize_action,
+)
 from python.world_model.utils import DeviceConfig, ensure_dir
 
 
@@ -222,26 +224,26 @@ def online_train(args: argparse.Namespace) -> None:
 
     def collect_one_episode(seed: int) -> str:
         obs, _ = env.reset(seed=int(seed))
-        obs_vecs = [_flatten_obs(obs)]
+        obs_vecs = [flatten_obs(obs)]
         visuals = []
         if include_visual:
             v = np.asarray(obs["visual"], dtype=np.float32)
-            v = _downsample_visual(v, visual_downsample).astype(np.float16)
+            v = downsample_visual(v, visual_downsample).astype(np.float16)
             visuals.append(v)
 
         # Init latent state from first observation.
         obs_raw_t = torch.from_numpy(obs_vecs[0]).to(device).float().unsqueeze(0)
         obs_t = (obs_raw_t - trainer.obs_mean.unsqueeze(0)) / trainer.obs_std.unsqueeze(0)
-        obs_t = _apply_norm_clip(obs_t, trainer.cfg.obs_norm_clip)
+        obs_t = apply_norm_clip(obs_t, trainer.cfg.obs_norm_clip)
         if include_visual:
             v0 = np.asarray(obs["visual"], dtype=np.float32)
-            v0 = _downsample_visual(v0, visual_downsample)
+            v0 = downsample_visual(v0, visual_downsample)
             v0 = np.clip(v0, -10.0, 10.0).astype(np.float32, copy=False)
             vis_t = torch.from_numpy(v0).to(device).float().unsqueeze(0)  # (1,H,W,C)
             vis_t = (vis_t - trainer.visual_mean.view(1, 1, 1, -1)) / trainer.visual_std.view(
                 1, 1, 1, -1
             )
-            vis_t = _apply_norm_clip(vis_t, trainer.cfg.visual_norm_clip)
+            vis_t = apply_norm_clip(vis_t, trainer.cfg.visual_norm_clip)
             vis_t = vis_t.reshape(1, -1)
         else:
             vis_t = None
@@ -487,14 +489,14 @@ def online_train(args: argparse.Namespace) -> None:
                     else:
                         action_norm, _logp = trainer.actor.sample(feat)  # type: ignore[union-attr]
             action_np = action_norm.squeeze(0).cpu().numpy().astype(np.float32, copy=False)
-            action_env = _unnormalize_action(action_np, spec_low, spec_high)
+            action_env = unnormalize_action(action_np, spec_low, spec_high)
 
             if expert_ctrl is not None:
                 # DAgger-style labeling: store expert action for the *current* observation.
                 # This does not leak privileged information: the scripted controllers use only
                 # pilot-observable instruments/mission/ILS signals.
                 expert_env = expert_ctrl.step(obs)
-                expert_np = _normalize_action(expert_env, spec_low, spec_high)
+                expert_np = normalize_action(expert_env, spec_low, spec_high)
                 expert_actions.append(expert_np.astype(np.float32, copy=False))
 
             next_obs, reward, terminated, truncated, _info = env.step(action_env)
@@ -505,26 +507,26 @@ def online_train(args: argparse.Namespace) -> None:
             rewards.append(float(reward))
             dones.append(done)
 
-            next_vec = _flatten_obs(next_obs)
+            next_vec = flatten_obs(next_obs)
             obs_vecs.append(next_vec)
             if include_visual:
                 v = np.asarray(next_obs["visual"], dtype=np.float32)
-                v = _downsample_visual(v, visual_downsample).astype(np.float16)
+                v = downsample_visual(v, visual_downsample).astype(np.float16)
                 visuals.append(v)
 
             # Update latent state using the true next observation.
             next_raw = torch.from_numpy(next_vec).to(device).float().unsqueeze(0)
             next_t = (next_raw - trainer.obs_mean.unsqueeze(0)) / trainer.obs_std.unsqueeze(0)
-            next_t = _apply_norm_clip(next_t, trainer.cfg.obs_norm_clip)
+            next_t = apply_norm_clip(next_t, trainer.cfg.obs_norm_clip)
             if include_visual:
                 v1 = np.asarray(next_obs["visual"], dtype=np.float32)
-                v1 = _downsample_visual(v1, visual_downsample)
+                v1 = downsample_visual(v1, visual_downsample)
                 v1 = np.clip(v1, -10.0, 10.0).astype(np.float32, copy=False)
                 vis_next = torch.from_numpy(v1).to(device).float().unsqueeze(0)
                 vis_next = (
                     vis_next - trainer.visual_mean.view(1, 1, 1, -1)
                 ) / trainer.visual_std.view(1, 1, 1, -1)
-                vis_next = _apply_norm_clip(vis_next, trainer.cfg.visual_norm_clip)
+                vis_next = apply_norm_clip(vis_next, trainer.cfg.visual_norm_clip)
                 vis_next = vis_next.reshape(1, -1)
             else:
                 vis_next = None

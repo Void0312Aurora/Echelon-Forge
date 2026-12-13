@@ -9,16 +9,18 @@ import torch
 
 from _world_model_train_impl.common import (
     _apply_env_overrides,
-    _apply_norm_clip,
     _build_world_model,
-    _downsample_visual,
-    _flatten_obs,
     _resolve_visual_encoder_settings,
-    _unnormalize_action,
 )
 
 from _world_model_train_impl.runtime_env import build_world_model_execution_env
 from python.world_model.networks import Actor, GRUActor
+from python.world_model.transforms import (
+    apply_norm_clip,
+    downsample_visual,
+    flatten_obs,
+    unnormalize_action,
+)
 from python.world_model.utils import DeviceConfig
 
 
@@ -123,7 +125,7 @@ def rollout_policy(args: argparse.Namespace) -> None:
     deterministic_state = not bool(getattr(args, "stochastic_state", False))
     for ep in range(int(args.episodes)):
         obs, _ = env.reset(seed=int(args.seed) + ep)
-        obs_vec = _flatten_obs(obs)
+        obs_vec = flatten_obs(obs)
         if obs_vec.shape[0] != obs_vec_dim:
             raise ValueError(
                 f"obs_vec_dim mismatch: got {obs_vec.shape[0]}, expected {obs_vec_dim}"
@@ -154,7 +156,7 @@ def rollout_policy(args: argparse.Namespace) -> None:
 
         obs_t = torch.from_numpy(obs_vec).to(device).float().unsqueeze(0)
         obs_t = (obs_t - obs_mean) / obs_std
-        obs_t = _apply_norm_clip(obs_t, obs_norm_clip)
+        obs_t = apply_norm_clip(obs_t, obs_norm_clip)
         if visual_shape is not None:
             visual = np.asarray(obs["visual"], dtype=np.float32)
             if env_visual_shape is not None and visual.shape != env_visual_shape:
@@ -172,11 +174,11 @@ def rollout_policy(args: argparse.Namespace) -> None:
                 )
             if int(visual.shape[2]) != int(c):
                 raise ValueError(f"Visual channel mismatch: env C={visual.shape[2]}, expected {c}")
-            visual = _downsample_visual(visual, factor_h)
+            visual = downsample_visual(visual, factor_h)
             visual = np.clip(visual, -10.0, 10.0).astype(np.float32, copy=False)
             vis_t = torch.from_numpy(visual).to(device).float().unsqueeze(0)  # (1,H,W,C)
             vis_t = (vis_t - visual_mean_t) / visual_std_t
-            vis_t = _apply_norm_clip(vis_t, visual_norm_clip)
+            vis_t = apply_norm_clip(vis_t, visual_norm_clip)
             vis_t = vis_t.reshape(1, -1)
         else:
             vis_t = None
@@ -201,8 +203,6 @@ def rollout_policy(args: argparse.Namespace) -> None:
         while not done and steps < max_steps:
             with torch.no_grad():
                 use_stochastic = bool(getattr(args, "stochastic", False))
-                if bool(getattr(args, "deterministic", False)):
-                    use_stochastic = False
 
                 if actor_input == "embed":
                     feat = embed0
@@ -228,7 +228,7 @@ def rollout_policy(args: argparse.Namespace) -> None:
                         action_norm = torch.tanh(mean)
 
             action_np = action_norm.squeeze(0).cpu().numpy().astype(np.float32, copy=False)
-            action_env = _unnormalize_action(action_np, action_low, action_high)
+            action_env = unnormalize_action(action_np, action_low, action_high)
 
             next_obs, reward, terminated, truncated, _info = env.step(action_env)
             collector_truncated = (steps + 1) >= max_steps
@@ -274,17 +274,17 @@ def rollout_policy(args: argparse.Namespace) -> None:
                     pass
             ep_rew += float(reward)
 
-            next_vec = _flatten_obs(next_obs)
+            next_vec = flatten_obs(next_obs)
             next_t = torch.from_numpy(next_vec).to(device).float().unsqueeze(0)
             next_t = (next_t - obs_mean) / obs_std
-            next_t = _apply_norm_clip(next_t, obs_norm_clip)
+            next_t = apply_norm_clip(next_t, obs_norm_clip)
             if visual_shape is not None:
                 visual = np.asarray(next_obs["visual"], dtype=np.float32)
-                visual = _downsample_visual(visual, factor_h)
+                visual = downsample_visual(visual, factor_h)
                 visual = np.clip(visual, -10.0, 10.0).astype(np.float32, copy=False)
                 vis_next = torch.from_numpy(visual).to(device).float().unsqueeze(0)  # (1,H,W,C)
                 vis_next = (vis_next - visual_mean_t) / visual_std_t
-                vis_next = _apply_norm_clip(vis_next, visual_norm_clip)
+                vis_next = apply_norm_clip(vis_next, visual_norm_clip)
                 vis_next = vis_next.reshape(1, -1)
             else:
                 vis_next = None

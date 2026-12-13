@@ -540,11 +540,6 @@ def main() -> None:
         help="Sample stochastic actions (default: deterministic mean action).",
     )
     p_roll.add_argument(
-        "--deterministic",
-        action="store_true",
-        help="(deprecated) deterministic is the default; kept for compatibility.",
-    )
-    p_roll.add_argument(
         "--stochastic_state",
         action="store_true",
         help="Sample stochastic RSSM latent states during rollouts (default: use posterior mean for stability).",

@@ -26,7 +26,7 @@ from python.rl.policy_algo.policies import (
   _normalize_hybrid_action_layout,
 )
 from python.rl.support.nonfinite_probe import NonFiniteTrainingProbe
-from train import apply_safe_action_bias
+from python.training.action_bias import apply_safe_action_bias
 
 
 class _ConstantSchedule:
