@@ -1,17 +1,25 @@
 // @ts-check
-// Phase 1 Spectator UX: client-side replay ring buffer, timeline scrubber with
-// clickable combat event ticks, live force-balance strip, God/Blue/Red Fog-of-War
-// perspective switcher, and clickable combat log. Display-only: never mutates
-// backend simulation state.
+// Spectator UI chrome controller: delegates pure perspective selectors (S1/S4),
+// availability-aware force summaries (S2), and ring-buffer / provenance-tagged
+// event derivation (S5) to pure modules with zero renderer coupling.
 
 import { dom } from './dom.js';
 import { vizState } from './store.js';
 import { i18n } from './i18n.js';
-import { isStowedInventoryUnit } from './ui-shell.js';
+import {
+    getUnitPerspectiveVisibilityForMode,
+    isTrackVisibleInPerspectiveForMode,
+    selectScopeDescriptor,
+} from './selectors.js';
+import { summarizeForceBalance } from './presentation.js';
+import {
+    getHistoryPresentationFrames,
+    recordHistoryFrame,
+    resetHistoryModel,
+    selectHistoryIndex,
+    snapHistoryToLive,
+} from './history-model.js';
 import { requestTacticalDraw } from './tactical-map.js';
-
-const MAX_REPLAY_FRAMES = 1800;
-const MAX_COMBAT_EVENTS = 250;
 
 /**
  * Restrict track display to records with explicit viewer-side ownership.
@@ -20,10 +28,7 @@ const MAX_COMBAT_EVENTS = 250;
  * @returns {boolean}
  */
 export function isTrackVisibleInPerspective(track) {
-    const mode = vizState.spectator.perspective;
-    if (mode === 'GOD') return true;
-    const viewerSide = mode === 'BLUE' ? 'Blue' : mode === 'RED' ? 'Red' : null;
-    return viewerSide !== null && track?.observer_side === viewerSide;
+    return isTrackVisibleInPerspectiveForMode(track, vizState.spectator.perspective);
 }
 
 /**
@@ -33,27 +38,7 @@ export function isTrackVisibleInPerspective(track) {
  * @returns {{ visible: boolean, truth: boolean, track: any }}
  */
 export function getUnitPerspectiveVisibility(unit, state) {
-    const mode = vizState.spectator.perspective;
-    if (mode === 'GOD') {
-        return { visible: true, truth: true, track: null };
-    }
-    if (!unit || (mode !== 'BLUE' && mode !== 'RED')) {
-        return { visible: false, truth: false, track: null };
-    }
-    const viewerSide = mode === 'BLUE' ? 'Blue' : 'Red';
-    if (String(unit.side || '') === viewerSide) {
-        return { visible: true, truth: true, track: null };
-    }
-    const tracks = Array.isArray(state?.tactical?.tracks) ? state.tactical.tracks : [];
-    const uid = Number(unit.id);
-    const matched = tracks.find((tr) => (
-        isTrackVisibleInPerspective(tr)
-        && Number(tr?.target_id ?? tr?.entity_id ?? -1) === uid
-    ));
-    if (matched) {
-        return { visible: true, truth: false, track: matched };
-    }
-    return { visible: false, truth: false, track: null };
+    return getUnitPerspectiveVisibilityForMode(unit, state, vizState.spectator.perspective);
 }
 
 function formatClock(sec) {
@@ -64,219 +49,55 @@ function formatClock(sec) {
 }
 
 export function resetSpectatorState() {
-    const sp = vizState.spectator;
-    sp.frames = [];
-    sp.events = [];
-    sp.scrubbing = false;
-    sp.replayIndex = -1;
-    sp.prevUnitSnapshot = new Map();
-    sp.prevMissileIds = new Set();
-    sp.lastRenderedLogKey = '';
-    sp.lastRenderedMarkerKey = '';
+    resetHistoryModel(vizState.spectator);
     renderSpectatorUI(null);
 }
 
 /**
- * Derive combat events from frame deltas (launches, damage hits, kills, missile end)
- * plus any explicit `state.events` emitted by the backend.
- * @param {any} state
- */
-function extractCombatEvents(state) {
-    const sp = vizState.spectator;
-    const t = Number(state?.tick || 0);
-    const units = Array.isArray(state?.units) ? state.units : [];
-    const currentUnits = new Map();
-    const currentMissiles = new Set();
-    const byId = new Map();
-
-    for (const u of units) {
-        if (!u || isStowedInventoryUnit(u)) continue;
-        const id = Number(u.id);
-        byId.set(id, u);
-        if (String(u.type || '') === 'Missile') {
-            currentMissiles.add(id);
-            if (sp.frames.length > 0 && !sp.prevMissileIds.has(id)) {
-                const shooter = byId.get(Number(u.attacker_id || 0));
-                const target = byId.get(Number(u.target_id || 0));
-                const shooterName = shooter ? shooter.name : (u.side || 'UNIT');
-                const targetName = target ? target.name : (u.target_id ? `#${u.target_id}` : 'target');
-                pushEvent({
-                    t,
-                    frameIndex: sp.frames.length,
-                    type: 'launch',
-                    side: String(u.side || 'Unknown'),
-                    unitId: Number(u.attacker_id || id),
-                    zh: `${shooterName} 发射 ${u.name || `导弹#${id}`} → ${targetName}`,
-                    en: `${shooterName} launched ${u.name || `MSL #${id}`} -> ${targetName}`,
-                });
-            }
-        } else {
-            const hp = Number(u.hp ?? 100);
-            const maxHp = Math.max(1, Number(u.max_hp ?? 100));
-            currentUnits.set(id, { name: String(u.name || id), side: String(u.side || 'Unknown'), hp, maxHp });
-            const prev = sp.prevUnitSnapshot.get(id);
-            if (prev) {
-                if (prev.hp > 0 && hp <= 0) {
-                    pushEvent({
-                        t,
-                        frameIndex: sp.frames.length,
-                        type: 'hit',
-                        side: String(u.side || 'Unknown'),
-                        unitId: id,
-                        zh: `${u.name || id} 被击毁（HP 归零）`,
-                        en: `${u.name || id} DESTROYED (HP 0%)`,
-                    });
-                } else if (prev.hp - hp >= 1.0) {
-                    const pct = Math.round((hp / maxHp) * 100);
-                    pushEvent({
-                        t,
-                        frameIndex: sp.frames.length,
-                        type: 'hit',
-                        side: String(u.side || 'Unknown'),
-                        unitId: id,
-                        zh: `${u.name || id} 受损（剩余 HP ${pct}%）`,
-                        en: `${u.name || id} DAMAGED (HP ${pct}%)`,
-                    });
-                }
-            }
-        }
-    }
-
-    // Detect vanished units (destroyed & removed from active list)
-    if (sp.frames.length > 0) {
-        for (const [prevId, prevInfo] of sp.prevUnitSnapshot.entries()) {
-            if (!currentUnits.has(prevId) && prevInfo.hp > 0) {
-                pushEvent({
-                    t,
-                    frameIndex: sp.frames.length,
-                    type: 'hit',
-                    side: prevInfo.side,
-                    unitId: prevId,
-                    zh: `${prevInfo.name} 退出战场 / 被击毁`,
-                    en: `${prevInfo.name} LOST / DESTROYED`,
-                });
-            }
-        }
-    }
-
-    // Also ingest explicit backend engagement events if provided
-    if (Array.isArray(state?.events)) {
-        for (const ev of state.events) {
-            if (!ev) continue;
-            pushEvent({
-                t: Number(ev.tick ?? t),
-                frameIndex: sp.frames.length,
-                type: String(ev.type || 'info'),
-                side: String(ev.side || 'Unknown'),
-                unitId: Number(ev.unit_id ?? ev.entity_id ?? 0),
-                zh: String(ev.zh || ev.message || ev.summary || '交战事件'),
-                en: String(ev.en || ev.message || ev.summary || 'Engagement event'),
-            });
-        }
-    }
-
-    sp.prevUnitSnapshot = currentUnits;
-    sp.prevMissileIds = currentMissiles;
-}
-
-function pushEvent(ev) {
-    const sp = vizState.spectator;
-    sp.events.push(ev);
-    if (sp.events.length > MAX_COMBAT_EVENTS) {
-        sp.events.shift();
-    }
-    sp.lastRenderedLogKey = '';
-    sp.lastRenderedMarkerKey = '';
-}
-
-/**
- * Record an incoming live `state_update` frame into the replay ring buffer.
+ * Record an incoming live `state_update` frame into the local history ring buffer.
  * @param {any} state
  */
 export function recordSpectatorFrame(state) {
-    const sp = vizState.spectator;
     if (!state) return;
-
-    // Reset ring buffer automatically if simTime jumped backwards (e.g. reload/reset)
-    if (sp.frames.length > 0) {
-        const lastTick = Number(sp.frames[sp.frames.length - 1]?.tick || 0);
-        if (Number(state.tick || 0) + 0.05 < lastTick) {
-            resetSpectatorState();
-        }
-    }
-
-    extractCombatEvents(state);
-    sp.frames.push(state);
-    if (sp.frames.length > MAX_REPLAY_FRAMES) {
-        sp.frames.shift();
-        sp.events = sp.events.filter((ev) => ev.frameIndex > 0);
-        for (const ev of sp.events) {
-            ev.frameIndex -= 1;
-        }
-        sp.lastRenderedLogKey = '';
-        sp.lastRenderedMarkerKey = '';
-        if (sp.scrubbing && sp.replayIndex === 0) {
-            // A selected frame that no longer exists must not silently change.
-            sp.scrubbing = false;
-        } else if (sp.replayIndex > 0) {
-            sp.replayIndex -= 1;
-        }
-    }
-
-    if (!sp.scrubbing) sp.replayIndex = sp.frames.length - 1;
+    recordHistoryFrame(vizState.spectator, state);
     renderSpectatorUI(state);
 }
 
 export function jumpToReplayIndex(index) {
     const sp = vizState.spectator;
-    if (sp.frames.length === 0) return;
-    const clamped = Math.max(0, Math.min(sp.frames.length - 1, Math.round(index)));
-    sp.replayIndex = clamped;
-    sp.scrubbing = clamped < sp.frames.length - 1;
+    if (!selectHistoryIndex(sp, index)) return;
     // History selection is local to the timeline and event list.
     renderSpectatorUI(sp.frames[sp.frames.length - 1]);
 }
 
 export function snapToLive() {
     const sp = vizState.spectator;
-    sp.scrubbing = false;
-    if (sp.frames.length > 0) {
-        jumpToReplayIndex(sp.frames.length - 1);
-    }
+    if (!snapHistoryToLive(sp)) return;
+    renderSpectatorUI(sp.frames[sp.frames.length - 1]);
 }
 
 export function renderSpectatorUI(liveFrame) {
     const sp = vizState.spectator;
-    const previewFrame = sp.scrubbing ? sp.frames[sp.replayIndex] : liveFrame;
-    renderForceBalance(liveFrame);
+    const { liveFrame: currentLive, previewFrame } = getHistoryPresentationFrames(sp, liveFrame);
+    renderForceBalance(currentLive);
     renderTimelineChrome(previewFrame);
     renderCombatLog(previewFrame);
 }
 
 function renderForceBalance(frame) {
-    const units = Array.isArray(frame?.units) ? frame.units : [];
-    let blueAlive = 0;
-    let redAlive = 0;
-    let mslCount = 0;
-    for (const u of units) {
-        if (!u || isStowedInventoryUnit(u)) continue;
-        if (String(u.type || '') === 'Missile') {
-            mslCount += 1;
-            continue;
-        }
-        const hp = Number(u.hp ?? 100);
-        if (hp <= 0) continue;
-        if (String(u.side || '') === 'Blue') blueAlive += 1;
-        else if (String(u.side || '') === 'Red') redAlive += 1;
-    }
+    const summary = summarizeForceBalance(frame);
     const blueLabel = i18n('ui.blueShort', 'BLUE');
     const redLabel = i18n('ui.redShort', 'RED');
-    if (dom.forceBlueCount) dom.forceBlueCount.textContent = `${blueLabel} ${blueAlive}`;
-    if (dom.forceRedCount) dom.forceRedCount.textContent = `${redLabel} ${redAlive}`;
-    if (dom.forceMslCount) dom.forceMslCount.textContent = `MSL ${mslCount}`;
+    const blueSuffix = summary.blueUnknownHp > 0 ? ` (+${summary.blueUnknownHp} HP —)` : '';
+    const redSuffix = summary.redUnknownHp > 0 ? ` (+${summary.redUnknownHp} HP —)` : '';
+    if (dom.forceBlueCount) dom.forceBlueCount.textContent = `${blueLabel} ${summary.blueAlive}${blueSuffix}`;
+    if (dom.forceRedCount) dom.forceRedCount.textContent = `${redLabel} ${summary.redAlive}${redSuffix}`;
+    if (dom.forceMslCount) dom.forceMslCount.textContent = `MSL ${summary.mslCount}`;
     if (dom.forceBarBlue) {
-        const total = Math.max(1, blueAlive + redAlive);
-        dom.forceBarBlue.style.width = `${(blueAlive / total) * 100}%`;
+        const blueWeight = summary.blueAlive + summary.blueUnknownHp;
+        const redWeight = summary.redAlive + summary.redUnknownHp;
+        const total = Math.max(1, blueWeight + redWeight);
+        dom.forceBarBlue.style.width = `${(blueWeight / total) * 100}%`;
     }
 }
 
@@ -311,8 +132,10 @@ function renderTimelineChrome(frame) {
         for (const ev of sp.events) {
             const tick = document.createElement('span');
             tick.className = `timeline-ev-tick type-${ev.type}`;
+            if (ev.provenance) tick.dataset.provenance = String(ev.provenance);
             tick.style.left = `${Math.min(100, Math.max(0, (ev.frameIndex / denom) * 100))}%`;
-            tick.title = `T+${ev.t.toFixed(1)}s — ${vizState.uiLanguage === 'zh' ? ev.zh : ev.en}`;
+            const originTag = ev.provenance === 'inferred' ? ' [inferred]' : '';
+            tick.title = `T+${ev.t.toFixed(1)}s${originTag} — ${vizState.uiLanguage === 'zh' ? ev.zh : ev.en}`;
             tick.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (sp.events.includes(ev)) jumpToReplayIndex(ev.frameIndex);
@@ -349,6 +172,7 @@ function renderCombatLog(frame) {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = `combat-log-item type-${ev.type}`;
+        if (ev.provenance) row.dataset.provenance = String(ev.provenance);
         const meta = document.createElement('span');
         meta.className = 'combat-log-meta';
         const tag = document.createElement('span');
@@ -368,8 +192,19 @@ function renderCombatLog(frame) {
     }
 }
 
+function syncScopeButtonMetadata() {
+    document.querySelectorAll('[data-fow-mode]').forEach((btn) => {
+        const mode = String(btn.getAttribute('data-fow-mode') || 'GOD');
+        const desc = selectScopeDescriptor(mode);
+        const isZh = vizState.uiLanguage === 'zh';
+        btn.title = `${isZh ? desc.labelZh : desc.labelEn} — ${isZh ? desc.scopeNoteZh : desc.scopeNoteEn}`;
+        btn.setAttribute('aria-label', isZh ? desc.labelZh : desc.labelEn);
+    });
+}
+
 export function initSpectatorControls() {
     const sp = vizState.spectator;
+    syncScopeButtonMetadata();
 
     document.querySelectorAll('[data-fow-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -378,6 +213,7 @@ export function initSpectatorControls() {
             document.querySelectorAll('[data-fow-mode]').forEach((el) => {
                 el.classList.toggle('active', el === btn);
             });
+            syncScopeButtonMetadata();
             requestTacticalDraw();
         });
     });

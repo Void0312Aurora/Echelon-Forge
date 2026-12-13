@@ -8,6 +8,8 @@
 export const vizState = {
     // --- Entities (id -> { mesh, trail, data, renderData, assetEntry, ... }) ---
     units: new Map(),
+    // Shared data-only motion sample store (S3) consumed by both 2D and 3D renderers.
+    unitSamples: new Map(),
     focusedId: null,
 
     // --- View / presentation ---
