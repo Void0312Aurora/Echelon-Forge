@@ -41,11 +41,13 @@ def test_history_preview_and_text_rendering_in_browser(spectator_browser) -> Non
     # Use the real store and DOM owner. Isolate unrelated scene dependencies.
     modules = {
         name: (js_dir / name).read_text(encoding="utf-8")
-        for name in ("spectator.js", "store.js", "dom.js")
+        for name in (
+            "spectator.js", "selectors.js", "presentation.js",
+            "history-model.js", "store.js", "dom.js",
+        )
     }
     modules.update({
         "i18n.js": "export const i18n = (key, fallback) => fallback || key;",
-        "ui-shell.js": "export const isStowedInventoryUnit = () => false;",
         "tactical-map.js": "export const requestTacticalDraw = () => {};",
     })
     html = """
@@ -159,7 +161,8 @@ def test_perspective_map_in_browser(spectator_browser, case: str) -> None:
     modules = {
         name: (js_dir / name).read_text(encoding="utf-8")
         for name in (
-            "spectator.js", "tactical-map.js", "store.js", "dom.js", "config.js",
+            "spectator.js", "selectors.js", "presentation.js", "history-model.js",
+            "tactical-map.js", "store.js", "dom.js", "config.js",
             "symbology.js", "layers.js", "asset-registry.js",
         )
     }
@@ -167,7 +170,6 @@ def test_perspective_map_in_browser(spectator_browser, case: str) -> None:
         "i18n.js": "export const i18n = (key, fallback) => fallback || key; export const formatTacticalScaleText = x => String(x);",
         "ui-shell.js": """
             import { vizState } from 'store.js';
-            export const isStowedInventoryUnit = u => !!u.stowed;
             export const setFocus = id => { vizState.focusedId = id; };
         """,
         "layout.js": "export const refreshAutoLayout = () => {};",

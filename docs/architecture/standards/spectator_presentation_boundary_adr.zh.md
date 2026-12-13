@@ -5,10 +5,10 @@
 - 中文配套：`spectator_presentation_boundary_adr.zh.md`
 
 Document kind: `standard`
-Lifecycle: `proposed`
+Lifecycle: `accepted`
 Canonical: `docs/architecture/standards/spectator_presentation_boundary_adr.md`
 Owner: `architecture/viz-presentation`
-Last verified: `2026-12-07`
+Last verified: `2026-12-13`
 
 ## 1. 状态、目的与范围
 
@@ -17,9 +17,13 @@ Last verified: `2026-12-07`
 **全局观战是正常展示模式，不是调试器。** 开发诊断有另一种目的，即使两类消费者
 使用同一个仿真来源，也不应混淆职责。
 
-维护者要求先渐进推进，细节在开发中打磨。本 ADR 记录工作默认项和可实施的边界，
-不是最终传输 schema，也不批准整体重构。产品方向已确定；本提案和默认项仍供评审。
-配套变更仅涉及文档，不改变运行行为。
+S1–S6 实现切片现已集成至 `examples/viz/`：
+- **S1**（`selectors.js`）：纯函数化的收纳单位判定、显式视角范围描述、阵营可见性／投影与选择校验。
+- **S2**（`presentation.js`、`viz_session.py`）：可用性感知的遥测与兵力汇总，并在 `examples.viz.state_frame.v1` 增量附带 `source_capabilities` 元数据（缺失的 Air 回放速度／生命值保持 `null` -> `—`）。
+- **S3**（`frame-sampling.js`）：与 Three.js／WebGL 解耦的纯数据 2D／3D 运动采样共享层。
+- **S4**（`selectors.js`、`tactical-map.js`、`spectator.js`）：观测目标在构图、绘制、拾取、标牌与详情间保持统一投影坐标与显式视角范围语义，同时保留 PR #394 保守武器门控。
+- **S5**（`history-model.js`）：与 DOM／渲染解耦的历史环形缓冲与来源标注（`reported` vs `inferred`）事件派生。
+- **S6**（`diagnostics.js`、`main.js`、`viz_session.py`）：按需启用的 `window.vizDebug`（`?debug=1`／`?viz_debug=1`）、按需启用的控制器／奖励诊断日志（`--diagnostics`／`EF_VIZ_DIAGNOSTICS=1`）以及训练／RL 依赖延迟导入。
 
 核对基线：`main` 提交 `b97d9661a0b3b31065eb0858b73e10c49d36b1f0`。
 [PR #394](https://github.com/Void0312Aurora/Echelon-Forge/pull/394) 仍是已集成的有界显示修复。

@@ -33,11 +33,15 @@ import {
     updateUnit,
 } from './scene3d.js';
 import { ensureSceneGeometry } from './scene-geometry.js';
+import { ingestFrameSamples } from './frame-sampling.js';
+import {
+    projectUnitForPerspective,
+    resolveSelectionAfterUpdate,
+} from './selectors.js';
 import { recordSpectatorFrame, resetSpectatorState } from './spectator.js';
 import { applyIllumination } from './illumination.js';
 import {
     clearErrorBanner,
-    isStowedInventoryUnit,
     renderAssetRegistryOptions,
     renderMissionStatus,
     renderProfileOptions,
@@ -73,9 +77,11 @@ function checkContractVersion(channel, received, expected) {
 
 export function resetVizScene() {
     clearUnitVisuals();
+    vizState.unitSamples.clear();
     clearNavGroup();
     clearMapGroup();
     vizState.simTime = 0;
+    resetSpectatorState();
     resetTelemetryDisplay();
     renderMissionStatus(null);
     resetTacticalMapState();
@@ -352,15 +358,22 @@ export function initSession() {
         updateTacticalTrailHistory(state.units);
 
         const hadUnitsBefore = vizState.units.size > 0;
-        const activeIds = new Set();
+        const activeIds = ingestFrameSamples(
+            vizState.unitSamples,
+            state.units,
+            frameAt,
+            vizState.sessionControlState
+        );
 
         state.units.forEach(uData => {
-            activeIds.add(uData.id);
             const uObj = getOrSpawnUnit(uData);
             updateUnit(uObj, uData, frameAt);
 
             if (uData.id === vizState.focusedId) {
-                updateFocusedTelemetry(uData);
+                const projected = projectUnitForPerspective(uData, state, vizState.spectator.perspective);
+                updateFocusedTelemetry(projected || uData, {
+                    capabilities: state?.source_capabilities || null,
+                });
             }
         });
 
@@ -375,19 +388,25 @@ export function initSession() {
             }
         });
         const preferredFocusName = String(vizState.currentProfileUiDefaults?.focus_unit || '').trim().toLowerCase();
-        if ((!hadUnitsBefore || vizState.focusedId === null) && vizState.units.size > 0) {
-            const allUnits = Array.from(vizState.units.values());
-            const preferred = preferredFocusName
-                ? allUnits.find((u) => String(u?.data?.name || '').trim().toLowerCase() === preferredFocusName)
-                : null;
-            const firstActive = allUnits.find((u) => !isStowedInventoryUnit(u?.data));
-            const chosen = preferred || (vizState.focusedId !== null ? vizState.units.get(vizState.focusedId) : null) || firstActive || allUnits[0];
-            if (chosen) {
-                if (vizState.focusedId !== chosen.id) {
-                    vizState.focusedId = chosen.id;
+        if ((!hadUnitsBefore || vizState.focusedId === null || !activeIds.has(vizState.focusedId)) && vizState.units.size > 0) {
+            const chosenData = resolveSelectionAfterUpdate(
+                vizState.focusedId,
+                state.units,
+                {
+                    preferredFocusName,
+                    perspective: vizState.spectator.perspective,
+                    state,
+                }
+            );
+            if (chosenData) {
+                if (vizState.focusedId !== chosenData.id) {
+                    vizState.focusedId = chosenData.id;
                     vizState.chaseTargetPrev = null;
                 }
-                updateFocusedTelemetry(chosen.data);
+                const projected = projectUnitForPerspective(chosenData, state, vizState.spectator.perspective);
+                updateFocusedTelemetry(projected || chosenData, {
+                    capabilities: state?.source_capabilities || null,
+                });
                 if (vizState.presentationMode === '3D') {
                     frameFocusedUnitIn3D();
                 }
