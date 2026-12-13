@@ -12,6 +12,16 @@ enum class JammingType {
     DeceptionDRFM // False targets
 };
 
+// Explicit jammer bandwidth monotonicity contract (#410):
+// - LegacyCoverageFraction (0, default): preserves the legacy 2 GHz coverage
+//   baseline where narrower bandwidth reduces coverage fraction (bw / 2000 MHz).
+// - FixedTotalPowerPSD (1): fixed total ERP spread over bandwidth_mhz so wider
+//   bandwidth dilutes power spectral density (consistent with RF overlap mode).
+enum class JammerBandwidthMode : int {
+    LegacyCoverageFraction = 0,
+    FixedTotalPowerPSD = 1,
+};
+
 struct Jammer {
     bool is_active;         // Is transmitting
     double power_watts;     // Effective Radiated Power (ERP)
@@ -36,6 +46,11 @@ struct Jammer {
     double cooldown_s = 0.0;
     double transmit_elapsed_s = 0.0;
     double cooldown_until_time_s = -1.0;
+    // Bandwidth monotonicity contract for non-RF jammer definitions.
+    JammerBandwidthMode bandwidth_mode = JammerBandwidthMode::LegacyCoverageFraction;
+    // Opt-in escort / stand-off jamming (SOJ) protection cone half-angle around
+    // the radar-to-jammer LOS (deg). Zero restricts jamming to self-protection.
+    double escort_cone_half_angle_deg = 0.0;
 };
 
 inline bool jammer_installed(const Jammer &jammer) {

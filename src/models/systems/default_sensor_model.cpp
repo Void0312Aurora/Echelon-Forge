@@ -12,7 +12,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <numbers>
+#include <unordered_map>
 
 namespace {
 
@@ -114,6 +117,7 @@ double pd_from_snr_db(const Sensor &sensor, double snr_db) {
 }
 
 constexpr double kReferenceJammerBandwidthMhz = 2000.0;
+constexpr double kReferencePsdRadarBandwidthMhz = 200.0;
 
 double jammer_bandwidth_factor(const Jammer &jammer, const Sensor &radar) {
     if (!std::isfinite(jammer.bandwidth_mhz) || jammer.bandwidth_mhz <= 0.0) {
@@ -130,6 +134,13 @@ double jammer_bandwidth_factor(const Jammer &jammer, const Sensor &radar) {
         const double overlap = rf_band_overlap(jammer.rf_frequency_mhz, jammer.bandwidth_mhz,
                                                radar.rf_frequency_mhz, radar.rf_bandwidth_mhz);
         return std::clamp(overlap / jammer.bandwidth_mhz, 0.0, 1.0);
+    }
+    if (jammer.bandwidth_mode == JammerBandwidthMode::FixedTotalPowerPSD) {
+        const double receiver_bw_mhz =
+            (std::isfinite(radar.rf_bandwidth_mhz) && radar.rf_bandwidth_mhz > 0.0)
+                ? radar.rf_bandwidth_mhz
+                : kReferencePsdRadarBandwidthMhz;
+        return std::clamp(receiver_bw_mhz / jammer.bandwidth_mhz, 0.0, 1.0);
     }
     // Legacy jammer definitions retain the maintained 2 GHz baseline and
     // treat narrower coverage as the corresponding fraction of available power.
@@ -412,18 +423,153 @@ bool append_esm_detection_from_emitter(flecs::entity owner, flecs::entity emitte
     return detected;
 }
 
+// Model-owned cached target/jammer queries keyed by ecs_world_t* with
+// ecs_atfini cleanup so no extra Flecs component id is allocated and no
+// dangling handle survives kernel reset or teardown (#410).
+struct SensorQueryEntry {
+    flecs::query<const KeyEntity, const Transform> target_query;
+    flecs::query<const Jammer, const Transform> jammer_query;
+};
+
+struct SensorQueryCacheState {
+    std::mutex mutex;
+    std::unordered_map<const ecs_world_t *, SensorQueryEntry> queries;
+};
+
+void evict_sensor_query_cache_on_world_fini(ecs_world_t *world, void *ctx) {
+    std::unique_ptr<std::weak_ptr<SensorQueryCacheState>> weak_owner(
+        static_cast<std::weak_ptr<SensorQueryCacheState> *>(ctx));
+    if (auto state = weak_owner->lock()) {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->queries.erase(world);
+    }
+}
+
+struct EscortJammerContributor {
+    std::uint64_t entity_id = 0;
+    const Jammer *jammer = nullptr;
+    Transform transform{};
+    bool has_side = false;
+    Side side = Side::Unknown;
+    double dist_to_radar_m = 0.0;
+    double ux = 0.0;
+    double uy = 0.0;
+    double uz = 0.0;
+};
+
+bool escort_jammer_suppresses_radar(const EscortJammerContributor &contributor,
+                                    const Transform &radar_transform, double target_ux,
+                                    double target_uy, double target_uz, double target_dist_m,
+                                    double target_rcs_m2, const Alliance *target_alliance,
+                                    const Sensor &radar, double current_time) {
+    if (!contributor.jammer || contributor.dist_to_radar_m <= 1.0) {
+        return false;
+    }
+    if (target_alliance && contributor.has_side && contributor.side != target_alliance->side) {
+        return false;
+    }
+    const double cos_sep = std::clamp(target_ux * contributor.ux + target_uy * contributor.uy +
+                                          target_uz * contributor.uz,
+                                      -1.0, 1.0);
+    const double sep_deg = std::acos(cos_sep) * 180.0 / std::numbers::pi_v<double>;
+    if (sep_deg > contributor.jammer->escort_cone_half_angle_deg) {
+        return false;
+    }
+    // SOJ / escort range scaling: skin return scales as RCS / R_t^4 while
+    // jammer power at the radar scales as P_j / R_j^2, giving equivalent
+    // self-protection range R_eff = R_t^2 / R_j (which equals R_t when R_j == R_t).
+    const double effective_distance_m =
+        (target_dist_m * target_dist_m) / std::max(1.0, contributor.dist_to_radar_m);
+    return jammer_suppresses_radar(*contributor.jammer, contributor.transform, radar_transform,
+                                   target_rcs_m2, radar, effective_distance_m, current_time);
+}
+
 class DefaultSensorModel : public ISensorModel {
   public:
     void scan(flecs::world world, flecs::entity owner, const Transform &owner_transform,
               const Sensor &sensor, ContactList &out_contacts, double current_time) override {
-
-        auto target_query = world.query<const KeyEntity, const Transform>();
         const Alliance *owner_alliance = owner.get<Alliance>();
         // Environment Singleton Access
         const EnvironmentModelRef *env_ref = world.get<EnvironmentModelRef>();
 
-        target_query.each([&](flecs::entity target_e, const KeyEntity & /*key*/,
-                              const Transform &target_t) {
+        SensorQueryEntry *cached = nullptr;
+        std::unique_lock<std::mutex> cache_lock(query_cache_->mutex, std::defer_lock);
+        const ecs_world_t *world_key = world.c_ptr();
+        if (!world.is_deferred() && world_key != nullptr) {
+            cache_lock.lock();
+            auto it = query_cache_->queries.find(world_key);
+            if (it == query_cache_->queries.end()) {
+                auto [inserted, did_insert] = query_cache_->queries.emplace(
+                    world_key, SensorQueryEntry{world.query<const KeyEntity, const Transform>(),
+                                                world.query<const Jammer, const Transform>()});
+                if (did_insert) {
+                    ecs_atfini(world.c_ptr(), &evict_sensor_query_cache_on_world_fini,
+                               new std::weak_ptr<SensorQueryCacheState>(query_cache_));
+                }
+                it = inserted;
+            }
+            cached = &it->second;
+        }
+
+        // Deterministically collect active opt-in escort/SOJ contributors for radar scans.
+        std::vector<EscortJammerContributor> escort_jammers;
+        if (sensor.type == static_cast<int>(SensorType::Radar)) {
+            auto collect_escort = [&](flecs::entity jammer_e, const Jammer &jammer,
+                                      const Transform &jammer_t) {
+                if (jammer_e == owner) return;
+                if (!std::isfinite(jammer.escort_cone_half_angle_deg) ||
+                    jammer.escort_cone_half_angle_deg <= 0.0) {
+                    return;
+                }
+                if (!jammer_transmitting_at(jammer, current_time) ||
+                    (jammer.type != JammingType::NoiseBarrage &&
+                     jammer.type != JammingType::NoiseSpot)) {
+                    return;
+                }
+                const Alliance *j_alliance = jammer_e.get<Alliance>();
+                if (owner_alliance && j_alliance && owner_alliance->side == j_alliance->side) {
+                    return;
+                }
+                if (!jammer_covers_receiver(jammer, jammer_t, owner_transform)) {
+                    return;
+                }
+                const double jdx = jammer_t.x - owner_transform.x;
+                const double jdy = jammer_t.y - owner_transform.y;
+                const double jdz = jammer_t.z - owner_transform.z;
+                const double jdist = std::sqrt(jdx * jdx + jdy * jdy + jdz * jdz);
+                if (jdist <= 1.0) return;
+                if (env_ref && env_ref->model &&
+                    !env_ref->model->check_line_of_sight(owner_transform.x, owner_transform.y,
+                                                         owner_transform.z, jammer_t.x, jammer_t.y,
+                                                         jammer_t.z)) {
+                    return;
+                }
+                EscortJammerContributor c{};
+                c.entity_id = jammer_e.id();
+                c.jammer = &jammer;
+                c.transform = jammer_t;
+                c.has_side = j_alliance != nullptr;
+                c.side = j_alliance ? j_alliance->side : Side::Unknown;
+                c.dist_to_radar_m = jdist;
+                c.ux = jdx / jdist;
+                c.uy = jdy / jdist;
+                c.uz = jdz / jdist;
+                escort_jammers.push_back(c);
+            };
+            if (cached && cached->jammer_query) {
+                cached->jammer_query.each(collect_escort);
+            } else {
+                auto fallback_jq = world.query<const Jammer, const Transform>();
+                fallback_jq.each(collect_escort);
+            }
+            std::sort(escort_jammers.begin(), escort_jammers.end(),
+                      [](const EscortJammerContributor &a, const EscortJammerContributor &b) {
+                          return a.entity_id < b.entity_id;
+                      });
+        }
+
+        auto process_target = [&](flecs::entity target_e, const KeyEntity & /*key*/,
+                                  const Transform &target_t) {
             if (target_e == owner) return;
             if (sensor.max_range <= 0.0) return;
             const auto *decoy = target_e.get<Decoy>();
@@ -635,6 +781,22 @@ class DefaultSensorModel : public ISensorModel {
                                                           sensor, dist, current_time)) {
                         return;
                     }
+                    if (!escort_jammers.empty() && dist > 1.0) {
+                        const Alliance *target_alliance = target_e.get<Alliance>();
+                        const double tux = dx / dist;
+                        const double tuy = dy / dist;
+                        const double tuz = dz / dist;
+                        for (const auto &contributor : escort_jammers) {
+                            if (contributor.entity_id == target_e.id()) {
+                                continue;
+                            }
+                            if (escort_jammer_suppresses_radar(contributor, owner_transform, tux,
+                                                               tuy, tuz, dist, rcs, target_alliance,
+                                                               sensor, current_time)) {
+                                return;
+                            }
+                        }
+                    }
                     if (jammer && jammer_transmitting_at(*jammer, current_time) &&
                         jammer->type == JammingType::DeceptionDRFM &&
                         jammer_covers_receiver(*jammer, target_t, owner_transform) &&
@@ -691,8 +853,18 @@ class DefaultSensorModel : public ISensorModel {
                      measured_vr, signal_strength, snr_db, detection_prob, measured_vr, sensor.type,
                      true, current_time});
             }
-        });
+        };
+
+        if (cached && cached->target_query) {
+            cached->target_query.each(process_target);
+        } else {
+            auto fallback_tq = world.query<const KeyEntity, const Transform>();
+            fallback_tq.each(process_target);
+        }
     }
+
+  private:
+    std::shared_ptr<SensorQueryCacheState> query_cache_ = std::make_shared<SensorQueryCacheState>();
 };
 
 } // namespace
