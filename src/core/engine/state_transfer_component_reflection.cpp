@@ -425,7 +425,8 @@ void register_remaining_scalar_reflection(flecs::world &ecs) {
         .member<double>("thrust_sigma_exponent")
         .member<double>("thrust_theta_exponent")
         .member<double>("tsfc_mil_kg_per_nh")
-        .member<double>("tsfc_ab_kg_per_nh");
+        .member<double>("tsfc_ab_kg_per_nh")
+        .member<double>("tau_thrust_lag_s");
     ecs.component<ControlLawState>()
         .member<double>("stick_roll_filt")
         .member<double>("stick_pitch_filt")
