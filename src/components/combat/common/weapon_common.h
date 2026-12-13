@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -91,6 +92,33 @@ make_synthetic_fuze_profile(double trigger_radius_m,
 
 inline std::string fuze_profile_type(const FuzeProfile &profile) {
     return profile.type.empty() ? "proximity" : profile.type;
+}
+
+// Lightweight read-only handles to immutable catalog-owned weapon profiles (#427).
+struct WarheadProfileRef {
+    std::shared_ptr<const WarheadProfile> profile;
+};
+
+struct FuzeProfileRef {
+    std::shared_ptr<const FuzeProfile> profile;
+};
+
+template <typename EntityT>
+inline const WarheadProfile &resolve_warhead_profile(const EntityT &entity,
+                                                     const WarheadProfile &inline_profile) {
+    if (const auto *ref = entity.template get<WarheadProfileRef>(); ref && ref->profile) {
+        return *ref->profile;
+    }
+    return inline_profile;
+}
+
+template <typename EntityT>
+inline const FuzeProfile &resolve_fuze_profile(const EntityT &entity,
+                                               const FuzeProfile &inline_profile) {
+    if (const auto *ref = entity.template get<FuzeProfileRef>(); ref && ref->profile) {
+        return *ref->profile;
+    }
+    return inline_profile;
 }
 
 struct MissileGuidanceAccelerationVectorDiagnostics {

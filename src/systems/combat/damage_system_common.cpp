@@ -1366,7 +1366,7 @@ void register_damage_system_common(flecs::world &ecs) {
                                                              trigger_time, current_time);
                     } else {
                         const auto sweep = damage_contact_fuze_sweep(
-                            m[i], *t_pos, p[i], target_entity.get<HitboxConfig>(), current_time,
+                            m[i], *t_pos, p[i], resolve_hitbox_config(target_entity), current_time,
                             static_cast<double>(it.delta_time()), missile_velocity,
                             target_velocity);
                         if (!sweep.hit) {
@@ -1519,7 +1519,7 @@ void register_damage_system_common(flecs::world &ecs) {
                     continue;
                 }
 
-                const HitboxConfig *target_hitboxes = target_entity.get<HitboxConfig>();
+                const HitboxConfig *target_hitboxes = resolve_hitbox_config(target_entity);
                 double min_dist = m[i].proximity_min_dist_m;
                 const double trigger_radius_m = std::isfinite(m[i].fuze_profile.trigger_radius_m)
                                                     ? m[i].fuze_profile.trigger_radius_m

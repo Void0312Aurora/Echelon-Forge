@@ -273,10 +273,12 @@ void apply_default_effects_system_effect(
     ComponentMechanismLoadRow *component_row = nullptr) {
     DefaultEffectsScratch &scratch = context.scratch;
     const double resolved_component_scale = std::clamp(component_scale, 0.40, 1.80);
-    context.sys_health.systems[system] = std::max(
-        0.0, context.sys_health.systems[system] -
-                 std::clamp(system_base_severity * mechanism_scale * resolved_component_scale, 0.02,
-                            0.95));
+    const double current_system_health = context.sys_health.systems[system];
+    context.sys_health.set_system_health(
+        system,
+        std::max(0.0, current_system_health - std::clamp(system_base_severity * mechanism_scale *
+                                                             resolved_component_scale,
+                                                         0.02, 0.95)));
     sample_default_effects_component_failure(
         context, system, system_base_severity, mechanism_scale, resolved_component_scale,
         direct_hit, mechanism_load, component_critical, redundancy_group, component, component_row);
@@ -317,7 +319,7 @@ void apply_default_effects_system_effect(
         }
     }
 
-    if (context.sys_health.systems[system] <= 0.5) {
+    if (context.sys_health.get_system_health(system, 0.0) <= 0.5) {
         if (system == "radar" || system_name_matches(system, "radar")) {
             if (Sensor *s = context.target_entity.get_mut<Sensor>()) {
                 s->max_range *= 0.4;

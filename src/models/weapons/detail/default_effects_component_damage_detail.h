@@ -860,9 +860,9 @@ ComponentDamageSample apply_component_damage_state(const DamageComponent &compon
 
     component_damage->redundancy_group_availability[group_key] = sample.group_availability;
     component_damage->redundancy_group_failed_count[group_key] = sample.group_failed_count;
+    component_damage->sync_subsystem_slots();
     if (sys_health && !component.system.empty()) {
-        sys_health->systems[component.system] =
-            std::min(sys_health->systems[component.system], sample.group_availability);
+        (void)sys_health->lower_system_health(component.system, sample.group_availability);
     }
     return sample;
 }
