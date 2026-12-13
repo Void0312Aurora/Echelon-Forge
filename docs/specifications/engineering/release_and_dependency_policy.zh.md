@@ -5,13 +5,15 @@
 
 Document kind: `standard`
 Lifecycle: `maintained`
-Canonical: `docs/engineering/release/standards/release_and_dependency_policy.md`
+Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
 状态：已核验的依赖与发布治理基线。
 
-本政策定义 Echelon Forge 最小发布治理面。由于仓库当前还没有覆盖整个仓库或
+本政策定义 Echelon Forge 最小发布治理面。发布工程负责跨仓门禁，各内容 owner 提供
+各自的版本语义、有界声明和验收证据；本政策不表示某次检出已经 release-ready。
+由于仓库当前还没有覆盖整个仓库或
 训练环境的 lockfile，本政策刻意保持轻量。个别工具或导入资源可以拥有局部 lock
 产物，但它们不能证明整个项目环境已经得到完整解析。
 

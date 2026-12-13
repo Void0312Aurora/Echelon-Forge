@@ -41,4 +41,4 @@ cmo_python tools/eval/naval_station_policy_eval.py \
   --steps 1200
 ```
 
-See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md) for full Linux and Windows build/verification commands.
+See the [Testing & CI Guide](../docs/guides/engineering/testing_and_ci.md) for full Linux and Windows build/verification commands.

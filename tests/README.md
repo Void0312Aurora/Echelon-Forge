@@ -26,7 +26,7 @@
     `runtime_profiles/`, `structural_boundaries/`, `tasking_contracts/`).
     Select the owning semantic directory or a focused file directly with pytest;
     there is no separate architecture registration manifest.
-  - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)
+  - See the [Testing & CI Guide](../docs/guides/engineering/testing_and_ci.md)
     for CI lane routing and local test commands.
 - `eval/`
   - Maintained evaluation CLI contracts for policy-loading, runtime-entry, and
@@ -60,7 +60,7 @@
   - These files are not active pytest or JSON contract coverage until moved back into a maintained test surface and selected for execution.
 - `suites/`
   - Explains direct workflow/CTest selection and the maintained smoke inputs.
-  - See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md).
+  - See the [Testing & CI Guide](../docs/guides/engineering/testing_and_ci.md).
 - `gpu/`
   - GPU runtime binding and CUDA integration regression tests. Aligned with `src/gpu/` and Python GPU bindings.
   - GPU tests are gated behind `EF_ENABLE_CUDA_EXPERIMENTS` by default; they should skip gracefully when CUDA is unavailable.
@@ -169,7 +169,7 @@ Focused local checks use direct pytest selections, not another registry.
 Coverage uses direct pytest selections, independently of smoke membership;
 the existing `--suite` mode remains available. Retained reports must contain
 executed source lines, not merely tool output. See the
-[coverage evidence guide](../docs/engineering/testing_and_ci.md#4-retained-coverage-evidence)
+[coverage evidence guide](../docs/guides/engineering/testing_and_ci.md#4-retained-coverage-evidence)
 for the scheduled selection, instrumentation, empty-run failures, and local
 diagnostic options.
 
@@ -201,7 +201,7 @@ package generation, and artifact/admission checks are focused local work unless
 a workflow explicitly executes them. Release CI discovers marked architecture
 source checks, not every architecture behavior test.
 
-See [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)
+See the [Testing & CI Guide](../docs/guides/engineering/testing_and_ci.md)
 for the five CI lanes and full local verification workflow.
 
 ## Dependency Notes

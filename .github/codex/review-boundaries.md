@@ -36,7 +36,7 @@ it belongs to and takes its severity from the ladder below.
    demonstrated architectural inconsistency.
 7. **Documentation sync** — user-visible behavior changes update the
    affected living docs (for example `README.md`, `docs/architecture/overview.md`,
-   `docs/domains/status_and_roadmap.md`, or `docs/engineering/testing_and_ci.md`).
+   `docs/domains/status_and_roadmap.md`, or `docs/guides/engineering/testing_and_ci.md`).
 
 Style and formatting are machine-gate territory (clang-format, ruff), not
 review findings, unless the gates cannot express the rule.

@@ -4,13 +4,16 @@ Language: English canonical; [Chinese companion](release_and_dependency_policy.z
 
 Document kind: `standard`
 Lifecycle: `maintained`
-Canonical: `docs/engineering/release/standards/release_and_dependency_policy.md`
+Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
 Status: verified baseline for dependency and release governance.
 
 This policy defines the minimum release governance surface for Echelon Forge.
+Release engineering owns the cross-repository gate; individual content owners
+supply their version semantics, scoped claims, and acceptance evidence. This
+policy does not assert that a particular checkout is release-ready.
 It is intentionally lightweight because the repository does not currently carry
 a repository-wide or training-environment lockfile. Scoped lock artifacts may
 exist for individual tools or imported resources; they do not establish a fully

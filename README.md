@@ -32,44 +32,43 @@ Native C++ dependencies flow strictly downward (`interfaces/python -> runtime/fa
 
 Read the full one-page architecture reference in **[docs/architecture/overview.md](docs/architecture/overview.md)**.
 
-## Quick Start: Build & Smoke Test
+## Quick Start: Build & Test
 
-Always work inside the repository virtual environment (`.venv`).
+Run from the repository root with CMake, a C++20 toolchain, and the repository
+virtual environment (`.venv`). These commands build the source bindings and run
+the aggregate native test; they are not the complete CI or Windows Qualification
+lane. See the [Testing & CI Guide](docs/guides/engineering/testing_and_ci.md) for full
+target lists, Python smoke/contracts, source-only checks, and coverage.
 
 ### Linux / macOS
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install pytest numpy ruff
+python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
 cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -U 'Python*' \
   -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
   -DPython_FIND_VIRTUALENV=ONLY
-cmake --build build-workshop --target ef_core ef_py ef_test -j$(nproc)
-ctest --test-dir build-workshop -R ef_test_all --output-on-failure
-
-source tools/maintenance/cmo_env.sh
-cmo_env_validate
-cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
-cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
+cmake --build build-workshop --target ef_py ef_test --parallel 2
+ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
 ```
 
 ### Windows (PowerShell)
 
+Use an x64 MSVC Developer PowerShell with Visual Studio 2022 / Build Tools,
+the Desktop development with C++ workload, Windows SDK, and CMake installed.
+
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip pytest numpy ruff
+py -3.12 -m venv .venv
+$python = (Resolve-Path .venv\Scripts\python.exe).Path
+& $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
-cmake -S . -B build-local-win -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-local-win --target ef_core ef_py ef_test -j4
-ctest --test-dir build-local-win -L qualification --output-on-failure
-
-$env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
-.\tools\maintenance\cmo_env.ps1 validate
-.\tools\maintenance\cmo_env.ps1 python tools\runners\run_pytest_suite.py --suite tests\smoke\ci_smoke_suite.json
-.\tools\maintenance\cmo_env.ps1 python tools\runners\run_scenario_contract.py --suite tests\smoke\ci_contract_suite.json
+cmake -S . -B build-local-win -G "Visual Studio 17 2022" -A x64 `
+  -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY
+cmake --build build-local-win --config Release --target ef_py ef_test --parallel 2
+ctest --test-dir build-local-win -C Release -R '^ef_test_all$' --output-on-failure --no-tests=error
 ```
 
 Optional dependency groups in `pyproject.toml`: `.[test]`, `.[rl]` (Gymnasium, Stable-Baselines3, PyTorch), `.[train]` (+ TensorBoard), `.[world-model]`, `.[dev]`.
@@ -86,6 +85,13 @@ cmo_python python/simulation/air/demo.py
 ```
 
 ### RL Training & Policy Evaluation
+
+Install the training dependencies (including TensorBoard) described in
+[requirements](requirements/README.md) first; `cmo_env_validate_rl` alone does not
+validate every training extra. The frozen leader example below requires its
+configured execution-policy checkpoint, which is not shipped in this repository.
+Supply that artifact before running; this is not a self-contained smoke test.
+Evaluation likewise requires a model at the explicit `--model` path.
 
 ```bash
 source tools/maintenance/cmo_env.sh
@@ -127,8 +133,9 @@ cmo_python -m pytest tests/architecture/information_state -q
 
 - **[Architecture Overview](docs/architecture/overview.md)**
 - **[Domain Maturity & Roadmap](docs/domains/status_and_roadmap.md)**
-- **[Testing & CI Guide](docs/engineering/testing_and_ci.md)**
-- **[Architecture Standards & ADRs](docs/architecture/standards/README.md)**
+- **[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md)**
+- **[Code Navigation by Developer Task](docs/reference/architecture/code_navigation.md)**
+- **[Specialized Simulation Contracts & Proposals](docs/architecture/standards/README.md)**
 - **[Documentation Index](docs/README.md)**
 
 ## License & Contributing

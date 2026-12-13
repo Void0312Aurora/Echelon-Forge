@@ -32,44 +32,41 @@ C++ 内部保持严格单向依赖（`interfaces/python -> runtime/facade -> cor
 
 完整架构说明见 **[docs/architecture/overview.md](docs/architecture/overview.md)**。
 
-## 快速构建与冒烟验证
+## 快速构建与测试
 
-本地验证请统一在仓库虚拟环境（`.venv`）内执行。
+从仓库根目录执行，准备 CMake、C++20 工具链与仓库虚拟环境（`.venv`）。
+以下步骤构建源码绑定并运行聚合原生测试，不等同于完整 CI 或 Windows Qualification。
+完整目标列表、Python 冒烟/契约、纯源码检查与覆盖率见[测试与 CI 指南](docs/guides/engineering/testing_and_ci.md)。
 
 ### Linux / macOS
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install pytest numpy ruff
+python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
 cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -U 'Python*' \
   -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
   -DPython_FIND_VIRTUALENV=ONLY
-cmake --build build-workshop --target ef_core ef_py ef_test -j$(nproc)
-ctest --test-dir build-workshop -R ef_test_all --output-on-failure
-
-source tools/maintenance/cmo_env.sh
-cmo_env_validate
-cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json
-cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
+cmake --build build-workshop --target ef_py ef_test --parallel 2
+ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
 ```
 
 ### Windows（PowerShell）
 
+使用 x64 MSVC Developer PowerShell，安装 Visual Studio 2022 / Build Tools、
+“使用 C++ 的桌面开发”工作负载、Windows SDK 和 CMake。
+
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip pytest numpy ruff
+py -3.12 -m venv .venv
+$python = (Resolve-Path .venv\Scripts\python.exe).Path
+& $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
-cmake -S . -B build-local-win -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-local-win --target ef_core ef_py ef_test -j4
-ctest --test-dir build-local-win -L qualification --output-on-failure
-
-$env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
-.\tools\maintenance\cmo_env.ps1 validate
-.\tools\maintenance\cmo_env.ps1 python tools\runners\run_pytest_suite.py --suite tests\smoke\ci_smoke_suite.json
-.\tools\maintenance\cmo_env.ps1 python tools\runners\run_scenario_contract.py --suite tests\smoke\ci_contract_suite.json
+cmake -S . -B build-local-win -G "Visual Studio 17 2022" -A x64 `
+  -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY
+cmake --build build-local-win --config Release --target ef_py ef_test --parallel 2
+ctest --test-dir build-local-win -C Release -R '^ef_test_all$' --output-on-failure --no-tests=error
 ```
 
 `pyproject.toml` 中的可选依赖分组：`.[test]`、`.[rl]`（Gymnasium、Stable-Baselines3、PyTorch）、`.[train]`（含 TensorBoard）、`.[world-model]`、`.[dev]`。
@@ -86,6 +83,11 @@ cmo_python python/simulation/air/demo.py
 ```
 
 ### RL 训练与策略评估
+
+先按[依赖说明](requirements/README.md)安装训练依赖（包括 TensorBoard）；
+`cmo_env_validate_rl` 通过不代表所有训练扩展均已检查。下例冻结 leader 配置需要其声明的
+execution-policy checkpoint，仓库未附带该产物；运行前须提供它，因此这不是自包含冒烟测试。
+评估也需要在 `--model` 指定路径提供模型。
 
 ```bash
 source tools/maintenance/cmo_env.sh
@@ -127,8 +129,9 @@ cmo_python -m pytest tests/architecture/information_state -q
 
 - **[架构总览](docs/architecture/overview.md)**
 - **[多域成熟度与路线图](docs/domains/status_and_roadmap.md)**
-- **[测试与 CI 指南](docs/engineering/testing_and_ci.md)**
-- **[技术标准与 ADR 索引](docs/architecture/standards/README.md)**
+- **[测试与 CI 指南](docs/guides/engineering/testing_and_ci.md)**
+- **[按开发任务定位代码](docs/reference/architecture/code_navigation.zh.md)**
+- **[专业仿真契约与提案](docs/architecture/standards/README.md)**
 - **[文档总索引](docs/README.zh.md)**
 
 ## 许可与贡献

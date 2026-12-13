@@ -4,9 +4,9 @@ Language:
 - English canonical: `policy_observation_action_contract_adr.md`
 - Chinese companion: [policy_observation_action_contract_adr.zh.md](policy_observation_action_contract_adr.zh.md)
 
-Document kind: `standard`
+Document kind: `decision`
 Lifecycle: `accepted`
-Canonical: `docs/architecture/standards/policy_observation_action_contract_adr.md`
+Canonical: `docs/decisions/policy_observation_action_contract_adr.md`
 Owner: `architecture/agent-contracts`
 Last verified: `2026-12-03`
 
@@ -307,7 +307,7 @@ Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qu
 
 ## External checkpoint and native consumer proof
 
-The opt-in [external JSON example](../../../examples/policies/README.md) owns
+The opt-in [external JSON example](../../examples/policies/README.md) owns
 only its coefficients and the existing Policy lifecycle. It is an
 untrained linear stand-in, as allowed by the RFC proof plan; it loads JSON data
 after the checkpoint digest and binding-admission gates, without framework

@@ -11,4 +11,4 @@
 - **[dto_schema/](dto_schema/)** 与 **[experiment_matrix/](experiment_matrix/)** — C++ DTO Schema 解析与实验矩阵生成辅助工具。
 - `generate_runtime_authority_vectors.py`、`generate_launch_decision_fixtures.py`、`runtime_*_contract.py`、`simulation_composition_contract.py`、`runtime_run_receipt.py` — 现行运行时组合与权威向量契约脚本。
 
-完整构建与 CI 验证流程见 [docs/engineering/testing_and_ci.md](../../docs/engineering/testing_and_ci.md)。
+完整构建与 CI 验证流程见[测试与 CI 指南](../../docs/guides/engineering/testing_and_ci.md)。

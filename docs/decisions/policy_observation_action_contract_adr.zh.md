@@ -4,9 +4,9 @@
 - 英文规范页：[policy_observation_action_contract_adr.md](policy_observation_action_contract_adr.md)
 - 中文配套页：`policy_observation_action_contract_adr.zh.md`
 
-Document kind: `standard`
+Document kind: `decision`
 Lifecycle: `accepted`
-Canonical: `docs/architecture/standards/policy_observation_action_contract_adr.md`
+Canonical: `docs/decisions/policy_observation_action_contract_adr.md`
 Owner: `architecture/agent-contracts`
 Last verified: `2026-12-03`
 
@@ -184,7 +184,7 @@ catalogue、真实 action-space bounds、`PilotAction` 投影和 native endpoint
 
 ## 外部 checkpoint 到 native consumer 的证明
 
-[外部 JSON 示例](../../../examples/policies/README.md) 只拥有系数及现有 Policy
+[外部 JSON 示例](../../examples/policies/README.md) 只拥有系数及现有 Policy
 生命周期，是 RFC 证明计划允许的未训练 linear stand-in。binding admission 和 artifact
 digest 通过后才加载 JSON 数据；不反序列化 ML framework，也不自动注册模型。字段顺序
 来自 mission packet owner，动作维度与投影来自 Air action owner，边界来自维护中的

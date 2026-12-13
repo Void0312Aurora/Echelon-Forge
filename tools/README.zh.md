@@ -25,4 +25,4 @@ source tools/maintenance/cmo_env.sh
 cmo_python -m pytest tests/architecture/information_state -q
 ```
 
-完整 Linux / Windows 构建与测试命令见 [docs/engineering/testing_and_ci.md](../docs/engineering/testing_and_ci.md)。
+完整 Linux / Windows 构建与测试命令见[测试与 CI 指南](../docs/guides/engineering/testing_and_ci.md)。

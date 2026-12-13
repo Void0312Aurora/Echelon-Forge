@@ -79,8 +79,9 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 
 ## 5. Where to Go Next
 
-- Technical contracts & ADRs: [docs/architecture/standards/README.md](standards/README.md)
+- Specialized contracts & proposals: [docs/architecture/standards/README.md](standards/README.md); general engineering and accepted decisions: [documentation map](../README.md)
 - Information-state truth-leak reference inventory (documentation, not a live test authority): [docs/architecture/reference/information_state_truth_leak_inventory.md](reference/information_state_truth_leak_inventory.md)
 - Domain maturity & roadmap: [docs/domains/status_and_roadmap.md](../domains/status_and_roadmap.md)
-- Build, testing & CI lanes: [docs/engineering/testing_and_ci.md](../engineering/testing_and_ci.md)
+- Build, testing & CI lanes: [Testing & CI Guide](../guides/engineering/testing_and_ci.md)
+- Task-to-owner lookup: [Code Navigation](../reference/architecture/code_navigation.md)
 - Detailed C++ directory boundaries: [src/README.md](../../src/README.md)

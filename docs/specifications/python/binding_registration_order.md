@@ -1,12 +1,12 @@
 # Python binding registration order
 
 Language:
-- English canonical: `python_binding_registration_order.md`
-- Chinese companion: [python_binding_registration_order.zh.md](python_binding_registration_order.zh.md)
+- English canonical: `binding_registration_order.md`
+- Chinese companion: [binding_registration_order.zh.md](binding_registration_order.zh.md)
 
 Document kind: `standard`
 Lifecycle: `proposed`
-Canonical: `docs/architecture/standards/python_binding_registration_order.md`
+Canonical: `docs/specifications/python/binding_registration_order.md`
 Owner: `architecture/python-bindings`
 Last verified: `2026-10-10`
 

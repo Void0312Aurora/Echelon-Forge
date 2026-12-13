@@ -1,13 +1,20 @@
 # Testing & CI Guide (2026-12)
 
+Document kind: `howto`
+Lifecycle: `maintained`
+Canonical: `docs/guides/engineering/testing_and_ci.md`
+Owner: `engineering/testing`
+
 This guide covers the maintained C++/Python test surfaces, the five CI lanes, and exact local build/verification commands on Linux and Windows.
 
 ## Source-only and Native Test Setup
 
-Install the core Python test dependencies without triggering a CMake build:
+Run from the repository root. Create and activate `.venv`, then install the core
+Python test dependencies without triggering a CMake build:
 
 ```bash
 python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+python -m pip install ruff -c requirements/constraints-smoke.txt
 ```
 
 There is no repository-wide native pytest bootstrap.
@@ -38,7 +45,7 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 | Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
 | --- | --- | --- | --- | --- | --- |
 | `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
-| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (`MSVC` + `Ninja`), qualification CTest suite, `test_native_failure_qualification.py`. |
+| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, independent `test_native_failure_qualification.py`. |
 | `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
 | `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-R '^ef_test_all$'` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
@@ -82,6 +89,7 @@ those findings separately from behavioral tests and static checks.
 
 ### Linux (including GPU build hosts such as HEI)
 
+Install CMake, Ninja, a C++20 compiler and the test/lint dependencies above.
 Pin `.venv` Python explicitly when the host has multiple Python installations:
 
 ```bash
@@ -90,7 +98,9 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -U 'Python*' \
   -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
   -DPython_FIND_VIRTUALENV=ONLY
-cmake --build build-workshop --target ef_core ef_py ef_test -j$(nproc)
+cmake --build build-workshop --target ef_core ef_py ef_test \
+  ef_environment_terrain_point_test ef_runtime_contracts_compile_test \
+  ef_runtime_authority_contract_test --parallel 2
 
 # Native C++ tests
 ctest --test-dir build-workshop -L fast --output-on-failure --no-tests=error
@@ -102,24 +112,62 @@ cmo_env_validate
 cmo_python -m pytest tests/architecture/information_state -q
 cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json --pytest-args -m 'not static_check'
 cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
-ruff check .
+cmo_python -m ruff check .
 ```
 
-### Windows (PowerShell)
+### Windows Qualification (PowerShell)
+
+Use Visual Studio 2022 / Build Tools with Desktop development with C++, an x64
+Windows SDK, CMake, and an x64 MSVC Developer PowerShell. This is the multi-config
+Visual Studio generator, not Ninja: build and CTest both select `Release`.
+Use a fresh build directory when verifying the target closure, so old executable
+files cannot conceal an omitted target. The target list and separate fault gate
+below follow the `windows-qualification` job in `.github/workflows/ci-smoke.yml`.
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-cmake -S . -B build-local-win -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-local-win --target ef_core ef_py ef_test -j4
-ctest --test-dir build-local-win -L qualification --output-on-failure --no-tests=error
+py -3.12 -m venv .venv
+$python = (Resolve-Path .venv\Scripts\python.exe).Path
+& $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
-$env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
+cmake -S . -B build-windows-qualification -G "Visual Studio 17 2022" -A x64 `
+  -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
+  "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
+cmake --build build-windows-qualification --config Release --parallel 2 `
+  --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
+  ef_composition_evidence_test ef_cordis_runtime_conformance_test `
+  ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
+  ef_py ef_test ef_native_system_fault_probe
+
+# Inspect the configured selection, then actually execute it.
+ctest --test-dir build-windows-qualification -C Release -L qualification --show-only=json-v1
+ctest --test-dir build-windows-qualification -C Release -L qualification --output-on-failure --no-tests=error
+
+# Independent native-fault qualification, not implied by CTest success.
+$env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path
+$env:PYTHONPATH = Join-Path $env:CMO_BUILD_DIR 'Release'
+& $python -m pytest -q --confcutdir=tests/architecture `
+  tests/architecture/composition/test_native_failure_qualification.py
+```
+
+`EF_FETCHCONTENT_REVALIDATE_PINS=OFF` requires CMake 3.27 or newer; CI uses it to
+avoid repeated updates of unchanged pins. On older supported CMake versions omit
+that option. Source/diagnostic bindings are used for these native tests; the
+production facade-only wheel is a distinct build mode, not a substitute.
+
+After this setup, optional broader local Python checks use the same build:
+
+```powershell
 .\tools\maintenance\cmo_env.ps1 validate
 .\tools\maintenance\cmo_env.ps1 python -m pytest tests\architecture\information_state -q
 .\tools\maintenance\cmo_env.ps1 python tools\runners\run_pytest_suite.py --suite tests\smoke\ci_smoke_suite.json --pytest-args -m 'not static_check'
 .\tools\maintenance\cmo_env.ps1 python tools\runners\run_scenario_contract.py --suite tests\smoke\ci_contract_suite.json
-ruff check .
+& $python -m pip install ruff -c requirements/constraints-smoke.txt
+& $python -m ruff check .
 ```
+
+With a linked worktree, select an external build directory and its interpreter
+explicitly (`CMO_BUILD_DIR`, and `CMO_PYTHON` for the helper); do not import a
+module compiled from a different source revision as evidence for this checkout.
 
 ## 4. Retained Coverage Evidence
 
@@ -178,6 +226,8 @@ option. Review skip reasons for optional benchmarks separately from coverage.
 
 ## 5. C++ Formatting & Code Hygiene
 
-- Run `clang-format --dry-run -Werror` on modified C++ files under `src/` before pushing.
-- Run `ruff check .` on modified Python files.
+- Run `clang-format --dry-run -Werror` on changed `.cpp`, `.h`, and `.hpp` files,
+  including public headers outside `src/`, as selected by the release workflow.
+- Run `.venv` Python with `-m ruff check .` for the repository lint gate; a focused
+  lint selection should be reported as focused, not as the whole gate.
 - Prefer adding new scenario regressions as JSON contracts under `tests/contracts/` and running them with `tools/runners/run_scenario_contract.py`.
