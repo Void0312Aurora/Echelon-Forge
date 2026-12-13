@@ -7,7 +7,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "components/physics/instruments.h"
@@ -70,6 +69,12 @@ class WorldBatchRuntime {
     // unfinished native pipeline requires host process recreation instead.
     [[nodiscard]] bool batch_healthy() const noexcept { return batch_healthy_; }
     [[nodiscard]] std::string batch_failure_reason() const;
+    // Per-world fault isolation (#429): inspect and recover individual worlds
+    // without poisoning or resetting healthy sibling worlds.
+    [[nodiscard]] bool world_healthy(size_t index) const;
+    [[nodiscard]] std::string world_failure_reason(size_t index) const;
+    void reset_world(size_t index, uint32_t seed = 42);
+    void step_world_isolated(size_t index);
     // An unfinished Flecs callback scope is terminal for its host process.
     // This diagnostic remains readable through the failed-generation fence.
     [[nodiscard]] bool batch_requires_host_recreate() const;
@@ -176,13 +181,15 @@ class WorldBatchRuntime {
                                                       int downsample, bool use_gpu = false) const;
 
   private:
-    friend class WorldBatchRuntimeTestAccess;
     void execute_for_index(size_t task_count, size_t requested_threads,
                            std::function<void(size_t)> fn) const;
     void parallel_for_index(size_t task_count, size_t requested_threads,
                             std::function<void(size_t)> fn) const;
     void ensure_batch_healthy() const;
+    void ensure_world_healthy(size_t index) const;
     void record_batch_failure(std::exception_ptr failure) const noexcept;
+    void record_world_failure(size_t index, std::exception_ptr failure) const noexcept;
+    void refresh_batch_health_from_worlds() const noexcept;
     size_t resolve_worker_threads(size_t task_count) const noexcept;
     static InstrumentState safe_get_instrument_state(const SimulationKernel &world,
                                                      uint64_t entity_id);
@@ -198,9 +205,9 @@ class WorldBatchRuntime {
     std::vector<std::unique_ptr<SimulationKernel>> worlds_;
     size_t worker_threads_ = 1;
     mutable bool batch_healthy_ = true;
+    mutable bool global_batch_failure_ = false;
     mutable std::exception_ptr batch_failure_;
+    mutable std::vector<bool> world_healthy_;
+    mutable std::vector<std::exception_ptr> world_failures_;
     std::uint64_t batch_generation_ = 1;
-    // Private native test seam; static storage avoids changing object layout.
-    static std::function<std::jthread(std::function<void()>)> worker_thread_factory_for_test_;
-    static std::function<void()> mutation_hook_for_test_;
 };

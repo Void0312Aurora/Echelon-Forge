@@ -88,7 +88,7 @@ def own_missiles_remaining(truth: Any) -> int | None:
     """World Truth (own-ship weapon count): ``int(truth.missiles_remaining)``, or None if <0/unreadable."""
     try:
         value = int(getattr(truth, "missiles_remaining", -1))
-    except Exception:
+    except (TypeError, ValueError):
         return None
     return value if value >= 0 else None
 
@@ -104,46 +104,32 @@ def rwr_warnings(truth: Any) -> Any:
     return getattr(truth, "rwr_warnings", [])
 
 
-def target_track(truth: Any, target_id: int) -> Any | None:
-    """Track State (mission-observation guard variant): the ``truth.contacts`` track with ``id == target_id``, else None.
-
-    Token-for-token replica of ``mission_observation.py``'s original
-    ``_target_track`` (baseline 1d25c4d1); its guard coerces first
-    (``int(target_id) <= 0``). The naval reward surface uses
-    :func:`naval_target_track`, whose guard does not coerce -- the two variants
-    differ on non-int inputs and must not be unified.
-    """
-    if truth is None or int(target_id) <= 0:
+def _find_target_track(truth: Any, target_id: Any, *, coerce_guard: bool) -> Any | None:
+    """Shared Track State lookup over ``truth.contacts`` (#429)."""
+    if truth is None:
+        return None
+    if coerce_guard:
+        if int(target_id) <= 0:
+            return None
+    elif target_id <= 0:
         return None
     for track in getattr(truth, "contacts", []) or []:
         try:
             if int(getattr(track, "id", 0)) == int(target_id):
                 return track
-        except Exception:
+        except (AttributeError, TypeError, ValueError):
             continue
     return None
+
+
+def target_track(truth: Any, target_id: int) -> Any | None:
+    """Track State: return the ``truth.contacts`` track matching ``int(target_id)``, else None."""
+    return _find_target_track(truth, target_id, coerce_guard=True)
 
 
 def naval_target_track(truth: Any, target_id: int) -> Any | None:
-    """Track State (naval guard variant): the ``truth.contacts`` track with ``id == target_id``, else None.
-
-    Token-for-token replica of ``reward_runtime/naval.py``'s original
-    ``_target_track`` (baseline 1d25c4d1); its guard compares uncoerced
-    (``target_id <= 0``), unlike :func:`target_track` (the mission-observation
-    variant, ``int(target_id) <= 0``). The variants diverge on non-int inputs
-    (conversion count, exception propagation, boundary results -- e.g.
-    ``target_id=0.5`` with an ``id=0`` track, or a string id), so each consumer
-    keeps its own.
-    """
-    if truth is None or target_id <= 0:
-        return None
-    for track in getattr(truth, "contacts", []) or []:
-        try:
-            if int(getattr(track, "id", 0)) == int(target_id):
-                return track
-        except Exception:
-            continue
-    return None
+    """Track State (uncoerced-guard compatibility alias): return matching track from ``truth.contacts``."""
+    return _find_target_track(truth, target_id, coerce_guard=False)
 
 
 # --- Shared Tactical Picture: support-unit reads ------------------------------
