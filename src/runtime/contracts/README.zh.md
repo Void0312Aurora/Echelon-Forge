@@ -1,6 +1,8 @@
 # `src/runtime/contracts` 边界
 
-`runtime/contracts` 保存 runtime/facade 与 lower-level runtime owner 之间共享的稳定 DTO。这里的类型可以被 facade、engine、Python bindings 和测试共同引用，但不能拥有 world state、ECS registry 或系统调度逻辑。
+`src/runtime/contracts` 保存 runtime/facade 与 lower-level runtime owner 之间共享的仓库内部维护 DTO，以及明确标识的兼容 DTO。这里的类型可被 facade、engine、Python bindings 和测试引用，但不持有 world state、ECS registry 或系统调度逻辑。P3-A 仅将裸 `WorldEntityRef` 身份前身列为过渡类型，不改变本目录中无关 command、tasking、composition、policy 或 evidence contract 的生命周期。
+
+P3-A public identity 家族位于 `include/echelon_forge/runtime_contracts/`，由独立的 `ef_runtime_contracts` target 负责。其 `v1` value contract 区分稳定 host identity 与 published incarnation，并携带各层所属作用域的 generation。它们仍是 same-build/in-process 类型，native bytes 不是 wire/storage format；P3-B 须提供唯一的 canonical JSON projection。当前 facade、engine、binding 或维护中的调用方均未切换到该 target。
 
 当前 contract surface 是 multi-domain/common-first。`world_batch_contracts.h`
 承载 typed platform setup、terrain/wind/zones，以及带 shared、air、naval
@@ -39,12 +41,13 @@ request、evidence policy 与 stable validation error；不构造 provider、不
 
 ## 生成 detail 布局
 
-`detail/` 下生成的 X-macro 列表按 contract 领域放入 `damage`、
+`src/runtime/contracts/detail/` 下生成的 X-macro 列表按 contract 领域放入 `damage`、
 `engagement`、`kill_chain`、`learning`、`platform`、`scenario` 与 `tasking`。
-新增列表必须进入对应 contract 目录，并同步维护
+`include/echelon_forge/runtime_contracts/detail/` 下的 public identity 字段列表
+由 `runtime_contracts` schema package 生成。新增列表必须进入对应 contract 目录，并同步维护
 `tools/maintenance/dto_schema/schemas/<domain>/` 下的声明源；schema 领域名与
 输出领域名不要求完全相同。不得再向 `detail/` 根层直接添加 `.inc` 文件。
 
 ## 迁移备注
 
-本目录是后续 `ef_contracts` target 的候选起点。新增 facade-facing 类型应优先放在这里，再由 facade 或 engine implementation 消费。新增领域字段时，优先采用 `common` 加显式 domain slice，而不是把 air/naval/ground-only 语义扩进共享 contract。
+新增 engine-independent host/world/entity/episode/request/result identity 类型归属版本化 public target 及其既有 schema 家族。现有维护 contract 保持当前生命周期，除非后续经评审的 P3/P5 决定明确指定后继类型及 adapter/退役 gate。新增领域字段时，优先采用 `common` 加显式 domain slice，而不是把 air/naval/ground-only 语义扩进共享 contract。

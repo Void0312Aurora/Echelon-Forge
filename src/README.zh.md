@@ -114,7 +114,7 @@ gpu
 
 ## 迁移原则
 
-- 先补 README 和兼容 umbrella header，再移动 include。
-- 先保持 public API 和 Python 暴露名稳定，再拆分实现文件。
+- 遵循[兼容生命周期](../CONTRIBUTING.md#compatibility-lifecycle)：协同迁移内部调用方并删除过时路径，而非默认添加兼容 umbrella header。
+- 拆分实现文件时，保留受支持的 public/Python contract，以及具体的外部或持久化数据兼容义务。
 - 先缩小大文件职责，再考虑拆分 CMake 构建目标。
-- 旧路径进入兼容期时，应在 README 或头文件注释中写明目标路径。
+- 确需有界兼容桥时，在既有 issue、PR 或接口 owner 文档中写明消费者、原因、目标路径和退役条件。

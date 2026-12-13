@@ -42,11 +42,7 @@ need not have the same name. Do not add flat `.inc` files directly to `detail/`.
 
 Mainline frontends must not cache raw `WorldBatchRuntime`, re-expose a compatibility runtime from an adapter, or branch based on raw runtime availability. When a long-term capability is needed, add a designed facade request/result method and bind that facade method at the Python layer.
 
-为了保持仓库里的分层约束与自动化校验一致，下面这几条中文规范语句保留为权威短句：
-
-- 必须把访问集中在一个显式 adapter。
-- 不得重新引入 `RuntimeFacade.runtime_compatibility_quarantine()`。
-- 不应缓存 raw `WorldBatchRuntime`。
+Keep raw diagnostics/test access in one explicit adapter; do not reintroduce `RuntimeFacade.runtime_compatibility_quarantine()`.
 
 When adding long-term APIs, priority should be given to supplementing facade request/result types, and binding the facade at the Python layer, rather than directly exposing new low-level runtime methods.
 

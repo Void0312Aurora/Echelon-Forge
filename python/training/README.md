@@ -10,6 +10,11 @@ Its positioning is not to replace the algorithm, policy, or vec-env logic in `py
 - Seed and PyTorch runtime bootstrap
 - Unified runtime summary print before training starts
 
+## Entry Points and Reusable Owners
+
+- [train.py](../../train.py) owns CLI execution; its argument table is in [cli.py](cli.py). Reusable entry helpers belong to the modules below, not imports from the top-level script.
+- [world_model_train.py](../../world_model_train.py) is already a thin CLI delegating to [_world_model_train_impl/cli.py](../../_world_model_train_impl/cli.py). That private package owns command orchestration; reusable world-model algorithms, networks, and replay live in [python/world_model/](../world_model/).
+
 ## Implemented Training Surfaces
 
 - `agent_layer="execution"` is the single-policy air/execution path. The maintained production setup uses `runtime.world_batch_vec_env=true` and `python.rl.runtime.world_batch.vec_env.WorldBatchVecEnv`; raw `UniversalEnv` / SB3 vec-env compatibility is no longer accepted through maintained training config.
@@ -18,7 +23,7 @@ Its positioning is not to replace the algorithm, policy, or vec-env logic in `py
 - Naval N4 train configs may declare `naval_entry`; bootstrap validates the declared scenario/contract paths and requires `action_mode="naval_station3"` plus `mission_obs_mode="naval_screen_station_v1"`. This is a scoped pre-fire/tasking/contact gate, not a learned naval weapon-outcome acceptance.
 - Ground currently has tasking/profile/schema bootstrap only. There is no maintained full ground runtime or active ground RL training entry here.
 
-## Current Files
+## Helper Owners
 
 - [cli.py](cli.py)
   - `argparse` definitions reused by `train.py`.
@@ -30,6 +35,7 @@ Its positioning is not to replace the algorithm, policy, or vec-env logic in `py
   - Safe action-head bias initialization (`apply_safe_action_bias`, `apply_leader_action_bias`, `infer_full_action_safe_defaults`) and HMoE shared-head bootstrap (`maybe_initialize_hmoe_from_shared`). Callers should import these helpers directly from `python.training.action_bias` rather than `train.py`.
 - [vec_env_factory.py](vec_env_factory.py)
   - Vec-env backend selection (`resolve_vec_env_spec`) and per-agent-layer vec-env construction/runtime-summary printing for `train.py`.
+- [curriculum.py](curriculum.py) owns initial curriculum admission; [input_lock.py](input_lock.py) checks opted-in frozen experiment inputs before runtime construction.
 
 ## Boundary
 
@@ -44,4 +50,3 @@ not a claim that a subsequent episode has already executed those settings.
 - This is the place for training entry argument parsing, experiment directory management, runtime bootstrap, and entry-side orchestration (dependency loading, action-bias initialization, vec-env construction wiring).
 - Algorithm, policy, and vec-env *implementations* stay in `python/rl/`; this package only selects, constructs, and summarizes them for the entry. Do not duplicate those implementations here.
 - `train.py` enforces the fail-closed `runtime.world_batch_vec_env=true` check for maintained execution configs.
-- The follow-up splitting of `world_model_train.py` is not within the scope of this sub-domain at the current stage.

@@ -11,6 +11,11 @@
 - seed 与 PyTorch runtime bootstrap
 - 训练开始前的统一运行时摘要打印
 
+## CLI 入口与可复用 owner
+
+- [train.py](../../train.py) 负责 CLI 执行，参数表位于 [cli.py](cli.py)。可复用入口 helper 归属下列模块，调用方应直接导入 owner，而非顶层脚本。
+- [world_model_train.py](../../world_model_train.py) 已是薄 CLI，委派给 [_world_model_train_impl/cli.py](../../_world_model_train_impl/cli.py)。该私有包负责命令编排；可复用 world-model 算法、网络和 replay 位于 [python/world_model/](../world_model/)。
+
 ## 已实现的训练表面
 
 - `agent_layer="execution"` 是单策略 air/execution 路径。维护中的 production setup 使用 `runtime.world_batch_vec_env=true` 和 `python.rl.runtime.world_batch.vec_env.WorldBatchVecEnv`；raw `UniversalEnv` / SB3 vec-env compatibility 不再通过维护中的 training config 接受。
@@ -19,7 +24,7 @@
 - naval N4 训练配置可以声明 `naval_entry`；bootstrap 会校验声明的 scenario/contract 路径，并要求 `action_mode="naval_station3"` 与 `mission_obs_mode="naval_screen_station_v1"`。这是受限的 pre-fire/tasking/contact gate，不是 learned naval weapon-outcome acceptance。
 - ground 当前只有 tasking/profile/schema bootstrap。这里没有 maintained full ground runtime，也没有 active ground RL training 入口。
 
-## 当前文件
+## Helper owner
 
 - [cli.py](cli.py)
   - `train.py` 复用的 argparse 定义。
@@ -31,6 +36,7 @@
   - 安全动作偏置初始化（`apply_safe_action_bias`、`apply_leader_action_bias`、`infer_full_action_safe_defaults`）与 HMoE 共享头 bootstrap（`maybe_initialize_hmoe_from_shared`）。调用方应直接从 `python.training.action_bias` 导入，不再依赖 `train.py` 的历史重导出。
 - [vec_env_factory.py](vec_env_factory.py)
   - vec-env 后端选型（`resolve_vec_env_spec`）与按 agent layer 的 vec-env 构造 / 运行时摘要打印，供 `train.py` 调用。
+- [curriculum.py](curriculum.py) 负责初始课程 admission；[input_lock.py](input_lock.py) 在构建 runtime 前检查显式启用的冻结实验输入。
 
 ## 边界
 
@@ -43,4 +49,3 @@
 - 这里可以放训练入口的参数解析、实验目录管理、运行时 bootstrap，以及入口侧编排（依赖加载、动作偏置初始化、vec-env 构造接线）。
 - 算法、policy、vec-env 的*实现*仍留在 `python/rl/`；本包只负责选择、构造与摘要打印，不要把实现复制进来。
 - `train.py` 对维护中的 execution 配置执行 fail-closed 的 `runtime.world_batch_vec_env=true` 校验。
-- `world_model_train.py` 的后续拆分不在这个子域当前阶段的范围内。
