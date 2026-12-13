@@ -1,5 +1,6 @@
 #include "core/engine/native_world_state_codec.h"
 
+#include "core/engine/legacy_snapshot_migrator.h"
 #include "core/engine/state_transfer_component_reflection.h"
 
 #include "components/basic/stable_identity.h"
@@ -193,7 +194,41 @@ namespace {
     X(fragmentation_scale) X(continuous_rod_scale) X(hit_to_kill_scale) X(nose_aspect_scale)       \
         X(beam_aspect_scale) X(tail_aspect_scale) X(high_closure_scale) X(low_closure_scale)       \
             X(near_miss_scale) X(direct_hit_scale)
+
+#define EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(X)                                                    \
+    X(mass_kg) X(lethal_radius_m) X(damage_scalar) X(explosive_mass_kg) X(case_mass_kg)            \
+        X(gurney_constant_mps) X(fragment_mass_kg) X(fragment_count)                               \
+            X(projection_radius_fraction) X(projection_min_radius_m) X(projection_max_radius_m)    \
+                X(projection_min_effect_scale) X(projection_max_effect_scale)                      \
+                    X(projection_falloff_exponent)
+
+#define EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(X) X(trigger_radius_m) X(delay_s) X(reliability)
+
+#define EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(X)                                           \
+    X(offset_x) X(offset_y) X(offset_z) X(dim_l) X(dim_w) X(dim_h) X(armor_mm)                     \
+        X(threshold_scale) X(geometry_nominal_thickness_m) X(redundancy_group)                     \
+            X(redundancy_weight)
+
+#define EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(X)                                           \
+    X(name) X(system) X(redundancy_group_id) X(geometry_primitive) X(geometry_source_ref)          \
+        X(geometry_source_region_id) X(geometry_surface_component_id) X(geometry_thin_axis)
 // clang-format on
+
+#define EF_COUNT_FIELD(name) +1
+constexpr std::size_t kComponentDamageV3FieldCount = 13;
+constexpr std::size_t kComponentDamageV2FieldCount = 12;
+constexpr std::size_t kDamageComponentFieldCount =
+    7 EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(EF_COUNT_FIELD)
+        EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(EF_COUNT_FIELD);
+constexpr std::size_t kVulnerabilityRowFieldCount =
+    0 EF_WORLD_STATE_VULNERABILITY_ROW_STRING_FIELDS(EF_COUNT_FIELD)
+        EF_WORLD_STATE_VULNERABILITY_ROW_DOUBLE_FIELDS(EF_COUNT_FIELD)
+            EF_WORLD_STATE_VULNERABILITY_ROW_BOOL_FIELDS(EF_COUNT_FIELD);
+constexpr std::size_t kAircraftVulnerabilityFieldCount =
+    2 EF_WORLD_STATE_VULNERABILITY_PROFILE_STRING_FIELDS(EF_COUNT_FIELD)
+        EF_WORLD_STATE_VULNERABILITY_PROFILE_BOOL_FIELDS(EF_COUNT_FIELD)
+            EF_WORLD_STATE_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_COUNT_FIELD);
+#undef EF_COUNT_FIELD
 
 std::vector<std::uint8_t> bytes(std::string value) {
     return {value.begin(), value.end()};
@@ -473,38 +508,29 @@ nlohmann::json encode_missile(const Missile &missile) {
         {"track_memory_timeout_s", f64_bits(missile.ekf_params.track_memory_timeout_s)},
     };
     const auto &warhead = missile.warhead_profile;
-    encoded["warhead_profile"] = {
+    nlohmann::json encoded_warhead{
         {"family", warhead.family},
-        {"mass_kg", f64_bits(warhead.mass_kg)},
-        {"lethal_radius_m", f64_bits(warhead.lethal_radius_m)},
-        {"damage_scalar", f64_bits(warhead.damage_scalar)},
-        {"explosive_mass_kg", f64_bits(warhead.explosive_mass_kg)},
-        {"case_mass_kg", f64_bits(warhead.case_mass_kg)},
-        {"gurney_constant_mps", f64_bits(warhead.gurney_constant_mps)},
-        {"fragment_mass_kg", f64_bits(warhead.fragment_mass_kg)},
-        {"fragment_count", f64_bits(warhead.fragment_count)},
-        {"projection_radius_fraction", f64_bits(warhead.projection_radius_fraction)},
-        {"projection_min_radius_m", f64_bits(warhead.projection_min_radius_m)},
-        {"projection_max_radius_m", f64_bits(warhead.projection_max_radius_m)},
-        {"projection_min_effect_scale", f64_bits(warhead.projection_min_effect_scale)},
-        {"projection_max_effect_scale", f64_bits(warhead.projection_max_effect_scale)},
-        {"projection_falloff_exponent", f64_bits(warhead.projection_falloff_exponent)},
         {"projection_max_projected_hitboxes", warhead.projection_max_projected_hitboxes},
         {"synthetic", warhead.synthetic},
         {"damage_scalar_synthetic", warhead.damage_scalar_synthetic},
         {"provenance", warhead.provenance},
     };
+#define EF_ENCODE_WARHEAD_DOUBLE(name) encoded_warhead[#name] = f64_bits(warhead.name);
+    EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_ENCODE_WARHEAD_DOUBLE)
+#undef EF_ENCODE_WARHEAD_DOUBLE
+    encoded["warhead_profile"] = std::move(encoded_warhead);
     const auto &fuze = missile.fuze_profile;
-    encoded["fuze_profile"] = {
+    nlohmann::json encoded_fuze{
         {"type", fuze.type},
-        {"trigger_radius_m", f64_bits(fuze.trigger_radius_m)},
-        {"delay_s", f64_bits(fuze.delay_s)},
-        {"reliability", f64_bits(fuze.reliability)},
         {"trigger_logic", fuze.trigger_logic},
         {"coverage_profile", fuze.coverage_profile},
         {"synthetic", fuze.synthetic},
         {"provenance", fuze.provenance},
     };
+#define EF_ENCODE_FUZE_DOUBLE(name) encoded_fuze[#name] = f64_bits(fuze.name);
+    EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_ENCODE_FUZE_DOUBLE)
+#undef EF_ENCODE_FUZE_DOUBLE
+    encoded["fuze_profile"] = std::move(encoded_fuze);
     return encoded;
 }
 
@@ -654,20 +680,7 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
         candidate.warhead_profile.family = warhead.at("family").get<std::string>();
 #define EF_DECODE_WARHEAD_DOUBLE(name)                                                             \
     if (!decode_f64_bits(warhead.at(#name), &candidate.warhead_profile.name)) return false;
-        EF_DECODE_WARHEAD_DOUBLE(mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(lethal_radius_m)
-        EF_DECODE_WARHEAD_DOUBLE(damage_scalar)
-        EF_DECODE_WARHEAD_DOUBLE(explosive_mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(case_mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(gurney_constant_mps)
-        EF_DECODE_WARHEAD_DOUBLE(fragment_mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(fragment_count)
-        EF_DECODE_WARHEAD_DOUBLE(projection_radius_fraction)
-        EF_DECODE_WARHEAD_DOUBLE(projection_min_radius_m)
-        EF_DECODE_WARHEAD_DOUBLE(projection_max_radius_m)
-        EF_DECODE_WARHEAD_DOUBLE(projection_min_effect_scale)
-        EF_DECODE_WARHEAD_DOUBLE(projection_max_effect_scale)
-        EF_DECODE_WARHEAD_DOUBLE(projection_falloff_exponent)
+        EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_DECODE_WARHEAD_DOUBLE)
 #undef EF_DECODE_WARHEAD_DOUBLE
         candidate.warhead_profile.projection_max_projected_hitboxes =
             warhead.at("projection_max_projected_hitboxes").get<std::uint32_t>();
@@ -680,12 +693,10 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
             return false;
         }
         candidate.fuze_profile.type = fuze.at("type").get<std::string>();
-        if (!decode_f64_bits(fuze.at("trigger_radius_m"),
-                             &candidate.fuze_profile.trigger_radius_m) ||
-            !decode_f64_bits(fuze.at("delay_s"), &candidate.fuze_profile.delay_s) ||
-            !decode_f64_bits(fuze.at("reliability"), &candidate.fuze_profile.reliability)) {
-            return false;
-        }
+#define EF_DECODE_FUZE_DOUBLE(name)                                                                \
+    if (!decode_f64_bits(fuze.at(#name), &candidate.fuze_profile.name)) return false;
+        EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_DECODE_FUZE_DOUBLE)
+#undef EF_DECODE_FUZE_DOUBLE
         candidate.fuze_profile.trigger_logic = fuze.at("trigger_logic").get<std::string>();
         candidate.fuze_profile.coverage_profile = fuze.at("coverage_profile").get<std::string>();
         candidate.fuze_profile.synthetic = fuze.at("synthetic").get<bool>();
@@ -805,8 +816,7 @@ bool decode_component_damage(const nlohmann::json &encoded, ComponentDamageState
     const bool is_v2 = schema == "component-damage-state.v2";
     const bool is_v3 = schema == "component-damage-state.v3";
     if ((!is_v2 && !is_v3) ||
-        encoded.size() != (is_v3 ? encode_component_damage(ComponentDamageState{}).size()
-                                 : encode_component_damage(ComponentDamageState{}).size() - 1) ||
+        encoded.size() != (is_v3 ? kComponentDamageV3FieldCount : kComponentDamageV2FieldCount) ||
         (is_v3 ? !only_object_keys(
                      encoded, {"schema", "structural_topology_profile", "component_integrity",
                                "component_redundancy_group", "component_system",
@@ -927,37 +937,25 @@ nlohmann::json encode_damage_component(const DamageComponent &component) {
     for (const auto &vertex : component.geometry_vertices_m) {
         vertices.push_back({f64_bits(vertex[0]), f64_bits(vertex[1]), f64_bits(vertex[2])});
     }
-    return {
-        {"name", component.name},
-        {"system", component.system},
-        {"redundancy_group_id", component.redundancy_group_id},
+    nlohmann::json encoded{
         {"dependencies", std::move(dependencies)},
-        {"offset_x", f64_bits(component.offset_x)},
-        {"offset_y", f64_bits(component.offset_y)},
-        {"offset_z", f64_bits(component.offset_z)},
-        {"dim_l", f64_bits(component.dim_l)},
-        {"dim_w", f64_bits(component.dim_w)},
-        {"dim_h", f64_bits(component.dim_h)},
-        {"armor_mm", f64_bits(component.armor_mm)},
-        {"threshold_scale", f64_bits(component.threshold_scale)},
-        {"geometry_primitive", component.geometry_primitive},
-        {"geometry_source_ref", component.geometry_source_ref},
-        {"geometry_source_region_id", component.geometry_source_region_id},
-        {"geometry_surface_component_id", component.geometry_surface_component_id},
         {"geometry_axes", std::move(axes)},
         {"geometry_half_extents_m",
          {f64_bits(component.geometry_half_extents_m[0]),
           f64_bits(component.geometry_half_extents_m[1]),
           f64_bits(component.geometry_half_extents_m[2])}},
-        {"geometry_thin_axis", component.geometry_thin_axis},
-        {"geometry_nominal_thickness_m", f64_bits(component.geometry_nominal_thickness_m)},
         {"geometry_vertices_m", std::move(vertices)},
         {"mechanism_threshold_scales", encode_double_map(component.mechanism_threshold_scales)},
         {"failure_mode_weights", encode_double_map(component.failure_mode_weights)},
-        {"redundancy_group", f64_bits(component.redundancy_group)},
-        {"redundancy_weight", f64_bits(component.redundancy_weight)},
         {"critical", component.critical},
     };
+#define EF_ENCODE_DAMAGE_STRING(name) encoded[#name] = component.name;
+    EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(EF_ENCODE_DAMAGE_STRING)
+#undef EF_ENCODE_DAMAGE_STRING
+#define EF_ENCODE_DAMAGE_DOUBLE(name) encoded[#name] = f64_bits(component.name);
+    EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(EF_ENCODE_DAMAGE_DOUBLE)
+#undef EF_ENCODE_DAMAGE_DOUBLE
+    return encoded;
 }
 
 bool decode_triplet(const nlohmann::json &encoded, std::array<double, 3> *values) {
@@ -971,14 +969,14 @@ bool decode_triplet(const nlohmann::json &encoded, std::array<double, 3> *values
 
 bool decode_damage_component(const nlohmann::json &encoded, DamageComponent *component) {
     if (component == nullptr || !encoded.is_object() ||
-        encoded.size() != encode_damage_component(DamageComponent{}).size()) {
+        encoded.size() != kDamageComponentFieldCount) {
         return false;
     }
     DamageComponent candidate;
     try {
-        candidate.name = encoded.at("name").get<std::string>();
-        candidate.system = encoded.at("system").get<std::string>();
-        candidate.redundancy_group_id = encoded.at("redundancy_group_id").get<std::string>();
+#define EF_DECODE_DAMAGE_STRING(name) candidate.name = encoded.at(#name).get<std::string>();
+        EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(EF_DECODE_DAMAGE_STRING)
+#undef EF_DECODE_DAMAGE_STRING
         const auto &dependencies = encoded.at("dependencies");
         if (!dependencies.is_array()) {
             return false;
@@ -992,25 +990,8 @@ bool decode_damage_component(const nlohmann::json &encoded, DamageComponent *com
         }
 #define EF_DECODE_DAMAGE_DOUBLE(name)                                                              \
     if (!decode_f64_bits(encoded.at(#name), &candidate.name)) return false;
-        EF_DECODE_DAMAGE_DOUBLE(offset_x)
-        EF_DECODE_DAMAGE_DOUBLE(offset_y)
-        EF_DECODE_DAMAGE_DOUBLE(offset_z)
-        EF_DECODE_DAMAGE_DOUBLE(dim_l)
-        EF_DECODE_DAMAGE_DOUBLE(dim_w)
-        EF_DECODE_DAMAGE_DOUBLE(dim_h)
-        EF_DECODE_DAMAGE_DOUBLE(armor_mm)
-        EF_DECODE_DAMAGE_DOUBLE(threshold_scale)
-        EF_DECODE_DAMAGE_DOUBLE(geometry_nominal_thickness_m)
-        EF_DECODE_DAMAGE_DOUBLE(redundancy_group)
-        EF_DECODE_DAMAGE_DOUBLE(redundancy_weight)
+        EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(EF_DECODE_DAMAGE_DOUBLE)
 #undef EF_DECODE_DAMAGE_DOUBLE
-        candidate.geometry_primitive = encoded.at("geometry_primitive").get<std::string>();
-        candidate.geometry_source_ref = encoded.at("geometry_source_ref").get<std::string>();
-        candidate.geometry_source_region_id =
-            encoded.at("geometry_source_region_id").get<std::string>();
-        candidate.geometry_surface_component_id =
-            encoded.at("geometry_surface_component_id").get<std::string>();
-        candidate.geometry_thin_axis = encoded.at("geometry_thin_axis").get<std::string>();
         const auto &axes = encoded.at("geometry_axes");
         if (!axes.is_array() || axes.size() != candidate.geometry_axes.size()) {
             return false;
@@ -1137,8 +1118,7 @@ nlohmann::json encode_vulnerability_row(const AircraftVulnerabilityEvidenceRow &
 
 bool decode_vulnerability_row(const nlohmann::json &encoded,
                               AircraftVulnerabilityEvidenceRow *row) {
-    if (row == nullptr || !encoded.is_object() ||
-        encoded.size() != encode_vulnerability_row(AircraftVulnerabilityEvidenceRow{}).size()) {
+    if (row == nullptr || !encoded.is_object() || encoded.size() != kVulnerabilityRowFieldCount) {
         return false;
     }
     AircraftVulnerabilityEvidenceRow candidate;
@@ -1182,7 +1162,7 @@ bool decode_aircraft_vulnerability(const nlohmann::json &encoded,
                                    AircraftVulnerabilityProfile *profile) {
     if (profile == nullptr || !encoded.is_object() ||
         encoded.value("schema", "") != "aircraft-vulnerability.v2" ||
-        encoded.size() != encode_aircraft_vulnerability(AircraftVulnerabilityProfile{}).size()) {
+        encoded.size() != kAircraftVulnerabilityFieldCount) {
         return false;
     }
     AircraftVulnerabilityProfile candidate;
@@ -1500,6 +1480,10 @@ static bool identity_covers_serials(const nlohmann::json &document,
 std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_world");
+    return serialize_world_locked(kernel);
+}
+
+std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel) {
     if (kernel.execution_profile_ !=
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
         throw std::runtime_error("reference_physics.native_state_transfer_not_admitted");
@@ -1891,75 +1875,26 @@ static bool validate_component_payload(ecs_world_t *world, std::string_view comp
     return valid;
 }
 
-// ECS truth migration implementation: normalize_legacy_sensor_reflection
-// The historical Sensor meta table inserted a bool absent from the struct.
-// Its four serialized bools therefore contain enable/sea/bearing/padding.
-// Normalize that exact legacy shape before strict decoding; current RF shapes
-// must never accept the retired field as a way to bypass their schema.
-static bool normalize_legacy_sensor_reflection(nlohmann::json &sensor) {
-    if (!sensor.is_object() || !sensor.contains("enforce_radar_horizon")) return true;
-    for (const char *key :
-         {"enforce_radar_horizon", "enable_ducting", "sea_clutter_enabled", "bearing_only"}) {
-        if (!sensor.contains(key) || !sensor[key].is_boolean()) return false;
-    }
-    for (const char *key : {"rf_eirp_watts", "rf_frequency_mhz", "rf_bandwidth_mhz"}) {
-        if (sensor.contains(key)) return false;
-    }
-    const bool enable = sensor["enforce_radar_horizon"].get<bool>();
-    const bool sea = sensor["enable_ducting"].get<bool>();
-    const bool bearing = sensor["sea_clutter_enabled"].get<bool>();
-    sensor.erase("enforce_radar_horizon");
-    sensor["enable_ducting"] = enable;
-    sensor["sea_clutter_enabled"] = sea;
-    sensor["bearing_only"] = bearing;
-    return true;
-}
-
-// ECS truth migration implementation: normalize_legacy_ecs_sensors
-static bool normalize_legacy_ecs_sensors(nlohmann::json &document) {
-    for (auto &result : document.at("results")) {
-        if (!result.is_object() || !result.contains("components") ||
-            !result["components"].is_object()) {
-            return false;
-        }
-        auto &components = result["components"];
-        if (components.contains("Sensor") &&
-            !normalize_legacy_sensor_reflection(components["Sensor"])) {
-            return false;
-        }
-        if (components.contains("MountedSensors") && components["MountedSensors"].is_object() &&
-            components["MountedSensors"].contains("mounts") &&
-            components["MountedSensors"]["mounts"].is_array()) {
-            for (auto &mount : components["MountedSensors"]["mounts"]) {
-                if (mount.is_object() && mount.contains("sensor") &&
-                    !normalize_legacy_sensor_reflection(mount["sensor"])) {
-                    return false;
-                }
-            }
-        }
-    }
-    return true;
+bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
+                                          const std::vector<std::uint8_t> &payload) {
+    return restore_world(kernel, payload, WorldRestoreOptions{});
 }
 
 bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
-                                          const std::vector<std::uint8_t> &payload) {
+                                          const std::vector<std::uint8_t> &payload,
+                                          WorldRestoreOptions options) {
     if (kernel.execution_profile_ !=
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
         return false;
     }
     // Validate and stage the complete document before mutating the live ECS.
-    // A defensive pre-image lets the fault-injection edges below restore the
-    // exact source world if Flecs rejects a mutation after deletion/creation.
+    // Pre-image serialization is opt-in (WorldRestoreOptions::capture_rollback_preimage)
+    // and deferred until after read-only validation succeeds, avoiding 2x happy-path
+    // serialization overhead (#428).
     static thread_local bool rollback_in_progress = false;
-    const bool rollback_enabled = !rollback_in_progress;
+    const bool rollback_enabled = options.capture_rollback_preimage && !rollback_in_progress;
     std::vector<std::uint8_t> before_payload;
-    if (rollback_enabled) {
-        try {
-            before_payload = bytes(serialize_world(kernel));
-        } catch (...) {
-            return false;
-        }
-    }
+    bool captured_preimage = false;
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_world");
     const bool restored = [&]() {
@@ -1981,7 +1916,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
             !identity_covers_serials(document, restored_identity)) {
             return false;
         }
-        if (!normalize_legacy_ecs_sensors(document)) return false;
+        if (!legacy_snapshot_migrator::normalize_legacy_ecs_sensors(document)) return false;
         // Current producer bytes must contain the complete additive contract.
         // Missing N-1 members are materialized only by explicit generation admission.
         for (const auto &result : document.at("results")) {
@@ -2099,6 +2034,14 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                                                 decoded_value)) {
                     return false;
                 }
+            }
+        }
+        if (rollback_enabled) {
+            try {
+                before_payload = bytes(serialize_world_locked(kernel));
+                captured_preimage = true;
+            } catch (...) {
+                return false;
             }
         }
         kernel.ecs.delete_with<SimObject>();
@@ -2258,11 +2201,11 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         kernel.world_state_mutated_ = true;
         return true;
     }();
-    if (!restored && rollback_enabled) {
+    if (!restored && captured_preimage) {
         rollback_in_progress = true;
         lock.unlock();
         try {
-            (void)restore_world(kernel, before_payload);
+            (void)restore_world(kernel, before_payload, WorldRestoreOptions{false});
         } catch (...) {
             // Keep the original failure; the host will quarantine the owner
             // if the compensating restore cannot be proven.
@@ -2340,6 +2283,11 @@ std::string serialize_native_world_state(SimulationKernel &kernel) {
 bool restore_native_world_state(SimulationKernel &kernel,
                                 const std::vector<std::uint8_t> &payload) {
     return NativeWorldStateCodec::restore_world(kernel, payload);
+}
+
+bool restore_native_world_state(SimulationKernel &kernel, const std::vector<std::uint8_t> &payload,
+                                WorldRestoreOptions options) {
+    return NativeWorldStateCodec::restore_world(kernel, payload, options);
 }
 
 std::string serialize_native_rng_state(SimulationKernel &kernel) {
