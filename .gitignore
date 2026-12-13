@@ -53,6 +53,9 @@ _deps/
 # --- Git worktrees (local isolation workspaces) ---
 .worktrees/
 
+# --- Independent player-facing client checkout (separate repository) ---
+/echelon-battlespace/
+
 # --- OS Specific ---
 .DS_Store
 Thumbs.db
