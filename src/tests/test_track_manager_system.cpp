@@ -7,9 +7,11 @@
 
 #include "components/basic/common.h"
 #include "components/systems/comm.h"
+#include "components/systems/data_link.h"
 #include "components/systems/sensor.h"
 #include "components/systems/track_management.h"
 #include "systems/system_contribution_registry.h"
+#include "systems/systems/data_link_system.h"
 #include "systems/systems/track_manager_system.h"
 
 #include <doctest/doctest.h>
@@ -395,7 +397,7 @@ TEST_SUITE("track_manager_system") {
             CommPacket pkt{};
             pkt.type = CommMsgType::ReportTrack;
             pkt.entity_ref = red_target_b.id();
-            pkt.track_ref = tentative_local_id;
+            pkt.track_ref = 99999; // Distinct remote sender ID; fuses kinematically.
             pkt.location_x = 15.0;
             pkt.location_y = 10030.0;
             pkt.location_z = 0.0;
@@ -454,6 +456,186 @@ TEST_SUITE("track_manager_system") {
         CHECK(db->tentative_tracks[0].classification == TrackClass::Unknown);
         CHECK(db->tentative_tracks[0].id_state == TrackIdentificationState::PendingIFF);
         CHECK_FALSE(db->tentative_tracks[0].iff_known);
+    }
+
+    TEST_CASE("independent databases assigning identical local track IDs to distinct targets never "
+              "collide across DataLink or TrackManager") {
+        flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
+        register_track_manager_system(world);
+        register_data_link_system(world);
+
+        auto target_east = world.entity().set<Alliance>({Side::Red});
+        auto target_west = world.entity().set<Alliance>({Side::Red});
+
+        TrackDatabase kin_cfg{};
+        kin_cfg.kinematic_association_enabled = true;
+        kin_cfg.independent_iff_nctr_enabled = true;
+        kin_cfg.fusion_radius_m = 1000.0;
+        kin_cfg.next_local_track_id = 1;
+
+        Sensor sensor{};
+        sensor.confirm_hits_m = 1;
+        sensor.confirm_window_n = 1;
+        sensor.scan_period = 0.5;
+        sensor.track_memory_s = 10.0;
+
+        DataLink link{};
+        link.active = true;
+        link.network_id = 1;
+        link.max_range_km = 100.0;
+        link.max_reports_per_update = 8;
+        link.max_messages_per_update = 8;
+
+        auto sensor_a = world.entity()
+                            .set<Alliance>({Side::Blue})
+                            .set<Transform>({0.0, 0.0, 3000.0, 0.0, 0.0, 0.0})
+                            .set<ContactList>(ContactList{})
+                            .set<CommQueue>(CommQueue{})
+                            .set<DataLink>(link)
+                            .set<Sensor>(sensor)
+                            .set<TrackDatabase>(kin_cfg);
+        auto sensor_b = world.entity()
+                            .set<Alliance>({Side::Blue})
+                            .set<Transform>({1000.0, 0.0, 3000.0, 0.0, 0.0, 0.0})
+                            .set<ContactList>(ContactList{})
+                            .set<CommQueue>(CommQueue{})
+                            .set<DataLink>(link)
+                            .set<Sensor>(sensor)
+                            .set<TrackDatabase>(kin_cfg);
+
+        auto make_det = [](std::uint64_t truth_id, double range, double bearing, double ts) {
+            Detection d{};
+            d.target_id = truth_id;
+            d.range = range;
+            d.bearing = bearing;
+            d.elevation = 0.0;
+            d.signal_strength = 1.0;
+            d.sensor_type = static_cast<int>(SensorType::Radar);
+            d.local_sensor_hit = true;
+            d.timestamp = ts;
+            return d;
+        };
+
+        // Ticks 1..2 (t=0.5, 1.0): sensor_a opens then confirms East target (+15km) as local
+        // track_id=1; sensor_b independently opens then confirms West target (-15km) ALSO as local
+        // track_id=1. On Tick 2, DataLink must transmit both reports despite equal local IDs.
+        for (int step = 1; step <= 2; ++step) {
+            const double ts = 0.5 * static_cast<double>(step);
+            ContactList a_contacts{};
+            a_contacts.contacts.push_back(make_det(target_east.id(), 15000.0, 90.0, ts));
+            sensor_a.set<ContactList>(a_contacts);
+
+            ContactList b_contacts{};
+            b_contacts.contacts.push_back(make_det(target_west.id(), 15000.0, 270.0, ts));
+            sensor_b.set<ContactList>(b_contacts);
+
+            world.progress(0.5);
+        }
+
+        const auto *db_a = sensor_a.get<TrackDatabase>();
+        const auto *db_b = sensor_b.get<TrackDatabase>();
+        REQUIRE(db_a != nullptr);
+        REQUIRE(db_b != nullptr);
+        REQUIRE(db_a->tracks.size() == 1);
+        REQUIRE(db_b->tracks.size() == 1);
+        CHECK(db_a->tracks[0].track_id == 1);
+        CHECK(db_a->tracks[0].entity_id == 0);
+        CHECK(db_b->tracks[0].track_id == 1);
+        CHECK(db_b->tracks[0].entity_id == 0);
+        REQUIRE(sensor_a.get<DataLink>()->reports_sent_total == 1);
+        REQUIRE(sensor_b.get<DataLink>()->reports_sent_total == 1);
+
+        // Tick 3 (dt=0.2 < 0.5s TTL): TrackManager ingests each peer's ReportTrack(track_ref=1).
+        // Neither database may collide/overwrite its own local track_id=1; each must preserve its
+        // own local track AND open a distinct local track_id=2 for the peer's distant target.
+        sensor_a.set<ContactList>(ContactList{});
+        sensor_b.set<ContactList>(ContactList{});
+        world.progress(0.2);
+
+        REQUIRE(db_a->tracks.size() == 2);
+        REQUIRE(db_b->tracks.size() == 2);
+        CHECK(db_a->tracks[0].track_id == 1);
+        CHECK(db_a->tracks[1].track_id == 2);
+        CHECK(db_a->tracks[0].x > 10000.0);
+        CHECK(db_a->tracks[1].x < -10000.0);
+        CHECK(db_b->tracks[0].track_id == 1);
+        CHECK(db_b->tracks[1].track_id == 2);
+        CHECK(db_b->tracks[0].x < -10000.0);
+        CHECK(db_b->tracks[1].x > 10000.0);
+
+        // Co-located report with a completely different foreign track_ref fuses kinematically onto
+        // the matching local track rather than creating a duplicate.
+        {
+            CommQueue q{};
+            CommPacket colocated{};
+            colocated.type = CommMsgType::ReportTrack;
+            colocated.entity_ref = 0;
+            colocated.track_ref = 424242;
+            colocated.location_x = db_b->tracks[0].x + 25.0;
+            colocated.location_y = db_b->tracks[0].y;
+            colocated.location_z = db_b->tracks[0].z;
+            colocated.quality = 0.9;
+            colocated.status_code = static_cast<int>(TrackClass::Hostile);
+            colocated.timestamp = 1.2;
+            q.inbox.push_back(colocated);
+            sensor_b.set<CommQueue>(q);
+            world.progress(0.2);
+        }
+        CHECK(db_b->tracks.size() == 2);
+        CHECK(db_b->tracks[0].track_id == 1);
+        CHECK(db_b->tracks[0].classification == TrackClass::Hostile);
+
+        // Mixed-namespace guard: a legacy entity-keyed receiver holding track_id=1/entity_id=1
+        // at (0, 10000, 3000) receiving a local-namespace report (entity_ref=0, track_ref=1) for
+        // a distant target at (0, -20000, 3000) must NOT collide on numeric ID 1.
+        {
+            TrackDatabase legacy_db{};
+            legacy_db.kinematic_association_enabled = false;
+            legacy_db.fusion_radius_m = 1000.0;
+            SystemTrack existing_legacy{};
+            existing_legacy.entity_id = 1;
+            existing_legacy.track_id = 1;
+            existing_legacy.x = 0.0;
+            existing_legacy.y = 10000.0;
+            existing_legacy.z = 3000.0;
+            existing_legacy.status = TrackStatus::Confirmed;
+            existing_legacy.last_local_update_time = 1.4;
+            legacy_db.tracks.push_back(existing_legacy);
+
+            auto legacy_node = world.entity()
+                                   .set<Alliance>({Side::Blue})
+                                   .set<Transform>({0.0, 0.0, 3000.0, 0.0, 0.0, 0.0})
+                                   .set<ContactList>(ContactList{})
+                                   .set<CommQueue>(CommQueue{})
+                                   .set<Sensor>(sensor)
+                                   .set<TrackDatabase>(legacy_db);
+
+            CommQueue q{};
+            CommPacket foreign_local{};
+            foreign_local.type = CommMsgType::ReportTrack;
+            foreign_local.entity_ref = 0; // Local-namespace sender (no global entity_ref)
+            foreign_local.track_ref = 1;  // Collides numerically with existing_legacy.track_id
+            foreign_local.location_x = 0.0;
+            foreign_local.location_y = -20000.0;
+            foreign_local.location_z = 3000.0;
+            foreign_local.quality = 0.85;
+            foreign_local.status_code = static_cast<int>(TrackClass::Unknown);
+            foreign_local.timestamp = 1.4;
+            q.inbox.push_back(foreign_local);
+            legacy_node.set<CommQueue>(q);
+            world.progress(0.2);
+
+            const auto *after_legacy = legacy_node.get<TrackDatabase>();
+            REQUIRE(after_legacy != nullptr);
+            REQUIRE(after_legacy->tracks.size() == 2);
+            CHECK(after_legacy->tracks[0].entity_id == 1);
+            CHECK(after_legacy->tracks[0].track_id == 1);
+            CHECK(after_legacy->tracks[0].y == doctest::Approx(10000.0));
+            CHECK(after_legacy->tracks[1].entity_id == 0);
+            CHECK(after_legacy->tracks[1].track_id != after_legacy->tracks[0].track_id);
+            CHECK(after_legacy->tracks[1].y == doctest::Approx(-20000.0));
+        }
     }
 
 } // TEST_SUITE("track_manager_system")

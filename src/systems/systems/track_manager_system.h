@@ -182,16 +182,15 @@ inline void apply_local_contact_identification(SystemTrack &track, const Detecti
 
 inline bool report_matches_track(const SystemTrack &track, const CommPacket &msg,
                                  const TrackDatabase &db) {
-    if (db.kinematic_association_enabled) {
-        if (msg.track_ref != 0 && track.track_id == msg.track_ref) {
-            return true;
-        }
-        const double dx = track.x - msg.location_x;
-        const double dy = track.y - msg.location_y;
-        const double dz = track.z - msg.location_z;
-        return (dx * dx + dy * dy + dz * dz) <= db.fusion_radius_m * db.fusion_radius_m;
+    // Database-local track_ids (kinematic mode, or records/reports without a
+    // world-scoped entity_ref) are scoped per TrackDatabase and must never be
+    // compared numerically across databases; match kinematically instead.
+    if (db.kinematic_association_enabled || track.entity_id == 0 || msg.entity_ref == 0) {
+        return track_kinematically_matches_state(track, msg.location_x, msg.location_y,
+                                                 msg.location_z, db.fusion_radius_m);
     }
-    return track.entity_id == msg.entity_ref || track.track_id == msg.track_ref;
+    return track.entity_id == msg.entity_ref ||
+           (msg.track_ref != 0 && track.track_id == msg.track_ref);
 }
 
 inline void apply_report_identification(SystemTrack &track, const CommPacket &msg,
@@ -227,7 +226,7 @@ inline SystemTrack make_track_from_contact(const Detection &contact, const Trans
     const bool kinematic_mode = db && db->kinematic_association_enabled;
     const bool independent_id = db && db->independent_iff_nctr_enabled;
     if (kinematic_mode) {
-        track.track_id = db->next_local_track_id++;
+        track.track_id = allocate_unique_local_track_id(*db);
         track.entity_id = 0;
         track.provenance_entity_id = contact.target_id;
     } else {
@@ -281,9 +280,15 @@ inline SystemTrack make_track_from_report(const CommPacket &msg, const Transform
     const bool kinematic_mode = db && db->kinematic_association_enabled;
     const bool independent_id = db && db->independent_iff_nctr_enabled;
     if (kinematic_mode) {
-        track.track_id = db->next_local_track_id++;
+        track.track_id = allocate_unique_local_track_id(*db);
         track.entity_id = 0;
         track.provenance_entity_id = msg.entity_ref;
+    } else if (msg.entity_ref == 0 && db != nullptr) {
+        // Remote report from a database-local producer carries no global entity
+        // identity; allocate a unique local ID rather than importing the sender's ID.
+        track.entity_id = 0;
+        track.track_id = allocate_unique_local_track_id(*db);
+        track.provenance_entity_id = 0;
     } else {
         track.entity_id = msg.entity_ref;
         track.track_id = msg.track_ref != 0 ? msg.track_ref : msg.entity_ref;
