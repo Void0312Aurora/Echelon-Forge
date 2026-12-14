@@ -35,6 +35,38 @@ class IEnvironmentModel {
         double thermocline_loss_db = 0.0;
     };
 
+    // Shared semantic validation boundary reused by setters, settings codecs,
+    // and provider restore_settings() so deserialized state cannot bypass
+    // public configuration invariants.
+    [[nodiscard]] static bool is_valid_maritime_thermocline(double sonic_layer_depth_m,
+                                                            double thermocline_loss_db) noexcept {
+        return std::isfinite(sonic_layer_depth_m) && sonic_layer_depth_m > 0.0 &&
+               std::isfinite(thermocline_loss_db) && thermocline_loss_db >= 0.0;
+    }
+
+    [[nodiscard]] static bool is_valid_maritime_state(const MaritimeState &state) noexcept {
+        if (!std::isfinite(state.sea_state) || !std::isfinite(state.wave_heading_deg) ||
+            !std::isfinite(state.wave_period_s) || !std::isfinite(state.sonic_layer_depth_m) ||
+            !std::isfinite(state.thermocline_loss_db)) {
+            return false;
+        }
+        if (state.configured) {
+            if (state.sea_state < 0.0 || state.sea_state > 12.0 || state.wave_heading_deg < 0.0 ||
+                state.wave_heading_deg >= 360.0 || state.wave_period_s < 2.0) {
+                return false;
+            }
+        }
+        if (state.thermocline_configured) {
+            if (!is_valid_maritime_thermocline(state.sonic_layer_depth_m,
+                                               state.thermocline_loss_db)) {
+                return false;
+            }
+        } else if (state.sonic_layer_depth_m < 0.0 || state.thermocline_loss_db < 0.0) {
+            return false;
+        }
+        return true;
+    }
+
     // Bathymetry is an environment observation, not a naval movement or
     // grounding decision.  A valid segment observation reports the shallowest
     // water column along the proposed horizontal step in one declared vertical

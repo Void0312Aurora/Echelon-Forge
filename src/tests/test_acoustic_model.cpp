@@ -11,9 +11,11 @@
 #include "core/interfaces/environment_model.h"
 #include "systems/system_contribution_registry.h"
 
+#include <bit>
 #include <cmath>
 #include <doctest/doctest.h>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <vector>
 
@@ -331,6 +333,145 @@ TEST_CASE("default environment model and SimulationKernel configure, validate, c
     CHECK(restored_ms.thermocline_configured);
     CHECK(restored_ms.sonic_layer_depth_m == doctest::Approx(50.0));
     CHECK(restored_ms.thermocline_loss_db == doctest::Approx(11.5));
+
+    // Legacy 14-key environment payload (without thermocline keys) still restores cleanly with
+    // thermocline_configured=false while preserving sea-state override.
+    {
+        auto legacy_doc = nlohmann::json::parse(encoded);
+        auto &env_obj = legacy_doc.at("environment");
+        env_obj.erase("thermocline_configured");
+        env_obj.erase("sonic_layer_depth_m");
+        env_obj.erase("thermocline_loss_db");
+        const std::string legacy_str = legacy_doc.dump();
+        const std::vector<std::uint8_t> legacy_bytes(legacy_str.begin(), legacy_str.end());
+        SimulationKernel legacy_target;
+        legacy_target.reset(406);
+        legacy_target.set_maritime_thermocline(80.0, 14.0);
+        REQUIRE(runtime::contracts::restore_native_scenario_settings(legacy_target, legacy_bytes));
+        const auto legacy_ms = legacy_target.get_maritime_state();
+        CHECK(legacy_ms.configured);
+        CHECK(legacy_ms.sea_state == doctest::Approx(3.0));
+        CHECK_FALSE(legacy_ms.thermocline_configured);
+        CHECK(legacy_ms.sonic_layer_depth_m == doctest::Approx(0.0));
+        CHECK(legacy_ms.thermocline_loss_db == doctest::Approx(0.0));
+    }
+
+    // Semantically invalid serialized maritime/thermocline settings MUST be rejected without
+    // mutating existing target state (R2-01).
+    {
+        auto encode_f64_hex = [](double value) {
+            constexpr char hex[] = "0123456789abcdef";
+            std::uint64_t bits = std::bit_cast<std::uint64_t>(value);
+            std::string out(16, '0');
+            for (std::size_t idx = 0; idx < out.size(); ++idx) {
+                out[out.size() - idx - 1] = hex[bits & 0xfU];
+                bits >>= 4U;
+            }
+            return out;
+        };
+
+        SimulationKernel protected_target;
+        protected_target.reset(407);
+        protected_target.set_maritime_state(2.0, 90.0, 6.0);
+        protected_target.set_maritime_thermocline(75.0, 12.5);
+
+        const auto base_doc = nlohmann::json::parse(encoded);
+        const std::vector<std::pair<std::string, nlohmann::json>> invalid_cases = {
+            {"zero_depth",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["sonic_layer_depth_m"] = encode_f64_hex(0.0);
+                 return d;
+             }()},
+            {"negative_depth",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["sonic_layer_depth_m"] = encode_f64_hex(-15.0);
+                 return d;
+             }()},
+            {"nan_depth",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["sonic_layer_depth_m"] =
+                     encode_f64_hex(std::numeric_limits<double>::quiet_NaN());
+                 return d;
+             }()},
+            {"inf_loss",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["thermocline_loss_db"] =
+                     encode_f64_hex(std::numeric_limits<double>::infinity());
+                 return d;
+             }()},
+            {"negative_loss",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["thermocline_loss_db"] = encode_f64_hex(-1.0);
+                 return d;
+             }()},
+            {"unconfigured_negative_depth",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["thermocline_configured"] = false;
+                 d["environment"]["sonic_layer_depth_m"] = encode_f64_hex(-5.0);
+                 return d;
+             }()},
+            {"sea_state_out_of_range",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["sea_state"] = encode_f64_hex(13.0);
+                 return d;
+             }()},
+            {"wave_period_below_min",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["wave_period_s"] = encode_f64_hex(1.0);
+                 return d;
+             }()},
+            {"wave_heading_out_of_range",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["wave_heading_deg"] = encode_f64_hex(360.0);
+                 return d;
+             }()},
+            {"nan_sea_state",
+             [&] {
+                 auto d = base_doc;
+                 d["environment"]["maritime_configured"] = false;
+                 d["environment"]["sea_state"] =
+                     encode_f64_hex(std::numeric_limits<double>::quiet_NaN());
+                 return d;
+             }()},
+        };
+
+        for (const auto &[label, bad_doc] : invalid_cases) {
+            CAPTURE(label);
+            const std::string bad_str = bad_doc.dump();
+            const std::vector<std::uint8_t> bad_bytes(bad_str.begin(), bad_str.end());
+            CHECK_FALSE(
+                runtime::contracts::restore_native_scenario_settings(protected_target, bad_bytes));
+            const auto unchanged = protected_target.get_maritime_state();
+            CHECK(unchanged.configured);
+            CHECK(unchanged.sea_state == doctest::Approx(2.0));
+            CHECK(unchanged.wave_heading_deg == doctest::Approx(90.0));
+            CHECK(unchanged.wave_period_s == doctest::Approx(6.0));
+            CHECK(unchanged.thermocline_configured);
+            CHECK(unchanged.sonic_layer_depth_m == doctest::Approx(75.0));
+            CHECK(unchanged.thermocline_loss_db == doctest::Approx(12.5));
+        }
+
+        // Direct provider restore_settings() enforces the same validation boundary atomically.
+        IEnvironmentModel::Settings exported{};
+        REQUIRE(default_env->export_settings(&exported));
+        IEnvironmentModel::Settings invalid_direct = exported;
+        invalid_direct.maritime_state.thermocline_configured = true;
+        invalid_direct.maritime_state.sonic_layer_depth_m = -20.0;
+        CHECK_FALSE(default_env->restore_settings(invalid_direct));
+        const auto env_after = default_env->get_maritime_state();
+        CHECK(env_after.thermocline_configured);
+        CHECK(env_after.sonic_layer_depth_m == doctest::Approx(50.0));
+        CHECK(env_after.thermocline_loss_db == doctest::Approx(11.5));
+    }
 
     // clear_maritime_thermocline preserves sea-state; clear_maritime_state clears both.
     kernel.clear_maritime_thermocline();

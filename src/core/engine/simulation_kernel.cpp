@@ -600,8 +600,8 @@ void SimulationKernel::set_maritime_state(double sea_state, double wave_heading_
 
 void SimulationKernel::set_maritime_thermocline(double sonic_layer_depth_m,
                                                 double thermocline_loss_db) {
-    if (!std::isfinite(sonic_layer_depth_m) || sonic_layer_depth_m <= 0.0 ||
-        !std::isfinite(thermocline_loss_db) || thermocline_loss_db < 0.0) {
+    if (!IEnvironmentModel::is_valid_maritime_thermocline(sonic_layer_depth_m,
+                                                          thermocline_loss_db)) {
         throw std::invalid_argument(
             "set_maritime_thermocline requires finite sonic_layer_depth_m > 0 and "
             "thermocline_loss_db >= 0");
