@@ -36,6 +36,7 @@
 #include "components/systems/track_management.h"
 
 #include "systems/combat/damage_system_air.h"
+#include "core/interfaces/effects_model.h"
 #include "systems/combat/damage_system_common.h"
 #include "systems/combat/damage_system_naval.h"
 #include "systems/combat/guidance_system.h"

@@ -270,7 +270,9 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/world_batch_runtime.cpp
     src/core/engine/default_executable_composition_graph.cpp
     src/core/engine/system_contribution_registry.cpp
+    src/systems/combat/damage_system_common.cpp
     src/systems/systems/data_link_system.cpp
+    src/systems/systems/track_manager_system.cpp
     src/systems/physics/reference_physics_systems.cpp
     src/core/engine/state_transfer_component_reflection.cpp
     src/core/engine/native_world_state_codec.cpp

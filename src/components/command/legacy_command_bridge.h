@@ -31,20 +31,6 @@ struct ResolvedCompatibilityMessageCommand {
     std::uint64_t arg = 0;
 };
 
-inline double resolved_compatibility_damage_evasion(const ActionCommand *legacy_action) {
-    const ActionCommand *action = active_legacy_action_command(legacy_action);
-    if (!action) {
-        return 0.0;
-    }
-    return std::clamp(std::abs(action->turn_rate_cmd), 0.0, 1.0);
-}
-
-template <typename EntityT>
-    requires(!std::is_pointer_v<std::remove_reference_t<EntityT>>)
-inline double resolved_compatibility_damage_evasion(const EntityT &entity) {
-    return resolved_compatibility_damage_evasion(entity.template get<ActionCommand>());
-}
-
 inline ResolvedCompatibilityCountermeasureCommand
 resolve_compatibility_countermeasure_command(const PilotAction *pilot,
                                              const ActionCommand *legacy_action) {
