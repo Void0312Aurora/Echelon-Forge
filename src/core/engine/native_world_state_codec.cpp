@@ -11,6 +11,8 @@
 #include "components/domains/air/combat/damage_air.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
+#include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/contracts/runtime_composition_projection_contract.h"
 
 #include <flecs/addons/json.h>
 #include <nlohmann/json.hpp>
@@ -1053,6 +1055,12 @@ nlohmann::json encode_hitbox_config(const HitboxConfig &config) {
     return {{"schema", "hitbox-config.v2"}, {"hitboxes", std::move(hitboxes)}};
 }
 
+std::string hitbox_config_content_sha256(const HitboxConfig &config) {
+    nlohmann::json canonical = encode_hitbox_config(config);
+    canonical["structural_topology_profile"] = config.structural_topology_profile;
+    return runtime::projection_contracts::canonical_sha256_hex(canonical.dump());
+}
+
 bool decode_hitbox_config(const nlohmann::json &encoded, HitboxConfig *config) {
     if (config == nullptr || !encoded.is_object() ||
         encoded.value("schema", "") != "hitbox-config.v2" || encoded.size() != 2) {
@@ -1747,8 +1755,10 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                     if (!ref->catalog_unit_name.empty() && factory != nullptr &&
                         factory->resolve_catalog_hitbox_config(ref->catalog_unit_name).get() ==
                             ref->config.get()) {
-                        component_value = {{"schema", "catalog-ref.v1"},
-                                           {"unit_name", ref->catalog_unit_name}};
+                        component_value = {
+                            {"schema", "catalog-ref.v1"},
+                            {"unit_name", ref->catalog_unit_name},
+                            {"content_sha256", hitbox_config_content_sha256(*ref->config)}};
                     } else {
                         component_value = {{"schema", "inline-override.v1"},
                                            {"payload", encode_hitbox_config(*ref->config)}};
@@ -1778,8 +1788,12 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                     if (!ref->catalog_unit_name.empty() && factory != nullptr &&
                         factory->resolve_catalog_aircraft_vulnerability(ref->catalog_unit_name)
                                 .get() == ref->profile.get()) {
-                        component_value = {{"schema", "catalog-ref.v1"},
-                                           {"unit_name", ref->catalog_unit_name}};
+                        component_value = {
+                            {"schema", "catalog-ref.v1"},
+                            {"unit_name", ref->catalog_unit_name},
+                            {"content_sha256",
+                             runtime::projection_contracts::canonical_sha256_hex(
+                                 encode_aircraft_vulnerability(*ref->profile).dump())}};
                     } else {
                         component_value = {
                             {"schema", "inline-override.v1"},
@@ -1850,14 +1864,21 @@ static bool decode_hitbox_config_ref(const nlohmann::json &decoded_value,
         }
         const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
         if (schema == "catalog-ref.v1") {
-            if (decoded_value.size() != 2 || !decoded_value.contains("unit_name") ||
-                !decoded_value.at("unit_name").is_string() || unit_factory == nullptr) {
+            if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+                !decoded_value.at("unit_name").is_string() ||
+                !decoded_value.contains("content_sha256") ||
+                !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
                 return false;
             }
             const std::string &unit_name =
                 decoded_value.at("unit_name").get_ref<const std::string &>();
+            const std::string &expected_sha256 =
+                decoded_value.at("content_sha256").get_ref<const std::string &>();
+            if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+                return false;
+            }
             auto shared = unit_factory->resolve_catalog_hitbox_config(unit_name);
-            if (!shared) {
+            if (!shared || hitbox_config_content_sha256(*shared) != expected_sha256) {
                 return false;
             }
             *out = HitboxConfigRef{unit_name, std::move(shared)};
@@ -1891,14 +1912,22 @@ static bool decode_aircraft_vulnerability_ref(const nlohmann::json &decoded_valu
         }
         const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
         if (schema == "catalog-ref.v1") {
-            if (decoded_value.size() != 2 || !decoded_value.contains("unit_name") ||
-                !decoded_value.at("unit_name").is_string() || unit_factory == nullptr) {
+            if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+                !decoded_value.at("unit_name").is_string() ||
+                !decoded_value.contains("content_sha256") ||
+                !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
                 return false;
             }
             const std::string &unit_name =
                 decoded_value.at("unit_name").get_ref<const std::string &>();
+            const std::string &expected_sha256 =
+                decoded_value.at("content_sha256").get_ref<const std::string &>();
+            if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+                return false;
+            }
             auto shared = unit_factory->resolve_catalog_aircraft_vulnerability(unit_name);
-            if (!shared) {
+            if (!shared || runtime::projection_contracts::canonical_sha256_hex(
+                               encode_aircraft_vulnerability(*shared).dump()) != expected_sha256) {
                 return false;
             }
             *out = AircraftVulnerabilityProfileRef{unit_name, std::move(shared)};
