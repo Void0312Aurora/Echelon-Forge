@@ -12,6 +12,16 @@ enum class JammingType {
     DeceptionDRFM // False targets
 };
 
+// Explicit jammer bandwidth monotonicity contract (#410):
+// - LegacyCoverageFraction (0, default): preserves the legacy 2 GHz coverage
+//   baseline where narrower bandwidth reduces coverage fraction (bw / 2000 MHz).
+// - FixedTotalPowerPSD (1): fixed total ERP spread over bandwidth_mhz so wider
+//   bandwidth dilutes power spectral density (consistent with RF overlap mode).
+enum class JammerBandwidthMode : int {
+    LegacyCoverageFraction = 0,
+    FixedTotalPowerPSD = 1,
+};
+
 struct Jammer {
     bool is_active;         // Is transmitting
     double power_watts;     // Effective Radiated Power (ERP)
@@ -36,6 +46,11 @@ struct Jammer {
     double cooldown_s = 0.0;
     double transmit_elapsed_s = 0.0;
     double cooldown_until_time_s = -1.0;
+    // Bandwidth monotonicity contract for non-RF jammer definitions.
+    JammerBandwidthMode bandwidth_mode = JammerBandwidthMode::LegacyCoverageFraction;
+    // Opt-in escort / stand-off jamming (SOJ) protection cone half-angle around
+    // the radar-to-jammer LOS (deg). Zero restricts jamming to self-protection.
+    double escort_cone_half_angle_deg = 0.0;
 };
 
 inline bool jammer_installed(const Jammer &jammer) {
@@ -178,6 +193,13 @@ struct Countermeasures {
     double flare_ir_intensity = 0.0; // Flare IR intensity (sensor-model relative IR units)
     double chaff_lifetime_s = 0.0;
     double flare_lifetime_s = 0.0;
+    // Optional decoy kinematics parameters (#388). Zero preserves the legacy
+    // constant-velocity trajectory; positive values enable aerodynamic drag,
+    // wind drift (chaff), and gravity drop (flares).
+    double chaff_drag_coeff_per_s = 0.0;
+    double chaff_wind_coupling = 0.0;
+    double flare_drag_coeff_per_s = 0.0;
+    double flare_gravity_mps2 = 0.0;
 };
 
 // Historical engineering defaults for expendables, used when the EW suite data
@@ -203,6 +225,10 @@ struct Decoy {
     std::uint64_t owner_id = 0;
     double release_time_s = -1.0;
     double signature = 0.0;
+    // Optional decoy kinematics (#388); all zero preserves legacy constant-velocity motion.
+    double drag_coeff_per_s = 0.0;
+    double wind_coupling = 0.0;
+    double gravity_mps2 = 0.0;
 };
 
 // A release is admissible when the dispenser has never fired (negative stamp)
@@ -274,7 +300,12 @@ struct RCSProfile {
     double frontal_rcs;
     double side_rcs;
     double rear_rcs;
-    // Simple interpolation will happen in SensorModel
+    // Optional dorsal/ventral RCS overrides (m^2) for elevation interpolation (#388).
+    // Zero derives the pole RCS smoothly from horizontal aspects.
+    double dorsal_rcs = 0.0;
+    double ventral_rcs = 0.0;
+    // When true, preserves the legacy 3-band (+/-45/135 deg) step approximation.
+    bool use_legacy_step_bands = false;
 };
 
 struct Lifetime {
