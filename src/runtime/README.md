@@ -63,6 +63,13 @@ owner and schema exist.
 
 New mainline capabilities should first take the form of a facade request/result, then be bound by Python or other interface layers. Do not let external callers continue to expand their direct dependency on `WorldBatchRuntime` or `SimulationKernel`.
 
+## WorldBatchRuntime Fault Isolation Boundary (#429)
+
+- **Fail-closed batch fence:** Maintained batch entry points (`step_batch`, `step_worlds`, batch command/observation queries, `composition_diagnostics`) remain fail-closed whenever any world in the generation is unhealthy; partial batch continuation is never implicit.
+- **Explicit per-world inspection and recovery:** Callers may inspect `world_healthy(i)` / `world_failure_reason(i)`, advance unaffected healthy siblings explicitly through `step_world_isolated(i)`, and recover failed worlds individually via `reset_world(i, seed)` (restoring batch health once all worlds recover and no global dispatch failure is active).
+- **Deterministic concurrent bookkeeping:** Parallel worker step failures are captured into independently addressable per-world slots and aggregated serially after worker join in ascending world-index order; `batch_failure_reason()` deterministically selects the lowest-index failing world unless a global dispatch error occurred.
+- **Terminal native-pipeline fence:** Any world with an unfinished native Flecs callback/pipeline (`has_unfinished_native_pipeline()`) remains terminal for both `reset_world()` and `reset_batch()` (`batch_requires_host_recreate() == true`) and requires host process recreation.
+
 ## Compatibility Shell Sunset Inventory (#429)
 
 Remaining runtime compatibility shells tracked for staged retirement:

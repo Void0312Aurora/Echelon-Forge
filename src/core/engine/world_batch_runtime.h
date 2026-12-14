@@ -63,14 +63,24 @@ class WorldBatchRuntime {
     size_t worker_threads() const noexcept { return worker_threads_; }
     size_t effective_worker_threads() const noexcept;
 
-    // A state-mutating batch failure fail-closes this runtime generation. Raw
-    // quarantine access remains available for diagnostics, but maintained batch
-    // operations reject retries until reset_batch completes successfully. An
-    // unfinished native pipeline requires host process recreation instead.
+    // A state-mutating batch or world failure fail-closes maintained batch entry
+    // points for this runtime generation; partial batch continuation is never
+    // implicit. Raw quarantine access remains available for diagnostics.
+    // Callers may either recover the entire generation via reset_batch, or
+    // recover failed worlds individually via reset_world (restoring batch health
+    // once all failed worlds recover and no global dispatch fault is active).
+    // While a sibling world is failed-closed, healthy worlds remain explicitly
+    // runnable only through step_world_isolated(). An unfinished native pipeline
+    // remains terminal for both reset_world and reset_batch and requires host
+    // process recreation instead.
     [[nodiscard]] bool batch_healthy() const noexcept { return batch_healthy_; }
     [[nodiscard]] std::string batch_failure_reason() const;
-    // Per-world fault isolation (#429): inspect and recover individual worlds
-    // without poisoning or resetting healthy sibling worlds.
+    // Per-world fault isolation (#429): inspect failed worlds, explicitly step
+    // healthy siblings without implicit batch continuation, and recover
+    // individual worlds without resetting healthy siblings. Concurrent worker
+    // failures are captured per world and aggregated serially after worker join
+    // in ascending world-index order; batch_failure_reason() deterministically
+    // selects the lowest-index failing world unless a global dispatch error occurred.
     [[nodiscard]] bool world_healthy(size_t index) const;
     [[nodiscard]] std::string world_failure_reason(size_t index) const;
     void reset_world(size_t index, uint32_t seed = 42);
@@ -189,6 +199,8 @@ class WorldBatchRuntime {
     void ensure_world_healthy(size_t index) const;
     void record_batch_failure(std::exception_ptr failure) const noexcept;
     void record_world_failure(size_t index, std::exception_ptr failure) const noexcept;
+    void finalize_world_step_batch(std::vector<std::exception_ptr> &worker_failures,
+                                   std::exception_ptr dispatch_failure) const;
     void refresh_batch_health_from_worlds() const noexcept;
     size_t resolve_worker_threads(size_t task_count) const noexcept;
     static InstrumentState safe_get_instrument_state(const SimulationKernel &world,
@@ -207,7 +219,10 @@ class WorldBatchRuntime {
     mutable bool batch_healthy_ = true;
     mutable bool global_batch_failure_ = false;
     mutable std::exception_ptr batch_failure_;
-    mutable std::vector<bool> world_healthy_;
+    // Byte-addressed health flags (never std::vector<bool>) to guarantee
+    // independently addressable per-world slots; mutated only on the caller
+    // thread after workers join.
+    mutable std::vector<std::uint8_t> world_healthy_;
     mutable std::vector<std::exception_ptr> world_failures_;
     std::uint64_t batch_generation_ = 1;
 };
