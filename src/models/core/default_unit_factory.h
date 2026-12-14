@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <unordered_set>
 #include <unordered_map>
@@ -828,11 +829,14 @@ class DefaultUnitFactory : public IUnitFactory {
             return false;
         }
 
-        for (const auto &def : loaded) {
-            only_builtin_definitions_ = false;
-            definitions_[def.name] = def;
-            shared_hitbox_configs_.erase(def.name);
-            shared_aircraft_vulnerabilities_.erase(def.name);
+        {
+            std::lock_guard<std::mutex> lock(shared_profile_mutex_);
+            for (const auto &def : loaded) {
+                only_builtin_definitions_ = false;
+                definitions_[def.name] = def;
+                shared_hitbox_configs_.erase(def.name);
+                shared_aircraft_vulnerabilities_.erase(def.name);
+            }
         }
         return true;
     }
@@ -842,6 +846,24 @@ class DefaultUnitFactory : public IUnitFactory {
         // default profile. Do not silently clone a selected mechanism world
         // into that default factory or omit its model state.
         return only_builtin_definitions_ && !reference_physics_enabled_;
+    }
+
+    std::shared_ptr<const HitboxConfig>
+    resolve_catalog_hitbox_config(const std::string &unit_name) const override {
+        auto it = definitions_.find(unit_name);
+        if (it == definitions_.end()) {
+            return nullptr;
+        }
+        return resolve_shared_hitbox_config(it->second);
+    }
+
+    std::shared_ptr<const AircraftVulnerabilityProfile>
+    resolve_catalog_aircraft_vulnerability(const std::string &unit_name) const override {
+        auto it = definitions_.find(unit_name);
+        if (it == definitions_.end()) {
+            return nullptr;
+        }
+        return resolve_shared_aircraft_vulnerability(it->second);
     }
 
   private:
@@ -914,17 +936,21 @@ class DefaultUnitFactory : public IUnitFactory {
     }
 
     std::unordered_map<std::string, UnitDefinition> definitions_;
-    std::unordered_map<std::string, std::shared_ptr<const HitboxConfig>> shared_hitbox_configs_;
-    std::unordered_map<std::string, std::shared_ptr<const AircraftVulnerabilityProfile>>
+    mutable std::mutex shared_profile_mutex_;
+    mutable std::unordered_map<std::string, std::shared_ptr<const HitboxConfig>>
+        shared_hitbox_configs_;
+    mutable std::unordered_map<std::string, std::shared_ptr<const AircraftVulnerabilityProfile>>
         shared_aircraft_vulnerabilities_;
-    std::shared_ptr<const HitboxConfig> shared_ground_bootstrap_hitbox_;
+    mutable std::shared_ptr<const HitboxConfig> shared_ground_bootstrap_hitbox_;
     bool only_builtin_definitions_ = true;
     const bool reference_physics_enabled_ = false;
 
-    std::shared_ptr<const HitboxConfig> resolve_shared_hitbox_config(const UnitDefinition &def) {
+    std::shared_ptr<const HitboxConfig>
+    resolve_shared_hitbox_config(const UnitDefinition &def) const {
         if (def.shared_damage_model) {
             return def.shared_damage_model;
         }
+        std::lock_guard<std::mutex> lock(shared_profile_mutex_);
         auto it = shared_hitbox_configs_.find(def.name);
         if (it != shared_hitbox_configs_.end() && it->second) {
             return it->second;
@@ -962,13 +988,14 @@ class DefaultUnitFactory : public IUnitFactory {
     }
 
     std::shared_ptr<const AircraftVulnerabilityProfile>
-    resolve_shared_aircraft_vulnerability(const UnitDefinition &def) {
+    resolve_shared_aircraft_vulnerability(const UnitDefinition &def) const {
         if (!def.has_aircraft_vulnerability) {
             return nullptr;
         }
         if (def.shared_aircraft_vulnerability) {
             return def.shared_aircraft_vulnerability;
         }
+        std::lock_guard<std::mutex> lock(shared_profile_mutex_);
         auto it = shared_aircraft_vulnerabilities_.find(def.name);
         if (it != shared_aircraft_vulnerabilities_.end() && it->second) {
             return it->second;
@@ -1769,9 +1796,9 @@ class DefaultUnitFactory : public IUnitFactory {
         // to catalog-owned immutable HitboxConfig / AircraftVulnerabilityProfile (#427).
         if (!def.damage_model.hitboxes.empty()) {
             const auto shared_hitboxes = resolve_shared_hitbox_config(def);
-            e.set<HitboxConfigRef>({shared_hitboxes});
+            e.set<HitboxConfigRef>({def.name, shared_hitboxes});
             if (const auto shared_vuln = resolve_shared_aircraft_vulnerability(def)) {
-                e.set<AircraftVulnerabilityProfileRef>({shared_vuln});
+                e.set<AircraftVulnerabilityProfileRef>({def.name, shared_vuln});
             }
 
             SystemHealth initial_health;
@@ -1825,9 +1852,9 @@ class DefaultUnitFactory : public IUnitFactory {
         } else if (def.airframe.length_m > 0.0) {
             // Procedural Generation (cached per definition name in factory)
             const auto shared_hitboxes = resolve_shared_hitbox_config(def);
-            e.set<HitboxConfigRef>({shared_hitboxes});
+            e.set<HitboxConfigRef>({def.name, shared_hitboxes});
             if (const auto shared_vuln = resolve_shared_aircraft_vulnerability(def)) {
-                e.set<AircraftVulnerabilityProfileRef>({shared_vuln});
+                e.set<AircraftVulnerabilityProfileRef>({def.name, shared_vuln});
             }
 
             SystemHealth initial_health;
@@ -1844,7 +1871,7 @@ class DefaultUnitFactory : public IUnitFactory {
         } else if (def.type == UnitType::Ground) {
             // Ground bootstrap: reach the shared structured damage path via a
             // single shared immutable whole-body hitbox handle.
-            e.set<HitboxConfigRef>({resolve_shared_hitbox_config(def)});
+            e.set<HitboxConfigRef>({def.name, resolve_shared_hitbox_config(def)});
 
             SystemHealth initial_health;
             initial_health.set_system_health("structure", 1.0);
@@ -1947,7 +1974,7 @@ class DefaultUnitFactory : public IUnitFactory {
         }
     }
 
-    HitboxConfig generate_default_hitboxes(const Airframe &af) {
+    HitboxConfig generate_default_hitboxes(const Airframe &af) const {
         HitboxConfig config;
 
         // Basic Dimensions

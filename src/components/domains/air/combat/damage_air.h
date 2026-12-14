@@ -113,10 +113,13 @@ aircraft_vulnerability_deterministic_fuze_authority(const AircraftVulnerabilityP
 }
 
 // Lightweight read-only handle to a catalog-owned immutable
-// AircraftVulnerabilityProfile (#427). Eliminates per-entity copies of
-// provenance/validation strings and evidence rows while preserving per-entity
-// inline AircraftVulnerabilityProfile overrides.
+// AircraftVulnerabilityProfile (#427). `catalog_unit_name` names the owning
+// unit definition in IUnitFactory so snapshots serialize only the catalog
+// identity (`catalog-ref.v1`) and restore rebinds entities to the factory's
+// shared immutable instance without replicating provenance/evidence payloads.
+// Per-entity inline AircraftVulnerabilityProfile overrides take precedence.
 struct AircraftVulnerabilityProfileRef {
+    std::string catalog_unit_name{};
     std::shared_ptr<const AircraftVulnerabilityProfile> profile;
 };
 

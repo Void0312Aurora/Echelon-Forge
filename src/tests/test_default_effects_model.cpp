@@ -1,6 +1,7 @@
 #include "core/engine/simulation_kernel.h"
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -432,19 +433,103 @@ TEST_SUITE("default_effects_model") {
 
             // Per-entity inline override supersedes only the overridden entity.
             HitboxConfig custom_box = *resolve_hitbox_config(f16_a);
+            REQUIRE_FALSE(custom_box.hitboxes.empty());
+            custom_box.hitboxes[0].armor_mm = 777.0;
             custom_box.structural_topology_profile = "custom_override_profile";
             f16_a.set<HitboxConfig>(custom_box);
             CHECK(resolve_hitbox_config(f16_a)->structural_topology_profile ==
                   "custom_override_profile");
+            CHECK(resolve_hitbox_config(f16_a)->hitboxes[0].armor_mm == doctest::Approx(777.0));
             CHECK(resolve_hitbox_config(f16_b)->structural_topology_profile !=
                   "custom_override_profile");
+            CHECK(resolve_hitbox_config(f16_b)->hitboxes[0].armor_mm != doctest::Approx(777.0));
         }
 
-        // Snapshot/restore round-trip preserves shared-handle and overridden entities cleanly.
+        // Snapshot/restore round-trip serializes catalog-ref.v1 identities (without duplicating
+        // hitbox/provenance payloads per entity) and rebinds restored entities to the target
+        // factory's shared immutable definitions.
         const std::string snapshot = runtime::contracts::serialize_native_world_state(kernel);
         REQUIRE_FALSE(snapshot.empty());
+        const auto snapshot_json = nlohmann::json::parse(snapshot);
+        int catalog_hitbox_refs = 0;
+        int catalog_vuln_refs = 0;
+        for (const auto &res : snapshot_json.at("results")) {
+            const auto &comps = res.at("components");
+            if (comps.contains("HitboxConfigRef")) {
+                const auto &href = comps.at("HitboxConfigRef");
+                CHECK(href.at("schema") == "catalog-ref.v1");
+                CHECK(href.at("unit_name") == "F-16C_Block50");
+                CHECK_FALSE(href.contains("hitboxes"));
+                ++catalog_hitbox_refs;
+            }
+            if (comps.contains("AircraftVulnerabilityProfileRef")) {
+                const auto &vref = comps.at("AircraftVulnerabilityProfileRef");
+                CHECK(vref.at("schema") == "catalog-ref.v1");
+                CHECK(vref.at("unit_name") == "F-16C_Block50");
+                CHECK_FALSE(vref.contains("provenance"));
+                ++catalog_vuln_refs;
+            }
+        }
+        CHECK(catalog_hitbox_refs == 2);
+        CHECK(catalog_vuln_refs == 2);
+
+        SimulationKernel restored;
+        restored.reset(428);
+        REQUIRE(restored.load_database(resolve_database_path()));
         const std::vector<std::uint8_t> bytes(snapshot.begin(), snapshot.end());
-        CHECK(runtime::contracts::restore_native_world_state(kernel, bytes));
+        REQUIRE(runtime::contracts::restore_native_world_state(restored, bytes));
+
+        // Spawn a fresh F-16 on the restored kernel and verify restored entities share the
+        // EXACT same catalog-owned pointers as the freshly spawned unit.
+        const auto fresh_c = restored.spawn_unit(Side::Blue, "F-16C_Block50", 0.0, 2000.0, 5000.0,
+                                                 0.0, 0.0, 0.0, 0.0, 220.0, 0.0);
+        REQUIRE(fresh_c.is_valid());
+        {
+            auto lease = restored.acquire_world_lease();
+            const auto fresh_e = lease.world().entity(fresh_c.id());
+            const auto *fresh_hb = resolve_hitbox_config(fresh_e);
+            const auto *fresh_vuln = resolve_aircraft_vulnerability_profile(fresh_e);
+            REQUIRE(fresh_hb != nullptr);
+            REQUIRE(fresh_vuln != nullptr);
+
+            int shared_hb_matches = 0;
+            int shared_vuln_matches = 0;
+            int override_hb_matches = 0;
+            lease.world().each([&](flecs::entity e, const HitboxConfigRef &href) {
+                if (e.id() == fresh_c.id()) {
+                    return;
+                }
+                CHECK(href.catalog_unit_name == "F-16C_Block50");
+                CHECK(href.config.get() == fresh_hb);
+                if (const auto *inline_hb = e.get<HitboxConfig>()) {
+                    REQUIRE_FALSE(inline_hb->hitboxes.empty());
+                    CHECK(inline_hb->hitboxes[0].armor_mm == doctest::Approx(777.0));
+                    CHECK(fresh_hb->hitboxes[0].armor_mm != doctest::Approx(777.0));
+                    ++override_hb_matches;
+                } else {
+                    CHECK(resolve_hitbox_config(e) == fresh_hb);
+                    ++shared_hb_matches;
+                }
+                CHECK(resolve_aircraft_vulnerability_profile(e) == fresh_vuln);
+                ++shared_vuln_matches;
+            });
+            CHECK(shared_hb_matches == 1);
+            CHECK(override_hb_matches == 1);
+            CHECK(shared_vuln_matches == 2);
+        }
+
+        // Fail closed when a catalog-ref.v1 names a missing catalog unit.
+        auto bad_json = snapshot_json;
+        for (auto &res : bad_json.at("results")) {
+            auto &comps = res.at("components");
+            if (comps.contains("HitboxConfigRef")) {
+                comps.at("HitboxConfigRef").at("unit_name") = "Missing_Catalog_Unit";
+                break;
+            }
+        }
+        const std::string bad_dump = bad_json.dump();
+        const std::vector<std::uint8_t> bad_bytes(bad_dump.begin(), bad_dump.end());
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(restored, bad_bytes));
     }
 
     TEST_CASE("SystemHealth and ComponentDamageState maintain enum-indexed SubsystemSlot arrays") {

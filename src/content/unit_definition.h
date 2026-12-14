@@ -131,10 +131,8 @@ struct MissileTuningDefinition {
     double seeker_resolution_cell_m = std::numeric_limits<double>::quiet_NaN();
     WarheadProfile warhead_profile{};
     bool has_warhead_profile = false;
-    std::shared_ptr<const WarheadProfile> shared_warhead_profile;
     FuzeProfile fuze_profile{};
     bool has_fuze_profile = false;
-    std::shared_ptr<const FuzeProfile> shared_fuze_profile;
 };
 
 // Data Structs for Modules

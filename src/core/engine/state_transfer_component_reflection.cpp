@@ -1374,6 +1374,4 @@ void register_state_transfer_component_reflection(flecs::world &ecs) {
     ecs.component<AircraftVulnerabilityProfile>();
     ecs.component<HitboxConfigRef>();
     ecs.component<AircraftVulnerabilityProfileRef>();
-    ecs.component<WarheadProfileRef>();
-    ecs.component<FuzeProfileRef>();
 }

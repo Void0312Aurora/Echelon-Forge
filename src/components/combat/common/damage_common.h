@@ -133,10 +133,14 @@ struct HitboxConfig {
 };
 
 // Lightweight read-only handle to a catalog-owned immutable HitboxConfig (#427).
-// Spawned entities share the catalog instance without per-entity deep copies of
-// hitbox vectors and component metadata; per-entity inline HitboxConfig remains
-// supported as an explicit copy-on-write override.
+// `catalog_unit_name` names the owning unit definition in IUnitFactory so
+// snapshots serialize only the catalog identity (`catalog-ref.v1`) and restore
+// rebinds every entity to the factory's shared immutable instance without
+// per-entity deep copies. Per-entity inline HitboxConfig remains supported as
+// an explicit copy-on-write override, and handles without a matching catalog
+// entry serialize explicitly via `inline-override.v1`.
 struct HitboxConfigRef {
+    std::string catalog_unit_name{};
     std::shared_ptr<const HitboxConfig> config;
 };
 
