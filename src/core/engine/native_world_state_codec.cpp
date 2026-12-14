@@ -1743,7 +1743,16 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                         throw std::runtime_error(
                             "Flecs HitboxConfigRef missing target config during snapshot");
                     }
-                    component_value = encode_hitbox_config(*ref->config);
+                    const IUnitFactory *factory = kernel.unit_factory();
+                    if (!ref->catalog_unit_name.empty() && factory != nullptr &&
+                        factory->resolve_catalog_hitbox_config(ref->catalog_unit_name).get() ==
+                            ref->config.get()) {
+                        component_value = {{"schema", "catalog-ref.v1"},
+                                           {"unit_name", ref->catalog_unit_name}};
+                    } else {
+                        component_value = {{"schema", "inline-override.v1"},
+                                           {"payload", encode_hitbox_config(*ref->config)}};
+                    }
                     continue;
                 }
                 if (component_name == "AircraftVulnerabilityProfile" && component_value.is_null()) {
@@ -1765,7 +1774,17 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                             "Flecs AircraftVulnerabilityProfileRef missing target profile during "
                             "snapshot");
                     }
-                    component_value = encode_aircraft_vulnerability(*ref->profile);
+                    const IUnitFactory *factory = kernel.unit_factory();
+                    if (!ref->catalog_unit_name.empty() && factory != nullptr &&
+                        factory->resolve_catalog_aircraft_vulnerability(ref->catalog_unit_name)
+                                .get() == ref->profile.get()) {
+                        component_value = {{"schema", "catalog-ref.v1"},
+                                           {"unit_name", ref->catalog_unit_name}};
+                    } else {
+                        component_value = {
+                            {"schema", "inline-override.v1"},
+                            {"payload", encode_aircraft_vulnerability(*ref->profile)}};
+                    }
                     continue;
                 }
                 if (component_value.is_null()) {
@@ -1820,7 +1839,90 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     return document.dump();
 }
 
-static bool validate_component_payload(ecs_world_t *world, std::string_view component_name,
+static bool decode_hitbox_config_ref(const nlohmann::json &decoded_value,
+                                     const IUnitFactory *unit_factory, HitboxConfigRef *out) {
+    if (!decoded_value.is_object() || out == nullptr) {
+        return false;
+    }
+    if (decoded_value.contains("schema")) {
+        if (!decoded_value.at("schema").is_string()) {
+            return false;
+        }
+        const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+        if (schema == "catalog-ref.v1") {
+            if (decoded_value.size() != 2 || !decoded_value.contains("unit_name") ||
+                !decoded_value.at("unit_name").is_string() || unit_factory == nullptr) {
+                return false;
+            }
+            const std::string &unit_name =
+                decoded_value.at("unit_name").get_ref<const std::string &>();
+            auto shared = unit_factory->resolve_catalog_hitbox_config(unit_name);
+            if (!shared) {
+                return false;
+            }
+            *out = HitboxConfigRef{unit_name, std::move(shared)};
+            return true;
+        }
+        if (schema == "inline-override.v1") {
+            if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+                return false;
+            }
+            HitboxConfig config;
+            if (!decode_hitbox_config(decoded_value.at("payload"), &config)) {
+                return false;
+            }
+            *out = HitboxConfigRef{{}, std::make_shared<const HitboxConfig>(std::move(config))};
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+static bool decode_aircraft_vulnerability_ref(const nlohmann::json &decoded_value,
+                                              const IUnitFactory *unit_factory,
+                                              AircraftVulnerabilityProfileRef *out) {
+    if (!decoded_value.is_object() || out == nullptr) {
+        return false;
+    }
+    if (decoded_value.contains("schema")) {
+        if (!decoded_value.at("schema").is_string()) {
+            return false;
+        }
+        const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+        if (schema == "catalog-ref.v1") {
+            if (decoded_value.size() != 2 || !decoded_value.contains("unit_name") ||
+                !decoded_value.at("unit_name").is_string() || unit_factory == nullptr) {
+                return false;
+            }
+            const std::string &unit_name =
+                decoded_value.at("unit_name").get_ref<const std::string &>();
+            auto shared = unit_factory->resolve_catalog_aircraft_vulnerability(unit_name);
+            if (!shared) {
+                return false;
+            }
+            *out = AircraftVulnerabilityProfileRef{unit_name, std::move(shared)};
+            return true;
+        }
+        if (schema == "inline-override.v1") {
+            if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+                return false;
+            }
+            AircraftVulnerabilityProfile profile;
+            if (!decode_aircraft_vulnerability(decoded_value.at("payload"), &profile)) {
+                return false;
+            }
+            *out = AircraftVulnerabilityProfileRef{
+                {}, std::make_shared<const AircraftVulnerabilityProfile>(std::move(profile))};
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+static bool validate_component_payload(ecs_world_t *world, const IUnitFactory *unit_factory,
+                                       std::string_view component_name,
                                        const nlohmann::json &decoded_value) {
     if (world == nullptr) {
         return false;
@@ -1837,14 +1939,21 @@ static bool validate_component_payload(ecs_world_t *world, std::string_view comp
         ComponentDamageState value;
         return decode_component_damage(decoded_value, &value);
     }
-    if (component_name == "HitboxConfig" || component_name == "HitboxConfigRef") {
+    if (component_name == "HitboxConfig") {
         HitboxConfig value;
         return decode_hitbox_config(decoded_value, &value);
     }
-    if (component_name == "AircraftVulnerabilityProfile" ||
-        component_name == "AircraftVulnerabilityProfileRef") {
+    if (component_name == "HitboxConfigRef") {
+        HitboxConfigRef value;
+        return decode_hitbox_config_ref(decoded_value, unit_factory, &value);
+    }
+    if (component_name == "AircraftVulnerabilityProfile") {
         AircraftVulnerabilityProfile value;
         return decode_aircraft_vulnerability(decoded_value, &value);
+    }
+    if (component_name == "AircraftVulnerabilityProfileRef") {
+        AircraftVulnerabilityProfileRef value;
+        return decode_aircraft_vulnerability_ref(decoded_value, unit_factory, &value);
     }
     const std::string name(component_name);
     const ecs_entity_t component_id = ecs_lookup(world, name.c_str());
@@ -2030,8 +2139,8 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
             for (const auto &[component_name, component_value] : result.at("components").items()) {
                 auto decoded_value = component_value;
                 if (!decode_entity_references(decoded_value, logical_entities) ||
-                    !validate_component_payload(kernel.ecs.c_ptr(), component_name,
-                                                decoded_value)) {
+                    !validate_component_payload(kernel.ecs.c_ptr(), kernel.unit_factory(),
+                                                component_name, decoded_value)) {
                     return false;
                 }
             }
@@ -2124,12 +2233,11 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     continue;
                 }
                 if (component_name == "HitboxConfigRef") {
-                    HitboxConfig config;
-                    if (!decode_hitbox_config(decoded_value, &config)) {
+                    HitboxConfigRef ref;
+                    if (!decode_hitbox_config_ref(decoded_value, kernel.unit_factory(), &ref)) {
                         return false;
                     }
-                    entity.set<HitboxConfigRef>(
-                        {std::make_shared<const HitboxConfig>(std::move(config))});
+                    entity.set<HitboxConfigRef>(std::move(ref));
                     continue;
                 }
                 if (component_name == "AircraftVulnerabilityProfile") {
@@ -2141,12 +2249,12 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     continue;
                 }
                 if (component_name == "AircraftVulnerabilityProfileRef") {
-                    AircraftVulnerabilityProfile profile;
-                    if (!decode_aircraft_vulnerability(decoded_value, &profile)) {
+                    AircraftVulnerabilityProfileRef ref;
+                    if (!decode_aircraft_vulnerability_ref(decoded_value, kernel.unit_factory(),
+                                                           &ref)) {
                         return false;
                     }
-                    entity.set<AircraftVulnerabilityProfileRef>(
-                        {std::make_shared<const AircraftVulnerabilityProfile>(std::move(profile))});
+                    entity.set<AircraftVulnerabilityProfileRef>(std::move(ref));
                     continue;
                 }
                 const ecs_entity_t component_id =
