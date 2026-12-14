@@ -376,6 +376,10 @@ IEnvironmentModel::Settings decode_environment(const Json &encoded) {
             },
         .flat_terrain = encoded.at("flat_terrain").get<bool>(),
     };
+    if (!IEnvironmentModel::is_valid_maritime_state(settings.maritime_state)) {
+        throw std::runtime_error(
+            "scenario settings maritime_state violates validation constraints");
+    }
     const Json &zones = encoded.at("zones");
     if (!zones.is_array()) {
         throw std::runtime_error("scenario settings zones are not an array");

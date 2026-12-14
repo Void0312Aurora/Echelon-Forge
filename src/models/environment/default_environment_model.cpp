@@ -1191,13 +1191,14 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         maritime_state_.sea_state = std::clamp(sea_state, 0.0, 12.0);
         maritime_state_.wave_heading_deg = std::fmod(wave_heading_deg, 360.0);
         if (maritime_state_.wave_heading_deg < 0.0) maritime_state_.wave_heading_deg += 360.0;
+        if (maritime_state_.wave_heading_deg >= 360.0) maritime_state_.wave_heading_deg = 0.0;
         maritime_state_.wave_period_s = std::max(2.0, wave_period_s);
     }
 
     void set_maritime_thermocline(double sonic_layer_depth_m,
                                   double thermocline_loss_db = 0.0) override {
-        if (!std::isfinite(sonic_layer_depth_m) || sonic_layer_depth_m <= 0.0 ||
-            !std::isfinite(thermocline_loss_db) || thermocline_loss_db < 0.0) {
+        if (!IEnvironmentModel::is_valid_maritime_thermocline(sonic_layer_depth_m,
+                                                              thermocline_loss_db)) {
             throw std::invalid_argument(
                 "set_maritime_thermocline requires finite sonic_layer_depth_m > 0 and "
                 "thermocline_loss_db >= 0");
@@ -1265,9 +1266,12 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         return true;
     }
 
-    // Restores exported values as stored. They already passed the setters'
-    // normalization at the source, so this does not re-normalize them.
+    // Restores exported values after validating maritime/thermocline invariants
+    // against the shared setter contract before mutating any state.
     bool restore_settings(const Settings &settings) override {
+        if (!IEnvironmentModel::is_valid_maritime_state(settings.maritime_state)) {
+            return false;
+        }
         std::vector<Zone> zones;
         zones.reserve(settings.zones.size());
         for (const ZoneSettings &zone : settings.zones) {
