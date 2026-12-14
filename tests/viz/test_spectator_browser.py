@@ -327,3 +327,101 @@ def test_perspective_map_in_browser(spectator_browser, case: str) -> None:
             check(noWeapons.cx === friendly.x, 'disabled weapon layer still affects bounds');
             check(!calls.some(c => c[0] === 'fillText' && String(c[1]).includes('TTI')), 'disabled weapon layer still draws connector/TTI');
         }""", case)
+
+
+def test_observed_contact_and_unavailable_telemetry_rendering_in_browser(spectator_browser) -> None:
+    """S2/S4: Verify divergent observed-contact rendering and null vs zero telemetry in Chromium."""
+    js_dir = WEB_VIZ / "static/js"
+    modules = {
+        name: (js_dir / name).read_text(encoding="utf-8")
+        for name in (
+            "spectator.js", "selectors.js", "presentation.js", "history-model.js",
+            "tactical-map.js", "store.js", "dom.js", "config.js",
+            "symbology.js", "layers.js", "asset-registry.js",
+        )
+    }
+    modules.update({
+        "i18n.js": "export const i18n = (key, fallback) => fallback || key; export const formatTacticalScaleText = x => String(x);",
+        "ui-shell.js": """
+            import { vizState } from 'store.js';
+            export const setFocus = id => { vizState.focusedId = id; };
+        """,
+        "layout.js": "export const refreshAutoLayout = () => {};",
+        "environment-overlays.js": """
+            export const drawEnvironmentOverlays = () => {};
+            export const environmentOverlayBounds = () => null;
+            export const getEnvironmentOverlayEntries = () => [];
+        """,
+        "scene-geometry.js": """
+            export const drawSceneTerrain = () => {};
+            export const drawSceneVectors = () => {};
+            export const sceneGeometryAvailable = () => false;
+            export const sceneGeometryBounds = () => null;
+        """,
+    })
+    import_map = {"imports": {
+        name: "data:text/javascript;base64," + base64.b64encode(
+            source.replace("from './", "from '").encode("utf-8")
+        ).decode("ascii")
+        for name, source in modules.items()
+    }}
+    html = """
+        <style>body{margin:0}canvas{width:1000px;height:700px}</style>
+        <canvas id="tactical-canvas" width="1000" height="700"></canvas>
+        <span id="tactical-scale"></span><button id="btn-map-recenter"></button>
+    """
+    with spectator_browser.new_context(viewport={"width": 1000, "height": 700}) as context:
+        page = context.new_page()
+        try:
+            page.set_content('<script type="importmap">' + json.dumps(import_map) + "</script>" + html)
+            page.evaluate("""async () => {
+                const { vizState: state } = await import('store.js');
+                const { drawTacticalView: draw } = await import('tactical-map.js');
+                const { initTacticalLayers } = await import('layers.js');
+                const { normalizeUnitSummary } = await import('presentation.js');
+                const check = (ok, message) => { if (!ok) throw new Error(message); };
+                initTacticalLayers();
+
+                const canvas = document.getElementById('tactical-canvas');
+                const ctx = canvas.getContext('2d');
+                const textCalls = [];
+                const origFillText = ctx.fillText.bind(ctx);
+                ctx.fillText = (...args) => { textCalls.push(String(args[0])); return origFillText(...args); };
+
+                // 1. BLUE perspective with divergent observed contact must render TRK-99
+                // at track coordinates without leaking secret truth name or bounds.
+                state.spectator.perspective = 'BLUE';
+                state.tacticalInteraction.mode = 'auto';
+                const blueOwn = {
+                    id: 1, name: 'BlueLead', side: 'Blue', type: 'Aircraft',
+                    x: 0, y: 0, z: 3000, heading: 90, speed: null, ias: null, hp: null, max_hp: null,
+                };
+                const secretRed = {
+                    id: 99, name: 'SecretRed', side: 'Red', type: 'Aircraft',
+                    x: 1000000, y: 500000, z: 9000, heading: 270, speed: 320, hp: 75, max_hp: 100,
+                    jammer_active: true, rwr_active: true,
+                };
+                const frameState = {
+                    tick: 1,
+                    units: [blueOwn, secretRed],
+                    tactical: {
+                        tracks: [{ target_id: 99, observer_side: 'Blue', x0: 0, y0: 0, x1: 1200, y1: -400 }],
+                    },
+                };
+                state.lastTacticalState = frameState;
+                draw(frameState);
+                check(state.tacticalViewport.cx < 5000, 'observed contact leaked truth coordinates into viewport bounds');
+                check(textCalls.some(t => t.includes('TRK-99')), 'observed contact label TRK-99 not drawn');
+                check(!textCalls.some(t => t.includes('SecretRed')), 'truth unit name leaked into observed map label');
+                check(!textCalls.some(t => t.includes('ECM') || t.includes('RWR')), 'truth EW status leaked on observed contact');
+                // Unavailable speed on BlueLead renders em-dash rather than fabricating M0.00.
+                check(textCalls.some(t => t.includes('3.0km · —')), `expected unavailable speed marker, saw: ${JSON.stringify(textCalls)}`);
+
+                // 2. Known zero vs unavailable summary in real Chromium module evaluation.
+                const zeroSummary = normalizeUnitSummary({ id: 2, name: 'ZeroShip', z: 0, speed: 0, ias: 0, hp: 0, ammo: 0, jammer_active: false, rwr_active: false });
+                const nullSummary = normalizeUnitSummary({ id: 3, name: 'NullAir', z: 3000, speed: null, ias: null, hp: null, ammo: null, jammer_active: null, rwr_active: null });
+                check(zeroSummary.spdText === '0.0 / 0.0 m/s' && zeroSummary.combatText === '0% / 0', 'known zero summary broken');
+                check(nullSummary.spdText === '—' && nullSummary.combatText === '—' && nullSummary.ewText === '—', 'unavailable summary fabricated values');
+            }""")
+        finally:
+            page.close()
