@@ -54,8 +54,17 @@ struct SystemContribution {
     std::string_view domain;
     std::string_view stage_id;
     std::size_t stage_order;
+    // Historical linear registration predecessor in the full DefaultCompatibility
+    // / MechanismReferenceV1 chain. Distinct from required_systems below: never
+    // rewritten during domain-subset composition.
     std::string_view after_contribution_id;
     RegistrationFunction register_system;
+    // Hard causal system predecessors that must be admitted before this system
+    // in every valid composition (full or domain subset).
+    std::span<const std::string_view> required_systems{};
+    // Mandatory ECS components queried by this system (optional readouts are
+    // intentionally omitted).
+    std::span<const std::string_view> required_components{};
 };
 
 struct KernelSystemContribution {
@@ -63,6 +72,18 @@ struct KernelSystemContribution {
     std::string_view stage_id;
     std::size_t stage_order;
     RegistrationFunction register_system;
+    std::span<const std::string_view> required_components{};
+};
+
+enum class TopologyValidationMode : std::uint8_t {
+    // Enforces dense stage_order (0..N-1), strict linear after_contribution_id
+    // chaining, and all required_systems / required_components dependencies.
+    StrictFullLinearOrder = 0,
+    // Validates a domain-scoped subset without rewriting historical linear
+    // predecessors: enforces strictly increasing stage_order, preserved relative
+    // ordering for any present after_contribution_id, and complete closure of
+    // every required_systems and required_components dependency.
+    DomainSubsetClosure = 1,
 };
 
 struct DomainContributionManifest {
@@ -97,12 +118,14 @@ struct SelectedContributionView {
 [[nodiscard]] SelectedContributionView selected_contribution_view(BuiltinExecutionProfile profile);
 [[nodiscard]] DomainContributionManifest domain_contribution_manifest(ContributionDomain domain);
 [[nodiscard]] std::span<const DomainContributionManifest> all_domain_contribution_manifests();
+// Composes a domain-scoped subset (always including Core) by closing transitively
+// over every selected system's required_systems and required_components without
+// mutating canonical stage_order or after_contribution_id metadata.
 [[nodiscard]] ComposedDomainProfile compose_domain_profile(ContributionDomain domain_mask);
-[[nodiscard]] bool
-validate_contribution_topology(std::span<const ComponentContribution> components,
-                               std::span<const SystemContribution> systems,
-                               std::span<const KernelSystemContribution> kernel_systems,
-                               std::string *error = nullptr) noexcept;
+[[nodiscard]] bool validate_contribution_topology(
+    std::span<const ComponentContribution> components, std::span<const SystemContribution> systems,
+    std::span<const KernelSystemContribution> kernel_systems, std::string *error = nullptr,
+    TopologyValidationMode mode = TopologyValidationMode::StrictFullLinearOrder) noexcept;
 [[nodiscard]] bool validate_selected_contribution_graph(BuiltinExecutionProfile profile,
                                                         std::string *error = nullptr) noexcept;
 enum class SemanticPipelinePhase : std::uint8_t {
@@ -152,8 +175,11 @@ void register_selected_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile, PipelinePhasePolicy phase_policy,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
 
-// Registers a domain-scoped subset of components and systems composed from the
-// per-domain manifests (always including Core).
+// Registry-layer groundwork for registering a domain-scoped subset composed
+// from the per-domain manifests (always including Core and the transitive
+// closure of required_systems / required_components). Maintained
+// SimulationKernel and WorldBatchRuntime entry points continue selecting
+// BuiltinExecutionProfile until runtime/scenario profile integration lands.
 void register_domain_profile(
     flecs::world &ecs, ContributionDomain domain_mask,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);

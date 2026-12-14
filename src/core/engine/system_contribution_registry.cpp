@@ -78,6 +78,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -217,6 +218,9 @@ const OrderedComponentEntry kCoreComponentEntries[] = {
     EF_DOMAIN_COMPONENT(23, Health, "Health", "flecs.component.health"),
     EF_DOMAIN_COMPONENT(24, Mass, "Mass", "flecs.component.mass"),
     EF_DOMAIN_COMPONENT(25, MassProperties, "MassProperties", "flecs.component.mass_properties"),
+    EF_DOMAIN_COMPONENT(29, Propulsion, "Propulsion", "flecs.component.propulsion"),
+    EF_DOMAIN_COMPONENT(33, ForceAccumulator, "ForceAccumulator",
+                        "flecs.component.force_accumulator"),
     EF_DOMAIN_COMPONENT(37, Inertia, "Inertia", "flecs.component.inertia"),
     EF_DOMAIN_COMPONENT(38, AngularVelocity, "AngularVelocity", "flecs.component.angular_velocity"),
     EF_DOMAIN_COMPONENT(42, Missile, "Missile", "flecs.component.missile"),
@@ -263,12 +267,9 @@ const OrderedComponentEntry kCoreComponentEntries[] = {
 
 const OrderedComponentEntry kAirComponentEntries[] = {
     EF_DOMAIN_COMPONENT(22, LandingGear, "LandingGear", "flecs.component.landing_gear"),
-    EF_DOMAIN_COMPONENT(29, Propulsion, "Propulsion", "flecs.component.propulsion"),
     EF_DOMAIN_COMPONENT(30, AeroTuning, "AeroTuning", "flecs.component.aero_tuning"),
     EF_DOMAIN_COMPONENT(31, EngineTuning, "EngineTuning", "flecs.component.engine_tuning"),
     EF_DOMAIN_COMPONENT(32, StallState, "StallState", "flecs.component.stall_state"),
-    EF_DOMAIN_COMPONENT(33, ForceAccumulator, "ForceAccumulator",
-                        "flecs.component.force_accumulator"),
     EF_DOMAIN_COMPONENT(34, AeroState, "AeroState", "flecs.component.aero_state"),
     EF_DOMAIN_COMPONENT(35, ControlLawState, "ControlLawState",
                         "flecs.component.control_law_state"),
@@ -329,108 +330,324 @@ const OrderedComponentEntry kEWComponentEntries[] = {
 
 #undef EF_DOMAIN_COMPONENT
 
+// Explicit hard causal system predecessors and mandatory component dependencies
+// (#392). Kept outside kCoreSystemManifest..kKernelSystems so frozen graph
+// evidence extraction parses only the manifest rows verbatim. Optional
+// component readouts (e.g. AeroState/LandingGear/RWR/Jammer/RCSProfile where
+// null-guarded in systems) are intentionally not listed as hard requirements.
+constexpr std::string_view kReqSysCommandLink[] = {"builtin.system.command_link"};
+constexpr std::string_view kReqSysActionMapping[] = {"builtin.system.action_mapping"};
+constexpr std::string_view kReqSysCommandLag[] = {"builtin.system.command_lag"};
+constexpr std::string_view kReqSysForceClear[] = {"builtin.system.force_clear"};
+constexpr std::string_view kReqSysAeroState[] = {"builtin.system.aero_state"};
+constexpr std::string_view kReqSysForceClearPropulsion[] = {"builtin.system.force_clear",
+                                                            "builtin.system.propulsion"};
+constexpr std::string_view kReqSysControl[] = {"builtin.system.control"};
+constexpr std::string_view kReqSysAerodynamics[] = {
+    "builtin.system.force_clear", "builtin.system.aero_state", "builtin.system.actuator"};
+constexpr std::string_view kReqSysRotational[] = {"builtin.system.force_clear",
+                                                  "builtin.system.aerodynamics"};
+constexpr std::string_view kReqSysSensor[] = {"builtin.system.sensor"};
+constexpr std::string_view kReqSysTrackManager[] = {"builtin.system.track_manager"};
+constexpr std::string_view kReqSysShipMotion[] = {"builtin.system.ship_motion"};
+constexpr std::string_view kReqSysDamageCommonDeps[] = {"builtin.system.guidance",
+                                                        "builtin.system.leapfrog_integration"};
+constexpr std::string_view kReqSysDamageCommon[] = {"builtin.system.damage_common"};
+constexpr std::string_view kReqSysAircraftDamage[] = {"builtin.system.aircraft_damage"};
+constexpr std::string_view kReqSysStructuralFailure[] = {"builtin.system.structural_failure"};
+constexpr std::string_view kReqSysLogistics[] = {"builtin.system.logistics"};
+constexpr std::string_view kReqSysGroundEndurancePrepare[] = {
+    "builtin.system.ground_infantry_endurance_prepare"};
+constexpr std::string_view kReqSysGroundMovement[] = {"builtin.system.ground_infantry_movement"};
+
+constexpr std::string_view kReqCompCommandLink[] = {
+    "MissionCommandControlState", "MovementCommand", "LaggedCommand",
+    "PendingMovementCommand",     "CommandLink",     "ActionCommand",
+    "PendingActionCommand",       "MissionCommand",  "PendingMissionCommand",
+    "MissionCommandPendingQueue",
+};
+constexpr std::string_view kReqCompActionMapping[] = {
+    "MissionCommandControlState", "MovementCommand", "ActionCommand",
+    "ActionSpaceConfig",          "Transform",       "Velocity",
+};
+constexpr std::string_view kReqCompCommandLag[] = {
+    "MissionCommandControlState", "LaggedCommand", "CommandLag", "Transform", "Velocity",
+};
+constexpr std::string_view kReqCompGuidance[] = {"Velocity", "Transform", "Missile"};
+constexpr std::string_view kReqCompLeapfrog[] = {"Transform", "Velocity", "ForceAccumulator",
+                                                 "Mass"};
+constexpr std::string_view kReqCompNavigation[] = {"EGI", "Transform", "Velocity"};
+constexpr std::string_view kReqCompSensor[] = {"Transform", "ContactList", "Sensor",
+                                               "MountedSensors"};
+constexpr std::string_view kReqCompTrackManager[] = {"TrackDatabase", "Transform", "ContactList"};
+constexpr std::string_view kReqCompDataLink[] = {"DataLink", "Transform", "ContactList",
+                                                 "TrackDatabase", "CommQueue"};
+constexpr std::string_view kReqCompInstrument[] = {"InstrumentState", "Transform", "Velocity"};
+constexpr std::string_view kReqCompDamageCommon[] = {"Transform", "Missile"};
+constexpr std::string_view kReqCompLogistics[] = {
+    "FuelSystem", "Propulsion", "MassProperties", "Mass",
+    "Transform",  "Velocity",   "LogisticsNode",  "ResupplyState",
+};
+constexpr std::string_view kReqCompControl[] = {"Velocity", "Transform",
+                                                "MissionCommandControlState", "FlightModel"};
+constexpr std::string_view kReqCompForceClear[] = {"ForceAccumulator"};
+constexpr std::string_view kReqCompAeroState[] = {"AeroState", "Transform", "Velocity"};
+constexpr std::string_view kReqCompPropulsion[] = {"Propulsion", "Transform", "Velocity",
+                                                   "FlightModel", "AeroState"};
+constexpr std::string_view kReqCompForce[] = {"ForceAccumulator", "Transform",  "Velocity", "Mass",
+                                              "Propulsion",       "FlightModel"};
+constexpr std::string_view kReqCompActuator[] = {"ControlSurfaceState"};
+constexpr std::string_view kReqCompAerodynamics[] = {"ForceAccumulator", "AeroState",
+                                                     "MassProperties", "Velocity", "Transform"};
+constexpr std::string_view kReqCompRotational[] = {"Transform", "AngularVelocity", "Inertia",
+                                                   "ForceAccumulator"};
+constexpr std::string_view kReqCompPilotWeaponRelease[] = {"PilotAction",
+                                                           "PilotWeaponReleaseState"};
+constexpr std::string_view kReqCompAircraftDamage[] = {
+    "Health", "PlatformDamageState", "KeyEntity", "AircraftDamageState", "AircraftDamageBaseline"};
+constexpr std::string_view kReqCompStructuralFailure[] = {"ComponentDamageState", "KeyEntity",
+                                                          "StructuralBreakupState"};
+constexpr std::string_view kReqCompStructuralConsequence[] = {
+    "Health", "PlatformDamageState", "AircraftDamageState", "StructuralBreakupState", "KeyEntity"};
+constexpr std::string_view kReqCompShipMotion[] = {"Transform", "Velocity", "AngularVelocity",
+                                                   "ShipPlatform"};
+constexpr std::string_view kReqCompSubmarineMotion[] = {"Transform", "Velocity",
+                                                        "SubmarinePlatform"};
+constexpr std::string_view kReqCompSonar[] = {"ContactList", "Sonar", "MountedSonars"};
+constexpr std::string_view kReqCompEmbarkedAirOps[] = {"EmbarkedAirOps", "Transform", "Velocity",
+                                                       "ResupplyState"};
+constexpr std::string_view kReqCompNavalWeaponRelease[] = {"MissionCommand", "TrackDatabase",
+                                                           "NavalWeaponSystem", "ContactList"};
+constexpr std::string_view kReqCompNavalDamage[] = {"Health", "PlatformDamageState", "ShipPlatform",
+                                                    "SubmarinePlatform"};
+constexpr std::string_view kReqCompNavalLogistics[] = {"ResupplyState", "NavalStores", "Transform",
+                                                       "Velocity", "LogisticsNode"};
+constexpr std::string_view kReqCompGroundContact[] = {"ForceAccumulator", "Transform", "Velocity",
+                                                      "Mass", "GroundState"};
+constexpr std::string_view kReqCompGroundDamage[] = {"Health", "PlatformDamageState",
+                                                     "GroundPlatformDamageState"};
+constexpr std::string_view kReqCompGroundEndurancePrepare[] = {
+    "GroundInfantryEnduranceProfile", "GroundInfantryEnduranceState", "GroundInfantryCapability"};
+constexpr std::string_view kReqCompGroundMovement[] = {
+    "Transform", "Velocity", "KeyEntity", "MissionCommand", "GroundInfantryCapability"};
+constexpr std::string_view kReqCompGroundEnduranceCommit[] = {
+    "GroundInfantryEnduranceProfile", "GroundInfantryEnduranceState", "GroundInfantryWorkSample",
+    "MissionCommand", "GroundInfantryCapability"};
+constexpr std::string_view kReqCompEW[] = {
+    "Jammer", "Countermeasures", "InstrumentState", "Transform", "Velocity", "Decoy", "Lifetime"};
+constexpr std::string_view kReqCompRwrReset[] = {"RWR"};
+constexpr std::string_view kReqCompEsmReset[] = {"ESMReceiver"};
+constexpr std::string_view kReqCompMawsUpdate[] = {"RWR", "Transform", "Missile"};
+
 // Declarative per-domain system manifests (#392).
 const SystemContribution kCoreSystemManifest[] = {
-    {"builtin.system.command_link", "register_command_link_system", "common", "legacy.stage.00", 0,
-     "", &register_command_link_system},
+    {"builtin.system.command_link",
+     "register_command_link_system",
+     "common",
+     "legacy.stage.00",
+     0,
+     "",
+     &register_command_link_system,
+     {},
+     kReqCompCommandLink},
     {"builtin.system.action_mapping", "register_action_mapping_system", "common", "legacy.stage.01",
-     1, "builtin.system.command_link", &register_action_mapping_system},
+     1, "builtin.system.command_link", &register_action_mapping_system, kReqSysCommandLink,
+     kReqCompActionMapping},
     {"builtin.system.command_lag", "register_command_lag_system", "common", "legacy.stage.02", 2,
-     "builtin.system.action_mapping", &register_command_lag_system},
-    {"builtin.system.guidance", "register_guidance_system", "cross_domain", "legacy.stage.12", 12,
-     "builtin.system.rotational_integration", &register_guidance_system},
+     "builtin.system.action_mapping", &register_command_lag_system, kReqSysActionMapping,
+     kReqCompCommandLag},
+    {"builtin.system.guidance",
+     "register_guidance_system",
+     "cross_domain",
+     "legacy.stage.12",
+     12,
+     "builtin.system.rotational_integration",
+     &register_guidance_system,
+     {},
+     kReqCompGuidance},
     {"builtin.system.leapfrog_integration", "register_leapfrog_integration_system", "common",
-     "legacy.stage.13", 13, "builtin.system.guidance", &register_leapfrog_integration_system},
-    {"builtin.system.navigation", "register_navigation_system", "common", "legacy.stage.16", 16,
-     "builtin.system.submarine_motion", &register_navigation_system},
-    {"builtin.system.sensor", "register_sensor_system", "cross_domain", "legacy.stage.17", 17,
-     "builtin.system.navigation", &register_sensor_system},
+     "legacy.stage.13", 13, "builtin.system.guidance", &register_leapfrog_integration_system,
+     kReqSysForceClear, kReqCompLeapfrog},
+    {"builtin.system.navigation",
+     "register_navigation_system",
+     "common",
+     "legacy.stage.16",
+     16,
+     "builtin.system.submarine_motion",
+     &register_navigation_system,
+     {},
+     kReqCompNavigation},
+    {"builtin.system.sensor",
+     "register_sensor_system",
+     "cross_domain",
+     "legacy.stage.17",
+     17,
+     "builtin.system.navigation",
+     &register_sensor_system,
+     {},
+     kReqCompSensor},
     {"builtin.system.track_manager", "register_track_manager_system", "common", "legacy.stage.19",
-     19, "builtin.system.sonar", &register_track_manager_system},
+     19, "builtin.system.sonar", &register_track_manager_system, kReqSysSensor,
+     kReqCompTrackManager},
     {"builtin.system.data_link", "register_data_link_system", "common", "legacy.stage.20", 20,
-     "builtin.system.track_manager", &register_data_link_system},
-    {"builtin.system.instrument", "register_instrument_system", "common", "legacy.stage.24", 24,
-     "builtin.system.naval_weapon_release", &register_instrument_system},
+     "builtin.system.track_manager", &register_data_link_system, kReqSysTrackManager,
+     kReqCompDataLink},
+    {"builtin.system.instrument",
+     "register_instrument_system",
+     "common",
+     "legacy.stage.24",
+     24,
+     "builtin.system.naval_weapon_release",
+     &register_instrument_system,
+     {},
+     kReqCompInstrument},
     {"builtin.system.damage_common", "register_damage_system_common", "common", "legacy.stage.25",
-     25, "builtin.system.instrument", &register_damage_system_common},
-    {"builtin.system.logistics", "register_logistics_system", "common", "legacy.stage.32", 32,
-     "builtin.system.ew", &register_logistics_system},
+     25, "builtin.system.instrument", &register_damage_system_common, kReqSysDamageCommonDeps,
+     kReqCompDamageCommon},
+    {"builtin.system.logistics",
+     "register_logistics_system",
+     "common",
+     "legacy.stage.32",
+     32,
+     "builtin.system.ew",
+     &register_logistics_system,
+     {},
+     kReqCompLogistics},
 };
 
 const SystemContribution kAirSystemManifest[] = {
     {"builtin.system.control", "register_control_system", "air", "legacy.stage.03", 3,
-     "builtin.system.command_lag", &register_control_system},
-    {"builtin.system.force_clear", "register_force_clear_system", "air", "legacy.stage.04", 4,
-     "builtin.system.control", &register_force_clear_system},
+     "builtin.system.command_lag", &register_control_system, kReqSysCommandLag, kReqCompControl},
+    {"builtin.system.force_clear",
+     "register_force_clear_system",
+     "air",
+     "legacy.stage.04",
+     4,
+     "builtin.system.control",
+     &register_force_clear_system,
+     {},
+     kReqCompForceClear},
     {"builtin.system.aero_state", "register_aero_state_system", "air", "legacy.stage.05", 5,
-     "builtin.system.force_clear", &register_aero_state_system},
+     "builtin.system.force_clear", &register_aero_state_system, kReqSysForceClear,
+     kReqCompAeroState},
     {"builtin.system.propulsion", "flight_dynamics.register_propulsion_system", "air",
      "legacy.stage.06", 6, "builtin.system.aero_state",
-     &flight_dynamics::register_propulsion_system},
+     &flight_dynamics::register_propulsion_system, kReqSysAeroState, kReqCompPropulsion},
     {"builtin.system.force", "register_force_system", "air", "legacy.stage.07", 7,
-     "builtin.system.propulsion", &register_force_system},
+     "builtin.system.propulsion", &register_force_system, kReqSysForceClearPropulsion,
+     kReqCompForce},
     {"builtin.system.actuator", "flight_dynamics.register_actuator_system", "air",
-     "legacy.stage.08", 8, "builtin.system.force", &flight_dynamics::register_actuator_system},
+     "legacy.stage.08", 8, "builtin.system.force", &flight_dynamics::register_actuator_system,
+     kReqSysControl, kReqCompActuator},
     {"builtin.system.aerodynamics", "register_aerodynamics_system", "air", "legacy.stage.09", 9,
-     "builtin.system.actuator", &register_aerodynamics_system},
+     "builtin.system.actuator", &register_aerodynamics_system, kReqSysAerodynamics,
+     kReqCompAerodynamics},
     {"builtin.system.rotational_integration", "register_rotational_integration_system", "air",
      "legacy.stage.11", 11, "builtin.system.ground_contact",
-     &register_rotational_integration_system},
+     &register_rotational_integration_system, kReqSysRotational, kReqCompRotational},
     {"builtin.system.pilot_weapon_release", "register_pilot_weapon_release_system", "air",
      "legacy.stage.22", 22, "builtin.system.embarked_air_ops",
-     &register_pilot_weapon_release_system},
+     &register_pilot_weapon_release_system, kReqSysTrackManager, kReqCompPilotWeaponRelease},
     {"builtin.system.aircraft_damage", "register_aircraft_damage_system", "air", "legacy.stage.26",
-     26, "builtin.system.damage_common", &register_aircraft_damage_system},
+     26, "builtin.system.damage_common", &register_aircraft_damage_system, kReqSysDamageCommon,
+     kReqCompAircraftDamage},
     {"builtin.system.structural_failure", "register_structural_failure_system", "air",
-     "legacy.stage.27", 27, "builtin.system.aircraft_damage", &register_structural_failure_system},
+     "legacy.stage.27", 27, "builtin.system.aircraft_damage", &register_structural_failure_system,
+     kReqSysAircraftDamage, kReqCompStructuralFailure},
     {"builtin.system.structural_consequence", "register_structural_consequence_system", "air",
      "legacy.stage.28", 28, "builtin.system.structural_failure",
-     &register_structural_consequence_system},
+     &register_structural_consequence_system, kReqSysStructuralFailure,
+     kReqCompStructuralConsequence},
 };
 
 const SystemContribution kNavalSystemManifest[] = {
-    {"builtin.system.ship_motion", "register_ship_motion_system", "naval", "legacy.stage.14", 14,
-     "builtin.system.leapfrog_integration", &register_ship_motion_system},
-    {"builtin.system.submarine_motion", "register_submarine_motion_system", "naval",
-     "legacy.stage.15", 15, "builtin.system.ship_motion", &register_submarine_motion_system},
-    {"builtin.system.sonar", "register_sonar_system", "naval", "legacy.stage.18", 18,
-     "builtin.system.sensor", &register_sonar_system},
+    {"builtin.system.ship_motion",
+     "register_ship_motion_system",
+     "naval",
+     "legacy.stage.14",
+     14,
+     "builtin.system.leapfrog_integration",
+     &register_ship_motion_system,
+     {},
+     kReqCompShipMotion},
+    {"builtin.system.submarine_motion",
+     "register_submarine_motion_system",
+     "naval",
+     "legacy.stage.15",
+     15,
+     "builtin.system.ship_motion",
+     &register_submarine_motion_system,
+     {},
+     kReqCompSubmarineMotion},
+    {"builtin.system.sonar",
+     "register_sonar_system",
+     "naval",
+     "legacy.stage.18",
+     18,
+     "builtin.system.sensor",
+     &register_sonar_system,
+     {},
+     kReqCompSonar},
     {"builtin.system.embarked_air_ops", "register_embarked_air_ops_system", "naval",
-     "legacy.stage.21", 21, "builtin.system.data_link", &register_embarked_air_ops_system},
+     "legacy.stage.21", 21, "builtin.system.data_link", &register_embarked_air_ops_system,
+     kReqSysShipMotion, kReqCompEmbarkedAirOps},
     {"builtin.system.naval_weapon_release", "register_naval_mission_weapon_release_system", "naval",
      "legacy.stage.23", 23, "builtin.system.pilot_weapon_release",
-     &register_naval_mission_weapon_release_system},
+     &register_naval_mission_weapon_release_system, kReqSysTrackManager,
+     kReqCompNavalWeaponRelease},
     {"builtin.system.naval_damage", "register_naval_damage_system", "naval", "legacy.stage.29", 29,
-     "builtin.system.structural_consequence", &register_naval_damage_system},
+     "builtin.system.structural_consequence", &register_naval_damage_system, kReqSysDamageCommon,
+     kReqCompNavalDamage},
     {"builtin.system.naval_logistics", "register_naval_logistics_system", "naval",
-     "legacy.stage.33", 33, "builtin.system.logistics", &register_naval_logistics_system},
+     "legacy.stage.33", 33, "builtin.system.logistics", &register_naval_logistics_system,
+     kReqSysLogistics, kReqCompNavalLogistics},
 };
 
 const SystemContribution kGroundSystemManifest[] = {
     {"builtin.system.ground_contact", "register_ground_contact_system", "ground", "legacy.stage.10",
-     10, "builtin.system.aerodynamics", &register_ground_contact_system},
+     10, "builtin.system.aerodynamics", &register_ground_contact_system, kReqSysForceClear,
+     kReqCompGroundContact},
     {"builtin.system.ground_damage", "register_ground_damage_system", "ground", "legacy.stage.30",
-     30, "builtin.system.naval_damage", &register_ground_damage_system},
+     30, "builtin.system.naval_damage", &register_ground_damage_system, kReqSysDamageCommon,
+     kReqCompGroundDamage},
     {"builtin.system.ground_infantry_endurance_prepare",
-     "register_ground_infantry_endurance_prepare_system", "ground", "legacy.stage.34", 34,
-     "builtin.system.naval_logistics", &register_ground_infantry_endurance_prepare_system},
+     "register_ground_infantry_endurance_prepare_system",
+     "ground",
+     "legacy.stage.34",
+     34,
+     "builtin.system.naval_logistics",
+     &register_ground_infantry_endurance_prepare_system,
+     {},
+     kReqCompGroundEndurancePrepare},
     {"builtin.system.ground_infantry_movement", "register_ground_infantry_movement_system",
      "ground", "legacy.stage.35", 35, "builtin.system.ground_infantry_endurance_prepare",
-     &register_ground_infantry_movement_system},
+     &register_ground_infantry_movement_system, kReqSysGroundEndurancePrepare,
+     kReqCompGroundMovement},
     {"builtin.system.ground_infantry_endurance_commit",
      "register_ground_infantry_endurance_commit_system", "ground", "legacy.stage.36", 36,
-     "builtin.system.ground_infantry_movement", &register_ground_infantry_endurance_commit_system},
+     "builtin.system.ground_infantry_movement", &register_ground_infantry_endurance_commit_system,
+     kReqSysGroundMovement, kReqCompGroundEnduranceCommit},
 };
 
 const SystemContribution kEWSystemManifest[] = {
-    {"builtin.system.ew", "register_ew_system", "cross_domain", "legacy.stage.31", 31,
-     "builtin.system.ground_damage", &register_ew_system},
+    {"builtin.system.ew",
+     "register_ew_system",
+     "cross_domain",
+     "legacy.stage.31",
+     31,
+     "builtin.system.ground_damage",
+     &register_ew_system,
+     {},
+     kReqCompEW},
 };
 
 const KernelSystemContribution kKernelSystems[] = {
-    {"builtin.kernel.system.rwr_reset", "kernel.pre_update.00", 0, &register_rwr_reset_system},
-    {"builtin.kernel.system.esm_reset", "kernel.pre_update.01", 1, &register_esm_reset_system},
-    {"builtin.kernel.system.maws_update", "kernel.pre_update.02", 2, &register_maws_update_system},
+    {"builtin.kernel.system.rwr_reset", "kernel.pre_update.00", 0, &register_rwr_reset_system,
+     kReqCompRwrReset},
+    {"builtin.kernel.system.esm_reset", "kernel.pre_update.01", 1, &register_esm_reset_system,
+     kReqCompEsmReset},
+    {"builtin.kernel.system.maws_update", "kernel.pre_update.02", 2, &register_maws_update_system,
+     kReqCompMawsUpdate},
 };
 
 template <std::size_t N>
@@ -475,75 +692,61 @@ const std::vector<DomainContributionManifest> &domain_manifests() {
     return manifests;
 }
 
-std::vector<ComponentContribution> compose_ordered_components(ContributionDomain mask) {
-    std::vector<OrderedComponentEntry> entries;
-    auto append_entries = [&](ContributionDomain domain,
-                              std::span<const OrderedComponentEntry> source) {
-        if (has_domain(mask, domain)) {
-            entries.insert(entries.end(), source.begin(), source.end());
-        }
-    };
-    append_entries(ContributionDomain::Core, kCoreComponentEntries);
-    append_entries(ContributionDomain::Air, kAirComponentEntries);
-    append_entries(ContributionDomain::Naval, kNavalComponentEntries);
-    append_entries(ContributionDomain::Ground, kGroundComponentEntries);
-    append_entries(ContributionDomain::EW, kEWComponentEntries);
-    std::sort(entries.begin(), entries.end(),
-              [](const OrderedComponentEntry &lhs, const OrderedComponentEntry &rhs) {
-                  return lhs.default_order < rhs.default_order;
-              });
-    std::vector<ComponentContribution> out;
-    out.reserve(entries.size());
-    for (const auto &entry : entries) {
-        out.push_back(entry.contribution);
-    }
-    return out;
+const std::vector<OrderedComponentEntry> &all_ordered_component_entries() {
+    static const auto entries = []() {
+        std::vector<OrderedComponentEntry> out;
+        auto append = [&](std::span<const OrderedComponentEntry> source) {
+            out.insert(out.end(), source.begin(), source.end());
+        };
+        append(kCoreComponentEntries);
+        append(kAirComponentEntries);
+        append(kNavalComponentEntries);
+        append(kGroundComponentEntries);
+        append(kEWComponentEntries);
+        std::sort(out.begin(), out.end(),
+                  [](const OrderedComponentEntry &lhs, const OrderedComponentEntry &rhs) {
+                      return lhs.default_order < rhs.default_order;
+                  });
+        return out;
+    }();
+    return entries;
 }
 
-std::vector<SystemContribution> compose_ordered_systems(ContributionDomain mask,
-                                                        bool remap_subset_dependencies) {
-    std::vector<SystemContribution> rows;
-    auto append_systems = [&](ContributionDomain domain, std::span<const SystemContribution> src) {
-        if (has_domain(mask, domain)) {
-            rows.insert(rows.end(), src.begin(), src.end());
-        }
-    };
-    append_systems(ContributionDomain::Core, kCoreSystemManifest);
-    append_systems(ContributionDomain::Air, kAirSystemManifest);
-    append_systems(ContributionDomain::Naval, kNavalSystemManifest);
-    append_systems(ContributionDomain::Ground, kGroundSystemManifest);
-    append_systems(ContributionDomain::EW, kEWSystemManifest);
-    std::sort(rows.begin(), rows.end(),
-              [](const SystemContribution &lhs, const SystemContribution &rhs) {
-                  return lhs.stage_order < rhs.stage_order;
-              });
-    if (remap_subset_dependencies) {
-        std::unordered_set<std::string_view> present;
-        present.reserve(rows.size());
-        for (const auto &row : rows) {
-            present.insert(row.contribution_id);
-        }
-        std::string_view previous_id{};
-        for (std::size_t idx = 0; idx < rows.size(); ++idx) {
-            rows[idx].stage_order = idx;
-            if (!rows[idx].after_contribution_id.empty() &&
-                !present.contains(rows[idx].after_contribution_id)) {
-                rows[idx].after_contribution_id = previous_id;
-            }
-            previous_id = rows[idx].contribution_id;
-        }
-    }
+const std::vector<SystemContribution> &all_ordered_system_entries() {
+    static const auto rows = []() {
+        std::vector<SystemContribution> out;
+        auto append = [&](std::span<const SystemContribution> source) {
+            out.insert(out.end(), source.begin(), source.end());
+        };
+        append(kCoreSystemManifest);
+        append(kAirSystemManifest);
+        append(kNavalSystemManifest);
+        append(kGroundSystemManifest);
+        append(kEWSystemManifest);
+        std::sort(out.begin(), out.end(),
+                  [](const SystemContribution &lhs, const SystemContribution &rhs) {
+                      return lhs.stage_order < rhs.stage_order;
+                  });
+        return out;
+    }();
     return rows;
 }
 
 const std::vector<ComponentContribution> &default_components() {
-    static const auto rows = compose_ordered_components(ContributionDomain::All);
+    static const auto rows = []() {
+        const auto &entries = all_ordered_component_entries();
+        std::vector<ComponentContribution> out;
+        out.reserve(entries.size());
+        for (const auto &entry : entries) {
+            out.push_back(entry.contribution);
+        }
+        return out;
+    }();
     return rows;
 }
 
 const std::vector<SystemContribution> &default_systems() {
-    static const auto rows = compose_ordered_systems(ContributionDomain::All, false);
-    return rows;
+    return all_ordered_system_entries();
 }
 
 namespace reference = runtime::mechanisms::reference_physics;
@@ -565,24 +768,49 @@ const ComponentContribution kReferenceComponents[] = {
      &register_component<reference::FailureState>},
 };
 
+constexpr std::string_view kReqSysRefSample[] = {"builtin.system.reference.sample_environment"};
+constexpr std::string_view kReqSysRefThermalFlow[] = {"builtin.system.reference.thermal_flow"};
+constexpr std::string_view kReqSysRefThermalInt[] = {"builtin.system.reference.thermal_integrate"};
+constexpr std::string_view kReqSysRefMotionForce[] = {"builtin.system.reference.motion_force"};
+constexpr std::string_view kReqSysRefMotionInt[] = {"builtin.system.reference.motion_integrate"};
+
+constexpr std::string_view kReqCompRefSample[] = {
+    "ReferenceThermalModel", "ReferenceThermalState", "ReferenceThermalWorkspace",
+    "ReferenceMotionModel",  "ReferenceMotionState",  "ReferenceMotionWorkspace",
+    "ReferenceFailureState",
+};
+constexpr std::string_view kReqCompRefThermal[] = {"ReferenceThermalModel", "ReferenceThermalState",
+                                                   "ReferenceThermalWorkspace"};
+constexpr std::string_view kReqCompRefMotion[] = {"ReferenceMotionModel", "ReferenceMotionState",
+                                                  "ReferenceMotionWorkspace"};
+constexpr std::string_view kReqCompRefPublish[] = {"ReferenceThermalState", "ReferenceMotionState",
+                                                   "ReferenceFailureState"};
+
 const SystemContribution kReferenceSystems[] = {
-    {"builtin.system.reference.sample_environment", "register_sample_environment", "common",
-     "reference.stage.00", 37, "builtin.system.ground_infantry_endurance_commit",
-     &reference::register_sample_environment},
+    {"builtin.system.reference.sample_environment",
+     "register_sample_environment",
+     "common",
+     "reference.stage.00",
+     37,
+     "builtin.system.ground_infantry_endurance_commit",
+     &reference::register_sample_environment,
+     {},
+     kReqCompRefSample},
     {"builtin.system.reference.thermal_flow", "register_thermal_flow", "common",
      "reference.stage.01", 38, "builtin.system.reference.sample_environment",
-     &reference::register_thermal_flow},
+     &reference::register_thermal_flow, kReqSysRefSample, kReqCompRefThermal},
     {"builtin.system.reference.thermal_integrate", "register_thermal_integrate", "common",
      "reference.stage.02", 39, "builtin.system.reference.thermal_flow",
-     &reference::register_thermal_integrate},
+     &reference::register_thermal_integrate, kReqSysRefThermalFlow, kReqCompRefThermal},
     {"builtin.system.reference.motion_force", "register_motion_force", "common",
      "reference.stage.03", 40, "builtin.system.reference.thermal_integrate",
-     &reference::register_motion_force},
+     &reference::register_motion_force, kReqSysRefThermalInt, kReqCompRefMotion},
     {"builtin.system.reference.motion_integrate", "register_motion_integrate", "common",
      "reference.stage.04", 41, "builtin.system.reference.motion_force",
-     &reference::register_motion_integrate},
+     &reference::register_motion_integrate, kReqSysRefMotionForce, kReqCompRefMotion},
     {"builtin.system.reference.publish", "register_publish", "common", "reference.stage.05", 42,
-     "builtin.system.reference.motion_integrate", &reference::register_publish},
+     "builtin.system.reference.motion_integrate", &reference::register_publish, kReqSysRefMotionInt,
+     kReqCompRefPublish},
 };
 
 template <typename Row, std::size_t M>
@@ -607,10 +835,9 @@ struct ValidationResult {
     std::string error;
 };
 
-ValidationResult
-validate_registry_topology(std::span<const ComponentContribution> components,
-                           std::span<const SystemContribution> systems,
-                           std::span<const KernelSystemContribution> kernel_systems) {
+ValidationResult validate_registry_topology(
+    std::span<const ComponentContribution> components, std::span<const SystemContribution> systems,
+    std::span<const KernelSystemContribution> kernel_systems, TopologyValidationMode mode) {
     if (components.empty()) {
         return {false, "component contribution registry is empty"};
     }
@@ -633,33 +860,82 @@ validate_registry_topology(std::span<const ComponentContribution> components,
             row.register_system == nullptr || !kernel_ids.insert(row.contribution_id).second) {
             return {false, "kernel-owned pre-update system admission mismatch"};
         }
+        for (const auto req_comp : row.required_components) {
+            if (req_comp.empty() || !component_ids.contains(req_comp)) {
+                return {false, "kernel system required component is missing: " +
+                                   std::string(row.contribution_id) + " -> " +
+                                   std::string(req_comp)};
+            }
+        }
     }
 
     if (systems.empty()) {
         return {false, "system contribution registry is empty"};
     }
-    std::unordered_set<std::string_view> system_ids;
-    system_ids.reserve(systems.size());
-    for (std::size_t index = 0; index < systems.size(); ++index) {
-        const auto &candidate = systems[index];
-        if (candidate.stage_order != index || candidate.contribution_id.empty() ||
-            candidate.registration_factory_id.empty() || candidate.domain.empty() ||
-            candidate.stage_id.empty() || candidate.register_system == nullptr) {
+    std::unordered_set<std::string_view> all_system_ids;
+    all_system_ids.reserve(systems.size());
+    for (const auto &candidate : systems) {
+        if (candidate.contribution_id.empty() || candidate.registration_factory_id.empty() ||
+            candidate.domain.empty() || candidate.stage_id.empty() ||
+            candidate.register_system == nullptr) {
             return {false, "system contribution registry has an invalid row"};
         }
-        if (!candidate.after_contribution_id.empty() &&
-            !system_ids.contains(candidate.after_contribution_id)) {
-            return {false, "system contribution dependency is not admitted before its consumer"};
-        }
-        if (!system_ids.insert(candidate.contribution_id).second) {
+        if (!all_system_ids.insert(candidate.contribution_id).second) {
             return {false, "system contribution registry has a duplicated row"};
         }
+    }
+
+    std::unordered_set<std::string_view> admitted_system_ids;
+    admitted_system_ids.reserve(systems.size());
+    for (std::size_t index = 0; index < systems.size(); ++index) {
+        const auto &candidate = systems[index];
+        if (mode == TopologyValidationMode::StrictFullLinearOrder) {
+            if (candidate.stage_order != index) {
+                return {false, "system contribution stage_order mismatch in strict linear mode"};
+            }
+            if (!candidate.after_contribution_id.empty() &&
+                !admitted_system_ids.contains(candidate.after_contribution_id)) {
+                return {false, "system contribution linear predecessor is not admitted before its "
+                               "consumer: " +
+                                   std::string(candidate.contribution_id) + " -> " +
+                                   std::string(candidate.after_contribution_id)};
+            }
+        } else {
+            if (index > 0 && candidate.stage_order <= systems[index - 1].stage_order) {
+                return {false, "system contribution stage_order must be strictly increasing"};
+            }
+            if (!candidate.after_contribution_id.empty() &&
+                all_system_ids.contains(candidate.after_contribution_id) &&
+                !admitted_system_ids.contains(candidate.after_contribution_id)) {
+                return {false, "system contribution relative linear order violated: " +
+                                   std::string(candidate.contribution_id) + " -> " +
+                                   std::string(candidate.after_contribution_id)};
+            }
+        }
+
+        for (const auto req_sys : candidate.required_systems) {
+            if (req_sys.empty() || !admitted_system_ids.contains(req_sys)) {
+                return {false,
+                        "system contribution required system dependency is missing or out of "
+                        "order: " +
+                            std::string(candidate.contribution_id) + " -> " + std::string(req_sys)};
+            }
+        }
+        for (const auto req_comp : candidate.required_components) {
+            if (req_comp.empty() || !component_ids.contains(req_comp)) {
+                return {false, "system contribution required component dependency is missing: " +
+                                   std::string(candidate.contribution_id) + " -> " +
+                                   std::string(req_comp)};
+            }
+        }
+        admitted_system_ids.insert(candidate.contribution_id);
     }
     return {true, {}};
 }
 
 ValidationResult validate_registry() {
-    return validate_registry_topology(default_components(), default_systems(), kKernelSystems);
+    return validate_registry_topology(default_components(), default_systems(), kKernelSystems,
+                                      TopologyValidationMode::StrictFullLinearOrder);
 }
 
 const ValidationResult &cached_validation() {
@@ -702,14 +978,93 @@ std::span<const DomainContributionManifest> all_domain_contribution_manifests() 
 }
 
 ComposedDomainProfile compose_domain_profile(ContributionDomain domain_mask) {
+    require_valid_registry();
     const ContributionDomain effective_mask = domain_mask | ContributionDomain::Core;
-    const bool is_full = effective_mask == ContributionDomain::All;
+
+    const auto &canonical_components = all_ordered_component_entries();
+    const auto &canonical_systems = all_ordered_system_entries();
+
+    std::unordered_map<std::string_view, const SystemContribution *> systems_by_id;
+    systems_by_id.reserve(canonical_systems.size());
+    for (const auto &row : canonical_systems) {
+        systems_by_id.emplace(row.contribution_id, &row);
+    }
+
+    std::unordered_set<std::string_view> canonical_component_ids;
+    canonical_component_ids.reserve(canonical_components.size());
+    for (const auto &entry : canonical_components) {
+        canonical_component_ids.insert(entry.contribution.component_id);
+    }
+
+    std::unordered_set<std::string_view> selected_component_ids;
+    std::unordered_set<std::string_view> selected_system_ids;
+    std::vector<const SystemContribution *> pending_systems;
+
+    for (const auto &manifest : domain_manifests()) {
+        if (!has_domain(effective_mask, manifest.domain)) {
+            continue;
+        }
+        for (const auto &comp : manifest.components) {
+            selected_component_ids.insert(comp.component_id);
+        }
+        for (const auto &sys : manifest.systems) {
+            if (selected_system_ids.insert(sys.contribution_id).second) {
+                pending_systems.push_back(&sys);
+            }
+        }
+    }
+
+    // Transitive dependency closure over explicit required_systems and
+    // required_components; canonical stage_order and after_contribution_id are
+    // preserved verbatim and never silently rewritten.
+    while (!pending_systems.empty()) {
+        const SystemContribution *current = pending_systems.back();
+        pending_systems.pop_back();
+        for (const auto req_comp : current->required_components) {
+            if (!canonical_component_ids.contains(req_comp)) {
+                throw std::logic_error("unknown required component in domain closure: " +
+                                       std::string(req_comp));
+            }
+            selected_component_ids.insert(req_comp);
+        }
+        for (const auto req_sys : current->required_systems) {
+            const auto it = systems_by_id.find(req_sys);
+            if (it == systems_by_id.end()) {
+                throw std::logic_error("unknown required system in domain closure: " +
+                                       std::string(req_sys));
+            }
+            if (selected_system_ids.insert(req_sys).second) {
+                pending_systems.push_back(it->second);
+            }
+        }
+    }
+
     ComposedDomainProfile profile{};
     profile.domain_mask = effective_mask;
-    profile.components = compose_ordered_components(effective_mask);
-    profile.systems = compose_ordered_systems(effective_mask, !is_full);
     if (has_domain(effective_mask, ContributionDomain::EW)) {
         profile.kernel_systems.assign(std::begin(kKernelSystems), std::end(kKernelSystems));
+        for (const auto &kernel_sys : profile.kernel_systems) {
+            for (const auto req_comp : kernel_sys.required_components) {
+                if (!canonical_component_ids.contains(req_comp)) {
+                    throw std::logic_error("unknown required kernel component in domain closure: " +
+                                           std::string(req_comp));
+                }
+                selected_component_ids.insert(req_comp);
+            }
+        }
+    }
+
+    profile.components.reserve(selected_component_ids.size());
+    for (const auto &entry : canonical_components) {
+        if (selected_component_ids.contains(entry.contribution.component_id)) {
+            profile.components.push_back(entry.contribution);
+        }
+    }
+    profile.systems.reserve(selected_system_ids.size());
+    for (const auto &sys : canonical_systems) {
+        if (selected_system_ids.contains(sys.contribution_id)) {
+            profile.systems.push_back(sys);
+        }
     }
     return profile;
 }
@@ -717,9 +1072,9 @@ ComposedDomainProfile compose_domain_profile(ContributionDomain domain_mask) {
 bool validate_contribution_topology(std::span<const ComponentContribution> components,
                                     std::span<const SystemContribution> systems,
                                     std::span<const KernelSystemContribution> kernel_systems,
-                                    std::string *error) noexcept {
+                                    std::string *error, TopologyValidationMode mode) noexcept {
     try {
-        const auto result = validate_registry_topology(components, systems, kernel_systems);
+        const auto result = validate_registry_topology(components, systems, kernel_systems, mode);
         if (!result.ok && error != nullptr) {
             *error = result.error;
         }
@@ -1025,9 +1380,13 @@ void register_domain_profile(flecs::world &ecs, ContributionDomain domain_mask,
                              std::vector<std::pair<std::string, std::string>> *installed_nodes) {
     ensure_process_wide_component_ids_seeded();
     const ComposedDomainProfile composed = compose_domain_profile(domain_mask);
+    const TopologyValidationMode validation_mode =
+        composed.domain_mask == ContributionDomain::All
+            ? TopologyValidationMode::StrictFullLinearOrder
+            : TopologyValidationMode::DomainSubsetClosure;
     std::string error;
     if (!validate_contribution_topology(composed.components, composed.systems,
-                                        composed.kernel_systems, &error)) {
+                                        composed.kernel_systems, &error, validation_mode)) {
         throw std::logic_error(error);
     }
     for (const auto &row : composed.components) {
