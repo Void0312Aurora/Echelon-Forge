@@ -70,6 +70,13 @@ authority 和新安装包验证。增加通用设施不引入新的
 
 新增主线能力应先形成 facade request/result，再由 Python 或其他接口层绑定。不要让外部调用者继续扩大对 `WorldBatchRuntime` 或 `SimulationKernel` 的直接依赖。
 
+## WorldBatchRuntime 故障隔离边界（#429）
+
+- **批量入口保持 fail-closed 事务围栏**：任一 world 进入不健康状态后，维护中的批量入口（`step_batch`、`step_worlds`、批量命令/观测查询、`composition_diagnostics` 等）保持 fail-closed，绝不隐式继续部分批次。
+- **显式单 world 检查、隔离步进与定点恢复**：调用方可通过 `world_healthy(i)` / `world_failure_reason(i)` 检查受影响 world，通过 `step_world_isolated(i)` 显式推进健康兄弟 world，并通过 `reset_world(i, seed)` 单独重置故障 world（当所有 world 恢复且无全局调度故障时恢复整批健康状态）。
+- **并发故障确定性归并**：多线程 worker 步进异常先写入各自独立的 per-world 槽位，待全部 worker 线程 join 后在调用线程按 world 索引升序串行归并；除全局调度错误外，`batch_failure_reason()` 确定性选取最小索引故障 world。
+- **未完成原生管线宿主重建围栏**：任一 world 存在未完成的 Flecs 回调/原生管线（`has_unfinished_native_pipeline()`）时，`reset_world()` 与 `reset_batch()` 均 fail-closed（`batch_requires_host_recreate() == true`），必须重建宿主进程。
+
 ## 兼容壳日落清单（#429）
 
 当前仍在追踪分阶段退场的运行时兼容壳如下：

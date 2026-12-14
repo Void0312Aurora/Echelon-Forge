@@ -303,7 +303,7 @@ void WorldBatchRuntime::resize(size_t world_count) {
         for (size_t i = existing_count; i < world_count; ++i) {
             worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
                                                                  composition_options_));
-            world_healthy_.push_back(true);
+            world_healthy_.push_back(1);
             world_failures_.push_back(nullptr);
         }
     }
@@ -371,11 +371,40 @@ void WorldBatchRuntime::record_batch_failure(std::exception_ptr failure) const n
 void WorldBatchRuntime::record_world_failure(size_t index,
                                              std::exception_ptr failure) const noexcept {
     if (index < world_healthy_.size()) {
-        world_healthy_[index] = false;
-        world_failures_[index] = failure;
+        world_healthy_[index] = 0;
+        world_failures_[index] = std::move(failure);
+        refresh_batch_health_from_worlds();
+        return;
     }
     batch_healthy_ = false;
     batch_failure_ = std::move(failure);
+}
+
+void WorldBatchRuntime::finalize_world_step_batch(std::vector<std::exception_ptr> &worker_failures,
+                                                  std::exception_ptr dispatch_failure) const {
+    // Runs strictly on the caller thread after all worker threads have joined.
+    // Aggregate per-world failures in deterministic ascending world-index order
+    // so every affected world retains its own record and batch_failure_ selects
+    // the lowest-index failing world deterministically.
+    std::exception_ptr first_world_failure = nullptr;
+    const size_t limit = std::min(worker_failures.size(), world_healthy_.size());
+    for (size_t i = 0; i < limit; ++i) {
+        if (worker_failures[i] != nullptr) {
+            world_healthy_[i] = 0;
+            world_failures_[i] = std::move(worker_failures[i]);
+            if (first_world_failure == nullptr) {
+                first_world_failure = world_failures_[i];
+            }
+        }
+    }
+    if (dispatch_failure != nullptr) {
+        record_batch_failure(dispatch_failure);
+        std::rethrow_exception(dispatch_failure);
+    }
+    if (first_world_failure != nullptr) {
+        refresh_batch_health_from_worlds();
+        std::rethrow_exception(first_world_failure);
+    }
 }
 
 void WorldBatchRuntime::refresh_batch_health_from_worlds() const noexcept {
@@ -384,7 +413,7 @@ void WorldBatchRuntime::refresh_batch_health_from_worlds() const noexcept {
         return;
     }
     for (size_t i = 0; i < world_healthy_.size(); ++i) {
-        if (!world_healthy_[i]) {
+        if (world_healthy_[i] == 0) {
             batch_healthy_ = false;
             batch_failure_ = world_failures_[i];
             return;
@@ -396,7 +425,7 @@ void WorldBatchRuntime::refresh_batch_health_from_worlds() const noexcept {
 
 void WorldBatchRuntime::ensure_world_healthy(size_t index) const {
     (void)checked_world(index);
-    if (!world_healthy_[index]) {
+    if (world_healthy_[index] == 0) {
         if (worlds_[index]->has_unfinished_native_pipeline()) {
             throw std::logic_error(
                 "WorldBatchRuntime world is failed-closed; recreate the host process");
@@ -409,12 +438,12 @@ void WorldBatchRuntime::ensure_world_healthy(size_t index) const {
 
 bool WorldBatchRuntime::world_healthy(size_t index) const {
     (void)checked_world(index);
-    return world_healthy_[index];
+    return world_healthy_[index] != 0;
 }
 
 std::string WorldBatchRuntime::world_failure_reason(size_t index) const {
     (void)checked_world(index);
-    if (world_healthy_[index] || world_failures_[index] == nullptr) {
+    if (world_healthy_[index] != 0 || world_failures_[index] == nullptr) {
         return {};
     }
     try {
@@ -435,7 +464,7 @@ void WorldBatchRuntime::reset_world(size_t index, uint32_t seed) {
     }
     try {
         world.reset(seed);
-        world_healthy_[index] = true;
+        world_healthy_[index] = 1;
         world_failures_[index] = nullptr;
         refresh_batch_health_from_worlds();
     } catch (...) {
@@ -687,7 +716,7 @@ void WorldBatchRuntime::reset_batch(const std::vector<uint32_t> &seeds) {
         batch_healthy_ = true;
         global_batch_failure_ = false;
         batch_failure_ = nullptr;
-        std::fill(world_healthy_.begin(), world_healthy_.end(), true);
+        std::fill(world_healthy_.begin(), world_healthy_.end(), std::uint8_t{1});
         std::fill(world_failures_.begin(), world_failures_.end(), nullptr);
     } catch (...) {
         record_batch_failure(std::current_exception());
@@ -695,23 +724,29 @@ void WorldBatchRuntime::reset_batch(const std::vector<uint32_t> &seeds) {
     }
 }
 
+namespace {
+struct WorldStepFailedSignal {};
+} // namespace
+
 void WorldBatchRuntime::step_batch() {
     ensure_batch_healthy();
+    std::vector<std::exception_ptr> worker_failures(worlds_.size(), nullptr);
+    std::exception_ptr dispatch_failure = nullptr;
     try {
         execute_for_index(worlds_.size(), worker_threads_, [&](size_t i) {
             try {
                 worlds_[i]->step();
             } catch (...) {
-                record_world_failure(i, std::current_exception());
-                throw;
+                worker_failures[i] = std::current_exception();
+                throw WorldStepFailedSignal{};
             }
         });
+    } catch (const WorldStepFailedSignal &) {
+        // World-scoped step failure(s) were recorded into worker_failures[].
     } catch (...) {
-        if (batch_healthy_) {
-            record_batch_failure(std::current_exception());
-        }
-        throw;
+        dispatch_failure = std::current_exception();
     }
+    finalize_world_step_batch(worker_failures, std::move(dispatch_failure));
 }
 
 void WorldBatchRuntime::step_worlds(const std::vector<uint64_t> &world_indices) {
@@ -720,22 +755,24 @@ void WorldBatchRuntime::step_worlds(const std::vector<uint64_t> &world_indices) 
     }
     ensure_batch_healthy();
     validate_unique_world_indices(worlds_.size(), world_indices, "step_worlds");
+    std::vector<std::exception_ptr> worker_failures(worlds_.size(), nullptr);
+    std::exception_ptr dispatch_failure = nullptr;
     try {
         execute_for_index(world_indices.size(), worker_threads_, [&](size_t i) {
             const size_t world_index = static_cast<size_t>(world_indices[i]);
             try {
                 checked_world(world_index).step();
             } catch (...) {
-                record_world_failure(world_index, std::current_exception());
-                throw;
+                worker_failures[world_index] = std::current_exception();
+                throw WorldStepFailedSignal{};
             }
         });
+    } catch (const WorldStepFailedSignal &) {
+        // World-scoped step failure(s) were recorded into worker_failures[].
     } catch (...) {
-        if (batch_healthy_) {
-            record_batch_failure(std::current_exception());
-        }
-        throw;
+        dispatch_failure = std::current_exception();
     }
+    finalize_world_step_batch(worker_failures, std::move(dispatch_failure));
 }
 
 bool WorldBatchRuntime::load_database(const std::string &path) {
