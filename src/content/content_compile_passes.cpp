@@ -66,6 +66,7 @@ const std::unordered_set<std::string> &recognized_top_level_keys() {
         "has_command_link",
         "command_link",
         "has_data_link",
+        "data_link",
         "data_link_network_id",
         "data_link_max_reports_per_update",
         "data_link_max_messages_per_update",

@@ -132,7 +132,11 @@ void register_nested_value_reflection(flecs::world &ecs) {
         .member<double>("measured_vr")
         .member<int>("sensor_type")
         .member<bool>("local_sensor_hit")
-        .member<double>("timestamp");
+        .member<double>("timestamp")
+        .member<bool>("iff_response_received")
+        .member<bool>("iff_friendly_confirmed")
+        .member<bool>("nctr_evidence_present")
+        .member<int>("nctr_suggested_class");
     ecs.component<EmitterDetection>()
         .member<std::uint64_t>("source_id")
         .member<double>("bearing_deg")
