@@ -58,10 +58,12 @@ struct FuzeStageFixture {
         missile.active = true;
         missile.launch_time = 0.0;
         missile.rng_state = 123;
-        missile.fuze_profile.type = type;
-        missile.fuze_profile.delay_s = delay;
-        missile.fuze_profile.reliability = reliability;
-        missile.fuze_profile.trigger_radius_m = 0.25;
+        FuzeProfile fuze{};
+        fuze.type = type;
+        fuze.delay_s = delay;
+        fuze.reliability = reliability;
+        fuze.trigger_radius_m = 0.25;
+        missile.set_fuze_profile_override(std::move(fuze));
         missile.fuse_distance = 10.0;
         missile.damage = 10.0;
         munition = world.entity().set<Transform>(pose).set<Missile>(missile);

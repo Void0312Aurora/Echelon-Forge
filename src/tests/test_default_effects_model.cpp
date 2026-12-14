@@ -149,7 +149,7 @@ SeverityHit run_severity_hit(UnitType domain, double damage, unsigned int seed =
     missile.attacker_id = attacker.id();
     missile.damage = damage;
     missile.rng_state = seed;
-    missile.warhead_profile = make_profiled_warhead("blast_fragmentation");
+    missile.set_warhead_profile_override(make_profiled_warhead("blast_fragmentation"));
     auto missile_entity = world.entity().set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
     SeverityHit hit{};
     hit.effects = model->on_proximity_hit(world, missile_entity, missile, target);
@@ -621,6 +621,249 @@ TEST_SUITE("default_effects_model") {
             auto modified_vuln_doc = f16_base_doc;
             modified_vuln_doc.at("damage_model").at("vulnerability").at("blast_scale") = 2.5;
             verify_mismatch_rejected_atomically(modified_vuln_doc, "f16_modified_vuln.json");
+
+            std::filesystem::remove_all(tmp_dir);
+        }
+    }
+
+    TEST_CASE("WarheadProfileRef and FuzeProfileRef share catalog handles across spawn, fire, "
+              "snapshot/restore and fail closed on same-name different-content definitions") {
+        SimulationKernel source;
+        source.reset(4271);
+        REQUIRE(source.load_database(resolve_database_path()));
+
+        const auto m_a = source.spawn_unit(Side::Blue, "AIM-120C-7", 0.0, 0.0, 5000.0, 0.0, 0.0,
+                                           0.0, 0.0, 600.0, 0.0);
+        const auto m_b = source.spawn_unit(Side::Blue, "AIM-120C-7", 500.0, 0.0, 5000.0, 0.0, 0.0,
+                                           0.0, 0.0, 600.0, 0.0);
+        REQUIRE(m_a.is_valid());
+        REQUIRE(m_b.is_valid());
+
+        // Spawned missiles of the same weapon type share the exact immutable catalog instances.
+        const WarheadProfile *source_warhead_ptr = nullptr;
+        const FuzeProfile *source_fuze_ptr = nullptr;
+        {
+            auto lease = source.acquire_world_lease();
+            const auto *ma = lease.world().entity(m_a.id()).get<Missile>();
+            const auto *mb = lease.world().entity(m_b.id()).get<Missile>();
+            REQUIRE(ma != nullptr);
+            REQUIRE(mb != nullptr);
+            CHECK(ma->warhead_profile_ref.catalog_unit_name == "AIM-120C-7");
+            CHECK(mb->warhead_profile_ref.catalog_unit_name == "AIM-120C-7");
+            CHECK(ma->fuze_profile_ref.catalog_unit_name == "AIM-120C-7");
+            CHECK(mb->fuze_profile_ref.catalog_unit_name == "AIM-120C-7");
+            REQUIRE(ma->warhead_profile_ref.profile != nullptr);
+            REQUIRE(ma->fuze_profile_ref.profile != nullptr);
+            CHECK(ma->warhead_profile_ref.profile.get() == mb->warhead_profile_ref.profile.get());
+            CHECK(ma->fuze_profile_ref.profile.get() == mb->fuze_profile_ref.profile.get());
+            CHECK(ma->warhead_profile().damage_scalar == doctest::Approx(180.0));
+            CHECK(ma->fuze_profile().reliability == doctest::Approx(0.94));
+            source_warhead_ptr = ma->warhead_profile_ref.profile.get();
+            source_fuze_ptr = ma->fuze_profile_ref.profile.get();
+
+            // Apply explicit per-entity override on m_b without mutating m_a or catalog.
+            auto *mb_mut = lease.world().entity(m_b.id()).get_mut<Missile>();
+            REQUIRE(mb_mut != nullptr);
+            WarheadProfile custom_wh = mb_mut->warhead_profile();
+            custom_wh.damage_scalar = 321.5;
+            mb_mut->set_warhead_profile_override(std::move(custom_wh));
+            CHECK(mb_mut->warhead_profile_ref.catalog_unit_name.empty());
+            CHECK(mb_mut->warhead_profile().damage_scalar == doctest::Approx(321.5));
+            CHECK(ma->warhead_profile_ref.profile.get() == source_warhead_ptr);
+            CHECK(ma->fuze_profile_ref.profile.get() == source_fuze_ptr);
+            CHECK(ma->warhead_profile().damage_scalar == doctest::Approx(180.0));
+        }
+
+        // Snapshot emits missile-runtime.v6 with compact catalog-ref.v1 + content_sha256 for
+        // catalog-backed handles (no provenance blob duplication) and inline-override.v1 for m_b.
+        const std::string snapshot_str = runtime::contracts::serialize_native_world_state(source);
+        const auto snapshot_json = nlohmann::json::parse(snapshot_str);
+        int catalog_wh_refs = 0;
+        int override_wh_refs = 0;
+        int catalog_fz_refs = 0;
+        for (const auto &res : snapshot_json.at("results")) {
+            const auto &comps = res.at("components");
+            if (!comps.contains("Missile")) {
+                continue;
+            }
+            const auto &mp = comps.at("Missile");
+            CHECK(mp.at("schema") == "missile-runtime.v6");
+            const auto &wh = mp.at("warhead_profile");
+            if (wh.at("schema") == "catalog-ref.v1") {
+                CHECK(wh.at("unit_name") == "AIM-120C-7");
+                CHECK(wh.at("content_sha256").get<std::string>().size() == 64);
+                CHECK_FALSE(wh.contains("provenance"));
+                CHECK_FALSE(wh.contains("payload"));
+                ++catalog_wh_refs;
+            } else {
+                CHECK(wh.at("schema") == "inline-override.v1");
+                CHECK(wh.contains("payload"));
+                ++override_wh_refs;
+            }
+            const auto &fz = mp.at("fuze_profile");
+            CHECK(fz.at("schema") == "catalog-ref.v1");
+            CHECK(fz.at("unit_name") == "AIM-120C-7");
+            CHECK(fz.at("content_sha256").get<std::string>().size() == 64);
+            CHECK_FALSE(fz.contains("provenance"));
+            ++catalog_fz_refs;
+        }
+        CHECK(catalog_wh_refs == 1);
+        CHECK(override_wh_refs == 1);
+        CHECK(catalog_fz_refs == 2);
+
+        // Restore into a fresh kernel and verify restored catalog handles share the exact pointer
+        // address of newly spawned AIM-120C-7 missiles while preserving m_b's inline override.
+        const std::vector<std::uint8_t> bytes(snapshot_str.begin(), snapshot_str.end());
+        SimulationKernel restored;
+        restored.reset(4272);
+        REQUIRE(restored.load_database(resolve_database_path()));
+        REQUIRE(runtime::contracts::restore_native_world_state(restored, bytes));
+
+        const auto fresh_m = restored.spawn_unit(Side::Blue, "AIM-120C-7", 1000.0, 0.0, 5000.0, 0.0,
+                                                 0.0, 0.0, 0.0, 600.0, 0.0);
+        REQUIRE(fresh_m.is_valid());
+        {
+            auto lease = restored.acquire_world_lease();
+            const auto *fresh_ptr = lease.world().entity(fresh_m.id()).get<Missile>();
+            REQUIRE(fresh_ptr != nullptr);
+            const WarheadProfile *fresh_wh = fresh_ptr->warhead_profile_ref.profile.get();
+            const FuzeProfile *fresh_fz = fresh_ptr->fuze_profile_ref.profile.get();
+            REQUIRE(fresh_wh != nullptr);
+            REQUIRE(fresh_fz != nullptr);
+
+            int shared_wh = 0;
+            int overridden_wh = 0;
+            int shared_fz = 0;
+            lease.world().each([&](flecs::entity e, const Missile &m) {
+                if (e.id() == fresh_m.id()) {
+                    return;
+                }
+                if (m.warhead_profile_ref.catalog_unit_name == "AIM-120C-7") {
+                    CHECK(m.warhead_profile_ref.profile.get() == fresh_wh);
+                    ++shared_wh;
+                } else {
+                    CHECK(m.warhead_profile_ref.catalog_unit_name.empty());
+                    CHECK(m.warhead_profile().damage_scalar == doctest::Approx(321.5));
+                    ++overridden_wh;
+                }
+                CHECK(m.fuze_profile_ref.catalog_unit_name == "AIM-120C-7");
+                CHECK(m.fuze_profile_ref.profile.get() == fresh_fz);
+                ++shared_fz;
+            });
+            CHECK(shared_wh == 1);
+            CHECK(overridden_wh == 1);
+            CHECK(shared_fz == 2);
+        }
+
+        // Verify fire_missile() weapon-release path also binds the exact same catalog pointers.
+        {
+            SimulationKernel combat;
+            combat.reset(4274);
+            REQUIRE(combat.load_database(resolve_database_path()));
+            combat.set_time_step(0.05);
+            const auto ref_spawn = combat.spawn_unit(Side::Blue, "AIM-120C-7", -5000.0, 0.0, 5000.0,
+                                                     0.0, 0.0, 0.0, 0.0, 600.0, 0.0);
+            const auto shooter = combat.spawn_unit(Side::Blue, "F-16C_Block50", 0.0, 0.0, 4000.0,
+                                                   0.0, 0.0, 0.0, 0.0, 220.0, 0.0);
+            const auto target = combat.spawn_unit(Side::Red, "F-16C_Block50", 0.0, 12000.0, 4000.0,
+                                                  180.0, 0.0, 0.0, 0.0, -220.0, 0.0);
+            REQUIRE(ref_spawn.is_valid());
+            REQUIRE(shooter.is_valid());
+            REQUIRE(target.is_valid());
+            combat.set_unit_ammo(shooter.id(), 2, 4);
+            combat.set_weapon_cooldown(shooter.id(), 0.0, -1.0);
+            MissionCommand mission{};
+            mission.active = true;
+            mission.authorization_to_fire = true;
+            mission.assigned_target_id = target.id();
+            mission.engagement_authority_holder_id = shooter.id();
+            combat.set_mission_command(shooter.id(), mission);
+            PilotAction pilot{};
+            pilot.active = true;
+            pilot.weapon_select_id = 2; // Station 2 carries AIM-120C-7 on F-16C_Block50
+            combat.set_pilot_action(shooter.id(), pilot);
+            for (int tick = 0; tick < 60; ++tick) {
+                combat.step();
+                const auto obs = combat.get_agent_observation(shooter.id());
+                bool seen = false;
+                for (const auto &c : obs.contacts) {
+                    if (c.id == target.id()) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (seen) {
+                    break;
+                }
+            }
+            const auto launched = combat.fire_missile(shooter.id(), target.id());
+            REQUIRE(launched.is_valid());
+            auto lease = combat.acquire_world_lease();
+            const auto *spawned_m = lease.world().entity(ref_spawn.id()).get<Missile>();
+            const auto *fired_m = lease.world().entity(launched.id()).get<Missile>();
+            REQUIRE(spawned_m != nullptr);
+            REQUIRE(fired_m != nullptr);
+            CHECK(fired_m->warhead_profile_ref.catalog_unit_name == "AIM-120C-7");
+            CHECK(fired_m->fuze_profile_ref.catalog_unit_name == "AIM-120C-7");
+            CHECK(fired_m->warhead_profile_ref.profile.get() ==
+                  spawned_m->warhead_profile_ref.profile.get());
+            CHECK(fired_m->fuze_profile_ref.profile.get() ==
+                  spawned_m->fuze_profile_ref.profile.get());
+        }
+
+        // Fail closed when target catalog defines the same weapon unit name ("AIM-120C-7") with
+        // different warhead or fuze content; pre-existing target state must remain untouched.
+        {
+            const auto aim120_path =
+                std::filesystem::path(resolve_database_path()) / "weapons/air_to_air/aim_120c.json";
+            nlohmann::json aim120_base;
+            {
+                std::ifstream in(aim120_path);
+                REQUIRE(in.good());
+                in >> aim120_base;
+            }
+            const auto tmp_dir =
+                std::filesystem::temp_directory_path() / "ef_weapon_ref_content_identity_test";
+            std::filesystem::create_directories(tmp_dir);
+
+            auto verify_weapon_mismatch_rejected = [&](const nlohmann::json &mutated_doc,
+                                                       const std::string &filename) {
+                const auto override_file = tmp_dir / filename;
+                {
+                    std::ofstream out(override_file);
+                    out << mutated_doc;
+                }
+                SimulationKernel target;
+                target.reset(4273);
+                REQUIRE(target.load_database(resolve_database_path()));
+                std::string load_error;
+                REQUIRE(target.load_unit_definitions(override_file.string(), &load_error));
+                const auto sentinel = target.spawn_unit(Side::Blue, "AIM-120C-7", 777.0, 888.0,
+                                                        5000.0, 0.0, 0.0, 0.0, 0.0, 600.0, 0.0);
+                REQUIRE(sentinel.is_valid());
+                const std::uint64_t sentinel_id = sentinel.id();
+
+                CHECK_FALSE(runtime::contracts::restore_native_world_state(target, bytes));
+
+                auto lease = target.acquire_world_lease();
+                const auto sentinel_entity = lease.world().entity(sentinel_id);
+                REQUIRE(sentinel_entity.is_alive());
+                const auto *tr = sentinel_entity.get<Transform>();
+                REQUIRE(tr != nullptr);
+                CHECK(tr->x == doctest::Approx(777.0));
+                CHECK(tr->y == doctest::Approx(888.0));
+                int missile_count = 0;
+                lease.world().each([&](flecs::entity, const Missile &) { ++missile_count; });
+                CHECK(missile_count == 1);
+            };
+
+            auto modified_wh = aim120_base;
+            modified_wh.at("warhead").at("damage") = 250.0;
+            verify_weapon_mismatch_rejected(modified_wh, "aim120_modified_warhead.json");
+
+            auto modified_fz = aim120_base;
+            modified_fz.at("fuze").at("reliability") = 0.50;
+            verify_weapon_mismatch_rejected(modified_fz, "aim120_modified_fuze.json");
 
             std::filesystem::remove_all(tmp_dir);
         }

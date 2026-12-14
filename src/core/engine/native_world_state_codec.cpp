@@ -458,9 +458,284 @@ bool decode_guidance_diagnostics(const nlohmann::json &encoded,
     return true;
 }
 
-nlohmann::json encode_missile(const Missile &missile) {
+nlohmann::json encode_warhead_profile_legacy(const WarheadProfile &warhead) {
+    nlohmann::json encoded_warhead{
+        {"family", warhead.family},
+        {"projection_max_projected_hitboxes", warhead.projection_max_projected_hitboxes},
+        {"synthetic", warhead.synthetic},
+        {"damage_scalar_synthetic", warhead.damage_scalar_synthetic},
+        {"provenance", warhead.provenance},
+    };
+#define EF_ENCODE_WARHEAD_DOUBLE(name) encoded_warhead[#name] = f64_bits(warhead.name);
+    EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_ENCODE_WARHEAD_DOUBLE)
+#undef EF_ENCODE_WARHEAD_DOUBLE
+    return encoded_warhead;
+}
+
+nlohmann::json encode_warhead_profile_full(const WarheadProfile &warhead) {
+    nlohmann::json encoded_warhead = encode_warhead_profile_legacy(warhead);
+    encoded_warhead["fragment_angular_distribution"] = warhead.fragment_angular_distribution;
+    encoded_warhead["fragment_polar_concentration"] =
+        f64_bits(warhead.fragment_polar_concentration);
+    encoded_warhead["fragment_isotropic_fraction"] = f64_bits(warhead.fragment_isotropic_fraction);
+    encoded_warhead["fragment_azimuthal_modulation"] =
+        f64_bits(warhead.fragment_azimuthal_modulation);
+    encoded_warhead["fragment_azimuthal_lobes"] = warhead.fragment_azimuthal_lobes;
+    encoded_warhead["fragment_azimuthal_phase_deg"] =
+        f64_bits(warhead.fragment_azimuthal_phase_deg);
+    encoded_warhead["continuous_rod_spatial_model"] = warhead.continuous_rod_spatial_model;
+    encoded_warhead["continuous_rod_band_half_angle_deg"] =
+        f64_bits(warhead.continuous_rod_band_half_angle_deg);
+    encoded_warhead["continuous_rod_azimuthal_samples"] = warhead.continuous_rod_azimuthal_samples;
+    encoded_warhead["continuous_rod_polar_samples"] = warhead.continuous_rod_polar_samples;
+    encoded_warhead["continuous_rod_azimuthal_phase_deg"] =
+        f64_bits(warhead.continuous_rod_azimuthal_phase_deg);
+    encoded_warhead["projection_curve_floor_effect_scale"] =
+        f64_bits(warhead.projection_curve_floor_effect_scale);
+    encoded_warhead["projection_near_field_floor_enabled"] =
+        warhead.projection_near_field_floor_enabled;
+    return encoded_warhead;
+}
+
+std::string warhead_profile_content_sha256(const WarheadProfile &warhead) {
+    return runtime::projection_contracts::canonical_sha256_hex(
+        encode_warhead_profile_full(warhead).dump());
+}
+
+bool decode_warhead_profile_legacy(const nlohmann::json &warhead, WarheadProfile *out) {
+    static const auto default_legacy = encode_warhead_profile_legacy(WarheadProfile{});
+    if (out == nullptr || !same_object_keys(warhead, default_legacy)) {
+        return false;
+    }
+    WarheadProfile candidate{};
+    try {
+        candidate.family = warhead.at("family").get<std::string>();
+#define EF_DECODE_WARHEAD_DOUBLE(name)                                                             \
+    if (!decode_f64_bits(warhead.at(#name), &candidate.name)) return false;
+        EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_DECODE_WARHEAD_DOUBLE)
+#undef EF_DECODE_WARHEAD_DOUBLE
+        if (!decode_integer(warhead.at("projection_max_projected_hitboxes"),
+                            &candidate.projection_max_projected_hitboxes)) {
+            return false;
+        }
+        candidate.synthetic = warhead.at("synthetic").get<bool>();
+        candidate.damage_scalar_synthetic = warhead.at("damage_scalar_synthetic").get<bool>();
+        candidate.provenance = warhead.at("provenance").get<std::string>();
+    } catch (const nlohmann::json::exception &) {
+        return false;
+    }
+    *out = std::move(candidate);
+    return true;
+}
+
+bool decode_warhead_profile_full(const nlohmann::json &warhead, WarheadProfile *out) {
+    static const auto default_full = encode_warhead_profile_full(WarheadProfile{});
+    if (out == nullptr || !same_object_keys(warhead, default_full)) {
+        return false;
+    }
+    WarheadProfile candidate{};
+    try {
+        candidate.family = warhead.at("family").get<std::string>();
+#define EF_DECODE_WARHEAD_DOUBLE(name)                                                             \
+    if (!decode_f64_bits(warhead.at(#name), &candidate.name)) return false;
+        EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_DECODE_WARHEAD_DOUBLE)
+#undef EF_DECODE_WARHEAD_DOUBLE
+        if (!decode_integer(warhead.at("projection_max_projected_hitboxes"),
+                            &candidate.projection_max_projected_hitboxes)) {
+            return false;
+        }
+        candidate.synthetic = warhead.at("synthetic").get<bool>();
+        candidate.damage_scalar_synthetic = warhead.at("damage_scalar_synthetic").get<bool>();
+        candidate.provenance = warhead.at("provenance").get<std::string>();
+        candidate.fragment_angular_distribution =
+            warhead.at("fragment_angular_distribution").get<std::string>();
+        if (!decode_f64_bits(warhead.at("fragment_polar_concentration"),
+                             &candidate.fragment_polar_concentration) ||
+            !decode_f64_bits(warhead.at("fragment_isotropic_fraction"),
+                             &candidate.fragment_isotropic_fraction) ||
+            !decode_f64_bits(warhead.at("fragment_azimuthal_modulation"),
+                             &candidate.fragment_azimuthal_modulation) ||
+            !decode_integer(warhead.at("fragment_azimuthal_lobes"),
+                            &candidate.fragment_azimuthal_lobes) ||
+            !decode_f64_bits(warhead.at("fragment_azimuthal_phase_deg"),
+                             &candidate.fragment_azimuthal_phase_deg) ||
+            !decode_f64_bits(warhead.at("continuous_rod_band_half_angle_deg"),
+                             &candidate.continuous_rod_band_half_angle_deg) ||
+            !decode_integer(warhead.at("continuous_rod_azimuthal_samples"),
+                            &candidate.continuous_rod_azimuthal_samples) ||
+            !decode_integer(warhead.at("continuous_rod_polar_samples"),
+                            &candidate.continuous_rod_polar_samples) ||
+            !decode_f64_bits(warhead.at("continuous_rod_azimuthal_phase_deg"),
+                             &candidate.continuous_rod_azimuthal_phase_deg) ||
+            !decode_f64_bits(warhead.at("projection_curve_floor_effect_scale"),
+                             &candidate.projection_curve_floor_effect_scale)) {
+            return false;
+        }
+        candidate.continuous_rod_spatial_model =
+            warhead.at("continuous_rod_spatial_model").get<std::string>();
+        candidate.projection_near_field_floor_enabled =
+            warhead.at("projection_near_field_floor_enabled").get<bool>();
+    } catch (const nlohmann::json::exception &) {
+        return false;
+    }
+    *out = std::move(candidate);
+    return true;
+}
+
+nlohmann::json encode_fuze_profile(const FuzeProfile &fuze) {
+    nlohmann::json encoded_fuze{
+        {"type", fuze.type},
+        {"trigger_logic", fuze.trigger_logic},
+        {"coverage_profile", fuze.coverage_profile},
+        {"synthetic", fuze.synthetic},
+        {"provenance", fuze.provenance},
+    };
+#define EF_ENCODE_FUZE_DOUBLE(name) encoded_fuze[#name] = f64_bits(fuze.name);
+    EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_ENCODE_FUZE_DOUBLE)
+#undef EF_ENCODE_FUZE_DOUBLE
+    return encoded_fuze;
+}
+
+std::string fuze_profile_content_sha256(const FuzeProfile &fuze) {
+    return runtime::projection_contracts::canonical_sha256_hex(encode_fuze_profile(fuze).dump());
+}
+
+bool decode_fuze_profile(const nlohmann::json &fuze, FuzeProfile *out) {
+    static const auto default_fuze = encode_fuze_profile(FuzeProfile{});
+    if (out == nullptr || !same_object_keys(fuze, default_fuze)) {
+        return false;
+    }
+    FuzeProfile candidate{};
+    try {
+        candidate.type = fuze.at("type").get<std::string>();
+#define EF_DECODE_FUZE_DOUBLE(name)                                                                \
+    if (!decode_f64_bits(fuze.at(#name), &candidate.name)) return false;
+        EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_DECODE_FUZE_DOUBLE)
+#undef EF_DECODE_FUZE_DOUBLE
+        candidate.trigger_logic = fuze.at("trigger_logic").get<std::string>();
+        candidate.coverage_profile = fuze.at("coverage_profile").get<std::string>();
+        candidate.synthetic = fuze.at("synthetic").get<bool>();
+        candidate.provenance = fuze.at("provenance").get<std::string>();
+    } catch (const nlohmann::json::exception &) {
+        return false;
+    }
+    *out = std::move(candidate);
+    return true;
+}
+
+nlohmann::json encode_warhead_profile_ref(const WarheadProfileRef &ref,
+                                          const IUnitFactory *unit_factory) {
+    if (!ref.catalog_unit_name.empty() && ref.profile && unit_factory != nullptr &&
+        unit_factory->resolve_catalog_warhead_profile(ref.catalog_unit_name).get() ==
+            ref.profile.get()) {
+        return {{"schema", "catalog-ref.v1"},
+                {"unit_name", ref.catalog_unit_name},
+                {"content_sha256", warhead_profile_content_sha256(*ref.profile)}};
+    }
+    const WarheadProfile fallback{};
+    const WarheadProfile &effective = ref.profile ? *ref.profile : fallback;
+    return {{"schema", "inline-override.v1"}, {"payload", encode_warhead_profile_full(effective)}};
+}
+
+bool decode_warhead_profile_ref(const nlohmann::json &decoded_value,
+                                const IUnitFactory *unit_factory, WarheadProfileRef *out) {
+    if (!decoded_value.is_object() || out == nullptr || !decoded_value.contains("schema") ||
+        !decoded_value.at("schema").is_string()) {
+        return false;
+    }
+    const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+    if (schema == "catalog-ref.v1") {
+        if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+            !decoded_value.at("unit_name").is_string() ||
+            !decoded_value.contains("content_sha256") ||
+            !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
+            return false;
+        }
+        const std::string &unit_name = decoded_value.at("unit_name").get_ref<const std::string &>();
+        const std::string &expected_sha256 =
+            decoded_value.at("content_sha256").get_ref<const std::string &>();
+        if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+            return false;
+        }
+        auto shared = unit_factory->resolve_catalog_warhead_profile(unit_name);
+        if (!shared || warhead_profile_content_sha256(*shared) != expected_sha256) {
+            return false;
+        }
+        *out = WarheadProfileRef{unit_name, std::move(shared)};
+        return true;
+    }
+    if (schema == "inline-override.v1") {
+        if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+            return false;
+        }
+        WarheadProfile profile{};
+        if (!decode_warhead_profile_full(decoded_value.at("payload"), &profile)) {
+            return false;
+        }
+        *out = WarheadProfileRef{{}, std::make_shared<const WarheadProfile>(std::move(profile))};
+        return true;
+    }
+    return false;
+}
+
+nlohmann::json encode_fuze_profile_ref(const FuzeProfileRef &ref,
+                                       const IUnitFactory *unit_factory) {
+    if (!ref.catalog_unit_name.empty() && ref.profile && unit_factory != nullptr &&
+        unit_factory->resolve_catalog_fuze_profile(ref.catalog_unit_name).get() ==
+            ref.profile.get()) {
+        return {{"schema", "catalog-ref.v1"},
+                {"unit_name", ref.catalog_unit_name},
+                {"content_sha256", fuze_profile_content_sha256(*ref.profile)}};
+    }
+    const FuzeProfile fallback{};
+    const FuzeProfile &effective = ref.profile ? *ref.profile : fallback;
+    return {{"schema", "inline-override.v1"}, {"payload", encode_fuze_profile(effective)}};
+}
+
+bool decode_fuze_profile_ref(const nlohmann::json &decoded_value, const IUnitFactory *unit_factory,
+                             FuzeProfileRef *out) {
+    if (!decoded_value.is_object() || out == nullptr || !decoded_value.contains("schema") ||
+        !decoded_value.at("schema").is_string()) {
+        return false;
+    }
+    const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+    if (schema == "catalog-ref.v1") {
+        if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+            !decoded_value.at("unit_name").is_string() ||
+            !decoded_value.contains("content_sha256") ||
+            !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
+            return false;
+        }
+        const std::string &unit_name = decoded_value.at("unit_name").get_ref<const std::string &>();
+        const std::string &expected_sha256 =
+            decoded_value.at("content_sha256").get_ref<const std::string &>();
+        if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+            return false;
+        }
+        auto shared = unit_factory->resolve_catalog_fuze_profile(unit_name);
+        if (!shared || fuze_profile_content_sha256(*shared) != expected_sha256) {
+            return false;
+        }
+        *out = FuzeProfileRef{unit_name, std::move(shared)};
+        return true;
+    }
+    if (schema == "inline-override.v1") {
+        if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+            return false;
+        }
+        FuzeProfile profile{};
+        if (!decode_fuze_profile(decoded_value.at("payload"), &profile)) {
+            return false;
+        }
+        *out = FuzeProfileRef{{}, std::make_shared<const FuzeProfile>(std::move(profile))};
+        return true;
+    }
+    return false;
+}
+
+nlohmann::json encode_missile(const Missile &missile, const IUnitFactory *unit_factory = nullptr) {
     nlohmann::json encoded{
-        {"schema", "missile-runtime.v5"},     {"attacker_id", missile.attacker_id},
+        {"schema", "missile-runtime.v6"},     {"attacker_id", missile.attacker_id},
         {"target_id", missile.target_id},     {"rng_state", missile.rng_state},
         {"seeker_mode", missile.seeker_mode}, {"autopilot_order", missile.autopilot_order},
     };
@@ -509,42 +784,24 @@ nlohmann::json encode_missile(const Missile &missile) {
         {"meas_noise_range_m", f64_bits(missile.ekf_params.meas_noise_range_m)},
         {"track_memory_timeout_s", f64_bits(missile.ekf_params.track_memory_timeout_s)},
     };
-    const auto &warhead = missile.warhead_profile;
-    nlohmann::json encoded_warhead{
-        {"family", warhead.family},
-        {"projection_max_projected_hitboxes", warhead.projection_max_projected_hitboxes},
-        {"synthetic", warhead.synthetic},
-        {"damage_scalar_synthetic", warhead.damage_scalar_synthetic},
-        {"provenance", warhead.provenance},
-    };
-#define EF_ENCODE_WARHEAD_DOUBLE(name) encoded_warhead[#name] = f64_bits(warhead.name);
-    EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_ENCODE_WARHEAD_DOUBLE)
-#undef EF_ENCODE_WARHEAD_DOUBLE
-    encoded["warhead_profile"] = std::move(encoded_warhead);
-    const auto &fuze = missile.fuze_profile;
-    nlohmann::json encoded_fuze{
-        {"type", fuze.type},
-        {"trigger_logic", fuze.trigger_logic},
-        {"coverage_profile", fuze.coverage_profile},
-        {"synthetic", fuze.synthetic},
-        {"provenance", fuze.provenance},
-    };
-#define EF_ENCODE_FUZE_DOUBLE(name) encoded_fuze[#name] = f64_bits(fuze.name);
-    EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_ENCODE_FUZE_DOUBLE)
-#undef EF_ENCODE_FUZE_DOUBLE
-    encoded["fuze_profile"] = std::move(encoded_fuze);
+    encoded["warhead_profile"] =
+        encode_warhead_profile_ref(missile.warhead_profile_ref, unit_factory);
+    encoded["fuze_profile"] = encode_fuze_profile_ref(missile.fuze_profile_ref, unit_factory);
     return encoded;
 }
 
 // ECS truth migration implementation: decode_missile
-bool decode_missile(const nlohmann::json &payload, Missile *missile) {
+bool decode_missile(const nlohmann::json &payload, const IUnitFactory *unit_factory,
+                    Missile *missile) {
     if (missile == nullptr || !payload.is_object() || !payload.contains("schema") ||
         !payload.at("schema").is_string())
         return false;
     const auto schema = payload.at("schema").get<std::string>();
     const bool legacy_v3 = schema == "missile-runtime.v3";
     const bool legacy_v4 = schema == "missile-runtime.v4";
-    if (!legacy_v3 && !legacy_v4 && schema != "missile-runtime.v5") return false;
+    const bool legacy_v5 = schema == "missile-runtime.v5";
+    const bool legacy_inline_profiles = legacy_v3 || legacy_v4 || legacy_v5;
+    if (!legacy_inline_profiles && schema != "missile-runtime.v6") return false;
 
     static const auto defaults = encode_missile(Missile{});
     static const auto v4_shape = [] {
@@ -564,7 +821,7 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
         expected.erase("evaluated_decoy_serials");
         return expected;
     }();
-    // Validate the frozen generation before filling defaults: a partial v5 or
+    // Validate the frozen generation before filling defaults: a partial v6 or
     // mixed old/new layout is malformed, not a legacy snapshot.
     const auto &expected = legacy_v3 ? v3_shape : legacy_v4 ? v4_shape : defaults;
     if (!same_object_keys(payload, expected)) return false;
@@ -675,34 +932,25 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
         EF_DECODE_EKF_PARAM(meas_noise_range_m)
         EF_DECODE_EKF_PARAM(track_memory_timeout_s)
 #undef EF_DECODE_EKF_PARAM
-        const auto &warhead = encoded.at("warhead_profile");
-        if (!same_object_keys(warhead, defaults.at("warhead_profile"))) {
-            return false;
+        if (legacy_inline_profiles) {
+            WarheadProfile warhead{};
+            if (!decode_warhead_profile_legacy(encoded.at("warhead_profile"), &warhead)) {
+                return false;
+            }
+            candidate.set_warhead_profile_override(std::move(warhead));
+            FuzeProfile fuze{};
+            if (!decode_fuze_profile(encoded.at("fuze_profile"), &fuze)) {
+                return false;
+            }
+            candidate.set_fuze_profile_override(std::move(fuze));
+        } else {
+            if (!decode_warhead_profile_ref(encoded.at("warhead_profile"), unit_factory,
+                                            &candidate.warhead_profile_ref) ||
+                !decode_fuze_profile_ref(encoded.at("fuze_profile"), unit_factory,
+                                         &candidate.fuze_profile_ref)) {
+                return false;
+            }
         }
-        candidate.warhead_profile.family = warhead.at("family").get<std::string>();
-#define EF_DECODE_WARHEAD_DOUBLE(name)                                                             \
-    if (!decode_f64_bits(warhead.at(#name), &candidate.warhead_profile.name)) return false;
-        EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_DECODE_WARHEAD_DOUBLE)
-#undef EF_DECODE_WARHEAD_DOUBLE
-        candidate.warhead_profile.projection_max_projected_hitboxes =
-            warhead.at("projection_max_projected_hitboxes").get<std::uint32_t>();
-        candidate.warhead_profile.synthetic = warhead.at("synthetic").get<bool>();
-        candidate.warhead_profile.damage_scalar_synthetic =
-            warhead.at("damage_scalar_synthetic").get<bool>();
-        candidate.warhead_profile.provenance = warhead.at("provenance").get<std::string>();
-        const auto &fuze = encoded.at("fuze_profile");
-        if (!same_object_keys(fuze, defaults.at("fuze_profile"))) {
-            return false;
-        }
-        candidate.fuze_profile.type = fuze.at("type").get<std::string>();
-#define EF_DECODE_FUZE_DOUBLE(name)                                                                \
-    if (!decode_f64_bits(fuze.at(#name), &candidate.fuze_profile.name)) return false;
-        EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_DECODE_FUZE_DOUBLE)
-#undef EF_DECODE_FUZE_DOUBLE
-        candidate.fuze_profile.trigger_logic = fuze.at("trigger_logic").get<std::string>();
-        candidate.fuze_profile.coverage_profile = fuze.at("coverage_profile").get<std::string>();
-        candidate.fuze_profile.synthetic = fuze.at("synthetic").get<bool>();
-        candidate.fuze_profile.provenance = fuze.at("provenance").get<std::string>();
     } catch (const nlohmann::json::exception &) {
         return false;
     }
@@ -1713,7 +1961,7 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                         throw std::runtime_error(
                             "Flecs Missile component disappeared during snapshot");
                     }
-                    component_value = encode_missile(*missile);
+                    component_value = encode_missile(*missile, kernel.unit_factory());
                     continue;
                 }
                 if (component_name == "SystemHealth" && component_value.is_null()) {
@@ -1956,7 +2204,7 @@ static bool validate_component_payload(ecs_world_t *world, const IUnitFactory *u
     }
     if (component_name == "Missile") {
         Missile value{};
-        return decode_missile(decoded_value, &value);
+        return decode_missile(decoded_value, unit_factory, &value);
     }
     if (component_name == "SystemHealth") {
         SystemHealth value;
@@ -2229,7 +2477,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                 }
                 if (component_name == "Missile") {
                     Missile missile{};
-                    if (!decode_missile(decoded_value, &missile)) {
+                    if (!decode_missile(decoded_value, kernel.unit_factory(), &missile)) {
                         return false;
                     }
                     entity.set<Missile>(missile);

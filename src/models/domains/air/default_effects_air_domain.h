@@ -316,7 +316,7 @@ inline bool resolve_default_effects_air_domain_consequences(
         WarheadMechanismLoadEvidence vulnerability_effect_mechanism_load =
             resolve_default_effects_vulnerability_mechanism_load(scratch, direct_structure_hit);
         const VulnerabilityAdjustment vulnerability_adjustment = make_vulnerability_adjustment(
-            missile.warhead_profile, aircraft_vulnerability, local_imp, closure_mps,
+            missile.warhead_profile(), aircraft_vulnerability, local_imp, closure_mps,
             scratch.spatial_effect_scale, direct_structure_hit,
             &vulnerability_effect_mechanism_load);
         scratch.sampled_vulnerability_adjustment = vulnerability_adjustment;

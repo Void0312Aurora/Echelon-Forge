@@ -272,8 +272,8 @@ make_warhead_spatial_projection_profile(const WarheadProfile &profile) {
 
 double resolve_spatial_projection_radius_m(const Missile &missile,
                                            const WarheadSpatialProjectionProfile &projection) {
-    const double warhead_radius_m = std::isfinite(missile.warhead_profile.lethal_radius_m)
-                                        ? missile.warhead_profile.lethal_radius_m
+    const double warhead_radius_m = std::isfinite(missile.warhead_profile().lethal_radius_m)
+                                        ? missile.warhead_profile().lethal_radius_m
                                         : missile.fuse_distance;
     return std::clamp(warhead_radius_m * projection.radius_fraction, projection.min_radius_m,
                       projection.max_radius_m);
@@ -314,25 +314,25 @@ double broad_warhead_near_field_effect_floor(const WarheadProfile &profile, doub
 
 double resolved_warhead_effective_mass_kg(const Missile &missile) {
     const bool has_authored_mass =
-        std::isfinite(missile.warhead_profile.mass_kg) && missile.warhead_profile.mass_kg > 0.0;
-    const bool has_damage_proxy = std::isfinite(missile.warhead_profile.damage_scalar) &&
-                                  missile.warhead_profile.damage_scalar > 0.0;
+        std::isfinite(missile.warhead_profile().mass_kg) && missile.warhead_profile().mass_kg > 0.0;
+    const bool has_damage_proxy = std::isfinite(missile.warhead_profile().damage_scalar) &&
+                                  missile.warhead_profile().damage_scalar > 0.0;
     const double damage_proxy_mass_kg =
-        has_damage_proxy ? std::max(1.0, missile.warhead_profile.damage_scalar * 0.12)
+        has_damage_proxy ? std::max(1.0, missile.warhead_profile().damage_scalar * 0.12)
                          : std::max(1.0, missile.damage * 0.12);
 
     if (has_authored_mass) {
-        if (!has_damage_proxy || missile.warhead_profile.damage_scalar_synthetic) {
-            return missile.warhead_profile.mass_kg;
+        if (!has_damage_proxy || missile.warhead_profile().damage_scalar_synthetic) {
+            return missile.warhead_profile().mass_kg;
         }
 
         // Keep explicit warhead mass as the anchor, but let an authored damage
         // scalar nudge the local mechanism-load surrogate when the two disagree.
         const double blended_mass_kg =
-            missile.warhead_profile.mass_kg +
-            0.35 * (damage_proxy_mass_kg - missile.warhead_profile.mass_kg);
-        return std::clamp(blended_mass_kg, missile.warhead_profile.mass_kg * 0.70,
-                          missile.warhead_profile.mass_kg * 1.60);
+            missile.warhead_profile().mass_kg +
+            0.35 * (damage_proxy_mass_kg - missile.warhead_profile().mass_kg);
+        return std::clamp(blended_mass_kg, missile.warhead_profile().mass_kg * 0.70,
+                          missile.warhead_profile().mass_kg * 1.60);
     }
 
     return damage_proxy_mass_kg;
@@ -395,7 +395,7 @@ double closure_blast_coupling_scale(double closure_mps) {
 
 double warhead_mechanism_armor_scale(const Missile &missile, const Hitbox &box, double distance_m,
                                      double radius_m, double axis_weight, bool direct_hit) {
-    const std::string family = warhead_effect_family(missile.warhead_profile);
+    const std::string family = warhead_effect_family(missile.warhead_profile());
     const double mass_kg = resolved_warhead_effective_mass_kg(missile);
     const double radius_quality =
         direct_hit || radius_m <= 1.0e-6 ? 1.0 : std::clamp(1.0 - distance_m / radius_m, 0.0, 1.0);
@@ -444,7 +444,7 @@ estimate_warhead_mechanism_load(const Missile &missile, const Hitbox &target_sha
                                 double orientation_weight, double exposure_scale, bool direct_hit,
                                 double closure_mps, const WarheadSpatialSample &spatial_sample) {
     WarheadMechanismLoadEvidence evidence{};
-    const std::string family = warhead_effect_family(missile.warhead_profile);
+    const std::string family = warhead_effect_family(missile.warhead_profile());
     const double mass_kg = resolved_warhead_effective_mass_kg(missile);
     const double radius_quality =
         direct_hit || radius_m <= 1.0e-6 ? 1.0 : std::clamp(1.0 - distance_m / radius_m, 0.0, 1.0);
@@ -468,24 +468,24 @@ estimate_warhead_mechanism_load(const Missile &missile, const Hitbox &target_sha
                    0.70, 1.28) *
         closure_blast_coupling_scale(closure);
 
-    const bool has_physics_warhead = std::isfinite(missile.warhead_profile.gurney_constant_mps) &&
-                                     std::isfinite(missile.warhead_profile.explosive_mass_kg) &&
-                                     std::isfinite(missile.warhead_profile.case_mass_kg);
+    const bool has_physics_warhead = std::isfinite(missile.warhead_profile().gurney_constant_mps) &&
+                                     std::isfinite(missile.warhead_profile().explosive_mass_kg) &&
+                                     std::isfinite(missile.warhead_profile().case_mass_kg);
 
     if (family == "fragmentation" || family == "blast_fragmentation") {
         double fragment_count, fragment_mass_kg, fragment_velocity_mps;
 
         if (has_physics_warhead) {
             // Physics-based: use authored fragment specs or derive from case mass.
-            const double C = missile.warhead_profile.explosive_mass_kg;
-            const double M = missile.warhead_profile.case_mass_kg;
-            const double gurney = missile.warhead_profile.gurney_constant_mps;
+            const double C = missile.warhead_profile().explosive_mass_kg;
+            const double M = missile.warhead_profile().case_mass_kg;
+            const double gurney = missile.warhead_profile().gurney_constant_mps;
             const double CM_ratio = C / std::max(1.0e-6, M);
             const double V0 = gurney * std::sqrt(CM_ratio / (1.0 + 0.5 * CM_ratio));
 
-            fragment_count = resolved_warhead_fragment_count(missile.warhead_profile, C + M);
+            fragment_count = resolved_warhead_fragment_count(missile.warhead_profile(), C + M);
             fragment_mass_kg =
-                resolved_warhead_fragment_mass_kg(missile.warhead_profile, C + M, fragment_count);
+                resolved_warhead_fragment_mass_kg(missile.warhead_profile(), C + M, fragment_count);
             fragment_velocity_mps = std::clamp(V0, 550.0, 2500.0) * (0.42 + 0.58 * radius_quality);
             // Atmospheric decay: V(s) = V₀ · exp(-Cd·ρ·A·s / (2m))
             // Cd≈1.0 for supersonic fragment, ρ≈1.225 kg/m³ at sea level,
@@ -502,9 +502,9 @@ estimate_warhead_mechanism_load(const Missile &missile, const Hitbox &target_sha
             }
         } else {
             // Legacy empirical formulas (backward-compatible).
-            fragment_count = resolved_warhead_fragment_count(missile.warhead_profile, mass_kg);
-            fragment_mass_kg =
-                resolved_warhead_fragment_mass_kg(missile.warhead_profile, mass_kg, fragment_count);
+            fragment_count = resolved_warhead_fragment_count(missile.warhead_profile(), mass_kg);
+            fragment_mass_kg = resolved_warhead_fragment_mass_kg(missile.warhead_profile(), mass_kg,
+                                                                 fragment_count);
             fragment_velocity_mps =
                 std::clamp(1120.0 + 18.0 * std::sqrt(mass_kg) + 0.18 * closure, 550.0, 1850.0) *
                 (0.42 + 0.58 * radius_quality);
@@ -541,8 +541,8 @@ estimate_warhead_mechanism_load(const Missile &missile, const Hitbox &target_sha
         const double rod_segment_mass_kg = std::clamp((0.42 * mass_kg) / rod_count, 0.035, 0.42);
 
         const bool has_physics_rod_warhead =
-            std::isfinite(missile.warhead_profile.gurney_constant_mps) &&
-            std::isfinite(missile.warhead_profile.explosive_mass_kg);
+            std::isfinite(missile.warhead_profile().gurney_constant_mps) &&
+            std::isfinite(missile.warhead_profile().explosive_mass_kg);
 
         double rod_velocity_mps;
         double cut_capacity_mm;
@@ -642,28 +642,28 @@ bool warhead_ray_intersects_hitbox(const Vec3 &origin, const Vec3 &direction, co
 
 ContinuousRodRingBandSample resolve_continuous_rod_ring_band_settings(const Missile &missile) {
     ContinuousRodRingBandSample sample{};
-    sample.spatial_model = missile.warhead_profile.continuous_rod_spatial_model.empty()
+    sample.spatial_model = missile.warhead_profile().continuous_rod_spatial_model.empty()
                                ? "legacy_side_sweep"
-                               : missile.warhead_profile.continuous_rod_spatial_model;
-    if (warhead_effect_family(missile.warhead_profile) != "continuous_rod" ||
+                               : missile.warhead_profile().continuous_rod_spatial_model;
+    if (warhead_effect_family(missile.warhead_profile()) != "continuous_rod" ||
         sample.spatial_model != "expanding_ring_band") {
         return sample;
     }
 
     sample.active = true;
     sample.band_half_angle_deg =
-        std::clamp(std::isfinite(missile.warhead_profile.continuous_rod_band_half_angle_deg)
-                       ? missile.warhead_profile.continuous_rod_band_half_angle_deg
+        std::clamp(std::isfinite(missile.warhead_profile().continuous_rod_band_half_angle_deg)
+                       ? missile.warhead_profile().continuous_rod_band_half_angle_deg
                        : 6.0,
                    0.25, 20.0);
     sample.azimuthal_sample_count =
-        std::clamp<std::uint32_t>(missile.warhead_profile.continuous_rod_azimuthal_samples > 0
-                                      ? missile.warhead_profile.continuous_rod_azimuthal_samples
+        std::clamp<std::uint32_t>(missile.warhead_profile().continuous_rod_azimuthal_samples > 0
+                                      ? missile.warhead_profile().continuous_rod_azimuthal_samples
                                       : 720U,
                                   24U, 720U);
     sample.polar_sample_count =
-        std::clamp<std::uint32_t>(missile.warhead_profile.continuous_rod_polar_samples > 0
-                                      ? missile.warhead_profile.continuous_rod_polar_samples
+        std::clamp<std::uint32_t>(missile.warhead_profile().continuous_rod_polar_samples > 0
+                                      ? missile.warhead_profile().continuous_rod_polar_samples
                                       : 5U,
                                   3U, 15U);
     if (sample.polar_sample_count % 2U == 0U) {
@@ -680,8 +680,8 @@ ContinuousRodRingBandSample sample_continuous_rod_ring_band(
         return sample;
     }
     const double phase_rad =
-        Math::to_radians(std::isfinite(missile.warhead_profile.continuous_rod_azimuthal_phase_deg)
-                             ? missile.warhead_profile.continuous_rod_azimuthal_phase_deg
+        Math::to_radians(std::isfinite(missile.warhead_profile().continuous_rod_azimuthal_phase_deg)
+                             ? missile.warhead_profile().continuous_rod_azimuthal_phase_deg
                              : 0.0);
     const double half_angle_rad = Math::to_radians(sample.band_half_angle_deg);
     double nearest_intersection_distance_m = std::numeric_limits<double>::infinity();
@@ -739,7 +739,7 @@ sample_warhead_spatial_effect(const Missile &missile, const Hitbox &target_shape
                               double exposure_scale, bool direct_hit,
                               const ContinuousRodRingBandSample *rod_ring_band = nullptr) {
     WarheadSpatialSample sample{};
-    const std::string family = warhead_effect_family(missile.warhead_profile);
+    const std::string family = warhead_effect_family(missile.warhead_profile());
     const double mass_kg = resolved_warhead_effective_mass_kg(missile);
     const double radius_quality =
         direct_hit || radius_m <= 1.0e-6 ? 1.0 : std::clamp(1.0 - distance_m / radius_m, 0.0, 1.0);
@@ -753,10 +753,10 @@ sample_warhead_spatial_effect(const Missile &missile, const Hitbox &target_shape
 
     if (family == "fragmentation" || family == "blast_fragmentation") {
         const double fragment_count =
-            resolved_warhead_fragment_count(missile.warhead_profile, mass_kg);
+            resolved_warhead_fragment_count(missile.warhead_profile(), mass_kg);
         sample.sample_count = static_cast<std::uint32_t>(std::round(fragment_count));
         const bool directional_density_active =
-            missile.warhead_profile.fragment_angular_distribution == "polar_azimuthal";
+            missile.warhead_profile().fragment_angular_distribution == "polar_azimuthal";
         const double pattern_scale =
             directional_density_active
                 ? std::clamp((0.70 + 0.30 * axis_weight) * orientation_weight, 0.05, 8.0)
@@ -1046,10 +1046,10 @@ bool make_default_effects_spatial_projection_candidate(
     }
 
     const double legacy_axis_weight = warhead_axis_projection_weight(
-        missile.warhead_profile, local_imp, target_shape, missile_axis_body);
+        missile.warhead_profile(), local_imp, target_shape, missile_axis_body);
     FragmentAngularDensitySample fragment_angular_density{};
     const double legacy_orientation_weight =
-        warhead_orientation_pattern_weight(missile.warhead_profile, local_imp, target_shape,
+        warhead_orientation_pattern_weight(missile.warhead_profile(), local_imp, target_shape,
                                            warhead_orientation_frame, &fragment_angular_density);
     const ContinuousRodRingBandSample continuous_rod_ring_band = sample_continuous_rod_ring_band(
         missile, local_imp, target_shape, warhead_orientation_frame, spatial_radius_m);
@@ -1071,7 +1071,7 @@ bool make_default_effects_spatial_projection_candidate(
     const double base_spatial_effect_scale =
         projected_spatial_effect_scale(distance_m, spatial_radius_m, projection);
     const double near_field_effect_floor = broad_warhead_near_field_effect_floor(
-        missile.warhead_profile, distance_m, spatial_radius_m, projection);
+        missile.warhead_profile(), distance_m, spatial_radius_m, projection);
     const double floor_selected_effect_scale =
         std::max(base_spatial_effect_scale, near_field_effect_floor);
     const double preclamp_effect_scale = floor_selected_effect_scale * axis_weight *

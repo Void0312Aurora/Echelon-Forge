@@ -33,66 +33,66 @@ void bind_simulation_kernel_diagnostics_missile_runtime_surface(
                 out["turn_rate_deg_s"] = missile->turn_rate;
                 out["fuse_distance_m"] = missile->fuse_distance;
                 out["damage"] = missile->damage;
-                out["warhead_family"] = missile->warhead_profile.family;
-                out["warhead_mass_kg"] = missile->warhead_profile.mass_kg;
-                out["warhead_lethal_radius_m"] = missile->warhead_profile.lethal_radius_m;
-                out["warhead_damage_scalar"] = missile->warhead_profile.damage_scalar;
-                out["warhead_profile_synthetic"] = missile->warhead_profile.synthetic;
+                out["warhead_family"] = missile->warhead_profile().family;
+                out["warhead_mass_kg"] = missile->warhead_profile().mass_kg;
+                out["warhead_lethal_radius_m"] = missile->warhead_profile().lethal_radius_m;
+                out["warhead_damage_scalar"] = missile->warhead_profile().damage_scalar;
+                out["warhead_profile_synthetic"] = missile->warhead_profile().synthetic;
                 out["warhead_damage_scalar_synthetic"] =
-                    missile->warhead_profile.damage_scalar_synthetic;
-                out["warhead_explosive_mass_kg"] = missile->warhead_profile.explosive_mass_kg;
-                out["warhead_case_mass_kg"] = missile->warhead_profile.case_mass_kg;
-                out["warhead_gurney_constant_mps"] = missile->warhead_profile.gurney_constant_mps;
-                out["warhead_fragment_mass_kg"] = missile->warhead_profile.fragment_mass_kg;
-                out["warhead_fragment_count"] = missile->warhead_profile.fragment_count;
+                    missile->warhead_profile().damage_scalar_synthetic;
+                out["warhead_explosive_mass_kg"] = missile->warhead_profile().explosive_mass_kg;
+                out["warhead_case_mass_kg"] = missile->warhead_profile().case_mass_kg;
+                out["warhead_gurney_constant_mps"] = missile->warhead_profile().gurney_constant_mps;
+                out["warhead_fragment_mass_kg"] = missile->warhead_profile().fragment_mass_kg;
+                out["warhead_fragment_count"] = missile->warhead_profile().fragment_count;
                 out["warhead_fragment_angular_distribution"] =
-                    missile->warhead_profile.fragment_angular_distribution;
+                    missile->warhead_profile().fragment_angular_distribution;
                 out["warhead_continuous_rod_spatial_model"] =
-                    missile->warhead_profile.continuous_rod_spatial_model;
+                    missile->warhead_profile().continuous_rod_spatial_model;
                 out["warhead_continuous_rod_band_half_angle_deg"] =
-                    missile->warhead_profile.continuous_rod_band_half_angle_deg;
+                    missile->warhead_profile().continuous_rod_band_half_angle_deg;
                 out["warhead_continuous_rod_azimuthal_samples"] =
-                    missile->warhead_profile.continuous_rod_azimuthal_samples;
+                    missile->warhead_profile().continuous_rod_azimuthal_samples;
                 out["warhead_continuous_rod_polar_samples"] =
-                    missile->warhead_profile.continuous_rod_polar_samples;
+                    missile->warhead_profile().continuous_rod_polar_samples;
                 out["warhead_continuous_rod_azimuthal_phase_deg"] =
-                    missile->warhead_profile.continuous_rod_azimuthal_phase_deg;
+                    missile->warhead_profile().continuous_rod_azimuthal_phase_deg;
                 out["warhead_fragment_polar_concentration"] =
-                    missile->warhead_profile.fragment_polar_concentration;
+                    missile->warhead_profile().fragment_polar_concentration;
                 out["warhead_fragment_isotropic_fraction"] =
-                    missile->warhead_profile.fragment_isotropic_fraction;
+                    missile->warhead_profile().fragment_isotropic_fraction;
                 out["warhead_fragment_azimuthal_modulation"] =
-                    missile->warhead_profile.fragment_azimuthal_modulation;
+                    missile->warhead_profile().fragment_azimuthal_modulation;
                 out["warhead_fragment_azimuthal_lobes"] =
-                    missile->warhead_profile.fragment_azimuthal_lobes;
+                    missile->warhead_profile().fragment_azimuthal_lobes;
                 out["warhead_fragment_azimuthal_phase_deg"] =
-                    missile->warhead_profile.fragment_azimuthal_phase_deg;
+                    missile->warhead_profile().fragment_azimuthal_phase_deg;
                 out["warhead_projection_radius_fraction"] =
-                    missile->warhead_profile.projection_radius_fraction;
+                    missile->warhead_profile().projection_radius_fraction;
                 out["warhead_projection_min_radius_m"] =
-                    missile->warhead_profile.projection_min_radius_m;
+                    missile->warhead_profile().projection_min_radius_m;
                 out["warhead_projection_max_radius_m"] =
-                    missile->warhead_profile.projection_max_radius_m;
+                    missile->warhead_profile().projection_max_radius_m;
                 out["warhead_projection_min_effect_scale"] =
-                    missile->warhead_profile.projection_min_effect_scale;
+                    missile->warhead_profile().projection_min_effect_scale;
                 out["warhead_projection_curve_floor_effect_scale"] =
-                    missile->warhead_profile.projection_curve_floor_effect_scale;
+                    missile->warhead_profile().projection_curve_floor_effect_scale;
                 out["warhead_projection_max_effect_scale"] =
-                    missile->warhead_profile.projection_max_effect_scale;
+                    missile->warhead_profile().projection_max_effect_scale;
                 out["warhead_projection_falloff_exponent"] =
-                    missile->warhead_profile.projection_falloff_exponent;
+                    missile->warhead_profile().projection_falloff_exponent;
                 out["warhead_projection_max_projected_hitboxes"] =
-                    missile->warhead_profile.projection_max_projected_hitboxes;
+                    missile->warhead_profile().projection_max_projected_hitboxes;
                 out["warhead_projection_near_field_floor_enabled"] =
-                    missile->warhead_profile.projection_near_field_floor_enabled;
-                out["warhead_provenance"] = missile->warhead_profile.provenance;
-                out["fuze_type"] = missile->fuze_profile.type;
-                out["fuze_trigger_radius_m"] = missile->fuze_profile.trigger_radius_m;
-                out["fuze_delay_s"] = missile->fuze_profile.delay_s;
-                out["fuze_reliability"] = missile->fuze_profile.reliability;
-                out["fuze_trigger_logic"] = missile->fuze_profile.trigger_logic;
-                out["fuze_profile_synthetic"] = missile->fuze_profile.synthetic;
-                out["fuze_provenance"] = missile->fuze_profile.provenance;
+                    missile->warhead_profile().projection_near_field_floor_enabled;
+                out["warhead_provenance"] = missile->warhead_profile().provenance;
+                out["fuze_type"] = missile->fuze_profile().type;
+                out["fuze_trigger_radius_m"] = missile->fuze_profile().trigger_radius_m;
+                out["fuze_delay_s"] = missile->fuze_profile().delay_s;
+                out["fuze_reliability"] = missile->fuze_profile().reliability;
+                out["fuze_trigger_logic"] = missile->fuze_profile().trigger_logic;
+                out["fuze_profile_synthetic"] = missile->fuze_profile().synthetic;
+                out["fuze_provenance"] = missile->fuze_profile().provenance;
                 out["seeker_fov_deg"] = missile->seeker_fov_deg;
                 out["seeker_lock_range_m"] = missile->seeker_lock_range;
                 out["seeker_activation_range_m"] = missile->seeker_activation_range_m;
