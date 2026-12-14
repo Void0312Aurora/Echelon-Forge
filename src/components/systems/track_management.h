@@ -209,23 +209,27 @@ inline void refresh_track_identification(
 }
 
 // Independent IFF/NCTR state transition helper (#387): evolves identification
-// state without reading truth Alliance directly on local sensor contacts.
+// state strictly from explicit IFF/NCTR/report identification evidence without
+// reading truth Alliance directly or promoting ordinary detections merely
+// because they repeat.
 inline void update_independent_iff_nctr_identification(
     SystemTrack &track, double current_time, bool association_ambiguous, bool iff_friendly_response,
-    bool nctr_capable_observation, double nctr_max_range_m, int nctr_confirm_observations,
+    bool nctr_evidence_present, TrackClass nctr_suggested_class, double nctr_max_range_m,
+    int nctr_confirm_observations, TrackClass explicit_report_class = TrackClass::Unknown,
     double datalink_support_window_s = kTrackRecentDataLinkSupportWindowS) {
-    const bool has_dl =
-        track_has_recent_datalink_support(track, current_time, datalink_support_window_s);
+    (void)current_time;
+    (void)datalink_support_window_s;
 
     if (association_ambiguous) {
         track.id_state = TrackIdentificationState::Ambiguous;
         track.iff_known = false;
         track.classification = TrackClass::Unknown;
+        track.nctr_observations = 0;
         track.classification_confidence = std::min(track.classification_confidence, 0.20);
         return;
     }
 
-    if (iff_friendly_response || (has_dl && track.classification == TrackClass::Friendly)) {
+    if (iff_friendly_response || explicit_report_class == TrackClass::Friendly) {
         track.id_state = TrackIdentificationState::IFFConfirmedFriendly;
         track.iff_known = true;
         track.classification = TrackClass::Friendly;
@@ -233,28 +237,42 @@ inline void update_independent_iff_nctr_identification(
         return;
     }
 
-    if (has_dl && track.classification != TrackClass::Unknown) {
+    if (explicit_report_class == TrackClass::Hostile) {
+        track.id_state = TrackIdentificationState::NCTRConfirmedHostile;
         track.iff_known = true;
-        track.id_state = track.classification == TrackClass::Hostile
-                             ? TrackIdentificationState::NCTRConfirmedHostile
-                             : TrackIdentificationState::IFFConfirmedFriendly;
+        track.classification = TrackClass::Hostile;
         track.classification_confidence = std::max(track.classification_confidence, 0.85);
         return;
     }
 
-    if (nctr_capable_observation && track.range > 0.0 &&
+    if (explicit_report_class == TrackClass::Neutral) {
+        track.iff_known = true;
+        track.classification = TrackClass::Neutral;
+        track.classification_confidence = std::max(track.classification_confidence, 0.85);
+        return;
+    }
+
+    if (nctr_evidence_present && nctr_suggested_class != TrackClass::Unknown && track.range > 0.0 &&
         track.range <= std::max(1.0, nctr_max_range_m)) {
         track.nctr_observations += 1;
         const int required = std::max(1, nctr_confirm_observations);
         const double progress = std::clamp(
             static_cast<double>(track.nctr_observations) / static_cast<double>(required), 0.0, 1.0);
         if (track.nctr_observations >= required) {
-            track.id_state = TrackIdentificationState::NCTRConfirmedHostile;
-            track.classification = TrackClass::Hostile;
+            track.classification = nctr_suggested_class;
             track.iff_known = true;
+            if (nctr_suggested_class == TrackClass::Hostile) {
+                track.id_state = TrackIdentificationState::NCTRConfirmedHostile;
+            } else if (nctr_suggested_class == TrackClass::Friendly) {
+                track.id_state = TrackIdentificationState::IFFConfirmedFriendly;
+            }
             track.classification_confidence = std::max(track.classification_confidence, 0.80);
         } else {
-            track.id_state = TrackIdentificationState::NCTRSuspectHostile;
+            if (nctr_suggested_class == TrackClass::Hostile) {
+                track.id_state = TrackIdentificationState::NCTRSuspectHostile;
+            } else if (track.id_state == TrackIdentificationState::Unknown) {
+                track.id_state = TrackIdentificationState::PendingIFF;
+            }
             track.classification = TrackClass::Unknown;
             track.iff_known = false;
             track.classification_confidence =
@@ -263,6 +281,8 @@ inline void update_independent_iff_nctr_identification(
         return;
     }
 
+    // No explicit identification evidence in this update: never promote an
+    // unknown observation to a confirmed identity merely because detections repeat.
     if (track.id_state == TrackIdentificationState::Unknown) {
         track.id_state = TrackIdentificationState::PendingIFF;
     }

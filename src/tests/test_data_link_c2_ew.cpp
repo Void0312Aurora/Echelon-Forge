@@ -7,6 +7,8 @@
 #include "components/systems/ew.h"
 #include "components/systems/sensor.h"
 #include "components/systems/track_management.h"
+#include "content/unit_definition_loader.h"
+#include "core/engine/simulation_kernel.h"
 #include "core/interfaces/environment_model.h"
 #include "systems/system_contribution_registry.h"
 #include "systems/systems/command_link_system.h"
@@ -14,9 +16,13 @@
 
 #include <doctest/doctest.h>
 #include <flecs.h>
+#include <nlohmann/json.hpp>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -259,6 +265,82 @@ TEST_SUITE("data_link_c2_ew") {
         for (const auto &e : cluster_a_net2) {
             CHECK(e.get<CommQueue>()->inbox.empty());
         }
+    }
+
+    TEST_CASE("unit_definition_loader parses, validates, and spawns CommandLink and DataLink "
+              "LOS/SINR options") {
+        using json = nlohmann::json;
+        const auto dir = std::filesystem::temp_directory_path() / "ef_comm_link_r1_loader_test";
+        std::filesystem::create_directories(dir);
+        const auto db_file = dir / "comm_link_options.json";
+
+        const json unit_doc = {{"type", "Aircraft"},
+                               {"name", "Test_Comm_EW_Air"},
+                               {"command_link",
+                                {{"latency_s", 0.25},
+                                 {"drop_prob", 0.05},
+                                 {"enable_terrain_los", true},
+                                 {"enable_jamming_sinr", true},
+                                 {"tx_power_watts", 250.0},
+                                 {"sinr_threshold_db", 6.5},
+                                 {"receiver_noise_floor_watts", 2.0e-12}}},
+                               {"data_link",
+                                {{"max_range_km", 180.0},
+                                 {"enable_terrain_los", true},
+                                 {"enable_jamming_sinr", true},
+                                 {"tx_power_watts", 320.0},
+                                 {"sinr_threshold_db", 5.0},
+                                 {"receiver_noise_floor_watts", 3.0e-12}}}};
+        {
+            std::ofstream out(db_file);
+            out << unit_doc;
+        }
+
+        SimulationKernel kernel;
+        kernel.reset(54);
+        REQUIRE(kernel.load_database(dir.string()));
+        const auto e = kernel.spawn_unit(Side::Blue, "Test_Comm_EW_Air", 0.0, 0.0, 5000.0, 0.0, 0.0,
+                                         0.0, 0.0, 200.0, 0.0);
+        REQUIRE(e.is_valid());
+        {
+            auto lease = kernel.acquire_world_lease();
+            const CommandLink *cl = lease.world().entity(e.id()).get<CommandLink>();
+            const DataLink *dl = lease.world().entity(e.id()).get<DataLink>();
+            REQUIRE(cl != nullptr);
+            REQUIRE(dl != nullptr);
+            CHECK(cl->enable_terrain_los);
+            CHECK(cl->enable_jamming_sinr);
+            CHECK(cl->tx_power_watts == doctest::Approx(250.0));
+            CHECK(cl->sinr_threshold_db == doctest::Approx(6.5));
+            CHECK(cl->receiver_noise_floor_watts == doctest::Approx(2.0e-12));
+            CHECK(dl->max_range_km == doctest::Approx(180.0));
+            CHECK(dl->enable_terrain_los);
+            CHECK(dl->enable_jamming_sinr);
+            CHECK(dl->tx_power_watts == doctest::Approx(320.0));
+            CHECK(dl->sinr_threshold_db == doctest::Approx(5.0));
+            CHECK(dl->receiver_noise_floor_watts == doctest::Approx(3.0e-12));
+        }
+
+        const auto bad_file = dir / "comm_link_bad.json";
+        for (int defect = 0; defect < 6; ++defect) {
+            CAPTURE(defect);
+            json bad = unit_doc;
+            if (defect == 0) bad["command_link"]["enable_terrain_los"] = "yes";
+            if (defect == 1) bad["command_link"]["tx_power_watts"] = 0.0;
+            if (defect == 2) bad["command_link"]["receiver_noise_floor_watts"] = -1.0;
+            if (defect == 3) bad["data_link"]["enable_jamming_sinr"] = 1;
+            if (defect == 4) bad["data_link"]["max_range_km"] = 0.0;
+            if (defect == 5) bad["data_link"]["tx_power_watts"] = -5.0;
+            {
+                std::ofstream out(bad_file);
+                out << bad;
+            }
+            std::vector<UnitDefinition> defs;
+            std::string error;
+            CHECK_FALSE(load_unit_definitions_json(bad_file.string(), defs, &error));
+            CHECK_FALSE(error.empty());
+        }
+        std::filesystem::remove_all(dir);
     }
 
 } // TEST_SUITE("data_link_c2_ew")
