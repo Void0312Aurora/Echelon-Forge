@@ -18,13 +18,13 @@ def _base_step_info(
         tr = getattr(loader, "last_termination_reason", None)
         if isinstance(tr, str) and tr:
             info["termination_reason"] = tr
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError):
         pass
     try:
         rb = getattr(loader, "last_reward_breakdown", None)
         if isinstance(rb, dict) and rb:
             info["reward_terms"] = {k: float(v) for k, v in rb.items()}
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         pass
     return info
 
@@ -98,9 +98,9 @@ def build_step_info(
                     )
                     info["runway_cross_m"] = float(cross_m)
                     info["runway_along_m"] = float(along_m)
-            except Exception:
+            except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
                 pass
-    except Exception:
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
         pass
     return info
 

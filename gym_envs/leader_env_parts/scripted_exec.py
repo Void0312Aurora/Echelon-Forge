@@ -61,7 +61,7 @@ class ScriptedExecutiveController:
         dt = 0.05
         try:
             dt = float(getattr(self.env.unwrapped.sim, "get_time_step", lambda: 0.05)())
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             dt = 0.05
         loader = getattr(self.env.unwrapped, "loader", None)
         runway_length_m = 0.0
@@ -70,7 +70,7 @@ class ScriptedExecutiveController:
             beacon = select_ils_beacon(loader, float(truth.x), float(truth.y))
             if isinstance(beacon, dict):
                 runway_length_m = float(beacon.get("length", 0.0))
-        except Exception:
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
             pass
         if self._model is None:
             self._model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
@@ -111,7 +111,7 @@ class ScriptedExecutiveController:
         dt = 0.05
         try:
             dt = float(getattr(self.env.unwrapped.sim, "get_time_step", lambda: 0.05)())
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             dt = 0.05
         clock_s = float(getattr(self.env.unwrapped, "steps", 0)) * max(dt, 1.0e-6)
         phase_name = self._phase_name()

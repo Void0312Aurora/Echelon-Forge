@@ -42,6 +42,18 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 1. **入口闸门（场景与输入边界）：** 在加载/入口边界（`python/scenario/compiler/`、`scenario_loader/loading.py`、`python/coercion.py`）显式校验场景载荷、随机化覆写与命令/配置字段。将异常捕获收窄至预期的类型转换或查询错误（如 `(TypeError, ValueError, OverflowError)` 或具体边界异常），避免宽泛的 `except Exception:` 静默吞掉实现缺陷。
 2. **出口闸门（清洗前的 `NanGuard`）：** 在任何观测投影、裁剪或 `nan_to_num` 清洗之前，严格基于原始 kernel 真值与原始 `InstrumentState` 字段（`scenario_loader/step_evaluation.py`）评估 `finite_state_valid` / `NanGuard`，禁止清洗逻辑将非有限仿真状态伪装为健康步。
 
+### `gym_envs/` 中有意保留的 `except Exception` 边界清单
+
+`gym_envs/` 中仅保留以下 5 处宽泛捕获，均为非静默吞错（重抛、聚合报错或显式故障上报）或 best-effort 资源回收：
+
+| 位置 | 分类 | 保留理由 |
+| --- | --- | --- |
+| `scenario_loader/behavior_runtime/scripted_opponents.py` | 故障上报隔离 | 隔离外部脚本对手 `step()` 异常并将 `mode="error"` 与异常信息写入 `scripted_opponent_reports`。 |
+| `scenario_loader/reward_runtime/objectives.py` | 非吞错包装 | 立即重抛 `_objective_shaping_binding_error(exc) from exc`，保留原生绑定诊断上下文。 |
+| `scenario_loader/runtime_state.py` | 非吞错聚合器 | 收集状态迁移重建期间全部缓存派生失败，并统一抛出聚合 `RuntimeError`。 |
+| `leader_env_parts/execution_runtime/policy_runtime.py` | Best-effort 清理 | 在 `close_execution_runtime()` 中安全关闭异构策略运行时资源。 |
+| `leader_env_parts/runtime_facade.py` | Best-effort 清理 | 在 Gymnasium 环境关闭阶段执行 `super().close()`。 |
+
 ## 子目录约定
 
 - [universal_env_parts/](universal_env_parts)

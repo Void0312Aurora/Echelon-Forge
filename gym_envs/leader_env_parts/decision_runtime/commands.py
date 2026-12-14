@@ -106,7 +106,7 @@ def station_metrics(
     if manager is not None and hasattr(manager, "_station_metrics"):
         try:
             metrics = manager._station_metrics(loader, truth=truth, inst=inst)
-        except Exception:
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
             metrics = None
         if isinstance(metrics, dict):
             return metrics
@@ -114,7 +114,7 @@ def station_metrics(
     if truth is None or inst is None:
         try:
             inst_now, truth_now = env._current_execution_runtime_state()
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             inst_now, truth_now = None, None
         if truth is None:
             truth = truth_now
@@ -123,12 +123,12 @@ def station_metrics(
     if truth is None:
         try:
             truth = get_policy_agent_observation(loader)
-        except Exception:
+        except (AttributeError, RuntimeError):
             truth = None
     if inst is None:
         try:
             inst = get_policy_instrument_state(loader)
-        except Exception:
+        except (AttributeError, RuntimeError):
             inst = None
     if truth is None or inst is None:
         return {"near_station": False, "anchor_dist_m": float("inf")}
@@ -184,7 +184,7 @@ def resolve_report_type(env: Any, mapping: LeaderActionMapping, *, phase_bucket:
     if is_patrol_task(task, task_name=c2_task_name, loader=loader):
         try:
             metrics = station_metrics(env, loader)
-        except Exception:
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
             metrics = {"near_station": False}
         if bool(metrics.get("near_station", False)):
             return getattr(ef_py.CommMsgType, "REP_ON_STATION")
@@ -243,7 +243,7 @@ def terminal_context(env: Any) -> dict[str, float | bool | str]:
             runway_heading_err = wrap_deg(
                 float(getattr(inst, "heading", 0.0)) - float(beacon.get("heading", 0.0))
             )
-    except Exception:
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
         runway_heading_err = 0.0
     return {
         "phase_name": str(phase_name),
@@ -288,7 +288,7 @@ def landing_reference_command(env: Any) -> tuple[float, float, float] | None:
         mission_cfg = scenario_data.get("mission_command", {}) if isinstance(scenario_data, dict) else {}
         if isinstance(mission_cfg, dict):
             post = mission_cfg.get("post_waypoint_transition", None)
-    except Exception:
+    except (AttributeError, KeyError, TypeError):
         post = None
     if not isinstance(post, dict) or not post:
         post = getattr(loader, "post_waypoint_transition", None)
@@ -555,7 +555,7 @@ def apply_leader_command(env: Any, *, mapping: LeaderActionMapping, baseline: di
     else:
         try:
             loader._sync_kernel_mission_command()
-        except Exception:
+        except (AttributeError, RuntimeError):
             pass
     env._sync_bridge_from_loader()
     env._last_leader_mode = str(mapping.phase_bucket)
