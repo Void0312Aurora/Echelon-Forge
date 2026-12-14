@@ -1,10 +1,13 @@
 #include "components/domains/air/combat/damage_air.h"
 #include "components/domains/ground/combat/damage_ground.h"
 #include "core/engine/simulation_kernel_engagement_event_store.h"
+#include "core/interfaces/effects_model.h"
 #include "systems/combat/damage_system_common.h"
 #include "systems/system_contribution_registry.h"
 
 #include <doctest/doctest.h>
+
+#include <memory>
 
 namespace {
 struct ObservedDefaultEffects final : IEffectsModel {
