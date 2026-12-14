@@ -120,11 +120,11 @@ class DefaultEffectsModel : public IEffectsModel {
             DefaultEffectsScratch scratch{missile.rng_state};
             const double severity = resolve_default_effects_base_severity(missile.damage);
             const WarheadEffectProfile warhead_effects =
-                structured_air_target ? make_warhead_effect_profile(missile.warhead_profile)
+                structured_air_target ? make_warhead_effect_profile(missile.warhead_profile())
                                       : WarheadEffectProfile{};
             const WarheadSpatialProjectionProfile warhead_projection =
                 structured_air_target
-                    ? make_warhead_spatial_projection_profile(missile.warhead_profile)
+                    ? make_warhead_spatial_projection_profile(missile.warhead_profile())
                     : WarheadSpatialProjectionProfile{};
             const double base_system_severity =
                 structured_air_target

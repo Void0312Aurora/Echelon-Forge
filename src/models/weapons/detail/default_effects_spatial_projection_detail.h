@@ -10,7 +10,7 @@ void apply_default_effects_spatial_projection(
     SystemHealth *sys_health, ResolveSystemSeverity &&resolve_system_severity,
     ApplySystemEffect &&apply_system_effect) {
     const bool broad_spatial_projection =
-        warhead_uses_broad_spatial_projection(missile.warhead_profile);
+        warhead_uses_broad_spatial_projection(missile.warhead_profile());
     const ContinuousRodRingBandSample rod_ring_band_settings =
         resolve_continuous_rod_ring_band_settings(missile);
     if (rod_ring_band_settings.active) {
@@ -83,9 +83,9 @@ void apply_default_effects_spatial_projection(
                 component_candidates.begin(), component_candidates.end(),
                 [&](const SpatialProjectionCandidate &lhs, const SpatialProjectionCandidate &rhs) {
                     const double lhs_score =
-                        component_projection_priority_score(missile.warhead_profile, lhs);
+                        component_projection_priority_score(missile.warhead_profile(), lhs);
                     const double rhs_score =
-                        component_projection_priority_score(missile.warhead_profile, rhs);
+                        component_projection_priority_score(missile.warhead_profile(), rhs);
                     if (lhs_score == rhs_score) {
                         return lhs.distance_m < rhs.distance_m;
                     }
@@ -201,7 +201,7 @@ void apply_default_effects_spatial_projection(
                                        component_candidate.effect_scale,
                                    0.02, 0.95);
                     const double component_scale = resolve_default_effects_component_scale(
-                        missile.warhead_profile, *component_candidate.component);
+                        missile.warhead_profile(), *component_candidate.component);
                     scratch.sampled_component_threshold_scale =
                         std::max(scratch.sampled_component_threshold_scale, component_scale);
                     ComponentMechanismLoadRow *component_row = record_default_effects_component_hit(
@@ -215,17 +215,18 @@ void apply_default_effects_spatial_projection(
                         component_candidate.mechanism_load, component_candidate.component->critical,
                         component_candidate.component->redundancy_group,
                         component_candidate.component, component_row);
-                    spdlog::info("   - projected component {}:{} Status: {:.2f}",
-                                 component_candidate.component->name.empty()
-                                     ? component_candidate.component->system
-                                     : component_candidate.component->name,
-                                 component_candidate.component->system,
-                                 sys_health->systems[component_candidate.component->system]);
+                    spdlog::info(
+                        "   - projected component {}:{} Status: {:.2f}",
+                        component_candidate.component->name.empty()
+                            ? component_candidate.component->system
+                            : component_candidate.component->name,
+                        component_candidate.component->system,
+                        sys_health->get_system_health(component_candidate.component->system, 0.0));
                 }
             }
             if (projected_component) {
                 const double component_scale = resolve_default_effects_component_scale(
-                    missile.warhead_profile, *projected_component);
+                    missile.warhead_profile(), *projected_component);
                 scratch.sampled_component_threshold_scale =
                     std::max(scratch.sampled_component_threshold_scale, component_scale);
                 ComponentMechanismLoadRow *component_row = record_default_effects_component_hit(
@@ -239,19 +240,20 @@ void apply_default_effects_spatial_projection(
                              projected_component->name.empty() ? projected_component->system
                                                                : projected_component->name,
                              projected_component->system,
-                             sys_health->systems[projected_component->system]);
+                             sys_health->get_system_health(projected_component->system, 0.0));
             } else {
                 for (const auto &system : projected_box->protected_systems) {
                     if (!scratch.processed_air_systems.insert(system).second) {
                         continue;
                     }
                     const double component_scale =
-                        component_mechanism_threshold_scale(missile.warhead_profile, system);
+                        component_mechanism_threshold_scale(missile.warhead_profile(), system);
                     scratch.sampled_component_threshold_scale =
                         std::max(scratch.sampled_component_threshold_scale, component_scale);
                     apply_system_effect(system, projected_system_severity, candidate.effect_scale,
                                         component_scale, false, candidate.mechanism_load);
-                    spdlog::info("   - {} Status: {:.2f}", system, sys_health->systems[system]);
+                    spdlog::info("   - {} Status: {:.2f}", system,
+                                 sys_health->get_system_health(system, 0.0));
                 }
             }
         }

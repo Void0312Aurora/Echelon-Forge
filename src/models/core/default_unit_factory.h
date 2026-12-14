@@ -835,6 +835,8 @@ class DefaultUnitFactory : public IUnitFactory {
                 definitions_[def.name] = def;
                 shared_hitbox_configs_.erase(def.name);
                 shared_aircraft_vulnerabilities_.erase(def.name);
+                shared_warhead_profiles_.erase(def.name);
+                shared_fuze_profiles_.erase(def.name);
             }
         }
         return true;
@@ -865,6 +867,24 @@ class DefaultUnitFactory : public IUnitFactory {
         return resolve_shared_aircraft_vulnerability(it->second);
     }
 
+    std::shared_ptr<const WarheadProfile>
+    resolve_catalog_warhead_profile(const std::string &unit_name) const override {
+        auto it = definitions_.find(unit_name);
+        if (it == definitions_.end()) {
+            return nullptr;
+        }
+        return resolve_shared_warhead_profile(it->second);
+    }
+
+    std::shared_ptr<const FuzeProfile>
+    resolve_catalog_fuze_profile(const std::string &unit_name) const override {
+        auto it = definitions_.find(unit_name);
+        if (it == definitions_.end()) {
+            return nullptr;
+        }
+        return resolve_shared_fuze_profile(it->second);
+    }
+
   private:
     [[nodiscard]] std::string validate_default_loadout(const UnitDefinition &def) const;
 
@@ -874,6 +894,10 @@ class DefaultUnitFactory : public IUnitFactory {
         shared_hitbox_configs_;
     mutable std::unordered_map<std::string, std::shared_ptr<const AircraftVulnerabilityProfile>>
         shared_aircraft_vulnerabilities_;
+    mutable std::unordered_map<std::string, std::shared_ptr<const WarheadProfile>>
+        shared_warhead_profiles_;
+    mutable std::unordered_map<std::string, std::shared_ptr<const FuzeProfile>>
+        shared_fuze_profiles_;
     mutable std::shared_ptr<const HitboxConfig> shared_ground_bootstrap_hitbox_;
     bool only_builtin_definitions_ = true;
     const bool reference_physics_enabled_ = false;
@@ -936,6 +960,65 @@ class DefaultUnitFactory : public IUnitFactory {
         auto shared =
             std::make_shared<const AircraftVulnerabilityProfile>(def.aircraft_vulnerability);
         shared_aircraft_vulnerabilities_[def.name] = shared;
+        return shared;
+    }
+
+    std::shared_ptr<const WarheadProfile>
+    resolve_shared_warhead_profile(const UnitDefinition &def) const {
+        if (def.type != UnitType::Missile && !def.has_missile_tuning) {
+            return nullptr;
+        }
+        std::lock_guard<std::mutex> lock(shared_profile_mutex_);
+        auto it = shared_warhead_profiles_.find(def.name);
+        if (it != shared_warhead_profiles_.end() && it->second) {
+            return it->second;
+        }
+        const double fuse_distance =
+            def.has_missile_tuning
+                ? default_factory_positive_or(def.missile_tuning.fuse_distance, 300.0)
+                : 300.0;
+        const double damage = def.has_missile_tuning
+                                  ? default_factory_positive_or(def.missile_tuning.damage, 120.0)
+                                  : 120.0;
+        WarheadProfile normalized = def.has_missile_tuning && def.missile_tuning.has_warhead_profile
+                                        ? def.missile_tuning.warhead_profile
+                                        : make_synthetic_warhead_profile(damage, fuse_distance);
+        if (!std::isfinite(normalized.lethal_radius_m)) {
+            normalized.lethal_radius_m = fuse_distance;
+        }
+        if (!std::isfinite(normalized.damage_scalar)) {
+            normalized.damage_scalar = damage;
+            normalized.damage_scalar_synthetic = true;
+        }
+        auto shared = std::make_shared<const WarheadProfile>(std::move(normalized));
+        shared_warhead_profiles_[def.name] = shared;
+        return shared;
+    }
+
+    std::shared_ptr<const FuzeProfile>
+    resolve_shared_fuze_profile(const UnitDefinition &def) const {
+        if (def.type != UnitType::Missile && !def.has_missile_tuning) {
+            return nullptr;
+        }
+        std::lock_guard<std::mutex> lock(shared_profile_mutex_);
+        auto it = shared_fuze_profiles_.find(def.name);
+        if (it != shared_fuze_profiles_.end() && it->second) {
+            return it->second;
+        }
+        const double fuse_distance =
+            def.has_missile_tuning
+                ? default_factory_positive_or(def.missile_tuning.fuse_distance, 300.0)
+                : 300.0;
+        FuzeProfile normalized = def.has_missile_tuning && def.missile_tuning.has_fuze_profile
+                                     ? def.missile_tuning.fuze_profile
+                                     : make_synthetic_fuze_profile(fuse_distance);
+        if (!std::isfinite(normalized.trigger_radius_m)) {
+            normalized.trigger_radius_m = fuse_distance;
+        }
+        normalized.delay_s = std::max(0.0, normalized.delay_s);
+        normalized.reliability = std::clamp(normalized.reliability, 0.0, 1.0);
+        auto shared = std::make_shared<const FuzeProfile>(std::move(normalized));
+        shared_fuze_profiles_[def.name] = shared;
         return shared;
     }
 
@@ -1398,11 +1481,6 @@ class DefaultUnitFactory : public IUnitFactory {
             def.has_missile_tuning && std::isfinite(def.missile_tuning.target_tracker_gamma)
                 ? std::clamp(def.missile_tuning.target_tracker_gamma, 0.0, 1.0)
                 : MissileGuidanceDefaults::kWorldCvaTrackerGamma;
-        missile_runtime.warhead_profile =
-            def.has_missile_tuning && def.missile_tuning.has_warhead_profile
-                ? def.missile_tuning.warhead_profile
-                : make_synthetic_warhead_profile(missile_runtime.damage,
-                                                 missile_runtime.fuse_distance);
         missile_runtime.runtime_initialized = true;
         missile_runtime.seeker_has_valid_track = false;
         missile_runtime.seeker_has_range = false;
@@ -1504,8 +1582,8 @@ class DefaultUnitFactory : public IUnitFactory {
                 : MissileGuidanceDefaults::kAccelResponseGps;
     }
 
-    static void initialize_spawn_missile_runtime(flecs::entity &e, const UnitDefinition &def,
-                                                 const SpawnParams &params) {
+    void initialize_spawn_missile_runtime(flecs::entity &e, const UnitDefinition &def,
+                                          const SpawnParams &params) {
         if (def.type != UnitType::Missile) {
             return;
         }
@@ -1552,6 +1630,12 @@ class DefaultUnitFactory : public IUnitFactory {
         Missile missile_runtime =
             make_spawn_missile_runtime(def, missile_max_speed, missile_turn_rate, seeker_fov_deg,
                                        seeker_lock_range, current_speed_mps, current_time);
+        if (auto shared_warhead = resolve_shared_warhead_profile(def)) {
+            missile_runtime.bind_catalog_warhead_profile(def.name, std::move(shared_warhead));
+        }
+        if (auto shared_fuze = resolve_shared_fuze_profile(def)) {
+            missile_runtime.bind_catalog_fuze_profile(def.name, std::move(shared_fuze));
+        }
         apply_spawn_missile_guidance_tuning(missile_runtime, def, missile_turn_rate, current_time);
 
         e.set<Missile>(missile_runtime);

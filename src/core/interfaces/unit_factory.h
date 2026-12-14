@@ -70,6 +70,14 @@ class IUnitFactory {
     resolve_catalog_aircraft_vulnerability(const std::string & /*unit_name*/) const {
         return nullptr;
     }
+    virtual std::shared_ptr<const WarheadProfile>
+    resolve_catalog_warhead_profile(const std::string & /*unit_name*/) const {
+        return nullptr;
+    }
+    virtual std::shared_ptr<const FuzeProfile>
+    resolve_catalog_fuze_profile(const std::string & /*unit_name*/) const {
+        return nullptr;
+    }
 
     // Read-only owner projection used by qualification and diagnostics. The
     // factory remains authoritative; this seam does not grant a spawn bypass.

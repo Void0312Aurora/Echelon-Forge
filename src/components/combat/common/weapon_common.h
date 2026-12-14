@@ -94,6 +94,81 @@ inline std::string fuze_profile_type(const FuzeProfile &profile) {
     return profile.type.empty() ? "proximity" : profile.type;
 }
 
+inline bool weapon_profile_double_same(double lhs, double rhs) noexcept {
+    return (std::isnan(lhs) && std::isnan(rhs)) || lhs == rhs;
+}
+
+inline bool warhead_profiles_equal(const WarheadProfile &lhs, const WarheadProfile &rhs) noexcept {
+    return lhs.family == rhs.family && weapon_profile_double_same(lhs.mass_kg, rhs.mass_kg) &&
+           weapon_profile_double_same(lhs.lethal_radius_m, rhs.lethal_radius_m) &&
+           weapon_profile_double_same(lhs.damage_scalar, rhs.damage_scalar) &&
+           weapon_profile_double_same(lhs.explosive_mass_kg, rhs.explosive_mass_kg) &&
+           weapon_profile_double_same(lhs.case_mass_kg, rhs.case_mass_kg) &&
+           weapon_profile_double_same(lhs.gurney_constant_mps, rhs.gurney_constant_mps) &&
+           weapon_profile_double_same(lhs.fragment_mass_kg, rhs.fragment_mass_kg) &&
+           weapon_profile_double_same(lhs.fragment_count, rhs.fragment_count) &&
+           lhs.fragment_angular_distribution == rhs.fragment_angular_distribution &&
+           weapon_profile_double_same(lhs.fragment_polar_concentration,
+                                      rhs.fragment_polar_concentration) &&
+           weapon_profile_double_same(lhs.fragment_isotropic_fraction,
+                                      rhs.fragment_isotropic_fraction) &&
+           weapon_profile_double_same(lhs.fragment_azimuthal_modulation,
+                                      rhs.fragment_azimuthal_modulation) &&
+           lhs.fragment_azimuthal_lobes == rhs.fragment_azimuthal_lobes &&
+           weapon_profile_double_same(lhs.fragment_azimuthal_phase_deg,
+                                      rhs.fragment_azimuthal_phase_deg) &&
+           lhs.continuous_rod_spatial_model == rhs.continuous_rod_spatial_model &&
+           weapon_profile_double_same(lhs.continuous_rod_band_half_angle_deg,
+                                      rhs.continuous_rod_band_half_angle_deg) &&
+           lhs.continuous_rod_azimuthal_samples == rhs.continuous_rod_azimuthal_samples &&
+           lhs.continuous_rod_polar_samples == rhs.continuous_rod_polar_samples &&
+           weapon_profile_double_same(lhs.continuous_rod_azimuthal_phase_deg,
+                                      rhs.continuous_rod_azimuthal_phase_deg) &&
+           weapon_profile_double_same(lhs.projection_radius_fraction,
+                                      rhs.projection_radius_fraction) &&
+           weapon_profile_double_same(lhs.projection_min_radius_m, rhs.projection_min_radius_m) &&
+           weapon_profile_double_same(lhs.projection_max_radius_m, rhs.projection_max_radius_m) &&
+           weapon_profile_double_same(lhs.projection_min_effect_scale,
+                                      rhs.projection_min_effect_scale) &&
+           weapon_profile_double_same(lhs.projection_curve_floor_effect_scale,
+                                      rhs.projection_curve_floor_effect_scale) &&
+           weapon_profile_double_same(lhs.projection_max_effect_scale,
+                                      rhs.projection_max_effect_scale) &&
+           weapon_profile_double_same(lhs.projection_falloff_exponent,
+                                      rhs.projection_falloff_exponent) &&
+           lhs.projection_max_projected_hitboxes == rhs.projection_max_projected_hitboxes &&
+           lhs.projection_near_field_floor_enabled == rhs.projection_near_field_floor_enabled &&
+           lhs.synthetic == rhs.synthetic &&
+           lhs.damage_scalar_synthetic == rhs.damage_scalar_synthetic &&
+           lhs.provenance == rhs.provenance;
+}
+
+inline bool fuze_profiles_equal(const FuzeProfile &lhs, const FuzeProfile &rhs) noexcept {
+    return lhs.type == rhs.type &&
+           weapon_profile_double_same(lhs.trigger_radius_m, rhs.trigger_radius_m) &&
+           weapon_profile_double_same(lhs.delay_s, rhs.delay_s) &&
+           weapon_profile_double_same(lhs.reliability, rhs.reliability) &&
+           lhs.trigger_logic == rhs.trigger_logic && lhs.coverage_profile == rhs.coverage_profile &&
+           lhs.synthetic == rhs.synthetic && lhs.provenance == rhs.provenance;
+}
+
+// Lightweight read-only handles to catalog-owned immutable WarheadProfile and
+// FuzeProfile definitions (#427). Normal spawn/release binds every missile of a
+// catalog weapon type to the factory's single shared immutable instance;
+// snapshots serialize only `catalog-ref.v1` + canonical `content_sha256` and
+// restore rebinds to the factory's shared instance without per-entity payload
+// duplication. Per-entity overrides clear `catalog_unit_name` and serialize via
+// `inline-override.v1`.
+struct WarheadProfileRef {
+    std::string catalog_unit_name{};
+    std::shared_ptr<const WarheadProfile> profile;
+};
+
+struct FuzeProfileRef {
+    std::string catalog_unit_name{};
+    std::shared_ptr<const FuzeProfile> profile;
+};
+
 struct MissileGuidanceAccelerationVectorDiagnostics {
     double x_mps2 = 0.0;
     double y_mps2 = 0.0;
@@ -308,8 +383,41 @@ struct Missile {
     // one seduction draw per missile, the first time it becomes eligible.
     std::vector<std::uint64_t> evaluated_decoy_serials; // StableEntitySerial values
 
-    WarheadProfile warhead_profile{};
-    FuzeProfile fuze_profile{};
+    WarheadProfileRef warhead_profile_ref{};
+    FuzeProfileRef fuze_profile_ref{};
+
+    [[nodiscard]] const WarheadProfile &warhead_profile() const noexcept {
+        static const WarheadProfile kDefaultWarhead{};
+        return warhead_profile_ref.profile ? *warhead_profile_ref.profile : kDefaultWarhead;
+    }
+
+    [[nodiscard]] const FuzeProfile &fuze_profile() const noexcept {
+        static const FuzeProfile kDefaultFuze{};
+        return fuze_profile_ref.profile ? *fuze_profile_ref.profile : kDefaultFuze;
+    }
+
+    void bind_catalog_warhead_profile(std::string unit_name,
+                                      std::shared_ptr<const WarheadProfile> shared_profile) {
+        warhead_profile_ref.catalog_unit_name = std::move(unit_name);
+        warhead_profile_ref.profile = std::move(shared_profile);
+    }
+
+    void bind_catalog_fuze_profile(std::string unit_name,
+                                   std::shared_ptr<const FuzeProfile> shared_profile) {
+        fuze_profile_ref.catalog_unit_name = std::move(unit_name);
+        fuze_profile_ref.profile = std::move(shared_profile);
+    }
+
+    void set_warhead_profile_override(WarheadProfile override_profile) {
+        warhead_profile_ref.catalog_unit_name.clear();
+        warhead_profile_ref.profile =
+            std::make_shared<const WarheadProfile>(std::move(override_profile));
+    }
+
+    void set_fuze_profile_override(FuzeProfile override_profile) {
+        fuze_profile_ref.catalog_unit_name.clear();
+        fuze_profile_ref.profile = std::make_shared<const FuzeProfile>(std::move(override_profile));
+    }
 };
 
 struct MissileSharedLaunchRuntimeState {

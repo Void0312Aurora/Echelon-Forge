@@ -34,11 +34,11 @@ double resolve_default_effects_system_severity(const DefaultEffectsSystemSeverit
 
     double vulnerability_scale = 1.0;
     if (context.aircraft_vulnerability) {
-        vulnerability_scale =
-            make_vulnerability_adjustment(
-                context.missile.warhead_profile, context.aircraft_vulnerability, context.local_imp,
-                context.closure_mps, local_spatial_effect_scale, direct_hit, &mechanism_load)
-                .scale;
+        vulnerability_scale = make_vulnerability_adjustment(
+                                  context.missile.warhead_profile(), context.aircraft_vulnerability,
+                                  context.local_imp, context.closure_mps,
+                                  local_spatial_effect_scale, direct_hit, &mechanism_load)
+                                  .scale;
     }
     return std::clamp(context.base_system_severity * vulnerability_scale, 0.05, 0.95);
 }
@@ -90,7 +90,7 @@ void sample_default_effects_component_failure(DefaultEffectsSystemEffectContext 
     std::string failure_probability_evidence_component_name;
     std::string failure_probability_evidence_component_system;
     std::string failure_probability_evidence_component_redundancy_group_id;
-    const std::string failure_family = warhead_effect_family(context.missile.warhead_profile);
+    const std::string failure_family = warhead_effect_family(context.missile.warhead_profile());
     const std::string failure_aspect_bucket = classify_local_aspect_bucket(context.local_imp);
     const std::string failure_closure_bucket = classify_closure_bucket(context.closure_mps);
     const std::string failure_miss_distance_bucket = classify_miss_distance_bucket(direct_hit);
@@ -273,7 +273,7 @@ void apply_default_effects_system_effect(
     ComponentMechanismLoadRow *component_row = nullptr) {
     DefaultEffectsScratch &scratch = context.scratch;
     const double resolved_component_scale = std::clamp(component_scale, 0.40, 1.80);
-    const double current_system_health = context.sys_health.systems[system];
+    const double current_system_health = context.sys_health.get_system_health(system, 0.0);
     context.sys_health.set_system_health(
         system,
         std::max(0.0, current_system_health - std::clamp(system_base_severity * mechanism_scale *
