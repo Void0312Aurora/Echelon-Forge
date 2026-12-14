@@ -84,6 +84,12 @@ void bind_simulation_kernel_maintained_surface(nb::class_<SimulationKernel> &ker
              "Set global maritime state (sea state, wave heading deg NAV, wave period s)",
              nb::arg("sea_state"), nb::arg("wave_heading_deg") = 0.0,
              nb::arg("wave_period_s") = 8.0)
+        .def("set_maritime_thermocline", &SimulationKernel::set_maritime_thermocline,
+             "Set explicit acoustic thermocline layer depth (m, > 0) and optional cross-layer "
+             "loss (dB, >= 0; 0 uses sonar layer_break_penalty_db)",
+             nb::arg("sonic_layer_depth_m"), nb::arg("thermocline_loss_db") = 0.0)
+        .def("clear_maritime_thermocline", &SimulationKernel::clear_maritime_thermocline,
+             "Clear explicit acoustic thermocline override while preserving sea-state override")
         .def("clear_maritime_state", &SimulationKernel::clear_maritime_state,
              "Clear global maritime override so platform defaults can apply again")
         .def("set_geodetic_anchor", &SimulationKernel::set_geodetic_anchor,

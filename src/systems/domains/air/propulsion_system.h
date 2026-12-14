@@ -165,10 +165,14 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
     dry_throttle = std::clamp(dry_throttle, 0.0, 1.0);
 
     propulsion.dry_thrust_command_n = tuning.mil_thrust_n * dry_throttle;
-    // Retain the existing cascaded spool/thrust response; normalization fixes
-    // the settled rating, not the deliberately separate transient states.
+    // Retain the legacy cascaded spool/thrust response when tau_thrust_lag_s < 0;
+    // allow explicit single-stage (0.0) or calibrated independent combustion lag (> 0.0).
+    const double thrust_tau =
+        (std::isfinite(tuning.tau_thrust_lag_s) && tuning.tau_thrust_lag_s >= 0.0)
+            ? tuning.tau_thrust_lag_s
+            : spool_tau;
     propulsion.dry_thrust_state_n = first_order_step(
-        propulsion.dry_thrust_state_n, propulsion.dry_thrust_command_n, dt, spool_tau);
+        propulsion.dry_thrust_state_n, propulsion.dry_thrust_command_n, dt, thrust_tau);
     propulsion.dry_thrust_state_n =
         std::clamp(propulsion.dry_thrust_state_n, 0.0,
                    std::max(tuning.mil_thrust_n, propulsion.dry_thrust_command_n));
@@ -203,6 +207,122 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
     propulsion.afterburner_active = propulsion.ab_state >= 0.15;
     propulsion.current_tsfc =
         propulsion.afterburner_active ? tuning.tsfc_ab_kg_per_nh : tuning.tsfc_mil_kg_per_nh;
+}
+
+struct PropulsionTransientResponseTargets {
+    double mil_rise_time_10_90_max_s = 10.0;
+    double mil_time_to_90_pct_max_s = 11.5;
+    double mil_settling_95_max_s = 14.0;
+    double ab_time_to_90_pct_max_s = 4.5;
+    double ab_settling_95_max_s = 6.0;
+    double max_overshoot_fraction = 1.0e-9;
+    double max_steady_state_error_fraction = 1.0e-3;
+    double max_dt_sensitivity_fraction = 0.10;
+};
+
+struct PropulsionTransientMetrics {
+    double time_to_10_pct_s = -1.0;
+    double time_to_90_pct_s = -1.0;
+    double rise_time_10_90_s = -1.0;
+    double settling_time_95_s = -1.0;
+    double max_overshoot_fraction = 0.0;
+    double steady_state_error_fraction = 0.0;
+    double final_normalized_response = 0.0;
+};
+
+inline double closed_form_two_stage_step_response(double t_s, double tau_1_s, double tau_2_s) {
+    if (!std::isfinite(t_s) || t_s <= 0.0) {
+        return 0.0;
+    }
+    const double t1 = std::max(0.0, tau_1_s);
+    const double t2 = std::max(0.0, tau_2_s);
+    if (t1 <= 1.0e-9 && t2 <= 1.0e-9) {
+        return 1.0;
+    }
+    if (t2 <= 1.0e-9) {
+        return 1.0 - std::exp(-t_s / t1);
+    }
+    if (t1 <= 1.0e-9) {
+        return 1.0 - std::exp(-t_s / t2);
+    }
+    if (std::abs(t1 - t2) <= 1.0e-6 * std::max(t1, t2)) {
+        const double u = t_s / t1;
+        return 1.0 - (1.0 + u) * std::exp(-u);
+    }
+    return 1.0 - (t1 * std::exp(-t_s / t1) - t2 * std::exp(-t_s / t2)) / (t1 - t2);
+}
+
+inline double closed_form_discrete_cascaded_step_response(int step_n, double dt_s, double tau_s) {
+    if (step_n <= 0) {
+        return 0.0;
+    }
+    if (tau_s <= 1.0e-6) {
+        return 1.0;
+    }
+    const double gain = std::clamp(dt_s / (tau_s + dt_s), 0.0, 1.0);
+    return 1.0 - std::pow(1.0 - gain, step_n) * (1.0 + static_cast<double>(step_n) * gain);
+}
+
+inline PropulsionTransientMetrics
+measure_propulsion_step_transient(const EngineTuning &tuning, double initial_throttle,
+                                  double target_throttle, double dt_s, double horizon_s,
+                                  bool settle_initial_first = false) {
+    Propulsion engine{tuning.mil_thrust_n, tuning.ab_thrust_n};
+    const PropulsionAtmosphereInputs sea_level{};
+    if (settle_initial_first && initial_throttle > 0.0) {
+        const int warmup_steps = std::max(1, static_cast<int>(std::ceil(60.0 / dt_s)));
+        for (int i = 0; i < warmup_steps; ++i) {
+            advance_propulsion_state(engine, tuning, initial_throttle, dt_s, sea_level);
+        }
+    }
+    const double start_thrust = engine.current_thrust_n;
+    const double target_thrust =
+        (target_throttle <= tuning.throttle_ab_threshold)
+            ? tuning.mil_thrust_n * std::clamp((target_throttle - tuning.throttle_idle_bias) /
+                                                   std::max(1.0e-6, tuning.throttle_ab_threshold -
+                                                                        tuning.throttle_idle_bias),
+                                               0.0, 1.0)
+            : tuning.mil_thrust_n +
+                  std::max(0.0, tuning.ab_thrust_n - tuning.mil_thrust_n) *
+                      std::clamp((target_throttle - tuning.throttle_ab_threshold) /
+                                     std::max(1.0e-6, 1.0 - tuning.throttle_ab_threshold),
+                                 0.0, 1.0);
+    const double span = target_thrust - start_thrust;
+    PropulsionTransientMetrics metrics{};
+    if (!std::isfinite(span) || std::abs(span) <= 1.0e-6) {
+        return metrics;
+    }
+    const int steps = std::max(1, static_cast<int>(std::ceil(horizon_s / dt_s)));
+    double last_outside_95_t = 0.0;
+    bool ever_entered_95 = false;
+    for (int n = 1; n <= steps; ++n) {
+        advance_propulsion_state(engine, tuning, target_throttle, dt_s, sea_level);
+        const double t = static_cast<double>(n) * dt_s;
+        const double norm = (engine.current_thrust_n - start_thrust) / span;
+        if (metrics.time_to_10_pct_s < 0.0 && norm >= 0.10) {
+            metrics.time_to_10_pct_s = t;
+        }
+        if (metrics.time_to_90_pct_s < 0.0 && norm >= 0.90) {
+            metrics.time_to_90_pct_s = t;
+        }
+        if (norm > 1.0) {
+            metrics.max_overshoot_fraction = std::max(metrics.max_overshoot_fraction, norm - 1.0);
+        }
+        if (std::abs(1.0 - norm) > 0.05) {
+            last_outside_95_t = t;
+        } else {
+            ever_entered_95 = true;
+        }
+        metrics.final_normalized_response = norm;
+    }
+    if (metrics.time_to_10_pct_s >= 0.0 && metrics.time_to_90_pct_s >= 0.0) {
+        metrics.rise_time_10_90_s = metrics.time_to_90_pct_s - metrics.time_to_10_pct_s;
+    }
+    if (ever_entered_95) {
+        metrics.settling_time_95_s = last_outside_95_t + dt_s;
+    }
+    metrics.steady_state_error_fraction = std::abs(1.0 - metrics.final_normalized_response);
+    return metrics;
 }
 
 inline void register_propulsion_system(flecs::world &ecs) {

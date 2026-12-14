@@ -13,6 +13,7 @@
 #include <flecs.h>
 
 #include <cmath>
+#include <limits>
 #include <string>
 
 namespace {
@@ -401,5 +402,94 @@ TEST_SUITE("ground_movement") {
         CHECK(transform.heading == doctest::Approx(225.0));
         CHECK(rig.unit.get<Velocity>()->vx == 0.0);
         CHECK(rig.unit.get<Velocity>()->vy == 0.0);
+    }
+
+    TEST_CASE("authored ground max speed clamps below at and above limit and composes with "
+              "stance terrain damage and mobility kill") {
+        // Unauthored (0.0) preserves existing unconstrained command behavior.
+        {
+            GroundMovementRig rig;
+            MissionCommand command{};
+            command.active = true;
+            command.cmd_heading_deg = 90.0;
+            command.cmd_speed_mps = 12.0;
+            command.ground_task_mode = GroundTaskMode::MoveStatic;
+            rig.unit.set<MissionCommand>(command);
+            rig.world.progress(1.0);
+            CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(12.0));
+        }
+
+        // Below, at, and above authored max_speed_mps.
+        for (const double cmd_speed : {2.5, 6.0, 18.0}) {
+            CAPTURE(cmd_speed);
+            GroundMovementRig rig;
+            GroundInfantryCapability cap{};
+            cap.max_speed_mps = 6.0;
+            rig.unit.set<GroundInfantryCapability>(cap);
+            MissionCommand command{};
+            command.active = true;
+            command.cmd_heading_deg = 90.0;
+            command.cmd_speed_mps = cmd_speed;
+            command.ground_task_mode = GroundTaskMode::MoveStatic;
+            rig.unit.set<MissionCommand>(command);
+
+            rig.world.progress(1.0);
+            const double expected = std::min(cmd_speed, 6.0);
+            CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(expected));
+            CHECK(rig.unit.get<Transform>()->x == doctest::Approx(expected));
+        }
+
+        // Composes with stance, terrain, partial mobility damage, and mobility kill.
+        {
+            GroundMovementRig rig;
+            GroundInfantryCapability cap{};
+            cap.max_speed_mps = 6.0;
+            rig.unit.set<GroundInfantryCapability>(cap);
+            rig.environment.surface = IEnvironmentModel::SurfaceType::SoftDirt;
+            GroundPlatformDamageState damage{};
+            damage.mobility_integrity = 0.5;
+            damage.track_integrity = 1.0;
+            rig.unit.set<GroundPlatformDamageState>(damage);
+
+            MissionCommand command{};
+            command.active = true;
+            command.cmd_heading_deg = 90.0;
+            command.cmd_speed_mps = 20.0; // Clamped to 6.0 before multipliers
+            command.ground_task_mode = GroundTaskMode::MoveStatic;
+            command.stance = GroundStance::Crouch;
+            rig.unit.set<MissionCommand>(command);
+
+            rig.world.progress(1.0);
+            const double surface_mult = ground_infantry_movement_detail::surface_speed_multiplier(
+                IEnvironmentModel::SurfaceType::SoftDirt);
+            const double stance_mult =
+                ground_infantry_movement_detail::stance_speed_multiplier(GroundStance::Crouch);
+            const double expected = 6.0 * surface_mult * stance_mult * 0.5;
+            CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(expected));
+
+            // Mobility kill stops motion even with authored max speed.
+            damage.mobility_kill = true;
+            rig.unit.set<GroundPlatformDamageState>(damage);
+            rig.world.progress(1.0);
+            CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(0.0));
+        }
+
+        // Invalid negative or non-finite max_speed_mps fails closed to 0.
+        for (const double invalid_limit : {-3.0, std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity()}) {
+            CAPTURE(invalid_limit);
+            GroundMovementRig rig;
+            GroundInfantryCapability cap{};
+            cap.max_speed_mps = invalid_limit;
+            rig.unit.set<GroundInfantryCapability>(cap);
+            MissionCommand command{};
+            command.active = true;
+            command.cmd_heading_deg = 90.0;
+            command.cmd_speed_mps = 5.0;
+            command.ground_task_mode = GroundTaskMode::MoveStatic;
+            rig.unit.set<MissionCommand>(command);
+            rig.world.progress(1.0);
+            CHECK(rig.unit.get<Velocity>()->vx == doctest::Approx(0.0));
+        }
     }
 }

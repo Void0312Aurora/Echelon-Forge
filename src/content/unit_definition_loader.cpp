@@ -797,6 +797,20 @@ bool parse_ground_infantry_posture_json(const nlohmann::json &src,
         !parse_one("prone", &parsed.prone)) {
         return false;
     }
+    if (src.contains("max_speed_mps")) {
+        if (!src["max_speed_mps"].is_number()) {
+            if (error) *error = "ground_infantry_posture.max_speed_mps must be a number";
+            return false;
+        }
+        const double max_speed_mps = src["max_speed_mps"].get<double>();
+        if (!ground_infantry_max_speed_authored_valid(max_speed_mps)) {
+            if (error) {
+                *error = "ground_infantry_posture.max_speed_mps must be finite and positive";
+            }
+            return false;
+        }
+        parsed.max_speed_mps = max_speed_mps;
+    }
     *out_posture = parsed;
     return true;
 }
@@ -2122,8 +2136,36 @@ bool parse_unit_json(
     }
 
     def.name = entry.value("name", type_str);
-    def.has_ground_infantry_capability = entry.value("ground_infantry_capability", false);
+    def.has_ground_infantry_capability = false;
     def.ground_infantry_posture = {};
+    double capability_max_speed_mps = 0.0;
+    if (entry.contains("ground_infantry_capability")) {
+        const auto &cap_json = entry["ground_infantry_capability"];
+        if (cap_json.is_boolean()) {
+            def.has_ground_infantry_capability = cap_json.get<bool>();
+        } else if (cap_json.is_object()) {
+            def.has_ground_infantry_capability = cap_json.value("enabled", true);
+            if (cap_json.contains("max_speed_mps")) {
+                if (!cap_json["max_speed_mps"].is_number()) {
+                    if (error) {
+                        *error = "ground_infantry_capability.max_speed_mps must be a number";
+                    }
+                    return false;
+                }
+                capability_max_speed_mps = cap_json["max_speed_mps"].get<double>();
+                if (!ground_infantry_max_speed_authored_valid(capability_max_speed_mps)) {
+                    if (error) {
+                        *error =
+                            "ground_infantry_capability.max_speed_mps must be finite and positive";
+                    }
+                    return false;
+                }
+            }
+        } else {
+            if (error) *error = "ground_infantry_capability must be a boolean or object";
+            return false;
+        }
+    }
     def.has_ground_infantry_endurance = false;
     def.ground_infantry_endurance = {};
     if (entry.contains("ground_infantry_endurance")) {
@@ -2138,6 +2180,9 @@ bool parse_unit_json(
                                                 &def.ground_infantry_posture, error)) {
             return false;
         }
+    }
+    if (capability_max_speed_mps > 0.0 && def.ground_infantry_posture.max_speed_mps == 0.0) {
+        def.ground_infantry_posture.max_speed_mps = capability_max_speed_mps;
     }
     // Table-driven purely-mechanical direct top-level scalar reads
     // (content/detail/unit_definition_direct_fields.inc, I61 / T11 slice 4
