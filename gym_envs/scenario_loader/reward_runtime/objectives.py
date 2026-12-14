@@ -196,7 +196,7 @@ def build_objective_shaping_config(cfg: dict, *, required: bool = False):
         return None
     try:
         shaping = ef_py.ObjectiveShapingConfig()
-    except Exception as exc:
+    except Exception as exc:  # Boundary rationale (#430): non-swallowing diagnostic wrapper; re-raises binding context
         raise _objective_shaping_binding_error(exc) from exc
     shaping.runway_cross_penalty_weight = float(cfg.get("success_runway_cross_penalty_weight", 0.0))
     shaping.runway_cross_deadband_m = float(cfg.get("success_runway_cross_deadband_m", 0.0))

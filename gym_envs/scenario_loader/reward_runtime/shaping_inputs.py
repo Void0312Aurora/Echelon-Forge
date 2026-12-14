@@ -235,11 +235,11 @@ def compute_flight_shaping_products(loader, shaping_inputs, *, use_gpu: bool):
             batch = ef_py.compute_flight_shaping_batch([shaping_inputs], True)
             if len(batch) == 1:
                 return batch[0]
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             pass
     try:
         return ef_py.compute_flight_shaping_terms(shaping_inputs)
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
 
 

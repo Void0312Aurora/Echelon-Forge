@@ -134,7 +134,7 @@ def build_universal_observation(
     if hasattr(loader, "reset_runtime_eval_cache"):
         try:
             loader.reset_runtime_eval_cache()
-        except Exception:
+        except (AttributeError, RuntimeError):
             pass
     ils_vec = loader.get_ils_observation(
         float(observation_view.own_ship_attr(truth, "x")),
@@ -235,7 +235,7 @@ def build_universal_observation(
                 max_steps=int(max_steps),
                 mission_obs_mode=mission_obs_mode,
             )
-        except Exception:
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
             step_eval = None
     if isinstance(step_eval, dict):
         frame_products = step_eval.get("frame_products")

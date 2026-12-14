@@ -33,7 +33,7 @@ SEMANTIC_STAGE = ("P10 ObservationExport",)
 def build_waypoint_step_state(loader, cfg: dict, *, truth=None, inst=None, turn_relief_activation: float = 0.0):
     try:
         cmd_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         cmd_code = 0
     if cmd_code != 3 or not loader.waypoints:
         return None

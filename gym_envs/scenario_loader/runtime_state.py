@@ -602,7 +602,7 @@ def rederive_loader_controller_caches_after_state_transfer(loader, native_state)
             return
         try:
             callback()
-        except Exception as exc:
+        except Exception as exc:  # Boundary rationale (#430): non-swallowing failure aggregator; raises aggregated RuntimeError below
             failures.append(f"{label}: {exc}")
 
     _run_required("reset_behavior_phase_owner", getattr(loader, "_reset_behavior_phase_owner", None))

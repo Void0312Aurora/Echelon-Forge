@@ -103,7 +103,7 @@ class LeaderRuntimeFacadeMixin:
         loader = self.unwrapped.loader
         try:
             loader._sync_kernel_mission_command()
-        except Exception:
+        except (AttributeError, RuntimeError):
             pass
         self._bridge.set_state(
             task_order=getattr(loader, "task_order", None),
@@ -112,7 +112,7 @@ class LeaderRuntimeFacadeMixin:
         )
         try:
             self._bridge.sync_to_kernel(loader)
-        except Exception:
+        except (AttributeError, RuntimeError):
             pass
         self._kernel_command_sync_dirty = False
 
@@ -168,7 +168,7 @@ class LeaderRuntimeFacadeMixin:
         policy_t0 = time.perf_counter() if collect_step_timing else 0.0
         try:
             self._exec_runtime.reset_policy_state(obs)
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             pass
         policy_reset_ms = (time.perf_counter() - policy_t0) * 1000.0 if collect_step_timing else 0.0
         cache_t0 = time.perf_counter() if collect_step_timing else 0.0
@@ -188,7 +188,7 @@ class LeaderRuntimeFacadeMixin:
         loader._leader_phase_manager = self._bridge
         try:
             sim_time_s = float(self.unwrapped.steps) * float(self.unwrapped.sim.get_time_step())
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             sim_time_s = 0.0
         inst_now, truth_now = self._current_execution_runtime_state()
         c2_t0 = time.perf_counter() if collect_step_timing else 0.0
@@ -353,7 +353,7 @@ class LeaderRuntimeFacadeMixin:
         close_execution_runtime(policy)
         try:
             super().close()
-        except Exception:
+        except Exception:  # Boundary rationale (#430): best-effort Gymnasium wrapper teardown
             pass
 
     def _configure_execution_runtime(self) -> None:
@@ -390,7 +390,7 @@ class LeaderRuntimeFacadeMixin:
         loader = self.unwrapped.loader
         try:
             sim_time_s = float(self.unwrapped.steps) * float(self.unwrapped.sim.get_time_step())
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             sim_time_s = 0.0
         inst_now, truth_now = self._current_execution_runtime_state()
         self._teacher_manager.update(
@@ -408,7 +408,7 @@ class LeaderRuntimeFacadeMixin:
         loader = self.unwrapped.loader
         try:
             sim_time_s = float(self.unwrapped.steps) * float(self.unwrapped.sim.get_time_step())
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             sim_time_s = 0.0
         inst_now, truth_now = self._current_execution_runtime_state()
         try:

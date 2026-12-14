@@ -27,7 +27,7 @@ def apply_world_yaw(loader, yaw_deg, origin_x=0.0, origin_y=0.0):
             if "heading" in zone:
                 try:
                     zone["heading"] = (float(zone.get("heading", 0.0)) + float(yaw_deg)) % 360.0
-                except Exception:
+                except (TypeError, ValueError, OverflowError):
                     pass
 
     entities = loader.scenario_data.get("entities", [])
@@ -48,7 +48,7 @@ def apply_world_yaw(loader, yaw_deg, origin_x=0.0, origin_y=0.0):
             if "heading" in ent:
                 try:
                     ent["heading"] = (float(ent.get("heading", 0.0)) + float(yaw_deg)) % 360.0
-                except Exception:
+                except (TypeError, ValueError, OverflowError):
                     pass
 
     mission_cmd = loader.scenario_data.get("mission_command", None)
@@ -83,10 +83,10 @@ def apply_world_yaw(loader, yaw_deg, origin_x=0.0, origin_y=0.0):
                 )
                 task["anchor_x_m"] = px
                 task["anchor_y_m"] = py
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
                 pass
         if "station_heading_deg" in task:
             try:
                 task["station_heading_deg"] = (float(task.get("station_heading_deg", 0.0)) + float(yaw_deg)) % 360.0
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
                 pass

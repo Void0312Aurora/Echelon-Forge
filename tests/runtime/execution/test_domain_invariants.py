@@ -10,19 +10,28 @@ ensure_repo_imports()
 
 import ef_py  # noqa: E402
 from gym_envs.scenario_loader import ScenarioLoader  # noqa: E402
+from gym_envs.leader_env_parts import contracts as leader_contracts  # noqa: E402
+from gym_envs.scenario_loader.behavior_runtime import scripted_opponents  # noqa: E402
 from gym_envs.scenario_loader.reward_runtime import air_combat as air_combat_reward  # noqa: E402
+from gym_envs.scenario_loader.spatial_runtime import utils as spatial_utils  # noqa: E402
 from gym_envs.scenario_loader.step_evaluation import build_step_evaluation_inputs  # noqa: E402
+from gym_envs.universal_env_parts import air_combat_event_action  # noqa: E402
 from python.content.unit_loadout import station_for  # noqa: E402
 
 _DB_PATH = resolve_repo_path("examples", "config", "database")
 _AMRAAM_STATION = station_for("F-16C_Block50", "AIM-120C-7")
 
 
-def _make_headon_air_kernel(*, range_m: float = 6000.0, ammo_count: int = 2) -> tuple[ef_py.SimulationKernel, int, int]:
+def _make_headon_air_kernel(
+    *,
+    range_m: float = 6000.0,
+    ammo_count: int = 2,
+    time_step_s: float = 0.05,
+) -> tuple[ef_py.SimulationKernel, int, int]:
     sim = ef_py.SimulationKernel()
     if not sim.load_database(_DB_PATH):
         raise AssertionError("failed to load runtime database")
-    sim.set_time_step(0.05)
+    sim.set_time_step(time_step_s)
     sim.set_terrain_type("flat")
     sim.set_wind(0.0, 0.0, 0.0)
 
@@ -148,13 +157,19 @@ class DomainInvariantsTests(unittest.TestCase):
         self.assertEqual(int(sim.get_agent_observation(blue_id).missiles_remaining), 0)
 
     def test_damage_monotonicity_without_self_healing(self) -> None:
-        sim, blue_id, red_id = _make_headon_air_kernel(range_m=6000.0, ammo_count=3)
+        # Use standard 60 Hz kernel timestep so high-closure head-on missile
+        # proximity fuze geometry is resolved cleanly without coarse-step overshoot.
+        sim, blue_id, red_id = _make_headon_air_kernel(
+            range_m=6000.0,
+            ammo_count=3,
+            time_step_s=float(ef_py.DEFAULT_TIME_STEP_S),
+        )
         _authorize_fire(sim, blue_id, red_id)
         pilot = ef_py.PilotAction()
         pilot.active = True
         pilot.weapon_select_id = _AMRAAM_STATION
         sim.set_pilot_action(blue_id, pilot)
-        _wait_for_contact(sim, blue_id, red_id)
+        _wait_for_contact(sim, blue_id, red_id, max_steps=180)
 
         initial_health = list(sim.get_unit_health(red_id))
         self.assertEqual(len(initial_health), 2)
@@ -170,8 +185,8 @@ class DomainInvariantsTests(unittest.TestCase):
 
         observed_inactive = False
         observed_damage = False
-        for tick in range(200):
-            if tick == 20 and not observed_inactive:
+        for tick in range(500):
+            if tick == 60 and not observed_inactive:
                 _ = sim.fire_missile(blue_id, red_id)
             sim.step()
             active = bool(sim.is_unit_active(red_id))
@@ -364,13 +379,73 @@ class DomainInvariantsTests(unittest.TestCase):
             def __float__(self) -> float:
                 raise ZeroDivisionError("unexpected internal programming bug")
 
-        # Expected invalid inputs degrade cleanly to defaults.
+        class _BrokenInt:
+            def __int__(self) -> int:
+                raise ZeroDivisionError("unexpected internal programming bug")
+
+        # Expected invalid inputs degrade cleanly to defaults across narrowed helpers.
         self.assertEqual(air_combat_reward._as_int("invalid", 7), 7)
         self.assertEqual(air_combat_reward._as_int("12.9", 0), 12)
+        self.assertEqual(scripted_opponents._resolve_scripted_target_id(SimpleNamespace(entities={}), {"target_id": "bad"}, 9), 9)
+        self.assertIsNone(air_combat_event_action._missiles_remaining(SimpleNamespace(missiles_remaining="bad")))
+        self.assertEqual(spatial_utils.instrument_scalar(SimpleNamespace(ias="bad"), "ias", default=-1.0), -1.0)
 
         # Unexpected internal failures must fail fast instead of being silently swallowed.
         with self.assertRaises(ZeroDivisionError):
             air_combat_reward._as_int(_BrokenFloat(), 0)
+        with self.assertRaises(ZeroDivisionError):
+            scripted_opponents._resolve_scripted_target_id(SimpleNamespace(entities={}), {"target_id": _BrokenInt()}, 9)
+        with self.assertRaises(ZeroDivisionError):
+            air_combat_event_action._missiles_remaining(SimpleNamespace(missiles_remaining=_BrokenInt()))
+        with self.assertRaises(ZeroDivisionError):
+            spatial_utils.instrument_scalar(SimpleNamespace(ias=_BrokenFloat()), "ias", default=-1.0)
+
+        class _BrokenTarget:
+            def __setattr__(self, name: str, value) -> None:
+                raise ZeroDivisionError("unexpected setter bug")
+
+        with self.assertRaises(ZeroDivisionError):
+            leader_contracts.clone_assign_field(_BrokenTarget(), "x", 1)
+
+    def test_domain_profile_runtime_isolation_fails_closed_on_mismatched_kernel(self) -> None:
+        ground_scenario = {
+            "scenario_name": "ground_domain_isolation_invariant",
+            "domain_profile": "core,ground",
+            "environment": {
+                "time_step": 0.1,
+                "terrain_type": "flat",
+                "wind": {"speed_mps": 0.0, "dir_from_deg": 0.0, "shear_mps_per_km": 0.0},
+            },
+            "entities": [
+                {
+                    "name": "Blue_Infantry",
+                    "type": "Ground_Infantry_Soldier_MVP",
+                    "side": "Blue",
+                    "is_agent": True,
+                    "pos": [0.0, 0.0, 0.0],
+                    "vel": [0.0, 0.0, 0.0],
+                    "heading": 90.0,
+                }
+            ],
+            "mission_command": {
+                "command_code": 1,
+                "target_heading": 90.0,
+                "target_speed": 2.0,
+                "target_altitude": 0.0,
+            },
+        }
+        ground_sim = ScenarioLoader.create_kernel_for_scenario(ground_scenario)
+        self.assertTrue(ground_sim.load_database(_DB_PATH))
+        self.assertEqual(ground_sim.domain_profile(), "core,ground")
+        loader = ScenarioLoader(ground_sim)
+        agent_id = int(loader.load_scenario_data(ground_scenario, seed=11))
+        ground_sim.step()
+        self.assertTrue(ground_sim.is_unit_active(agent_id))
+
+        air_only_sim = ef_py.SimulationKernel("core,air")
+        self.assertTrue(air_only_sim.load_database(_DB_PATH))
+        with self.assertRaises(ValueError):
+            ScenarioLoader(air_only_sim).load_scenario_data(ground_scenario, seed=11)
 
 
 if __name__ == "__main__":
