@@ -1880,7 +1880,61 @@ bool validate_countermeasure_json_fields(const nlohmann::json &cms, std::string 
         }
         return false;
     }
+    for (const char *key :
+         {"chaff_drag_coeff_per_s", "flare_drag_coeff_per_s", "flare_gravity_mps2"}) {
+        if (!cms.contains(key)) {
+            continue;
+        }
+        const auto &value = cms.at(key);
+        const double parsed = value.is_number() ? value.get<double>() : -1.0;
+        if (value.is_number() && std::isfinite(parsed) && parsed >= 0.0) {
+            continue;
+        }
+        if (error) {
+            *error = std::string("countermeasures.") + key +
+                     " must be finite and greater than or equal to 0 when authored";
+        }
+        return false;
+    }
+    if (cms.contains("chaff_wind_coupling")) {
+        const auto &value = cms.at("chaff_wind_coupling");
+        const double parsed = value.is_number() ? value.get<double>() : -1.0;
+        if (!(value.is_number() && std::isfinite(parsed) && parsed >= 0.0 && parsed <= 1.0)) {
+            if (error) {
+                *error = "countermeasures.chaff_wind_coupling must be finite and in [0, 1] when "
+                         "authored";
+            }
+            return false;
+        }
+    }
     return true;
+}
+
+bool parse_jammer_bandwidth_mode_value(const nlohmann::json &value, JammerBandwidthMode &out) {
+    if (value.is_string()) {
+        const std::string text = value.get<std::string>();
+        if (text == "LegacyCoverageFraction" || text == "legacy_coverage_fraction") {
+            out = JammerBandwidthMode::LegacyCoverageFraction;
+            return true;
+        }
+        if (text == "FixedTotalPowerPSD" || text == "fixed_total_power_psd") {
+            out = JammerBandwidthMode::FixedTotalPowerPSD;
+            return true;
+        }
+        return false;
+    }
+    if (value.is_number_integer() && !value.is_boolean()) {
+        const int code = value.get<int>();
+        if (code == static_cast<int>(JammerBandwidthMode::LegacyCoverageFraction)) {
+            out = JammerBandwidthMode::LegacyCoverageFraction;
+            return true;
+        }
+        if (code == static_cast<int>(JammerBandwidthMode::FixedTotalPowerPSD)) {
+            out = JammerBandwidthMode::FixedTotalPowerPSD;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool validate_jammer_json_fields(const nlohmann::json &jammer, std::string *error) {
@@ -1918,6 +1972,23 @@ bool validate_jammer_json_fields(const nlohmann::json &jammer, std::string *erro
     }
     if (!validate_number("drfm_range_offset_m", [](double) { return true; }, "finite")) {
         return false;
+    }
+    if (!validate_number(
+            "escort_cone_half_angle_deg",
+            [](double value) { return value >= 0.0 && value <= 180.0; },
+            "finite and in [0, 180]")) {
+        return false;
+    }
+    if (jammer.contains("bandwidth_mode")) {
+        JammerBandwidthMode parsed_mode = JammerBandwidthMode::LegacyCoverageFraction;
+        if (!parse_jammer_bandwidth_mode_value(jammer.at("bandwidth_mode"), parsed_mode)) {
+            if (error) {
+                *error =
+                    "jammer.bandwidth_mode must be 'LegacyCoverageFraction'/'FixedTotalPowerPSD' "
+                    "(or integer 0/1) when authored";
+            }
+            return false;
+        }
     }
     if (jammer.contains("max_continuous_transmit_s") || jammer.contains("cooldown_s")) {
         if (!jammer.contains("max_continuous_transmit_s")) {
@@ -1975,6 +2046,13 @@ bool parse_electronic_warfare_json_fields(const nlohmann::json &entry, UnitDefin
         def.jammer_data.max_continuous_transmit_s =
             jammer.value("max_continuous_transmit_s", def.jammer_data.max_continuous_transmit_s);
         def.jammer_data.cooldown_s = jammer.value("cooldown_s", def.jammer_data.cooldown_s);
+        if (jammer.contains("bandwidth_mode")) {
+            JammerBandwidthMode parsed_mode = def.jammer_data.bandwidth_mode;
+            (void)parse_jammer_bandwidth_mode_value(jammer.at("bandwidth_mode"), parsed_mode);
+            def.jammer_data.bandwidth_mode = parsed_mode;
+        }
+        def.jammer_data.escort_cone_half_angle_deg =
+            jammer.value("escort_cone_half_angle_deg", def.jammer_data.escort_cone_half_angle_deg);
         const std::string jammer_type = jammer.value("type", "NoiseBarrage");
         if (jammer_type == "NoiseSpot") {
             def.jammer_data.type = JammingType::NoiseSpot;
@@ -2008,6 +2086,14 @@ bool parse_electronic_warfare_json_fields(const nlohmann::json &entry, UnitDefin
             cms.value("chaff_lifetime_s", def.cms_data.chaff_lifetime_s);
         def.cms_data.flare_lifetime_s =
             cms.value("flare_lifetime_s", def.cms_data.flare_lifetime_s);
+        def.cms_data.chaff_drag_coeff_per_s =
+            cms.value("chaff_drag_coeff_per_s", def.cms_data.chaff_drag_coeff_per_s);
+        def.cms_data.chaff_wind_coupling =
+            cms.value("chaff_wind_coupling", def.cms_data.chaff_wind_coupling);
+        def.cms_data.flare_drag_coeff_per_s =
+            cms.value("flare_drag_coeff_per_s", def.cms_data.flare_drag_coeff_per_s);
+        def.cms_data.flare_gravity_mps2 =
+            cms.value("flare_gravity_mps2", def.cms_data.flare_gravity_mps2);
     }
     // An absent expendable signature/lifetime resolves to the historical
     // engineering default. Present values were validated above and are retained.
