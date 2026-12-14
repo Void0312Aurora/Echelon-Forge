@@ -319,6 +319,9 @@ Json encode_environment(const IEnvironmentModel::Settings &settings) {
         {"sea_state", f64_hex(settings.maritime_state.sea_state)},
         {"wave_heading_deg", f64_hex(settings.maritime_state.wave_heading_deg)},
         {"wave_period_s", f64_hex(settings.maritime_state.wave_period_s)},
+        {"thermocline_configured", settings.maritime_state.thermocline_configured},
+        {"sonic_layer_depth_m", f64_hex(settings.maritime_state.sonic_layer_depth_m)},
+        {"thermocline_loss_db", f64_hex(settings.maritime_state.thermocline_loss_db)},
         {"anchor_latitude_deg", f64_hex(settings.geodetic_anchor.latitude_deg)},
         {"anchor_longitude_deg", f64_hex(settings.geodetic_anchor.longitude_deg)},
         {"anchor_height_m", f64_hex(settings.geodetic_anchor.height_m)},
@@ -328,10 +331,24 @@ Json encode_environment(const IEnvironmentModel::Settings &settings) {
 }
 
 IEnvironmentModel::Settings decode_environment(const Json &encoded) {
-    require_keys(encoded, {"wind_speed_mps", "wind_dir_from_deg", "wind_shear_mps_per_km",
-                           "sun_azimuth_deg", "sun_elevation_deg", "maritime_configured",
-                           "sea_state", "wave_heading_deg", "wave_period_s", "anchor_latitude_deg",
-                           "anchor_longitude_deg", "anchor_height_m", "flat_terrain", "zones"});
+    const bool has_thermocline =
+        encoded.is_object() &&
+        (encoded.contains("thermocline_configured") || encoded.contains("sonic_layer_depth_m") ||
+         encoded.contains("thermocline_loss_db"));
+    if (has_thermocline) {
+        require_keys(encoded,
+                     {"wind_speed_mps", "wind_dir_from_deg", "wind_shear_mps_per_km",
+                      "sun_azimuth_deg", "sun_elevation_deg", "maritime_configured", "sea_state",
+                      "wave_heading_deg", "wave_period_s", "thermocline_configured",
+                      "sonic_layer_depth_m", "thermocline_loss_db", "anchor_latitude_deg",
+                      "anchor_longitude_deg", "anchor_height_m", "flat_terrain", "zones"});
+    } else {
+        require_keys(encoded,
+                     {"wind_speed_mps", "wind_dir_from_deg", "wind_shear_mps_per_km",
+                      "sun_azimuth_deg", "sun_elevation_deg", "maritime_configured", "sea_state",
+                      "wave_heading_deg", "wave_period_s", "anchor_latitude_deg",
+                      "anchor_longitude_deg", "anchor_height_m", "flat_terrain", "zones"});
+    }
     IEnvironmentModel::Settings settings{
         .wind_speed_mps = f64_from(encoded.at("wind_speed_mps")),
         .wind_dir_from_deg = f64_from(encoded.at("wind_dir_from_deg")),
@@ -344,6 +361,12 @@ IEnvironmentModel::Settings decode_environment(const Json &encoded) {
                 .sea_state = f64_from(encoded.at("sea_state")),
                 .wave_heading_deg = f64_from(encoded.at("wave_heading_deg")),
                 .wave_period_s = f64_from(encoded.at("wave_period_s")),
+                .thermocline_configured =
+                    has_thermocline ? encoded.at("thermocline_configured").get<bool>() : false,
+                .sonic_layer_depth_m =
+                    has_thermocline ? f64_from(encoded.at("sonic_layer_depth_m")) : 0.0,
+                .thermocline_loss_db =
+                    has_thermocline ? f64_from(encoded.at("thermocline_loss_db")) : 0.0,
             },
         .geodetic_anchor =
             {

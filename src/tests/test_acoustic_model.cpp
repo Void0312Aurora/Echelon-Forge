@@ -1,15 +1,21 @@
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
+#include "components/domains/naval/platform/ship_platform.h"
 #include "components/domains/naval/platform/submarine_platform.h"
-#include "components/systems/sonar.h"
-#include "components/systems/sensor.h"
 #include "components/physics/dynamics.h"
+#include "components/systems/sensor.h"
+#include "components/systems/sonar.h"
+#include "core/engine/native_world_state_codec.h"
+#include "core/engine/simulation_kernel.h"
 #include "core/interfaces/acoustic_model.h"
 #include "core/interfaces/environment_model.h"
 #include "systems/system_contribution_registry.h"
 
 #include <cmath>
 #include <doctest/doctest.h>
+#include <limits>
+#include <stdexcept>
+#include <vector>
 
 namespace {
 
@@ -222,4 +228,121 @@ TEST_CASE("acoustic target query cache stays safe across repeated scans and mult
         REQUIRE(c2.contacts.size() == 1);
         CHECK(c1.contacts.front().snr_db == doctest::Approx(c2.contacts.front().snr_db));
     }
+}
+
+TEST_CASE("default environment model and SimulationKernel configure, validate, compose, and "
+          "persist maritime thermocline state") {
+    SimulationKernel kernel;
+    kernel.reset(404);
+
+    // Default state leaves both sea-state and thermocline unconfigured.
+    auto ms = kernel.get_maritime_state();
+    CHECK_FALSE(ms.configured);
+    CHECK_FALSE(ms.thermocline_configured);
+
+    // Fail-closed validation rejects invalid thermocline inputs without mutating state.
+    CHECK_THROWS_AS(kernel.set_maritime_thermocline(0.0, 10.0), std::invalid_argument);
+    CHECK_THROWS_AS(kernel.set_maritime_thermocline(-25.0, 10.0), std::invalid_argument);
+    CHECK_THROWS_AS(kernel.set_maritime_thermocline(std::numeric_limits<double>::quiet_NaN(), 10.0),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(kernel.set_maritime_thermocline(50.0, -1.0), std::invalid_argument);
+    CHECK_THROWS_AS(kernel.set_maritime_thermocline(50.0, std::numeric_limits<double>::infinity()),
+                    std::invalid_argument);
+    ms = kernel.get_maritime_state();
+    CHECK_FALSE(ms.configured);
+    CHECK_FALSE(ms.thermocline_configured);
+
+    // Configuring thermocline alone keeps sea-state on platform fallback.
+    kernel.set_maritime_thermocline(50.0, 11.5);
+    ms = kernel.get_maritime_state();
+    CHECK_FALSE(ms.configured);
+    CHECK(ms.thermocline_configured);
+    CHECK(ms.sonic_layer_depth_m == doctest::Approx(50.0));
+    CHECK(ms.thermocline_loss_db == doctest::Approx(11.5));
+
+    // Verify acoustic integration through the maintained DefaultEnvironmentModel provider:
+    // thermocline_configured=true + configured=false preserves ShipPlatform sea-state fallback
+    // while applying the explicit thermocline loss.
+    auto default_env = make_default_environment_model();
+    default_env->set_maritime_thermocline(50.0, 11.5);
+    auto acoustic = make_default_acoustic_model();
+    auto scan_with_default_env = [&](double owner_z, double target_z, double ship_sea_state) {
+        flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
+        world.set<StableIdentityState>({3, 88});
+        world.set<EnvironmentModelRef>({default_env.get()});
+
+        const double dz = target_z - owner_z;
+        const double dx = std::sqrt(std::max(1.0, 2000.0 * 2000.0 - dz * dz));
+        ShipPlatform ship{};
+        ship.sea_state = ship_sea_state;
+        ship.wave_period_s = 8.0;
+        auto owner = world.entity()
+                         .set<KeyEntity>({UnitType::Ship})
+                         .set<StableEntitySerial>({1})
+                         .set<Transform>({0.0, 0.0, owner_z, 90.0, 0.0, 0.0})
+                         .set<Velocity>({0.0, 0.0, 0.0})
+                         .set<ShipPlatform>(ship);
+        world.entity()
+            .set<KeyEntity>({UnitType::Submarine})
+            .set<StableEntitySerial>({2})
+            .set<Transform>({dx, 0.0, target_z, 0.0, 0.0, 0.0})
+            .set<Velocity>({10.0, 0.0, 0.0})
+            .set<SubmarinePlatform>({});
+        Sonar sonar{};
+        sonar.max_range_m = 10000.0;
+        sonar.detection_threshold_db = -100.0;
+        sonar.ambient_noise_db = 50.0;
+        sonar.baffle_exclusion_deg = 0.0;
+        sonar.layer_break_penalty_db = 4.0;
+        sonar.passive_only = true;
+        sonar.mode = static_cast<int>(SonarMode::Passive);
+        ContactList contacts{};
+        acoustic->scan(world, owner, *owner.get<Transform>(), sonar, contacts, 0.0);
+        REQUIRE(contacts.contacts.size() == 1);
+        return contacts.contacts.front().snr_db;
+    };
+
+    const double calm_same = scan_with_default_env(-10.0, -30.0, 0.0);
+    const double calm_cross = scan_with_default_env(-10.0, -80.0, 0.0);
+    const double rough_same = scan_with_default_env(-10.0, -30.0, 4.0);
+    CHECK(calm_same - calm_cross == doctest::Approx(11.5));
+    // Platform sea-state fallback still raises ambient noise when configured=false.
+    CHECK(calm_same > rough_same);
+
+    // Setting sea-state override preserves the active thermocline.
+    kernel.set_maritime_state(3.0, 135.0, 7.0);
+    ms = kernel.get_maritime_state();
+    CHECK(ms.configured);
+    CHECK(ms.sea_state == doctest::Approx(3.0));
+    CHECK(ms.thermocline_configured);
+    CHECK(ms.sonic_layer_depth_m == doctest::Approx(50.0));
+    CHECK(ms.thermocline_loss_db == doctest::Approx(11.5));
+
+    // Scenario-settings serialization round-trips thermocline state cleanly.
+    const std::string encoded = runtime::contracts::serialize_native_scenario_settings(kernel);
+    SimulationKernel restored;
+    restored.reset(405);
+    const std::vector<std::uint8_t> bytes(encoded.begin(), encoded.end());
+    REQUIRE(runtime::contracts::restore_native_scenario_settings(restored, bytes));
+    const auto restored_ms = restored.get_maritime_state();
+    CHECK(restored_ms.configured);
+    CHECK(restored_ms.sea_state == doctest::Approx(3.0));
+    CHECK(restored_ms.thermocline_configured);
+    CHECK(restored_ms.sonic_layer_depth_m == doctest::Approx(50.0));
+    CHECK(restored_ms.thermocline_loss_db == doctest::Approx(11.5));
+
+    // clear_maritime_thermocline preserves sea-state; clear_maritime_state clears both.
+    kernel.clear_maritime_thermocline();
+    ms = kernel.get_maritime_state();
+    CHECK(ms.configured);
+    CHECK_FALSE(ms.thermocline_configured);
+    CHECK(ms.sonic_layer_depth_m == doctest::Approx(0.0));
+    CHECK(ms.thermocline_loss_db == doctest::Approx(0.0));
+
+    kernel.set_maritime_thermocline(40.0, 9.0);
+    kernel.clear_maritime_state();
+    ms = kernel.get_maritime_state();
+    CHECK_FALSE(ms.configured);
+    CHECK_FALSE(ms.thermocline_configured);
 }

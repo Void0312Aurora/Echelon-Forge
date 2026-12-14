@@ -1246,6 +1246,25 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         maritime_state_.wave_period_s = std::max(2.0, wave_period_s);
     }
 
+    void set_maritime_thermocline(double sonic_layer_depth_m,
+                                  double thermocline_loss_db = 0.0) override {
+        if (!std::isfinite(sonic_layer_depth_m) || sonic_layer_depth_m <= 0.0 ||
+            !std::isfinite(thermocline_loss_db) || thermocline_loss_db < 0.0) {
+            throw std::invalid_argument(
+                "set_maritime_thermocline requires finite sonic_layer_depth_m > 0 and "
+                "thermocline_loss_db >= 0");
+        }
+        maritime_state_.thermocline_configured = true;
+        maritime_state_.sonic_layer_depth_m = sonic_layer_depth_m;
+        maritime_state_.thermocline_loss_db = thermocline_loss_db;
+    }
+
+    void clear_maritime_thermocline() override {
+        maritime_state_.thermocline_configured = false;
+        maritime_state_.sonic_layer_depth_m = 0.0;
+        maritime_state_.thermocline_loss_db = 0.0;
+    }
+
     void clear_maritime_state() override { maritime_state_ = MaritimeState{}; }
 
     MaritimeState get_maritime_state() const override { return maritime_state_; }

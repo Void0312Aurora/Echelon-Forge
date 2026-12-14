@@ -119,26 +119,39 @@ void evict_acoustic_query_cache_on_world_fini(ecs_world_t *world, void *ctx) {
 
 IEnvironmentModel::MaritimeState maritime_state_for(const EnvironmentModelRef *env_ref,
                                                     const flecs::entity &owner) {
+    IEnvironmentModel::MaritimeState env_state{};
     if (env_ref && env_ref->model) {
-        const auto state = env_ref->model->get_maritime_state();
-        if (state.configured) {
-            return state;
-        }
+        env_state = env_ref->model->get_maritime_state();
     }
 
-    IEnvironmentModel::MaritimeState state{};
-    if (const ShipPlatform *ship = owner.get<ShipPlatform>()) {
-        state.configured = true;
-        state.sea_state = std::max(0.0, ship->sea_state);
-        state.wave_heading_deg = ship->wave_heading_deg;
-        state.wave_period_s = std::max(2.0, ship->wave_period_s);
+    // Sea-state and thermocline flags are orthogonal:
+    // - configured=true overrides sea_state / wave_heading_deg / wave_period_s;
+    //   otherwise ShipPlatform defaults apply.
+    // - thermocline_configured=true applies explicit sonic_layer_depth_m / thermocline_loss_db
+    //   even when sea-state remains on platform defaults.
+    IEnvironmentModel::MaritimeState merged{};
+    if (env_state.configured) {
+        merged.configured = true;
+        merged.sea_state = env_state.sea_state;
+        merged.wave_heading_deg = env_state.wave_heading_deg;
+        merged.wave_period_s = env_state.wave_period_s;
+    } else if (const ShipPlatform *ship = owner.get<ShipPlatform>()) {
+        merged.configured = true;
+        merged.sea_state = std::max(0.0, ship->sea_state);
+        merged.wave_heading_deg = ship->wave_heading_deg;
+        merged.wave_period_s = std::max(2.0, ship->wave_period_s);
     }
-    return state;
+
+    if (env_state.thermocline_configured) {
+        merged.thermocline_configured = true;
+        merged.sonic_layer_depth_m = env_state.sonic_layer_depth_m;
+        merged.thermocline_loss_db = env_state.thermocline_loss_db;
+    }
+    return merged;
 }
 
-double maritime_ambient_noise_bias_db(const EnvironmentModelRef *env_ref,
-                                      const flecs::entity &owner, const Sonar &sonar) {
-    const auto state = maritime_state_for(env_ref, owner);
+double maritime_ambient_noise_bias_db(const IEnvironmentModel::MaritimeState &state,
+                                      const Sonar &sonar) {
     if (!state.configured || state.sea_state <= 0.0) {
         return 0.0;
     }
@@ -172,7 +185,7 @@ class DefaultAcousticModel : public IAcousticModel {
                                                      owner_velocity->vz * owner_velocity->vz)
                                          : 0.0;
         const auto maritime_state = maritime_state_for(env_ref, owner);
-        const double maritime_noise_bias_db = maritime_ambient_noise_bias_db(env_ref, owner, sonar);
+        const double maritime_noise_bias_db = maritime_ambient_noise_bias_db(maritime_state, sonar);
 
         auto process_target = [&](flecs::entity target, const KeyEntity &key,
                                   const Transform &target_transform) {
