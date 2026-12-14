@@ -77,6 +77,12 @@ struct TrackDatabase {
     int max_tracks = 32;
     // Opt-in kinematic association and independent IFF/NCTR state machine (#387).
     // Default false preserves existing qualification/replay baselines.
+    // Namespace contract:
+    // - kinematic_association_enabled == false: legacy world-scoped entity_id
+    //   namespace (track_id mirrors entity_id unless entity_id == 0).
+    // - kinematic_association_enabled == true: track_id is strictly database-local
+    //   (allocated from next_local_track_id per TrackDatabase) and entity_id == 0.
+    //   Numeric track_id values MUST NOT be compared across distinct databases.
     bool kinematic_association_enabled = false;
     bool independent_iff_nctr_enabled = false;
     double association_gate_mahalanobis_sq = 9.0; // ~3-sigma 3D gate
@@ -92,6 +98,57 @@ constexpr double kTrackTacticalQualityThreshold = 0.60;
 constexpr double kTrackTacticalConfidenceThreshold = 0.60;
 constexpr double kTrackRecentDataLinkSupportWindowS = 5.0;
 constexpr double kTrackDropGraceMinS = 10.0;
+
+inline uint64_t allocate_unique_local_track_id(TrackDatabase &db) {
+    if (db.next_local_track_id == 0) {
+        db.next_local_track_id = 1;
+    }
+    auto id_in_use = [&](uint64_t candidate) {
+        for (const auto &t : db.tracks) {
+            if (t.track_id == candidate) {
+                return true;
+            }
+        }
+        for (const auto &t : db.tentative_tracks) {
+            if (t.track_id == candidate) {
+                return true;
+            }
+        }
+        return false;
+    };
+    while (id_in_use(db.next_local_track_id)) {
+        ++db.next_local_track_id;
+    }
+    return db.next_local_track_id++;
+}
+
+inline bool track_kinematically_matches_state(const SystemTrack &track, double x, double y,
+                                              double z, double fusion_radius_m) {
+    const double radius = std::max(0.0, fusion_radius_m);
+    const double dx = track.x - x;
+    const double dy = track.y - y;
+    const double dz = track.z - z;
+    return std::isfinite(dx) && std::isfinite(dy) && std::isfinite(dz) &&
+           (dx * dx + dy * dy + dz * dz) <= radius * radius;
+}
+
+// Cross-database track identity matcher enforcing the track_id namespace contract:
+// whenever either database uses database-local track IDs (kinematic mode) or either
+// record carries no world-scoped entity_id (entity_id == 0), numeric track_id values
+// belong to independent local counters and must never be compared across databases.
+inline bool cross_database_tracks_match(const SystemTrack &local_track,
+                                        const TrackDatabase &local_db,
+                                        const SystemTrack &remote_track,
+                                        const TrackDatabase &remote_db) {
+    if (local_db.kinematic_association_enabled || remote_db.kinematic_association_enabled ||
+        local_track.entity_id == 0 || remote_track.entity_id == 0) {
+        const double radius_m = std::max(local_db.fusion_radius_m, remote_db.fusion_radius_m);
+        return track_kinematically_matches_state(local_track, remote_track.x, remote_track.y,
+                                                 remote_track.z, radius_m);
+    }
+    return local_track.entity_id == remote_track.entity_id ||
+           (local_track.track_id != 0 && local_track.track_id == remote_track.track_id);
+}
 
 inline bool track_source_is_local(TrackSource source) {
     return source == TrackSource::Radar || source == TrackSource::RWR ||

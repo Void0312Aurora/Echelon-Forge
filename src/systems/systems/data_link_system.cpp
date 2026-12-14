@@ -363,11 +363,8 @@ void register_data_link_system(flecs::world &ecs) {
                                 bool should_report = true;
                                 if (receiver_db != nullptr) {
                                     for (const auto &known : receiver_db->tracks) {
-                                        const bool same_track =
-                                            (known.entity_id != 0 &&
-                                             known.entity_id == trk.entity_id) ||
-                                            (known.track_id != 0 && known.track_id == trk.track_id);
-                                        if (!same_track) {
+                                        if (!cross_database_tracks_match(known, *receiver_db, trk,
+                                                                         *sender.track_db)) {
                                             continue;
                                         }
                                         const double pos_dx = known.x - trk.x;

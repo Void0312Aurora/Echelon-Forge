@@ -243,11 +243,22 @@ inline void register_embarked_air_ops_system(flecs::world &ecs) {
                             auto existing =
                                 std::find_if(host_tracks->tracks.begin(), host_tracks->tracks.end(),
                                              [&](const SystemTrack &current) {
-                                                 return current.entity_id == track.entity_id ||
-                                                        (track.track_id != 0 &&
-                                                         current.track_id == track.track_id);
+                                                 return cross_database_tracks_match(
+                                                     current, *host_tracks, track, *helo_tracks);
                                              });
                             SystemTrack relayed = track;
+                            if (existing != host_tracks->tracks.end()) {
+                                relayed.track_id = existing->track_id;
+                                if (host_tracks->kinematic_association_enabled) {
+                                    relayed.entity_id = 0;
+                                }
+                            } else if (host_tracks->kinematic_association_enabled ||
+                                       track.entity_id == 0) {
+                                relayed.track_id = allocate_unique_local_track_id(*host_tracks);
+                                if (host_tracks->kinematic_association_enabled) {
+                                    relayed.entity_id = 0;
+                                }
+                            }
                             // The helicopter's local scan is remote evidence at the host.
                             // Retain only the host's own local provenance, if it has any.
                             relayed.local_source = existing == host_tracks->tracks.end()
