@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <utility>
@@ -459,6 +460,8 @@ TEST_SUITE("default_effects_model") {
                 const auto &href = comps.at("HitboxConfigRef");
                 CHECK(href.at("schema") == "catalog-ref.v1");
                 CHECK(href.at("unit_name") == "F-16C_Block50");
+                REQUIRE(href.contains("content_sha256"));
+                CHECK(href.at("content_sha256").get<std::string>().size() == 64);
                 CHECK_FALSE(href.contains("hitboxes"));
                 ++catalog_hitbox_refs;
             }
@@ -466,6 +469,8 @@ TEST_SUITE("default_effects_model") {
                 const auto &vref = comps.at("AircraftVulnerabilityProfileRef");
                 CHECK(vref.at("schema") == "catalog-ref.v1");
                 CHECK(vref.at("unit_name") == "F-16C_Block50");
+                REQUIRE(vref.contains("content_sha256"));
+                CHECK(vref.at("content_sha256").get<std::string>().size() == 64);
                 CHECK_FALSE(vref.contains("provenance"));
                 ++catalog_vuln_refs;
             }
@@ -530,6 +535,95 @@ TEST_SUITE("default_effects_model") {
         const std::string bad_dump = bad_json.dump();
         const std::vector<std::uint8_t> bad_bytes(bad_dump.begin(), bad_dump.end());
         CHECK_FALSE(runtime::contracts::restore_native_world_state(restored, bad_bytes));
+
+        // Fail closed when catalog-ref.v1 omits or tampers content_sha256.
+        {
+            auto tampered_digest_json = snapshot_json;
+            for (auto &res : tampered_digest_json.at("results")) {
+                auto &comps = res.at("components");
+                if (comps.contains("HitboxConfigRef")) {
+                    std::string digest = comps.at("HitboxConfigRef").at("content_sha256");
+                    digest[0] = (digest[0] == 'a') ? 'b' : 'a';
+                    comps.at("HitboxConfigRef").at("content_sha256") = digest;
+                    break;
+                }
+            }
+            const std::string td_str = tampered_digest_json.dump();
+            const std::vector<std::uint8_t> td_bytes(td_str.begin(), td_str.end());
+            CHECK_FALSE(runtime::contracts::restore_native_world_state(restored, td_bytes));
+
+            auto missing_digest_json = snapshot_json;
+            for (auto &res : missing_digest_json.at("results")) {
+                auto &comps = res.at("components");
+                if (comps.contains("HitboxConfigRef")) {
+                    comps.at("HitboxConfigRef").erase("content_sha256");
+                    break;
+                }
+            }
+            const std::string md_str = missing_digest_json.dump();
+            const std::vector<std::uint8_t> md_bytes(md_str.begin(), md_str.end());
+            CHECK_FALSE(runtime::contracts::restore_native_world_state(restored, md_bytes));
+        }
+
+        // Same-name, different-content catalog definitions MUST be rejected before mutating target
+        // world state (R2-03).
+        {
+            const auto f16_source_path =
+                std::filesystem::path(resolve_database_path()) / "aircraft/units/f16c_block50.json";
+            nlohmann::json f16_base_doc;
+            {
+                std::ifstream in(f16_source_path);
+                REQUIRE(in.good());
+                in >> f16_base_doc;
+            }
+            const auto tmp_dir =
+                std::filesystem::temp_directory_path() / "ef_catalog_ref_content_identity_r2_test";
+            std::filesystem::create_directories(tmp_dir);
+
+            auto verify_mismatch_rejected_atomically = [&](const nlohmann::json &mutated_doc,
+                                                           const std::string &filename) {
+                const auto override_file = tmp_dir / filename;
+                {
+                    std::ofstream out(override_file);
+                    out << mutated_doc;
+                }
+                SimulationKernel target;
+                target.reset(429);
+                REQUIRE(target.load_database(resolve_database_path()));
+                std::string load_error;
+                REQUIRE(target.load_unit_definitions(override_file.string(), &load_error));
+                const auto sentinel = target.spawn_unit(Side::Blue, "F-16C_Block50", 1234.0, 567.0,
+                                                        4000.0, 0.0, 0.0, 0.0, 0.0, 200.0, 0.0);
+                REQUIRE(sentinel.is_valid());
+                const std::uint64_t sentinel_id = sentinel.id();
+
+                CHECK_FALSE(runtime::contracts::restore_native_world_state(target, bytes));
+
+                // Pre-existing target state must remain completely untouched after rejection.
+                auto lease = target.acquire_world_lease();
+                const auto sentinel_entity = lease.world().entity(sentinel_id);
+                REQUIRE(sentinel_entity.is_alive());
+                const auto *tr = sentinel_entity.get<Transform>();
+                REQUIRE(tr != nullptr);
+                CHECK(tr->x == doctest::Approx(1234.0));
+                CHECK(tr->y == doctest::Approx(567.0));
+                int f16_count = 0;
+                lease.world().each([&](flecs::entity, const HitboxConfigRef &) { ++f16_count; });
+                CHECK(f16_count == 1);
+            };
+
+            // Case 1: Same unit_name ("F-16C_Block50") with modified hitbox armor.
+            auto modified_hitbox_doc = f16_base_doc;
+            modified_hitbox_doc.at("damage_model").at("hitboxes").at(0).at("armor") = 99.0;
+            verify_mismatch_rejected_atomically(modified_hitbox_doc, "f16_modified_hitbox.json");
+
+            // Case 2: Same unit_name ("F-16C_Block50") with modified vulnerability profile.
+            auto modified_vuln_doc = f16_base_doc;
+            modified_vuln_doc.at("damage_model").at("vulnerability").at("blast_scale") = 2.5;
+            verify_mismatch_rejected_atomically(modified_vuln_doc, "f16_modified_vuln.json");
+
+            std::filesystem::remove_all(tmp_dir);
+        }
     }
 
     TEST_CASE("SystemHealth and ComponentDamageState maintain enum-indexed SubsystemSlot arrays") {
