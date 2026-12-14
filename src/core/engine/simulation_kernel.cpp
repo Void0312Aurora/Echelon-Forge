@@ -593,6 +593,31 @@ void SimulationKernel::set_maritime_state(double sea_state, double wave_heading_
     }
 }
 
+void SimulationKernel::set_maritime_thermocline(double sonic_layer_depth_m,
+                                                double thermocline_loss_db) {
+    if (!std::isfinite(sonic_layer_depth_m) || sonic_layer_depth_m <= 0.0 ||
+        !std::isfinite(thermocline_loss_db) || thermocline_loss_db < 0.0) {
+        throw std::invalid_argument(
+            "set_maritime_thermocline requires finite sonic_layer_depth_m > 0 and "
+            "thermocline_loss_db >= 0");
+    }
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("set_maritime_thermocline");
+    world_state_mutated_ = true;
+    if (IEnvironmentModel *model = environment_model()) {
+        model->set_maritime_thermocline(sonic_layer_depth_m, thermocline_loss_db);
+    }
+}
+
+void SimulationKernel::clear_maritime_thermocline() {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("clear_maritime_thermocline");
+    world_state_mutated_ = true;
+    if (IEnvironmentModel *model = environment_model()) {
+        model->clear_maritime_thermocline();
+    }
+}
+
 void SimulationKernel::clear_maritime_state() {
     auto composition_lock = acquire_composition_operation();
     ensure_active("clear_maritime_state");

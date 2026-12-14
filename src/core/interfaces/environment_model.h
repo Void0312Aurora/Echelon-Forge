@@ -13,19 +13,23 @@
 class IEnvironmentModel {
   public:
     // Merge/fallback rule:
-    // - configured=false: environment contributes no maritime override and platform defaults remain
-    // active.
+    // - configured=false: environment contributes no sea-state/wave override and platform defaults
+    //   remain active for sea_state / wave_heading_deg / wave_period_s.
     // - configured=true: environment fully overrides platform sea_state / wave_heading_deg /
-    // wave_period_s,
-    //   including the explicit "calm sea" case where sea_state == 0.
+    //   wave_period_s, including the explicit "calm sea" case where sea_state == 0.
+    // - thermocline_configured=false: acoustic propagation retains the legacy |dz| > 45 m
+    //   layer_break_penalty_db proxy for backward compatibility.
+    // - thermocline_configured=true: acoustic propagation applies explicit sonic_layer_depth_m (>
+    // 0)
+    //   and thermocline_loss_db (>= 0; 0 falls back to Sonar::layer_break_penalty_db). This flag is
+    //   orthogonal to `configured`: configuring a thermocline does not force a sea-state override,
+    //   and set_maritime_state() preserves an already configured thermocline until cleared via
+    //   clear_maritime_thermocline() or clear_maritime_state().
     struct MaritimeState {
         bool configured = false;
         double sea_state = 0.0;
         double wave_heading_deg = 0.0;
         double wave_period_s = 8.0;
-        // Optional explicit thermocline / sonic-layer-depth acoustic contract (#399).
-        // When thermocline_configured is false, acoustic propagation retains the
-        // legacy |dz| > 45 m layer_break_penalty_db proxy for compatibility.
         bool thermocline_configured = false;
         double sonic_layer_depth_m = 0.0;
         double thermocline_loss_db = 0.0;
@@ -514,12 +518,17 @@ class IEnvironmentModel {
         return {};
     }
 
-    // Maritime-state configuration used by surface-ship runtime proxies.
-    // set_maritime_state() activates a full environment override; clear_maritime_state() returns
-    // control to per-platform fallback values. Partial field merge is intentionally not supported
-    // in this MVP.
+    // Maritime-state configuration used by surface-ship and acoustic runtime proxies.
+    // set_maritime_state() activates the sea-state/wave override while preserving any active
+    // thermocline override. set_maritime_thermocline() activates the explicit acoustic thermocline
+    // override (sonic_layer_depth_m > 0, thermocline_loss_db >= 0) independently of sea-state.
+    // clear_maritime_thermocline() clears only the thermocline; clear_maritime_state() resets both
+    // sea-state and thermocline overrides back to defaults.
     virtual void set_maritime_state(double /*sea_state*/, double /*wave_heading_deg*/,
                                     double /*wave_period_s*/) {}
+    virtual void set_maritime_thermocline(double /*sonic_layer_depth_m*/,
+                                          double /*thermocline_loss_db*/ = 0.0) {}
+    virtual void clear_maritime_thermocline() {}
     virtual void clear_maritime_state() {}
     virtual MaritimeState get_maritime_state() const { return {}; }
 
