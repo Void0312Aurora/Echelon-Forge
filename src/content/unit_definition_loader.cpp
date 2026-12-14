@@ -1850,14 +1850,115 @@ bool parse_missile_definition_json_fields(const nlohmann::json &entry, UnitDefin
     return true;
 }
 
-void parse_command_link_json_fields(const nlohmann::json &entry, UnitDefinition &def) {
+bool validate_and_parse_link_ew_json_fields(const nlohmann::json &obj, const char *section,
+                                            bool &enable_terrain_los, bool &enable_jamming_sinr,
+                                            double &tx_power_watts, double &sinr_threshold_db,
+                                            double &receiver_noise_floor_watts,
+                                            std::string *error) {
+    for (const auto &[key, target] : std::array<std::pair<const char *, bool *>, 2>{
+             {{"enable_terrain_los", &enable_terrain_los},
+              {"enable_jamming_sinr", &enable_jamming_sinr}}}) {
+        if (!obj.contains(key)) {
+            continue;
+        }
+        const auto &value = obj.at(key);
+        if (!value.is_boolean()) {
+            if (error) {
+                *error = std::string(section) + "." + key + " must be a boolean when authored";
+            }
+            return false;
+        }
+        *target = value.get<bool>();
+    }
+    const auto parse_double = [&](const char *key, double &target, const auto &predicate,
+                                  const char *constraint) {
+        if (!obj.contains(key)) {
+            return true;
+        }
+        const auto &value = obj.at(key);
+        if (value.is_number()) {
+            const double parsed = value.get<double>();
+            if (std::isfinite(parsed) && predicate(parsed)) {
+                target = parsed;
+                return true;
+            }
+        }
+        if (error) {
+            *error = std::string(section) + "." + key + " must be " + constraint + " when authored";
+        }
+        return false;
+    };
+    if (!parse_double(
+            "tx_power_watts", tx_power_watts, [](double v) { return v > 0.0; },
+            "finite and greater than 0")) {
+        return false;
+    }
+    if (!parse_double(
+            "sinr_threshold_db", sinr_threshold_db, [](double) { return true; }, "finite")) {
+        return false;
+    }
+    if (!parse_double(
+            "receiver_noise_floor_watts", receiver_noise_floor_watts,
+            [](double v) { return v > 0.0; }, "finite and greater than 0")) {
+        return false;
+    }
+    return true;
+}
+
+bool parse_command_link_json_fields(const nlohmann::json &entry, UnitDefinition &def,
+                                    std::string *error) {
     def.command_link = {0.0, 0.0};
     if (entry.contains("command_link")) {
+        if (!entry["command_link"].is_object()) {
+            if (error) *error = "command_link must be a JSON object when authored";
+            return false;
+        }
         def.has_command_link = true;
         const auto &link = entry["command_link"];
         def.command_link.latency_s = link.value("latency_s", def.command_link.latency_s);
         def.command_link.drop_prob = link.value("drop_prob", def.command_link.drop_prob);
+        if (!validate_and_parse_link_ew_json_fields(
+                link, "command_link", def.command_link.enable_terrain_los,
+                def.command_link.enable_jamming_sinr, def.command_link.tx_power_watts,
+                def.command_link.sinr_threshold_db, def.command_link.receiver_noise_floor_watts,
+                error)) {
+            return false;
+        }
     }
+    return true;
+}
+
+bool parse_data_link_config_json_fields(const nlohmann::json &entry, UnitDefinition &def,
+                                        std::string *error) {
+    def.has_data_link_config = false;
+    def.data_link_config = DataLink{};
+    def.data_link_config.max_range_km = 500.0;
+    if (entry.contains("data_link")) {
+        if (!entry["data_link"].is_object()) {
+            if (error) *error = "data_link must be a JSON object when authored";
+            return false;
+        }
+        def.has_data_link = true;
+        def.has_data_link_config = true;
+        const auto &dl = entry["data_link"];
+        if (dl.contains("max_range_km")) {
+            const auto &v = dl.at("max_range_km");
+            const double parsed = v.is_number() ? v.get<double>() : -1.0;
+            if (!(v.is_number() && std::isfinite(parsed) && parsed > 0.0)) {
+                if (error) *error = "data_link.max_range_km must be finite and greater than 0";
+                return false;
+            }
+            def.data_link_config.max_range_km = parsed;
+        }
+        if (!validate_and_parse_link_ew_json_fields(
+                dl, "data_link", def.data_link_config.enable_terrain_los,
+                def.data_link_config.enable_jamming_sinr, def.data_link_config.tx_power_watts,
+                def.data_link_config.sinr_threshold_db,
+                def.data_link_config.receiver_noise_floor_watts, error)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool validate_countermeasure_json_fields(const nlohmann::json &cms, std::string *error) {
@@ -2366,13 +2467,18 @@ bool parse_unit_json(
     }
 
     def.has_command_link = entry.value("has_command_link", false);
-    parse_command_link_json_fields(entry, def);
+    if (!parse_command_link_json_fields(entry, def, error)) {
+        return false;
+    }
 
     def.has_data_link = entry.value("has_data_link", false);
 #define EF_UNIT_DIRECT_EARLY_FIELD(cpp_type, name, default_value)
 #define EF_UNIT_DIRECT_DATA_LINK_FIELD(cpp_type, name, default_value)                              \
     def.name = entry.value(#name, default_value);
 #include "content/detail/unit_definition_direct_fields.inc"
+    if (!parse_data_link_config_json_fields(entry, def, error)) {
+        return false;
+    }
     // Keep the EW suite edge available for the factory's deferred materialize
     // lookup.  The reference remains unresolved until spawn, but the parsed
     // name must survive the content pass so native EW components can be

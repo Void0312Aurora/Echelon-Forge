@@ -1817,10 +1817,20 @@ class DefaultUnitFactory : public IUnitFactory {
             // Auto-assign Network ID by Side for MVP
             // Blue=1, Red=2
             int net_id = (params.side == Side::Blue) ? 1 : (params.side == Side::Red) ? 2 : 0;
-            e.set<DataLink>({true, net_id, LinkType::Link16,
-                             500.0, // Default 500km range
-                             std::max(0, def.data_link_max_reports_per_update),
-                             std::max(0, def.data_link_max_messages_per_update)});
+            DataLink link{true,
+                          net_id,
+                          LinkType::Link16,
+                          def.has_data_link_config ? def.data_link_config.max_range_km : 500.0,
+                          std::max(0, def.data_link_max_reports_per_update),
+                          std::max(0, def.data_link_max_messages_per_update)};
+            if (def.has_data_link_config) {
+                link.enable_terrain_los = def.data_link_config.enable_terrain_los;
+                link.enable_jamming_sinr = def.data_link_config.enable_jamming_sinr;
+                link.tx_power_watts = def.data_link_config.tx_power_watts;
+                link.sinr_threshold_db = def.data_link_config.sinr_threshold_db;
+                link.receiver_noise_floor_watts = def.data_link_config.receiver_noise_floor_watts;
+            }
+            e.set<DataLink>(link);
             e.set<CommQueue>({}); // Enable messaging with an explicit empty inbox
         } else {
             e.remove<DataLink>();

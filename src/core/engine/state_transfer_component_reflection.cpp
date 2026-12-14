@@ -132,7 +132,11 @@ void register_nested_value_reflection(flecs::world &ecs) {
         .member<double>("measured_vr")
         .member<int>("sensor_type")
         .member<bool>("local_sensor_hit")
-        .member<double>("timestamp");
+        .member<double>("timestamp")
+        .member<bool>("iff_response_received")
+        .member<bool>("iff_friendly_confirmed")
+        .member<bool>("nctr_evidence_present")
+        .member<int>("nctr_suggested_class");
     ecs.component<EmitterDetection>()
         .member<std::uint64_t>("source_id")
         .member<double>("bearing_deg")
@@ -184,7 +188,10 @@ void register_nested_value_reflection(flecs::world &ecs) {
         .member<double>("alpha_beta_alpha")
         .member<double>("alpha_beta_beta")
         .member<bool>("iff_known")
-        .member<double>("classification_confidence");
+        .member<double>("classification_confidence")
+        .member<std::int32_t>("id_state", 1, offsetof(SystemTrack, id_state))
+        .member<int>("nctr_observations")
+        .member<std::uint64_t>("provenance_entity_id");
 
     ecs.component<std::vector<CommPacket>>().opaque(vector_support<CommPacket>);
 
@@ -742,7 +749,15 @@ void register_command_scalar_reflection(flecs::world &ecs) {
         .member<double>("target_speed")
         .member<double>("target_altitude")
         .member<bool>("active");
-    ecs.component<CommandLink>().member<double>("latency_s").member<double>("drop_prob");
+    ecs.component<CommandLink>()
+        .member<double>("latency_s")
+        .member<double>("drop_prob")
+        .member<bool>("enable_terrain_los")
+        .member<bool>("enable_jamming_sinr")
+        .member<double>("tx_power_watts")
+        .member<double>("sinr_threshold_db")
+        .member<double>("receiver_noise_floor_watts")
+        .member<std::uint64_t>("sender_entity_id");
 
     ecs.component<MissionCommandTypedAirControlState>()
         .member<double>("throttle_command")
@@ -1049,7 +1064,12 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<std::uint64_t>("reports_sent_total")
         .member<std::uint64_t>("messages_sent_total")
         .member<std::uint64_t>("reports_dropped_total")
-        .member<std::uint64_t>("messages_dropped_total");
+        .member<std::uint64_t>("messages_dropped_total")
+        .member<bool>("enable_terrain_los")
+        .member<bool>("enable_jamming_sinr")
+        .member<double>("tx_power_watts")
+        .member<double>("sinr_threshold_db")
+        .member<double>("receiver_noise_floor_watts");
 }
 
 void register_sensor_and_queue_reflection(flecs::world &ecs) {
@@ -1115,7 +1135,14 @@ void register_sensor_and_queue_reflection(flecs::world &ecs) {
         .member<std::vector<SystemTrack>>("tracks")
         .member<std::vector<SystemTrack>>("tentative_tracks")
         .member<double>("fusion_radius_m")
-        .member<int>("max_tracks");
+        .member<int>("max_tracks")
+        .member<bool>("kinematic_association_enabled")
+        .member<bool>("independent_iff_nctr_enabled")
+        .member<double>("association_gate_mahalanobis_sq")
+        .member<double>("association_pos_sigma_m")
+        .member<double>("nctr_max_range_m")
+        .member<int>("nctr_confirm_observations")
+        .member<std::uint64_t>("next_local_track_id");
 
     ecs.component<Sensor>()
         .member<double>("max_range")
