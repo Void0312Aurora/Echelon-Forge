@@ -10,17 +10,20 @@
 #include "components/systems/ew.h"
 #include "components/systems/sensor.h"
 #include "content/unit_definition.h"
+#include "content/unit_definition_loader.h"
 #include "core/interfaces/sensor_model.h"
 #include "core/mission/runtime/execution_observation_runtime.h"
 #include "systems/systems/ew_system.h"
 
 #include <doctest/doctest.h>
 #include <flecs.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <vector>
@@ -543,5 +546,116 @@ TEST_SUITE("air_ew_jamming") {
         wide_psd.bandwidth_mhz = 2000.0; // Diluted PSD -> factor = 0.1 -> radar burns through
         install_pod(kernel, pair.jammer, wide_psd, true);
         CHECK(scan_for(kernel, pair.radar, pair.jammer, probe_radar()).has_value());
+    }
+
+    TEST_CASE("EW suite loader parses, validates, and spawns escort/PSD jammer and decoy "
+              "kinematics options") {
+        using json = nlohmann::json;
+        const auto dir = std::filesystem::temp_directory_path() / "ef_ew_suite_r1_loader_test";
+        std::filesystem::create_directories(dir);
+        const auto db_file = dir / "ew_suite_options.json";
+
+        const json authored_suite = {{"type", "EWSuite"},
+                                     {"name", "EW_Authored_Suite"},
+                                     {"jammer",
+                                      {{"is_active", true},
+                                       {"power_watts", 1200.0},
+                                       {"bandwidth_mhz", 250.0},
+                                       {"type", "NoiseBarrage"},
+                                       {"effective_angle", 45.0},
+                                       {"bandwidth_mode", "FixedTotalPowerPSD"},
+                                       {"escort_cone_half_angle_deg", 18.5}}},
+                                     {"countermeasures",
+                                      {{"chaff_count", 24},
+                                       {"flare_count", 18},
+                                       {"release_interval", 0.5},
+                                       {"auto_mode", false},
+                                       {"chaff_drag_coeff_per_s", 0.45},
+                                       {"chaff_wind_coupling", 0.8},
+                                       {"flare_drag_coeff_per_s", 0.25},
+                                       {"flare_gravity_mps2", 9.81}}}};
+
+        const json default_suite = {
+            {"type", "EWSuite"},
+            {"name", "EW_Default_Suite"},
+            {"jammer", {{"power_watts", 500.0}, {"bandwidth_mhz", 1000.0}}},
+            {"countermeasures", {{"chaff_count", 10}, {"flare_count", 10}}}};
+
+        const json db_doc = {{"units", json::array({authored_suite,
+                                                    default_suite,
+                                                    {{"type", "Aircraft"},
+                                                     {"name", "Test_EW_Authored_Air"},
+                                                     {"ew_suite_ref", "EW_Authored_Suite"}},
+                                                    {{"type", "Aircraft"},
+                                                     {"name", "Test_EW_Default_Air"},
+                                                     {"ew_suite_ref", "EW_Default_Suite"}}})}};
+        {
+            std::ofstream out(db_file);
+            out << db_doc;
+        }
+
+        SimulationKernel kernel;
+        kernel.reset(53);
+        REQUIRE(kernel.load_database(dir.string()));
+
+        const auto authored_entity = kernel.spawn_unit(Side::Blue, "Test_EW_Authored_Air", 0.0, 0.0,
+                                                       5000.0, 0.0, 0.0, 0.0, 0.0, 200.0, 0.0);
+        const auto default_entity = kernel.spawn_unit(Side::Blue, "Test_EW_Default_Air", 500.0, 0.0,
+                                                      5000.0, 0.0, 0.0, 0.0, 0.0, 200.0, 0.0);
+        REQUIRE(authored_entity.is_valid());
+        REQUIRE(default_entity.is_valid());
+
+        {
+            auto lease = kernel.acquire_world_lease();
+            const Jammer *authored_j = lease.world().entity(authored_entity.id()).get<Jammer>();
+            const Countermeasures *authored_c =
+                lease.world().entity(authored_entity.id()).get<Countermeasures>();
+            REQUIRE(authored_j != nullptr);
+            REQUIRE(authored_c != nullptr);
+            CHECK(authored_j->bandwidth_mode == JammerBandwidthMode::FixedTotalPowerPSD);
+            CHECK(authored_j->escort_cone_half_angle_deg == doctest::Approx(18.5));
+            CHECK(authored_c->chaff_drag_coeff_per_s == doctest::Approx(0.45));
+            CHECK(authored_c->chaff_wind_coupling == doctest::Approx(0.8));
+            CHECK(authored_c->flare_drag_coeff_per_s == doctest::Approx(0.25));
+            CHECK(authored_c->flare_gravity_mps2 == doctest::Approx(9.81));
+
+            const Jammer *default_j = lease.world().entity(default_entity.id()).get<Jammer>();
+            const Countermeasures *default_c =
+                lease.world().entity(default_entity.id()).get<Countermeasures>();
+            REQUIRE(default_j != nullptr);
+            REQUIRE(default_c != nullptr);
+            CHECK(default_j->bandwidth_mode == JammerBandwidthMode::LegacyCoverageFraction);
+            CHECK(default_j->escort_cone_half_angle_deg == doctest::Approx(0.0));
+            CHECK(default_c->chaff_drag_coeff_per_s == doctest::Approx(0.0));
+            CHECK(default_c->chaff_wind_coupling == doctest::Approx(0.0));
+            CHECK(default_c->flare_drag_coeff_per_s == doctest::Approx(0.0));
+            CHECK(default_c->flare_gravity_mps2 == doctest::Approx(0.0));
+        }
+
+        // Reject malformed authored EW/decoy options atomically.
+        const auto bad_file = dir / "ew_suite_bad.json";
+        for (int defect = 0; defect < 10; ++defect) {
+            CAPTURE(defect);
+            json bad = authored_suite;
+            if (defect == 0) bad["jammer"]["bandwidth_mode"] = "UnknownMode";
+            if (defect == 1) bad["jammer"]["bandwidth_mode"] = 2;
+            if (defect == 2) bad["jammer"]["bandwidth_mode"] = true;
+            if (defect == 3) bad["jammer"]["escort_cone_half_angle_deg"] = -1.0;
+            if (defect == 4) bad["jammer"]["escort_cone_half_angle_deg"] = 181.0;
+            if (defect == 5) bad["countermeasures"]["chaff_drag_coeff_per_s"] = -0.1;
+            if (defect == 6) bad["countermeasures"]["chaff_wind_coupling"] = -0.05;
+            if (defect == 7) bad["countermeasures"]["chaff_wind_coupling"] = 1.25;
+            if (defect == 8) bad["countermeasures"]["flare_drag_coeff_per_s"] = "fast";
+            if (defect == 9) bad["countermeasures"]["flare_gravity_mps2"] = -9.81;
+            {
+                std::ofstream out(bad_file);
+                out << bad;
+            }
+            std::vector<UnitDefinition> defs;
+            std::string error;
+            CHECK_FALSE(load_unit_definitions_json(bad_file.string(), defs, &error));
+            CHECK_FALSE(error.empty());
+        }
+        std::filesystem::remove_all(dir);
     }
 }
