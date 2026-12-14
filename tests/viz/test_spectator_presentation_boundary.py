@@ -157,6 +157,11 @@ def test_js_module_dependency_boundaries_have_no_renderer_or_ui_cycles() -> None
     assert "window.vizDebug =" not in main_source
     assert "attachVizDiagnostics(" in main_source
 
+    selectors_source = (JS_DIR / "selectors.js").read_text(encoding="utf-8")
+    tactical_map_source = (JS_DIR / "tactical-map.js").read_text(encoding="utf-8")
+    assert "sourceUnit" not in selectors_source
+    assert "sourceUnit" not in tactical_map_source
+
 
 def test_pure_js_presentation_slices_execute_in_node() -> None:
     """S1-S6: Execute pure ES modules directly in Node.js without WebGL or DOM."""
@@ -248,11 +253,29 @@ assert.ok(proj && proj.visible && !proj.truth && proj.isObservedContact);
 assert.equal(proj.x, 1200);
 assert.equal(proj.y, -400);
 assert.equal(proj.name, 'TRK-99');
+assert.equal(proj.side, 'Unknown');
+assert.equal(proj.type, 'Unknown');
+assert.equal('sourceUnit' in proj, false);
+assert.equal(proj.sourceUnit, undefined);
 assert.equal(proj.hp, null);
 assert.equal(proj.jammer_active, null);
 const projSummary = presentation.normalizeUnitSummary(proj);
 assert.equal(projSummary.combatText, '—');
 assert.equal(projSummary.ewText, '—');
+
+// When the report supplies an explicit affiliation, projection surfaces that report value
+// without ever leaking raw truth object fields.
+const reportedAffiliationState = {{
+  units: [enemyTruth],
+  tactical: {{
+    tracks: [{{ target_id: 99, observer_side: 'Blue', affiliation: 'Hostile', classification: 'Air', x1: 1250, y1: -350 }}],
+  }},
+}};
+const reportedProj = selectors.projectUnitForPerspective(enemyTruth, reportedAffiliationState, 'BLUE');
+assert.ok(reportedProj && reportedProj.visible && !reportedProj.truth && reportedProj.isObservedContact);
+assert.equal(reportedProj.side, 'Hostile');
+assert.equal(reportedProj.type, 'Air');
+assert.equal('sourceUnit' in reportedProj, false);
 
 // S5: isolated history model tags provenance and does not claim confirmed kills on disappearance
 const sp = history.createHistoryModelState();

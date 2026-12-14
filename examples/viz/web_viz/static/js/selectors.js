@@ -127,6 +127,7 @@ export function projectUnitForPerspective(unit, state, perspective) {
             side: String(unit.side || 'Unknown'),
             type: String(unit.type || ''),
             platform_type: unit.platform_type ?? null,
+            service_profile: unit.service_profile ?? null,
             x: finiteOrNull(unit.x) ?? 0,
             y: finiteOrNull(unit.y) ?? 0,
             z: finiteOrNull(unit.z),
@@ -145,7 +146,6 @@ export function projectUnitForPerspective(unit, state, perspective) {
             truth: true,
             isObservedContact: false,
             track: null,
-            sourceUnit: unit,
         };
     }
 
@@ -161,9 +161,10 @@ export function projectUnitForPerspective(unit, state, perspective) {
     return {
         id: unit.id,
         name: contactLabel,
-        side: String(tr.side || tr.affiliation || unit.side || 'Unknown'),
+        side: String(tr.side || tr.affiliation || 'Unknown'),
         type: String(tr.type || tr.classification || 'Unknown'),
         platform_type: tr.platform_type ?? null,
+        service_profile: tr.service_profile ?? null,
         x: contactX,
         y: contactY,
         z: contactZ,
@@ -182,7 +183,6 @@ export function projectUnitForPerspective(unit, state, perspective) {
         truth: false,
         isObservedContact: true,
         track: tr,
-        sourceUnit: unit,
     };
 }
 
