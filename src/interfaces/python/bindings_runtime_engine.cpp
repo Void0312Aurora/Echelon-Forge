@@ -1,7 +1,10 @@
 #include "interfaces/python/bindings_runtime_detail.h"
 
+#include <nanobind/stl/optional.h>
+
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,10 +42,44 @@ void bind_runtime_engine(nb::module_ &m) {
                 &runtime::scheduler::StageNodeManifest::adapter_projection_allowed);
 
     nb::class_<WorldBatchRuntime>(m, "WorldBatchRuntime")
-        .def(nb::init<size_t>(), nb::arg("world_count") = 0)
-        .def(nb::init<size_t, std::string>(), nb::arg("world_count"),
-             nb::arg("resolved_execution_plan_json"))
+        .def(
+            "__init__",
+            [](WorldBatchRuntime *self, size_t world_count,
+               const std::optional<std::string> &resolved_execution_plan_json,
+               const std::optional<std::string> &domain_profile,
+               const std::optional<std::string> &pipeline_phase_policy) {
+                SimulationKernelCompositionOptions options{};
+                if (domain_profile.has_value()) {
+                    options.domain_mask =
+                        runtime::systems::parse_contribution_domain_mask(*domain_profile);
+                }
+                if (pipeline_phase_policy.has_value()) {
+                    options.phase_policy =
+                        runtime::systems::parse_pipeline_phase_policy(*pipeline_phase_policy);
+                }
+                if (resolved_execution_plan_json.has_value()) {
+                    new (self)
+                        WorldBatchRuntime(world_count, *resolved_execution_plan_json, options);
+                } else {
+                    new (self) WorldBatchRuntime(world_count, options);
+                }
+            },
+            nb::arg("world_count") = 0, nb::arg("resolved_execution_plan_json") = nb::none(),
+            nb::arg("domain_profile") = nb::none(), nb::arg("pipeline_phase_policy") = nb::none())
         .def("world_count", &WorldBatchRuntime::world_count)
+        .def(
+            "domain_profile",
+            [](const WorldBatchRuntime &self) {
+                return runtime::systems::contribution_domain_mask_name(self.domain_mask());
+            },
+            "Return the canonical domain profile active across worlds in this batch")
+        .def(
+            "pipeline_phase_policy",
+            [](const WorldBatchRuntime &self) {
+                return std::string(
+                    runtime::systems::pipeline_phase_policy_name(self.pipeline_phase_policy()));
+            },
+            "Return the canonical Flecs pipeline phase policy active across worlds in this batch")
         .def("resize", &WorldBatchRuntime::resize, nb::arg("world_count"))
         .def("set_worker_threads", &WorldBatchRuntime::set_worker_threads,
              nb::arg("worker_threads"))

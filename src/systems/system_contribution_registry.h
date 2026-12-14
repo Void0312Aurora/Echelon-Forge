@@ -42,6 +42,9 @@ constexpr bool has_domain(ContributionDomain mask, ContributionDomain domain) no
     return static_cast<std::uint32_t>(mask & domain) == static_cast<std::uint32_t>(domain);
 }
 
+[[nodiscard]] ContributionDomain parse_contribution_domain_mask(std::string_view spec);
+[[nodiscard]] std::string contribution_domain_mask_name(ContributionDomain mask);
+
 struct ComponentContribution {
     std::string_view component_id;
     std::string_view registration_id;
@@ -131,8 +134,8 @@ struct SelectedContributionView {
 enum class SemanticPipelinePhase : std::uint8_t {
     PreTickReset = 0,
     CommandIngress = 1,
-    EWAndEmissions = 2,
-    MotionAndKinematics = 3,
+    MotionAndKinematics = 2,
+    EWAndEmissions = 3,
     Sensing = 4,
     TrackFusionAndDataLink = 5,
     WeaponReleaseAndGuidance = 6,
@@ -148,6 +151,9 @@ enum class PipelinePhasePolicy : std::uint8_t {
     LegacyRegistrationOrder = 0,
     SemanticCausalPhases = 1,
 };
+
+[[nodiscard]] PipelinePhasePolicy parse_pipeline_phase_policy(std::string_view spec);
+[[nodiscard]] std::string_view pipeline_phase_policy_name(PipelinePhasePolicy policy) noexcept;
 
 struct SemanticPhaseHandles {
     std::array<std::uint64_t, kSemanticPipelinePhaseCount> phase_ids{};
@@ -175,11 +181,10 @@ void register_selected_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile, PipelinePhasePolicy phase_policy,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);
 
-// Registry-layer groundwork for registering a domain-scoped subset composed
-// from the per-domain manifests (always including Core and the transitive
-// closure of required_systems / required_components). Maintained
-// SimulationKernel and WorldBatchRuntime entry points continue selecting
-// BuiltinExecutionProfile until runtime/scenario profile integration lands.
+// Registers a domain-scoped subset composed from the per-domain manifests
+// (always including Core and the transitive closure of required_systems /
+// required_components). Consumed by SimulationKernel, WorldBatchRuntime,
+// ef_py, and ScenarioLoader domain-profile selection (#392).
 void register_domain_profile(
     flecs::world &ecs, ContributionDomain domain_mask,
     std::vector<std::pair<std::string, std::string>> *installed_nodes = nullptr);

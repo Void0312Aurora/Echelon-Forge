@@ -74,6 +74,7 @@
 #include "systems/systems/track_manager_system.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -1167,6 +1168,114 @@ void register_default_component_contributions(flecs::world &ecs) {
     register_selected_component_contributions(ecs, BuiltinExecutionProfile::DefaultCompatibility);
 }
 
+ContributionDomain parse_contribution_domain_mask(std::string_view spec) {
+    auto trim = [](std::string_view sv) {
+        while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) {
+            sv.remove_prefix(1);
+        }
+        while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) {
+            sv.remove_suffix(1);
+        }
+        return sv;
+    };
+    const std::string_view trimmed = trim(spec);
+    if (trimmed.empty()) {
+        throw std::invalid_argument("domain_profile must not be empty");
+    }
+    ContributionDomain mask = ContributionDomain::Core;
+    std::size_t pos = 0;
+    bool parsed_any = false;
+    while (pos <= trimmed.size()) {
+        std::size_t next = trimmed.find_first_of(",|+", pos);
+        if (next == std::string_view::npos) {
+            next = trimmed.size();
+        }
+        std::string token(trim(trimmed.substr(pos, next - pos)));
+        for (char &ch : token) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (token.empty()) {
+            throw std::invalid_argument("domain_profile contains an empty domain token: " +
+                                        std::string(spec));
+        }
+        parsed_any = true;
+        if (token == "all" || token == "joint" || token == "default") {
+            mask = ContributionDomain::All;
+        } else if (token == "core") {
+            mask = mask | ContributionDomain::Core;
+        } else if (token == "air") {
+            mask = mask | ContributionDomain::Air;
+        } else if (token == "naval") {
+            mask = mask | ContributionDomain::Naval;
+        } else if (token == "ground") {
+            mask = mask | ContributionDomain::Ground;
+        } else if (token == "ew") {
+            mask = mask | ContributionDomain::EW;
+        } else {
+            throw std::invalid_argument("unknown domain_profile token: " + token);
+        }
+        if (next == trimmed.size()) {
+            break;
+        }
+        pos = next + 1;
+    }
+    if (!parsed_any) {
+        throw std::invalid_argument("domain_profile must name at least one domain");
+    }
+    return mask;
+}
+
+std::string contribution_domain_mask_name(ContributionDomain mask) {
+    const ContributionDomain effective = mask | ContributionDomain::Core;
+    if (effective == ContributionDomain::All) {
+        return "all";
+    }
+    std::string out = "core";
+    if (has_domain(effective, ContributionDomain::Air)) {
+        out += ",air";
+    }
+    if (has_domain(effective, ContributionDomain::Naval)) {
+        out += ",naval";
+    }
+    if (has_domain(effective, ContributionDomain::Ground)) {
+        out += ",ground";
+    }
+    if (has_domain(effective, ContributionDomain::EW)) {
+        out += ",ew";
+    }
+    return out;
+}
+
+PipelinePhasePolicy parse_pipeline_phase_policy(std::string_view spec) {
+    std::string lowered(spec);
+    while (!lowered.empty() && std::isspace(static_cast<unsigned char>(lowered.front()))) {
+        lowered.erase(lowered.begin());
+    }
+    while (!lowered.empty() && std::isspace(static_cast<unsigned char>(lowered.back()))) {
+        lowered.pop_back();
+    }
+    for (char &ch : lowered) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (lowered == "semantic" || lowered == "semantic_causal_phases" || lowered == "default") {
+        return PipelinePhasePolicy::SemanticCausalPhases;
+    }
+    if (lowered == "legacy" || lowered == "legacy_registration_order") {
+        return PipelinePhasePolicy::LegacyRegistrationOrder;
+    }
+    throw std::invalid_argument("unknown pipeline_phase_policy: " + std::string(spec));
+}
+
+std::string_view pipeline_phase_policy_name(PipelinePhasePolicy policy) noexcept {
+    switch (policy) {
+    case PipelinePhasePolicy::LegacyRegistrationOrder:
+        return "legacy_registration_order";
+    case PipelinePhasePolicy::SemanticCausalPhases:
+        return "semantic_causal_phases";
+    }
+    return "semantic_causal_phases";
+}
+
 std::string_view semantic_pipeline_phase_name(SemanticPipelinePhase phase) noexcept {
     switch (phase) {
     case SemanticPipelinePhase::PreTickReset:
@@ -1276,10 +1385,14 @@ SemanticPhaseHandles register_semantic_pipeline_phases(flecs::world &ecs) {
 void apply_semantic_pipeline_phases(
     flecs::world &ecs, const std::vector<std::pair<std::string, std::string>> &installed_nodes) {
     const SemanticPhaseHandles handles = register_semantic_pipeline_phases(ecs);
+    const ecs_entity_t pre_tick_phase_id =
+        static_cast<ecs_entity_t>(handles.id(SemanticPipelinePhase::PreTickReset));
     for (const auto &[node_path, contribution_id] : installed_nodes) {
-        const SemanticPipelinePhase phase =
-            semantic_pipeline_phase_for_contribution(contribution_id);
-        const ecs_entity_t target_phase_id = static_cast<ecs_entity_t>(handles.id(phase));
+        // Reference physics mechanisms already wire their own explicit
+        // PostUpdate Flecs phase chain; keep their custom phases intact.
+        if (contribution_id.starts_with("builtin.system.reference.")) {
+            continue;
+        }
         ecs_entity_t sys_id =
             ecs_lookup_path_w_sep(ecs.c_ptr(), 0, node_path.c_str(), "::", nullptr, false);
         if (sys_id == 0 && node_path.starts_with("::")) {
@@ -1289,7 +1402,22 @@ void apply_semantic_pipeline_phases(
         if (sys_id == 0) {
             continue;
         }
-        ecs_remove_pair(ecs.c_ptr(), sys_id, EcsDependsOn, EcsPreUpdate);
+        // Preserve early OnLoad lifecycle systems (e.g. ClearForces) so force
+        // accumulators always clear before PreUpdate and every semantic phase.
+        if (ecs_has_pair(ecs.c_ptr(), sys_id, EcsDependsOn, EcsOnLoad)) {
+            continue;
+        }
+        // Any PreUpdate housekeeping system (including ClearCommInbox owned by
+        // builtin.system.data_link as well as RWR/ESM/MAWS resets) belongs in
+        // PreTickReset so per-tick queues clear strictly before sensing/fusion.
+        if (ecs_has_pair(ecs.c_ptr(), sys_id, EcsDependsOn, EcsPreUpdate)) {
+            ecs_remove_pair(ecs.c_ptr(), sys_id, EcsDependsOn, EcsPreUpdate);
+            ecs_add_pair(ecs.c_ptr(), sys_id, EcsDependsOn, pre_tick_phase_id);
+            continue;
+        }
+        const SemanticPipelinePhase phase =
+            semantic_pipeline_phase_for_contribution(contribution_id);
+        const ecs_entity_t target_phase_id = static_cast<ecs_entity_t>(handles.id(phase));
         ecs_remove_pair(ecs.c_ptr(), sys_id, EcsDependsOn, EcsOnUpdate);
         ecs_add_pair(ecs.c_ptr(), sys_id, EcsDependsOn, target_phase_id);
     }
@@ -1320,7 +1448,7 @@ void ensure_process_wide_component_ids_seeded() {
 void register_selected_contributions(
     flecs::world &ecs, BuiltinExecutionProfile profile,
     std::vector<std::pair<std::string, std::string>> *installed_nodes) {
-    register_selected_contributions(ecs, profile, PipelinePhasePolicy::LegacyRegistrationOrder,
+    register_selected_contributions(ecs, profile, PipelinePhasePolicy::SemanticCausalPhases,
                                     installed_nodes);
 }
 
@@ -1371,7 +1499,7 @@ void register_selected_contributions(
 
 void register_domain_profile(flecs::world &ecs, ContributionDomain domain_mask,
                              std::vector<std::pair<std::string, std::string>> *installed_nodes) {
-    register_domain_profile(ecs, domain_mask, PipelinePhasePolicy::LegacyRegistrationOrder,
+    register_domain_profile(ecs, domain_mask, PipelinePhasePolicy::SemanticCausalPhases,
                             installed_nodes);
 }
 

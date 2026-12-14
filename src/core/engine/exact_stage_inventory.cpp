@@ -368,9 +368,10 @@ void SimulationKernel::begin_exact_stage_trace_frame() {
     auto composition_lock = acquire_composition_operation();
     ensure_active("begin_exact_stage_trace_frame");
     if (execution_profile_ !=
-        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility ||
+        domain_mask_ != runtime::systems::ContributionDomain::All) {
         throw std::logic_error(
-            "manual exact-stage tracing is admitted only for the default profile");
+            "manual exact-stage tracing is admitted only for the full default profile");
     }
     world_state_mutated_ = true;
     if (exact_stage_trace_frame_active_) {
@@ -395,9 +396,10 @@ bool SimulationKernel::run_exact_stage_trace_stage(const std::string &stage_name
     auto composition_lock = acquire_composition_operation();
     ensure_active("run_exact_stage_trace_stage");
     if (execution_profile_ !=
-        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility ||
+        domain_mask_ != runtime::systems::ContributionDomain::All) {
         throw std::logic_error(
-            "manual exact-stage tracing is admitted only for the default profile");
+            "manual exact-stage tracing is admitted only for the full default profile");
     }
     const auto *descriptor = find_exact_gpu_stage_descriptor(stage_name);
     if (descriptor == nullptr || !descriptor->manual_trace_supported) {
@@ -419,8 +421,10 @@ bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("run_exact_stage_direct");
     if (execution_profile_ !=
-        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
-        throw std::logic_error("direct stage execution is admitted only for the default profile");
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility ||
+        domain_mask_ != runtime::systems::ContributionDomain::All) {
+        throw std::logic_error(
+            "direct stage execution is admitted only for the full default profile");
     }
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error(
@@ -439,8 +443,9 @@ void SimulationKernel::restore_exact_replay_world_time(double world_time_s) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("restore_exact_replay_world_time");
     if (execution_profile_ !=
-        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
-        throw std::logic_error("manual exact replay is admitted only for the default profile");
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility ||
+        domain_mask_ != runtime::systems::ContributionDomain::All) {
+        throw std::logic_error("manual exact replay is admitted only for the full default profile");
     }
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error(

@@ -19,11 +19,18 @@
 #include "components/physics/instruments.h"
 #include "components/physics/performance.h"
 #include "components/systems/logistics.h"
+#include "core/engine/simulation_kernel.h"
+#include "core/engine/world_batch_runtime.h"
 #include "core/interfaces/environment_model.h"
+#include "runtime/contracts/composition/mechanism_reference_manifest.v1.generated.h"
+#include "runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
 #include "systems/system_contribution_registry.h"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -501,6 +508,122 @@ TEST_SUITE("modular_domain_manifests") {
         null_fn_systems[1].register_system = nullptr;
         CHECK_FALSE(runtime::systems::validate_contribution_topology(
             valid_components, null_fn_systems, valid_kernel, &error));
+    }
+
+    TEST_CASE("SimulationKernel and WorldBatchRuntime wire domain-profile selection end to end") {
+        // String parser / formatter round-trips and fail-closed validation.
+        CHECK(runtime::systems::parse_contribution_domain_mask("all") == ContributionDomain::All);
+        CHECK(runtime::systems::parse_contribution_domain_mask("joint") == ContributionDomain::All);
+        CHECK(runtime::systems::parse_contribution_domain_mask("ground") ==
+              (ContributionDomain::Core | ContributionDomain::Ground));
+        CHECK(runtime::systems::parse_contribution_domain_mask("air, ew") ==
+              (ContributionDomain::Core | ContributionDomain::Air | ContributionDomain::EW));
+        CHECK(runtime::systems::contribution_domain_mask_name(ContributionDomain::Ground) ==
+              "core,ground");
+        CHECK(runtime::systems::contribution_domain_mask_name(ContributionDomain::All) == "all");
+        CHECK_THROWS_AS((void)runtime::systems::parse_contribution_domain_mask(""),
+                        std::invalid_argument);
+        CHECK_THROWS_AS((void)runtime::systems::parse_contribution_domain_mask("core,bogus"),
+                        std::invalid_argument);
+
+        // Full default kernel preserves the frozen executable composition graph digest.
+        SimulationKernel full_kernel;
+        CHECK(full_kernel.domain_mask() == ContributionDomain::All);
+        CHECK(full_kernel.executable_composition_graph_sha256() ==
+              runtime::composition_evidence_contracts::generated::kExecutableGraphSha256);
+
+        // Ground-scoped SimulationKernel installs only Core + Ground closure systems,
+        // omits unrelated Air/Naval systems, produces a deterministic graph digest, and
+        // steps real Ground entities cleanly.
+        SimulationKernelCompositionOptions ground_opts{
+            .domain_mask = ContributionDomain::Core | ContributionDomain::Ground,
+            .phase_policy = runtime::systems::PipelinePhasePolicy::SemanticCausalPhases,
+        };
+        SimulationKernel ground_kernel_a(ground_opts);
+        SimulationKernel ground_kernel_b(ground_opts);
+        CHECK(ground_kernel_a.domain_mask() ==
+              (ContributionDomain::Core | ContributionDomain::Ground));
+        CHECK(ground_kernel_a.executable_composition_graph_sha256() ==
+              ground_kernel_b.executable_composition_graph_sha256());
+        CHECK(ground_kernel_a.executable_composition_graph_sha256() !=
+              full_kernel.executable_composition_graph_sha256());
+
+        const auto ground_topology =
+            nlohmann::json::parse(ground_kernel_a.realized_cpu_scheduler_topology_json());
+        std::unordered_set<std::string> ground_owners;
+        for (const auto &entry : ground_topology["topology"]["installed_factory_nodes"]) {
+            ground_owners.insert(entry["owner"].get<std::string>());
+        }
+        CHECK(ground_owners.contains("builtin.system.ground_infantry_movement"));
+        CHECK(ground_owners.contains("builtin.system.ground_damage"));
+        CHECK(ground_owners.contains("builtin.system.force_clear"));
+        CHECK_FALSE(ground_owners.contains("builtin.system.aerodynamics"));
+        CHECK_FALSE(ground_owners.contains("builtin.system.ship_motion"));
+
+        // Exact-stage manual tracing is restricted to the full default profile.
+        CHECK_THROWS_AS(ground_kernel_a.begin_exact_stage_trace_frame(), std::logic_error);
+
+        // MechanismReferenceV1 rejects subset domain composition fail-closed.
+        std::string mechanism_manifest_json;
+        for (const std::string_view chunk :
+             runtime::composition_contracts::generated::kMechanismReferenceResolvedJsonChunks) {
+            mechanism_manifest_json.append(chunk);
+        }
+        CHECK_THROWS_AS((void)SimulationKernel(mechanism_manifest_json, ground_opts),
+                        std::invalid_argument);
+
+        // Step a real Ground infantry unit inside the ground-scoped kernel.
+        REQUIRE(ground_kernel_a.load_database(std::string(EF_SOURCE_ROOT) +
+                                              "/examples/config/database"));
+        ground_kernel_a.set_terrain_type("flat");
+        ground_kernel_a.set_time_step(0.1);
+        auto squad = ground_kernel_a.spawn_unit(Side::Blue, "Ground_Infantry_Soldier_MVP", 0.0, 0.0,
+                                                0.0, 90.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        REQUIRE(squad.is_valid());
+        ground_kernel_a.set_command_link(squad.id(), 0.0, 0.0);
+        MissionCommand cmd{};
+        cmd.active = true;
+        cmd.cmd_heading_deg = 90.0;
+        cmd.cmd_speed_mps = 2.0;
+        cmd.ground_task_mode = GroundTaskMode::MoveStatic;
+        ground_kernel_a.set_mission_command(squad.id(), cmd);
+        for (int i = 0; i < 10; ++i) {
+            ground_kernel_a.step();
+        }
+        const auto pos = ground_kernel_a.get_unit_position(squad.id());
+        REQUIRE(pos.size() == 3);
+        CHECK(pos[0] > 0.5);
+
+        // WorldBatchRuntime propagates domain_mask + phase_policy across worlds and resize().
+        SimulationKernelCompositionOptions naval_opts{
+            .domain_mask = ContributionDomain::Core | ContributionDomain::Naval,
+            .phase_policy = runtime::systems::PipelinePhasePolicy::SemanticCausalPhases,
+        };
+        WorldBatchRuntime naval_batch(1, naval_opts);
+        CHECK(naval_batch.domain_mask() == (ContributionDomain::Core | ContributionDomain::Naval));
+        CHECK(naval_batch.pipeline_phase_policy() ==
+              runtime::systems::PipelinePhasePolicy::SemanticCausalPhases);
+        naval_batch.resize(3);
+        const auto diags = naval_batch.composition_diagnostics();
+        REQUIRE(diags.size() == 3);
+        for (const auto &diag : diags) {
+            CHECK(diag.executable_graph_sha256 == diags[0].executable_graph_sha256);
+            CHECK(diag.executable_graph_sha256 !=
+                  ground_kernel_a.executable_composition_graph_sha256());
+            CHECK(diag.executable_graph_sha256 !=
+                  full_kernel.executable_composition_graph_sha256());
+            const auto topo = nlohmann::json::parse(diag.cpu_scheduler_topology_json);
+            std::unordered_set<std::string> owners;
+            for (const auto &entry : topo["topology"]["installed_factory_nodes"]) {
+                owners.insert(entry["owner"].get<std::string>());
+            }
+            CHECK(owners.contains("builtin.system.ship_motion"));
+            CHECK_FALSE(owners.contains("builtin.system.aerodynamics"));
+            CHECK_FALSE(owners.contains("builtin.system.ground_infantry_movement"));
+        }
+        naval_batch.set_time_step(0.1);
+        naval_batch.step_batch();
+        CHECK(naval_batch.batch_healthy());
     }
 
 } // TEST_SUITE("modular_domain_manifests")
