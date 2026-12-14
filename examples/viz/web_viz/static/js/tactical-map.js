@@ -1190,8 +1190,8 @@ export function drawTacticalView(state) {
             if (!placedLabels.includes(box)) placedLabels.push(box);
         }
 
-        const isFocused = Number(u.id) === Number(vizState.focusedId);
-        const sideStyle = tacticalAffiliationStyle(u.side);
+        const isFocused = Number(proj.id) === Number(vizState.focusedId);
+        const sideStyle = tacticalAffiliationStyle(proj.side);
         const anchorEdgeX = (chosen.x + boxW * 0.5) < p.x ? (chosen.x + boxW) : chosen.x;
         const anchorEdgeY = chosen.y + boxH * 0.5;
 
@@ -1224,13 +1224,17 @@ export function drawTacticalView(state) {
             tacticalCtx.fillStyle = '#94a3b8';
             tacticalCtx.font = '500 8.8px "JetBrains Mono", Consolas, monospace';
             tacticalCtx.fillText(subLine, chosen.x + padX + 2, chosen.y + 20.5);
-            const hp = Number(u.hp ?? 100);
-            const maxHp = Math.max(1, Number(u.max_hp ?? 100));
-            const hpFrac = Math.max(0, Math.min(1, hp / maxHp));
-            tacticalCtx.fillStyle = 'rgba(148, 184, 214, 0.16)';
-            tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, boxW - padX * 2 - 4, 2.2);
-            tacticalCtx.fillStyle = hpFrac > 0.6 ? '#34d399' : (hpFrac > 0.3 ? '#fbbf24' : '#f87171');
-            tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, (boxW - padX * 2 - 4) * hpFrac, 2.2);
+            if (proj.hp !== null && proj.hp !== undefined && Number.isFinite(Number(proj.hp))) {
+                const hp = Number(proj.hp);
+                const maxHp = (proj.max_hp !== null && proj.max_hp !== undefined && Number.isFinite(Number(proj.max_hp)))
+                    ? Math.max(1, Number(proj.max_hp))
+                    : 100;
+                const hpFrac = Math.max(0, Math.min(1, hp / maxHp));
+                tacticalCtx.fillStyle = 'rgba(148, 184, 214, 0.16)';
+                tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, boxW - padX * 2 - 4, 2.2);
+                tacticalCtx.fillStyle = hpFrac > 0.6 ? '#34d399' : (hpFrac > 0.3 ? '#fbbf24' : '#f87171');
+                tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, (boxW - padX * 2 - 4) * hpFrac, 2.2);
+            }
         } else {
             tacticalCtx.fillText(label, chosen.x + padX + 2, chosen.y + boxH * 0.5 + 0.5);
         }

@@ -306,3 +306,121 @@ assert.equal(Object.isFrozen(win.vizDebug), true);
         text=True,
     )
     assert proc.returncode == 0, f"Node S1-S6 checks failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_session_manager_host_integration_native_spectator_and_recorded_profiles(tmp_path) -> None:
+    """ADR Section 6 source/host integration: real SessionManager + live ef_py on native spectator and recorded profiles."""
+    from examples.viz.app.session_manager import SessionManager
+    from python.simulation import create_scenario_backend
+    from python.simulation.air import AirFacadeScenarioRuntime
+
+    class _SyncSocket:
+        def __init__(self, stop_after_states: int = 3) -> None:
+            self.events: list[tuple[str, object]] = []
+            self.stop_after_states = stop_after_states
+            self.state_count = 0
+            self.manager: SessionManager | None = None
+
+        def emit(self, event: str, payload=None, **_kwargs) -> None:
+            self.events.append((event, payload))
+            if event == "state_update":
+                self.state_count += 1
+                if self.state_count >= self.stop_after_states and self.manager and self.manager.session:
+                    self.manager.session.stop()
+
+        def sleep(self, _seconds: float) -> None:
+            return None
+
+        def start_background_task(self, fn):
+            # Execute deterministically inline until the session stops.
+            class _InlineTask:
+                def __init__(self, target):
+                    self._target = target
+                    self._done = False
+
+                def run(self):
+                    self._target()
+                    self._done = True
+
+                def is_alive(self) -> bool:
+                    return not self._done
+
+                def join(self, timeout=None) -> None:
+                    return None
+
+            task = _InlineTask(fn)
+            # Defer execution until load_profile starts the session or caller pumps it.
+            self._pending_task = task
+            return task
+
+    # 1. Native spectator profile through real SessionManager boundary.
+    native_socket = _SyncSocket(stop_after_states=3)
+    native_mgr = SessionManager(native_socket)
+    native_socket.manager = native_mgr
+    native_session = native_mgr.load_profile(
+        "examples/viz/profiles/naval_csg_s0_ford_vs_fujian_spectator.json"
+    )
+    assert native_session.diagnostics_enabled is False
+    native_session.start()
+    native_socket._pending_task.run()
+    native_setups = [p for ev, p in native_socket.events if ev == "map_setup"]
+    native_states = [p for ev, p in native_socket.events if ev == "state_update"]
+    assert len(native_setups) == 1
+    assert len(native_states) >= 3
+    assert native_states[0]["spectator"]["native"] is True
+    assert native_states[0]["source_capabilities"]["source_kind"] == "native_spectator"
+    assert native_states[0]["source_capabilities"]["telemetry"]["kinematics"] is True
+    assert native_states[0]["source_capabilities"]["telemetry"]["health"] is True
+    assert native_states[0]["source_capabilities"]["telemetry"]["ew"] is False
+    assert native_session.last_error == ""
+    native_mgr.stop_current()
+
+    # 2. Recorded CSG replay profile through real SessionManager boundary.
+    csg_socket = _SyncSocket(stop_after_states=3)
+    csg_mgr = SessionManager(csg_socket)
+    csg_socket.manager = csg_mgr
+    csg_session = csg_mgr.load_profile(
+        "examples/viz/profiles/naval_csg_s0_ford_vs_fujian_replay.json"
+    )
+    csg_session.start()
+    csg_socket._pending_task.run()
+    csg_states = [p for ev, p in csg_socket.events if ev == "state_update"]
+    assert len(csg_states) >= 3
+    assert csg_states[0]["source_capabilities"]["source_kind"] == "recorded_csg"
+    assert csg_session.last_error == ""
+    csg_mgr.stop_current()
+
+    # 3. Recorded Air facade replay through real SessionManager + live ef_py boundary
+    #    preserving null (unavailable) speed and HP instead of fabricating 0 / 100.
+    air_scenario = str(REPO_ROOT / "scenarios/air_combat/air_combat_1v1_headon_sensor_smoke_v1.json")
+    air_db = str(REPO_ROOT / "examples/config/database")
+    receipt_path = tmp_path / "air_host_integration_replay.json"
+    backend = create_scenario_backend(
+        backend_id="facade_batch",
+        database_path=air_db,
+        scenario_path=air_scenario,
+    )
+    runtime = AirFacadeScenarioRuntime(backend)
+    try:
+        runtime.run(seed=41, steps=3).replay_receipt().write_json(receipt_path)
+    finally:
+        runtime.close()
+
+    air_socket = _SyncSocket(stop_after_states=3)
+    air_mgr = SessionManager(air_socket)
+    air_socket.manager = air_mgr
+    air_session = air_mgr.load_session(
+        air_scenario,
+        overrides={"mode": "replay", "replay": str(receipt_path)},
+    )
+    air_session.start()
+    air_socket._pending_task.run()
+    air_states = [p for ev, p in air_socket.events if ev == "state_update"]
+    assert len(air_states) == 3
+    assert air_states[0]["source_capabilities"]["source_kind"] == "recorded_air_facade"
+    assert air_states[0]["source_capabilities"]["telemetry"]["health"] is False
+    for unit in air_states[0]["units"]:
+        assert unit["speed"] is None
+        assert unit["hp"] is None
+    assert air_session.last_error == ""
+    air_mgr.stop_current()
