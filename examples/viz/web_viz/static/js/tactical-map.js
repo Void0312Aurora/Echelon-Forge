@@ -546,7 +546,6 @@ export function drawTacticalView(state) {
     const projectedUnits = visibleUnits
         .map((u) => projectPlottedUnit(u, renderState))
         .filter(Boolean);
-    const plottedUnits = projectedUnits.map((proj) => proj.sourceUnit);
     const environmentEntries = getEnvironmentOverlayEntries();
 
     const width = tacticalCanvas.clientWidth || window.innerWidth;
@@ -725,7 +724,7 @@ export function drawTacticalView(state) {
     drawRoundedRect(tacticalCtx, plotLeft, plotTop, plotWidth, plotHeight, 8);
     tacticalCtx.clip();
 
-    const hasMaritimeUnits = plottedUnits.some((u) => u.type === 'Ship' || u.type === 'Submarine');
+    const hasMaritimeUnits = projectedUnits.some((u) => u.type === 'Ship' || u.type === 'Submarine');
     const bgGrad = tacticalCtx.createRadialGradient(
         screenCenterX,
         screenCenterY,
@@ -1017,7 +1016,6 @@ export function drawTacticalView(state) {
 
     // Operational unit markers with crisp contrast halos (FoW perspective aware)
     for (const proj of projectedUnits) {
-        const u = proj.truth ? proj.sourceUnit : proj;
         const p = toCanvas(Number(proj.x || 0), Number(proj.y || 0));
         if (!proj.truth) {
             tacticalCtx.save();
@@ -1033,11 +1031,11 @@ export function drawTacticalView(state) {
         const rad = (90.0 - hdg) * Math.PI / 180.0;
         const dirX = Math.cos(rad);
         const dirY = -Math.sin(rad);
-        const symbol = unitSymbolSpec(u);
+        const symbol = unitSymbolSpec(proj);
         const len = symbol.len;
         const wing = symbol.wing;
-        const style = tacticalAffiliationStyle(u.side);
-        if (Number(u.id) === Number(vizState.focusedId)) {
+        const style = tacticalAffiliationStyle(proj.side);
+        if (Number(proj.id) === Number(vizState.focusedId)) {
             drawFocusBrackets(p, Math.max(len, wing) + 8, style.unitFill);
         }
 
@@ -1047,7 +1045,7 @@ export function drawTacticalView(state) {
         tacticalCtx.strokeStyle = 'rgba(4, 9, 16, 0.9)';
         tacticalCtx.lineWidth = 1.6;
         tacticalCtx.beginPath();
-        if (String(u.type || '') === 'Submarine') {
+        if (String(proj.type || '') === 'Submarine') {
             // Distinct submarine diamond / chevron marker
             tacticalCtx.moveTo(p.x, p.y - 7);
             tacticalCtx.lineTo(p.x + 7, p.y);
@@ -1078,7 +1076,7 @@ export function drawTacticalView(state) {
     }
 
     if (isTacticalDrawPhaseEnabled('missileUnits')) {
-        const missileUnits = plottedUnits.filter((u) => String(u.type || '') === 'Missile');
+        const missileUnits = projectedUnits.filter((u) => String(u.type || '') === 'Missile');
         for (const u of missileUnits) {
             const p = toCanvas(Number(u.x || 0), Number(u.y || 0));
             const hdg = Number(u.heading || 0);
@@ -1109,7 +1107,7 @@ export function drawTacticalView(state) {
     // Smart non-clipping military Data Blocks placed strictly inside plot boundaries
     const placedLabels = [];
     const padX = 7;
-    const showDetailedBlock = plottedUnits.length <= 28;
+    const showDetailedBlock = projectedUnits.length <= 28;
     const boxH = showDetailedBlock ? 31 : 18;
     const margin = 8;
     for (const proj of projectedUnits) {
