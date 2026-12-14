@@ -74,3 +74,25 @@ WP0 document scope:
 - Ground command now has a maintained static task metadata owner slice; route movement, terrain, sensing, fires, damage, and combat command semantics remain held.
 
 New code should include specific header files and should no longer depend on `components/physics/action.h`.
+
+## `legacy_command_bridge.h` Consumer Inventory & Staged Retirement Plan
+
+Remaining direct C++ consumers of `src/components/command/legacy_command_bridge.h` (audited under #390):
+
+| Consumer | Bridge Helpers Used | Retirement Prerequisite | Target Phase |
+| --- | --- | --- | --- |
+| `src/systems/systems/ew_system.h` | `resolve_jammer_command` (typed `PilotAction`), `resolve_compatibility_countermeasure_command` | Migrate remaining legacy `ActionCommand` countermeasure triggers onto `PilotAction` and move `resolve_jammer_command` to a typed EW command helper | Phase 1 |
+| `src/tests/test_air_ew_decoy.cpp` | `resolve_jammer_command` | Follows `resolve_jammer_command` extraction out of `legacy_command_bridge.h` | Phase 1 |
+| `src/systems/systems/logistics_system.h` | `resolved_compatibility_jettison_tanks` | Drop `ActionCommand::jettison_tanks` fallback once all callers emit `PilotAction::jettison_emergency` | Phase 1 |
+| `src/systems/systems/data_link_system.cpp` | `resolve_compatibility_message_command` | Replace `ActionCommand` `send_msg`/`msg_*` fields with a typed `DataLinkTransmitRequest` component | Phase 2 |
+| `src/systems/domains/naval/embarked_air_ops_system.h` | `set_compatibility_autopilot_movement_command`, `deactivate_compatibility_movement_command` | Write `MissionCommandControlState` directly once downstream embarked-helo readers no longer inspect `MovementCommand` mirrors | Phase 2 |
+| `src/systems/systems/command_link_system.h` | `refresh_optional_compatibility_autopilot_movement_command_from_control_state`, `refresh_optional_compatibility_lagged_command_mirror_from_control_state` | Remove mirror projection once `MovementCommand`/`LaggedCommand` readers are retired | Phase 3 |
+| `src/systems/core/operation_system.h` | `make_compatibility_control_state_seed`, `refresh_compatibility_typed_air_control_from_legacy_action`, `refresh_optional_compatibility_*` | Retire once `ActionCommand` and `MovementCommand` mirror syncing is no longer required by scenario/replay baselines | Phase 3 |
+| `src/core/engine/simulation_kernel_command_api.cpp` | `set_compatibility_autopilot_control_target`, `set_quarantined_compatibility_stick_movement_command`, `refresh_compatibility_typed_air_control_from_action_command` | Retire legacy `set_command`/`set_action` API compatibility entry points after external/Python callers migrate | Phase 4 |
+| `src/interfaces/python/bindings_core_kernel_legacy.cpp` | `set_compatibility_autopilot_movement_command`, `deactivate_compatibility_movement_command` | Retire quarantined Python debug write seam together with Phase 4 | Phase 4 |
+
+Staged retirement checklist:
+1. **Phase 1 (Low-risk typed surfaces):** Move `resolve_jammer_command` (which already consumes only `PilotAction`) to a typed EW header; retire `ActionCommand` fallbacks for countermeasures and tank jettison once legacy scenarios no longer write `ActionCommand`.
+2. **Phase 2 (Dedicated command DTOs):** Introduce a typed datalink transmit request component and switch embarked-air autopilot control to `MissionCommandControlState` directly.
+3. **Phase 3 (Mirror removal):** Stop projecting `MissionCommandControlState` back into `MovementCommand`/`LaggedCommand` in `operation_system.h` and `command_link_system.h`, verifying zero regressions across `ef_test_all` and `architecture_guard_suite.json`.
+4. **Phase 4 (Kernel & binding sunset):** Remove quarantined legacy command APIs in `simulation_kernel_command_api.cpp` and `bindings_core_kernel_legacy.cpp`, then delete `legacy_command_bridge.h`.
