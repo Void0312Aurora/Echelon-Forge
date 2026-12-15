@@ -104,13 +104,12 @@ def configure_execution_runtime(env: Any) -> None:
 
 
 def exec_policy_reset(env: Any, obs: dict) -> None:
-    if hasattr(env._exec_policy, "reset"):
+    reset_fn = getattr(env._exec_policy, "reset", None)
+    if callable(reset_fn):
         try:
-            env._exec_policy.reset(obs, episode_seed=getattr(env, "_scripted_episode_seed", None))
+            reset_fn(obs, episode_seed=getattr(env, "_scripted_episode_seed", None))
         except TypeError:
-            env._exec_policy.reset(obs)
-        except (AttributeError, RuntimeError, ValueError):
-            pass
+            reset_fn(obs)
 
 
 def current_leader_window_state(env: Any):
@@ -244,8 +243,9 @@ def sync_bridge_from_loader(env: Any) -> None:
     if bool(getattr(env, "_defer_kernel_command_sync", False)):
         env._kernel_command_sync_dirty = True
         return
-    try:
-        env._bridge.sync_to_kernel(loader)
-    except (AttributeError, RuntimeError):
-        pass
+    env._kernel_command_sync_dirty = True
+    sync_bridge = getattr(env._bridge, "sync_to_kernel", None)
+    if not callable(sync_bridge):
+        raise RuntimeError("leader command bridge must expose sync_to_kernel(loader)")
+    sync_bridge(loader)
     env._kernel_command_sync_dirty = False

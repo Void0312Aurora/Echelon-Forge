@@ -447,6 +447,156 @@ class DomainInvariantsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ScenarioLoader(air_only_sim).load_scenario_data(ground_scenario, seed=11)
 
+    def test_mandatory_kernel_command_sync_propagates_failures_and_preserves_dirty_flag(self) -> None:
+        from gym_envs.leader_env_parts.bridges import LeaderCommandBridge
+        from gym_envs.leader_env_parts.execution_runtime.policy_runtime import sync_bridge_from_loader
+        from gym_envs.leader_env_parts.runtime_facade import LeaderRuntimeFacadeMixin
+        from gym_envs.scenario_loader.behavior_runtime.command_chain import (
+            sync_kernel_command_chain,
+            sync_kernel_mission_command,
+        )
+
+        class _Harness(LeaderRuntimeFacadeMixin):
+            def __init__(self, loader, bridge):
+                self._unwrapped = SimpleNamespace(loader=loader)
+                self._bridge = bridge
+                self._defer_kernel_command_sync = False
+                self._kernel_command_sync_dirty = True
+
+            @property
+            def unwrapped(self):
+                return self._unwrapped
+
+        # 1. Mission-command sync failure (RuntimeError and AttributeError) propagates and keeps dirty=True.
+        for exc_cls in (RuntimeError, AttributeError):
+            bridge_calls = []
+
+            class _RecordingBridge:
+                def set_state(self, **kwargs):
+                    bridge_calls.append(("set_state", kwargs))
+
+                def sync_to_kernel(self, loader):
+                    bridge_calls.append(("sync_to_kernel", loader))
+
+            def _failing_mission_sync(cls=exc_cls):
+                raise cls("injected mission command sync failure")
+
+            loader = SimpleNamespace(
+                _sync_kernel_mission_command=_failing_mission_sync,
+                task_order=None,
+                leader_intent=None,
+                pilot_report=None,
+            )
+            harness = _Harness(loader, _RecordingBridge())
+            harness._kernel_command_sync_dirty = False
+            with self.assertRaises(exc_cls):
+                harness.flush_kernel_command_sync()
+            self.assertTrue(harness._kernel_command_sync_dirty)
+            self.assertEqual(bridge_calls, [])
+
+        # 2. Bridge sync_to_kernel failure propagates on both flush_kernel_command_sync and
+        #    sync_bridge_from_loader without clearing _kernel_command_sync_dirty.
+        for exc_cls in (RuntimeError, AttributeError):
+            fail_state = {"should_fail": True}
+
+            class _FaultyBridge:
+                def __init__(self):
+                    self.synced = 0
+
+                def set_state(self, **kwargs):
+                    self.last_state = kwargs
+
+                def sync_to_kernel(self, loader):
+                    if fail_state["should_fail"]:
+                        raise exc_cls("injected bridge sync failure")
+                    self.synced += 1
+
+            bridge = _FaultyBridge()
+            mission_calls = []
+            loader = SimpleNamespace(
+                _sync_kernel_mission_command=lambda: mission_calls.append(1),
+                task_order="task",
+                leader_intent="intent",
+                pilot_report="report",
+            )
+            harness = _Harness(loader, bridge)
+            harness._kernel_command_sync_dirty = False
+            with self.assertRaises(exc_cls):
+                harness.flush_kernel_command_sync()
+            self.assertTrue(harness._kernel_command_sync_dirty)
+            self.assertEqual(len(mission_calls), 1)
+            self.assertEqual(bridge.synced, 0)
+
+            with self.assertRaises(exc_cls):
+                sync_bridge_from_loader(harness)
+            self.assertTrue(harness._kernel_command_sync_dirty)
+
+            # Subsequent healthy flush clears _kernel_command_sync_dirty once sync actually succeeds.
+            fail_state["should_fail"] = False
+            harness.flush_kernel_command_sync()
+            self.assertFalse(harness._kernel_command_sync_dirty)
+            self.assertEqual(bridge.synced, 1)
+
+        # 3. Optional vs mandatory capability distinction:
+        #    - Missing optional loader._sync_kernel_mission_command on a minimal stub still runs
+        #      mandatory bridge.sync_to_kernel and clears dirty flag.
+        #    - Missing mandatory bridge.sync_to_kernel fails closed with dirty=True.
+        ok_bridge_syncs = []
+
+        class _OkBridge:
+            def set_state(self, **kwargs):
+                pass
+
+            def sync_to_kernel(self, loader):
+                ok_bridge_syncs.append(loader)
+
+        minimal_loader = SimpleNamespace(task_order=None, leader_intent=None, pilot_report=None)
+        minimal_harness = _Harness(minimal_loader, _OkBridge())
+        minimal_harness.flush_kernel_command_sync()
+        self.assertFalse(minimal_harness._kernel_command_sync_dirty)
+        self.assertEqual(len(ok_bridge_syncs), 1)
+
+        broken_bridge = SimpleNamespace(set_state=lambda **kwargs: None)
+        broken_harness = _Harness(minimal_loader, broken_bridge)
+        with self.assertRaises(RuntimeError):
+            broken_harness.flush_kernel_command_sync()
+        self.assertTrue(broken_harness._kernel_command_sync_dirty)
+
+        # 4. ScenarioLoader command-chain sync propagates runtime write faults instead of swallowing
+        #    them, while cleanly skipping stubs that do not expose optional set_mission_command.
+        class _FailingSim:
+            def set_mission_command(self, agent_id, cmd):
+                raise RuntimeError("injected set_mission_command failure")
+
+            def set_task_order(self, agent_id, order):
+                raise RuntimeError("injected set_task_order failure")
+
+        failing_loader = ScenarioLoader(_FailingSim())
+        failing_loader.agent_id = 7
+        failing_loader.scenario_data = {"task_order": {"task_type": "CAP"}}
+        failing_loader.mission_cmd = {
+            "command_code": 1,
+            "target_heading": 90.0,
+            "target_altitude": 3000.0,
+            "target_speed": 200.0,
+        }
+        with self.assertRaises(RuntimeError):
+            sync_kernel_mission_command(failing_loader)
+
+        task = ef_py.TaskOrder()
+        task.active = True
+        bridge = LeaderCommandBridge()
+        bridge.set_state(task_order=task, leader_intent=None, pilot_report=None)
+        failing_loader.task_order = task
+        failing_loader._leader_phase_manager = bridge
+        with self.assertRaises(RuntimeError):
+            sync_kernel_command_chain(failing_loader)
+
+        stub_loader = ScenarioLoader(SimpleNamespace())
+        stub_loader.agent_id = 7
+        stub_loader.scenario_data = {}
+        sync_kernel_mission_command(stub_loader)
+
 
 if __name__ == "__main__":
     unittest.main()

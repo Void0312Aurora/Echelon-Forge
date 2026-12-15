@@ -553,10 +553,10 @@ def apply_leader_command(env: Any, *, mapping: LeaderActionMapping, baseline: di
     if bool(getattr(env, "_defer_kernel_command_sync", False)):
         env._kernel_command_sync_dirty = True
     else:
-        try:
-            loader._sync_kernel_mission_command()
-        except (AttributeError, RuntimeError):
-            pass
+        env._kernel_command_sync_dirty = True
+        sync_mission = getattr(loader, "_sync_kernel_mission_command", None)
+        if callable(sync_mission):
+            sync_mission()
     env._sync_bridge_from_loader()
     env._last_leader_mode = str(mapping.phase_bucket)
 
