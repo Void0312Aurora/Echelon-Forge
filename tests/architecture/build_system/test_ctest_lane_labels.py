@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,40 @@ def _labels(row: dict[str, object]) -> set[str]:
   return labels
 
 
+def _cmake_cache_enabled(cache: list[str], name: str) -> bool:
+  """Read a cache variable using CMake's false-constant rules, not its spelling/type."""
+  for line in cache:
+    if line.startswith(("#", "//")) or "=" not in line:
+      continue
+    key, value = line.split("=", 1)
+    if key.split(":", 1)[0] != name:
+      continue
+    return (
+      value.upper() not in {"", "0", "OFF", "NO", "FALSE", "N", "IGNORE"}
+      and value != "NOTFOUND"
+      and not value.endswith("-NOTFOUND")
+    )
+  return False
+
+
+@pytest.mark.parametrize("value,enabled", [
+  ("ON", True), ("TRUE", True), ("YES", True), ("Y", True), ("1", True),
+  ("on", True), ("True", True), ("2", True), ("-1", True), ("0.5", True),
+  ("custom", True), ("OFF", False), ("FALSE", False), ("NO", False),
+  ("N", False), ("0", False), ("", False), ("IGNORE", False),
+  ("NOTFOUND", False), ("dependency-NOTFOUND", False), ("off", False),
+  ("notfound", True), ("dependency-notfound", True), ("dependency-NotFound", True),
+])
+@pytest.mark.parametrize("cache_type", ["BOOL", "STRING"])
+def test_cmake_cache_boolean_values_are_not_tied_to_on_or_cache_type(
+  value: str, enabled: bool, cache_type: str,
+) -> None:
+  cache = ["//EF_KERNEL_WITH_JSON:BOOL=ON", "#EF_KERNEL_WITH_JSON:BOOL=ON",
+           "OTHER:BOOL=ON", f"EF_KERNEL_WITH_JSON:{cache_type}={value}"]
+  assert _cmake_cache_enabled(cache, "EF_KERNEL_WITH_JSON") is enabled
+  assert not _cmake_cache_enabled(cache, "MISSING")
+
+
 @pytest.mark.static_check
 def test_reference_physics_qualification_entries_do_not_repeat_release_aggregate() -> None:
   inventory = {str(row["name"]): row for row in _ctest_inventory()}
@@ -109,9 +144,9 @@ def test_nightly_coverage_selects_aggregate_and_independent_kernel_suites() -> N
   assert build is not None
   cache = (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
   expected = {"ef_test_all"}
-  if "EF_KERNEL_BUILD_TESTS:BOOL=ON" in cache:
+  if _cmake_cache_enabled(cache, "EF_KERNEL_BUILD_TESTS"):
     expected.add("kernel_core")
-    if "EF_KERNEL_WITH_JSON:BOOL=ON" in cache:
+    if _cmake_cache_enabled(cache, "EF_KERNEL_WITH_JSON"):
       expected.add("kernel_json")
   selected = _ctest_inventory(
     "-L", "nightly", "-R", "^(ef_test_all|kernel_core|kernel_json)$",
@@ -126,3 +161,49 @@ def test_nightly_coverage_selects_aggregate_and_independent_kernel_suites() -> N
     if row["name"] != "ef_test_all":
       assert {"fast", "nightly", "native", "kernel"} <= _labels(row)
   assert len(set(commands)) == len(expected), "coverage must execute each independent suite"
+
+
+@pytest.mark.parametrize("core,json", [
+  ("ON", "ON"), ("TRUE", "TRUE"), ("YES", "YES"), ("1", "1"),
+  ("on", "True"), ("2", "0.5"), ("custom", "Y"),
+  ("ON", "notfound"), ("ON", "dependency-notfound"), ("ON", "dependency-NotFound"),
+  ("ON", "FALSE"), ("ON", "IGNORE"), ("ON", "dependency-NOTFOUND"),
+  ("OFF", "ON"), ("NO", "YES"), ("0", "1"), ("", "ON"),
+])
+def test_nightly_selection_agrees_with_real_cmake_boolean_evaluation(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, core: str, json: str,
+) -> None:
+  cmake = shutil.which("cmake")
+  ctest = shutil.which("ctest")
+  if cmake is None or ctest is None or shutil.which("ninja") is None:
+    pytest.skip("CMake, CTest and Ninja are required for the compiler-free inventory regression")
+  source = tmp_path / "source"
+  source.mkdir()
+  (source / "CMakeLists.txt").write_text(
+    'cmake_minimum_required(VERSION 3.20)\n'
+    'project(CTestSelectionRegression LANGUAGES NONE)\n'
+    'include(CTest)\n'
+    'option(EF_KERNEL_BUILD_TESTS "Register core inventory" ON)\n'
+    'option(EF_KERNEL_WITH_JSON "Register JSON inventory" ON)\n'
+    'add_test(NAME ef_test_all COMMAND "${SELECTION_PYTHON}" --version)\n'
+    'set_tests_properties(ef_test_all PROPERTIES LABELS nightly)\n'
+    'if(EF_KERNEL_BUILD_TESTS AND BUILD_TESTING)\n'
+    '  add_test(NAME kernel_core COMMAND "${CMAKE_COMMAND}" --version)\n'
+    '  set_tests_properties(kernel_core PROPERTIES LABELS "fast;nightly;native;kernel")\n'
+    '  if(EF_KERNEL_WITH_JSON)\n'
+    '    add_test(NAME kernel_json COMMAND "${CMAKE_CTEST_COMMAND}" --version)\n'
+    '    set_tests_properties(kernel_json PROPERTIES LABELS "fast;nightly;native;kernel")\n'
+    '  endif()\n'
+    'endif()\n',
+    encoding="utf-8",
+  )
+  build = tmp_path / "build"
+  result = subprocess.run(
+    [cmake, "-S", str(source), "-B", str(build), "-G", "Ninja", "-DBUILD_TESTING=ON",
+     f"-DEF_KERNEL_BUILD_TESTS:BOOL={core}", f"-DEF_KERNEL_WITH_JSON:BOOL={json}",
+     f"-DSELECTION_PYTHON:FILEPATH={sys.executable}"],
+    capture_output=True, text=True, check=False,
+  )
+  assert result.returncode == 0, f"inventory configure failed:\n{result.stdout}\n{result.stderr}"
+  monkeypatch.setitem(globals(), "_configured_build", lambda: build)
+  test_nightly_coverage_selects_aggregate_and_independent_kernel_suites()
