@@ -15,12 +15,13 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Select the full smoke workflow or only Windows qualification.
+        description: Select the full smoke workflow or an affected validation scope.
         type: choice
         default: all
         options:
           - all
           - windows-qualification
+          - kernel-and-configured-tests
 
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review starts a fresh full validation.
@@ -91,7 +92,7 @@ jobs:
   fast:
     name: fast / native labels and runner metadata
     if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
+      (github.event_name != 'workflow_dispatch' || inputs.scope == 'all') &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -120,7 +121,9 @@ jobs:
 
   windows-qualification:
     name: qualification / Windows native
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: windows-latest
     timeout-minutes: 30
 

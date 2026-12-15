@@ -59,10 +59,14 @@ it is not Runtime production migration or full application qualification.
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
 corrected branch with `scope=windows-qualification`. This runs the existing
 Windows job, including the independent production wheel and installed consumer,
-while skipping the kernel matrix, fast and Linux release jobs. The default
-`scope=all` retains the full manual workflow, and normal PR/push selection is
-unchanged. Re-running an old failed job tests its original commit, not a new fix;
-record the selected ref and actual run head when validating a corrected commit.
+while skipping the kernel matrix, fast and Linux release jobs. Use
+`scope=kernel-and-configured-tests` for changes to the kernel consumer or configured
+CTest validation: it runs the four kernel matrix jobs and the existing Linux
+release job that owns the configured inventory and regression tests, while
+skipping fast and Windows qualification. The default `scope=all` retains the full
+manual workflow, and normal PR/push selection is unchanged. Re-running an old
+failed job tests its original commit, not a new fix; record the selected ref and
+actual run head when validating a corrected commit.
 
 ## 2. Maintained Test and Check Entry Points
 
