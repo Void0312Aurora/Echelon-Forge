@@ -56,6 +56,14 @@ with JSON both off and on, including a real outside-tree source consumer and
 reason-matched include/link negatives. It supplements the five application lanes;
 it is not Runtime production migration or full application qualification.
 
+For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
+corrected branch with `scope=windows-qualification`. This runs the existing
+Windows job, including the independent production wheel and installed consumer,
+while skipping the kernel matrix, fast and Linux release jobs. The default
+`scope=all` retains the full manual workflow, and normal PR/push selection is
+unchanged. Re-running an old failed job tests its original commit, not a new fix;
+record the selected ref and actual run head when validating a corrected commit.
+
 ## 2. Maintained Test and Check Entry Points
 
 - **`tests/smoke/ci_smoke_suite.json`** — Explicit file/node-ID pytest gate executed via `tools/runners/run_pytest_suite.py`. Fails fast on missing paths.
@@ -166,9 +174,12 @@ The Windows workflow also builds that production wheel separately, installs it i
 a fresh external venv, and runs `python -I` with direct `import ef_py` before any
 repository bootstrap. It checks the adjacent private backend DLL against the
 wheel bytes and exercises facade-owned snapshot/branch operations without raw
-engine/GPU bindings. Windows packages the DLL beside the extension; Linux retains
-`lib/` with `$ORIGIN/lib` RPATH. Build-directory overrides, caller-added DLL paths,
-and a source-tree import do not establish installed-package correctness.
+engine/GPU bindings. The wheel build frontend selects an available generator and
+compiler automatically; no Visual Studio version or generator platform is forced
+onto the evolving hosted image. Windows packages the DLL beside the extension;
+Linux retains `lib/` with `$ORIGIN/lib` RPATH. Build-directory overrides,
+caller-added DLL paths, and a source-tree import do not establish
+installed-package correctness.
 
 After this setup, optional broader local Python checks use the same build:
 

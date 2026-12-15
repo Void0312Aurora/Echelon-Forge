@@ -13,6 +13,14 @@ on:
       - ready_for_review
       - converted_to_draft
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Select the full smoke workflow or only Windows qualification.
+        type: choice
+        default: all
+        options:
+          - all
+          - windows-qualification
 
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review starts a fresh full validation.
@@ -23,7 +31,9 @@ concurrency:
 jobs:
   native-kernel:
     name: kernel / ${{ matrix.os }} / JSON ${{ matrix.json }}
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     strategy:
       fail-fast: false
       matrix:
@@ -80,7 +90,9 @@ jobs:
 
   fast:
     name: fast / native labels and runner metadata
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -180,13 +192,11 @@ jobs:
       - name: Build isolated Windows production wheel
         shell: pwsh
         env:
-          CMAKE_GENERATOR: Visual Studio 17 2022
-          CMAKE_GENERATOR_PLATFORM: x64
           CMAKE_BUILD_PARALLEL_LEVEL: "2"
           SKBUILD_BUILD_DIR: ${{ runner.temp }}/cmo-wheel-build
         run: |
           $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
-          python -m pip wheel . --no-deps --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          python -m pip wheel . --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify direct Windows installed import and owned branches
@@ -244,7 +254,9 @@ jobs:
 
   build-and-test:
     name: release / Linux facade and wheel
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
