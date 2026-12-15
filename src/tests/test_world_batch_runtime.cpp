@@ -1139,4 +1139,105 @@ TEST_SUITE("world_batch_runtime") {
         CHECK(rendered.flat == before_shutdown.flat);
     }
 
+    TEST_CASE("native branch fork, checkpoint, and nested fork preserve admitted composition") {
+        struct CompositionCase {
+            const char *domain_spec;
+            const char *policy_spec;
+            const char *expected_domain;
+            const char *expected_policy;
+            runtime::systems::ContributionDomain expected_mask;
+            runtime::systems::PipelinePhasePolicy expected_phase_policy;
+            bool is_subset;
+        };
+        const CompositionCase cases[] = {
+            {"core,air,ew", "legacy", "core,air,ew", "legacy_registration_order",
+             runtime::systems::ContributionDomain::Core |
+                 runtime::systems::ContributionDomain::Air |
+                 runtime::systems::ContributionDomain::EW,
+             runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder, true},
+            {"core,ground", "semantic", "core,ground", "semantic_causal_phases",
+             runtime::systems::ContributionDomain::Core |
+                 runtime::systems::ContributionDomain::Ground,
+             runtime::systems::PipelinePhasePolicy::SemanticCausalPhases, true},
+            {"all", "legacy", "all", "legacy_registration_order",
+             runtime::systems::ContributionDomain::All,
+             runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder, false},
+        };
+
+        for (const auto &cfg : cases) {
+            RuntimeFacade facade(1, "", cfg.domain_spec, cfg.policy_spec);
+            CHECK(facade.domain_profile() == cfg.expected_domain);
+            CHECK(facade.pipeline_phase_policy() == cfg.expected_policy);
+
+            const auto evidence = facade.export_composition_evidence();
+            if (cfg.is_subset) {
+                CHECK_FALSE(evidence.available);
+                CHECK(evidence.error_code == "composition_evidence.runtime_identity_mismatch");
+            } else {
+                CHECK(evidence.available);
+            }
+
+            BatchWorldSetupRequest setup{};
+            setup.seeds = {19};
+            setup.time_steps = {1.0 / 60.0};
+            WorldSpawnRequest spawn{};
+            spawn.type_name = "Aircraft";
+            spawn.entity_name = "BranchCompAircraft";
+            spawn.is_agent = true;
+            spawn.z = 3000.0;
+            spawn.vx = 150.0;
+            setup.spawn_requests = {spawn};
+            const auto setup_result = facade.apply_world_setup(setup);
+            REQUIRE(setup_result.entity_ids.size() == 1);
+            for (int tick = 0; tick < 3; ++tick) {
+                facade.step_batch();
+            }
+
+            auto &parent_kernel =
+                runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
+                    .world_raw_quarantine(0);
+            const std::string parent_graph = parent_kernel.executable_composition_graph_sha256();
+            const std::string parent_topology =
+                parent_kernel.realized_cpu_scheduler_topology_json();
+
+            auto verify_branch_composition = [&](RuntimeFacadeNativeBranch &branch) {
+                REQUIRE(branch.valid());
+                CHECK(branch.domain_profile() == cfg.expected_domain);
+                CHECK(branch.pipeline_phase_policy() == cfg.expected_policy);
+                auto &branch_kernel =
+                    runtime::facade::testing::RuntimeFacadeTestAccess::native_branch_kernel(branch);
+                CHECK(branch_kernel.domain_mask() == cfg.expected_mask);
+                CHECK(branch_kernel.pipeline_phase_policy() == cfg.expected_phase_policy);
+                CHECK(branch_kernel.executable_composition_graph_sha256() == parent_graph);
+                CHECK(branch_kernel.realized_cpu_scheduler_topology_json() == parent_topology);
+            };
+
+            auto child = facade.fork_native_branch(0, std::string(64, 'a'), 4);
+            REQUIRE(child != nullptr);
+            verify_branch_composition(*child);
+            CHECK(child->snapshot_facts() == facade.native_snapshot_facts(0));
+
+            auto ckpt = child->checkpoint();
+            REQUIRE(ckpt != nullptr);
+            verify_branch_composition(*ckpt);
+            CHECK(ckpt->snapshot_facts() == child->snapshot_facts());
+
+            auto nested = ckpt->fork_native_branch(std::string(64, 'b'), 3);
+            REQUIRE(nested != nullptr);
+            verify_branch_composition(*nested);
+            CHECK(nested->snapshot_facts() == ckpt->snapshot_facts());
+
+            for (int tick = 0; tick < 3; ++tick) {
+                facade.step_batch();
+                REQUIRE(child->step_pilot_actions({}));
+                REQUIRE(ckpt->step_pilot_actions({}));
+                REQUIRE(nested->step_pilot_actions({}));
+                const auto parent_facts = facade.native_snapshot_facts(0);
+                CHECK(child->snapshot_facts() == parent_facts);
+                CHECK(ckpt->snapshot_facts() == parent_facts);
+                CHECK(nested->snapshot_facts() == parent_facts);
+            }
+        }
+    }
+
 } // TEST_SUITE("world_batch_runtime")
