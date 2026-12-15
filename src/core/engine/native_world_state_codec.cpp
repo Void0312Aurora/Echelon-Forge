@@ -1,5 +1,6 @@
 #include "core/engine/native_world_state_codec.h"
 
+#include "core/engine/legacy_snapshot_migrator.h"
 #include "core/engine/state_transfer_component_reflection.h"
 
 #include "components/basic/stable_identity.h"
@@ -10,6 +11,8 @@
 #include "components/domains/air/combat/damage_air.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
+#include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/contracts/runtime_composition_projection_contract.h"
 
 #include <flecs/addons/json.h>
 #include <nlohmann/json.hpp>
@@ -193,7 +196,41 @@ namespace {
     X(fragmentation_scale) X(continuous_rod_scale) X(hit_to_kill_scale) X(nose_aspect_scale)       \
         X(beam_aspect_scale) X(tail_aspect_scale) X(high_closure_scale) X(low_closure_scale)       \
             X(near_miss_scale) X(direct_hit_scale)
+
+#define EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(X)                                                    \
+    X(mass_kg) X(lethal_radius_m) X(damage_scalar) X(explosive_mass_kg) X(case_mass_kg)            \
+        X(gurney_constant_mps) X(fragment_mass_kg) X(fragment_count)                               \
+            X(projection_radius_fraction) X(projection_min_radius_m) X(projection_max_radius_m)    \
+                X(projection_min_effect_scale) X(projection_max_effect_scale)                      \
+                    X(projection_falloff_exponent)
+
+#define EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(X) X(trigger_radius_m) X(delay_s) X(reliability)
+
+#define EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(X)                                           \
+    X(offset_x) X(offset_y) X(offset_z) X(dim_l) X(dim_w) X(dim_h) X(armor_mm)                     \
+        X(threshold_scale) X(geometry_nominal_thickness_m) X(redundancy_group)                     \
+            X(redundancy_weight)
+
+#define EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(X)                                           \
+    X(name) X(system) X(redundancy_group_id) X(geometry_primitive) X(geometry_source_ref)          \
+        X(geometry_source_region_id) X(geometry_surface_component_id) X(geometry_thin_axis)
 // clang-format on
+
+#define EF_COUNT_FIELD(name) +1
+constexpr std::size_t kComponentDamageV3FieldCount = 13;
+constexpr std::size_t kComponentDamageV2FieldCount = 12;
+constexpr std::size_t kDamageComponentFieldCount =
+    7 EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(EF_COUNT_FIELD)
+        EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(EF_COUNT_FIELD);
+constexpr std::size_t kVulnerabilityRowFieldCount =
+    0 EF_WORLD_STATE_VULNERABILITY_ROW_STRING_FIELDS(EF_COUNT_FIELD)
+        EF_WORLD_STATE_VULNERABILITY_ROW_DOUBLE_FIELDS(EF_COUNT_FIELD)
+            EF_WORLD_STATE_VULNERABILITY_ROW_BOOL_FIELDS(EF_COUNT_FIELD);
+constexpr std::size_t kAircraftVulnerabilityFieldCount =
+    2 EF_WORLD_STATE_VULNERABILITY_PROFILE_STRING_FIELDS(EF_COUNT_FIELD)
+        EF_WORLD_STATE_VULNERABILITY_PROFILE_BOOL_FIELDS(EF_COUNT_FIELD)
+            EF_WORLD_STATE_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_COUNT_FIELD);
+#undef EF_COUNT_FIELD
 
 std::vector<std::uint8_t> bytes(std::string value) {
     return {value.begin(), value.end()};
@@ -421,9 +458,284 @@ bool decode_guidance_diagnostics(const nlohmann::json &encoded,
     return true;
 }
 
-nlohmann::json encode_missile(const Missile &missile) {
+nlohmann::json encode_warhead_profile_legacy(const WarheadProfile &warhead) {
+    nlohmann::json encoded_warhead{
+        {"family", warhead.family},
+        {"projection_max_projected_hitboxes", warhead.projection_max_projected_hitboxes},
+        {"synthetic", warhead.synthetic},
+        {"damage_scalar_synthetic", warhead.damage_scalar_synthetic},
+        {"provenance", warhead.provenance},
+    };
+#define EF_ENCODE_WARHEAD_DOUBLE(name) encoded_warhead[#name] = f64_bits(warhead.name);
+    EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_ENCODE_WARHEAD_DOUBLE)
+#undef EF_ENCODE_WARHEAD_DOUBLE
+    return encoded_warhead;
+}
+
+nlohmann::json encode_warhead_profile_full(const WarheadProfile &warhead) {
+    nlohmann::json encoded_warhead = encode_warhead_profile_legacy(warhead);
+    encoded_warhead["fragment_angular_distribution"] = warhead.fragment_angular_distribution;
+    encoded_warhead["fragment_polar_concentration"] =
+        f64_bits(warhead.fragment_polar_concentration);
+    encoded_warhead["fragment_isotropic_fraction"] = f64_bits(warhead.fragment_isotropic_fraction);
+    encoded_warhead["fragment_azimuthal_modulation"] =
+        f64_bits(warhead.fragment_azimuthal_modulation);
+    encoded_warhead["fragment_azimuthal_lobes"] = warhead.fragment_azimuthal_lobes;
+    encoded_warhead["fragment_azimuthal_phase_deg"] =
+        f64_bits(warhead.fragment_azimuthal_phase_deg);
+    encoded_warhead["continuous_rod_spatial_model"] = warhead.continuous_rod_spatial_model;
+    encoded_warhead["continuous_rod_band_half_angle_deg"] =
+        f64_bits(warhead.continuous_rod_band_half_angle_deg);
+    encoded_warhead["continuous_rod_azimuthal_samples"] = warhead.continuous_rod_azimuthal_samples;
+    encoded_warhead["continuous_rod_polar_samples"] = warhead.continuous_rod_polar_samples;
+    encoded_warhead["continuous_rod_azimuthal_phase_deg"] =
+        f64_bits(warhead.continuous_rod_azimuthal_phase_deg);
+    encoded_warhead["projection_curve_floor_effect_scale"] =
+        f64_bits(warhead.projection_curve_floor_effect_scale);
+    encoded_warhead["projection_near_field_floor_enabled"] =
+        warhead.projection_near_field_floor_enabled;
+    return encoded_warhead;
+}
+
+std::string warhead_profile_content_sha256(const WarheadProfile &warhead) {
+    return runtime::projection_contracts::canonical_sha256_hex(
+        encode_warhead_profile_full(warhead).dump());
+}
+
+bool decode_warhead_profile_legacy(const nlohmann::json &warhead, WarheadProfile *out) {
+    static const auto default_legacy = encode_warhead_profile_legacy(WarheadProfile{});
+    if (out == nullptr || !same_object_keys(warhead, default_legacy)) {
+        return false;
+    }
+    WarheadProfile candidate{};
+    try {
+        candidate.family = warhead.at("family").get<std::string>();
+#define EF_DECODE_WARHEAD_DOUBLE(name)                                                             \
+    if (!decode_f64_bits(warhead.at(#name), &candidate.name)) return false;
+        EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_DECODE_WARHEAD_DOUBLE)
+#undef EF_DECODE_WARHEAD_DOUBLE
+        if (!decode_integer(warhead.at("projection_max_projected_hitboxes"),
+                            &candidate.projection_max_projected_hitboxes)) {
+            return false;
+        }
+        candidate.synthetic = warhead.at("synthetic").get<bool>();
+        candidate.damage_scalar_synthetic = warhead.at("damage_scalar_synthetic").get<bool>();
+        candidate.provenance = warhead.at("provenance").get<std::string>();
+    } catch (const nlohmann::json::exception &) {
+        return false;
+    }
+    *out = std::move(candidate);
+    return true;
+}
+
+bool decode_warhead_profile_full(const nlohmann::json &warhead, WarheadProfile *out) {
+    static const auto default_full = encode_warhead_profile_full(WarheadProfile{});
+    if (out == nullptr || !same_object_keys(warhead, default_full)) {
+        return false;
+    }
+    WarheadProfile candidate{};
+    try {
+        candidate.family = warhead.at("family").get<std::string>();
+#define EF_DECODE_WARHEAD_DOUBLE(name)                                                             \
+    if (!decode_f64_bits(warhead.at(#name), &candidate.name)) return false;
+        EF_WORLD_STATE_WARHEAD_DOUBLE_FIELDS(EF_DECODE_WARHEAD_DOUBLE)
+#undef EF_DECODE_WARHEAD_DOUBLE
+        if (!decode_integer(warhead.at("projection_max_projected_hitboxes"),
+                            &candidate.projection_max_projected_hitboxes)) {
+            return false;
+        }
+        candidate.synthetic = warhead.at("synthetic").get<bool>();
+        candidate.damage_scalar_synthetic = warhead.at("damage_scalar_synthetic").get<bool>();
+        candidate.provenance = warhead.at("provenance").get<std::string>();
+        candidate.fragment_angular_distribution =
+            warhead.at("fragment_angular_distribution").get<std::string>();
+        if (!decode_f64_bits(warhead.at("fragment_polar_concentration"),
+                             &candidate.fragment_polar_concentration) ||
+            !decode_f64_bits(warhead.at("fragment_isotropic_fraction"),
+                             &candidate.fragment_isotropic_fraction) ||
+            !decode_f64_bits(warhead.at("fragment_azimuthal_modulation"),
+                             &candidate.fragment_azimuthal_modulation) ||
+            !decode_integer(warhead.at("fragment_azimuthal_lobes"),
+                            &candidate.fragment_azimuthal_lobes) ||
+            !decode_f64_bits(warhead.at("fragment_azimuthal_phase_deg"),
+                             &candidate.fragment_azimuthal_phase_deg) ||
+            !decode_f64_bits(warhead.at("continuous_rod_band_half_angle_deg"),
+                             &candidate.continuous_rod_band_half_angle_deg) ||
+            !decode_integer(warhead.at("continuous_rod_azimuthal_samples"),
+                            &candidate.continuous_rod_azimuthal_samples) ||
+            !decode_integer(warhead.at("continuous_rod_polar_samples"),
+                            &candidate.continuous_rod_polar_samples) ||
+            !decode_f64_bits(warhead.at("continuous_rod_azimuthal_phase_deg"),
+                             &candidate.continuous_rod_azimuthal_phase_deg) ||
+            !decode_f64_bits(warhead.at("projection_curve_floor_effect_scale"),
+                             &candidate.projection_curve_floor_effect_scale)) {
+            return false;
+        }
+        candidate.continuous_rod_spatial_model =
+            warhead.at("continuous_rod_spatial_model").get<std::string>();
+        candidate.projection_near_field_floor_enabled =
+            warhead.at("projection_near_field_floor_enabled").get<bool>();
+    } catch (const nlohmann::json::exception &) {
+        return false;
+    }
+    *out = std::move(candidate);
+    return true;
+}
+
+nlohmann::json encode_fuze_profile(const FuzeProfile &fuze) {
+    nlohmann::json encoded_fuze{
+        {"type", fuze.type},
+        {"trigger_logic", fuze.trigger_logic},
+        {"coverage_profile", fuze.coverage_profile},
+        {"synthetic", fuze.synthetic},
+        {"provenance", fuze.provenance},
+    };
+#define EF_ENCODE_FUZE_DOUBLE(name) encoded_fuze[#name] = f64_bits(fuze.name);
+    EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_ENCODE_FUZE_DOUBLE)
+#undef EF_ENCODE_FUZE_DOUBLE
+    return encoded_fuze;
+}
+
+std::string fuze_profile_content_sha256(const FuzeProfile &fuze) {
+    return runtime::projection_contracts::canonical_sha256_hex(encode_fuze_profile(fuze).dump());
+}
+
+bool decode_fuze_profile(const nlohmann::json &fuze, FuzeProfile *out) {
+    static const auto default_fuze = encode_fuze_profile(FuzeProfile{});
+    if (out == nullptr || !same_object_keys(fuze, default_fuze)) {
+        return false;
+    }
+    FuzeProfile candidate{};
+    try {
+        candidate.type = fuze.at("type").get<std::string>();
+#define EF_DECODE_FUZE_DOUBLE(name)                                                                \
+    if (!decode_f64_bits(fuze.at(#name), &candidate.name)) return false;
+        EF_WORLD_STATE_FUZE_DOUBLE_FIELDS(EF_DECODE_FUZE_DOUBLE)
+#undef EF_DECODE_FUZE_DOUBLE
+        candidate.trigger_logic = fuze.at("trigger_logic").get<std::string>();
+        candidate.coverage_profile = fuze.at("coverage_profile").get<std::string>();
+        candidate.synthetic = fuze.at("synthetic").get<bool>();
+        candidate.provenance = fuze.at("provenance").get<std::string>();
+    } catch (const nlohmann::json::exception &) {
+        return false;
+    }
+    *out = std::move(candidate);
+    return true;
+}
+
+nlohmann::json encode_warhead_profile_ref(const WarheadProfileRef &ref,
+                                          const IUnitFactory *unit_factory) {
+    if (!ref.catalog_unit_name.empty() && ref.profile && unit_factory != nullptr &&
+        unit_factory->resolve_catalog_warhead_profile(ref.catalog_unit_name).get() ==
+            ref.profile.get()) {
+        return {{"schema", "catalog-ref.v1"},
+                {"unit_name", ref.catalog_unit_name},
+                {"content_sha256", warhead_profile_content_sha256(*ref.profile)}};
+    }
+    const WarheadProfile fallback{};
+    const WarheadProfile &effective = ref.profile ? *ref.profile : fallback;
+    return {{"schema", "inline-override.v1"}, {"payload", encode_warhead_profile_full(effective)}};
+}
+
+bool decode_warhead_profile_ref(const nlohmann::json &decoded_value,
+                                const IUnitFactory *unit_factory, WarheadProfileRef *out) {
+    if (!decoded_value.is_object() || out == nullptr || !decoded_value.contains("schema") ||
+        !decoded_value.at("schema").is_string()) {
+        return false;
+    }
+    const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+    if (schema == "catalog-ref.v1") {
+        if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+            !decoded_value.at("unit_name").is_string() ||
+            !decoded_value.contains("content_sha256") ||
+            !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
+            return false;
+        }
+        const std::string &unit_name = decoded_value.at("unit_name").get_ref<const std::string &>();
+        const std::string &expected_sha256 =
+            decoded_value.at("content_sha256").get_ref<const std::string &>();
+        if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+            return false;
+        }
+        auto shared = unit_factory->resolve_catalog_warhead_profile(unit_name);
+        if (!shared || warhead_profile_content_sha256(*shared) != expected_sha256) {
+            return false;
+        }
+        *out = WarheadProfileRef{unit_name, std::move(shared)};
+        return true;
+    }
+    if (schema == "inline-override.v1") {
+        if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+            return false;
+        }
+        WarheadProfile profile{};
+        if (!decode_warhead_profile_full(decoded_value.at("payload"), &profile)) {
+            return false;
+        }
+        *out = WarheadProfileRef{{}, std::make_shared<const WarheadProfile>(std::move(profile))};
+        return true;
+    }
+    return false;
+}
+
+nlohmann::json encode_fuze_profile_ref(const FuzeProfileRef &ref,
+                                       const IUnitFactory *unit_factory) {
+    if (!ref.catalog_unit_name.empty() && ref.profile && unit_factory != nullptr &&
+        unit_factory->resolve_catalog_fuze_profile(ref.catalog_unit_name).get() ==
+            ref.profile.get()) {
+        return {{"schema", "catalog-ref.v1"},
+                {"unit_name", ref.catalog_unit_name},
+                {"content_sha256", fuze_profile_content_sha256(*ref.profile)}};
+    }
+    const FuzeProfile fallback{};
+    const FuzeProfile &effective = ref.profile ? *ref.profile : fallback;
+    return {{"schema", "inline-override.v1"}, {"payload", encode_fuze_profile(effective)}};
+}
+
+bool decode_fuze_profile_ref(const nlohmann::json &decoded_value, const IUnitFactory *unit_factory,
+                             FuzeProfileRef *out) {
+    if (!decoded_value.is_object() || out == nullptr || !decoded_value.contains("schema") ||
+        !decoded_value.at("schema").is_string()) {
+        return false;
+    }
+    const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+    if (schema == "catalog-ref.v1") {
+        if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+            !decoded_value.at("unit_name").is_string() ||
+            !decoded_value.contains("content_sha256") ||
+            !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
+            return false;
+        }
+        const std::string &unit_name = decoded_value.at("unit_name").get_ref<const std::string &>();
+        const std::string &expected_sha256 =
+            decoded_value.at("content_sha256").get_ref<const std::string &>();
+        if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+            return false;
+        }
+        auto shared = unit_factory->resolve_catalog_fuze_profile(unit_name);
+        if (!shared || fuze_profile_content_sha256(*shared) != expected_sha256) {
+            return false;
+        }
+        *out = FuzeProfileRef{unit_name, std::move(shared)};
+        return true;
+    }
+    if (schema == "inline-override.v1") {
+        if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+            return false;
+        }
+        FuzeProfile profile{};
+        if (!decode_fuze_profile(decoded_value.at("payload"), &profile)) {
+            return false;
+        }
+        *out = FuzeProfileRef{{}, std::make_shared<const FuzeProfile>(std::move(profile))};
+        return true;
+    }
+    return false;
+}
+
+nlohmann::json encode_missile(const Missile &missile, const IUnitFactory *unit_factory = nullptr) {
     nlohmann::json encoded{
-        {"schema", "missile-runtime.v5"},     {"attacker_id", missile.attacker_id},
+        {"schema", "missile-runtime.v6"},     {"attacker_id", missile.attacker_id},
         {"target_id", missile.target_id},     {"rng_state", missile.rng_state},
         {"seeker_mode", missile.seeker_mode}, {"autopilot_order", missile.autopilot_order},
     };
@@ -472,51 +784,24 @@ nlohmann::json encode_missile(const Missile &missile) {
         {"meas_noise_range_m", f64_bits(missile.ekf_params.meas_noise_range_m)},
         {"track_memory_timeout_s", f64_bits(missile.ekf_params.track_memory_timeout_s)},
     };
-    const auto &warhead = missile.warhead_profile;
-    encoded["warhead_profile"] = {
-        {"family", warhead.family},
-        {"mass_kg", f64_bits(warhead.mass_kg)},
-        {"lethal_radius_m", f64_bits(warhead.lethal_radius_m)},
-        {"damage_scalar", f64_bits(warhead.damage_scalar)},
-        {"explosive_mass_kg", f64_bits(warhead.explosive_mass_kg)},
-        {"case_mass_kg", f64_bits(warhead.case_mass_kg)},
-        {"gurney_constant_mps", f64_bits(warhead.gurney_constant_mps)},
-        {"fragment_mass_kg", f64_bits(warhead.fragment_mass_kg)},
-        {"fragment_count", f64_bits(warhead.fragment_count)},
-        {"projection_radius_fraction", f64_bits(warhead.projection_radius_fraction)},
-        {"projection_min_radius_m", f64_bits(warhead.projection_min_radius_m)},
-        {"projection_max_radius_m", f64_bits(warhead.projection_max_radius_m)},
-        {"projection_min_effect_scale", f64_bits(warhead.projection_min_effect_scale)},
-        {"projection_max_effect_scale", f64_bits(warhead.projection_max_effect_scale)},
-        {"projection_falloff_exponent", f64_bits(warhead.projection_falloff_exponent)},
-        {"projection_max_projected_hitboxes", warhead.projection_max_projected_hitboxes},
-        {"synthetic", warhead.synthetic},
-        {"damage_scalar_synthetic", warhead.damage_scalar_synthetic},
-        {"provenance", warhead.provenance},
-    };
-    const auto &fuze = missile.fuze_profile;
-    encoded["fuze_profile"] = {
-        {"type", fuze.type},
-        {"trigger_radius_m", f64_bits(fuze.trigger_radius_m)},
-        {"delay_s", f64_bits(fuze.delay_s)},
-        {"reliability", f64_bits(fuze.reliability)},
-        {"trigger_logic", fuze.trigger_logic},
-        {"coverage_profile", fuze.coverage_profile},
-        {"synthetic", fuze.synthetic},
-        {"provenance", fuze.provenance},
-    };
+    encoded["warhead_profile"] =
+        encode_warhead_profile_ref(missile.warhead_profile_ref, unit_factory);
+    encoded["fuze_profile"] = encode_fuze_profile_ref(missile.fuze_profile_ref, unit_factory);
     return encoded;
 }
 
 // ECS truth migration implementation: decode_missile
-bool decode_missile(const nlohmann::json &payload, Missile *missile) {
+bool decode_missile(const nlohmann::json &payload, const IUnitFactory *unit_factory,
+                    Missile *missile) {
     if (missile == nullptr || !payload.is_object() || !payload.contains("schema") ||
         !payload.at("schema").is_string())
         return false;
     const auto schema = payload.at("schema").get<std::string>();
     const bool legacy_v3 = schema == "missile-runtime.v3";
     const bool legacy_v4 = schema == "missile-runtime.v4";
-    if (!legacy_v3 && !legacy_v4 && schema != "missile-runtime.v5") return false;
+    const bool legacy_v5 = schema == "missile-runtime.v5";
+    const bool legacy_inline_profiles = legacy_v3 || legacy_v4 || legacy_v5;
+    if (!legacy_inline_profiles && schema != "missile-runtime.v6") return false;
 
     static const auto defaults = encode_missile(Missile{});
     static const auto v4_shape = [] {
@@ -536,7 +821,7 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
         expected.erase("evaluated_decoy_serials");
         return expected;
     }();
-    // Validate the frozen generation before filling defaults: a partial v5 or
+    // Validate the frozen generation before filling defaults: a partial v6 or
     // mixed old/new layout is malformed, not a legacy snapshot.
     const auto &expected = legacy_v3 ? v3_shape : legacy_v4 ? v4_shape : defaults;
     if (!same_object_keys(payload, expected)) return false;
@@ -647,49 +932,25 @@ bool decode_missile(const nlohmann::json &payload, Missile *missile) {
         EF_DECODE_EKF_PARAM(meas_noise_range_m)
         EF_DECODE_EKF_PARAM(track_memory_timeout_s)
 #undef EF_DECODE_EKF_PARAM
-        const auto &warhead = encoded.at("warhead_profile");
-        if (!same_object_keys(warhead, defaults.at("warhead_profile"))) {
-            return false;
+        if (legacy_inline_profiles) {
+            WarheadProfile warhead{};
+            if (!decode_warhead_profile_legacy(encoded.at("warhead_profile"), &warhead)) {
+                return false;
+            }
+            candidate.set_warhead_profile_override(std::move(warhead));
+            FuzeProfile fuze{};
+            if (!decode_fuze_profile(encoded.at("fuze_profile"), &fuze)) {
+                return false;
+            }
+            candidate.set_fuze_profile_override(std::move(fuze));
+        } else {
+            if (!decode_warhead_profile_ref(encoded.at("warhead_profile"), unit_factory,
+                                            &candidate.warhead_profile_ref) ||
+                !decode_fuze_profile_ref(encoded.at("fuze_profile"), unit_factory,
+                                         &candidate.fuze_profile_ref)) {
+                return false;
+            }
         }
-        candidate.warhead_profile.family = warhead.at("family").get<std::string>();
-#define EF_DECODE_WARHEAD_DOUBLE(name)                                                             \
-    if (!decode_f64_bits(warhead.at(#name), &candidate.warhead_profile.name)) return false;
-        EF_DECODE_WARHEAD_DOUBLE(mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(lethal_radius_m)
-        EF_DECODE_WARHEAD_DOUBLE(damage_scalar)
-        EF_DECODE_WARHEAD_DOUBLE(explosive_mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(case_mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(gurney_constant_mps)
-        EF_DECODE_WARHEAD_DOUBLE(fragment_mass_kg)
-        EF_DECODE_WARHEAD_DOUBLE(fragment_count)
-        EF_DECODE_WARHEAD_DOUBLE(projection_radius_fraction)
-        EF_DECODE_WARHEAD_DOUBLE(projection_min_radius_m)
-        EF_DECODE_WARHEAD_DOUBLE(projection_max_radius_m)
-        EF_DECODE_WARHEAD_DOUBLE(projection_min_effect_scale)
-        EF_DECODE_WARHEAD_DOUBLE(projection_max_effect_scale)
-        EF_DECODE_WARHEAD_DOUBLE(projection_falloff_exponent)
-#undef EF_DECODE_WARHEAD_DOUBLE
-        candidate.warhead_profile.projection_max_projected_hitboxes =
-            warhead.at("projection_max_projected_hitboxes").get<std::uint32_t>();
-        candidate.warhead_profile.synthetic = warhead.at("synthetic").get<bool>();
-        candidate.warhead_profile.damage_scalar_synthetic =
-            warhead.at("damage_scalar_synthetic").get<bool>();
-        candidate.warhead_profile.provenance = warhead.at("provenance").get<std::string>();
-        const auto &fuze = encoded.at("fuze_profile");
-        if (!same_object_keys(fuze, defaults.at("fuze_profile"))) {
-            return false;
-        }
-        candidate.fuze_profile.type = fuze.at("type").get<std::string>();
-        if (!decode_f64_bits(fuze.at("trigger_radius_m"),
-                             &candidate.fuze_profile.trigger_radius_m) ||
-            !decode_f64_bits(fuze.at("delay_s"), &candidate.fuze_profile.delay_s) ||
-            !decode_f64_bits(fuze.at("reliability"), &candidate.fuze_profile.reliability)) {
-            return false;
-        }
-        candidate.fuze_profile.trigger_logic = fuze.at("trigger_logic").get<std::string>();
-        candidate.fuze_profile.coverage_profile = fuze.at("coverage_profile").get<std::string>();
-        candidate.fuze_profile.synthetic = fuze.at("synthetic").get<bool>();
-        candidate.fuze_profile.provenance = fuze.at("provenance").get<std::string>();
     } catch (const nlohmann::json::exception &) {
         return false;
     }
@@ -750,14 +1011,20 @@ bool decode_nested_double_map(
 }
 
 nlohmann::json encode_system_health(const SystemHealth &health) {
-    return {{"schema", "system-health.v2"}, {"systems", encode_double_map(health.systems)}};
+    return {{"schema", "system-health.v2"},
+            {"systems", encode_double_map(health.to_systems_map())}};
 }
 
 bool decode_system_health(const nlohmann::json &encoded, SystemHealth *health) {
-    return health != nullptr && encoded.is_object() && encoded.size() == 2 &&
-           only_object_keys(encoded, {"schema", "systems"}) && encoded.contains("systems") &&
-           encoded.value("schema", "") == "system-health.v2" &&
-           decode_double_map(encoded.value("systems", nlohmann::json{}), &health->systems);
+    std::unordered_map<std::string, double> decoded_systems;
+    if (health == nullptr || !encoded.is_object() || encoded.size() != 2 ||
+        !only_object_keys(encoded, {"schema", "systems"}) || !encoded.contains("systems") ||
+        encoded.value("schema", "") != "system-health.v2" ||
+        !decode_double_map(encoded.value("systems", nlohmann::json{}), &decoded_systems)) {
+        return false;
+    }
+    health->assign_from_systems_map(decoded_systems);
+    return true;
 }
 
 nlohmann::json encode_component_damage(const ComponentDamageState &damage) {
@@ -801,8 +1068,7 @@ bool decode_component_damage(const nlohmann::json &encoded, ComponentDamageState
     const bool is_v2 = schema == "component-damage-state.v2";
     const bool is_v3 = schema == "component-damage-state.v3";
     if ((!is_v2 && !is_v3) ||
-        encoded.size() != (is_v3 ? encode_component_damage(ComponentDamageState{}).size()
-                                 : encode_component_damage(ComponentDamageState{}).size() - 1) ||
+        encoded.size() != (is_v3 ? kComponentDamageV3FieldCount : kComponentDamageV2FieldCount) ||
         (is_v3 ? !only_object_keys(
                      encoded, {"schema", "structural_topology_profile", "component_integrity",
                                "component_redundancy_group", "component_system",
@@ -875,6 +1141,7 @@ bool decode_component_damage(const nlohmann::json &encoded, ComponentDamageState
     } catch (const nlohmann::json::exception &) {
         return false;
     }
+    recompute_component_damage_aggregates(candidate);
     *damage = std::move(candidate);
     return true;
 }
@@ -922,37 +1189,25 @@ nlohmann::json encode_damage_component(const DamageComponent &component) {
     for (const auto &vertex : component.geometry_vertices_m) {
         vertices.push_back({f64_bits(vertex[0]), f64_bits(vertex[1]), f64_bits(vertex[2])});
     }
-    return {
-        {"name", component.name},
-        {"system", component.system},
-        {"redundancy_group_id", component.redundancy_group_id},
+    nlohmann::json encoded{
         {"dependencies", std::move(dependencies)},
-        {"offset_x", f64_bits(component.offset_x)},
-        {"offset_y", f64_bits(component.offset_y)},
-        {"offset_z", f64_bits(component.offset_z)},
-        {"dim_l", f64_bits(component.dim_l)},
-        {"dim_w", f64_bits(component.dim_w)},
-        {"dim_h", f64_bits(component.dim_h)},
-        {"armor_mm", f64_bits(component.armor_mm)},
-        {"threshold_scale", f64_bits(component.threshold_scale)},
-        {"geometry_primitive", component.geometry_primitive},
-        {"geometry_source_ref", component.geometry_source_ref},
-        {"geometry_source_region_id", component.geometry_source_region_id},
-        {"geometry_surface_component_id", component.geometry_surface_component_id},
         {"geometry_axes", std::move(axes)},
         {"geometry_half_extents_m",
          {f64_bits(component.geometry_half_extents_m[0]),
           f64_bits(component.geometry_half_extents_m[1]),
           f64_bits(component.geometry_half_extents_m[2])}},
-        {"geometry_thin_axis", component.geometry_thin_axis},
-        {"geometry_nominal_thickness_m", f64_bits(component.geometry_nominal_thickness_m)},
         {"geometry_vertices_m", std::move(vertices)},
         {"mechanism_threshold_scales", encode_double_map(component.mechanism_threshold_scales)},
         {"failure_mode_weights", encode_double_map(component.failure_mode_weights)},
-        {"redundancy_group", f64_bits(component.redundancy_group)},
-        {"redundancy_weight", f64_bits(component.redundancy_weight)},
         {"critical", component.critical},
     };
+#define EF_ENCODE_DAMAGE_STRING(name) encoded[#name] = component.name;
+    EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(EF_ENCODE_DAMAGE_STRING)
+#undef EF_ENCODE_DAMAGE_STRING
+#define EF_ENCODE_DAMAGE_DOUBLE(name) encoded[#name] = f64_bits(component.name);
+    EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(EF_ENCODE_DAMAGE_DOUBLE)
+#undef EF_ENCODE_DAMAGE_DOUBLE
+    return encoded;
 }
 
 bool decode_triplet(const nlohmann::json &encoded, std::array<double, 3> *values) {
@@ -966,14 +1221,14 @@ bool decode_triplet(const nlohmann::json &encoded, std::array<double, 3> *values
 
 bool decode_damage_component(const nlohmann::json &encoded, DamageComponent *component) {
     if (component == nullptr || !encoded.is_object() ||
-        encoded.size() != encode_damage_component(DamageComponent{}).size()) {
+        encoded.size() != kDamageComponentFieldCount) {
         return false;
     }
     DamageComponent candidate;
     try {
-        candidate.name = encoded.at("name").get<std::string>();
-        candidate.system = encoded.at("system").get<std::string>();
-        candidate.redundancy_group_id = encoded.at("redundancy_group_id").get<std::string>();
+#define EF_DECODE_DAMAGE_STRING(name) candidate.name = encoded.at(#name).get<std::string>();
+        EF_WORLD_STATE_DAMAGE_COMPONENT_STRING_FIELDS(EF_DECODE_DAMAGE_STRING)
+#undef EF_DECODE_DAMAGE_STRING
         const auto &dependencies = encoded.at("dependencies");
         if (!dependencies.is_array()) {
             return false;
@@ -987,25 +1242,8 @@ bool decode_damage_component(const nlohmann::json &encoded, DamageComponent *com
         }
 #define EF_DECODE_DAMAGE_DOUBLE(name)                                                              \
     if (!decode_f64_bits(encoded.at(#name), &candidate.name)) return false;
-        EF_DECODE_DAMAGE_DOUBLE(offset_x)
-        EF_DECODE_DAMAGE_DOUBLE(offset_y)
-        EF_DECODE_DAMAGE_DOUBLE(offset_z)
-        EF_DECODE_DAMAGE_DOUBLE(dim_l)
-        EF_DECODE_DAMAGE_DOUBLE(dim_w)
-        EF_DECODE_DAMAGE_DOUBLE(dim_h)
-        EF_DECODE_DAMAGE_DOUBLE(armor_mm)
-        EF_DECODE_DAMAGE_DOUBLE(threshold_scale)
-        EF_DECODE_DAMAGE_DOUBLE(geometry_nominal_thickness_m)
-        EF_DECODE_DAMAGE_DOUBLE(redundancy_group)
-        EF_DECODE_DAMAGE_DOUBLE(redundancy_weight)
+        EF_WORLD_STATE_DAMAGE_COMPONENT_DOUBLE_FIELDS(EF_DECODE_DAMAGE_DOUBLE)
 #undef EF_DECODE_DAMAGE_DOUBLE
-        candidate.geometry_primitive = encoded.at("geometry_primitive").get<std::string>();
-        candidate.geometry_source_ref = encoded.at("geometry_source_ref").get<std::string>();
-        candidate.geometry_source_region_id =
-            encoded.at("geometry_source_region_id").get<std::string>();
-        candidate.geometry_surface_component_id =
-            encoded.at("geometry_surface_component_id").get<std::string>();
-        candidate.geometry_thin_axis = encoded.at("geometry_thin_axis").get<std::string>();
         const auto &axes = encoded.at("geometry_axes");
         if (!axes.is_array() || axes.size() != candidate.geometry_axes.size()) {
             return false;
@@ -1065,6 +1303,12 @@ nlohmann::json encode_hitbox_config(const HitboxConfig &config) {
         });
     }
     return {{"schema", "hitbox-config.v2"}, {"hitboxes", std::move(hitboxes)}};
+}
+
+std::string hitbox_config_content_sha256(const HitboxConfig &config) {
+    nlohmann::json canonical = encode_hitbox_config(config);
+    canonical["structural_topology_profile"] = config.structural_topology_profile;
+    return runtime::projection_contracts::canonical_sha256_hex(canonical.dump());
 }
 
 bool decode_hitbox_config(const nlohmann::json &encoded, HitboxConfig *config) {
@@ -1132,8 +1376,7 @@ nlohmann::json encode_vulnerability_row(const AircraftVulnerabilityEvidenceRow &
 
 bool decode_vulnerability_row(const nlohmann::json &encoded,
                               AircraftVulnerabilityEvidenceRow *row) {
-    if (row == nullptr || !encoded.is_object() ||
-        encoded.size() != encode_vulnerability_row(AircraftVulnerabilityEvidenceRow{}).size()) {
+    if (row == nullptr || !encoded.is_object() || encoded.size() != kVulnerabilityRowFieldCount) {
         return false;
     }
     AircraftVulnerabilityEvidenceRow candidate;
@@ -1177,7 +1420,7 @@ bool decode_aircraft_vulnerability(const nlohmann::json &encoded,
                                    AircraftVulnerabilityProfile *profile) {
     if (profile == nullptr || !encoded.is_object() ||
         encoded.value("schema", "") != "aircraft-vulnerability.v2" ||
-        encoded.size() != encode_aircraft_vulnerability(AircraftVulnerabilityProfile{}).size()) {
+        encoded.size() != kAircraftVulnerabilityFieldCount) {
         return false;
     }
     AircraftVulnerabilityProfile candidate;
@@ -1493,6 +1736,10 @@ static bool identity_covers_serials(const nlohmann::json &document,
 std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_world");
+    return serialize_world_locked(kernel);
+}
+
+std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel) {
     if (kernel.execution_profile_ !=
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
         throw std::runtime_error("reference_physics.native_state_transfer_not_admitted");
@@ -1716,7 +1963,7 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
                         throw std::runtime_error(
                             "Flecs Missile component disappeared during snapshot");
                     }
-                    component_value = encode_missile(*missile);
+                    component_value = encode_missile(*missile, kernel.unit_factory());
                     continue;
                 }
                 if (component_name == "SystemHealth" && component_value.is_null()) {
@@ -1746,6 +1993,26 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
                     component_value = encode_hitbox_config(*config);
                     continue;
                 }
+                if (component_name == "HitboxConfigRef" && component_value.is_null()) {
+                    const auto *ref = kernel.ecs.entity(local_entity_id).get<HitboxConfigRef>();
+                    if (ref == nullptr || !ref->config) {
+                        throw std::runtime_error(
+                            "Flecs HitboxConfigRef missing target config during snapshot");
+                    }
+                    const IUnitFactory *factory = kernel.unit_factory();
+                    if (!ref->catalog_unit_name.empty() && factory != nullptr &&
+                        factory->resolve_catalog_hitbox_config(ref->catalog_unit_name).get() ==
+                            ref->config.get()) {
+                        component_value = {
+                            {"schema", "catalog-ref.v1"},
+                            {"unit_name", ref->catalog_unit_name},
+                            {"content_sha256", hitbox_config_content_sha256(*ref->config)}};
+                    } else {
+                        component_value = {{"schema", "inline-override.v1"},
+                                           {"payload", encode_hitbox_config(*ref->config)}};
+                    }
+                    continue;
+                }
                 if (component_name == "AircraftVulnerabilityProfile" && component_value.is_null()) {
                     const auto *profile =
                         kernel.ecs.entity(local_entity_id).get<AircraftVulnerabilityProfile>();
@@ -1754,6 +2021,32 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
                             "Flecs AircraftVulnerabilityProfile disappeared during snapshot");
                     }
                     component_value = encode_aircraft_vulnerability(*profile);
+                    continue;
+                }
+                if (component_name == "AircraftVulnerabilityProfileRef" &&
+                    component_value.is_null()) {
+                    const auto *ref =
+                        kernel.ecs.entity(local_entity_id).get<AircraftVulnerabilityProfileRef>();
+                    if (ref == nullptr || !ref->profile) {
+                        throw std::runtime_error(
+                            "Flecs AircraftVulnerabilityProfileRef missing target profile during "
+                            "snapshot");
+                    }
+                    const IUnitFactory *factory = kernel.unit_factory();
+                    if (!ref->catalog_unit_name.empty() && factory != nullptr &&
+                        factory->resolve_catalog_aircraft_vulnerability(ref->catalog_unit_name)
+                                .get() == ref->profile.get()) {
+                        component_value = {
+                            {"schema", "catalog-ref.v1"},
+                            {"unit_name", ref->catalog_unit_name},
+                            {"content_sha256",
+                             runtime::projection_contracts::canonical_sha256_hex(
+                                 encode_aircraft_vulnerability(*ref->profile).dump())}};
+                    } else {
+                        component_value = {
+                            {"schema", "inline-override.v1"},
+                            {"payload", encode_aircraft_vulnerability(*ref->profile)}};
+                    }
                     continue;
                 }
                 if (component_value.is_null()) {
@@ -1808,14 +2101,112 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     return document.dump();
 }
 
-static bool validate_component_payload(ecs_world_t *world, std::string_view component_name,
+static bool decode_hitbox_config_ref(const nlohmann::json &decoded_value,
+                                     const IUnitFactory *unit_factory, HitboxConfigRef *out) {
+    if (!decoded_value.is_object() || out == nullptr) {
+        return false;
+    }
+    if (decoded_value.contains("schema")) {
+        if (!decoded_value.at("schema").is_string()) {
+            return false;
+        }
+        const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+        if (schema == "catalog-ref.v1") {
+            if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+                !decoded_value.at("unit_name").is_string() ||
+                !decoded_value.contains("content_sha256") ||
+                !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
+                return false;
+            }
+            const std::string &unit_name =
+                decoded_value.at("unit_name").get_ref<const std::string &>();
+            const std::string &expected_sha256 =
+                decoded_value.at("content_sha256").get_ref<const std::string &>();
+            if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+                return false;
+            }
+            auto shared = unit_factory->resolve_catalog_hitbox_config(unit_name);
+            if (!shared || hitbox_config_content_sha256(*shared) != expected_sha256) {
+                return false;
+            }
+            *out = HitboxConfigRef{unit_name, std::move(shared)};
+            return true;
+        }
+        if (schema == "inline-override.v1") {
+            if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+                return false;
+            }
+            HitboxConfig config;
+            if (!decode_hitbox_config(decoded_value.at("payload"), &config)) {
+                return false;
+            }
+            *out = HitboxConfigRef{{}, std::make_shared<const HitboxConfig>(std::move(config))};
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+static bool decode_aircraft_vulnerability_ref(const nlohmann::json &decoded_value,
+                                              const IUnitFactory *unit_factory,
+                                              AircraftVulnerabilityProfileRef *out) {
+    if (!decoded_value.is_object() || out == nullptr) {
+        return false;
+    }
+    if (decoded_value.contains("schema")) {
+        if (!decoded_value.at("schema").is_string()) {
+            return false;
+        }
+        const std::string &schema = decoded_value.at("schema").get_ref<const std::string &>();
+        if (schema == "catalog-ref.v1") {
+            if (decoded_value.size() != 3 || !decoded_value.contains("unit_name") ||
+                !decoded_value.at("unit_name").is_string() ||
+                !decoded_value.contains("content_sha256") ||
+                !decoded_value.at("content_sha256").is_string() || unit_factory == nullptr) {
+                return false;
+            }
+            const std::string &unit_name =
+                decoded_value.at("unit_name").get_ref<const std::string &>();
+            const std::string &expected_sha256 =
+                decoded_value.at("content_sha256").get_ref<const std::string &>();
+            if (!runtime::platform_capabilities::is_sha256_hex(expected_sha256)) {
+                return false;
+            }
+            auto shared = unit_factory->resolve_catalog_aircraft_vulnerability(unit_name);
+            if (!shared || runtime::projection_contracts::canonical_sha256_hex(
+                               encode_aircraft_vulnerability(*shared).dump()) != expected_sha256) {
+                return false;
+            }
+            *out = AircraftVulnerabilityProfileRef{unit_name, std::move(shared)};
+            return true;
+        }
+        if (schema == "inline-override.v1") {
+            if (decoded_value.size() != 2 || !decoded_value.contains("payload")) {
+                return false;
+            }
+            AircraftVulnerabilityProfile profile;
+            if (!decode_aircraft_vulnerability(decoded_value.at("payload"), &profile)) {
+                return false;
+            }
+            *out = AircraftVulnerabilityProfileRef{
+                {}, std::make_shared<const AircraftVulnerabilityProfile>(std::move(profile))};
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+static bool validate_component_payload(ecs_world_t *world, const IUnitFactory *unit_factory,
+                                       std::string_view component_name,
                                        const nlohmann::json &decoded_value) {
     if (world == nullptr) {
         return false;
     }
     if (component_name == "Missile") {
         Missile value{};
-        return decode_missile(decoded_value, &value);
+        return decode_missile(decoded_value, unit_factory, &value);
     }
     if (component_name == "SystemHealth") {
         SystemHealth value;
@@ -1829,9 +2220,17 @@ static bool validate_component_payload(ecs_world_t *world, std::string_view comp
         HitboxConfig value;
         return decode_hitbox_config(decoded_value, &value);
     }
+    if (component_name == "HitboxConfigRef") {
+        HitboxConfigRef value;
+        return decode_hitbox_config_ref(decoded_value, unit_factory, &value);
+    }
     if (component_name == "AircraftVulnerabilityProfile") {
         AircraftVulnerabilityProfile value;
         return decode_aircraft_vulnerability(decoded_value, &value);
+    }
+    if (component_name == "AircraftVulnerabilityProfileRef") {
+        AircraftVulnerabilityProfileRef value;
+        return decode_aircraft_vulnerability_ref(decoded_value, unit_factory, &value);
     }
     const std::string name(component_name);
     const ecs_entity_t component_id = ecs_lookup(world, name.c_str());
@@ -1862,75 +2261,26 @@ static bool validate_component_payload(ecs_world_t *world, std::string_view comp
     return valid;
 }
 
-// ECS truth migration implementation: normalize_legacy_sensor_reflection
-// The historical Sensor meta table inserted a bool absent from the struct.
-// Its four serialized bools therefore contain enable/sea/bearing/padding.
-// Normalize that exact legacy shape before strict decoding; current RF shapes
-// must never accept the retired field as a way to bypass their schema.
-static bool normalize_legacy_sensor_reflection(nlohmann::json &sensor) {
-    if (!sensor.is_object() || !sensor.contains("enforce_radar_horizon")) return true;
-    for (const char *key :
-         {"enforce_radar_horizon", "enable_ducting", "sea_clutter_enabled", "bearing_only"}) {
-        if (!sensor.contains(key) || !sensor[key].is_boolean()) return false;
-    }
-    for (const char *key : {"rf_eirp_watts", "rf_frequency_mhz", "rf_bandwidth_mhz"}) {
-        if (sensor.contains(key)) return false;
-    }
-    const bool enable = sensor["enforce_radar_horizon"].get<bool>();
-    const bool sea = sensor["enable_ducting"].get<bool>();
-    const bool bearing = sensor["sea_clutter_enabled"].get<bool>();
-    sensor.erase("enforce_radar_horizon");
-    sensor["enable_ducting"] = enable;
-    sensor["sea_clutter_enabled"] = sea;
-    sensor["bearing_only"] = bearing;
-    return true;
-}
-
-// ECS truth migration implementation: normalize_legacy_ecs_sensors
-static bool normalize_legacy_ecs_sensors(nlohmann::json &document) {
-    for (auto &result : document.at("results")) {
-        if (!result.is_object() || !result.contains("components") ||
-            !result["components"].is_object()) {
-            return false;
-        }
-        auto &components = result["components"];
-        if (components.contains("Sensor") &&
-            !normalize_legacy_sensor_reflection(components["Sensor"])) {
-            return false;
-        }
-        if (components.contains("MountedSensors") && components["MountedSensors"].is_object() &&
-            components["MountedSensors"].contains("mounts") &&
-            components["MountedSensors"]["mounts"].is_array()) {
-            for (auto &mount : components["MountedSensors"]["mounts"]) {
-                if (mount.is_object() && mount.contains("sensor") &&
-                    !normalize_legacy_sensor_reflection(mount["sensor"])) {
-                    return false;
-                }
-            }
-        }
-    }
-    return true;
+bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
+                                          const std::vector<std::uint8_t> &payload) {
+    return restore_world(kernel, payload, WorldRestoreOptions{});
 }
 
 bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
-                                          const std::vector<std::uint8_t> &payload) {
+                                          const std::vector<std::uint8_t> &payload,
+                                          WorldRestoreOptions options) {
     if (kernel.execution_profile_ !=
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
         return false;
     }
     // Validate and stage the complete document before mutating the live ECS.
-    // A defensive pre-image lets the fault-injection edges below restore the
-    // exact source world if Flecs rejects a mutation after deletion/creation.
+    // Pre-image serialization is opt-in (WorldRestoreOptions::capture_rollback_preimage)
+    // and deferred until after read-only validation succeeds, avoiding 2x happy-path
+    // serialization overhead (#428).
     static thread_local bool rollback_in_progress = false;
-    const bool rollback_enabled = !rollback_in_progress;
+    const bool rollback_enabled = options.capture_rollback_preimage && !rollback_in_progress;
     std::vector<std::uint8_t> before_payload;
-    if (rollback_enabled) {
-        try {
-            before_payload = bytes(serialize_world(kernel));
-        } catch (...) {
-            return false;
-        }
-    }
+    bool captured_preimage = false;
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_world");
     const bool restored = [&]() {
@@ -1952,7 +2302,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
             !identity_covers_serials(document, restored_identity)) {
             return false;
         }
-        if (!normalize_legacy_ecs_sensors(document)) return false;
+        if (!legacy_snapshot_migrator::normalize_legacy_ecs_sensors(document)) return false;
         // Current producer bytes must contain the complete additive contract.
         // Missing N-1 members are materialized only by explicit generation admission.
         for (const auto &result : document.at("results")) {
@@ -2066,10 +2416,18 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
             for (const auto &[component_name, component_value] : result.at("components").items()) {
                 auto decoded_value = component_value;
                 if (!decode_entity_references(decoded_value, logical_entities) ||
-                    !validate_component_payload(kernel.ecs.c_ptr(), component_name,
-                                                decoded_value)) {
+                    !validate_component_payload(kernel.ecs.c_ptr(), kernel.unit_factory(),
+                                                component_name, decoded_value)) {
                     return false;
                 }
+            }
+        }
+        if (rollback_enabled) {
+            try {
+                before_payload = bytes(serialize_world_locked(kernel));
+                captured_preimage = true;
+            } catch (...) {
+                return false;
             }
         }
         kernel.ecs.delete_with<SimObject>();
@@ -2121,7 +2479,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                 }
                 if (component_name == "Missile") {
                     Missile missile{};
-                    if (!decode_missile(decoded_value, &missile)) {
+                    if (!decode_missile(decoded_value, kernel.unit_factory(), &missile)) {
                         return false;
                     }
                     entity.set<Missile>(missile);
@@ -2151,12 +2509,29 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     entity.set<HitboxConfig>(config);
                     continue;
                 }
+                if (component_name == "HitboxConfigRef") {
+                    HitboxConfigRef ref;
+                    if (!decode_hitbox_config_ref(decoded_value, kernel.unit_factory(), &ref)) {
+                        return false;
+                    }
+                    entity.set<HitboxConfigRef>(std::move(ref));
+                    continue;
+                }
                 if (component_name == "AircraftVulnerabilityProfile") {
                     AircraftVulnerabilityProfile profile;
                     if (!decode_aircraft_vulnerability(decoded_value, &profile)) {
                         return false;
                     }
                     entity.set<AircraftVulnerabilityProfile>(profile);
+                    continue;
+                }
+                if (component_name == "AircraftVulnerabilityProfileRef") {
+                    AircraftVulnerabilityProfileRef ref;
+                    if (!decode_aircraft_vulnerability_ref(decoded_value, kernel.unit_factory(),
+                                                           &ref)) {
+                        return false;
+                    }
+                    entity.set<AircraftVulnerabilityProfileRef>(std::move(ref));
                     continue;
                 }
                 const ecs_entity_t component_id =
@@ -2211,11 +2586,11 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         kernel.world_state_mutated_ = true;
         return true;
     }();
-    if (!restored && rollback_enabled) {
+    if (!restored && captured_preimage) {
         rollback_in_progress = true;
         lock.unlock();
         try {
-            (void)restore_world(kernel, before_payload);
+            (void)restore_world(kernel, before_payload, WorldRestoreOptions{false});
         } catch (...) {
             // Keep the original failure; the host will quarantine the owner
             // if the compensating restore cannot be proven.
@@ -2293,6 +2668,11 @@ std::string serialize_native_world_state(SimulationKernel &kernel) {
 bool restore_native_world_state(SimulationKernel &kernel,
                                 const std::vector<std::uint8_t> &payload) {
     return NativeWorldStateCodec::restore_world(kernel, payload);
+}
+
+bool restore_native_world_state(SimulationKernel &kernel, const std::vector<std::uint8_t> &payload,
+                                WorldRestoreOptions options) {
+    return NativeWorldStateCodec::restore_world(kernel, payload, options);
 }
 
 std::string serialize_native_rng_state(SimulationKernel &kernel) {

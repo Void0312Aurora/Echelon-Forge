@@ -2,6 +2,7 @@
 
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
+#include "components/combat/common/damage_common.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/combat/health.h"
 #include "components/combat/scoring.h"
@@ -1366,4 +1367,11 @@ void register_state_transfer_component_reflection(flecs::world &ecs) {
     register_instrument_reflection(ecs);
     register_air_tuning_reflection(ecs);
     register_aircraft_baseline_reflection(ecs);
+    // Reserve distinct process-wide Flecs C++ component ids for unmanifested
+    // combat profile and immutable-handle components (#427) in deterministic
+    // order so lazy first-use across distinct worlds can never alias
+    // AircraftVulnerabilityProfile with AircraftVulnerabilityProfileRef.
+    ecs.component<AircraftVulnerabilityProfile>();
+    ecs.component<HitboxConfigRef>();
+    ecs.component<AircraftVulnerabilityProfileRef>();
 }

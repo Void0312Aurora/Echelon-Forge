@@ -59,6 +59,26 @@ class IUnitFactory {
 
     virtual const UnitDefinition *get_definition(const std::string &name) const = 0;
 
+    // Single-owner read-only lookup for catalog-backed immutable combat profile
+    // handles (#427). Used by both normal spawn and snapshot restore so restored
+    // entities bind the exact same shared immutable instance as spawned ones.
+    virtual std::shared_ptr<const HitboxConfig>
+    resolve_catalog_hitbox_config(const std::string & /*unit_name*/) const {
+        return nullptr;
+    }
+    virtual std::shared_ptr<const AircraftVulnerabilityProfile>
+    resolve_catalog_aircraft_vulnerability(const std::string & /*unit_name*/) const {
+        return nullptr;
+    }
+    virtual std::shared_ptr<const WarheadProfile>
+    resolve_catalog_warhead_profile(const std::string & /*unit_name*/) const {
+        return nullptr;
+    }
+    virtual std::shared_ptr<const FuzeProfile>
+    resolve_catalog_fuze_profile(const std::string & /*unit_name*/) const {
+        return nullptr;
+    }
+
     // Read-only owner projection used by qualification and diagnostics. The
     // factory remains authoritative; this seam does not grant a spawn bypass.
     virtual runtime::platform_capabilities::ResolvedPlatformSpawnPlan

@@ -223,10 +223,10 @@ void record_missile_timeout_event(flecs::world world, flecs::entity missile_enti
         std::max(guidance_closure_mps(transform, *target_transform, velocity, target_velocity),
                  std::max(0.0, missile.filtered_closing_speed_mps));
     const auto missile_axis = guidance_velocity_axis_in_target_body(*target_transform, velocity);
-    const double trigger_radius_m = std::isfinite(missile.fuze_profile.trigger_radius_m)
-                                        ? missile.fuze_profile.trigger_radius_m
+    const double trigger_radius_m = std::isfinite(missile.fuze_profile().trigger_radius_m)
+                                        ? missile.fuze_profile().trigger_radius_m
                                         : missile.fuse_distance;
-    const double fuze_reliability = std::clamp(missile.fuze_profile.reliability, 0.0, 1.0);
+    const double fuze_reliability = std::clamp(missile.fuze_profile().reliability, 0.0, 1.0);
 
     NearestApproachEvent nearest{};
     nearest.header.stage = std::string(kLethalityChainStageNearestApproach);
@@ -258,11 +258,11 @@ void record_missile_timeout_event(flecs::world world, flecs::entity missile_enti
     fuze.header.fidelity_mode = "runtime";
     fuze.header.evidence_level = "observed_runtime";
     fuze.header.confidence = 1.0;
-    fuze.fuze_type = fuze_profile_type(missile.fuze_profile);
+    fuze.fuze_type = fuze_profile_type(missile.fuze_profile());
     fuze.armed = false;
     fuze.triggered = false;
     fuze.failure_reason = kReason;
-    fuze.delay_s = std::max(0.0, missile.fuze_profile.delay_s);
+    fuze.delay_s = std::max(0.0, missile.fuze_profile().delay_s);
     fuze.reliability = fuze_reliability;
     fuze.sample = 1.0;
     fuze.expected_detonation_probability = 0.0;
@@ -300,19 +300,19 @@ void record_missile_timeout_event(flecs::world world, flecs::entity missile_enti
     effects.missile_axis_up = missile_axis[2];
     effects.quality = 0.0;
     effects.confidence = 0.0;
-    effects.effect_family = warhead_effect_family(missile.warhead_profile);
+    effects.effect_family = warhead_effect_family(missile.warhead_profile());
     effects.warhead_mass_kg =
-        std::isfinite(missile.warhead_profile.mass_kg) ? missile.warhead_profile.mass_kg : 0.0;
-    effects.warhead_lethal_radius_m = std::isfinite(missile.warhead_profile.lethal_radius_m)
-                                          ? missile.warhead_profile.lethal_radius_m
+        std::isfinite(missile.warhead_profile().mass_kg) ? missile.warhead_profile().mass_kg : 0.0;
+    effects.warhead_lethal_radius_m = std::isfinite(missile.warhead_profile().lethal_radius_m)
+                                          ? missile.warhead_profile().lethal_radius_m
                                           : missile.fuse_distance;
-    effects.warhead_profile_synthetic = missile.warhead_profile.synthetic;
-    effects.damage_scalar_synthetic = missile.warhead_profile.damage_scalar_synthetic;
-    effects.fuze_type = fuze_profile_type(missile.fuze_profile);
+    effects.warhead_profile_synthetic = missile.warhead_profile().synthetic;
+    effects.damage_scalar_synthetic = missile.warhead_profile().damage_scalar_synthetic;
+    effects.fuze_type = fuze_profile_type(missile.fuze_profile());
     effects.fuze_trigger_radius_m = trigger_radius_m;
-    effects.fuze_delay_s = std::max(0.0, missile.fuze_profile.delay_s);
+    effects.fuze_delay_s = std::max(0.0, missile.fuze_profile().delay_s);
     effects.fuze_reliability = fuze_reliability;
-    effects.fuze_profile_synthetic = missile.fuze_profile.synthetic;
+    effects.fuze_profile_synthetic = missile.fuze_profile().synthetic;
     effects.fuze_signature_source = "timeout";
     effects.fuze_target_signature = 0.0;
     effects.fuze_signature_scale = 1.0;
