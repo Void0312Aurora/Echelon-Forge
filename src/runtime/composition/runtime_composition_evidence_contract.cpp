@@ -1,6 +1,6 @@
 #include "runtime/contracts/runtime_composition_evidence_contract.h"
 
-#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 
@@ -134,8 +134,7 @@ RuntimeCompositionEvidence seal_runtime_composition_evidence(RuntimeCompositionE
     evidence.evidence_sha256.clear();
     evidence = normalized(std::move(evidence));
     evidence.canonical_json = payload_json(evidence).dump();
-    evidence.evidence_sha256 =
-        runtime::projection_contracts::canonical_sha256_hex(evidence.canonical_json);
+    evidence.evidence_sha256 = echelon_forge::kernel::sha256_hex(evidence.canonical_json);
     return evidence;
 }
 
@@ -346,8 +345,7 @@ validate_runtime_composition_evidence(const RuntimeCompositionEvidence &evidence
                   "canonical bytes do not match the evidence payload");
     }
     if (!is_sha256(evidence.evidence_sha256) ||
-        evidence.evidence_sha256 !=
-            runtime::projection_contracts::canonical_sha256_hex(expected_json)) {
+        evidence.evidence_sha256 != echelon_forge::kernel::sha256_hex(expected_json)) {
         add_issue(result, "evidence.identity_mismatch", "$.evidence_sha256",
                   "evidence identity does not match canonical bytes");
     }

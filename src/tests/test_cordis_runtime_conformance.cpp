@@ -7,6 +7,7 @@
 #include "runtime/composition/provider_catalog.h"
 #include "runtime/contracts/runtime_composition_projection_contract.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 
@@ -28,6 +29,7 @@ namespace {
 using Json = nlohmann::json;
 namespace composition = runtime::composition;
 namespace contracts = runtime::composition_contracts;
+namespace kernel = echelon_forge::kernel;
 
 constexpr std::string_view kAlternateControlProviderId = "test.control.alternate";
 constexpr std::string_view kControlServiceKey = "simulation.control.model";
@@ -387,7 +389,7 @@ bool profile_projection_matches_artifacts(const Json &projection, const Json &re
     }
     if (!projection.at("projection_sha256").is_string() ||
         projection.at("projection_sha256").get<std::string>() !=
-            runtime::projection_contracts::canonical_sha256_hex(canonical_json)) {
+            kernel::sha256_hex(canonical_json)) {
         return fail("profile projection identity mismatch");
     }
     return true;

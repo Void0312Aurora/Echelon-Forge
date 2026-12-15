@@ -12,7 +12,7 @@
 #include "runtime/contracts/composition/mechanism_reference_manifest.v1.generated.h"
 #include "runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
 #include "runtime/contracts/mechanisms/reference_physics.v1.generated.h"
-#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "echelon_forge/kernel/hash.h"
 #include "runtime/contracts/world_batch_contracts.h"
 #include "systems/system_contribution_registry.h"
 
@@ -238,12 +238,13 @@ TEST_CASE("mixed profile worlds preserve common C++ type identity in either cons
         binding.graph_identity_digest = reference::kDragGraphSha256;
         binding.parameter_overrides_json = "{}";
         binding.parameter_overrides_sha256 =
-            runtime::projection_contracts::canonical_sha256_hex(binding.parameter_overrides_json);
-        binding.identity_digest = runtime::projection_contracts::canonical_sha256_hex(Json{
+            echelon_forge::kernel::sha256_hex(binding.parameter_overrides_json);
+        binding.identity_digest = echelon_forge::kernel::sha256_hex(Json{
             {"binding_id", binding.binding_id},
             {"graph_id", binding.graph_id},
             {"graph_identity_digest", binding.graph_identity_digest},
-            {"parameter_overrides_sha256", binding.parameter_overrides_sha256}}.dump());
+            {"parameter_overrides_sha256",
+             binding.parameter_overrides_sha256}}.dump());
         plan.mechanism_bindings = {std::move(binding)};
         auto &bundle = request.capability_bundle;
         bundle.bundle_id = plan.capability_bundle_id;

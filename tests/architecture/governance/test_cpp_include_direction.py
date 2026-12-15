@@ -258,3 +258,28 @@ def test_kernel_edges_are_classified_and_domain_back_edges_are_rejected(
   violations = [edge for edge in edges if is_violation(edge)]
   assert len(violations) == 1
   assert violations[0].from_group == "native_kernel"
+
+
+@pytest.mark.parametrize("owner", ["core/engine", "models/physics"])
+def test_native_byte_hash_consumers_do_not_gain_lifecycle_or_json_edges(
+  tmp_path: Path, owner: str,
+) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  files = {
+    f"src/{owner}/identity.cpp": ''.join(
+      f'#include "echelon_forge/kernel/{name}.h"\n'
+      for name in ("hash", "lifecycle", "json")
+    ),
+    **{f"native/kernel/include/echelon_forge/kernel/{name}.h": "#pragma once\n"
+       for name in ("hash", "lifecycle", "json")},
+  }
+  for relative, text in files.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == 3
+  assert {edge.included_spelling for edge in edges if is_violation(edge)} == {
+    "echelon_forge/kernel/lifecycle.h", "echelon_forge/kernel/json.h",
+  }

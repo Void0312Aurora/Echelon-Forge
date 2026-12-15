@@ -9,7 +9,7 @@
 #include "core/interfaces/unit_factory.h"
 #include "models/core/default_unit_factory.h"
 #include "runtime/contracts/mechanisms/reference_physics.v1.generated.h"
-#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "echelon_forge/kernel/hash.h"
 #include "runtime/contracts/world_batch_contracts.h"
 #include "runtime/contracts/composition/mechanism_reference_manifest.v1.generated.h"
 #include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
@@ -31,7 +31,7 @@ using Json = nlohmann::json;
 using platform::PlatformSpawnAdmissionError;
 
 std::string sha(std::string_view bytes) {
-    return runtime::projection_contracts::canonical_sha256_hex(bytes);
+    return echelon_forge::kernel::sha256_hex(bytes);
 }
 
 std::string reference_manifest() {

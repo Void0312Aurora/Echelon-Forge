@@ -12,7 +12,7 @@
 #include "components/physics/reference_physics.h"
 #include "runtime/contracts/mechanisms/reference_physics.v1.generated.h"
 #include "runtime/contracts/platform_capability_contracts.h"
-#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "echelon_forge/kernel/hash.h"
 
 namespace runtime::mechanisms::reference_physics {
 namespace admission_detail {
@@ -26,10 +26,6 @@ using platform_capabilities::PlatformSpawnAdmissionError;
 
 inline void require(bool condition, std::string_view reason) {
     if (!condition) reject(reason);
-}
-
-inline std::string digest(std::string_view bytes) {
-    return projection_contracts::canonical_sha256_hex(bytes);
 }
 
 // Hash the supplied bytes, not a double-roundtripped reserialization. Native
@@ -95,7 +91,8 @@ inline void verify_nodes(const Json &graph,
 }
 
 inline Json graph_package(std::string_view bytes, std::string_view expected_digest) {
-    require(digest(bytes) == expected_digest, "generated_graph_digest_mismatch");
+    require(echelon_forge::kernel::sha256_hex(bytes) == expected_digest,
+            "generated_graph_digest_mismatch");
     return Json::parse(bytes.begin(), bytes.end());
 }
 
@@ -153,7 +150,8 @@ inline void verify_native_packages() {
             {"outputs", composite.at("outputs")}, {"input_bindings", input_pairs},
             {"output_bindings", output_pairs},
         };
-        require("composite:" + digest(composite_identity.dump()) == kHeatedRoomCompositeRef,
+        require("composite:" + echelon_forge::kernel::sha256_hex(composite_identity.dump()) ==
+                    kHeatedRoomCompositeRef,
                 "composite_identity_mismatch");
         require(Json::parse(kRoomNativeStageBindingsJson) ==
                         Json{{"sample_environment", "EFReferenceSampleEnvironment"},
@@ -212,14 +210,15 @@ inline void stamp(Model &model, const platform_capabilities::MechanismBindingDes
         for (const auto &binding : bindings) {
             require(!binding.binding_id.empty() && binding.binding_id.size() <= 256,
                     "binding_id_invalid");
-            require(digest(binding.parameter_overrides_json) == binding.parameter_overrides_sha256,
+            require(echelon_forge::kernel::sha256_hex(binding.parameter_overrides_json) ==
+                        binding.parameter_overrides_sha256,
                     "parameter_digest_mismatch");
             const Json identity = {
                 {"binding_id", binding.binding_id},
                 {"graph_id", binding.graph_id},
                 {"graph_identity_digest", binding.graph_identity_digest},
                 {"parameter_overrides_sha256", binding.parameter_overrides_sha256}};
-            require(digest(identity.dump()) == binding.identity_digest,
+            require(echelon_forge::kernel::sha256_hex(identity.dump()) == binding.identity_digest,
                     "binding_identity_mismatch");
             const auto parameters = parse_parameters(binding.parameter_overrides_json);
             if (binding.graph_id == kRoomGraphId || binding.graph_id == kHeatedRoomGraphId) {

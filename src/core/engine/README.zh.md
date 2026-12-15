@@ -45,3 +45,7 @@
 ## 依赖方向
 
 本层可以依赖 `systems/`、`models/`、`components/`、`content/` 和 `core/interfaces`。它不依赖 `runtime/facade` 或 `interfaces/python`。
+
+Executable graph 与实际 topology identity 直接消费中立的
+`echelon_forge/kernel/hash.h` 字节散列叶子。Payload 选择与编码仍由 engine 所有；此依赖
+不授予直接使用 kernel lifecycle 或结构 JSON 的职责。

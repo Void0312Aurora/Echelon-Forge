@@ -319,10 +319,6 @@ void validate_authority_value(const Json &authority, ProjectionValidationResult 
 
 } // namespace
 
-std::string canonical_sha256_hex(std::string_view canonical_bytes) {
-    return echelon_forge::kernel::sha256_hex(canonical_bytes);
-}
-
 ProjectionValidationResult
 validate_runtime_composition_projection_json(std::string_view request_json,
                                              std::string_view lock_json,

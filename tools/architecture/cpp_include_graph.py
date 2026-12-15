@@ -416,6 +416,11 @@ NO_INCOMING_MAINTAINED_EDGES: frozenset[str] = frozenset({"tools", "tests"})
 def is_violation(edge: IncludeEdge) -> bool:
   if edge.from_group == edge.to_group:
     return False
+  # Graph/topology and reference-parameter owners hash their exact bytes at the
+  # neutral leaf; this does not admit kernel lifecycle or optional JSON into
+  # model/engine code. See their boundary READMEs and the native migration scope.
+  if edge.from_group in {"core_engine", "models"} and edge.to_path == "native/kernel/include/echelon_forge/kernel/hash.h":
+    return False
   if edge.to_group in NO_INCOMING_MAINTAINED_EDGES and edge.from_group not in NO_INCOMING_MAINTAINED_EDGES:
     return True
   allowed = FINE_GROUP_ALLOWED_TARGETS.get(edge.from_group)
