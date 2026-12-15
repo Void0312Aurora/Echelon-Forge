@@ -31,7 +31,7 @@ void bind_runtime_facade_only(nb::module_ &m);
 // Shared ordered registration spine. The production facade-only module and
 // the diagnostic module must use the same DTO sequence; only the raw engine
 // registration is mode-specific and remains in its historical position.
-inline void bind_runtime_shared_order(nb::module_ &m, bool include_raw_engine) {
+template <bool IncludeRawEngine> inline void bind_runtime_shared_order(nb::module_ &m) {
     bind_runtime_runtime(m);
     bind_runtime_fidelity(m);
     bind_runtime_platform(m);
@@ -47,7 +47,7 @@ inline void bind_runtime_shared_order(nb::module_ &m, bool include_raw_engine) {
     bind_runtime_window(m);
     bind_runtime_platform_world(m);
     bind_runtime_tasking_world(m);
-    if (include_raw_engine) {
+    if constexpr (IncludeRawEngine) {
         bind_runtime_engine(m);
     }
     bind_runtime_facade(m);

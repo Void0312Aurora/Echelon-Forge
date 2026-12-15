@@ -4,5 +4,5 @@
 // exact order the single pre-split bind_runtime() used.  nanobind resolves
 // later signatures against earlier registrations, so this sequence is fixed.
 void bind_runtime(nb::module_ &m) {
-    bind_runtime_shared_order(m, true);
+    bind_runtime_shared_order<true>(m);
 }

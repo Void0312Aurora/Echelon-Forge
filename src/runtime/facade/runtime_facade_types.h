@@ -16,6 +16,7 @@
 #include "runtime/contracts/runtime_dto_contracts.h"
 #include "runtime/contracts/runtime_composition_evidence_contract.h"
 #include "runtime/contracts/world_batch_contracts.h"
+#include "runtime/facade/runtime_facade_export.h"
 
 class FlecsCpuBackend;
 struct ObservationBatchPacket;
@@ -95,14 +96,14 @@ struct RuntimeNativeSnapshotFacts {
     // Absence is distinct from the valid seed zero.
     std::optional<std::uint64_t> episode_seed;
 
-    [[nodiscard]] bool well_formed() const noexcept;
+    [[nodiscard]] EF_RUNTIME_FACADE_API bool well_formed() const noexcept;
     bool operator==(const RuntimeNativeSnapshotFacts &) const = default;
 };
 
 // Opaque, native-owned sibling branch.  The child owns an independent native
 // world restored from the parent's complete native state bundle.
 // No Python state or raw parent handle crosses this boundary.
-class RuntimeFacadeNativeBranch {
+class EF_RUNTIME_FACADE_API RuntimeFacadeNativeBranch {
   public:
     RuntimeFacadeNativeBranch(const RuntimeFacadeNativeBranch &) = delete;
     RuntimeFacadeNativeBranch &operator=(const RuntimeFacadeNativeBranch &) = delete;

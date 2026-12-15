@@ -28,6 +28,23 @@ full ground runtime are available.
 - Directly including `core/engine/*` in `*_types.h` or facade public headers.
 - Advertising held ground-domain runtime behavior through facade naming or capability flags.
 
+## Production shared boundary
+
+The production extension consumes the private `ef_facade_backend` image through
+`RuntimeFacade` and its existing owned `RuntimeFacadeNativeBranch` interface.
+The shared [export declaration](<runtime_facade_export.h>) applies to their
+out-of-line methods and `RuntimeNativeSnapshotFacts::well_formed`; it is a
+same-build boundary, not an installed SDK or cross-release ABI. Snapshot/branch
+implementation and the broadphase provider registration stay backend-owned.
+Production bindings omit the raw engine registration at compile time while
+retaining the shared DTO registration order. Diagnostics keep their explicit
+raw-engine binding path.
+
+Installed Windows wheels place the backend DLL beside `ef_py`; ELF wheels keep
+the backend in `lib/` and resolve it through the extension's `$ORIGIN/lib` RPATH.
+Direct `import ef_py` must work outside the source tree without bootstrap calls,
+build-directory environment variables, or caller-added DLL search paths.
+
 ## Generated detail layout
 
 Generated facade X-macro lists under `detail/` are grouped into `batch`,

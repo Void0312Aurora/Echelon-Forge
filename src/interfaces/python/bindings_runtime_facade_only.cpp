@@ -4,5 +4,5 @@
 // WorldBatchRuntime binding. GPU helpers and SimulationKernel are likewise
 // absent from the production module and remain diagnostics-only.
 void bind_runtime_facade_only(nb::module_ &m) {
-    bind_runtime_shared_order(m, false);
+    bind_runtime_shared_order<false>(m);
 }

@@ -27,6 +27,20 @@ ground movement、sensing、fires、damage 或 full ground runtime 已可用。
 - 在 `*_types.h` 或 facade public header 中直接 include `core/engine/*`。
 - 通过 facade 命名或 capability flag 宣称仍 held 的 ground-domain runtime 行为。
 
+## 生产共享边界
+
+生产扩展经 `RuntimeFacade` 及其现有的 owned `RuntimeFacadeNativeBranch`
+接口消费私有 `ef_facade_backend` 镜像。[共享导出声明](<runtime_facade_export.h>)
+覆盖这些类型的 out-of-line 方法与 `RuntimeNativeSnapshotFacts::well_formed`；
+它是同次构建边界，不是安装式 SDK 或跨版本 ABI。snapshot/branch 实现和
+broadphase provider 注册仍由 backend 持有。生产绑定在编译期省略 raw engine
+注册并保留共享 DTO 的注册顺序；diagnostics 保留显式 raw-engine 绑定路径。
+
+安装后的 Windows wheel 将 backend DLL 放在 `ef_py` 旁；ELF wheel 将 backend
+放在 `lib/`，通过扩展的 `$ORIGIN/lib` RPATH 解析。在源码树外直接
+`import ef_py` 应正常工作，无需 bootstrap 调用、build-directory 环境变量或
+调用者添加 DLL 搜索路径。
+
 ## 生成 detail 布局
 
 `detail/` 下生成的 facade X-macro 列表分为 `batch`、`runtime` 与 `window`。
