@@ -55,13 +55,13 @@ def test_explicit_ctest_build_resolves_relative_to_repository(
   assert _configured_build() == selected
 
 
-def _ctest_inventory() -> list[dict[str, object]]:
+def _ctest_inventory(*selection: str) -> list[dict[str, object]]:
   build = _configured_build()
   ctest = shutil.which("ctest")
   if build is None or ctest is None:
     pytest.skip("a configured CTest build and ctest executable are required")
   result = subprocess.run(
-    [ctest, "--test-dir", str(build), "-N", "-C", "Release", "--show-only=json-v1"],
+    [ctest, "--test-dir", str(build), "-N", "-C", "Release", "--show-only=json-v1", *selection],
     cwd=REPO_ROOT,
     capture_output=True,
     text=True,
@@ -100,3 +100,29 @@ def test_reference_physics_qualification_entries_do_not_repeat_release_aggregate
     assert "release" not in labels
     assert focused["command"][0] == aggregate["command"][0]
     assert any(str(arg).startswith("--test-suite=") for arg in focused["command"][1:])
+
+
+@pytest.mark.static_check
+def test_nightly_coverage_selects_aggregate_and_independent_kernel_suites() -> None:
+  _ctest_inventory()  # Keep the existing unavailable-build skip/error contract.
+  build = _configured_build()
+  assert build is not None
+  cache = (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
+  expected = {"ef_test_all"}
+  if "EF_KERNEL_BUILD_TESTS:BOOL=ON" in cache:
+    expected.add("kernel_core")
+    if "EF_KERNEL_WITH_JSON:BOOL=ON" in cache:
+      expected.add("kernel_json")
+  selected = _ctest_inventory(
+    "-L", "nightly", "-R", "^(ef_test_all|kernel_core|kernel_json)$",
+  )
+  assert {str(row["name"]) for row in selected} == expected
+  commands = []
+  for row in selected:
+    assert row.get("command"), f"build the coverage test executable for {row['name']} first"
+    assert Path(row["command"][0]).is_file()
+    assert not any(str(arg).startswith("--test-suite=") for arg in row["command"][1:])
+    commands.append(row["command"][0])
+    if row["name"] != "ef_test_all":
+      assert {"fast", "nightly", "native", "kernel"} <= _labels(row)
+  assert len(set(commands)) == len(expected), "coverage must execute each independent suite"

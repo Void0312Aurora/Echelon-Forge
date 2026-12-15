@@ -12,8 +12,8 @@ later migration or a record that the commands below have passed.
 | --- | --- |
 | `ef_kernel` / `EchelonForge::kernel` | Compiled declarations, exact reference binding, deterministic dependency ordering, raw-byte SHA-256, factory catalog, construction context, borrowed services, staged effects and finite linear-scope lifecycle. C++20 standard library only. |
 | `ef_kernel_json` / `EchelonForge::kernel_json` | Optional compiled immutable structural JSON document/cursor and typed-read facility. Links the core and a privately pinned nlohmann backend; public headers expose no nlohmann types. |
-| `ef_kernel_test` | Focused core behavior tests, with this directory's own doctest [test main](<tests/test_main.cpp>). Registered as CTest `kernel_core`. |
-| `ef_kernel_json_test` | Optional structural JSON behavior tests. Registered as CTest `kernel_json`. |
+| `ef_kernel_test` | Focused core behavior tests, with this directory's own doctest [test main](<tests/test_main.cpp>). Registered as CTest `kernel_core` with fast/nightly labels. |
+| `ef_kernel_json_test` | Optional structural JSON behavior tests. Registered as CTest `kernel_json` with fast/nightly labels. |
 
 Consumers include only `echelon_forge/kernel/<semantic>.h` from the
 [public header tree](<include/echelon_forge/kernel>). Neither the repository's
@@ -43,8 +43,9 @@ The concrete public contracts are:
   not a universal domain identifier grammar or normalization policy.
 - [hash.h](<include/echelon_forge/kernel/hash.h>): the relocated existing SHA-256
   implementation hashes exact bytes, including embedded NUL. It buffers its
-  input and retains uint64 bit-length arithmetic. Field selection, encoding,
-  domain prefixes and admission remain caller-owned; a digest is not authenticity.
+  input, retains uint64 bit-length arithmetic and emits exactly 64 lowercase
+  hexadecimal characters independently of the process locale. Field selection,
+  encoding, domain prefixes and admission remain caller-owned; a digest is not authenticity.
 - [lifecycle.h](<include/echelon_forge/kernel/lifecycle.h>): frozen complete factory
   metadata, prepared non-forgeable plans, typed synchronous borrows and
   candidate-before-commit lifecycle. Failure releases effects before their
