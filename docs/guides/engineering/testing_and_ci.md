@@ -132,9 +132,11 @@ cmo_python -m ruff check .
 
 ### Windows Qualification (PowerShell)
 
-Use Visual Studio 2022 / Build Tools with Desktop development with C++, an x64
-Windows SDK, CMake, and an x64 MSVC Developer PowerShell. This is the multi-config
-Visual Studio generator, not Ninja: build and CTest both select `Release`.
+Use an installed Visual Studio / Build Tools with Desktop development with C++,
+an x64 Windows SDK, CMake, and an x64 MSVC Developer PowerShell. Let CMake discover
+the installed Visual Studio generator rather than requiring a particular major
+version. This is the multi-config Visual Studio path, not Ninja: build and CTest
+both select `Release`.
 Use a fresh build directory when verifying the target closure, so old executable
 files cannot conceal an omitted target. The target list and separate fault gate
 below follow the `windows-qualification` job in `.github/workflows/ci-smoke.yml`.
@@ -144,7 +146,7 @@ py -3.12 -m venv .venv
 $python = (Resolve-Path .venv\Scripts\python.exe).Path
 & $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
-cmake -S . -B build-windows-qualification -G "Visual Studio 17 2022" -A x64 `
+cmake -S . -B build-windows-qualification -A x64 `
   -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 cmake --build build-windows-qualification --config Release --parallel 2 `
