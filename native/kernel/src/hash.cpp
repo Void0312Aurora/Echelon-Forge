@@ -3,8 +3,6 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iomanip>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,11 +85,15 @@ std::string sha256_hex(std::string_view input) {
         state[7] += h;
     }
 
-    std::ostringstream output;
-    output << std::hex << std::setfill('0');
-    for (const std::uint32_t word : state)
-        output << std::setw(8) << word;
-    return output.str();
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string output(64, '0');
+    std::size_t position = 0;
+    for (const std::uint32_t word : state) {
+        for (int shift = 28; shift >= 0; shift -= 4) {
+            output[position++] = digits[(word >> shift) & 0xfU];
+        }
+    }
+    return output;
 }
 
 } // namespace echelon_forge::kernel

@@ -59,6 +59,8 @@ jobs:
         run: |
           cmake -S . -B build-coverage -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
+            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python" \
             -DCMAKE_C_FLAGS="--coverage -O0 -g" \
             -DCMAKE_CXX_FLAGS="--coverage -O0 -g" \
             -DCMAKE_EXE_LINKER_FLAGS="--coverage" \
@@ -66,12 +68,13 @@ jobs:
 
       - name: Build instrumented targets
         run: |
-          cmake --build build-coverage --target ef_core ef_py ef_test -j2
+          cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2
 
       - name: Run C++ tests for gcov data
         run: |
-          # The focused doctest suites are already included in ef_test_all.
-          ctest --test-dir build-coverage -L nightly -R '^ef_test_all$' --output-on-failure --no-tests=error
+          # Keep the aggregate plus both independent kernel suites. Other focused
+          # ef_test selections would only repeat cases already in the aggregate.
+          ctest --test-dir build-coverage -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' --output-on-failure --no-tests=error
 
       - name: Generate retained coverage reports
         run: |

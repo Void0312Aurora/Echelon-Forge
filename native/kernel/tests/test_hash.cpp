@@ -2,7 +2,22 @@
 
 #include <doctest/doctest.h>
 
+#include <locale>
 #include <string>
+
+namespace {
+struct GroupedDigits final : std::numpunct<char> {
+    char do_thousands_sep() const override { return ','; }
+    std::string do_grouping() const override { return "\1"; }
+};
+
+struct GlobalLocaleGuard {
+    const std::locale previous;
+
+    explicit GlobalLocaleGuard(const std::locale &locale) : previous(std::locale::global(locale)) {}
+    ~GlobalLocaleGuard() { std::locale::global(previous); }
+};
+} // namespace
 
 TEST_SUITE("sha256") {
     TEST_CASE("shared primitive matches standard vectors") {
@@ -28,5 +43,13 @@ TEST_SUITE("sha256") {
         block_boundary.push_back('a');
         CHECK(echelon_forge::kernel::sha256_hex(block_boundary) ==
               "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+    }
+
+    TEST_CASE("shared primitive is independent of global numeric grouping") {
+        const GlobalLocaleGuard locale(std::locale(std::locale::classic(), new GroupedDigits));
+        CHECK(echelon_forge::kernel::sha256_hex("") ==
+              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        CHECK(echelon_forge::kernel::sha256_hex("abc") ==
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }
