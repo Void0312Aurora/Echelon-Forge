@@ -862,7 +862,13 @@ ComponentDamageSample apply_component_damage_state(const DamageComponent &compon
     component_damage->redundancy_group_failed_count[group_key] = sample.group_failed_count;
     component_damage->sync_subsystem_slots();
     if (sys_health && !component.system.empty()) {
-        (void)sys_health->lower_system_health(component.system, sample.group_availability);
+        const SubsystemSlot slot = subsystem_slot_from_name(component.system);
+        if (slot != SubsystemSlot::Count) {
+            (void)sys_health->lower_slot_health(slot, sample.group_availability);
+        } else {
+            (void)sys_health->lower_dynamic_system_health(component.system,
+                                                          sample.group_availability);
+        }
     }
     return sample;
 }

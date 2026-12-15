@@ -1011,17 +1011,19 @@ bool decode_nested_double_map(
 }
 
 nlohmann::json encode_system_health(const SystemHealth &health) {
-    return {{"schema", "system-health.v2"}, {"systems", encode_double_map(health.systems)}};
+    return {{"schema", "system-health.v2"},
+            {"systems", encode_double_map(health.to_systems_map())}};
 }
 
 bool decode_system_health(const nlohmann::json &encoded, SystemHealth *health) {
+    std::unordered_map<std::string, double> decoded_systems;
     if (health == nullptr || !encoded.is_object() || encoded.size() != 2 ||
         !only_object_keys(encoded, {"schema", "systems"}) || !encoded.contains("systems") ||
         encoded.value("schema", "") != "system-health.v2" ||
-        !decode_double_map(encoded.value("systems", nlohmann::json{}), &health->systems)) {
+        !decode_double_map(encoded.value("systems", nlohmann::json{}), &decoded_systems)) {
         return false;
     }
-    health->sync_slots_from_map();
+    health->assign_from_systems_map(decoded_systems);
     return true;
 }
 

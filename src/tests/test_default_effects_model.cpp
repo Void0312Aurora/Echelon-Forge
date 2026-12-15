@@ -92,12 +92,14 @@ SeverityHit run_severity_hit(UnitType domain, double damage, unsigned int seed =
     const auto ground_component = world.component<GroundPlatformDamageState>().id();
     auto model = make_default_effects_model(ground_component);
     auto attacker = world.entity().set<Score>({});
+    SystemHealth target_health{};
+    target_health.set_system_health("severity_probe", 1.0);
     auto target = world.entity()
                       .set<KeyEntity>({domain})
                       .set<Transform>({0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
                       .set<Health>({10000.0, 10000.0})
                       .set<PlatformDamageState>({})
-                      .set<SystemHealth>({{{"severity_probe", 1.0}}});
+                      .set<SystemHealth>(target_health);
     Hitbox box{};
     box.id = 1;
     box.dim_l = box.dim_w = box.dim_h = 2.0;
@@ -154,7 +156,7 @@ SeverityHit run_severity_hit(UnitType domain, double damage, unsigned int seed =
     SeverityHit hit{};
     hit.effects = model->on_proximity_hit(world, missile_entity, missile, target);
     REQUIRE(target.is_alive());
-    hit.system_damage = 1.0 - target.get<SystemHealth>()->systems.at("severity_probe");
+    hit.system_damage = 1.0 - target.get<SystemHealth>()->get_system_health("severity_probe", 0.0);
     hit.hp = target.get<Health>()->current_hp;
     hit.platform = *target.get<PlatformDamageState>();
     if (domain == UnitType::Aircraft) {
@@ -869,24 +871,130 @@ TEST_SUITE("default_effects_model") {
         }
     }
 
-    TEST_CASE("SystemHealth and ComponentDamageState maintain enum-indexed SubsystemSlot arrays") {
+    TEST_CASE("SystemHealth uses single authoritative SubsystemSlot storage with dynamic-key "
+              "overflow and snapshot consistency") {
         SystemHealth health{};
         health.set_system_health("engine", 0.8);
         health.set_system_health("radar", 0.65);
+        health.set_system_health("sensor", 0.72);
         health.set_system_health("flight_control", 0.9);
+        health.set_system_health("data_link", 0.85);
         health.set_system_health("custom_probe", 0.4);
 
+        // Standard subsystems live exclusively in fixed enum-indexed slot_health, never duplicated
+        // in dynamic_systems; radar and sensor occupy distinct slots with zero collision.
         CHECK(health.has_slot(SubsystemSlot::Engine));
-        CHECK(health.get_slot_health(SubsystemSlot::Engine) == doctest::Approx(0.8));
-        CHECK(health.get_slot_health(SubsystemSlot::Sensor) == doctest::Approx(0.65));
-        CHECK(health.get_slot_health(SubsystemSlot::FlightControl) == doctest::Approx(0.9));
+        CHECK(health.has_slot(SubsystemSlot::Radar));
+        CHECK(health.has_slot(SubsystemSlot::Sensor));
+        CHECK(health.has_slot(SubsystemSlot::FlightControl));
+        CHECK(health.has_slot(SubsystemSlot::DataLink));
         CHECK_FALSE(health.has_slot(SubsystemSlot::Weapon));
+        CHECK(health.get_slot_health(SubsystemSlot::Engine) == doctest::Approx(0.8));
+        CHECK(health.get_slot_health(SubsystemSlot::Radar) == doctest::Approx(0.65));
+        CHECK(health.get_slot_health(SubsystemSlot::Sensor) == doctest::Approx(0.72));
+        CHECK(health.get_slot_health(SubsystemSlot::FlightControl) == doctest::Approx(0.9));
+        CHECK(health.get_slot_health(SubsystemSlot::DataLink) == doctest::Approx(0.85));
+        CHECK(health.dynamic_systems.size() == 1);
+        CHECK(health.dynamic_systems.count("engine") == 0);
+        CHECK(health.dynamic_systems.count("radar") == 0);
+        CHECK(health.dynamic_systems.count("sensor") == 0);
+        CHECK(health.dynamic_systems.at("custom_probe") == doctest::Approx(0.4));
         CHECK(health.get_system_health("engine") == doctest::Approx(0.8));
         CHECK(health.get_system_health("custom_probe") == doctest::Approx(0.4));
 
-        (void)health.lower_system_health("engine", 0.35);
+        // Direct slot mutation and lowering keep dynamic_systems free of standard keys.
+        CHECK(health.lower_slot_health(SubsystemSlot::Engine, 0.35) == doctest::Approx(0.35));
         CHECK(health.get_slot_health(SubsystemSlot::Engine) == doctest::Approx(0.35));
-        CHECK(health.systems.at("engine") == doctest::Approx(0.35));
+        CHECK(health.apply_slot_damage(SubsystemSlot::Radar, 0.25) == doctest::Approx(0.40));
+        CHECK(health.get_slot_health(SubsystemSlot::Radar) == doctest::Approx(0.40));
+        CHECK(health.get_slot_health(SubsystemSlot::Sensor) == doctest::Approx(0.72));
+        CHECK(health.dynamic_systems.size() == 1);
+
+        // Serialization boundary projection & restore preserve both standard slots and dynamic keys
+        // while keeping standard subsystems strictly out of dynamic_systems.
+        const auto serialized = health.to_systems_map();
+        CHECK(serialized.size() == 6);
+        CHECK(serialized.at("engine") == doctest::Approx(0.35));
+        CHECK(serialized.at("radar") == doctest::Approx(0.40));
+        CHECK(serialized.at("sensor") == doctest::Approx(0.72));
+        CHECK(serialized.at("custom_probe") == doctest::Approx(0.4));
+        SystemHealth restored_health{};
+        restored_health.assign_from_systems_map(serialized);
+        CHECK(restored_health.get_slot_health(SubsystemSlot::Engine) == doctest::Approx(0.35));
+        CHECK(restored_health.get_slot_health(SubsystemSlot::Radar) == doctest::Approx(0.40));
+        CHECK(restored_health.get_slot_health(SubsystemSlot::Sensor) == doctest::Approx(0.72));
+        CHECK(restored_health.get_slot_health(SubsystemSlot::DataLink) == doctest::Approx(0.85));
+        CHECK(restored_health.dynamic_systems.size() == 1);
+        CHECK(restored_health.dynamic_systems.at("custom_probe") == doctest::Approx(0.4));
+
+        // Runtime hit & full kernel snapshot/restore on a standard-subsystem target must mutate
+        // slot_health directly with zero standard keys ever entering dynamic_systems.
+        {
+            SimulationKernel src_kernel;
+            src_kernel.reset(42);
+            REQUIRE(src_kernel.load_database(resolve_database_path()));
+            const auto target_handle = src_kernel.spawn_unit(Side::Red, "F-16C_Block50", 0.0, 0.0,
+                                                             5000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            REQUIRE(target_handle.is_valid());
+            SystemHealth expected_post_hit{};
+            {
+                auto lease = src_kernel.acquire_world_lease();
+                auto &world = lease.world();
+                const auto ground_component = world.component<GroundPlatformDamageState>().id();
+                auto model = make_default_effects_model(ground_component);
+                auto attacker = world.entity().set<Score>({});
+                auto target_ent = world.entity(target_handle.id());
+                REQUIRE(target_ent.get<SystemHealth>() != nullptr);
+                CHECK(target_ent.get<SystemHealth>()->has_slot(SubsystemSlot::Fuel));
+                CHECK(target_ent.get<SystemHealth>()->dynamic_systems.count("fuel") == 0);
+                CHECK(target_ent.get<SystemHealth>()->dynamic_systems.count("radar") == 0);
+                CHECK(target_ent.get<SystemHealth>()->dynamic_systems.count("engine") == 0);
+
+                Missile missile{};
+                missile.attacker_id = attacker.id();
+                missile.damage = 60.0;
+                missile.rng_state = 12345;
+                missile.set_warhead_profile_override(make_profiled_warhead("blast_fragmentation"));
+                auto missile_ent = world.entity().set<Transform>({0.0, 0.0, 5000.0, 0.0, 0.0, 0.0});
+                (void)model->on_proximity_hit(world, missile_ent, missile, target_ent);
+                REQUIRE(target_ent.is_alive());
+                const auto *post_hit = target_ent.get<SystemHealth>();
+                REQUIRE(post_hit != nullptr);
+                CHECK(post_hit->dynamic_systems.count("fuel") == 0);
+                CHECK(post_hit->dynamic_systems.count("radar") == 0);
+                CHECK(post_hit->dynamic_systems.count("engine") == 0);
+                CHECK(post_hit->dynamic_systems.count("flight_control") == 0);
+                CHECK(post_hit->dynamic_systems.count("hydraulic") == 0);
+                expected_post_hit = *post_hit;
+            }
+            const std::string snapshot_str =
+                runtime::contracts::serialize_native_world_state(src_kernel);
+            const std::vector<std::uint8_t> bytes(snapshot_str.begin(), snapshot_str.end());
+            SimulationKernel dst_kernel;
+            dst_kernel.reset(99);
+            REQUIRE(dst_kernel.load_database(resolve_database_path()));
+            REQUIRE(runtime::contracts::restore_native_world_state(dst_kernel, bytes));
+            {
+                auto dst_lease = dst_kernel.acquire_world_lease();
+                int checked_targets = 0;
+                dst_lease.world().each([&](flecs::entity, const SystemHealth &dst_h) {
+                    ++checked_targets;
+                    for (std::size_t idx = 0; idx < kSubsystemSlotCount; ++idx) {
+                        const auto slot = static_cast<SubsystemSlot>(idx);
+                        CHECK(dst_h.has_slot(slot) == expected_post_hit.has_slot(slot));
+                        if (expected_post_hit.has_slot(slot)) {
+                            CHECK(dst_h.get_slot_health(slot) ==
+                                  doctest::Approx(expected_post_hit.get_slot_health(slot)));
+                        }
+                    }
+                    CHECK(dst_h.dynamic_systems == expected_post_hit.dynamic_systems);
+                    CHECK(dst_h.dynamic_systems.count("fuel") == 0);
+                    CHECK(dst_h.dynamic_systems.count("radar") == 0);
+                    CHECK(dst_h.dynamic_systems.count("engine") == 0);
+                });
+                CHECK(checked_targets == 1);
+            }
+        }
 
         ComponentDamageState comp{};
         comp.component_integrity["engine_core"] = 0.45;
