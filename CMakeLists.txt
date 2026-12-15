@@ -489,6 +489,7 @@ target_include_directories(ef_core PUBLIC
 # resolve after ef_core on a single-pass link line.  CMake derives that order
 # from this dependency edge automatically for every downstream consumer.
 target_link_libraries(ef_core PUBLIC
+    EchelonForge::kernel
     ef_composition
     ef_content
     ef_runtime_authority_contracts

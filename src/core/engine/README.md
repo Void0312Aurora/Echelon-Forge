@@ -50,3 +50,8 @@ surface when they only need command/tasking writes or command/tasking reads.
 ## Dependency Direction
 
 This layer may depend on `systems/`, `models/`, `components/`, `content/`, and `core/interfaces`. It does not depend on `runtime/facade` or `interfaces/python`.
+
+Executable graph and observed topology identity use the neutral
+`echelon_forge/kernel/hash.h` byte-hash leaf directly. Their payload selection and
+encoding remain engine-owned; this edge does not grant direct kernel lifecycle
+or structural JSON ownership.

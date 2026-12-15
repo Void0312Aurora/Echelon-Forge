@@ -118,10 +118,6 @@ struct ProjectionValidationResult {
     std::vector<ProjectionValidationIssue> issues;
 };
 
-// Shared native identity primitive for versioned canonical JSON artifacts.
-// Callers must pass the exact canonical UTF-8 bytes defined by the contract.
-[[nodiscard]] std::string canonical_sha256_hex(std::string_view canonical_bytes);
-
 // Native revalidation boundary for the producer-neutral P2-C0 projection.
 // The function is deliberately JSON-facing: it verifies the exact canonical
 // bytes and identity fields before any P1-B lowering or provider construction.

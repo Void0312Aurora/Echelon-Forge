@@ -16,6 +16,7 @@ full ground runtime maturity.
 - Pure C++ computational logic for replaceable models.
 - Helpers that depend only on component data and contracts from `core/interfaces`.
 - Unit-factory capability evidence for typed setup, including naval and early ground-aware metadata.
+- The neutral `echelon_forge/kernel/hash.h` byte-hash leaf for exact reference-parameter and package identities; domain encoding/admission stays model-owned, without kernel lifecycle or structural JSON dependencies.
 
 ## Forbidden
 

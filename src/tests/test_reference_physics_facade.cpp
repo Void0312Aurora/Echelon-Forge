@@ -7,7 +7,7 @@
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 #include "runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
 #include "runtime/contracts/mechanisms/reference_physics.v1.generated.h"
-#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "echelon_forge/kernel/hash.h"
 #include "runtime/facade/runtime_facade.h"
 
 #include <nlohmann/json.hpp>
@@ -49,12 +49,13 @@ TypedPlatformSpawnRequest drag_request(std::uint64_t world_index, double drag = 
     binding.parameter_overrides_json =
         Json{{"linear_drag_force", {{"drag_coefficient_kg_per_s", drag}}}}.dump();
     binding.parameter_overrides_sha256 =
-        runtime::projection_contracts::canonical_sha256_hex(binding.parameter_overrides_json);
-    binding.identity_digest = runtime::projection_contracts::canonical_sha256_hex(Json{
+        echelon_forge::kernel::sha256_hex(binding.parameter_overrides_json);
+    binding.identity_digest = echelon_forge::kernel::sha256_hex(Json{
         {"binding_id", binding.binding_id},
         {"graph_id", binding.graph_id},
         {"graph_identity_digest", binding.graph_identity_digest},
-        {"parameter_overrides_sha256", binding.parameter_overrides_sha256}}.dump());
+        {"parameter_overrides_sha256",
+         binding.parameter_overrides_sha256}}.dump());
     plan.mechanism_bindings = {std::move(binding)};
     auto &bundle = request.capability_bundle;
     bundle.bundle_id = plan.capability_bundle_id;

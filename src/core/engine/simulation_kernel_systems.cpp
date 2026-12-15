@@ -38,7 +38,7 @@
 #include "systems/domains/naval/naval_logistics_system.h"
 #include "systems/system_contribution_registry.h"
 #include "runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
-#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -107,7 +107,7 @@ std::string SimulationKernel::executable_composition_graph_sha256() const {
         {"stage_contract_version",
          runtime::composition_evidence_contracts::generated::kStageContractVersion},
     };
-    return runtime::projection_contracts::canonical_sha256_hex(payload.dump());
+    return echelon_forge::kernel::sha256_hex(payload.dump());
 }
 
 std::string SimulationKernel::realized_cpu_scheduler_topology_json() const {
@@ -181,7 +181,7 @@ std::string SimulationKernel::realized_cpu_scheduler_topology_json() const {
                            {"nodes", std::move(nodes)},
                            {"pipeline_candidate_order", std::move(candidates)}};
     return Json({{"topology", topology},
-                 {"sha256", runtime::projection_contracts::canonical_sha256_hex(topology.dump())},
+                 {"sha256", echelon_forge::kernel::sha256_hex(topology.dump())},
                  {"active_pipeline_order", std::move(active)}})
         .dump();
 }
