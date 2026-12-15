@@ -1141,7 +1141,7 @@ bool decode_component_damage(const nlohmann::json &encoded, ComponentDamageState
     } catch (const nlohmann::json::exception &) {
         return false;
     }
-    candidate.sync_subsystem_slots();
+    recompute_component_damage_aggregates(candidate);
     *damage = std::move(candidate);
     return true;
 }

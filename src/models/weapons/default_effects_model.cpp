@@ -165,6 +165,9 @@ class DefaultEffectsModel : public IEffectsModel {
                 scratch, *hitboxes, structured_air_target, missile, warhead_projection, local_imp,
                 missile_axis_body, warhead_orientation_frame, closure_mps, sys_health,
                 resolve_system_severity, apply_system_effect);
+            if (component_damage && !component_damage->subsystem_aggregates.valid) {
+                recompute_component_damage_aggregates(*component_damage);
+            }
             if (resolve_default_effects_domain_platform_consequences(
                     domain_target, scratch, target_entity, missile, hitboxes, local_imp,
                     closure_mps, severity, warhead_effects, platform_damage,

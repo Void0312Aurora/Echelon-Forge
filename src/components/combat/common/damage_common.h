@@ -399,6 +399,33 @@ struct SystemHealth {
     }
 };
 
+enum class ComponentDamageAggregateSlot : std::uint8_t {
+    FlightControl = 0,
+    RollControl,
+    PitchControl,
+    YawControl,
+    Hydraulic,
+    Avionics,
+    CommandNavigation,
+    Propulsion,
+    FuelSystem,
+    Structure,
+    FireSuppression,
+    FireSuppressionNamed,
+    Crew,
+    Count,
+};
+
+inline constexpr std::size_t kComponentDamageAggregateSlotCount =
+    static_cast<std::size_t>(ComponentDamageAggregateSlot::Count);
+
+constexpr std::array<double, kComponentDamageAggregateSlotCount>
+make_component_damage_aggregate_array(double initial_value) {
+    std::array<double, kComponentDamageAggregateSlotCount> values{};
+    values.fill(initial_value);
+    return values;
+}
+
 struct ComponentDamageState {
     std::string structural_topology_profile{kDefaultStructuralTopologyProfile};
     std::unordered_map<std::string, double> component_integrity;
@@ -424,36 +451,49 @@ struct ComponentDamageState {
     };
     std::vector<PendingDependencyEffect> pending_dependency_effects;
     bool has_fire_suppression_components = false;
-    // Fixed enum-indexed minimum integrity summary per standard subsystem (#427).
-    std::array<double, kSubsystemSlotCount> slot_min_integrity = make_subsystem_slot_array(1.0);
-    std::array<bool, kSubsystemSlotCount> slot_present = {};
 
-    void sync_subsystem_slots() {
-        slot_min_integrity = make_subsystem_slot_array(1.0);
-        slot_present.fill(false);
-        for (const auto &[component_key, integrity] : component_integrity) {
-            const auto sys_it = component_system.find(component_key);
-            if (sys_it == component_system.end()) {
-                continue;
-            }
-            const SubsystemSlot slot = subsystem_slot_from_name(sys_it->second);
-            if (slot != SubsystemSlot::Count) {
-                const std::size_t idx = static_cast<std::size_t>(slot);
-                const double clamped = std::clamp(integrity, 0.0, 1.0);
-                slot_min_integrity[idx] =
-                    slot_present[idx] ? std::min(slot_min_integrity[idx], clamped) : clamped;
-                slot_present[idx] = true;
-            }
-        }
-    }
+    // Fixed enum-indexed production subsystem-health aggregate channels (#427).
+    // Populated by compute/recompute_component_damage_aggregates from the
+    // dynamic physical component topology and redundancy-group availability, and
+    // consumed directly in O(1) by aircraft damage derivation on every tick.
+    struct AggregateSummary {
+        std::array<double, kComponentDamageAggregateSlotCount> availability =
+            make_component_damage_aggregate_array(1.0);
+        std::array<bool, kComponentDamageAggregateSlotCount> present = {};
+        bool valid = false;
 
-    double get_slot_min_integrity(SubsystemSlot slot, double fallback = 1.0) const {
-        const std::size_t idx = static_cast<std::size_t>(slot);
-        if (idx >= kSubsystemSlotCount || !slot_present[idx]) {
-            return fallback;
+        void reset() {
+            availability = make_component_damage_aggregate_array(1.0);
+            present.fill(false);
+            valid = false;
         }
-        return slot_min_integrity[idx];
-    }
+
+        void record(ComponentDamageAggregateSlot slot, double value) {
+            const std::size_t idx = static_cast<std::size_t>(slot);
+            if (idx >= kComponentDamageAggregateSlotCount) {
+                return;
+            }
+            const double clamped = std::clamp(value, 0.0, 1.0);
+            availability[idx] = present[idx] ? std::min(availability[idx], clamped) : clamped;
+            present[idx] = true;
+        }
+
+        bool has(ComponentDamageAggregateSlot slot) const {
+            const std::size_t idx = static_cast<std::size_t>(slot);
+            return idx < kComponentDamageAggregateSlotCount && present[idx];
+        }
+
+        double get(ComponentDamageAggregateSlot slot, double fallback = 1.0) const {
+            const std::size_t idx = static_cast<std::size_t>(slot);
+            if (idx >= kComponentDamageAggregateSlotCount || !present[idx]) {
+                return fallback;
+            }
+            return availability[idx];
+        }
+    };
+    AggregateSummary subsystem_aggregates;
+
+    void invalidate_aggregates() { subsystem_aggregates.valid = false; }
 };
 
 enum class PlatformLossState : int {

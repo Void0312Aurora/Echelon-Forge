@@ -265,17 +265,27 @@ inline double damage_component_axis_availability(double availability, double axi
                       0.0, 1.0);
 }
 
-inline void
-derive_aircraft_damage_from_component_state(const ComponentDamageState &component_damage,
-                                            AircraftDamageState &aircraft_damage) {
+inline ComponentDamageState::AggregateSummary
+compute_component_damage_aggregates(const ComponentDamageState &component_damage) {
+    ComponentDamageState::AggregateSummary summary{};
     for (const auto &[component_key, integrity] : component_damage.component_integrity) {
+        const auto group_it = component_damage.component_redundancy_group.find(component_key);
+        const bool has_group = group_it != component_damage.component_redundancy_group.end();
+        if (component_damage.has_fire_suppression_components) {
+            const bool in_fire_suppression_group =
+                has_group && damage_dependency_system_is_fire_suppression(group_it->second);
+            if (!in_fire_suppression_group &&
+                damage_dependency_system_is_fire_suppression(component_key)) {
+                summary.record(ComponentDamageAggregateSlot::FireSuppressionNamed, integrity);
+            }
+        }
+
         const auto system_it = component_damage.component_system.find(component_key);
         if (system_it == component_damage.component_system.end() || system_it->second.empty()) {
             continue;
         }
         double availability = std::clamp(integrity, 0.0, 1.0);
-        const auto group_it = component_damage.component_redundancy_group.find(component_key);
-        if (group_it != component_damage.component_redundancy_group.end()) {
+        if (has_group) {
             const auto availability_it =
                 component_damage.redundancy_group_availability.find(group_it->second);
             if (availability_it != component_damage.redundancy_group_availability.end()) {
@@ -285,8 +295,7 @@ derive_aircraft_damage_from_component_state(const ComponentDamageState &componen
 
         const std::string &system = system_it->second;
         if (damage_dependency_system_is_air_control_surface(system)) {
-            aircraft_damage.flight_control_integrity =
-                std::min(aircraft_damage.flight_control_integrity, availability);
+            summary.record(ComponentDamageAggregateSlot::FlightControl, availability);
             const bool side_specific =
                 damage_dependency_system_name_matches(component_key, "left") ||
                 damage_dependency_system_name_matches(component_key, "right");
@@ -345,65 +354,152 @@ derive_aircraft_damage_from_component_state(const ComponentDamageState &componen
                 yaw_weight = std::max(yaw_weight, 1.0);
             }
             if (roll_weight > 0.0) {
-                aircraft_damage.roll_control_integrity =
-                    std::min(aircraft_damage.roll_control_integrity,
-                             damage_component_axis_availability(availability, roll_weight));
+                summary.record(ComponentDamageAggregateSlot::RollControl,
+                               damage_component_axis_availability(availability, roll_weight));
             }
             if (pitch_weight > 0.0) {
-                aircraft_damage.pitch_control_integrity =
-                    std::min(aircraft_damage.pitch_control_integrity,
-                             damage_component_axis_availability(availability, pitch_weight));
+                summary.record(ComponentDamageAggregateSlot::PitchControl,
+                               damage_component_axis_availability(availability, pitch_weight));
             }
             if (yaw_weight > 0.0) {
-                aircraft_damage.yaw_control_integrity =
-                    std::min(aircraft_damage.yaw_control_integrity,
-                             damage_component_axis_availability(availability, yaw_weight));
+                summary.record(ComponentDamageAggregateSlot::YawControl,
+                               damage_component_axis_availability(availability, yaw_weight));
             }
             if (damage_dependency_system_name_matches(system, "hydraulic")) {
-                aircraft_damage.hydraulic_integrity =
-                    std::min(aircraft_damage.hydraulic_integrity, availability);
-                aircraft_damage.hydraulic_pressure_availability =
-                    std::min(aircraft_damage.hydraulic_pressure_availability, availability);
+                summary.record(ComponentDamageAggregateSlot::Hydraulic, availability);
             }
         }
         if (damage_dependency_system_is_air_sensor(system) ||
             damage_dependency_system_name_matches(system, "avionics") ||
             damage_dependency_system_name_matches(system, "data_link")) {
-            aircraft_damage.avionics_integrity =
-                std::min(aircraft_damage.avionics_integrity, availability);
+            summary.record(ComponentDamageAggregateSlot::Avionics, availability);
         }
         if (damage_dependency_system_name_matches(system, "command") ||
             damage_dependency_system_name_matches(system, "navigation")) {
-            aircraft_damage.command_navigation_integrity =
-                std::min(aircraft_damage.command_navigation_integrity, availability);
-            aircraft_damage.avionics_integrity =
-                std::min(aircraft_damage.avionics_integrity, availability);
+            summary.record(ComponentDamageAggregateSlot::CommandNavigation, availability);
+            summary.record(ComponentDamageAggregateSlot::Avionics, availability);
         }
         if (damage_dependency_system_is_air_propulsion(system)) {
-            aircraft_damage.propulsion_integrity =
-                std::min(aircraft_damage.propulsion_integrity, availability);
+            summary.record(ComponentDamageAggregateSlot::Propulsion, availability);
         }
         if (damage_dependency_system_is_air_fuel(system)) {
-            aircraft_damage.fuel_system_integrity =
-                std::min(aircraft_damage.fuel_system_integrity, availability);
+            summary.record(ComponentDamageAggregateSlot::FuelSystem, availability);
         }
         if (damage_dependency_system_is_air_structure(system)) {
-            aircraft_damage.structural_integrity =
-                std::min(aircraft_damage.structural_integrity, availability);
+            summary.record(ComponentDamageAggregateSlot::Structure, availability);
         }
         if (damage_dependency_system_is_fire_suppression(system)) {
-            aircraft_damage.fire_suppression_integrity =
-                std::min(aircraft_damage.fire_suppression_integrity, availability);
+            summary.record(ComponentDamageAggregateSlot::FireSuppression, availability);
         }
         if (damage_dependency_system_name_matches(system, "cockpit") ||
             damage_dependency_system_name_matches(system, "pilot") ||
             damage_dependency_system_name_matches(system, "crew")) {
-            aircraft_damage.crew_effectiveness =
-                std::min(aircraft_damage.crew_effectiveness, availability);
-            aircraft_damage.pilot_effectiveness =
-                std::min(aircraft_damage.pilot_effectiveness, availability);
+            summary.record(ComponentDamageAggregateSlot::Crew, availability);
         }
     }
+    if (component_damage.has_fire_suppression_components) {
+        for (const auto &[group_key, availability] :
+             component_damage.redundancy_group_availability) {
+            if (damage_dependency_system_is_fire_suppression(group_key)) {
+                summary.record(ComponentDamageAggregateSlot::FireSuppressionNamed, availability);
+            }
+        }
+    }
+    summary.valid = true;
+    return summary;
+}
+
+inline void recompute_component_damage_aggregates(ComponentDamageState &component_damage) {
+    component_damage.subsystem_aggregates = compute_component_damage_aggregates(component_damage);
+}
+
+inline void apply_component_damage_aggregates_to_aircraft(
+    const ComponentDamageState::AggregateSummary &aggregates,
+    AircraftDamageState &aircraft_damage) {
+    if (aggregates.has(ComponentDamageAggregateSlot::FlightControl)) {
+        aircraft_damage.flight_control_integrity =
+            std::min(aircraft_damage.flight_control_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::FlightControl));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::RollControl)) {
+        aircraft_damage.roll_control_integrity =
+            std::min(aircraft_damage.roll_control_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::RollControl));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::PitchControl)) {
+        aircraft_damage.pitch_control_integrity =
+            std::min(aircraft_damage.pitch_control_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::PitchControl));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::YawControl)) {
+        aircraft_damage.yaw_control_integrity =
+            std::min(aircraft_damage.yaw_control_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::YawControl));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::Hydraulic)) {
+        const double hydraulic = aggregates.get(ComponentDamageAggregateSlot::Hydraulic);
+        aircraft_damage.hydraulic_integrity =
+            std::min(aircraft_damage.hydraulic_integrity, hydraulic);
+        aircraft_damage.hydraulic_pressure_availability =
+            std::min(aircraft_damage.hydraulic_pressure_availability, hydraulic);
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::Avionics)) {
+        aircraft_damage.avionics_integrity =
+            std::min(aircraft_damage.avionics_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::Avionics));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::CommandNavigation)) {
+        aircraft_damage.command_navigation_integrity =
+            std::min(aircraft_damage.command_navigation_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::CommandNavigation));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::Propulsion)) {
+        aircraft_damage.propulsion_integrity =
+            std::min(aircraft_damage.propulsion_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::Propulsion));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::FuelSystem)) {
+        aircraft_damage.fuel_system_integrity =
+            std::min(aircraft_damage.fuel_system_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::FuelSystem));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::Structure)) {
+        aircraft_damage.structural_integrity =
+            std::min(aircraft_damage.structural_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::Structure));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::FireSuppression)) {
+        aircraft_damage.fire_suppression_integrity =
+            std::min(aircraft_damage.fire_suppression_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::FireSuppression));
+    }
+    if (aggregates.has(ComponentDamageAggregateSlot::Crew)) {
+        const double crew = aggregates.get(ComponentDamageAggregateSlot::Crew);
+        aircraft_damage.crew_effectiveness = std::min(aircraft_damage.crew_effectiveness, crew);
+        aircraft_damage.pilot_effectiveness = std::min(aircraft_damage.pilot_effectiveness, crew);
+    }
+}
+
+inline void derive_aircraft_damage_from_component_state(ComponentDamageState &component_damage,
+                                                        AircraftDamageState &aircraft_damage) {
+    if (!component_damage.subsystem_aggregates.valid) {
+        recompute_component_damage_aggregates(component_damage);
+    }
+    apply_component_damage_aggregates_to_aircraft(component_damage.subsystem_aggregates,
+                                                  aircraft_damage);
+}
+
+inline void
+derive_aircraft_damage_from_component_state(const ComponentDamageState &component_damage,
+                                            AircraftDamageState &aircraft_damage) {
+    if (component_damage.subsystem_aggregates.valid) {
+        apply_component_damage_aggregates_to_aircraft(component_damage.subsystem_aggregates,
+                                                      aircraft_damage);
+        return;
+    }
+    const ComponentDamageState::AggregateSummary summary =
+        compute_component_damage_aggregates(component_damage);
+    apply_component_damage_aggregates_to_aircraft(summary, aircraft_damage);
 }
 
 inline void apply_damage_component_dependency_impulse(const std::string &target_system,

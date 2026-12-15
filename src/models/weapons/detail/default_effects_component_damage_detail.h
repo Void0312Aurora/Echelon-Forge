@@ -860,7 +860,13 @@ ComponentDamageSample apply_component_damage_state(const DamageComponent &compon
 
     component_damage->redundancy_group_availability[group_key] = sample.group_availability;
     component_damage->redundancy_group_failed_count[group_key] = sample.group_failed_count;
-    component_damage->sync_subsystem_slots();
+    if (!component_damage->has_fire_suppression_components &&
+        (damage_dependency_system_is_fire_suppression(component.system) ||
+         damage_dependency_system_is_fire_suppression(component_key) ||
+         damage_dependency_system_is_fire_suppression(group_key))) {
+        component_damage->has_fire_suppression_components = true;
+    }
+    component_damage->invalidate_aggregates();
     if (sys_health && !component.system.empty()) {
         const SubsystemSlot slot = subsystem_slot_from_name(component.system);
         if (slot != SubsystemSlot::Count) {
