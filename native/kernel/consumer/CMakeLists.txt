@@ -44,8 +44,12 @@ if (BUILD_TESTING)
     # executed individually; success would demonstrate a real boundary leak.
     set(_boundary_checker "${CMAKE_CURRENT_BINARY_DIR}/check_boundary_build.cmake")
     file(WRITE "${_boundary_checker}" [=[
+# GNU diagnostics are translated according to the inherited locale. Keep both
+# builds deterministic without changing the caller's environment or weakening
+# the required named header/symbol and failure category below.
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${BUILD_CONFIG}"
+    COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C LANG=C
+        "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${BUILD_CONFIG}"
         --target ef_kernel_consumer
     RESULT_VARIABLE positive_result OUTPUT_VARIABLE positive_output ERROR_VARIABLE positive_error
 )
@@ -53,7 +57,8 @@ if (NOT positive_result EQUAL 0)
     message(FATAL_ERROR "Positive consumer build failed; negative result has no boundary evidence:\n${positive_output}\n${positive_error}")
 endif()
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${BUILD_CONFIG}"
+    COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C LANG=C
+        "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${BUILD_CONFIG}"
         --target "${PROBE_TARGET}"
     RESULT_VARIABLE probe_result OUTPUT_VARIABLE probe_output ERROR_VARIABLE probe_error
 )

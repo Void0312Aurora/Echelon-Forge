@@ -198,7 +198,9 @@ JSON backend header and a missing core-library link. The generated checker first
 requires a successful positive consumer build, then checks the failed probe's
 actual named-header/missing-symbol diagnostic. A generic toolchain error is not
 counted as a passed boundary test. Probe builds are excluded from ordinary builds
-and serialized during CTest; no additional source files need copying.
+and serialized during CTest; no additional source files need copying. The checker
+sets `LC_ALL=C` and `LANG=C` only for its build subprocesses so translated GNU
+diagnostics do not change the required failure-category check.
 
 Independent acceptance records clean configure, compilation, nonempty tests and
 outside-tree consumer execution **separately**, for core-only and JSON-enabled
