@@ -101,19 +101,19 @@ class LeaderRuntimeFacadeMixin:
 
     def flush_kernel_command_sync(self) -> None:
         loader = self.unwrapped.loader
-        try:
-            loader._sync_kernel_mission_command()
-        except (AttributeError, RuntimeError):
-            pass
+        self._kernel_command_sync_dirty = True
+        sync_mission = getattr(loader, "_sync_kernel_mission_command", None)
+        if callable(sync_mission):
+            sync_mission()
         self._bridge.set_state(
             task_order=getattr(loader, "task_order", None),
             leader_intent=getattr(loader, "leader_intent", None),
             pilot_report=getattr(loader, "pilot_report", None),
         )
-        try:
-            self._bridge.sync_to_kernel(loader)
-        except (AttributeError, RuntimeError):
-            pass
+        sync_bridge = getattr(self._bridge, "sync_to_kernel", None)
+        if not callable(sync_bridge):
+            raise RuntimeError("leader command bridge must expose sync_to_kernel(loader)")
+        sync_bridge(loader)
         self._kernel_command_sync_dirty = False
 
     def set_leader_overrides(self, overrides: dict | None) -> None:
@@ -166,10 +166,9 @@ class LeaderRuntimeFacadeMixin:
         total_t0 = time.perf_counter() if collect_step_timing else 0.0
         self._last_exec_obs = obs
         policy_t0 = time.perf_counter() if collect_step_timing else 0.0
-        try:
-            self._exec_runtime.reset_policy_state(obs)
-        except (AttributeError, RuntimeError, TypeError, ValueError):
-            pass
+        reset_policy_state = getattr(self._exec_runtime, "reset_policy_state", None)
+        if callable(reset_policy_state):
+            reset_policy_state(obs)
         policy_reset_ms = (time.perf_counter() - policy_t0) * 1000.0 if collect_step_timing else 0.0
         cache_t0 = time.perf_counter() if collect_step_timing else 0.0
         self._cache_execution_runtime_state()
