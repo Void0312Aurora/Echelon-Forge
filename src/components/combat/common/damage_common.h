@@ -156,7 +156,9 @@ inline const HitboxConfig *resolve_hitbox_config(const EntityT &entity) {
 }
 
 // Fixed enum-indexed subsystem health slots for O(1) zero-allocation hot-path
-// lookups while keeping string names at serialization and diagnostic boundaries.
+// storage and lookups. Standard subsystem names map 1-to-1 to SubsystemSlot;
+// string maps are materialized only at serialization/diagnostic boundaries, and
+// non-standard dynamic subsystem keys live exclusively in `dynamic_systems`.
 enum class SubsystemSlot : std::uint8_t {
     Engine = 0,
     FlightControl = 1,
@@ -164,32 +166,48 @@ enum class SubsystemSlot : std::uint8_t {
     Fuel = 3,
     Avionics = 4,
     Sensor = 5,
-    Weapon = 6,
-    Structure = 7,
-    Crew = 8,
-    FireSuppression = 9,
-    Propulsion = 10,
-    Navigation = 11,
-    Count = 12,
+    Radar = 6,
+    Weapon = 7,
+    Structure = 8,
+    Crew = 9,
+    FireSuppression = 10,
+    Propulsion = 11,
+    Navigation = 12,
+    DataLink = 13,
+    Cockpit = 14,
+    Command = 15,
+    Engineering = 16,
+    Count = 17,
 };
 
 inline constexpr std::size_t kSubsystemSlotCount = static_cast<std::size_t>(SubsystemSlot::Count);
 
+inline constexpr std::array<double, kSubsystemSlotCount> make_subsystem_slot_array(double value) {
+    std::array<double, kSubsystemSlotCount> values{};
+    for (std::size_t i = 0; i < kSubsystemSlotCount; ++i) {
+        values[i] = value;
+    }
+    return values;
+}
+
 inline constexpr SubsystemSlot subsystem_slot_from_name(std::string_view name) {
     if (name == "engine") return SubsystemSlot::Engine;
-    if (name == "flight_control" || name == "control") return SubsystemSlot::FlightControl;
-    if (name == "hydraulic" || name == "hydraulics") return SubsystemSlot::Hydraulic;
-    if (name == "fuel" || name == "fuel_system") return SubsystemSlot::Fuel;
+    if (name == "flight_control") return SubsystemSlot::FlightControl;
+    if (name == "hydraulic") return SubsystemSlot::Hydraulic;
+    if (name == "fuel") return SubsystemSlot::Fuel;
     if (name == "avionics") return SubsystemSlot::Avionics;
-    if (name == "sensor" || name == "radar") return SubsystemSlot::Sensor;
-    if (name == "weapon" || name == "weapons") return SubsystemSlot::Weapon;
-    if (name == "structure" || name == "airframe" || name == "fuselage" || name == "hull") {
-        return SubsystemSlot::Structure;
-    }
-    if (name == "crew" || name == "pilot") return SubsystemSlot::Crew;
+    if (name == "sensor") return SubsystemSlot::Sensor;
+    if (name == "radar") return SubsystemSlot::Radar;
+    if (name == "weapon") return SubsystemSlot::Weapon;
+    if (name == "structure") return SubsystemSlot::Structure;
+    if (name == "crew") return SubsystemSlot::Crew;
     if (name == "fire_suppression") return SubsystemSlot::FireSuppression;
     if (name == "propulsion") return SubsystemSlot::Propulsion;
     if (name == "navigation") return SubsystemSlot::Navigation;
+    if (name == "data_link") return SubsystemSlot::DataLink;
+    if (name == "cockpit") return SubsystemSlot::Cockpit;
+    if (name == "command") return SubsystemSlot::Command;
+    if (name == "engineering") return SubsystemSlot::Engineering;
     return SubsystemSlot::Count;
 }
 
@@ -207,6 +225,8 @@ inline constexpr std::string_view subsystem_slot_name(SubsystemSlot slot) {
         return "avionics";
     case SubsystemSlot::Sensor:
         return "sensor";
+    case SubsystemSlot::Radar:
+        return "radar";
     case SubsystemSlot::Weapon:
         return "weapon";
     case SubsystemSlot::Structure:
@@ -219,6 +239,14 @@ inline constexpr std::string_view subsystem_slot_name(SubsystemSlot slot) {
         return "propulsion";
     case SubsystemSlot::Navigation:
         return "navigation";
+    case SubsystemSlot::DataLink:
+        return "data_link";
+    case SubsystemSlot::Cockpit:
+        return "cockpit";
+    case SubsystemSlot::Command:
+        return "command";
+    case SubsystemSlot::Engineering:
+        return "engineering";
     case SubsystemSlot::Count:
         break;
     }
@@ -226,12 +254,13 @@ inline constexpr std::string_view subsystem_slot_name(SubsystemSlot slot) {
 }
 
 struct SystemHealth {
-    std::unordered_map<std::string, double> systems;
-    // Fixed enum-indexed hot-path mirror for standard subsystems (#427).
-    std::array<double, kSubsystemSlotCount> slot_health = {
-        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-    };
+    // Single authoritative fixed enum-indexed storage for all standard subsystems (#427).
+    std::array<double, kSubsystemSlotCount> slot_health = make_subsystem_slot_array(1.0);
     std::array<bool, kSubsystemSlotCount> slot_present = {};
+    // Sparse dynamic-key overflow strictly for non-standard platform-specific
+    // subsystem keys (`subsystem_slot_from_name(key) == SubsystemSlot::Count`).
+    // Standard SubsystemSlot entries are NEVER duplicated in this map.
+    std::unordered_map<std::string, double> dynamic_systems;
 
     bool has_slot(SubsystemSlot slot) const {
         const std::size_t idx = static_cast<std::size_t>(slot);
@@ -255,46 +284,118 @@ struct SystemHealth {
         slot_present[idx] = true;
     }
 
-    void sync_slots_from_map() {
-        slot_health.fill(1.0);
-        slot_present.fill(false);
-        for (const auto &[name, value] : systems) {
-            const SubsystemSlot slot = subsystem_slot_from_name(name);
-            if (slot != SubsystemSlot::Count) {
-                const std::size_t idx = static_cast<std::size_t>(slot);
-                slot_health[idx] = slot_present[idx] ? std::min(slot_health[idx], value) : value;
-                slot_present[idx] = true;
-            }
+    double lower_slot_health(SubsystemSlot slot, double upper_bound) {
+        const std::size_t idx = static_cast<std::size_t>(slot);
+        if (idx >= kSubsystemSlotCount) {
+            return upper_bound;
         }
+        const double current = slot_present[idx] ? slot_health[idx] : 0.0;
+        slot_health[idx] = std::min(current, upper_bound);
+        slot_present[idx] = true;
+        return slot_health[idx];
+    }
+
+    double apply_slot_damage(SubsystemSlot slot, double damage_delta) {
+        const std::size_t idx = static_cast<std::size_t>(slot);
+        if (idx >= kSubsystemSlotCount) {
+            return 0.0;
+        }
+        const double current = slot_present[idx] ? slot_health[idx] : 0.0;
+        slot_health[idx] = std::max(0.0, current - damage_delta);
+        slot_present[idx] = true;
+        return slot_health[idx];
+    }
+
+    bool has_dynamic_system(std::string_view name) const {
+        return dynamic_systems.find(std::string(name)) != dynamic_systems.end();
+    }
+
+    double get_dynamic_system_health(std::string_view name, double fallback = 1.0) const {
+        const auto it = dynamic_systems.find(std::string(name));
+        return it == dynamic_systems.end() ? fallback : it->second;
+    }
+
+    void set_dynamic_system_health(std::string_view name, double value) {
+        dynamic_systems[std::string(name)] = value;
+    }
+
+    double lower_dynamic_system_health(std::string_view name, double upper_bound) {
+        auto &entry = dynamic_systems[std::string(name)];
+        entry = std::min(entry, upper_bound);
+        return entry;
+    }
+
+    double apply_dynamic_system_damage(std::string_view name, double damage_delta) {
+        auto &entry = dynamic_systems[std::string(name)];
+        entry = std::max(0.0, entry - damage_delta);
+        return entry;
+    }
+
+    bool has_system(std::string_view name) const {
+        const SubsystemSlot slot = subsystem_slot_from_name(name);
+        if (slot != SubsystemSlot::Count) {
+            return has_slot(slot);
+        }
+        return has_dynamic_system(name);
     }
 
     void set_system_health(std::string_view name, double value) {
-        systems[std::string(name)] = value;
         const SubsystemSlot slot = subsystem_slot_from_name(name);
         if (slot != SubsystemSlot::Count) {
             set_slot_health(slot, value);
+            return;
         }
+        set_dynamic_system_health(name, value);
     }
 
     double lower_system_health(std::string_view name, double upper_bound) {
-        auto &entry = systems[std::string(name)];
-        entry = std::min(entry, upper_bound);
         const SubsystemSlot slot = subsystem_slot_from_name(name);
         if (slot != SubsystemSlot::Count) {
-            const std::size_t idx = static_cast<std::size_t>(slot);
-            slot_health[idx] = slot_present[idx] ? std::min(slot_health[idx], entry) : entry;
-            slot_present[idx] = true;
+            return lower_slot_health(slot, upper_bound);
         }
-        return entry;
+        return lower_dynamic_system_health(name, upper_bound);
+    }
+
+    double apply_system_damage(std::string_view name, double damage_delta) {
+        const SubsystemSlot slot = subsystem_slot_from_name(name);
+        if (slot != SubsystemSlot::Count) {
+            return apply_slot_damage(slot, damage_delta);
+        }
+        return apply_dynamic_system_damage(name, damage_delta);
     }
 
     double get_system_health(std::string_view name, double fallback = 1.0) const {
         const SubsystemSlot slot = subsystem_slot_from_name(name);
-        if (slot != SubsystemSlot::Count && has_slot(slot)) {
-            return slot_health[static_cast<std::size_t>(slot)];
+        if (slot != SubsystemSlot::Count) {
+            return get_slot_health(slot, fallback);
         }
-        const auto it = systems.find(std::string(name));
-        return it == systems.end() ? fallback : it->second;
+        return get_dynamic_system_health(name, fallback);
+    }
+
+    void clear() {
+        slot_health = make_subsystem_slot_array(1.0);
+        slot_present.fill(false);
+        dynamic_systems.clear();
+    }
+
+    // Serialization / diagnostic boundary projection: materializes standard slots
+    // plus dynamic keys into a single map without retaining duplicate live state.
+    std::unordered_map<std::string, double> to_systems_map() const {
+        std::unordered_map<std::string, double> out = dynamic_systems;
+        for (std::size_t idx = 0; idx < kSubsystemSlotCount; ++idx) {
+            if (slot_present[idx]) {
+                out.emplace(std::string(subsystem_slot_name(static_cast<SubsystemSlot>(idx))),
+                            slot_health[idx]);
+            }
+        }
+        return out;
+    }
+
+    void assign_from_systems_map(const std::unordered_map<std::string, double> &entries) {
+        clear();
+        for (const auto &[name, value] : entries) {
+            set_system_health(name, value);
+        }
     }
 };
 
@@ -324,13 +425,11 @@ struct ComponentDamageState {
     std::vector<PendingDependencyEffect> pending_dependency_effects;
     bool has_fire_suppression_components = false;
     // Fixed enum-indexed minimum integrity summary per standard subsystem (#427).
-    std::array<double, kSubsystemSlotCount> slot_min_integrity = {
-        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-    };
+    std::array<double, kSubsystemSlotCount> slot_min_integrity = make_subsystem_slot_array(1.0);
     std::array<bool, kSubsystemSlotCount> slot_present = {};
 
     void sync_subsystem_slots() {
-        slot_min_integrity.fill(1.0);
+        slot_min_integrity = make_subsystem_slot_array(1.0);
         slot_present.fill(false);
         for (const auto &[component_key, integrity] : component_integrity) {
             const auto sys_it = component_system.find(component_key);

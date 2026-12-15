@@ -431,7 +431,12 @@ inline void apply_damage_component_dependency_impulse(const std::string &target_
     }
 
     if (sys_health) {
-        (void)sys_health->lower_system_health(target_system, bounded_availability);
+        const SubsystemSlot slot = subsystem_slot_from_name(target_system);
+        if (slot != SubsystemSlot::Count) {
+            (void)sys_health->lower_slot_health(slot, bounded_availability);
+        } else {
+            (void)sys_health->lower_dynamic_system_health(target_system, bounded_availability);
+        }
     }
 
     if (aircraft_damage) {

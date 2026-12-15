@@ -1821,20 +1821,19 @@ class DefaultUnitFactory : public IUnitFactory {
             SystemHealth initial_health;
             for (const auto &hb : shared_hitboxes->hitboxes) {
                 for (const auto &sys_name : hb.protected_systems) {
-                    initial_health.systems[sys_name] = 1.0;
+                    initial_health.set_system_health(sys_name, 1.0);
                 }
                 for (const auto &component : hb.components) {
                     if (!component.system.empty()) {
-                        initial_health.systems[component.system] = 1.0;
+                        initial_health.set_system_health(component.system, 1.0);
                     }
                     for (const auto &dependency : component.dependencies) {
                         if (!dependency.system.empty()) {
-                            initial_health.systems[dependency.system] = 1.0;
+                            initial_health.set_system_health(dependency.system, 1.0);
                         }
                     }
                 }
             }
-            initial_health.sync_slots_from_map();
             e.set<SystemHealth>(initial_health);
             ComponentDamageState component_damage;
             component_damage.structural_topology_profile =
@@ -1877,10 +1876,9 @@ class DefaultUnitFactory : public IUnitFactory {
             SystemHealth initial_health;
             for (const auto &hb : shared_hitboxes->hitboxes) {
                 for (const auto &sys_name : hb.protected_systems) {
-                    initial_health.systems[sys_name] = 1.0;
+                    initial_health.set_system_health(sys_name, 1.0);
                 }
             }
-            initial_health.sync_slots_from_map();
             e.set<SystemHealth>(initial_health);
             e.set<PlatformDamageState>({});
             initialize_spawn_structured_domain_damage_state(e, def.type,
@@ -1891,7 +1889,7 @@ class DefaultUnitFactory : public IUnitFactory {
             e.set<HitboxConfigRef>({def.name, resolve_shared_hitbox_config(def)});
 
             SystemHealth initial_health;
-            initial_health.set_system_health("structure", 1.0);
+            initial_health.set_slot_health(SubsystemSlot::Structure, 1.0);
             e.set<SystemHealth>(initial_health);
             e.set<PlatformDamageState>({});
             initialize_spawn_structured_domain_damage_state(e, def.type,
