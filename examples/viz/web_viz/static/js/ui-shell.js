@@ -31,13 +31,10 @@ import { refreshAutoLayout } from './layout.js';
 import { requestTacticalDraw } from './tactical-map.js';
 import { renderer, controls, frameFocusedUnitIn3D } from './scene3d.js';
 import { saveUiPrefs } from './storage.js';
+import { isStowedInventoryUnit, projectUnitForPerspective } from './selectors.js';
+import { normalizeUnitSummary, UNAVAILABLE_TEXT } from './presentation.js';
 
-export function isStowedInventoryUnit(uData) {
-    if (!uData) return false;
-    if (Number(uData.id) < 0) return true;
-    const name = String(uData.name || '');
-    return name.includes('__stowed_') || name.endsWith('_stowed_aircraft');
-}
+export { isStowedInventoryUnit };
 
 function shortBasename(rawPath) {
     const text = String(rawPath || '').trim();
@@ -607,9 +604,15 @@ export function renderUnitList() {
 export function setFocus(id) {
     vizState.focusedId = id;
     vizState.chaseTargetPrev = null;
-    const focused = vizState.units.get(id);
+    const focused = vizState.units.get(id) || vizState.unitSamples.get(id);
     if (focused?.data) {
-        updateFocusedTelemetry(focused.data);
+        const state = vizState.lastTacticalState;
+        const projected = state
+            ? projectUnitForPerspective(focused.data, state, vizState.spectator.perspective)
+            : null;
+        updateFocusedTelemetry(projected || focused.data, {
+            capabilities: state?.source_capabilities || null,
+        });
     }
     if (vizState.presentationMode === '3D') {
         frameFocusedUnitIn3D();
@@ -640,49 +643,43 @@ export function updateSimTimeDisplay(simTime) {
     dom.telemetryTime.innerText = simTime.toFixed(2) + " s";
 }
 
-export function updateFocusedTelemetry(uData) {
-    const nameText = String(uData.name || uData.id);
-    const altVal = Number(uData.z || 0);
-    const ias = Number.isFinite(uData.ias) ? uData.ias : (uData.speed || 0);
-    const gs = Number.isFinite(uData.speed) ? uData.speed : 0;
-    const hdgVal = Number(uData.heading || 0);
-    dom.telemetryName.innerText = nameText;
-    dom.telemetryName.title = nameText;
-    dom.telemetryAlt.innerText = altVal.toFixed(0) + " m";
-    dom.telemetrySpd.innerText = `${ias.toFixed(1)} / ${gs.toFixed(1)} m/s`;
-    dom.telemetryHdg.innerText = `${String(Math.round(((hdgVal % 360) + 360) % 360)).padStart(3, '0')}°`;
-    dom.telemetryPitch.innerText = (uData.pitch || 0).toFixed(1);
-    dom.telemetryRoll.innerText = (uData.roll || 0).toFixed(1);
+export function updateFocusedTelemetry(uData, options = {}) {
+    const summary = normalizeUnitSummary(uData, {
+        isObservedContact: Boolean(options.isObservedContact || uData?.isObservedContact),
+        capabilities: options.capabilities ?? vizState.lastTacticalState?.source_capabilities ?? null,
+    });
+    dom.telemetryName.innerText = summary.nameText;
+    dom.telemetryName.title = summary.nameText;
+    dom.telemetryAlt.innerText = summary.altText;
+    dom.telemetrySpd.innerText = summary.spdText;
+    dom.telemetryHdg.innerText = summary.hdgText;
+    dom.telemetryPitch.innerText = summary.pitchText;
+    dom.telemetryRoll.innerText = summary.rollText;
     if (dom.telemetryCombat) {
-        const hp = Number.isFinite(uData.hp) ? `${Math.round(uData.hp)}%` : '--';
-        const ammo = Number.isFinite(uData.ammo) && uData.ammo >= 0 ? `${uData.ammo}` : '--';
-        dom.telemetryCombat.innerText = `${hp} / ${ammo}`;
+        dom.telemetryCombat.innerText = summary.combatText;
     }
     if (dom.telemetryEw) {
-        const ecm = uData.jammer_active ? 'ECM' : 'OFF';
-        const rwr = uData.rwr_active ? 'WARN' : 'CLR';
-        const chf = Number.isFinite(uData.chaff) && uData.chaff >= 0 ? ` · C${uData.chaff}` : '';
-        dom.telemetryEw.innerText = `${ecm} · ${rwr}${chf}`;
+        dom.telemetryEw.innerText = summary.ewText;
     }
     if (dom.hud3dName && dom.hud3dMetrics) {
-        dom.hud3dName.innerText = nameText;
-        dom.hud3dMetrics.innerText = `HDG ${String(Math.round(((hdgVal % 360) + 360) % 360)).padStart(3, '0')}° · SPD ${gs.toFixed(1)} m/s · ALT ${altVal.toFixed(0)} m`;
+        dom.hud3dName.innerText = summary.nameText;
+        dom.hud3dMetrics.innerText = summary.hudMetricsText;
     }
     updateHud3dChipVisibility();
 }
 
 export function resetTelemetryDisplay() {
     dom.telemetryTime.innerText = '0.00 s';
-    dom.telemetryName.innerText = '--';
-    dom.telemetryAlt.innerText = '0.0 m';
-    dom.telemetrySpd.innerText = '0.0 / 0.0 m/s';
-    dom.telemetryHdg.innerText = '000°';
-    dom.telemetryPitch.innerText = '0.0';
-    dom.telemetryRoll.innerText = '0.0';
-    if (dom.telemetryCombat) dom.telemetryCombat.innerText = '--';
-    if (dom.telemetryEw) dom.telemetryEw.innerText = '--';
-    if (dom.hud3dName) dom.hud3dName.innerText = '--';
-    if (dom.hud3dMetrics) dom.hud3dMetrics.innerText = '--';
+    dom.telemetryName.innerText = UNAVAILABLE_TEXT;
+    dom.telemetryAlt.innerText = UNAVAILABLE_TEXT;
+    dom.telemetrySpd.innerText = UNAVAILABLE_TEXT;
+    dom.telemetryHdg.innerText = UNAVAILABLE_TEXT;
+    dom.telemetryPitch.innerText = UNAVAILABLE_TEXT;
+    dom.telemetryRoll.innerText = UNAVAILABLE_TEXT;
+    if (dom.telemetryCombat) dom.telemetryCombat.innerText = UNAVAILABLE_TEXT;
+    if (dom.telemetryEw) dom.telemetryEw.innerText = UNAVAILABLE_TEXT;
+    if (dom.hud3dName) dom.hud3dName.innerText = UNAVAILABLE_TEXT;
+    if (dom.hud3dMetrics) dom.hud3dMetrics.innerText = UNAVAILABLE_TEXT;
     updateHud3dChipVisibility();
 }
 

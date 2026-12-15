@@ -7,7 +7,7 @@ import { dom } from './dom.js';
 import { vizState } from './store.js';
 import { tacticalSymbology, tacticalAffiliationStyle } from './symbology.js';
 import { i18n, formatTacticalScaleText } from './i18n.js';
-import { setFocus, isStowedInventoryUnit } from './ui-shell.js';
+import { setFocus } from './ui-shell.js';
 import { isTacticalDrawPhaseEnabled } from './layers.js';
 import { unitSymbolSpec, shouldShowSensorRingForUnit } from './asset-registry.js';
 import {
@@ -22,7 +22,12 @@ import {
     sceneGeometryBounds,
 } from './scene-geometry.js';
 import { refreshAutoLayout } from './layout.js';
-import { getUnitPerspectiveVisibility, isTrackVisibleInPerspective } from './spectator.js';
+import {
+    getUnitPerspectiveVisibilityForMode,
+    isStowedInventoryUnit,
+    isTrackVisibleInPerspectiveForMode,
+    projectUnitForPerspective,
+} from './selectors.js';
 
 const tacticalCanvas = dom.tacticalCanvas;
 const tacticalCtx = tacticalCanvas.getContext('2d');
@@ -69,7 +74,12 @@ function isUnitPlottedInPerspective(unit, state) {
         && (vizState.spectator.perspective !== 'GOD' || !isTacticalDrawPhaseEnabled('weapons'))) {
         return false;
     }
-    return getUnitPerspectiveVisibility(unit, state).visible;
+    return getUnitPerspectiveVisibilityForMode(unit, state, vizState.spectator.perspective).visible;
+}
+
+function projectPlottedUnit(unit, state) {
+    if (!isUnitPlottedInPerspective(unit, state)) return null;
+    return projectUnitForPerspective(unit, state, vizState.spectator.perspective);
 }
 
 function isTruthTrailVisibleInPerspective(points) {
@@ -110,12 +120,13 @@ function pickUnitAt(px, py) {
     let bestId = null;
     let bestDist = 20.0;
     for (const u of ordered) {
-        if (!isUnitPlottedInPerspective(u, state)) continue;
-        const p = worldToViewport(vp, Number(u.x || 0), Number(u.y || 0));
+        const proj = projectPlottedUnit(u, state);
+        if (!proj) continue;
+        const p = worldToViewport(vp, Number(proj.x || 0), Number(proj.y || 0));
         const dist = Math.hypot(p.x - px, p.y - py);
         if (dist < bestDist) {
             bestDist = dist;
-            bestId = u.id;
+            bestId = proj.id;
             if (!isStowedInventoryUnit(u) && dist < 12.0) break;
         }
     }
@@ -321,6 +332,10 @@ function getSmoothedUnitsForTacticalState(state) {
     const unitsList = Array.isArray(state?.units) ? state.units : [];
     return unitsList.map((uData) => {
         const id = Number(uData?.id);
+        const sampleRecord = vizState.unitSamples?.get(id);
+        if (sampleRecord?.renderData) {
+            return { ...uData, ...sampleRecord.renderData };
+        }
         const uObj = vizState.units.get(id);
         if (!uObj?.renderData) return uData;
         return { ...uData, ...uObj.renderData };
@@ -506,7 +521,7 @@ export function drawTacticalView(state) {
     const tactical = renderState.tactical || {};
     const rings = Array.isArray(tactical.sensor_rings) ? tactical.sensor_rings : [];
     const tracks = Array.isArray(tactical.tracks)
-        ? tactical.tracks.filter(isTrackVisibleInPerspective)
+        ? tactical.tracks.filter((tr) => isTrackVisibleInPerspectiveForMode(tr, vizState.spectator.perspective))
         : [];
     const links = Array.isArray(tactical.datalinks) ? tactical.datalinks : [];
     const navMarkers = Array.isArray(tactical.nav?.markers) ? tactical.nav.markers : [];
@@ -528,7 +543,9 @@ export function drawTacticalView(state) {
     // Suppress the whole layer (including bounds and history) outside GOD.
     const showWeaponOverlays = vizState.spectator.perspective === 'GOD'
         && isTacticalDrawPhaseEnabled('weapons');
-    const plottedUnits = visibleUnits.filter((u) => isUnitPlottedInPerspective(u, renderState));
+    const projectedUnits = visibleUnits
+        .map((u) => projectPlottedUnit(u, renderState))
+        .filter(Boolean);
     const environmentEntries = getEnvironmentOverlayEntries();
 
     const width = tacticalCanvas.clientWidth || window.innerWidth;
@@ -538,7 +555,7 @@ export function drawTacticalView(state) {
     tacticalCtx.fillRect(0, 0, width, height);
 
     if (
-        plottedUnits.length === 0
+        projectedUnits.length === 0
         && navMarkers.length === 0
         && environmentEntries.length === 0
         && !sceneGeometryAvailable()
@@ -550,11 +567,11 @@ export function drawTacticalView(state) {
     }
 
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const u of plottedUnits) {
-        minX = Math.min(minX, Number(u.x || 0));
-        maxX = Math.max(maxX, Number(u.x || 0));
-        minY = Math.min(minY, Number(u.y || 0));
-        maxY = Math.max(maxY, Number(u.y || 0));
+    for (const proj of projectedUnits) {
+        minX = Math.min(minX, Number(proj.x || 0));
+        maxX = Math.max(maxX, Number(proj.x || 0));
+        minY = Math.min(minY, Number(proj.y || 0));
+        maxY = Math.max(maxY, Number(proj.y || 0));
     }
     if (isTacticalDrawPhaseEnabled('route')) {
         for (const marker of navMarkers) {
@@ -707,7 +724,7 @@ export function drawTacticalView(state) {
     drawRoundedRect(tacticalCtx, plotLeft, plotTop, plotWidth, plotHeight, 8);
     tacticalCtx.clip();
 
-    const hasMaritimeUnits = plottedUnits.some((u) => u.type === 'Ship' || u.type === 'Submarine');
+    const hasMaritimeUnits = projectedUnits.some((u) => u.type === 'Ship' || u.type === 'Submarine');
     const bgGrad = tacticalCtx.createRadialGradient(
         screenCenterX,
         screenCenterY,
@@ -998,11 +1015,9 @@ export function drawTacticalView(state) {
     }
 
     // Operational unit markers with crisp contrast halos (FoW perspective aware)
-    for (const u of plottedUnits) {
-        const vis = getUnitPerspectiveVisibility(u, state);
-        if (!vis.visible) continue;
-        const p = toCanvas(Number(u.x || 0), Number(u.y || 0));
-        if (!vis.truth) {
+    for (const proj of projectedUnits) {
+        const p = toCanvas(Number(proj.x || 0), Number(proj.y || 0));
+        if (!proj.truth) {
             tacticalCtx.save();
             tacticalCtx.beginPath();
             tacticalCtx.arc(p.x, p.y, 12, 0, Math.PI * 2);
@@ -1012,15 +1027,15 @@ export function drawTacticalView(state) {
             tacticalCtx.stroke();
             tacticalCtx.restore();
         }
-        const hdg = Number(u.heading || 0);
+        const hdg = Number(proj.heading || 0);
         const rad = (90.0 - hdg) * Math.PI / 180.0;
         const dirX = Math.cos(rad);
         const dirY = -Math.sin(rad);
-        const symbol = unitSymbolSpec(u);
+        const symbol = unitSymbolSpec(proj);
         const len = symbol.len;
         const wing = symbol.wing;
-        const style = tacticalAffiliationStyle(u.side);
-        if (Number(u.id) === Number(vizState.focusedId)) {
+        const style = tacticalAffiliationStyle(proj.side);
+        if (Number(proj.id) === Number(vizState.focusedId)) {
             drawFocusBrackets(p, Math.max(len, wing) + 8, style.unitFill);
         }
 
@@ -1030,7 +1045,7 @@ export function drawTacticalView(state) {
         tacticalCtx.strokeStyle = 'rgba(4, 9, 16, 0.9)';
         tacticalCtx.lineWidth = 1.6;
         tacticalCtx.beginPath();
-        if (String(u.type || '') === 'Submarine') {
+        if (String(proj.type || '') === 'Submarine') {
             // Distinct submarine diamond / chevron marker
             tacticalCtx.moveTo(p.x, p.y - 7);
             tacticalCtx.lineTo(p.x + 7, p.y);
@@ -1061,7 +1076,7 @@ export function drawTacticalView(state) {
     }
 
     if (isTacticalDrawPhaseEnabled('missileUnits')) {
-        const missileUnits = plottedUnits.filter((u) => String(u.type || '') === 'Missile');
+        const missileUnits = projectedUnits.filter((u) => String(u.type || '') === 'Missile');
         for (const u of missileUnits) {
             const p = toCanvas(Number(u.x || 0), Number(u.y || 0));
             const hdg = Number(u.heading || 0);
@@ -1092,34 +1107,37 @@ export function drawTacticalView(state) {
     // Smart non-clipping military Data Blocks placed strictly inside plot boundaries
     const placedLabels = [];
     const padX = 7;
-    const showDetailedBlock = plottedUnits.length <= 28;
+    const showDetailedBlock = projectedUnits.length <= 28;
     const boxH = showDetailedBlock ? 31 : 18;
     const margin = 8;
-    for (const u of plottedUnits) {
-        if (String(u.type || '') === 'Missile') continue;
-        const vis = getUnitPerspectiveVisibility(u, state);
-        if (!vis.visible) continue;
-        const p = toCanvas(Number(u.x || 0), Number(u.y || 0));
+    for (const proj of projectedUnits) {
+        if (String(proj.type || '') === 'Missile') continue;
+        const p = toCanvas(Number(proj.x || 0), Number(proj.y || 0));
         if (p.x < plotLeft - 40 || p.x > plotRight + 40 || p.y < plotTop - 40 || p.y > plotBottom + 40) {
             continue;
         }
-        const rawName = String(u.name || u.id);
-        const stowedCount = stowedParents.get(rawName) || 0;
+        const rawName = String(proj.name || proj.id);
+        const stowedCount = proj.truth ? (stowedParents.get(rawName) || 0) : 0;
         const statusTags = [];
-        if (vis.truth && u.rwr_active) statusTags.push('RWR');
-        if (vis.truth && u.jammer_active) statusTags.push('ECM');
+        if (proj.truth && proj.rwr_active === true) statusTags.push('RWR');
+        if (proj.truth && proj.jammer_active === true) statusTags.push('ECM');
         const tagSuffix = statusTags.length ? ` · ${statusTags.join(' ')}` : '';
         const label = (stowedCount > 0 ? `${rawName} [+${stowedCount}]` : rawName) + tagSuffix;
-        const uType = String(u.type || '');
-        const altM = Number(u.z || 0);
-        const spdMps = Number(u.speed || u.ias || 0);
-        const subLine = !vis.truth
-            ? `TRK · ${(altM / 1000).toFixed(1)}km`
-            : (uType === 'Ship'
-                ? `SURF · ${Math.round(spdMps * 1.94384)}kt`
-                : (uType === 'Submarine'
-                    ? `SUB · ${Math.round(altM)}m`
-                    : `${(altM / 1000).toFixed(1)}km · M${(spdMps / 305.0).toFixed(2)}`));
+        const uType = String(proj.type || '');
+        const altM = proj.z;
+        const spdMps = proj.speed !== null ? proj.speed : proj.ias;
+        let subLine;
+        if (!proj.truth) {
+            subLine = altM !== null ? `TRK · ${(altM / 1000).toFixed(1)}km` : 'TRK';
+        } else if (uType === 'Ship') {
+            subLine = spdMps !== null ? `SURF · ${Math.round(spdMps * 1.94384)}kt` : 'SURF · —';
+        } else if (uType === 'Submarine') {
+            subLine = altM !== null ? `SUB · ${Math.round(altM)}m` : 'SUB · —';
+        } else {
+            const altPart = altM !== null ? `${(altM / 1000).toFixed(1)}km` : '—';
+            const spdPart = spdMps !== null ? `M${(spdMps / 305.0).toFixed(2)}` : '—';
+            subLine = `${altPart} · ${spdPart}`;
+        }
         tacticalCtx.font = '600 10.5px "JetBrains Mono", Consolas, monospace';
         const textWidth = tacticalCtx.measureText(label).width;
         tacticalCtx.font = '500 9px "JetBrains Mono", Consolas, monospace';
@@ -1172,8 +1190,8 @@ export function drawTacticalView(state) {
             if (!placedLabels.includes(box)) placedLabels.push(box);
         }
 
-        const isFocused = Number(u.id) === Number(vizState.focusedId);
-        const sideStyle = tacticalAffiliationStyle(u.side);
+        const isFocused = Number(proj.id) === Number(vizState.focusedId);
+        const sideStyle = tacticalAffiliationStyle(proj.side);
         const anchorEdgeX = (chosen.x + boxW * 0.5) < p.x ? (chosen.x + boxW) : chosen.x;
         const anchorEdgeY = chosen.y + boxH * 0.5;
 
@@ -1206,13 +1224,17 @@ export function drawTacticalView(state) {
             tacticalCtx.fillStyle = '#94a3b8';
             tacticalCtx.font = '500 8.8px "JetBrains Mono", Consolas, monospace';
             tacticalCtx.fillText(subLine, chosen.x + padX + 2, chosen.y + 20.5);
-            const hp = Number(u.hp ?? 100);
-            const maxHp = Math.max(1, Number(u.max_hp ?? 100));
-            const hpFrac = Math.max(0, Math.min(1, hp / maxHp));
-            tacticalCtx.fillStyle = 'rgba(148, 184, 214, 0.16)';
-            tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, boxW - padX * 2 - 4, 2.2);
-            tacticalCtx.fillStyle = hpFrac > 0.6 ? '#34d399' : (hpFrac > 0.3 ? '#fbbf24' : '#f87171');
-            tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, (boxW - padX * 2 - 4) * hpFrac, 2.2);
+            if (proj.hp !== null && proj.hp !== undefined && Number.isFinite(Number(proj.hp))) {
+                const hp = Number(proj.hp);
+                const maxHp = (proj.max_hp !== null && proj.max_hp !== undefined && Number.isFinite(Number(proj.max_hp)))
+                    ? Math.max(1, Number(proj.max_hp))
+                    : 100;
+                const hpFrac = Math.max(0, Math.min(1, hp / maxHp));
+                tacticalCtx.fillStyle = 'rgba(148, 184, 214, 0.16)';
+                tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, boxW - padX * 2 - 4, 2.2);
+                tacticalCtx.fillStyle = hpFrac > 0.6 ? '#34d399' : (hpFrac > 0.3 ? '#fbbf24' : '#f87171');
+                tacticalCtx.fillRect(chosen.x + padX + 2, chosen.y + boxH - 4.5, (boxW - padX * 2 - 4) * hpFrac, 2.2);
+            }
         } else {
             tacticalCtx.fillText(label, chosen.x + padX + 2, chosen.y + boxH * 0.5 + 0.5);
         }

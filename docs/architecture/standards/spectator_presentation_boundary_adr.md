@@ -5,10 +5,10 @@ Language:
 - Chinese companion: [spectator_presentation_boundary_adr.zh.md](spectator_presentation_boundary_adr.zh.md)
 
 Document kind: `standard`
-Lifecycle: `proposed`
+Lifecycle: `accepted`
 Canonical: `docs/architecture/standards/spectator_presentation_boundary_adr.md`
 Owner: `architecture/viz-presentation`
-Last verified: `2026-12-07`
+Last verified: `2026-12-13`
 
 ## 1. Status, purpose and scope
 
@@ -18,11 +18,22 @@ its evolution, like an RTS observer interface. **A global spectator view is a
 normal presentation mode, not a debugger.** Developer diagnostics have a
 different purpose, even when both consumers use the same simulation source.
 
-The maintainer requested incremental progress with details refined during
-development. This ADR records working defaults and implementation-sized seams,
-not a finished transport schema or approval of a wholesale refactor. Product
-direction is established; this proposed ADR and its defaults remain reviewable.
-The associated change is documentation-only and changes no running behavior.
+Implementation slices S1–S6 are now integrated into `examples/viz/`:
+- **S1** (`selectors.js`): pure stowed-unit classification, explicit scope
+  descriptors, perspective visibility/projection, and selection validation.
+- **S2** (`presentation.js`, `viz_session.py`): availability-aware telemetry
+  and force-balance summaries plus additive `source_capabilities` metadata on
+  `examples.viz.state_frame.v1` (omitted Air replay speed/HP remain `null` -> `—`).
+- **S3** (`frame-sampling.js`): pure data-only 2D/3D visual motion sampling
+  decoupled from Three.js/WebGL initialization.
+- **S4** (`selectors.js`, `tactical-map.js`, `spectator.js`): coherent
+  observed-contact projection across fit/draw/pick/label/telemetry and explicit
+  observer-facing scope labels while preserving PR #394 weapon gates.
+- **S5** (`history-model.js`): DOM/renderer-free history ring-buffer and
+  provenance-tagged (`reported` vs `inferred`) event derivation.
+- **S6** (`diagnostics.js`, `main.js`, `viz_session.py`): opt-in `window.vizDebug`
+  (`?debug=1`/`?viz_debug=1`), opt-in controller/reward diagnostic logging
+  (`--diagnostics` / `EF_VIZ_DIAGNOSTICS=1`), and lazy training/RL imports.
 
 Baseline inspected: `main` at `b97d9661a0b3b31065eb0858b73e10c49d36b1f0`.
 [PR #394](https://github.com/Void0312Aurora/Echelon-Forge/pull/394) remains a

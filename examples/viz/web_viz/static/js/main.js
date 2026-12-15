@@ -10,13 +10,16 @@ import {
     resizeTacticalCanvas,
 } from './tactical-map.js';
 import { animateUnits, camera, controls, render3D, resize3D, scene, updateCameraForFrame } from './scene3d.js';
+import { sampleAllUnitMotions } from './frame-sampling.js';
+import { attachVizDiagnostics } from './diagnostics.js';
 import { renderTacticalLayerControls, updateLanguageUi } from './ui-shell.js';
 import { initSession } from './session.js';
 import { initSpectatorControls } from './spectator.js';
 import { loadUiPrefs } from './storage.js';
 
-// Expose shared state for DevTools debugging (read-only usage intended).
-window.vizDebug = { vizState, scene, camera, controls };
+// Developer diagnostics attachment is strictly opt-in (?debug=1 / ?viz_debug=1);
+// ordinary spectator observation runs without exposing mutable internals.
+attachVizDiagnostics(window, { vizState, scene, camera, controls });
 
 // --- Bootstrap ---
 initTacticalLayers();
@@ -65,6 +68,12 @@ function animate() {
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTs) / 1000.0));
     lastFrameTs = now;
+    sampleAllUnitMotions(
+        vizState.unitSamples,
+        now,
+        vizState.sessionControlState,
+        vizState.smoothedStateFrameIntervalMs
+    );
     animateUnits(dt);
     maybeDrawTacticalView(now);
     updateCameraForFrame(dt);

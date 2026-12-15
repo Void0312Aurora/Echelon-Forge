@@ -13,18 +13,14 @@ import {
     GRID_STEP,
     MAP_MODE_3D_FRAME_INTERVAL,
     MAX_TRAIL_POINTS_PER_UNIT,
-    MAX_UNIT_VISUAL_SAMPLES,
     SCENE_BG,
-    VISUAL_EXTRAPOLATION_LIMIT_MS,
-    VISUAL_INTERPOLATION_DELAY_MULT,
-    VISUAL_INTERPOLATION_MAX_DELAY_MS,
-    VISUAL_INTERPOLATION_MIN_DELAY_MS,
 } from './config.js';
 import { vizState } from './store.js';
-import { lerpAngleDeg } from './utils.js';
 import { normalizeRegistryEntry, resolveAssetEntry } from './asset-registry.js';
+import { pushUnitVisualSample, sampleUnitMotion } from './frame-sampling.js';
+import { isStowedInventoryUnit } from './selectors.js';
 import { requestTacticalDraw } from './tactical-map.js';
-import { isStowedInventoryUnit, renderUnitList } from './ui-shell.js';
+import { renderUnitList } from './ui-shell.js';
 
 // --- Scene / camera / renderer ---
 export const scene = new THREE.Scene();
@@ -1284,81 +1280,18 @@ export function getOrSpawnUnit(uData) {
     return unitObj;
 }
 
-// --- Frame interpolation ---
-function blendUnitData(aData, bData, alpha) {
-    const t = Math.max(0.0, Math.min(1.0, Number(alpha) || 0.0));
-    const out = { ...bData };
-    const numericFields = ['x', 'y', 'z', 'pitch', 'roll', 'speed', 'ias', 'throttle', 'hp', 'max_hp'];
-    for (const key of numericFields) {
-        const av = Number(aData?.[key]);
-        const bv = Number(bData?.[key]);
-        if (Number.isFinite(av) && Number.isFinite(bv)) {
-            out[key] = av + (bv - av) * t;
-        }
-    }
-    const ah = Number(aData?.heading);
-    const bh = Number(bData?.heading);
-    if (Number.isFinite(ah) && Number.isFinite(bh)) {
-        out.heading = lerpAngleDeg(ah, bh, t);
-    }
-    return out;
-}
-
-function extrapolateUnitData(prevData, latestData, dtSeconds) {
-    const dt = Math.max(0.0, Number(dtSeconds) || 0.0);
-    const out = { ...latestData };
-    const speed = Number(latestData?.speed);
-    const heading = Number(latestData?.heading);
-    if (Number.isFinite(speed) && Number.isFinite(heading) && speed > 0.0) {
-        const rad = (90.0 - heading) * Math.PI / 180.0;
-        out.x = Number(latestData.x || 0) + Math.cos(rad) * speed * dt;
-        out.y = Number(latestData.y || 0) + Math.sin(rad) * speed * dt;
-    } else if (prevData && Number.isFinite(Number(prevData.x)) && Number.isFinite(Number(prevData.y))) {
-        const latestAt = Number(latestData?.sampleAt);
-        const prevAt = Number(prevData?.sampleAt);
-        const sampleDt = latestAt - prevAt;
-        if (Number.isFinite(sampleDt) && sampleDt > 1.0) {
-            const gain = (dt * 1000.0) / sampleDt;
-            out.x = Number(latestData.x || 0) + (Number(latestData.x || 0) - Number(prevData.x || 0)) * gain;
-            out.y = Number(latestData.y || 0) + (Number(latestData.y || 0) - Number(prevData.y || 0)) * gain;
-            out.z = Number(latestData.z || 0) + (Number(latestData.z || 0) - Number(prevData.z || 0)) * gain;
-        }
-    }
-    return out;
-}
-
+// --- Frame interpolation (delegated to pure shared frame-sampling.js, S3) ---
 function sampleUnitForRender(uObj, nowMs) {
-    const samples = Array.isArray(uObj?.visualSamples) ? uObj.visualSamples : [];
-    if (samples.length === 0) return uObj?.data || null;
-    const control = vizState.sessionControlState;
-    if (!control.running || control.paused || samples.length === 1) {
-        return { ...samples[samples.length - 1] };
+    const shared = vizState.unitSamples.get(Number(uObj?.id));
+    if (shared?.renderData) {
+        return shared.renderData;
     }
-
-    const delayMs = Math.max(
-        VISUAL_INTERPOLATION_MIN_DELAY_MS,
-        Math.min(VISUAL_INTERPOLATION_MAX_DELAY_MS, vizState.smoothedStateFrameIntervalMs * VISUAL_INTERPOLATION_DELAY_MULT)
+    return sampleUnitMotion(
+        uObj,
+        Number(nowMs || performance.now()),
+        vizState.sessionControlState,
+        vizState.smoothedStateFrameIntervalMs
     );
-    const renderAt = Number(nowMs || performance.now()) - delayMs;
-    let before = samples[0];
-    let after = samples[samples.length - 1];
-    for (let i = 1; i < samples.length; i++) {
-        if (samples[i].sampleAt >= renderAt) {
-            before = samples[i - 1];
-            after = samples[i];
-            break;
-        }
-    }
-
-    if (renderAt <= samples[0].sampleAt) return { ...samples[0] };
-    if (renderAt <= after.sampleAt && after.sampleAt > before.sampleAt) {
-        return blendUnitData(before, after, (renderAt - before.sampleAt) / (after.sampleAt - before.sampleAt));
-    }
-
-    const latest = samples[samples.length - 1];
-    const prev = samples.length >= 2 ? samples[samples.length - 2] : null;
-    const extraMs = Math.min(VISUAL_EXTRAPOLATION_LIMIT_MS, Math.max(0.0, renderAt - latest.sampleAt));
-    return extrapolateUnitData(prev, latest, extraMs / 1000.0);
 }
 
 function updateUnitFromRenderData(uObj, renderData, snap = false) {
@@ -1411,26 +1344,11 @@ function updateUnitFromRenderData(uObj, renderData, snap = false) {
 }
 
 export function updateUnit(uObj, uData, sampleAtMs) {
-    const sample = {
-        ...uData,
-        sampleAt: Number(sampleAtMs || performance.now()),
-    };
     uObj.data = uData;
     uObj.assetEntry = resolveAssetEntry(uData);
     maybeUpgradeUnitVisual(uObj);
-    uObj.renderData = { ...uData };
-    if (!Array.isArray(uObj.visualSamples)) uObj.visualSamples = [];
-    const samples = uObj.visualSamples;
-    const last = samples.length > 0 ? samples[samples.length - 1] : null;
-    if (!last || sample.sampleAt >= last.sampleAt) {
-        samples.push(sample);
-    } else {
-        samples.splice(0, samples.length, sample);
-    }
-    if (samples.length > MAX_UNIT_VISUAL_SAMPLES) {
-        samples.splice(0, samples.length - MAX_UNIT_VISUAL_SAMPLES);
-    }
     const control = vizState.sessionControlState;
+    const sample = pushUnitVisualSample(uObj, uData, Number(sampleAtMs || performance.now()), control);
     if (uObj.isNew || !control.running || control.paused) {
         updateUnitFromRenderData(uObj, sample, true);
         uObj.renderData = { ...sample };
