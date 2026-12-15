@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Scan `src/**` C++ `#include` edges and classify them into maintained layers.
+"""Scan maintained `src/**` and `native/kernel/**` C++ include directions.
 
 This is a pure source-text scanner: it does not require a built `ef_core`/
 `ef_py`, and it does not execute any C++ preprocessing. It resolves quoted
 `#include "..."` edges the same way the compiler would for this project's
 include search path (`target_include_directories(ef_core PUBLIC .../src)`):
 first relative to the including file's own directory, then relative to
-`src/`. Unresolvable includes (third-party headers such as `<flecs.h>`,
+`src/` or the narrow kernel public include root. Unresolvable includes (such as `<flecs.h>`,
 `<spdlog/spdlog.h>`, `<nlohmann/json.hpp>`, and the standard library) are not
 project edges and are skipped.
 
@@ -47,7 +47,6 @@ _FINE_GROUP_PREFIXES: tuple[tuple[str, str], ...] = (
   ("runtime/compatibility", "runtime_facade"),
   ("runtime/facade", "runtime_facade"),
   ("runtime/providers", "runtime_providers"),
-  ("runtime/crypto", "runtime_crypto"),
   ("runtime/composition", "runtime_composition"),
   ("runtime/contracts", "runtime_contracts"),
   ("content", "content"),
@@ -94,26 +93,46 @@ def iter_source_files(src_root: Path = SRC_ROOT) -> list[Path]:
   )
 
 
+def iter_project_files(src_root: Path = SRC_ROOT, repo_root: Path = REPO_ROOT) -> list[Path]:
+  return sorted(iter_source_files(src_root) + iter_source_files(repo_root / "native" / "kernel"))
+
+
+def classify_project_file(path: Path, src_root: Path, repo_root: Path) -> str:
+  if path.is_relative_to(src_root):
+    return classify_fine_group(path.relative_to(src_root).as_posix())
+  relative = path.relative_to(repo_root / "native" / "kernel").as_posix()
+  if relative.startswith(("tests/", "consumer/")):
+    return "tests"
+  if relative in {"include/echelon_forge/kernel/json.h", "src/json.cpp"}:
+    return "native_kernel_json"
+  if relative.startswith(("include/", "src/")):
+    return "native_kernel"
+  return "unclassified"
+
+
 def _resolve_include(including_file: Path, spelling: str, src_root: Path) -> Path | None:
-  same_dir_candidate = including_file.parent / spelling
+  same_dir_candidate = (including_file.parent / spelling).resolve()
   if same_dir_candidate.is_file():
     return same_dir_candidate
-  src_root_candidate = src_root / spelling
+  src_root_candidate = (src_root / spelling).resolve()
   if src_root_candidate.is_file():
     return src_root_candidate
+  kernel_candidate = (src_root.parent / "native" / "kernel" / "include" / spelling).resolve()
+  if kernel_candidate.is_file():
+    return kernel_candidate
   return None
 
 
 def parse_file_includes(path: Path) -> list[tuple[int, str, str | None]]:
-  """Return (line_no, raw_line, quoted_spelling_or_None) for every #include."""
+  """Return (line_no, raw_line, spelling) for quoted or angled #includes."""
   results: list[tuple[int, str, str | None]] = []
   text = path.read_text(encoding="utf-8", errors="replace")
   for line_no, line in enumerate(text.splitlines(), start=1):
     match = _INCLUDE_PATTERN.match(line)
     if not match:
       continue
-    quoted = match.group("quoted")
-    results.append((line_no, line.strip(), quoted))
+    spelling = match.group("quoted") or match.group("angled")
+    results.append((line_no, line.strip(), spelling))
   return results
 
 
@@ -123,11 +142,10 @@ def build_edges(
   src_root: Path = SRC_ROOT,
   repo_root: Path = REPO_ROOT,
 ) -> list[IncludeEdge]:
-  """Build the full maintained include-edge list for `src/**`.
+  """Build the maintained include-edge list, including the standalone foundation.
 
-  Only quoted includes that resolve to a real file under `src_root` are
-  counted as project edges; third-party/system includes (angle-bracket, or
-  quoted spellings that do not resolve under `src_root`) are skipped.
+  Includes resolving to `src_root` or the kernel public include root count as
+  project edges, with either quote spelling. Third-party/system includes are skipped.
 
   `src_root`/`repo_root` default to this repository's real `src/` tree, but
   may be overridden (e.g. with a `tmp_path`-backed throwaway tree rooted the
@@ -135,17 +153,15 @@ def build_edges(
   against a synthetic violation without touching real source files.
   """
   edges: list[IncludeEdge] = []
-  for path in files if files is not None else iter_source_files(src_root):
-    from_rel = path.relative_to(src_root).as_posix()
-    from_group = classify_fine_group(from_rel)
+  for path in files if files is not None else iter_project_files(src_root, repo_root):
+    from_group = classify_project_file(path, src_root, repo_root)
     for line_no, raw_line, spelling in parse_file_includes(path):
       if spelling is None:
-        continue  # angle-bracket system/third-party include
+        continue
       resolved = _resolve_include(path, spelling, src_root)
       if resolved is None:
         continue  # unresolvable quoted include (third-party or generated)
-      to_rel = resolved.relative_to(src_root).as_posix()
-      to_group = classify_fine_group(to_rel)
+      to_group = classify_project_file(resolved, src_root, repo_root)
       edges.append(
         IncludeEdge(
           from_path=path.relative_to(repo_root).as_posix(),
@@ -169,6 +185,9 @@ def build_edges(
 # below. Any edge whose `to_group` is not in the `from_group`'s allowed set
 # (and is not the same group) is a direction violation.
 FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
+  # The independent core has no domain, adapter or optional JSON dependency.
+  "native_kernel": frozenset(),
+  "native_kernel_json": frozenset({"native_kernel"}),
   # Pure leaf DTOs: "must not own runtime orchestration logic"; no documented
   # allowance to depend on anything outside its own tree.
   "components": frozenset(),
@@ -264,12 +283,10 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
   # runtime owners ... must not own world state ... Forbidden: ...Pulling in
   # core/engine/* just for include convenience." Pure leaf; may reference
   # components for shared value types.
-  "runtime_contracts": frozenset({"components", "runtime_crypto"}),
-  # Dependency-neutral byte hashing is a leaf consumed by runtime owners.
-  "runtime_crypto": frozenset(),
+  "runtime_contracts": frozenset({"components", "native_kernel"}),
   # Host-neutral composition realization owns catalog/validation/lifecycle but
   # remains independent of engine, facade, Flecs, models, and bindings.
-  "runtime_composition": frozenset({"runtime_contracts", "runtime_crypto"}),
+  "runtime_composition": frozenset({"runtime_contracts", "native_kernel"}),
   # Native provider catalogs are the explicit integration seam between the
   # host-neutral composition kernel and engine/model owners. They may bind
   # admitted native implementations, but do not become a second composition
@@ -282,7 +299,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "core_interfaces",
       "components",
       "models",
-      "runtime_crypto",
+      "native_kernel",
     }
   ),
   # "Combined calls to core/engine and core/mission" (Allowed); contracts is
@@ -292,7 +309,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
   # (test_runtime_facade_contract_boundaries.py) and by the header-vs-impl
   # split enforced in this module's report, not by widening this matrix.
   "runtime_facade": frozenset(
-    {"runtime_contracts", "core_engine", "core_mission_runtime", "core_mission_episode", "components", "core_interfaces", "gpu", "runtime_crypto"}
+    {"runtime_contracts", "core_engine", "core_mission_runtime", "core_mission_episode", "components", "core_interfaces", "gpu", "native_kernel"}
   ),
   # "exposes runtime/facade, required compatibility APIs from core, and the
   # relevant data types to Python." Documented as the outermost consumer;
@@ -314,7 +331,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "systems",
       "content",
       "gpu",
-      "runtime_crypto",
+      "native_kernel",
     }
   ),
   # "GPU helpers, batch packet runtime ... must not silently alter the
@@ -336,7 +353,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "content",
       "models",
       "systems",
-      "runtime_crypto",
+      "native_kernel",
     }
   ),
   # "development-time utilities ... may call runtime APIs for probing."
@@ -359,7 +376,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "systems",
       "interfaces_python",
       "gpu",
-      "runtime_crypto",
+      "native_kernel",
     }
   ),
   # C++ doctest suite: exempt consumer, may reach anywhere (diagnostic path,
@@ -367,6 +384,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
   # but do not increase the maintained metric").
   "tests": frozenset(
     {
+      "native_kernel_json",
       "core_engine",
       "core_mission_runtime",
       "core_mission_episode",
@@ -381,7 +399,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "models",
       "systems",
       "gpu",
-      "runtime_crypto",
+      "native_kernel",
     }
   ),
   # `ef_app` standalone local-testing entry point; documented as needing to

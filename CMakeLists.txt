@@ -17,22 +17,8 @@ option(EF_FETCHCONTENT_REVALIDATE_PINS "Re-run the git update/patch steps of the
 option(EF_PRODUCTION_FACADE_ONLY "Build the production Python module with facade/contracts only" OFF)
 option(EF_BUILD_DIAGNOSTICS_BINDINGS "Build the explicit opt-in ef_py_diagnostics raw binding module" OFF)
 
-function(ef_enable_project_warnings target_name)
-    if (NOT EF_ENABLE_PROJECT_WARNINGS)
-        return()
-    endif()
-    target_compile_options(${target_name} PRIVATE
-        $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-Wall>
-        $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-Wextra>
-        $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-Wpedantic>
-        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wall>
-        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wextra>
-        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wpedantic>
-        $<$<COMPILE_LANG_AND_ID:C,MSVC>:/W4>
-        $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4>
-        $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>
-    )
-endfunction()
+include(cmake/project_warnings.cmake)
+include(cmake/kernel_dependencies.cmake)
 
 # --- Compiler Cache -------------------------------------------------------
 # A compiler cache is a pass-through wrapper: CMake prefixes every compile
@@ -244,13 +230,13 @@ function(ef_binding_dependency_headers target_name)
 endfunction()
 
 # 4. nlohmann_json (Config Loading)
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG        9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03 # v3.11.3
-    ${EF_FETCHCONTENT_PIN_MODE}
-)
-FetchContent_MakeAvailable(nlohmann_json)
+ef_make_kernel_dependency_available(nlohmann_json)
+
+# The generic C++20 foundation is also a standalone CMake entry. It never
+# discovers the domain dependencies above when configured directly.
+include(CTest)
+option(EF_KERNEL_WITH_JSON "Build the optional structural JSON reader" ON)
+add_subdirectory(native/kernel)
 
 # --- Source Groups For Future Target Split ---
 set(EF_CORE_ENGINE_SOURCES
@@ -414,6 +400,7 @@ target_include_directories(ef_runtime_authority_contracts PRIVATE
 )
 target_compile_features(ef_runtime_authority_contracts PUBLIC cxx_std_20)
 target_link_libraries(ef_runtime_authority_contracts PRIVATE
+    EchelonForge::kernel
     ef_composition
     nlohmann_json::nlohmann_json
 )
@@ -453,6 +440,7 @@ target_include_directories(ef_composition PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(ef_composition PRIVATE
+    EchelonForge::kernel
     nlohmann_json::nlohmann_json
 )
 
@@ -554,6 +542,7 @@ target_link_libraries(ef_facade PUBLIC
     nlohmann_json::nlohmann_json
     Threads::Threads
 )
+target_link_libraries(ef_facade PRIVATE EchelonForge::kernel)
 
 # Production Python uses a private shared backend so its extension link map
 # contains one facade-owned import unit instead of publishing ef_core or the
@@ -570,6 +559,7 @@ target_include_directories(ef_facade_backend PRIVATE
 )
 target_compile_definitions(ef_facade_backend PRIVATE EF_FACADE_BACKEND_BUILD=1)
 target_link_libraries(ef_facade_backend PRIVATE
+    EchelonForge::kernel
     ef_composition
     ef_content
     ef_runtime_authority_contracts
@@ -890,7 +880,6 @@ target_link_libraries(ef_gpu_visual_candidate_probe PRIVATE
 
 # --- Testing ---
 # 5. doctest (C++ unit test framework)
-include(CTest)
 if (BUILD_TESTING)
 # Focused native consumer. It intentionally links only the public contracts
 # target; a passing build proves the identity DTO shell has no engine, facade,
@@ -920,13 +909,7 @@ target_link_libraries(ef_runtime_contracts_compile_test PRIVATE
     ef_runtime_contracts
 )
 
-FetchContent_Declare(
-    doctest
-    GIT_REPOSITORY https://github.com/doctest/doctest.git
-    GIT_TAG        1da23a3e8119ec5cce4f9388e91b065e20bf06f5 # v2.4.12
-    ${EF_FETCHCONTENT_PIN_MODE}
-)
-FetchContent_MakeAvailable(doctest)
+ef_make_kernel_dependency_available(doctest)
 
 add_test(NAME pinned_dependency_diagnostics_patch
     COMMAND "${Python_EXECUTABLE}" -B -m pytest -q --confcutdir=tests/architecture
@@ -966,7 +949,6 @@ set(EF_TEST_SOURCES
     src/tests/test_navigation_system.cpp
     src/tests/test_ground_contact_solver.cpp
     src/tests/test_ground_movement.cpp
-    src/tests/test_sha256.cpp
     src/tests/test_ground_damage_system.cpp
     src/tests/test_naval_damage_response.cpp
     src/tests/test_timestep_contract.cpp

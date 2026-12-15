@@ -47,7 +47,7 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 | `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
 | `qualification` | `.github/workflows/ci-smoke.yml` / `windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, independent `test_native_failure_qualification.py`. |
 | `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
-| `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-R '^ef_test_all$'` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
+| `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-L nightly` plus the aggregate/core/JSON selection below | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
 
 ## 2. Maintained Test and Check Entry Points
@@ -55,7 +55,7 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 - **`tests/smoke/ci_smoke_suite.json`** — Explicit file/node-ID pytest gate executed via `tools/runners/run_pytest_suite.py`. Fails fast on missing paths.
 - **`tests/smoke/ci_contract_suite.json`** — Canonical JSON scenario & replay contracts (command chain, route generator, comm/tasking, config, replay, CSG S0/replay) executed via `tools/runners/run_scenario_contract.py`.
 - **`tests/architecture/<owner semantic directory>/`** — Structural/behavioral checks (include direction, Python layer boundaries, G4 truth isolation, stochastic draw guard, runtime facade/composition contracts). Select the owner directory, file, or node ID directly with pytest; there is no architecture-wide manifest or registration chain.
-- **C++ `ef_test` (`ctest -R ef_test_all`)** — Native kernel, mission, physics, sensing, damage, stable identity, and pure `native_world_state_codec` round-trip tests.
+- **C++ `ef_test` (`ctest -R ef_test_all`)** — Simulation engine, mission, physics, sensing, damage, stable identity, and pure `native_world_state_codec` round-trip tests. The independent `ef_kernel_test` and `ef_kernel_json_test` executables own foundation/hash and optional JSON behaviors; they are not part of this aggregate.
 
 Root pytest discovery remains `testpaths = ["tests"]`. Retained repository
 constraints use the ordinary `static_check` marker; checker/parser negative tests
@@ -99,6 +99,7 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
   -DPython_FIND_VIRTUALENV=ONLY
 cmake --build build-workshop --target ef_core ef_py ef_test \
+  ef_kernel_test ef_kernel_json_test \
   ef_environment_terrain_point_test ef_runtime_contracts_compile_test \
   ef_runtime_authority_contract_test --parallel 2
 
@@ -117,9 +118,11 @@ cmo_python -m ruff check .
 
 ### Windows Qualification (PowerShell)
 
-Use Visual Studio 2022 / Build Tools with Desktop development with C++, an x64
-Windows SDK, CMake, and an x64 MSVC Developer PowerShell. This is the multi-config
-Visual Studio generator, not Ninja: build and CTest both select `Release`.
+Use an installed Visual Studio / Build Tools with Desktop development with C++,
+an x64 Windows SDK, CMake, and an x64 MSVC Developer PowerShell. Let CMake discover
+the installed Visual Studio generator rather than requiring a particular major
+version. This is the multi-config Visual Studio path, not Ninja: build and CTest
+both select `Release`.
 Use a fresh build directory when verifying the target closure, so old executable
 files cannot conceal an omitted target. The target list and separate fault gate
 below follow the `windows-qualification` job in `.github/workflows/ci-smoke.yml`.
@@ -129,11 +132,12 @@ py -3.12 -m venv .venv
 $python = (Resolve-Path .venv\Scripts\python.exe).Path
 & $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
-cmake -S . -B build-windows-qualification -G "Visual Studio 17 2022" -A x64 `
+cmake -S . -B build-windows-qualification -A x64 `
   -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 cmake --build build-windows-qualification --config Release --parallel 2 `
   --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
+  ef_kernel_test ef_kernel_json_test `
   ef_composition_evidence_test ef_cordis_runtime_conformance_test `
   ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
   ef_py ef_test ef_native_system_fault_probe
@@ -194,12 +198,28 @@ marker exclusion leaves configured-inventory checks to their separate static
 invocation. Coverage sampling deliberately overlaps smoke but runs in its own
 instrumented job, not as a second execution in the release lane.
 
-Build the native targets with GCC coverage instrumentation first. The nightly
-CTest invocation selects `-L nightly -R '^ef_test_all$' --no-tests=error`: the
-focused doctest suites are already included in that complete native executable
-and are not executed again for the same report. The fast workflow builds only
-the three targets consumed by its label selection, not the full `ef_test` target.
-All CI CTest invocations fail when their selection is empty.
+Build the native targets in a fresh GCC coverage directory first, using the
+same interpreter that owns the reporting/test dependencies:
+
+```bash
+cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
+  -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
+  -DCMAKE_C_FLAGS="--coverage -O0 -g" -DCMAKE_CXX_FLAGS="--coverage -O0 -g" \
+  -DCMAKE_EXE_LINKER_FLAGS="--coverage" -DCMAKE_SHARED_LINKER_FLAGS="--coverage"
+cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test --parallel 2
+ctest --test-dir build-coverage -L nightly \
+  -R '^(ef_test_all|kernel_core|kernel_json)$' --output-on-failure --no-tests=error
+```
+
+The aggregate retains the simulation suites; the separately registered
+`kernel_core` and `kernel_json` execute the relocated hash/foundation and optional
+JSON tests. Other focused `ef_test` selections would repeat aggregate cases for
+the same report. The kernel tests retain their fast label and also carry nightly.
+The fast workflow builds its five selected test targets, including the two
+kernel executables, not the full `ef_test` target. All CI CTest invocations fail
+when their selection is empty; configured-inventory checks verify that the
+nightly selection includes the independent executables.
 
 The runner executes `coverage run -m pytest` with the active interpreter and
 direct paths, without routing through the smoke runner. Existing `--suite` usage
@@ -207,8 +227,15 @@ remains supported and defaults to the smoke manifest when no selection is given;
 it is mutually exclusive with `--pytest-paths`. Put `--pytest-args` last.
 
 Python emits text/XML/JSON reports; C++ emits all three formats from one gcovr
-scan of the specified object directory. Metadata records selection and command
-statuses. Python must report executed source lines and at least one passed or
+scan of the specified object directory. By default gcovr retains the existing
+`src/` production scope and includes `native/kernel/`, excluding `src/tests/`,
+`native/kernel/tests/` and the example `native/kernel/consumer/`. The kernel
+implementation and public headers, including its migrated hash, are therefore
+report inputs rather than disappearing at the source filter. Upstream dependency
+trees are outside these roots. Repeated explicit `--gcovr-filter` or
+`--gcovr-exclude` options replace that family's defaults. Metadata records the
+effective source filters/exclusions, selection and command statuses. Python
+must report executed source lines and at least one passed or
 failed test outcome from the same invocation's JUnit report. Imports during
 all-skipped or collection-only selections are insufficient. C++ requires `.gcno`
 instrumentation, `.gcda` execution data, and executed lines after source filters.

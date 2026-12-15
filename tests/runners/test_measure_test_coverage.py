@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -153,6 +154,93 @@ def test_coverage_selection_rejects_stale_or_blank_nodes(tmp_path, monkeypatch, 
       output_dir=tmp_path / "reports", sources=["python"],
       pytest_paths=[entry] if mode == "explicit" else None, pytest_args=[],
     )
+
+
+@pytest.mark.parametrize("source,included", [
+  ("src/core/engine/simulation_kernel.cpp", True),
+  ("src/runtime/composition/composition_identity.cpp", True),
+  ("native/kernel/src/hash.cpp", True),
+  ("native/kernel/src/lifecycle.cpp", True),
+  ("native/kernel/include/echelon_forge/kernel/result.h", True),
+  ("src/tests/test_main.cpp", False),
+  ("native/kernel/tests/test_hash.cpp", False),
+  ("native/kernel/consumer/main.cpp", False),
+  ("build/_deps/flecs-src/src/addons/json/serialize.c", False),
+  ("build/_deps/nanobind-src/src/nb_internals.cpp", False),
+  ("build/CMakeFiles/CompilerIdCXX/CMakeCXXCompilerId.cpp", False),
+  ("include/echelon_forge/runtime_contracts/runtime_identity.h", False),
+  ("native/other/src/example.cpp", False),
+  ("src_extra/example.cpp", False),
+  ("native/kernel_extra/src/example.cpp", False),
+])
+def test_default_cpp_selection_covers_production_not_tests_consumers_or_dependencies(source, included):
+  # gcovr matches repository-relative, slash-separated paths from the start.
+  # The runner forwards these regexes unchanged; it does not normalize paths.
+  selected = (
+    any(re.match(pattern, source) for pattern in measure_test_coverage.DEFAULT_GCOVR_FILTERS)
+    and not any(re.match(pattern, source) for pattern in measure_test_coverage.DEFAULT_GCOVR_EXCLUDES)
+  )
+  assert selected is included
+
+
+@pytest.mark.parametrize("filters,excludes", [
+  (None, None),
+  (["selected/first/", "selected/second/"], None),
+  (None, ["src/generated/.*", "native/kernel/src/generated/.*"]),
+  (["selected/first/", "selected/second/"], ["selected/first/tests/.*", "selected/second/examples/.*"]),
+])
+def test_main_forwards_default_or_explicit_cpp_selection_to_gcovr(tmp_path, monkeypatch, filters, excludes):
+  objects = tmp_path / "build"
+  objects.mkdir()
+  (objects / "example.gcno").touch()
+  (objects / "example.gcda").touch()
+  output = tmp_path / "reports"
+  argv = [
+    "coverage", "--skip-python", "--cpp-object-dir", str(objects),
+    "--output-dir", str(output),
+  ]
+  for pattern in filters or []:
+    argv.extend(["--gcovr-filter", pattern])
+  for pattern in excludes or []:
+    argv.extend(["--gcovr-exclude", pattern])
+  monkeypatch.setattr(sys, "argv", argv)
+  monkeypatch.setattr(measure_test_coverage, "REPO_ROOT", tmp_path)
+  monkeypatch.setattr(measure_test_coverage, "_venv_tool", lambda name: None)
+  monkeypatch.setattr(measure_test_coverage, "_module_available", lambda name: True)
+  calls = []
+
+  def run(cmd, **kwargs):
+    calls.append(cmd)
+    (output / "cpp-gcovr.json").write_text(
+      json.dumps({"files": [{"lines": [{"count": 1}]}]}), encoding="utf-8",
+    )
+    return subprocess.CompletedProcess(cmd, 0, stdout="summary", stderr="")
+
+  monkeypatch.setattr(measure_test_coverage, "_run", run)
+  assert measure_test_coverage.main() == 0
+  assert len(calls) == 1
+  cmd = calls[0]
+  assert cmd[:3] == [sys.executable, "-m", "gcovr"]
+  assert cmd[cmd.index("-r") + 1] == str(tmp_path)
+  assert cmd[cmd.index("--object-directory") + 1] == str(objects)
+  assert [cmd[index + 1] for index, arg in enumerate(cmd) if arg == "--filter"] == list(
+    measure_test_coverage.DEFAULT_GCOVR_FILTERS if filters is None else filters
+  )
+  assert [cmd[index + 1] for index, arg in enumerate(cmd) if arg == "--exclude"] == list(
+    measure_test_coverage.DEFAULT_GCOVR_EXCLUDES if excludes is None else excludes
+  )
+  assert cmd[cmd.index("--json") + 1] == str(output / "cpp-gcovr.json")
+  assert cmd[cmd.index("--xml") + 1] == str(output / "cpp-gcovr.xml")
+  assert "--txt-summary" in cmd
+  assert "--gcov-ignore-errors=all" not in cmd
+  metadata = json.loads((output / "coverage-run-metadata.json").read_text(encoding="utf-8"))
+  assert metadata["gcovr_filters"] == list(
+    measure_test_coverage.DEFAULT_GCOVR_FILTERS if filters is None else filters
+  )
+  assert metadata["gcovr_excludes"] == list(
+    measure_test_coverage.DEFAULT_GCOVR_EXCLUDES if excludes is None else excludes
+  )
+  assert metadata["results"] == [{"name": "cpp-gcovr", "returncode": 0}]
 
 
 def test_cpp_report_without_instrumentation_is_unavailable(tmp_path, monkeypatch):

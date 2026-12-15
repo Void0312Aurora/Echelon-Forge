@@ -31,6 +31,12 @@ gpu
 
 Lower layers may define data, models, and system logic. Upper layers own composition, batch execution, facades, and language bindings. Any reverse dependency must first be recorded in a freeze plan.
 
+The standalone [native foundation](../native/kernel/README.md) sits below domain
+layers. It owns general declaration/binding, dependency ordering and lifecycle
+mechanics, byte hashing, and an optional structural JSON reader. It exports no
+`src/` include root and never includes these domain groups. Runtime preserves
+domain contracts and admission; K3 owns production lifecycle adoption.
+
 ## Directory Responsibilities
 
 - `components/`: ECS components and stable DTO-like data structures, including the common command/tasking foundation, air/naval slices, and ground-bootstrap-aware setup boundaries.
@@ -66,7 +72,7 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 - [runtime/README.md](runtime/README.md)
 - [runtime/composition/README.md](runtime/composition/README.md)
 - [runtime/contracts/README.md](runtime/contracts/README.md)
-- [runtime/crypto/README.md](runtime/crypto/README.md)
+- [native kernel](../native/kernel/README.md)
 - [runtime/facade/README.md](runtime/facade/README.md)
 - [runtime/providers/README.md](runtime/providers/README.md)
 - [models/README.md](models/README.md)
@@ -82,6 +88,11 @@ Lower layers may define data, models, and system logic. Upper layers own composi
 - [gpu/README.md](gpu/README.md)
 
 ## CMake Source Groups
+
+`native/kernel/` independently builds `ef_kernel` (`EchelonForge::kernel`) and
+optional `ef_kernel_json` (`EchelonForge::kernel_json`); only the latter privately
+uses the pinned JSON backend. Shared pin and warning declarations are owned by
+`cmake/kernel_dependencies.cmake` and `cmake/project_warnings.cmake`.
 
 `ef_core` is no longer the only maintained link unit: `content/` compiles into `ef_content`, `runtime/composition/` into `ef_composition`, `include/echelon_forge/runtime_contracts/` + `src/runtime/contracts/public/` into `ef_runtime_contracts`, `src/runtime/contracts/authority/` into `ef_runtime_authority_contracts`, and `runtime/facade/` into `ef_facade` / `ef_facade_backend` (with `packages/cordis-runtime/` holding the sibling Cordis producer package). The source files in `CMakeLists.txt` stay grouped along explicit target boundaries:
 

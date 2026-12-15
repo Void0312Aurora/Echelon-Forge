@@ -17,8 +17,13 @@ instance，只在 commit 时发布 staged lifecycle effect，并按 realized dep
 teardown。
 
 目标为 `ef_composition`。它有意不链接 `ef_core`、`ef_facade`、Flecs、nanobind、Node
-或 Cordis；唯一 implementation-only dependency 是原生 JSON ingestion boundary 使用的
-`nlohmann_json`。
+或 Cordis；私有依赖为原生 JSON ingestion boundary 使用的 `nlohmann_json`，以及持有
+唯一共享原始字节 SHA-256 实现的 `EchelonForge::kernel`。
+
+[#558 K2 基础](../../../native/kernel/README.md) 抽取中立机制供独立消费。本目录仍持有
+生产领域 catalog/realizer，直到 K3 将已准入的 Runtime DTO 降低为 kernel prepared plan，
+并退役被替代的通用实现和混合目标。该后续义务同时覆盖静态和共享生产路径；K2 不改变
+Runtime v1 规范字节、准入与有符号 int64 ingestion。
 
 ## Lifecycle 模型
 

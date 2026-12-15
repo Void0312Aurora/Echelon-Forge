@@ -160,7 +160,7 @@ def python_inventory(root: Path) -> tuple[dict[str, str], tuple[DependencyEdge, 
 def build_inventory(root: Path = REPO_ROOT) -> Inventory:
   modules, python_edges, unresolved = python_inventory(root)
   cpp_root = root / "src"
-  files = cpp_include_graph.iter_source_files(cpp_root)
+  files = cpp_include_graph.iter_project_files(cpp_root, root)
   includes = cpp_include_graph.build_edges(files, src_root=cpp_root, repo_root=root)
   cpp_edges = tuple(sorted(
     DependencyEdge("cpp_include", edge.from_path, edge.to_path, edge.from_path, edge.line)
@@ -185,9 +185,9 @@ def summary(inventory: Inventory) -> dict[str, object]:
     "scope": {
       "python_roots": list(PYTHON_ROOTS),
       "python_entrypoints": list(PYTHON_ENTRYPOINTS),
-      "cpp_root": "src",
+      "cpp_roots": ["src", "native/kernel"],
       "python_edges": "statically resolved AST import sites plus literal importlib.import_module/__import__ calls",
-      "cpp_edges": "quoted includes resolved relative to the source file or src root",
+      "cpp_edges": "includes resolved relative to the source file, src or kernel public include root",
       "cmake_edges": "project target_link_libraries calls; syntactic union of conditional branches",
       "excluded": "nonliteral dynamic imports, preprocessor expansion, third-party imports/includes, CMake generator expression evaluation",
     },

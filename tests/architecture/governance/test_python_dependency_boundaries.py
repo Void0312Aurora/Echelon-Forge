@@ -296,6 +296,30 @@ def test_cmake_target_graph_preserves_command_line_numbers(tmp_path: Path) -> No
   assert edge.line == 4
 
 
+def test_cmake_target_graph_follows_literal_subdirectories_and_public_aliases(tmp_path: Path) -> None:
+  root = tmp_path / "CMakeLists.txt"
+  child = tmp_path / "native" / "kernel" / "CMakeLists.txt"
+  child.parent.mkdir(parents=True)
+  root.write_text(
+    "add_library(ef_domain STATIC domain.cpp)\n"
+    "add_subdirectory(native/kernel)\n"
+    "target_link_libraries(ef_domain PRIVATE EchelonForge::kernel)\n",
+    encoding="utf-8",
+  )
+  child.write_text(
+    "add_library(ef_kernel STATIC kernel.cpp)\n"
+    "add_library(EchelonForge::kernel ALIAS ef_kernel)\n"
+    "target_link_libraries(ef_kernel PRIVATE ef_domain)\n",
+    encoding="utf-8",
+  )
+  edges = build_edges(root)
+  assert {(edge.source, edge.target) for edge in edges} == {
+    ("ef_domain", "ef_kernel"), ("ef_kernel", "ef_domain"),
+  }
+  assert strongly_connected_components(edges) == [["ef_domain", "ef_kernel"]]
+  assert {edge.path for edge in edges} == {root.as_posix(), child.as_posix()}
+
+
 def test_rl_runtime_package_exports_resolve_without_retired_world_batch_shim() -> None:
   import importlib.util
   import python.rl.runtime as rl_runtime

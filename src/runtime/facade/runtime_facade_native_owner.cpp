@@ -3,7 +3,7 @@
 #include "runtime/facade/internal/flecs_cpu_backend.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade_internal.h"
-#include "runtime/crypto/sha256.h"
+#include "echelon_forge/kernel/hash.h"
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 
 #include <algorithm>
@@ -53,9 +53,9 @@ RuntimeNativeSnapshotFacts snapshot_for(SimulationKernel &kernel, std::uint64_t 
     const std::string rng = runtime::contracts::serialize_native_rng_state(kernel);
     return {
         .step = step,
-        .state_digest = runtime::crypto::sha256_hex(world),
+        .state_digest = echelon_forge::kernel::sha256_hex(world),
         .event_cursor = step,
-        .rng_digest = runtime::crypto::sha256_hex(rng),
+        .rng_digest = echelon_forge::kernel::sha256_hex(rng),
         .terminated = false,
         .episode_seed =
             nlohmann::json::parse(world).at("identity").at("episode_seed").get<std::uint64_t>(),

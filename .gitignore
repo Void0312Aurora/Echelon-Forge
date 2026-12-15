@@ -125,3 +125,4 @@ docs/book/**
 
 # Session-local scratch (build logs, measurement staging, agent handoffs).
 /.memcheck/
+/.dsh/

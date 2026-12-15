@@ -13,7 +13,7 @@
 #include <utility>
 
 #include "runtime/composition/composition_json.h"
-#include "runtime/crypto/sha256.h"
+#include "echelon_forge/kernel/hash.h"
 
 namespace runtime::authority_contracts {
 namespace {
@@ -216,11 +216,11 @@ std::string authority_digest_sha256_hex(std::string_view domain, std::string_vie
     input.append(media_type);
     input.push_back('\0');
     input.append(payload_bytes);
-    return runtime::crypto::sha256_hex(input);
+    return echelon_forge::kernel::sha256_hex(input);
 }
 
 std::string sha256_hex(std::string_view bytes) {
-    return runtime::crypto::sha256_hex(bytes);
+    return echelon_forge::kernel::sha256_hex(bytes);
 }
 
 std::optional<std::string> canonical_authority_json(std::string_view json_bytes) {
@@ -246,7 +246,7 @@ checkpoint_replay_aggregate_sha256(std::string_view checkpoint_payload_json) {
             {"transfer_fence_sequence", payload.at("transfer_fence_sequence")},
             {"world_fragments", payload.at("world_fragments")},
         };
-        return runtime::crypto::sha256_hex(sorted_json_dump(material));
+        return echelon_forge::kernel::sha256_hex(sorted_json_dump(material));
     } catch (const Json::exception &) {
         return std::nullopt;
     }
@@ -538,16 +538,16 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         std::string binding_input = payload.at("request_sha256").get<std::string>();
         binding_input.push_back('\0');
         binding_input += payload.at("source_requested_manifest_sha256").get<std::string>();
-        if (runtime::crypto::sha256_hex(binding_input) !=
+        if (echelon_forge::kernel::sha256_hex(binding_input) !=
             payload.at("source_request_manifest_binding_sha256").get<std::string>()) {
             return invalid("authority.payload_binding",
                            "source request/manifest provenance binding differs");
         }
         auto resolved_body = resolved;
         resolved_body.erase("resolved_manifest_sha256");
-        if (runtime::crypto::sha256_hex(resolved_body.dump()) !=
+        if (echelon_forge::kernel::sha256_hex(resolved_body.dump()) !=
                 resolved.at("resolved_manifest_sha256").get<std::string>() ||
-            runtime::crypto::sha256_hex(resolved.dump()) !=
+            echelon_forge::kernel::sha256_hex(resolved.dump()) !=
                 payload.at("source_artifact_sha256").get<std::string>()) {
             return invalid("authority.payload_digest",
                            "resolved plan legacy digest does not match source bytes");
@@ -736,15 +736,15 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
             return invalid("plan.owner_inputs", "owner input is not an object");
     }
     const auto request_sha =
-        runtime::crypto::sha256_hex(sorted_json_dump(owner_inputs.at("request")));
+        echelon_forge::kernel::sha256_hex(sorted_json_dump(owner_inputs.at("request")));
     if (request_sha != bindings.at("request_sha256").get<std::string>())
         return invalid("plan.owner_inputs", "request digest mismatch");
     const auto backend_sha =
-        runtime::crypto::sha256_hex(sorted_json_dump(owner_inputs.at("backend_request")));
+        echelon_forge::kernel::sha256_hex(sorted_json_dump(owner_inputs.at("backend_request")));
     if (backend_sha != bindings.at("backend_request_sha256").get<std::string>())
         return invalid("plan.owner_inputs", "backend request digest mismatch");
     const auto requested_sha =
-        runtime::crypto::sha256_hex(sorted_json_dump(owner_inputs.at("requested_manifest")));
+        echelon_forge::kernel::sha256_hex(sorted_json_dump(owner_inputs.at("requested_manifest")));
     if (requested_sha != bindings.at("requested_manifest_sha256").get<std::string>())
         return invalid("plan.owner_inputs", "requested manifest digest mismatch");
     Json lock_payload = owner_inputs.at("catalog_lock");
@@ -763,7 +763,7 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
                        "catalog lock canonical bytes are not sorted UTF-8 JSON");
     }
     const auto lock_sha =
-        runtime::crypto::sha256_hex(lock_payload.at("canonical_json").get<std::string>());
+        echelon_forge::kernel::sha256_hex(lock_payload.at("canonical_json").get<std::string>());
     if (lock_sha != lock_payload.at("lock_sha256").get<std::string>() ||
         lock_sha != bindings.at("catalog_lock_sha256").get<std::string>()) {
         return invalid("plan.owner_inputs", "catalog lock digest mismatch");
@@ -777,7 +777,8 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
         !projection_payload.contains("projection_sha256") ||
         !projection_payload.at("canonical_json").is_string() ||
         !sha256_string(projection_payload.at("projection_sha256")) ||
-        runtime::crypto::sha256_hex(projection_payload.at("canonical_json").get<std::string>()) !=
+        echelon_forge::kernel::sha256_hex(
+            projection_payload.at("canonical_json").get<std::string>()) !=
             projection_payload.at("projection_sha256").get<std::string>() ||
         projection_payload.at("projection_sha256").get<std::string>() !=
             bindings.at("profile_projection_sha256").get<std::string>()) {
@@ -801,7 +802,7 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
     }
     const auto resolved_hash = resolved_payload.at("resolved_manifest_sha256").get<std::string>();
     resolved_payload.erase("resolved_manifest_sha256");
-    if (runtime::crypto::sha256_hex(sorted_json_dump(resolved_payload)) != resolved_hash ||
+    if (echelon_forge::kernel::sha256_hex(sorted_json_dump(resolved_payload)) != resolved_hash ||
         resolved_hash != bindings.at("resolved_manifest_sha256").get<std::string>()) {
         return invalid("plan.owner_inputs", "resolved manifest digest mismatch");
     }
@@ -977,14 +978,15 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
         return invalid("plan.noncanonical_payload",
                        "canonical_json does not match the closed plan payload");
     }
-    if (runtime::crypto::sha256_hex(canonical_bytes) != plan.at("plan_sha256").get<std::string>()) {
+    if (echelon_forge::kernel::sha256_hex(canonical_bytes) !=
+        plan.at("plan_sha256").get<std::string>()) {
         return invalid("plan.digest", "closed plan digest mismatch");
     }
     return ValidationResult{true, {}, {}};
 }
 
 std::string resolved_execution_plan_sha256_hex(std::string_view canonical_payload_bytes) {
-    return runtime::crypto::sha256_hex(canonical_payload_bytes);
+    return echelon_forge::kernel::sha256_hex(canonical_payload_bytes);
 }
 
 std::optional<std::string> resolved_manifest_from_execution_plan_json(std::string_view plan_json) {

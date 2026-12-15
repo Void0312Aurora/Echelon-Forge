@@ -82,30 +82,56 @@ def _token_values(body: str) -> list[str]:
 
 
 def build_edges(cmake_path: Path) -> tuple[CMakeTargetEdge, ...]:
-  text = _strip_comments(cmake_path.read_text(encoding="utf-8"))
+  # Follow literal source subdirectories only. Dynamic/generated directory names
+  # and conditions remain unevaluated; configured target manifests are separate.
+  sources: dict[Path, str] = {}
+  pending = [cmake_path]
+  while pending:
+    path = pending.pop()
+    if path in sources:
+      continue
+    text = _strip_comments(path.read_text(encoding="utf-8"))
+    sources[path] = text
+    for _, body in _commands(text, "add_subdirectory"):
+      tokens = _token_values(body)
+      if not tokens or "$" in tokens[0]:
+        continue
+      directory = Path(tokens[0])
+      if directory.is_absolute():
+        continue
+      child = (path.parent / directory / "CMakeLists.txt").resolve()
+      if child.is_file():
+        pending.append(child)
+
   target_names: set[str] = set()
-  declarations = (
-    _commands(text, "add_library")
-    + _commands(text, "add_executable")
-    + _commands(text, "nanobind_add_module")
-  )
-  for _, body in declarations:
-    tokens = _token_values(body)
-    if tokens and tokens[0].startswith("ef_"):
-      target_names.add(tokens[0])
+  aliases: dict[str, str] = {}
+  for text in sources.values():
+    declarations = (
+      _commands(text, "add_library")
+      + _commands(text, "add_executable")
+      + _commands(text, "nanobind_add_module")
+    )
+    for _, body in declarations:
+      tokens = _token_values(body)
+      if len(tokens) >= 3 and tokens[1].upper() == "ALIAS":
+        aliases[tokens[0]] = tokens[2]
+      elif tokens and tokens[0].startswith("ef_"):
+        target_names.add(tokens[0])
 
   edges: set[CMakeTargetEdge] = set()
   scopes = {"PRIVATE", "PUBLIC", "INTERFACE"}
-  for line, body in _commands(text, "target_link_libraries"):
-    tokens = _token_values(body)
-    if not tokens:
-      continue
-    source = tokens[0]
-    if source not in target_names:
-      continue
-    for token in tokens[1:]:
-      if token.upper() in scopes or token.startswith("${") or token.startswith("$<"):
+  for path, text in sources.items():
+    for line, body in _commands(text, "target_link_libraries"):
+      tokens = _token_values(body)
+      if not tokens:
         continue
-      if token in target_names:
-        edges.add(CMakeTargetEdge(source, token, cmake_path.as_posix(), line))
+      source = tokens[0]
+      if source not in target_names:
+        continue
+      for token in tokens[1:]:
+        if token.upper() in scopes or token.startswith("${") or token.startswith("$<"):
+          continue
+        target = aliases.get(token, token)
+        if target in target_names:
+          edges.add(CMakeTargetEdge(source, target, path.as_posix(), line))
   return tuple(sorted(edges))

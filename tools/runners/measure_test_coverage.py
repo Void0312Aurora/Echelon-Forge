@@ -20,8 +20,10 @@ from python.testing.suite_manifest import load_pytest_suite_manifest, resolve_py
 
 
 DEFAULT_PYTHON_SOURCES = ("gym_envs", "python")
-DEFAULT_GCOVR_FILTERS = ("src/",)
-DEFAULT_GCOVR_EXCLUDES = ("src/tests/.*",)
+# Preserve the existing src/ production scope and include the extracted native
+# foundation. Test implementations and the example consumer are not production.
+DEFAULT_GCOVR_FILTERS = ("src/", "native/kernel/")
+DEFAULT_GCOVR_EXCLUDES = ("src/tests/.*", "native/kernel/tests/.*", "native/kernel/consumer/.*")
 
 
 class UnavailableCoverageReportError(RuntimeError):
@@ -352,13 +354,16 @@ def parse_args() -> argparse.Namespace:
         "--gcovr-filter",
         action="append",
         default=None,
-        help="gcovr source filter. Repeat to add filters; defaults to src/.",
+        help="gcovr source filter. Repeat to add filters; defaults to src/ and native/kernel/.",
     )
     parser.add_argument(
         "--gcovr-exclude",
         action="append",
         default=None,
-        help="gcovr exclude regex. Repeat to add excludes; defaults to src/tests/.*.",
+        help=(
+            "gcovr exclude regex. Repeat to add excludes; defaults to src/tests/.*, "
+            "native/kernel/tests/.* and native/kernel/consumer/.*."
+        ),
     )
     parser.add_argument(
         "--skip-cpp",
@@ -449,6 +454,8 @@ def main() -> int:
         "output_dir": str(output_dir),
         "python_sources": list(args.python_source or DEFAULT_PYTHON_SOURCES),
         "cpp_object_dir": str(_resolve_repo_or_abs(str(args.cpp_object_dir))),
+        "gcovr_filters": list(args.gcovr_filter or DEFAULT_GCOVR_FILTERS),
+        "gcovr_excludes": list(args.gcovr_exclude or DEFAULT_GCOVR_EXCLUDES),
         "results": results,
     }
     (output_dir / "coverage-run-metadata.json").write_text(
