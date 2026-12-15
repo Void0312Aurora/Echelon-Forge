@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "runtime/facade/runtime_facade_export.h"
 #include "runtime/facade/runtime_facade_types.h"
 
 class IWorldBatchBackend;
@@ -15,20 +16,6 @@ struct RecentEngagementEvents;
 namespace runtime::facade::testing {
 class RuntimeFacadeTestAccess;
 }
-
-#if defined(_WIN32)
-#if defined(EF_FACADE_BACKEND_BUILD)
-#define EF_RUNTIME_FACADE_API __declspec(dllexport)
-#elif defined(EF_FACADE_BACKEND_CONSUMER)
-#define EF_RUNTIME_FACADE_API __declspec(dllimport)
-#else
-#define EF_RUNTIME_FACADE_API
-#endif
-#elif defined(__GNUC__) || defined(__clang__)
-#define EF_RUNTIME_FACADE_API __attribute__((visibility("default")))
-#else
-#define EF_RUNTIME_FACADE_API
-#endif
 
 class EF_RUNTIME_FACADE_API RuntimeFacade {
   public:

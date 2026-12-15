@@ -569,7 +569,9 @@ target_link_libraries(ef_facade_backend PRIVATE
     Threads::Threads
 )
 install(TARGETS ef_facade_backend
-    RUNTIME DESTINATION lib
+    # Windows resolves the private DLL next to ef_py without bootstrap/PATH
+    # changes. ELF uses the extension's $ORIGIN/lib install RPATH instead.
+    RUNTIME DESTINATION .
     LIBRARY DESTINATION lib
 )
 # --- Standalone App ---
@@ -662,14 +664,15 @@ if (EF_PRODUCTION_FACADE_ONLY)
         src/interfaces/python/bindings_gpu_facade_only.cpp
         # These are maintained contract helpers, not engine owners. Compile
         # them into the extension so the private backend DLL exports only the
-        # RuntimeFacade class and never becomes a catch-all symbol provider.
+        # facade/owned-branch boundary, not every internal helper symbol.
         ${EF_CORE_MISSION_SOURCES}
         ${EF_CORE_GEOMETRY_SOURCES}
         src/runtime/compatibility/runtime_facade_visual_observation.cpp
         src/gpu/gpu_visual_runtime.cpp
         src/gpu/gpu_world_batch_visual_binding_compatibility.cpp
         src/gpu/gpu_execution_observation_runtime.cpp
-        src/gpu/gpu_interaction_broadphase_runtime.cpp
+        # The broadphase provider/registrar is backend-owned. Its implementation
+        # stays in ef_facade_backend; production bindings do not call its helpers.
     )
 endif()
 
