@@ -45,10 +45,16 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 | Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
 | --- | --- | --- | --- | --- | --- |
 | `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
-| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, independent `test_native_failure_qualification.py`. |
+| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, independent `test_native_failure_qualification.py`, and an isolated production-wheel install/direct-import and owned-branch check. |
 | `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
 | `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-R '^ef_test_all$'` | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
+
+The additional `native-kernel` job in the smoke workflow checks the standalone
+[foundation](<../../../native/kernel/README.md>) on Windows/MSVC and Linux/GCC,
+with JSON both off and on, including a real outside-tree source consumer and
+reason-matched include/link negatives. It supplements the five application lanes;
+it is not Runtime production migration or full application qualification.
 
 ## 2. Maintained Test and Check Entry Points
 
@@ -155,6 +161,14 @@ $env:PYTHONPATH = Join-Path $env:CMO_BUILD_DIR 'Release'
 avoid repeated updates of unchanged pins. On older supported CMake versions omit
 that option. Source/diagnostic bindings are used for these native tests; the
 production facade-only wheel is a distinct build mode, not a substitute.
+
+The Windows workflow also builds that production wheel separately, installs it in
+a fresh external venv, and runs `python -I` with direct `import ef_py` before any
+repository bootstrap. It checks the adjacent private backend DLL against the
+wheel bytes and exercises facade-owned snapshot/branch operations without raw
+engine/GPU bindings. Windows packages the DLL beside the extension; Linux retains
+`lib/` with `$ORIGIN/lib` RPATH. Build-directory overrides, caller-added DLL paths,
+and a source-tree import do not establish installed-package correctness.
 
 After this setup, optional broader local Python checks use the same build:
 

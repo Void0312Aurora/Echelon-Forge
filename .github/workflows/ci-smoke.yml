@@ -21,6 +21,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  native-kernel:
+    name: kernel / ${{ matrix.os }} / JSON ${{ matrix.json }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        json: ["OFF", "ON"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prove core configures without optional dependency discovery
+        run: >-
+          cmake -S native/kernel -B "${{ runner.temp }}/kernel-core"
+          -DBUILD_TESTING=OFF -DEF_KERNEL_WITH_JSON=OFF
+          -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+
+      - name: Build dependency-free core
+        run: cmake --build "${{ runner.temp }}/kernel-core" --config Release --parallel 2
+
+      - name: Configure independent behavioral tests
+        run: >-
+          cmake -S native/kernel -B "${{ runner.temp }}/kernel-tests"
+          -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
+
+      - name: Build independent foundation
+        run: cmake --build "${{ runner.temp }}/kernel-tests" --config Release --parallel 2
+
+      - name: Run kernel behaviors
+        run: >-
+          ctest --test-dir "${{ runner.temp }}/kernel-tests" -C Release
+          --output-on-failure --no-tests=error
+
+      - name: Copy actual consumer outside the checkout
+        shell: pwsh
+        run: |
+          $consumer = "${{ runner.temp }}/kernel-consumer-source"
+          New-Item -ItemType Directory -Path $consumer -Force | Out-Null
+          Copy-Item native/kernel/consumer/CMakeLists.txt,native/kernel/consumer/main.cpp $consumer
+
+      - name: Configure separate source consumer
+        run: >-
+          cmake -S "${{ runner.temp }}/kernel-consumer-source"
+          -B "${{ runner.temp }}/kernel-consumer-build"
+          -DCMAKE_BUILD_TYPE=Release
+          -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
+          -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
+
+      - name: Build and run separate source consumer
+        run: |
+          cmake --build "${{ runner.temp }}/kernel-consumer-build" --config Release --parallel 2
+          ctest --test-dir "${{ runner.temp }}/kernel-consumer-build" -C Release --output-on-failure --no-tests=error
+
   fast:
     name: fast / native labels and runner metadata
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -119,6 +176,71 @@ jobs:
         run: >-
           python -m pytest -q --confcutdir=tests/architecture
           tests/architecture/composition/test_native_failure_qualification.py
+
+      - name: Build isolated Windows production wheel
+        shell: pwsh
+        env:
+          CMAKE_GENERATOR: Visual Studio 17 2022
+          CMAKE_GENERATOR_PLATFORM: x64
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          SKBUILD_BUILD_DIR: ${{ runner.temp }}/cmo-wheel-build
+        run: |
+          $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
+          python -m pip wheel . --no-deps --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify direct Windows installed import and owned branches
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wheel = @(Get-ChildItem "${{ runner.temp }}/cmo-wheelhouse/cmo-*.whl")
+          if ($wheel.Count -ne 1) { throw "Expected exactly one production wheel" }
+          $env:WHEEL_PATH = $wheel[0].FullName
+          $venv = "${{ runner.temp }}/cmo-wheel-venv"
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $python = "$venv/Scripts/python.exe"
+          & $python -I -m pip install --no-deps $env:WHEEL_PATH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($key in @('CMO_BUILD_DIR', 'PYTHONPATH', 'PYTHONHOME', 'LD_LIBRARY_PATH', 'LD_PRELOAD')) {
+            Remove-Item "Env:$key" -ErrorAction SilentlyContinue
+          }
+          Set-Location "${{ runner.temp }}"
+          @'
+          import os
+          from pathlib import Path
+          import sys
+          import zipfile
+
+          # Load directly before any bootstrap or caller-added DLL directory.
+          import ef_py
+
+          extension = Path(ef_py.__file__).resolve()
+          assert extension.is_relative_to(Path(sys.prefix).resolve())
+          backend = extension.parent / "ef_facade_backend.dll"
+          assert backend.is_file(), backend
+          with zipfile.ZipFile(os.environ["WHEEL_PATH"]) as archive:
+              assert archive.read(extension.name) == extension.read_bytes()
+              assert archive.read(backend.name) == backend.read_bytes()
+              assert not any(name.startswith(("include/", "lib/cmake/")) or name.endswith((".a", ".lib")) for name in archive.namelist())
+          assert not hasattr(ef_py, "SimulationKernel")
+          assert not hasattr(ef_py, "WorldBatchRuntime")
+          assert not hasattr(ef_py, "probe_gpu_device")
+          owner = ef_py.RuntimeFacade(1)
+          before = owner.native_snapshot_facts()
+          assert before.well_formed()
+          child = owner.fork_native_branch(0, "a" * 64, 2)
+          assert child is not None and child.valid()
+          assert child.snapshot_facts().state_digest == before.state_digest
+          assert child.step_pilot_actions([])
+          assert child.snapshot_facts().step == before.step + 1
+          assert owner.native_snapshot_facts().step == before.step
+          checkpoint = child.checkpoint()
+          assert checkpoint is not None and checkpoint.valid()
+          del checkpoint, child, owner
+          print(extension)
+          '@ | & $python -I -
+          exit $LASTEXITCODE
 
   build-and-test:
     name: release / Linux facade and wheel
@@ -334,6 +456,25 @@ jobs:
 
           facade = ef_py.RuntimeFacade(ef_py.RuntimeBatchConfig())
           assert facade.world_count() == 0
+
+          # Exercise existing facade-owned methods across the installed shared
+          # boundary, including the branch lifetime and detached snapshot DTO.
+          owner = ef_py.RuntimeFacade(1)
+          before = owner.native_snapshot_facts()
+          assert before.well_formed()
+          child = owner.fork_native_branch(0, "a" * 64, 2)
+          assert child is not None and child.valid()
+          assert child.snapshot_facts().state_digest == before.state_digest
+          assert child.step_pilot_actions([])
+          assert child.snapshot_facts().step == before.step + 1
+          assert owner.native_snapshot_facts().step == before.step
+          assert child.read_observation_packet([]).barrier_id == "export"
+          checkpoint = child.checkpoint()
+          assert checkpoint is not None and checkpoint.valid()
+          nested = checkpoint.fork_native_branch("b" * 64, 1)
+          assert nested is not None and nested.valid()
+          assert owner.fork_native_branch(0, "A" * 64, 1) is None
+          del nested, checkpoint, child, owner
 
           env = WorldBatchVecEnv(
               scenario_path=str(scenario),
