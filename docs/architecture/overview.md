@@ -45,8 +45,14 @@ Key native units in `CMakeLists.txt`:
   [generic foundation](../../native/kernel/README.md), below Runtime and the
   engine. Core has standard-library dependencies only; the JSON backend is
   private. Domain authority, canonical identity policy and Runtime DTOs stay
-  with their owners. K2 supplies the foundation and consolidates raw byte
-  hashing; the production lifecycle cutover/old-body retirement is K3.
+  with their owners. Runtime production uses the kernel catalog, borrowed
+  services and lifecycle session; no second generic Runtime engine remains.
+- `ef_runtime_composition_contracts` — read-only Runtime DTO ingestion,
+  canonical identity, projection and evidence; authority consumes this target.
+- `ef_runtime_composition_adapter` — Runtime factory identity, domain admission
+  and lowering into prepared kernel plans; used by static and shared production
+  hosts, independent of engine/provider publication. The mixed `ef_composition`
+  archive is retired.
 - `ef_content` — content schemas, unit/sensor/weapon database loaders.
 - `ef_core` — `SimulationKernel`, `WorldBatchRuntime`, mission/episode runtime, geometry queries, and pure world/scenario state serialization (`src/core/engine/native_world_state_codec.cpp`, `src/core/engine/native_scenario_settings_codec.cpp`).
 - `ef_facade` / `ef_facade_backend` — typed C++ `RuntimeFacade` contract and authority contracts.

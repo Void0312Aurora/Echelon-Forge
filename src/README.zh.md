@@ -92,7 +92,16 @@ include root，也不反向包含这些领域组。Runtime 保留领域契约及
 后端。共享 pin 与 warning 声明归 `cmake/kernel_dependencies.cmake` 和
 `cmake/project_warnings.cmake` 所有。
 
-`ef_core` 已不再是唯一的维护链接单元：`content/` 编译进 `ef_content`，`runtime/composition/` 编译进 `ef_composition`，`include/echelon_forge/runtime_contracts/` 与 `src/runtime/contracts/public/` 编译进 `ef_runtime_contracts`，`src/runtime/contracts/authority/` 编译进 `ef_runtime_authority_contracts`，`runtime/facade/` 编译进 `ef_facade` / `ef_facade_backend`（同级 `packages/cordis-runtime/` 承载 Cordis 生产端包）。`CMakeLists.txt` 中的源码按显式目标边界分组：
+`ef_core` 已不再是唯一的维护链接单元：`content/` 编译进 `ef_content`，只读的
+`runtime/contracts/composition/` 编译进 `ef_runtime_composition_contracts`，而
+`runtime/composition/` 的 Runtime 准入与降阶编译进基于 native kernel 的
+`ef_runtime_composition_adapter`。`include/echelon_forge/runtime_contracts/` 与
+`src/runtime/contracts/public/` 编译进 `ef_runtime_contracts`，
+`src/runtime/contracts/authority/` 编译进 `ef_runtime_authority_contracts`，
+`runtime/facade/` 编译进 `ef_facade` / `ef_facade_backend`（同级
+`packages/cordis-runtime/` 承载 Cordis 生产端包）。Authority 仅链接只读 composition
+目标，两条原生生产宿主路径均采用 adapter；原混合 `ef_composition` 目标已退役。
+`CMakeLists.txt` 中的源码按显式目标边界分组：
 
 - `EF_CORE_ENGINE_SOURCES`
 - `EF_CORE_GEOMETRY_SOURCES`
@@ -102,7 +111,8 @@ include root，也不反向包含这些领域组。Runtime 保留领域契约及
 - `EF_CORE_MISSION_SOURCES`
 - `EF_CORE_SOURCES`
 - `EF_RUNTIME_CONTRACTS_SOURCES`
-- `EF_COMPOSITION_SOURCES`
+- `EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES`
+- `EF_RUNTIME_COMPOSITION_ADAPTER_SOURCES`
 - `EF_RUNTIME_FACADE_SOURCES`
 - `EF_MODEL_DEFAULT_SOURCES`
 - `EF_CONTENT_SOURCES`

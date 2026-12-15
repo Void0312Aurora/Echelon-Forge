@@ -94,7 +94,18 @@ optional `ef_kernel_json` (`EchelonForge::kernel_json`); only the latter private
 uses the pinned JSON backend. Shared pin and warning declarations are owned by
 `cmake/kernel_dependencies.cmake` and `cmake/project_warnings.cmake`.
 
-`ef_core` is no longer the only maintained link unit: `content/` compiles into `ef_content`, `runtime/composition/` into `ef_composition`, `include/echelon_forge/runtime_contracts/` + `src/runtime/contracts/public/` into `ef_runtime_contracts`, `src/runtime/contracts/authority/` into `ef_runtime_authority_contracts`, and `runtime/facade/` into `ef_facade` / `ef_facade_backend` (with `packages/cordis-runtime/` holding the sibling Cordis producer package). The source files in `CMakeLists.txt` stay grouped along explicit target boundaries:
+`ef_core` is no longer the only maintained link unit: `content/` compiles into
+`ef_content`, read-only `runtime/contracts/composition/` into
+`ef_runtime_composition_contracts`, and Runtime admission/lowering in
+`runtime/composition/` into `ef_runtime_composition_adapter` over the native kernel.
+`include/echelon_forge/runtime_contracts/` + `src/runtime/contracts/public/` compile
+into `ef_runtime_contracts`, `src/runtime/contracts/authority/` into
+`ef_runtime_authority_contracts`, and `runtime/facade/` into `ef_facade` /
+`ef_facade_backend` (with `packages/cordis-runtime/` holding the sibling Cordis
+producer package). Authority links only the read-only composition target; both
+native production hosts consume the adapter. The former mixed `ef_composition`
+target is retired. The source files in `CMakeLists.txt` stay grouped along explicit
+target boundaries:
 
 - `EF_CORE_ENGINE_SOURCES`
 - `EF_CORE_GEOMETRY_SOURCES`
@@ -104,7 +115,8 @@ uses the pinned JSON backend. Shared pin and warning declarations are owned by
 - `EF_CORE_MISSION_SOURCES`
 - `EF_CORE_SOURCES`
 - `EF_RUNTIME_CONTRACTS_SOURCES`
-- `EF_COMPOSITION_SOURCES`
+- `EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES`
+- `EF_RUNTIME_COMPOSITION_ADAPTER_SOURCES`
 - `EF_RUNTIME_FACADE_SOURCES`
 - `EF_MODEL_DEFAULT_SOURCES`
 - `EF_CONTENT_SOURCES`

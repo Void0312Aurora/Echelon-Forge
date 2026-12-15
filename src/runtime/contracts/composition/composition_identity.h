@@ -1,6 +1,6 @@
 #pragma once
 
-#include "runtime/composition/composition_error.h"
+#include "runtime/contracts/composition/composition_error.h"
 #include "runtime/contracts/simulation_composition_contract.h"
 
 #include <string>
@@ -12,7 +12,7 @@ struct CompositionIdentity {
     std::string resolved_manifest_sha256;
 };
 
-using CompositionIdentityResult = CompositionResult<CompositionIdentity>;
+using CompositionIdentityResult = echelon_forge::kernel::Result<CompositionIdentity>;
 
 [[nodiscard]] CompositionIdentityResult
 compute_composition_identity(const composition_contracts::ResolvedSimulationComposition &resolved);

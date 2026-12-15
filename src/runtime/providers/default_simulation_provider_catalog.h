@@ -1,7 +1,8 @@
 #pragma once
 
-#include "runtime/composition/composition_error.h"
-#include "runtime/composition/provider_catalog.h"
+#include "runtime/composition/lifecycle_adapter.h"
+#include "runtime/composition/runtime_factory.h"
+#include "runtime/contracts/composition/composition_error.h"
 #include "runtime/contracts/builtin_execution_profile.h"
 
 #include <memory>
@@ -45,7 +46,7 @@ class DefaultSimulationComposition {
     [[nodiscard]] std::string resolved_manifest_sha256() const;
     [[nodiscard]] std::uint64_t world_generation() const noexcept;
     [[nodiscard]] std::array<std::uint64_t, 5> scope_generations() const noexcept;
-    [[nodiscard]] composition::CompositionStatus rebuild_world(std::string_view barrier);
+    [[nodiscard]] echelon_forge::kernel::Status rebuild_world(std::string_view barrier);
     void stop() noexcept;
 
   private:
@@ -62,35 +63,36 @@ class DefaultSimulationComposition {
     [[nodiscard]] IEngagementEventStore *engagement_event_store() const noexcept;
     [[nodiscard]] IWeaponReleaseService *weapon_release_service() const noexcept;
     template <typename T>
-    [[nodiscard]] composition::ServiceHandle<T>
+    [[nodiscard]] echelon_forge::kernel::BorrowedService<T>
     provider_service(std::string_view provider_id, std::string_view service_key) const {
-        return composition::ServiceHandle<T>(
-            provider_service_handle(provider_id, service_key, typeid(T)));
+        auto lock = acquire_operation();
+        const auto *runtime = runtime_composition();
+        return runtime ? runtime->root_service<T>(provider_id, service_key)
+                       : echelon_forge::kernel::BorrowedService<T>{};
     }
-    [[nodiscard]] composition::detail::UntypedServiceHandle
-    provider_service_handle(std::string_view provider_id, std::string_view service_key,
-                            const std::type_info &requested_type) const noexcept;
+    [[nodiscard]] std::unique_lock<std::recursive_mutex> acquire_operation() const;
+    [[nodiscard]] const composition::RuntimeComposition *runtime_composition() const noexcept;
 
     friend class ::SimulationKernel;
-    friend composition::CompositionResult<std::unique_ptr<DefaultSimulationComposition>>
+    friend echelon_forge::kernel::Result<std::unique_ptr<DefaultSimulationComposition>>
     build_default_simulation_composition(
         SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
         SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
-        const std::vector<std::shared_ptr<composition::IProviderFactory>>
+        const std::vector<std::shared_ptr<composition::RuntimeFactory>>
             &additional_provider_factories);
-    friend composition::CompositionResult<std::unique_ptr<DefaultSimulationComposition>>
+    friend echelon_forge::kernel::Result<std::unique_ptr<DefaultSimulationComposition>>
     build_default_simulation_composition_impl(
         SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
         SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
         std::string_view fail_effect_provider,
-        const std::vector<std::shared_ptr<composition::IProviderFactory>>
+        const std::vector<std::shared_ptr<composition::RuntimeFactory>>
             &additional_provider_factories);
 
     std::unique_ptr<Impl> impl_;
 };
 
 using DefaultSimulationCompositionResult =
-    composition::CompositionResult<std::unique_ptr<DefaultSimulationComposition>>;
+    echelon_forge::kernel::Result<std::unique_ptr<DefaultSimulationComposition>>;
 
 // Materialize the repository-owned default compatibility artifact from the
 // generated contract header. Default callers use these exact bytes; the
@@ -101,13 +103,13 @@ using DefaultSimulationCompositionResult =
 // A distinct, immutable owner artifact; it never extends the default artifact
 // in place and does not admit arbitrary contribution rows or graph execution.
 [[nodiscard]] std::string mechanism_reference_resolved_manifest_json();
-[[nodiscard]] composition::CompositionResult<composition_contracts::BuiltinExecutionProfile>
+[[nodiscard]] echelon_forge::kernel::Result<composition_contracts::BuiltinExecutionProfile>
 admit_simulation_composition_profile(std::string_view resolved_manifest_json);
 
 [[nodiscard]] DefaultSimulationCompositionResult build_default_simulation_composition(
     SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
     SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
-    const std::vector<std::shared_ptr<composition::IProviderFactory>>
-        &additional_provider_factories = {});
+    const std::vector<std::shared_ptr<composition::RuntimeFactory>> &additional_provider_factories =
+        {});
 
 } // namespace runtime::providers

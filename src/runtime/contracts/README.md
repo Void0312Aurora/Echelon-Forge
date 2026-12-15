@@ -36,6 +36,18 @@ canonical fixtures live in
 `tools/maintenance/simulation_composition_contract.py` and
 `tests/architecture/composition/fixtures/`.
 
+Read-only native composition implementations live under `composition/` in the
+`ef_runtime_composition_contracts` target: closed DTO ingestion, factory-independent
+value validation, Runtime-owned canonical configuration/identity, projection and
+evidence. Actual kernel declarations and explicit binding supply uniqueness and
+reference/required-slot mechanics; owner code maps diagnostic vocabulary and
+selects dependency edges. The target consumes
+the kernel core and optional structural JSON reader (private backend), never
+the lifecycle adapter, engine or provider publisher. Authority directly consumes
+these read-only contracts. This is distinct from the public identity-only
+`ef_runtime_contracts` target above. Runtime factory/session adaptation belongs
+in `runtime/composition`, not this directory.
+
 ## Allowed
 
 - Lightweight references such as `WorldEntityRef`.

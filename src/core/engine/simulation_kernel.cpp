@@ -63,7 +63,7 @@ SimulationKernel::SimulationKernel(std::string resolved_manifest_json)
 
 SimulationKernel::SimulationKernel(
     std::string resolved_manifest_json,
-    std::vector<std::shared_ptr<runtime::composition::IProviderFactory>>
+    std::vector<std::shared_ptr<runtime::composition::RuntimeFactory>>
         additional_provider_factories) {
     require_fixed_builtin_physics_environment();
     if (runtime::authority_contracts::validate_resolved_execution_plan_json(resolved_manifest_json)

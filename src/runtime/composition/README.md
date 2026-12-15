@@ -1,124 +1,106 @@
-# `src/runtime/composition` Boundary
+# Runtime Composition Adapter
 
-Status: `2026-08-17` P2-A native lifecycle baseline and independent-review repair
-pass implemented and focused-test validated; no engine, provider-family, system,
-backend-facade, binding, or Cordis migration is claimed.
+Language: English canonical; [Chinese companion](README.zh.md).
 
-Language:
+## Ownership
 
-- English canonical: `README.md`
-- Chinese companion: [README.zh.md](README.zh.md)
+This directory owns Runtime-specific admission and lowering, not another generic
+composition engine. `ef_runtime_composition_adapter` consumes the independently
+configurable [native kernel](../../../native/kernel/README.md) and the read-only
+`ef_runtime_composition_contracts` target. It has no engine, facade, Flecs,
+nanobind, Python or Node dependency.
 
-## Purpose
+- [`runtime_factory.h`](runtime_factory.h) describes Runtime factory identity:
+  provider/plugin/version, canonical configuration, scope and complete native
+  service declarations. `RuntimeFactory` lowers that metadata to a kernel factory
+  declaration. The actual `FactoryCatalog` owns registrations, immutable metadata
+  snapshots and factories; there is no parallel Runtime registration map.
+- [`composition_validation.cpp`](composition_validation.cpp) adds catalog identity
+  and native service-type agreement to the read-only
+  [value validator](../contracts/composition/composition_validation.h). That
+  contract-owned validator retains Runtime scopes/services, backend/policy
+  admission, independently recomputed identity and claimed stable order. Actual
+  kernel declarations and explicit binding own ID uniqueness, reference matching
+  and required slots; selected dependency edges use the kernel graph mechanism.
+  A valid structural plan alone grants no execution authority.
+- [`lifecycle_adapter.h`](lifecycle_adapter.h) exposes `RuntimeComposition` and
+  `realize_runtime_composition`. The adapter lowers admitted Runtime DTOs to a
+  prepared kernel plan. A real kernel `CompositionSession` owns provider
+  instances, effect rollback/commit, scope generations, replacement and teardown.
 
-This directory realizes the host-neutral composition values from
-[`runtime/contracts`](../contracts/README.md) as an isolated native lifecycle
-library. It parses closed JSON envelopes, recomputes requested/resolved identity,
-verifies the graph and stable order, freezes a provider catalog, constructs scoped provider
-instances transactionally, publishes staged lifecycle effects only at commit,
-and tears down in reverse realized dependency order.
+Read-only manifest ingestion, value validation, canonical configuration,
+requested/resolved identity, projection and evidence live under
+[`runtime/contracts/composition`](../contracts/composition). Authority consumes
+that contract target, never the lifecycle adapter. The former mixed
+`ef_composition` archive and local catalog/context/handle/result/lifecycle
+implementations are retired; internal callers use the actual kernel types.
+Identical ASCII/lowercase-hex value predicates share the standard-only
+[`byte_text.h`](../contracts/byte_text.h); composition's plugin set fields and
+UTF-8 sorting share [`value_primitives.h`](../contracts/composition/value_primitives.h).
+Identifier/version grammars, authority-v2 canonical numbers and projection's
+accumulating configuration policy remain distinct owner rules.
+Graph/topology, reference-parameter and evidence owners hash their own exact
+bytes directly through `echelon_forge/kernel/hash.h`; the former projection hash
+forwarder is retired rather than retained as an internal convenience API.
 
-The target is `ef_composition`. It deliberately does not link `ef_core`,
-`ef_facade`, Flecs, nanobind, Node, or Cordis. Its private dependencies are
-`nlohmann_json` for native JSON ingestion and `EchelonForge::kernel` for the
-single shared raw-byte SHA-256 implementation.
+## Domain and lifecycle boundary
 
-The [#558 K2 foundation](../../../native/kernel/README.md) extracts neutral
-mechanisms for independent consumption. This directory still owns the production
-domain-valued catalog/realizer until K3 lowers admitted Runtime DTOs into prepared
-kernel plans and retires the superseded generic bodies and mixed target. That
-remaining obligation covers both static and shared production routes; K2 does
-not change Runtime v1 canonical bytes, admission or signed-int64 ingestion.
+Runtime owns the admitted five-scope layout (`application`, `backend`, `batch`,
+`world`, `episode`), v1 ASCII/NFC admission, signed-int64/no-float configuration,
+requested/resolved canonical bytes, service vocabulary and execution policy.
+Decoded duplicate object names fail before DTO ingestion. The structural reader
+has no knowledge of Runtime identifiers, backend authority or canonical profiles.
 
-## Lifecycle Model
+Replacement keeps Runtime's component/system contributions and registration
+order, scope/reconfiguration/evidence policies, all service bindings and native
+service types stable. Backend selection can change only at application/backend
+scope; unaffected providers and contribution plugin identities stay immutable.
+Both current and replacement barrier allowlists and provider restart policies
+apply before kernel replacement. The adapter retains only immutable domain
+snapshots and their service-type policy evidence, not lifecycle records.
 
-1. Parse the closed requested or resolved JSON envelope. Missing/extra fields,
-   invalid types, floating-point configuration values, and unknown scopes fail
-   before factory lookup.
-2. Freeze `ProviderCatalog`; registration after freeze is rejected.
-3. Recompute and verify requested/resolved SHA-256, stable provider/system
-   orders, service bindings, scope capture, conflict/cycle, backend, policy, and
-   immutable factory metadata rules.
-4. Construct providers in the verified dependency order. A factory must register
-   every external side effect immediately through `ILifecycleEffect`.
-5. Commit all staged effects only after every provider exists. Any construction
-   or effect-commit failure destroys candidate instances and rolls effects back
-   in reverse order without publishing a runnable runtime.
-6. Freeze the runtime and expose generation-checked `ServiceHandle<T>` values.
-7. Rebuild a scope and all descendants as a candidate generation, optionally
-   from a newly validated resolved manifest and catalog. Failure keeps the old
-   generation and identity live; success performs a no-allocation record/plan
-   swap, invalidates old handles, and disposes retired providers in reverse order.
-8. Stop is idempotent and invalidates handles, reverses external effects, then
-   destroys instances in reverse provider order.
+The kernel is the sole generation authority. Candidate callbacks observe the
+current Runtime identity; after the kernel publishes a replacement, retired
+callbacks observe the replacement identity and generation. During that call a
+staged immutable Runtime snapshot is selected by the kernel's published scope
+generation; no owner-maintained generation is advanced. Owner operations retain
+shared lifetime and serialize domain queries/rebuild/stop, including callbacks.
 
-## Handle And Barrier Contract
+## Native integration
 
-`ServiceHandle<T>` is non-owning. Consumers retain the handle, not the pointer
-returned by `try_get()`. Lifecycle rebuild/stop is permitted only at an already
-quiescent governed barrier; it must not race active simulation-stage access.
-This matches the parent architecture rule that truth-affecting reconfiguration
-occurs at `pre_run`, `world_rebuild`, or `episode_end`, never mid-step.
+[`runtime/providers`](../providers/README.md) binds concrete engine/model
+implementations through `RuntimeFactory`, kernel `ProviderInstance` and kernel
+`LifecycleEffect`. Both static `ef_core`/`ef_facade` and the separately compiled
+shared `ef_facade_backend` link the adapter. Factories are not looked up per tick.
+Concrete Flecs publication, ownership guards and executable graph admission stay
+with their native owners.
 
-The handle control block carries provider ID, scope, generation, and an atomic
-active bit. It rejects access after successful rebuild or stop. It does not make
-an ungoverned raw pointer retained by a caller safe; such retention remains a
-forbidden consumer behavior and must be removed during provider migration.
-Lifecycle control operations are serialized by the native runtime. The runtime
-is move-constructible but deliberately not move-assignable, so a callback cannot
-destroy the active implementation through an implicit move assignment.
+Consumers receive kernel `BorrowedService<T>` values, not owning service leases.
+Retain the borrow rather than its `try_get()` pointer across scope replacement or
+stop; query `scope_key()` for its structural scope. Semantic `type_info` equality
+is a same-process check, not a cross-build plugin ABI or module pin. Owners must
+quiesce service users at an admitted barrier before lifecycle control changes;
+serializing lifecycle operations does not make active service use concurrent-safe.
+The private production rebuild gate retains its no-mid-step/raw-world/mutated-
+truth restrictions; normal world replacement still recreates the owner.
 
-## Effect Contract
+Effects stage external state during construction, commit after all providers
+exist, and implement idempotent `noexcept` rollback/dispose. Overlapping old/new
+publication requires token-owned replacement handover. The kernel keeps the first
+context failure and compensates transferred effects even if a factory ignores
+an error. An irreversible publication is not admitted by adding a wrapper.
 
-`ILifecycleEffect` represents external publication that ordinary C++ RAII inside
-the provider instance cannot reverse by itself.
+## Verification boundaries
 
-- `commit()` publishes a staged effect and may fail;
-- `rollback()` reverses either staged or committed state and is idempotent;
-- `dispose()` performs normal committed teardown and is idempotent;
-- `supports_replacement_handover()` is required when old and new generations
-  both publish external state; opting in promises token/generation-owned cleanup;
-- both terminal methods are `noexcept` so unwinding always completes.
+The focused lifecycle executable covers domain admission and real kernel
+transactions, factory metadata/full offer mutation, sticky first context errors,
+rollback order, replacement identity publication, stale borrows, callback
+reentrancy, moved-wrapper lifetime and concurrent control serialization. It is
+not a substitute for the full engine/provider/facade/authority and fault suites.
 
-Factories must stage rather than irreversibly publish external state during
-`construct()`. A provider that cannot meet this rule is not admissible to this
-lifecycle kernel without a separately accepted handover design.
-
-## Public Surface
-
-- `composition_json.h`: closed native JSON ingestion into P1-B value types;
-- `composition_identity.h`: shared manifest/resolved canonical-byte SHA-256;
-- `provider_catalog.h`: factory catalog, provider/effect interfaces, typed
-  generation-checked handles, and construction context;
-- `composition_runtime.h`: native validation, realization, service lookup,
-  replacement-aware scoped rebuild, immutable identity queries, generation
-  queries, and deterministic stop;
-- `composition_error.h`: stable native lifecycle error codes and result values.
-
-## Current Evidence And Residuals
-
-The focused C++ suite parses and validates the frozen 11-provider/82-component/
-34-system fixture and tests catalog freeze, hash tamper rejection, invalid typed
-scope rejection, self-cycle rejection, immutable plugin/factory identity,
-in-process semantic service-type identity, typed service lookup, failure cleanup
-order, lifecycle reentrancy,
-concurrent rebuild serialization, effect-commit failure, full rollback,
-replacement-aware scope rebuild, handover admission, stale-handle rejection,
-and reverse teardown. The focused executable passes 14 test cases and 430
-assertions in both the normal MSVC build and a RelWithDebInfo MSVC
-AddressSanitizer build. The architecture contract suite passes 20 tests with one
-toolchain-dependent skip.
-
-This baseline recomputes and exposes the P1-B requested/resolved identity using
-the same frozen fixtures and canonical field rules; it does not create a private
-runtime identity. Artifact provenance/signature verification and byte-for-byte
-Cordis producer conformance remain later admission gates. The service-type check
-is an in-process semantic identity check, not an external DLL/DSO ABI guarantee;
-module pinning and an explicit host ABI remain later admission gates. Default
-model construction and all simulation behavior remain on the existing path until
-later migration clusters supply parity evidence.
-
-The canonical contract remains Unicode NFC. The current native v1 admission
-profile accepts ASCII strings and object keys only, which is an NFC-safe subset;
-non-ASCII manifests fail closed until the Python producer and native runtime share
-one normalization implementation.
+The authority boundary checks its read-only source/link closure. Test-only
+provider access uses target-private definitions on the static test route, not a
+source property shared with the production backend. Review actual compile/link
+commands and fresh production wheel/sdist-derived installed consumers alongside
+regressions. Passing a focused executable alone does not establish complete
+migration acceptance or later host-language/producer/retirement stages.

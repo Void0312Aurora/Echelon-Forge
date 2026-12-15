@@ -12,7 +12,7 @@
 #include <vector>
 #include <utility>
 
-#include "runtime/composition/composition_json.h"
+#include "runtime/contracts/composition/composition_json.h"
 #include "echelon_forge/kernel/hash.h"
 
 namespace runtime::authority_contracts {

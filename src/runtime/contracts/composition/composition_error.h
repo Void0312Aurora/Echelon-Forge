@@ -1,6 +1,7 @@
 #pragma once
 
-#include <optional>
+#include "echelon_forge/kernel/result.h"
+
 #include <string>
 #include <string_view>
 #include <utility>
@@ -41,61 +42,13 @@ inline constexpr std::string_view kErrorManifestHashMismatch =
 inline constexpr std::string_view kErrorExecutableGraphMismatch =
     "runtime.composition.executable_graph_mismatch";
 
-struct CompositionRuntimeError {
-    std::string code;
-    std::string subject;
-    std::string detail;
-};
-
-class CompositionStatus {
-  public:
-    [[nodiscard]] static CompositionStatus success() { return CompositionStatus{}; }
-
-    [[nodiscard]] static CompositionStatus failure(CompositionRuntimeError error) {
-        CompositionStatus status;
-        status.error_ = std::move(error);
-        return status;
-    }
-
-    [[nodiscard]] bool ok() const noexcept { return !error_.has_value(); }
-
-    [[nodiscard]] explicit operator bool() const noexcept { return ok(); }
-
-    [[nodiscard]] const CompositionRuntimeError &error() const { return error_.value(); }
-
-  private:
-    std::optional<CompositionRuntimeError> error_;
-};
-
-template <typename T> class CompositionResult {
-  public:
-    [[nodiscard]] static CompositionResult success(T value) {
-        CompositionResult result;
-        result.value_.emplace(std::move(value));
-        return result;
-    }
-
-    [[nodiscard]] static CompositionResult failure(CompositionRuntimeError error) {
-        CompositionResult result;
-        result.error_ = std::move(error);
-        return result;
-    }
-
-    [[nodiscard]] bool ok() const noexcept { return value_.has_value(); }
-
-    [[nodiscard]] explicit operator bool() const noexcept { return ok(); }
-
-    [[nodiscard]] T &value() & { return value_.value(); }
-
-    [[nodiscard]] const T &value() const & { return value_.value(); }
-
-    [[nodiscard]] T &&value() && { return std::move(value_.value()); }
-
-    [[nodiscard]] const CompositionRuntimeError &error() const { return error_.value(); }
-
-  private:
-    std::optional<T> value_;
-    std::optional<CompositionRuntimeError> error_;
-};
+// Runtime owns its diagnostic categories and subject semantics, not a second
+// optional-based result implementation. Paths remain separate from logical IDs.
+[[nodiscard]] inline echelon_forge::kernel::Diagnostic runtime_error(std::string_view code,
+                                                                     std::string subject,
+                                                                     std::string detail,
+                                                                     std::string path = {}) {
+    return {std::string(code), std::move(path), std::move(subject), std::move(detail)};
+}
 
 } // namespace runtime::composition

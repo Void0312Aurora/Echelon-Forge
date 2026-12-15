@@ -224,25 +224,19 @@ private compile requirements.
 
 ## Migration status and exact retirement duty
 
-This foundation is the K2 implementation surface. K3 Runtime production cutover
-is still pending: the old domain-valued catalog/realizer remains on the existing
-production route until both application surfaces migrate with parity evidence.
-There is no claim here that all audited families or K2–K7 migrations are complete.
+The foundation is independently consumable without Runtime. Runtime production
+now uses the narrow [contracts](<../../src/runtime/contracts/README.md>) and
+[lifecycle adapter](<../../src/runtime/composition/README.md>) over these targets.
+Both static `ef_core`/`ef_facade` and separately compiled `ef_facade_backend`
+consume actual kernel catalog, construction contexts, effects, borrowed services
+and lifecycle sessions. The old mixed `ef_composition` route and local generic
+catalog/context/handle/result/lifecycle bodies are retired, without permanent
+forwarding shells. Authority depends only on the read-only Runtime contract
+target; DTOs, admission, canonical profiles and concrete publication remain with
+their domain owners. This does not claim that later host-language/producer
+adoption or all audited K2–K7 obligations are complete.
 
-K3 must replace the generic bodies and old
-[`ef_composition` build route](<../../CMakeLists.txt>) under
-[runtime/composition](<../../src/runtime/composition>) with the narrow Runtime
-contracts and lifecycle adapter over these kernel targets. Both static
-`ef_core`/`ef_facade` and the separately compiled shared `ef_facade_backend` must
-cut over; authority must depend on read-only Runtime contracts, not a lifecycle
-publisher. Retire the old `ProviderCatalog`/`ServiceHandle`/context/lifecycle
-mechanics, generic result/graph/JSON copies, mixed generic archive, public private-
-source exposure and obsolete internal target/include aliases when their final
-callers move. No permanent forwarding shell is the endpoint. Retained Runtime
-DTO, admission, canonical-profile and concrete publication bodies remain with
-their real owners.
-
-That cutover closes actual includes/callers, both static/shared links, test
+Migration acceptance covers actual includes/callers, both static/shared links, test
 selectors, warnings, generated outputs, exports, install/package surfaces, CI and
 living documentation together. Preserve full native owner/fault/authority and
 facade regressions, inspect test-definition isolation and actual link/include

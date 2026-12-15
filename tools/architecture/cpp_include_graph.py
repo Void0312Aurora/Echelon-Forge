@@ -283,10 +283,12 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
   # runtime owners ... must not own world state ... Forbidden: ...Pulling in
   # core/engine/* just for include convenience." Pure leaf; may reference
   # components for shared value types.
-  "runtime_contracts": frozenset({"components", "native_kernel"}),
-  # Host-neutral composition realization owns catalog/validation/lifecycle but
+  # Read-only composition contracts consume the optional structural reader, not
+  # its private backend. The independent kernel core still has no JSON edge.
+  "runtime_contracts": frozenset({"components", "native_kernel", "native_kernel_json"}),
+  # Runtime admission/lowering uses the real kernel catalog and session. It
   # remains independent of engine, facade, Flecs, models, and bindings.
-  "runtime_composition": frozenset({"runtime_contracts", "native_kernel"}),
+  "runtime_composition": frozenset({"runtime_contracts", "native_kernel", "native_kernel_json"}),
   # Native provider catalogs are the explicit integration seam between the
   # host-neutral composition kernel and engine/model owners. They may bind
   # admitted native implementations, but do not become a second composition
