@@ -937,6 +937,7 @@ TEST_SUITE("default_effects_model") {
                                                              5000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
             REQUIRE(target_handle.is_valid());
             SystemHealth expected_post_hit{};
+            ComponentDamageState expected_post_hit_components{};
             {
                 auto lease = src_kernel.acquire_world_lease();
                 auto &world = lease.world();
@@ -949,6 +950,10 @@ TEST_SUITE("default_effects_model") {
                 CHECK(target_ent.get<SystemHealth>()->dynamic_systems.count("fuel") == 0);
                 CHECK(target_ent.get<SystemHealth>()->dynamic_systems.count("radar") == 0);
                 CHECK(target_ent.get<SystemHealth>()->dynamic_systems.count("engine") == 0);
+                const auto *pre_hit_comp = target_ent.get<ComponentDamageState>();
+                REQUIRE(pre_hit_comp != nullptr);
+                CHECK(pre_hit_comp->subsystem_aggregates.valid);
+                CHECK(!pre_hit_comp->component_integrity.empty());
 
                 Missile missile{};
                 missile.attacker_id = attacker.id();
@@ -966,6 +971,23 @@ TEST_SUITE("default_effects_model") {
                 CHECK(post_hit->dynamic_systems.count("flight_control") == 0);
                 CHECK(post_hit->dynamic_systems.count("hydraulic") == 0);
                 expected_post_hit = *post_hit;
+
+                const auto *post_hit_comp = target_ent.get<ComponentDamageState>();
+                REQUIRE(post_hit_comp != nullptr);
+                CHECK(post_hit_comp->subsystem_aggregates.valid);
+                CHECK(post_hit_comp->component_integrity.size() ==
+                      pre_hit_comp->component_integrity.size());
+                CHECK(post_hit_comp->structural_topology_profile ==
+                      pre_hit_comp->structural_topology_profile);
+                // Recomputed aggregates must match a fresh full computation bit-for-bit.
+                const auto fresh_summary = compute_component_damage_aggregates(*post_hit_comp);
+                for (std::size_t idx = 0; idx < kComponentDamageAggregateSlotCount; ++idx) {
+                    const auto slot = static_cast<ComponentDamageAggregateSlot>(idx);
+                    CHECK(post_hit_comp->subsystem_aggregates.has(slot) == fresh_summary.has(slot));
+                    CHECK(post_hit_comp->subsystem_aggregates.get(slot) ==
+                          doctest::Approx(fresh_summary.get(slot)));
+                }
+                expected_post_hit_components = *post_hit_comp;
             }
             const std::string snapshot_str =
                 runtime::contracts::serialize_native_world_state(src_kernel);
@@ -977,7 +999,8 @@ TEST_SUITE("default_effects_model") {
             {
                 auto dst_lease = dst_kernel.acquire_world_lease();
                 int checked_targets = 0;
-                dst_lease.world().each([&](flecs::entity, const SystemHealth &dst_h) {
+                dst_lease.world().each([&](flecs::entity, const SystemHealth &dst_h,
+                                           const ComponentDamageState &dst_comp) {
                     ++checked_targets;
                     for (std::size_t idx = 0; idx < kSubsystemSlotCount; ++idx) {
                         const auto slot = static_cast<SubsystemSlot>(idx);
@@ -991,19 +1014,175 @@ TEST_SUITE("default_effects_model") {
                     CHECK(dst_h.dynamic_systems.count("fuel") == 0);
                     CHECK(dst_h.dynamic_systems.count("radar") == 0);
                     CHECK(dst_h.dynamic_systems.count("engine") == 0);
+
+                    CHECK(dst_comp.subsystem_aggregates.valid);
+                    CHECK(dst_comp.structural_topology_profile ==
+                          expected_post_hit_components.structural_topology_profile);
+                    CHECK(dst_comp.component_integrity ==
+                          expected_post_hit_components.component_integrity);
+                    for (std::size_t idx = 0; idx < kComponentDamageAggregateSlotCount; ++idx) {
+                        const auto slot = static_cast<ComponentDamageAggregateSlot>(idx);
+                        CHECK(dst_comp.subsystem_aggregates.has(slot) ==
+                              expected_post_hit_components.subsystem_aggregates.has(slot));
+                        CHECK(dst_comp.subsystem_aggregates.get(slot) ==
+                              doctest::Approx(
+                                  expected_post_hit_components.subsystem_aggregates.get(slot)));
+                    }
                 });
                 CHECK(checked_targets == 1);
             }
+            // Stepping both kernels through AircraftDamageStateUpdate must derive identical
+            // AircraftDamageState via the migrated enum-indexed aggregate slots.
+            src_kernel.step();
+            dst_kernel.step();
+            {
+                AircraftDamageState src_air{};
+                AircraftDamageState dst_air{};
+                {
+                    auto src_lease = src_kernel.acquire_world_lease();
+                    int n = 0;
+                    src_lease.world().each([&](flecs::entity, const AircraftDamageState &air) {
+                        src_air = air;
+                        ++n;
+                    });
+                    CHECK(n == 1);
+                }
+                {
+                    auto dst_lease = dst_kernel.acquire_world_lease();
+                    int n = 0;
+                    dst_lease.world().each([&](flecs::entity, const AircraftDamageState &air) {
+                        dst_air = air;
+                        ++n;
+                    });
+                    CHECK(n == 1);
+                }
+                CHECK(dst_air.structural_integrity ==
+                      doctest::Approx(src_air.structural_integrity));
+                CHECK(dst_air.flight_control_integrity ==
+                      doctest::Approx(src_air.flight_control_integrity));
+                CHECK(dst_air.roll_control_integrity ==
+                      doctest::Approx(src_air.roll_control_integrity));
+                CHECK(dst_air.pitch_control_integrity ==
+                      doctest::Approx(src_air.pitch_control_integrity));
+                CHECK(dst_air.yaw_control_integrity ==
+                      doctest::Approx(src_air.yaw_control_integrity));
+                CHECK(dst_air.hydraulic_integrity == doctest::Approx(src_air.hydraulic_integrity));
+                CHECK(dst_air.hydraulic_pressure_availability ==
+                      doctest::Approx(src_air.hydraulic_pressure_availability));
+                CHECK(dst_air.propulsion_integrity ==
+                      doctest::Approx(src_air.propulsion_integrity));
+                CHECK(dst_air.fuel_system_integrity ==
+                      doctest::Approx(src_air.fuel_system_integrity));
+                CHECK(dst_air.avionics_integrity == doctest::Approx(src_air.avionics_integrity));
+                CHECK(dst_air.command_navigation_integrity ==
+                      doctest::Approx(src_air.command_navigation_integrity));
+                CHECK(dst_air.fire_suppression_integrity ==
+                      doctest::Approx(src_air.fire_suppression_integrity));
+                CHECK(dst_air.crew_effectiveness == doctest::Approx(src_air.crew_effectiveness));
+                CHECK(dst_air.pilot_effectiveness == doctest::Approx(src_air.pilot_effectiveness));
+            }
         }
 
-        ComponentDamageState comp{};
-        comp.component_integrity["engine_core"] = 0.45;
-        comp.component_system["engine_core"] = "engine";
-        comp.component_integrity["engine_aux"] = 0.75;
-        comp.component_system["engine_aux"] = "engine";
-        comp.sync_subsystem_slots();
-        CHECK(comp.get_slot_min_integrity(SubsystemSlot::Engine) == doctest::Approx(0.45));
-        CHECK(comp.get_slot_min_integrity(SubsystemSlot::Avionics) == doctest::Approx(1.0));
+        // Production ComponentDamageState aggregate channels must preserve redundancy-group
+        // availability (not raw min integrity), axis-specific control weights, and named
+        // fire-suppression aggregation, and stay consistent across invalidation/recompute.
+        {
+            ComponentDamageState comp{};
+            // Twin-engine redundancy group: one engine severely damaged (0.20), twin intact
+            // (1.00), group availability = 0.60 -> propulsion aggregate must reflect 0.60, not
+            // raw minimum 0.20.
+            comp.component_integrity["engine_left"] = 0.20;
+            comp.component_system["engine_left"] = "engine";
+            comp.component_redundancy_group["engine_left"] = "propulsion_dual";
+            comp.component_integrity["engine_right"] = 1.00;
+            comp.component_system["engine_right"] = "engine";
+            comp.component_redundancy_group["engine_right"] = "propulsion_dual";
+            comp.redundancy_group_availability["propulsion_dual"] = 0.60;
+
+            // Axis-specific control surfaces with distinct weights:
+            // - left_aileron (0.40) -> roll weight 1.0 -> roll = 0.40
+            // - right_elevator (0.50) -> pitch weight 0.70 -> pitch = 1 - 0.7*(0.5) = 0.65
+            // - vertical_rudder (0.30) -> yaw weight 1.0 -> yaw = 0.30
+            // - left_flap (0.20) -> side-specific flap: roll weight 0.55 (0.56), pitch weight
+            //   0.55 (0.56) -> lowers pitch from 0.65 to 0.56, leaves roll at min(0.40, 0.56)=0.40.
+            comp.component_integrity["left_aileron"] = 0.40;
+            comp.component_system["left_aileron"] = "flight_control";
+            comp.component_integrity["right_elevator"] = 0.50;
+            comp.component_system["right_elevator"] = "flight_control";
+            comp.component_integrity["vertical_rudder"] = 0.30;
+            comp.component_system["vertical_rudder"] = "flight_control";
+            comp.component_integrity["left_flap"] = 0.20;
+            comp.component_system["left_flap"] = "flight_control";
+
+            // Hydraulic, navigation/avionics, crew, fuel, structure, fire suppression:
+            comp.component_integrity["hydraulic_pump_a"] = 0.55;
+            comp.component_system["hydraulic_pump_a"] = "hydraulic";
+            comp.component_integrity["nav_ins"] = 0.62;
+            comp.component_system["nav_ins"] = "navigation";
+            comp.component_integrity["cockpit_seat"] = 0.70;
+            comp.component_system["cockpit_seat"] = "cockpit";
+            comp.component_integrity["wing_tank_center"] = 0.48;
+            comp.component_system["wing_tank_center"] = "fuel";
+            comp.component_integrity["center_fuselage_spar"] = 0.66;
+            comp.component_system["center_fuselage_spar"] = "fuselage";
+            comp.has_fire_suppression_components = true;
+            comp.component_integrity["engine_fire_bottle_a"] = 0.10;
+            comp.component_system["engine_fire_bottle_a"] = "fire_suppression";
+            comp.component_redundancy_group["engine_fire_bottle_a"] = "fire_bottle_dual";
+            comp.redundancy_group_availability["fire_bottle_dual"] = 0.42;
+
+            // Unsynced direct call must lazily recompute and cache into subsystem_aggregates.
+            CHECK_FALSE(comp.subsystem_aggregates.valid);
+            AircraftDamageState derived{};
+            derive_aircraft_damage_from_component_state(comp, derived);
+            CHECK(comp.subsystem_aggregates.valid);
+
+            CHECK(comp.subsystem_aggregates.get(ComponentDamageAggregateSlot::Propulsion) ==
+                  doctest::Approx(0.60));
+            CHECK(derived.propulsion_integrity == doctest::Approx(0.60));
+            CHECK(derived.flight_control_integrity == doctest::Approx(0.20));
+            CHECK(derived.roll_control_integrity == doctest::Approx(0.40));
+            CHECK(derived.pitch_control_integrity == doctest::Approx(0.56));
+            CHECK(derived.yaw_control_integrity == doctest::Approx(0.30));
+            CHECK(derived.hydraulic_integrity == doctest::Approx(0.55));
+            CHECK(derived.hydraulic_pressure_availability == doctest::Approx(0.55));
+            CHECK(derived.command_navigation_integrity == doctest::Approx(0.62));
+            CHECK(derived.avionics_integrity == doctest::Approx(0.62));
+            CHECK(derived.crew_effectiveness == doctest::Approx(0.70));
+            CHECK(derived.pilot_effectiveness == doctest::Approx(0.70));
+            CHECK(derived.fuel_system_integrity == doctest::Approx(0.48));
+            CHECK(derived.structural_integrity == doctest::Approx(0.66));
+            CHECK(derived.fire_suppression_integrity == doctest::Approx(0.42));
+            CHECK(
+                comp.subsystem_aggregates.has(ComponentDamageAggregateSlot::FireSuppressionNamed));
+            CHECK(comp.subsystem_aggregates.get(
+                      ComponentDamageAggregateSlot::FireSuppressionNamed) == doctest::Approx(0.42));
+
+            // Mutating redundancy-group availability and invalidating must update the O(1)
+            // aggregate slot and subsequent const derivation.
+            comp.redundancy_group_availability["propulsion_dual"] = 0.35;
+            comp.invalidate_aggregates();
+            CHECK_FALSE(comp.subsystem_aggregates.valid);
+            recompute_component_damage_aggregates(comp);
+            CHECK(comp.subsystem_aggregates.valid);
+            AircraftDamageState updated{};
+            const ComponentDamageState &const_comp = comp;
+            derive_aircraft_damage_from_component_state(const_comp, updated);
+            CHECK(updated.propulsion_integrity == doctest::Approx(0.35));
+            CHECK(updated.roll_control_integrity == doctest::Approx(0.40));
+            CHECK(updated.pitch_control_integrity == doctest::Approx(0.56));
+            CHECK(updated.yaw_control_integrity == doctest::Approx(0.30));
+
+            // Named fire-suppression component (even under a non-suppression system label)
+            // must populate FireSuppressionNamed without colliding with FireSuppression.
+            comp.component_integrity["halon_extinguisher_bay"] = 0.33;
+            comp.component_system["halon_extinguisher_bay"] = "fuselage";
+            recompute_component_damage_aggregates(comp);
+            CHECK(comp.subsystem_aggregates.get(ComponentDamageAggregateSlot::FireSuppression) ==
+                  doctest::Approx(0.42));
+            CHECK(comp.subsystem_aggregates.get(
+                      ComponentDamageAggregateSlot::FireSuppressionNamed) == doctest::Approx(0.33));
+        }
 
         CHECK(is_known_part_failure_mode("blast-deformation"));
         CHECK(is_known_part_failure_mode("structural_weakening"));

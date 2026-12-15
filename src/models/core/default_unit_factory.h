@@ -1859,7 +1859,7 @@ class DefaultUnitFactory : public IUnitFactory {
                 }
             }
             if (!component_damage.component_integrity.empty()) {
-                component_damage.sync_subsystem_slots();
+                recompute_component_damage_aggregates(component_damage);
                 e.set<ComponentDamageState>(component_damage);
             }
             e.set<PlatformDamageState>({});
