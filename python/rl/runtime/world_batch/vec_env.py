@@ -62,7 +62,10 @@ from python.scenario.runtime import (
     build_compiled_world_layout,
     load_compiled_scenario_for_setup_target,
 )
-from python.scenario.compiler import ScenarioCompiler
+from python.scenario.compiler import (
+    ScenarioCompiler,
+    extract_declared_scenario_composition_options,
+)
 
 from .adapter import RuntimeFacadeAdapter
 from .common import (
@@ -242,10 +245,21 @@ class WorldBatchVecEnv(
             )
         )
         self._compiled_scenario = ScenarioCompiler.compile_path(self.scenario_path)
-        self._runtime_adapter = _RuntimeFacadeAdapter(
-            self.n_envs,
-            use_typed_observation_view=bool(use_typed_observation_view),
+        declared_domain, declared_phase = extract_declared_scenario_composition_options(
+            self._compiled_scenario.merged_scenario_data
         )
+        if declared_domain is None and declared_phase is None:
+            self._runtime_adapter = _RuntimeFacadeAdapter(
+                self.n_envs,
+                use_typed_observation_view=bool(use_typed_observation_view),
+            )
+        else:
+            self._runtime_adapter = _RuntimeFacadeAdapter(
+                self.n_envs,
+                use_typed_observation_view=bool(use_typed_observation_view),
+                domain_profile=declared_domain,
+                pipeline_phase_policy=declared_phase,
+            )
         self._batch_apply_buffer = BatchWorldApplyBuffer(self.n_envs)
         self._worker_threads = None if worker_threads is None else max(0, int(worker_threads))
         if self._worker_threads is not None:

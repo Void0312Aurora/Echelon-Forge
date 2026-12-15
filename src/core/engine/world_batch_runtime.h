@@ -42,7 +42,10 @@ struct WorldCompositionDiagnostics {
 class WorldBatchRuntime {
   public:
     explicit WorldBatchRuntime(size_t world_count = 0);
+    WorldBatchRuntime(size_t world_count, SimulationKernelCompositionOptions composition_options);
     WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json);
+    WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json,
+                      SimulationKernelCompositionOptions composition_options);
     WorldBatchRuntime(const WorldBatchRuntime &) = delete;
     WorldBatchRuntime &operator=(const WorldBatchRuntime &) = delete;
     WorldBatchRuntime(WorldBatchRuntime &&) noexcept = default;
@@ -50,6 +53,12 @@ class WorldBatchRuntime {
     ~WorldBatchRuntime() = default;
 
     size_t world_count() const noexcept { return worlds_.size(); }
+    [[nodiscard]] runtime::systems::ContributionDomain domain_mask() const noexcept {
+        return composition_options_.domain_mask;
+    }
+    [[nodiscard]] runtime::systems::PipelinePhasePolicy pipeline_phase_policy() const noexcept {
+        return composition_options_.phase_policy;
+    }
     void resize(size_t world_count);
     void set_worker_threads(size_t worker_threads) noexcept { worker_threads_ = worker_threads; }
     size_t worker_threads() const noexcept { return worker_threads_; }
@@ -183,6 +192,7 @@ class WorldBatchRuntime {
     // Retained owner-admitted selection; grow/shrink never silently restores
     // the default composition for newly materialized worlds.
     std::string resolved_execution_plan_json_;
+    SimulationKernelCompositionOptions composition_options_{};
     runtime::composition_contracts::BuiltinExecutionProfile execution_profile_ =
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility;
     std::vector<std::unique_ptr<SimulationKernel>> worlds_;

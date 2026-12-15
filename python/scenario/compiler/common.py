@@ -291,12 +291,142 @@ def resolve_environment_geodetic_anchor(
     return (latitude_deg, longitude_deg, height_m), GEODETIC_ANCHOR_SOURCE_EXPLICIT
 
 
+_CANONICAL_DOMAIN_ORDER = ("core", "air", "naval", "ground", "ew")
+_ALL_DOMAIN_ALIASES = frozenset({"all", "joint", "default"})
+_VALID_DOMAIN_TOKENS = frozenset(_CANONICAL_DOMAIN_ORDER) | _ALL_DOMAIN_ALIASES
+_PHASE_POLICY_ALIASES = {
+    "semantic": "semantic_causal_phases",
+    "semantic_causal_phases": "semantic_causal_phases",
+    "default": "semantic_causal_phases",
+    "legacy": "legacy_registration_order",
+    "legacy_registration_order": "legacy_registration_order",
+}
+
+
+def parse_domain_profile_tokens(value: Any) -> set[str]:
+    tokens: list[str] = []
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            raise ValueError("domain_profile must not be empty")
+        for part in raw.replace("|", ",").replace("+", ",").split(","):
+            token = part.strip().lower()
+            if not token:
+                raise ValueError(f"domain_profile contains an empty domain token: {value!r}")
+            tokens.append(token)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        if not value:
+            raise ValueError("domain_profile sequence must not be empty")
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError(f"domain_profile entries must be non-empty strings, got {item!r}")
+            tokens.append(item.strip().lower())
+    else:
+        raise ValueError(
+            f"domain_profile must be a string or sequence of domain names, got {type(value).__name__}"
+        )
+
+    resolved: set[str] = {"core"}
+    for token in tokens:
+        if token not in _VALID_DOMAIN_TOKENS:
+            raise ValueError(f"unknown domain_profile token: {token!r}")
+        if token in _ALL_DOMAIN_ALIASES:
+            resolved.update(_CANONICAL_DOMAIN_ORDER)
+        else:
+            resolved.add(token)
+    return resolved
+
+
+def format_domain_profile(domains: set[str]) -> str:
+    effective = set(domains) | {"core"}
+    if set(_CANONICAL_DOMAIN_ORDER).issubset(effective):
+        return "all"
+    return ",".join(name for name in _CANONICAL_DOMAIN_ORDER if name in effective)
+
+
+def normalize_pipeline_phase_policy(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"pipeline_phase_policy must be a non-empty string, got {value!r}")
+    normalized = _PHASE_POLICY_ALIASES.get(value.strip().lower())
+    if normalized is None:
+        raise ValueError(f"unknown pipeline_phase_policy: {value!r}")
+    return normalized
+
+
+def extract_declared_scenario_composition_options(
+    scenario_data: dict[str, Any] | None,
+) -> tuple[str | None, str | None]:
+    """Return explicitly declared canonical ``(domain_profile, pipeline_phase_policy)`` or ``None``."""
+    if scenario_data is None:
+        return None, None
+    if not isinstance(scenario_data, dict):
+        raise TypeError("scenario_data must be a dict or None")
+
+    domain_specs: list[Any] = []
+    phase_specs: list[Any] = []
+    for key in ("domain_profile", "composition_domains"):
+        if key in scenario_data and scenario_data[key] is not None:
+            domain_specs.append(scenario_data[key])
+    if "pipeline_phase_policy" in scenario_data and scenario_data["pipeline_phase_policy"] is not None:
+        phase_specs.append(scenario_data["pipeline_phase_policy"])
+
+    composition = scenario_data.get("composition")
+    if composition is not None:
+        if not isinstance(composition, dict):
+            raise ValueError("scenario composition section must be a dict")
+        for key in ("domain_profile", "domains", "composition_domains"):
+            if key in composition and composition[key] is not None:
+                domain_specs.append(composition[key])
+        if "pipeline_phase_policy" in composition and composition["pipeline_phase_policy"] is not None:
+            phase_specs.append(composition["pipeline_phase_policy"])
+
+    resolved_domain: str | None = None
+    if domain_specs:
+        parsed_domains = [parse_domain_profile_tokens(spec) for spec in domain_specs]
+        first = parsed_domains[0]
+        for other in parsed_domains[1:]:
+            if other != first:
+                raise ValueError(
+                    "conflicting domain_profile declarations in scenario_data: "
+                    f"{format_domain_profile(first)!r} vs {format_domain_profile(other)!r}"
+                )
+        resolved_domain = format_domain_profile(first)
+
+    resolved_phase: str | None = None
+    if phase_specs:
+        parsed_phases = [normalize_pipeline_phase_policy(spec) for spec in phase_specs]
+        first_phase = parsed_phases[0]
+        for other_phase in parsed_phases[1:]:
+            if other_phase != first_phase:
+                raise ValueError(
+                    "conflicting pipeline_phase_policy declarations in scenario_data: "
+                    f"{first_phase!r} vs {other_phase!r}"
+                )
+        resolved_phase = first_phase
+
+    return resolved_domain, resolved_phase
+
+
+def resolve_scenario_composition_options(scenario_data: dict[str, Any] | None) -> tuple[str, str]:
+    """Resolve canonical ``(domain_profile, pipeline_phase_policy)`` for a scenario dict."""
+    domain_profile, phase_policy = extract_declared_scenario_composition_options(scenario_data)
+    return (
+        domain_profile if domain_profile is not None else "all",
+        phase_policy if phase_policy is not None else "semantic_causal_phases",
+    )
+
+
 __all__ = [
     "REPO_ROOT",
     "DEFAULT_GEODETIC_ANCHOR",
     "GEODETIC_ANCHOR_SOURCE_DEFAULT",
     "GEODETIC_ANCHOR_SOURCE_EXPLICIT",
     "resolve_environment_geodetic_anchor",
+    "parse_domain_profile_tokens",
+    "format_domain_profile",
+    "normalize_pipeline_phase_policy",
+    "extract_declared_scenario_composition_options",
+    "resolve_scenario_composition_options",
     "_SCALAR_TYPES",
     "_OBJECTIVE_PROPERTY_MAP",
     "_OBJECTIVE_OP_MAP",

@@ -11,8 +11,13 @@ from python.scenario.compiler import (
     _build_lnav_runtime_config,
     _clone_runtime_mission_command,
     _normalize_runtime_mission_command,
+    extract_declared_scenario_composition_options,
+    format_domain_profile,
     invalidate_runtime_waypoint_cache,
     materialize_runtime_waypoint_cache,
+    normalize_pipeline_phase_policy,
+    parse_domain_profile_tokens,
+    resolve_scenario_composition_options,
     rotate_ils_beacon_templates,
 )
 from python.scenario.runtime import (
@@ -101,7 +106,59 @@ def prepare_load_seed(loader, seed=42) -> int:
     return seed
 
 
+_parse_domain_profile_tokens = parse_domain_profile_tokens
+_format_domain_profile = format_domain_profile
+_normalize_phase_policy = normalize_pipeline_phase_policy
+_extract_raw_scenario_composition_fields = extract_declared_scenario_composition_options
+
+
+def create_kernel_for_scenario(scenario_data: dict | None):
+    """Construct an ef_py.SimulationKernel matching a scenario's composition options."""
+    import ef_py
+
+    domain_profile, phase_policy = resolve_scenario_composition_options(scenario_data)
+    return ef_py.SimulationKernel(
+        domain_profile=domain_profile,
+        pipeline_phase_policy=phase_policy,
+    )
+
+
+def validate_scenario_composition_for_runtime(scenario_data: dict | None, runtime) -> None:
+    """Fail closed when a scenario declares domains/policy unsupported or unverifiable by runtime."""
+    declared_domain, declared_phase = extract_declared_scenario_composition_options(scenario_data)
+    if declared_domain is not None:
+        domain_getter = getattr(runtime, "domain_profile", None)
+        if not callable(domain_getter):
+            raise RuntimeError(
+                f"scenario explicitly declares domain_profile {declared_domain!r}, "
+                "but bound runtime does not expose domain_profile() for verification"
+            )
+        active_domain = domain_getter()
+        required_tokens = parse_domain_profile_tokens(declared_domain)
+        active_tokens = parse_domain_profile_tokens(active_domain)
+        missing = sorted(required_tokens - active_tokens)
+        if missing:
+            raise ValueError(
+                f"scenario requires domain_profile {declared_domain!r}, but bound runtime "
+                f"provides {active_domain!r} (missing: {', '.join(missing)})"
+            )
+    if declared_phase is not None:
+        phase_getter = getattr(runtime, "pipeline_phase_policy", None)
+        if not callable(phase_getter):
+            raise RuntimeError(
+                f"scenario explicitly declares pipeline_phase_policy {declared_phase!r}, "
+                "but bound runtime does not expose pipeline_phase_policy() for verification"
+            )
+        active_phase = normalize_pipeline_phase_policy(phase_getter())
+        if active_phase != declared_phase:
+            raise ValueError(
+                f"scenario requires pipeline_phase_policy {declared_phase!r}, but bound runtime "
+                f"uses {active_phase!r}"
+            )
+
+
 def begin_loaded_world(loader, *, scenario_data: dict) -> None:
+    validate_scenario_composition_for_runtime(scenario_data, getattr(loader, "sim", None))
     if loader._compiled_runtime_metadata is None and isinstance(loader._compiled_scenario, CompiledScenario):
         loader._compiled_runtime_metadata = loader._compiled_scenario.runtime_metadata
     loader.scenario_data = scenario_data

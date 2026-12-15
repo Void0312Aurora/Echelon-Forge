@@ -43,6 +43,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <functional>
+#include <span>
 #include <unordered_set>
 
 void SimulationKernel::register_components_and_systems() {
@@ -58,8 +59,13 @@ void SimulationKernel::register_components_and_systems() {
     // govern normal progress; a factory can install multiple executable nodes.
     // The manually selected exact-stage trace has its own direct ecs_run order.
     // Record actual installed nodes without altering either execution path.
-    runtime::systems::register_selected_contributions(ecs, execution_profile_,
-                                                      &installed_system_nodes_);
+    if (domain_mask_ == runtime::systems::ContributionDomain::All) {
+        runtime::systems::register_selected_contributions(ecs, execution_profile_, phase_policy_,
+                                                          &installed_system_nodes_);
+    } else {
+        runtime::systems::register_domain_profile(ecs, domain_mask_, phase_policy_,
+                                                  &installed_system_nodes_);
+    }
     if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
         // The reference bootstrap installs the common reflection schema before
         // appending its types. Do not register opaque/member metadata twice.
@@ -69,45 +75,54 @@ void SimulationKernel::register_components_and_systems() {
 
 std::string SimulationKernel::executable_composition_graph_sha256() const {
     using Json = nlohmann::json;
-    const auto view = runtime::systems::selected_contribution_view(execution_profile_);
-    Json components = Json::array();
-    for (const auto &row : view.components) {
-        components.push_back({
-            {"component_id", row.component_id},
-            {"registration_id", row.registration_id},
-        });
-    }
+    auto hash_rows = [](std::span<const runtime::systems::ComponentContribution> comp_rows,
+                        std::span<const runtime::systems::KernelSystemContribution> kernel_rows,
+                        std::span<const runtime::systems::SystemContribution> sys_rows) {
+        Json components = Json::array();
+        for (const auto &row : comp_rows) {
+            components.push_back({
+                {"component_id", row.component_id},
+                {"registration_id", row.registration_id},
+            });
+        }
 
-    Json kernel_systems = Json::array();
-    for (const auto &row : view.kernel_systems) {
-        kernel_systems.push_back({
-            {"contribution_id", row.contribution_id},
-            {"stage_id", row.stage_id},
-            {"stage_order", row.stage_order},
-        });
-    }
+        Json kernel_systems = Json::array();
+        for (const auto &row : kernel_rows) {
+            kernel_systems.push_back({
+                {"contribution_id", row.contribution_id},
+                {"stage_id", row.stage_id},
+                {"stage_order", row.stage_order},
+            });
+        }
 
-    Json resolved_systems = Json::array();
-    for (const auto &row : view.systems) {
-        resolved_systems.push_back({
-            {"after_contribution_id", row.after_contribution_id},
-            {"contribution_id", row.contribution_id},
-            {"domain", row.domain},
-            {"registration_factory_id", row.registration_factory_id},
-            {"stage_id", row.stage_id},
-            {"stage_order", row.stage_order},
-        });
-    }
+        Json resolved_systems = Json::array();
+        for (const auto &row : sys_rows) {
+            resolved_systems.push_back({
+                {"after_contribution_id", row.after_contribution_id},
+                {"contribution_id", row.contribution_id},
+                {"domain", row.domain},
+                {"registration_factory_id", row.registration_factory_id},
+                {"stage_id", row.stage_id},
+                {"stage_order", row.stage_order},
+            });
+        }
 
-    const Json payload = {
-        {"component_contributions", std::move(components)},
-        {"graph_contract_version", "echelon_forge.executable_system_graph.v1"},
-        {"kernel_system_contributions", std::move(kernel_systems)},
-        {"resolved_system_contributions", std::move(resolved_systems)},
-        {"stage_contract_version",
-         runtime::composition_evidence_contracts::generated::kStageContractVersion},
+        const Json payload = {
+            {"component_contributions", std::move(components)},
+            {"graph_contract_version", "echelon_forge.executable_system_graph.v1"},
+            {"kernel_system_contributions", std::move(kernel_systems)},
+            {"resolved_system_contributions", std::move(resolved_systems)},
+            {"stage_contract_version",
+             runtime::composition_evidence_contracts::generated::kStageContractVersion},
+        };
+        return runtime::projection_contracts::canonical_sha256_hex(payload.dump());
     };
-    return runtime::projection_contracts::canonical_sha256_hex(payload.dump());
+    if (domain_mask_ == runtime::systems::ContributionDomain::All) {
+        const auto view = runtime::systems::selected_contribution_view(execution_profile_);
+        return hash_rows(view.components, view.kernel_systems, view.systems);
+    }
+    const auto composed = runtime::systems::compose_domain_profile(domain_mask_);
+    return hash_rows(composed.components, composed.kernel_systems, composed.systems);
 }
 
 std::string SimulationKernel::realized_cpu_scheduler_topology_json() const {

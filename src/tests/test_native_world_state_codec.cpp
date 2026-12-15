@@ -459,7 +459,13 @@ TEST_SUITE("native_world_state_codec") {
                 REQUIRE(sensor != nullptr);
                 // Supply fresh native seeker detections each tick, not a stale
                 // default aircraft scan held for the entire short fork horizon.
+                // Narrow the seeker angular noise from the 1.0 deg wide-beam
+                // aircraft default (which produces ~2.5 km/s apparent cross-range
+                // steps over a single 0.05 s interval at 5 km and can trip the
+                // 2000 m/s tracker kinematic gate) while keeping nonzero noise so
+                // stochastic RNG transfer across the fork remains covered.
                 sensor->scan_period = 0.0;
+                sensor->bearing_noise_std = 0.1;
             }
             for (int i = 0; i < 4; ++i)
                 facade.step_batch();

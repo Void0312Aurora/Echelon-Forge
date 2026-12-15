@@ -1,7 +1,10 @@
 #include "interfaces/python/bindings_runtime_detail.h"
 
+#include <nanobind/stl/optional.h>
+
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,11 +22,36 @@ void bind_runtime_facade(nb::module_ &m) {
         .def_ro("failure_reason", &RuntimeBatchFailureStatus::failure_reason);
 
     nb::class_<RuntimeFacade>(m, "RuntimeFacade")
-        .def(nb::init<size_t>(), nb::arg("world_count") = 0)
-        .def(nb::init<size_t, std::string>(), nb::arg("world_count"),
-             nb::arg("resolved_execution_plan_json"))
+        .def(
+            "__init__",
+            [](RuntimeFacade *self, size_t world_count,
+               std::optional<std::string> resolved_execution_plan_json,
+               std::optional<std::string> domain_profile,
+               std::optional<std::string> pipeline_phase_policy) {
+                const bool has_plan = resolved_execution_plan_json.has_value() &&
+                                      !resolved_execution_plan_json->empty();
+                const bool has_comp =
+                    domain_profile.has_value() || pipeline_phase_policy.has_value();
+                if (!has_comp) {
+                    if (has_plan) {
+                        new (self)
+                            RuntimeFacade(world_count, std::move(*resolved_execution_plan_json));
+                    } else {
+                        new (self) RuntimeFacade(world_count);
+                    }
+                    return;
+                }
+                new (self) RuntimeFacade(
+                    world_count,
+                    has_plan ? std::move(*resolved_execution_plan_json) : std::string{},
+                    domain_profile.value_or(""), pipeline_phase_policy.value_or(""));
+            },
+            nb::arg("world_count") = 0, nb::arg("resolved_execution_plan_json") = nb::none(),
+            nb::arg("domain_profile") = nb::none(), nb::arg("pipeline_phase_policy") = nb::none())
         .def(nb::init<const RuntimeBatchConfig &>(), nb::arg("config"))
         .def("batch_config", &RuntimeFacade::batch_config)
+        .def("domain_profile", &RuntimeFacade::domain_profile)
+        .def("pipeline_phase_policy", &RuntimeFacade::pipeline_phase_policy)
         .def("batch_failure_status", &RuntimeFacade::batch_failure_status)
         .def("capabilities", &RuntimeFacade::capabilities)
         .def("export_composition_evidence", &RuntimeFacade::export_composition_evidence)
