@@ -11,8 +11,13 @@ from python.scenario.compiler import (
     _build_lnav_runtime_config,
     _clone_runtime_mission_command,
     _normalize_runtime_mission_command,
+    extract_declared_scenario_composition_options,
+    format_domain_profile,
     invalidate_runtime_waypoint_cache,
     materialize_runtime_waypoint_cache,
+    normalize_pipeline_phase_policy,
+    parse_domain_profile_tokens,
+    resolve_scenario_composition_options,
     rotate_ils_beacon_templates,
 )
 from python.scenario.runtime import (
@@ -101,126 +106,10 @@ def prepare_load_seed(loader, seed=42) -> int:
     return seed
 
 
-_CANONICAL_DOMAIN_ORDER = ("core", "air", "naval", "ground", "ew")
-_ALL_DOMAIN_ALIASES = frozenset({"all", "joint", "default"})
-_VALID_DOMAIN_TOKENS = frozenset(_CANONICAL_DOMAIN_ORDER) | _ALL_DOMAIN_ALIASES
-_PHASE_POLICY_ALIASES = {
-    "semantic": "semantic_causal_phases",
-    "semantic_causal_phases": "semantic_causal_phases",
-    "default": "semantic_causal_phases",
-    "legacy": "legacy_registration_order",
-    "legacy_registration_order": "legacy_registration_order",
-}
-
-
-def _parse_domain_profile_tokens(value) -> set[str]:
-    tokens: list[str] = []
-    if isinstance(value, str):
-        raw = value.strip()
-        if not raw:
-            raise ValueError("domain_profile must not be empty")
-        for part in raw.replace("|", ",").replace("+", ",").split(","):
-            token = part.strip().lower()
-            if not token:
-                raise ValueError(f"domain_profile contains an empty domain token: {value!r}")
-            tokens.append(token)
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        if not value:
-            raise ValueError("domain_profile sequence must not be empty")
-        for item in value:
-            if not isinstance(item, str) or not item.strip():
-                raise ValueError(f"domain_profile entries must be non-empty strings, got {item!r}")
-            tokens.append(item.strip().lower())
-    else:
-        raise ValueError(
-            f"domain_profile must be a string or sequence of domain names, got {type(value).__name__}"
-        )
-
-    resolved: set[str] = {"core"}
-    for token in tokens:
-        if token not in _VALID_DOMAIN_TOKENS:
-            raise ValueError(f"unknown domain_profile token: {token!r}")
-        if token in _ALL_DOMAIN_ALIASES:
-            resolved.update(_CANONICAL_DOMAIN_ORDER)
-        else:
-            resolved.add(token)
-    return resolved
-
-
-def _format_domain_profile(domains: set[str]) -> str:
-    effective = set(domains) | {"core"}
-    if set(_CANONICAL_DOMAIN_ORDER).issubset(effective):
-        return "all"
-    return ",".join(name for name in _CANONICAL_DOMAIN_ORDER if name in effective)
-
-
-def _normalize_phase_policy(value) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"pipeline_phase_policy must be a non-empty string, got {value!r}")
-    normalized = _PHASE_POLICY_ALIASES.get(value.strip().lower())
-    if normalized is None:
-        raise ValueError(f"unknown pipeline_phase_policy: {value!r}")
-    return normalized
-
-
-def _extract_raw_scenario_composition_fields(scenario_data: dict | None) -> tuple[object | None, object | None]:
-    if scenario_data is None:
-        return None, None
-    if not isinstance(scenario_data, dict):
-        raise TypeError("scenario_data must be a dict or None")
-
-    domain_specs: list[object] = []
-    phase_specs: list[object] = []
-    for key in ("domain_profile", "composition_domains"):
-        if key in scenario_data and scenario_data[key] is not None:
-            domain_specs.append(scenario_data[key])
-    if "pipeline_phase_policy" in scenario_data and scenario_data["pipeline_phase_policy"] is not None:
-        phase_specs.append(scenario_data["pipeline_phase_policy"])
-
-    composition = scenario_data.get("composition")
-    if composition is not None:
-        if not isinstance(composition, dict):
-            raise ValueError("scenario composition section must be a dict")
-        for key in ("domain_profile", "domains", "composition_domains"):
-            if key in composition and composition[key] is not None:
-                domain_specs.append(composition[key])
-        if "pipeline_phase_policy" in composition and composition["pipeline_phase_policy"] is not None:
-            phase_specs.append(composition["pipeline_phase_policy"])
-
-    resolved_domain = None
-    if domain_specs:
-        parsed_domains = [_parse_domain_profile_tokens(spec) for spec in domain_specs]
-        first = parsed_domains[0]
-        for other in parsed_domains[1:]:
-            if other != first:
-                raise ValueError(
-                    "conflicting domain_profile declarations in scenario_data: "
-                    f"{_format_domain_profile(first)!r} vs {_format_domain_profile(other)!r}"
-                )
-        resolved_domain = _format_domain_profile(first)
-
-    resolved_phase = None
-    if phase_specs:
-        parsed_phases = [_normalize_phase_policy(spec) for spec in phase_specs]
-        first_phase = parsed_phases[0]
-        for other_phase in parsed_phases[1:]:
-            if other_phase != first_phase:
-                raise ValueError(
-                    "conflicting pipeline_phase_policy declarations in scenario_data: "
-                    f"{first_phase!r} vs {other_phase!r}"
-                )
-        resolved_phase = first_phase
-
-    return resolved_domain, resolved_phase
-
-
-def resolve_scenario_composition_options(scenario_data: dict | None) -> tuple[str, str]:
-    """Resolve canonical (domain_profile, pipeline_phase_policy) for a scenario dict."""
-    domain_profile, phase_policy = _extract_raw_scenario_composition_fields(scenario_data)
-    return (
-        domain_profile if domain_profile is not None else "all",
-        phase_policy if phase_policy is not None else "semantic_causal_phases",
-    )
+_parse_domain_profile_tokens = parse_domain_profile_tokens
+_format_domain_profile = format_domain_profile
+_normalize_phase_policy = normalize_pipeline_phase_policy
+_extract_raw_scenario_composition_fields = extract_declared_scenario_composition_options
 
 
 def create_kernel_for_scenario(scenario_data: dict | None):
@@ -235,29 +124,37 @@ def create_kernel_for_scenario(scenario_data: dict | None):
 
 
 def validate_scenario_composition_for_runtime(scenario_data: dict | None, runtime) -> None:
-    """Fail closed when a scenario declares domains/policy unsupported by the bound runtime."""
-    declared_domain, declared_phase = _extract_raw_scenario_composition_fields(scenario_data)
+    """Fail closed when a scenario declares domains/policy unsupported or unverifiable by runtime."""
+    declared_domain, declared_phase = extract_declared_scenario_composition_options(scenario_data)
     if declared_domain is not None:
         domain_getter = getattr(runtime, "domain_profile", None)
-        if callable(domain_getter):
-            active_domain = domain_getter()
-            required_tokens = _parse_domain_profile_tokens(declared_domain)
-            active_tokens = _parse_domain_profile_tokens(active_domain)
-            missing = sorted(required_tokens - active_tokens)
-            if missing:
-                raise ValueError(
-                    f"scenario requires domain_profile {declared_domain!r}, but bound runtime "
-                    f"provides {active_domain!r} (missing: {', '.join(missing)})"
-                )
+        if not callable(domain_getter):
+            raise RuntimeError(
+                f"scenario explicitly declares domain_profile {declared_domain!r}, "
+                "but bound runtime does not expose domain_profile() for verification"
+            )
+        active_domain = domain_getter()
+        required_tokens = parse_domain_profile_tokens(declared_domain)
+        active_tokens = parse_domain_profile_tokens(active_domain)
+        missing = sorted(required_tokens - active_tokens)
+        if missing:
+            raise ValueError(
+                f"scenario requires domain_profile {declared_domain!r}, but bound runtime "
+                f"provides {active_domain!r} (missing: {', '.join(missing)})"
+            )
     if declared_phase is not None:
         phase_getter = getattr(runtime, "pipeline_phase_policy", None)
-        if callable(phase_getter):
-            active_phase = _normalize_phase_policy(phase_getter())
-            if active_phase != declared_phase:
-                raise ValueError(
-                    f"scenario requires pipeline_phase_policy {declared_phase!r}, but bound runtime "
-                    f"uses {active_phase!r}"
-                )
+        if not callable(phase_getter):
+            raise RuntimeError(
+                f"scenario explicitly declares pipeline_phase_policy {declared_phase!r}, "
+                "but bound runtime does not expose pipeline_phase_policy() for verification"
+            )
+        active_phase = normalize_pipeline_phase_policy(phase_getter())
+        if active_phase != declared_phase:
+            raise ValueError(
+                f"scenario requires pipeline_phase_policy {declared_phase!r}, but bound runtime "
+                f"uses {active_phase!r}"
+            )
 
 
 def begin_loaded_world(loader, *, scenario_data: dict) -> None:

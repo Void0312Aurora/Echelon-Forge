@@ -58,11 +58,19 @@ FlecsCpuBackend::FlecsCpuBackend(std::size_t world_count, std::string resolved_e
     : runtime_(world_count, std::move(resolved_execution_plan_json)),
       native_step_sequences_(world_count, 0) {}
 
+FlecsCpuBackend::FlecsCpuBackend(std::size_t world_count, std::string resolved_execution_plan_json,
+                                 SimulationKernelCompositionOptions composition_options)
+    : runtime_(world_count, std::move(resolved_execution_plan_json), composition_options),
+      native_step_sequences_(world_count, 0) {}
+
 runtime::backend::Configuration FlecsCpuBackend::configuration() const noexcept {
     return {
         .world_count = runtime_.world_count(),
         .worker_threads = runtime_.worker_threads(),
         .effective_worker_threads = runtime_.effective_worker_threads(),
+        .domain_profile = runtime::systems::contribution_domain_mask_name(runtime_.domain_mask()),
+        .pipeline_phase_policy = std::string(
+            runtime::systems::pipeline_phase_policy_name(runtime_.pipeline_phase_policy())),
     };
 }
 

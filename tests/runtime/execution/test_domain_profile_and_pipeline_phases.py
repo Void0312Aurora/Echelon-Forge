@@ -132,3 +132,118 @@ def test_scenario_loader_resolves_constructs_and_validates_domain_profile() -> N
     policy_mismatch_loader = ScenarioLoader(legacy_ground_sim)
     with pytest.raises(ValueError, match="pipeline_phase_policy"):
         policy_mismatch_loader.load_scenario_data(scenario, seed=42)
+
+
+def test_maintained_facade_proxy_composition_contract_positive_negative_and_missing_capability(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    from gym_envs.scenario_loader.loading import (
+        begin_loaded_world,
+        validate_scenario_composition_for_runtime,
+    )
+    from python.rl.runtime.world_batch.adapter import RuntimeFacadeAdapter
+    from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+    from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
+
+    # 1. Native RuntimeFacade exposes admitted composition settings and fails closed on invalid input.
+    default_facade = ef_py.RuntimeFacade(1)
+    assert default_facade.domain_profile() == "all"
+    assert default_facade.pipeline_phase_policy() == "semantic_causal_phases"
+
+    subset_facade = ef_py.RuntimeFacade(
+        1,
+        domain_profile="core,ground",
+        pipeline_phase_policy="legacy",
+    )
+    assert subset_facade.domain_profile() == "core,ground"
+    assert subset_facade.pipeline_phase_policy() == "legacy_registration_order"
+
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, domain_profile="core,nonexistent")
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, pipeline_phase_policy="unknown_policy")
+
+    # 2. Maintained facade-backed ScenarioLoader proxy enforces matching declarations and rejects
+    #    mismatched domain_profile or pipeline_phase_policy without bypassing raw-kernel quarantine.
+    ground_scenario = _minimal_ground_scenario(
+        domain_profile="core,ground",
+        pipeline_phase_policy="semantic",
+    )
+    ground_adapter = RuntimeFacadeAdapter(
+        1,
+        domain_profile="core,ground",
+        pipeline_phase_policy="semantic",
+    )
+    assert ground_adapter.load_database(DATABASE_DIR)
+    ground_loader = ground_adapter.make_scenario_loader(0)
+    assert isinstance(ground_loader.sim, ScenarioLoaderRuntime)
+    assert not isinstance(ground_loader.sim, ef_py.SimulationKernel)
+    assert ground_loader.sim.domain_profile() == "core,ground"
+    assert ground_loader.sim.pipeline_phase_policy() == "semantic_causal_phases"
+    begin_loaded_world(ground_loader, scenario_data=dict(ground_scenario))
+    assert ground_loader.scenario_data["domain_profile"] == "core,ground"
+
+    # Mismatched domain_profile on maintained facade-backed proxy fails closed.
+    air_adapter = RuntimeFacadeAdapter(
+        1,
+        domain_profile="core,air",
+        pipeline_phase_policy="semantic",
+    )
+    air_loader = air_adapter.make_scenario_loader(0)
+    with pytest.raises(ValueError, match="missing: ground"):
+        begin_loaded_world(air_loader, scenario_data=dict(ground_scenario))
+
+    # Mismatched pipeline_phase_policy on maintained facade-backed proxy fails closed.
+    legacy_adapter = RuntimeFacadeAdapter(
+        1,
+        domain_profile="core,ground",
+        pipeline_phase_policy="legacy",
+    )
+    legacy_loader = legacy_adapter.make_scenario_loader(0)
+    with pytest.raises(ValueError, match="pipeline_phase_policy"):
+        begin_loaded_world(legacy_loader, scenario_data=dict(ground_scenario))
+
+    # 3. Missing verification capability fails closed for explicit declarations (never silently skipped).
+    class _MissingDomainStub:
+        def pipeline_phase_policy(self) -> str:
+            return "semantic_causal_phases"
+
+    class _MissingPhaseStub:
+        def domain_profile(self) -> str:
+            return "all"
+
+    with pytest.raises(RuntimeError, match="does not expose domain_profile"):
+        validate_scenario_composition_for_runtime(ground_scenario, _MissingDomainStub())
+    with pytest.raises(RuntimeError, match="does not expose pipeline_phase_policy"):
+        validate_scenario_composition_for_runtime(ground_scenario, _MissingPhaseStub())
+    # Undeclared scenarios do not require optional verification on minimal pure-Python stubs.
+    validate_scenario_composition_for_runtime({"scenario_name": "undeclared"}, object())
+
+    # 4. Maintained WorldBatchVecEnv constructs its facade from scenario-declared composition options
+    #    and runs reset + step through the facade-backed ScenarioLoader path end to end.
+    base_scenario_path = REPO_ROOT / "scenarios" / "air_combat" / "air_combat_1v1_headon_sensor_smoke_v1.json"
+    base_data = json.loads(base_scenario_path.read_text(encoding="utf-8"))
+    base_data["domain_profile"] = "core,air,ew"
+    base_data["pipeline_phase_policy"] = "semantic"
+    custom_scenario_path = tmp_path / "air_ew_semantic_vec_env.json"
+    custom_scenario_path.write_text(json.dumps(base_data), encoding="utf-8")
+
+    vec_env = WorldBatchVecEnv(
+        scenario_path=str(custom_scenario_path),
+        n_envs=1,
+        database_path=DATABASE_DIR,
+        include_visual=False,
+        include_proprio=True,
+    )
+    try:
+        assert vec_env._runtime_adapter.domain_profile() == "core,air,ew"
+        assert vec_env._runtime_adapter.pipeline_phase_policy() == "semantic_causal_phases"
+        vec_env.reset()
+        assert vec_env._handles[0].loader.sim.domain_profile() == "core,air,ew"
+        assert vec_env._handles[0].loader.sim.pipeline_phase_policy() == "semantic_causal_phases"
+        action = vec_env.action_space.sample()
+        vec_env.step([action])
+    finally:
+        vec_env.close()

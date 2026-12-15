@@ -18,6 +18,8 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
   public:
     explicit FlecsCpuBackend(std::size_t world_count = 0);
     FlecsCpuBackend(std::size_t world_count, std::string resolved_execution_plan_json);
+    FlecsCpuBackend(std::size_t world_count, std::string resolved_execution_plan_json,
+                    SimulationKernelCompositionOptions composition_options);
 
     runtime::backend::Configuration configuration() const noexcept override;
     runtime::backend::BatchFailureStatus failure_status() const override;

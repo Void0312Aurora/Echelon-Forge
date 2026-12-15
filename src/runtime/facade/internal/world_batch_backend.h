@@ -41,6 +41,8 @@ struct Configuration {
     std::size_t world_count = 0;
     std::size_t worker_threads = 1;
     std::size_t effective_worker_threads = 1;
+    std::string domain_profile = "all";
+    std::string pipeline_phase_policy = "semantic_causal_phases";
 };
 
 // Backend-owned failure truth.  Maintained facade callers may project this

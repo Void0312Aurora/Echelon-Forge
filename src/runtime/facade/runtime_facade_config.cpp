@@ -94,6 +94,14 @@ RuntimeBatchConfig RuntimeFacade::batch_config() const noexcept {
     };
 }
 
+std::string RuntimeFacade::domain_profile() const {
+    return runtime_->configuration().domain_profile;
+}
+
+std::string RuntimeFacade::pipeline_phase_policy() const {
+    return runtime_->configuration().pipeline_phase_policy;
+}
+
 RuntimeBatchFailureStatus RuntimeFacade::batch_failure_status() const {
     const runtime::backend::BatchFailureStatus status = runtime_->failure_status();
     return {

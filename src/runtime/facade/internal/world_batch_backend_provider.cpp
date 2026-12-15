@@ -56,12 +56,19 @@ WorldBatchBackendProviderCatalog::WorldBatchBackendProviderCatalog(
 WorldBatchBackendProviderMaterialization
 WorldBatchBackendProviderCatalog::materialize(const WorldBatchBackendProviderRequest &request,
                                               std::size_t world_count) const {
-    return materialize(request, world_count, {});
+    return materialize(request, world_count, {}, {}, {});
 }
 
 WorldBatchBackendProviderMaterialization WorldBatchBackendProviderCatalog::materialize(
     const WorldBatchBackendProviderRequest &request, std::size_t world_count,
     const std::string &resolved_execution_plan_json) const {
+    return materialize(request, world_count, resolved_execution_plan_json, {}, {});
+}
+
+WorldBatchBackendProviderMaterialization WorldBatchBackendProviderCatalog::materialize(
+    const WorldBatchBackendProviderRequest &request, std::size_t world_count,
+    const std::string &resolved_execution_plan_json, const std::string &domain_profile,
+    const std::string &pipeline_phase_policy) const {
     if (request.schema_version != kBackendProviderRequestSchemaVersion) {
         return failure(kErrorInvalidRequestSchema, request.schema_version,
                        "backend provider request schema version is not admitted");
@@ -156,14 +163,24 @@ WorldBatchBackendProviderMaterialization WorldBatchBackendProviderCatalog::mater
     }
 
     try {
-        if (!resolved_execution_plan_json.empty() && !provider->plan_factory) {
+        const bool has_composition_override =
+            !domain_profile.empty() || !pipeline_phase_policy.empty();
+        if (has_composition_override && !provider->composition_plan_factory) {
+            return failure(kErrorConstructionFailed, provider->provider_id,
+                           "backend provider does not support explicit composition options");
+        }
+        if (!has_composition_override && !resolved_execution_plan_json.empty() &&
+            !provider->plan_factory) {
             return failure(kErrorConstructionFailed, provider->provider_id,
                            "backend provider does not consume explicit closed execution plans");
         }
         std::unique_ptr<IWorldBatchBackend> backend =
-            resolved_execution_plan_json.empty()
-                ? provider->factory(world_count)
-                : provider->plan_factory(world_count, resolved_execution_plan_json);
+            has_composition_override
+                ? provider->composition_plan_factory(world_count, resolved_execution_plan_json,
+                                                     domain_profile, pipeline_phase_policy)
+                : (resolved_execution_plan_json.empty()
+                       ? provider->factory(world_count)
+                       : provider->plan_factory(world_count, resolved_execution_plan_json));
         if (backend == nullptr) {
             return failure(kErrorConstructionFailed, provider->provider_id,
                            "backend provider factory returned no backend");
@@ -204,6 +221,20 @@ const WorldBatchBackendProviderCatalog &default_world_batch_backend_provider_cat
                 [](std::size_t world_count, std::string plan) {
                     return std::make_unique<FlecsCpuBackend>(world_count, std::move(plan));
                 },
+            .composition_plan_factory =
+                [](std::size_t world_count, std::string plan, std::string domain_profile,
+                   std::string pipeline_phase_policy) {
+                    SimulationKernelCompositionOptions options{};
+                    if (!domain_profile.empty()) {
+                        options.domain_mask =
+                            runtime::systems::parse_contribution_domain_mask(domain_profile);
+                    }
+                    if (!pipeline_phase_policy.empty()) {
+                        options.phase_policy =
+                            runtime::systems::parse_pipeline_phase_policy(pipeline_phase_policy);
+                    }
+                    return std::make_unique<FlecsCpuBackend>(world_count, std::move(plan), options);
+                },
         },
     });
     return catalog;
@@ -225,6 +256,14 @@ materialize_default_world_batch_backend(std::size_t world_count,
                                         const std::string &resolved_execution_plan_json) {
     return default_world_batch_backend_provider_catalog().materialize(
         default_world_batch_backend_provider_request(), world_count, resolved_execution_plan_json);
+}
+
+WorldBatchBackendProviderMaterialization materialize_default_world_batch_backend(
+    std::size_t world_count, const std::string &resolved_execution_plan_json,
+    const std::string &domain_profile, const std::string &pipeline_phase_policy) {
+    return default_world_batch_backend_provider_catalog().materialize(
+        default_world_batch_backend_provider_request(), world_count, resolved_execution_plan_json,
+        domain_profile, pipeline_phase_policy);
 }
 
 } // namespace runtime::backend_provider

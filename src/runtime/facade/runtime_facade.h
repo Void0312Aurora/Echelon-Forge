@@ -34,6 +34,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
   public:
     explicit RuntimeFacade(std::size_t world_count = 0);
     RuntimeFacade(std::size_t world_count, std::string resolved_execution_plan_json);
+    RuntimeFacade(std::size_t world_count, std::string resolved_execution_plan_json,
+                  std::string domain_profile, std::string pipeline_phase_policy);
     explicit RuntimeFacade(const RuntimeBatchConfig &config);
     RuntimeFacade(RuntimeFacade &&) noexcept;
     RuntimeFacade &operator=(RuntimeFacade &&) noexcept;
@@ -43,6 +45,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
 
     void configure_batch(const RuntimeBatchConfig &config);
     RuntimeBatchConfig batch_config() const noexcept;
+    [[nodiscard]] std::string domain_profile() const;
+    [[nodiscard]] std::string pipeline_phase_policy() const;
     [[nodiscard]] RuntimeBatchFailureStatus batch_failure_status() const;
     RuntimeCapabilities capabilities() const noexcept;
     [[nodiscard]] RuntimeCompositionEvidenceResult export_composition_evidence() const;
