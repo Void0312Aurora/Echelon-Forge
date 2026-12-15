@@ -220,14 +220,41 @@ def test_strict_boundaries_cannot_be_bypassed_by_allowlisting(tmp_path: Path, so
 def test_direction_policy_groups_stay_in_sync_with_the_maintained_src_tree() -> None:
   """Every file under src/** must resolve to a known fine-grained group so
   the census/gate cannot silently ignore a newly-added top-level directory."""
-  from tools.architecture.cpp_include_graph import classify_fine_group, iter_source_files
+  from tools.architecture.cpp_include_graph import classify_project_file, iter_project_files
 
   unclassified = [
     path
-    for path in iter_source_files()
-    if classify_fine_group(path.relative_to(REPO_ROOT / "src").as_posix()) == "unclassified"
+    for path in iter_project_files()
+    if classify_project_file(path, REPO_ROOT / "src", REPO_ROOT) == "unclassified"
   ]
   assert unclassified == [], (
     "add a src/**/README.md-backed group + policy entry in "
     f"tools/architecture/cpp_include_graph.py for: {unclassified}"
   )
+
+
+@pytest.mark.parametrize("spelling", ['"echelon_forge/kernel/hash.h"', '<echelon_forge/kernel/hash.h>'])
+@pytest.mark.parametrize("back_edge", ['"core/engine/widget.h"', '"../../../src/core/engine/widget.h"'])
+def test_kernel_edges_are_classified_and_domain_back_edges_are_rejected(
+  tmp_path: Path, spelling: str, back_edge: str,
+) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  files = {
+    "src/runtime/composition/reader.cpp": f"#include {spelling}\n",
+    "src/core/engine/widget.h": "#pragma once\n",
+    "native/kernel/include/echelon_forge/kernel/hash.h": "#pragma once\n",
+    "native/kernel/src/hash.cpp": f"#include {back_edge}\n",
+  }
+  for relative, text in files.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert {(edge.from_group, edge.to_group) for edge in edges} == {
+    ("runtime_composition", "native_kernel"), ("native_kernel", "core_engine"),
+  }
+  violations = [edge for edge in edges if is_violation(edge)]
+  assert len(violations) == 1
+  assert violations[0].from_group == "native_kernel"

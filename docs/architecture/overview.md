@@ -41,6 +41,12 @@ src/interfaces/python  (ef_py nanobind module — conversion & error mapping onl
 
 Key native units in `CMakeLists.txt`:
 
+- `ef_kernel` / optional `ef_kernel_json` — independently configurable C++20
+  [generic foundation](../../native/kernel/README.md), below Runtime and the
+  engine. Core has standard-library dependencies only; the JSON backend is
+  private. Domain authority, canonical identity policy and Runtime DTOs stay
+  with their owners. K2 supplies the foundation and consolidates raw byte
+  hashing; the production lifecycle cutover/old-body retirement is K3.
 - `ef_content` — content schemas, unit/sensor/weapon database loaders.
 - `ef_core` — `SimulationKernel`, `WorldBatchRuntime`, mission/episode runtime, geometry queries, and pure world/scenario state serialization (`src/core/engine/native_world_state_codec.cpp`, `src/core/engine/native_scenario_settings_codec.cpp`).
 - `ef_facade` / `ef_facade_backend` — typed C++ `RuntimeFacade` contract and authority contracts.

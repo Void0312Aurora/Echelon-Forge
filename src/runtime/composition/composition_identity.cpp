@@ -1,5 +1,5 @@
 #include "runtime/composition/composition_identity.h"
-#include "runtime/crypto/sha256.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 
@@ -315,7 +315,7 @@ compute_composition_identity(const composition_contracts::ResolvedSimulationComp
     if (!manifest) {
         return CompositionIdentityResult::failure(manifest.error());
     }
-    const std::string requested_hash = runtime::crypto::sha256_hex(manifest.value().dump());
+    const std::string requested_hash = echelon_forge::kernel::sha256_hex(manifest.value().dump());
     Json resolved_payload = {
         {"manifest", manifest.value()},
         {"provider_construction_order", resolved.provider_construction_order},
@@ -325,7 +325,7 @@ compute_composition_identity(const composition_contracts::ResolvedSimulationComp
         {"system_registration_order", resolved.system_registration_order},
     };
     return CompositionIdentityResult::success(
-        {requested_hash, runtime::crypto::sha256_hex(resolved_payload.dump())});
+        {requested_hash, echelon_forge::kernel::sha256_hex(resolved_payload.dump())});
 }
 
 } // namespace runtime::composition

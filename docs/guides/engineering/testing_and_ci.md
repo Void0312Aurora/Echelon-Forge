@@ -99,6 +99,7 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
   -DPython_FIND_VIRTUALENV=ONLY
 cmake --build build-workshop --target ef_core ef_py ef_test \
+  ef_kernel_test ef_kernel_json_test \
   ef_environment_terrain_point_test ef_runtime_contracts_compile_test \
   ef_runtime_authority_contract_test --parallel 2
 
@@ -134,6 +135,7 @@ cmake -S . -B build-windows-qualification -G "Visual Studio 17 2022" -A x64 `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 cmake --build build-windows-qualification --config Release --parallel 2 `
   --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
+  ef_kernel_test ef_kernel_json_test `
   ef_composition_evidence_test ef_cordis_runtime_conformance_test `
   ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
   ef_py ef_test ef_native_system_fault_probe

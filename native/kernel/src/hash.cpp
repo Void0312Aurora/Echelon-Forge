@@ -1,4 +1,4 @@
-#pragma once
+#include "echelon_forge/kernel/hash.h"
 
 #include <array>
 #include <bit>
@@ -9,12 +9,12 @@
 #include <string_view>
 #include <vector>
 
-namespace runtime::crypto {
+namespace echelon_forge::kernel {
 
 // Shared byte-oriented SHA-256 primitive. Callers own canonicalization,
-// domain separation, versioning, and contract field selection; this header
+// domain separation, versioning, and contract field selection; this primitive
 // owns only the compression and hexadecimal digest mechanics.
-[[nodiscard]] inline std::string sha256_hex(std::string_view input) {
+std::string sha256_hex(std::string_view input) {
     constexpr std::array<std::uint32_t, 64> constants = {
         0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U,
         0xab1c5ed5U, 0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU,
@@ -94,4 +94,4 @@ namespace runtime::crypto {
     return output.str();
 }
 
-} // namespace runtime::crypto
+} // namespace echelon_forge::kernel

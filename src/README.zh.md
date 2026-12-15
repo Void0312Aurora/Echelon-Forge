@@ -30,6 +30,11 @@ gpu
 
 下层可以定义数据、模型和系统逻辑；上层负责组合、批量运行、facade 和语言绑定。任何反向依赖都需要先写入冻结计划。
 
+独立的 [native 基础](../native/kernel/README.md) 位于领域层下方，持有通用声明、绑定、
+依赖排序与生命周期机制、字节哈希以及可选的结构化 JSON reader。它不导出 `src/`
+include root，也不反向包含这些领域组。Runtime 保留领域契约及准入，K3 负责生产
+生命周期采用。
+
 ## 目录职责
 
 - `components/`：ECS 组件和稳定的类似 DTO 的数据结构，包括 common command/tasking foundation、air/naval slices，以及 ground-bootstrap-aware setup 边界。
@@ -65,7 +70,7 @@ gpu
 - [runtime/README.md](runtime/README.md)
 - [runtime/composition/README.zh.md](runtime/composition/README.zh.md)
 - [runtime/contracts/README.md](runtime/contracts/README.md)
-- [runtime/crypto/README.md](runtime/crypto/README.md)
+- [native kernel](../native/kernel/README.md)
 - [runtime/facade/README.md](runtime/facade/README.md)
 - [runtime/providers/README.zh.md](runtime/providers/README.zh.md)
 - [models/README.md](models/README.md)
@@ -81,6 +86,11 @@ gpu
 - [gpu/README.md](gpu/README.md)
 
 ## CMake 分组
+
+`native/kernel/` 可独立构建 `ef_kernel`（`EchelonForge::kernel`）及可选的
+`ef_kernel_json`（`EchelonForge::kernel_json`），只有后者私有依赖固定版本的 JSON
+后端。共享 pin 与 warning 声明归 `cmake/kernel_dependencies.cmake` 和
+`cmake/project_warnings.cmake` 所有。
 
 `ef_core` 已不再是唯一的维护链接单元：`content/` 编译进 `ef_content`，`runtime/composition/` 编译进 `ef_composition`，`include/echelon_forge/runtime_contracts/` 与 `src/runtime/contracts/public/` 编译进 `ef_runtime_contracts`，`src/runtime/contracts/authority/` 编译进 `ef_runtime_authority_contracts`，`runtime/facade/` 编译进 `ef_facade` / `ef_facade_backend`（同级 `packages/cordis-runtime/` 承载 Cordis 生产端包）。`CMakeLists.txt` 中的源码按显式目标边界分组：
 

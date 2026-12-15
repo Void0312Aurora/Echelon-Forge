@@ -19,8 +19,16 @@ instances transactionally, publishes staged lifecycle effects only at commit,
 and tears down in reverse realized dependency order.
 
 The target is `ef_composition`. It deliberately does not link `ef_core`,
-`ef_facade`, Flecs, nanobind, Node, or Cordis. Its only implementation-only
-dependency is `nlohmann_json` for the native JSON ingestion boundary.
+`ef_facade`, Flecs, nanobind, Node, or Cordis. Its private dependencies are
+`nlohmann_json` for native JSON ingestion and `EchelonForge::kernel` for the
+single shared raw-byte SHA-256 implementation.
+
+The [#558 K2 foundation](../../../native/kernel/README.md) extracts neutral
+mechanisms for independent consumption. This directory still owns the production
+domain-valued catalog/realizer until K3 lowers admitted Runtime DTOs into prepared
+kernel plans and retires the superseded generic bodies and mixed target. That
+remaining obligation covers both static and shared production routes; K2 does
+not change Runtime v1 canonical bytes, admission or signed-int64 ingestion.
 
 ## Lifecycle Model
 

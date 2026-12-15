@@ -1,5 +1,5 @@
 #include "runtime/contracts/runtime_composition_projection_contract.h"
-#include "runtime/crypto/sha256.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 
@@ -320,7 +320,7 @@ void validate_authority_value(const Json &authority, ProjectionValidationResult 
 } // namespace
 
 std::string canonical_sha256_hex(std::string_view canonical_bytes) {
-    return runtime::crypto::sha256_hex(canonical_bytes);
+    return echelon_forge::kernel::sha256_hex(canonical_bytes);
 }
 
 ProjectionValidationResult
@@ -389,8 +389,9 @@ validate_runtime_composition_projection_json(std::string_view request_json,
         if (!canonical_value(request.at("configuration"), "$.configuration", result)) {
             // Issues are already recorded; continue so cross-binding diagnostics remain visible.
         }
-        const auto request_hash = runtime::crypto::sha256_hex(canonical_request(request));
-        const auto authority_hash = runtime::crypto::sha256_hex(canonical_authority(authority));
+        const auto request_hash = echelon_forge::kernel::sha256_hex(canonical_request(request));
+        const auto authority_hash =
+            echelon_forge::kernel::sha256_hex(canonical_authority(authority));
         if (!authority.at("canonical_json").is_string() ||
             authority.at("canonical_json").get<std::string>() != canonical_authority(authority)) {
             add_issue(result, "projection.canonical_bytes_mismatch", "$.canonical_json",
@@ -416,7 +417,7 @@ validate_runtime_composition_projection_json(std::string_view request_json,
             add_issue(result, "projection.canonical_bytes_mismatch", "$.canonical_json",
                       "lock canonical bytes mismatch");
         }
-        const auto lock_hash = runtime::crypto::sha256_hex(canonical_lock(lock));
+        const auto lock_hash = echelon_forge::kernel::sha256_hex(canonical_lock(lock));
         if (!lock.at("lock_sha256").is_string() ||
             lock.at("lock_sha256").get<std::string>() != lock_hash) {
             add_issue(result, "projection.identity_mismatch", "$.lock_sha256",

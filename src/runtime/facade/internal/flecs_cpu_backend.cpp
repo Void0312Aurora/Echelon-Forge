@@ -1,5 +1,5 @@
 #include "runtime/facade/internal/flecs_cpu_backend.h"
-#include "runtime/crypto/sha256.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -292,9 +292,9 @@ RuntimeNativeSnapshotFacts FlecsCpuBackend::native_snapshot_facts(std::size_t wo
         const std::string rng_payload = runtime::contracts::serialize_native_rng_state(world);
         return RuntimeNativeSnapshotFacts{
             .step = native_step_sequences_[world_index],
-            .state_digest = runtime::crypto::sha256_hex(world_payload),
+            .state_digest = echelon_forge::kernel::sha256_hex(world_payload),
             .event_cursor = native_step_sequences_[world_index],
-            .rng_digest = runtime::crypto::sha256_hex(rng_payload),
+            .rng_digest = echelon_forge::kernel::sha256_hex(rng_payload),
             .terminated = false,
             .episode_seed = nlohmann::json::parse(world_payload)
                                 .at("identity")

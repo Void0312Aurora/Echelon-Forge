@@ -28,7 +28,8 @@ owner and schema exist.
 ## Subdirectory Conventions
 
 - `contracts/`: Stable DTOs and authority contract validators shared across facade, engine, composition, and bindings; must not pull in engine or facade headers.
-- `crypto/`: Dependency-neutral byte hashing primitives (`sha256.h`) shared by runtime owners.
+- Byte hashing is owned by the standalone [native kernel](../../native/kernel/README.md)
+  (`echelon_forge/kernel/hash.h`); Runtime retains canonicalization and identity policy.
 - `composition/`: Isolated host-neutral composition ingestion, provider catalog, transaction, scope generation, typed-handle, and teardown owner.
 - `providers/`: Native provider catalogs and composition-root adapters binding admitted native implementations to `ef_core`.
 - `facade/`: Current maintained typed runtime facade (`ef_facade` / `ef_facade_backend`) and isolated experimental CUDA-resident backend sources under `facade/internal/cuda_resident/`.
@@ -39,7 +40,7 @@ owner and schema exist.
 ## Current Entry Points for Reading
 
 - [contracts/README.md](contracts/README.md)
-- [crypto/README.md](crypto/README.md)
+- [Standalone native kernel](../../native/kernel/README.md)
 - [composition/README.md](composition/README.md)
 - [providers/README.md](providers/README.md)
 - [facade/README.md](facade/README.md)
@@ -48,8 +49,8 @@ owner and schema exist.
 
 - `contracts/`
   - `world_batch_contracts.h`, `engagement_contracts.h`, `platform_capability_contracts.h`, `authority/runtime_authority_contract.h`
-- `crypto/`
-  - `sha256.h`
+- `../../native/kernel/`
+  - `include/echelon_forge/kernel/hash.h`, `src/hash.cpp`
 - `composition/`
   - `composition_json.h`, `provider_catalog.h`, `composition_runtime.h`
 - `providers/`
@@ -60,5 +61,12 @@ owner and schema exist.
   - `runtime_facade_visual_observation.h`, `runtime_facade_visual_observation.cpp`
 
 ## Migration Notes
+
+The #558 K2 foundation is independently consumable without Runtime. The byte
+hashing leaf and all maintained native callers have moved to that single owner;
+the former `runtime/crypto` implementation is retired. Composition lifecycle,
+domain DTO lowering and their production adoption remain a distinct K3 gate.
+Adding generic facilities does not grant new execution authority or change
+Runtime v1 canonical bytes, signed-int64 parsing or persisted-reader policy.
 
 New mainline capabilities should first take the form of a facade request/result, then be bound by Python or other interface layers. Do not let external callers continue to expand their direct dependency on `WorldBatchRuntime` or `SimulationKernel`.

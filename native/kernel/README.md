@@ -1,0 +1,249 @@
+# Native kernel foundation
+
+This directory owns the same-build, domain-neutral C++20 foundation in namespace
+`echelon_forge::kernel`. The
+[final K1 scope freeze and K2 approval](<https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7704666608>)
+authorize this extraction. Approval of the design is not acceptance of every
+later migration or a record that the commands below have passed.
+
+## Ownership and public targets
+
+| Target / alias | Responsibility and dependency boundary |
+| --- | --- |
+| `ef_kernel` / `EchelonForge::kernel` | Compiled declarations, exact reference binding, deterministic dependency ordering, raw-byte SHA-256, factory catalog, construction context, borrowed services, staged effects and finite linear-scope lifecycle. C++20 standard library only. |
+| `ef_kernel_json` / `EchelonForge::kernel_json` | Optional compiled immutable structural JSON document/cursor and typed-read facility. Links the core and a privately pinned nlohmann backend; public headers expose no nlohmann types. |
+| `ef_kernel_test` | Focused core behavior tests, with this directory's own doctest [test main](<tests/test_main.cpp>). Registered as CTest `kernel_core`. |
+| `ef_kernel_json_test` | Optional structural JSON behavior tests. Registered as CTest `kernel_json`. |
+
+Consumers include only `echelon_forge/kernel/<semantic>.h` from the
+[public header tree](<include/echelon_forge/kernel>). Neither the repository's
+whole public include root nor its private source root is exported. These targets
+are source/build-tree facilities, not an installed SDK, cross-release ABI,
+dynamic plugin loader, scheduler or execution authority. No kernel headers,
+static archives or CMake package metadata are installed by this subproject.
+
+The concrete public contracts are:
+
+- [result.h](<include/echelon_forge/kernel/result.h>): move-capable `Result<T>`,
+  `Status` and `Diagnostic{code,path,subject,detail}`. Check `ok()` or the explicit
+  Boolean conversion before selecting `value()` or `error()`.
+- [declarations.h](<include/echelon_forge/kernel/declarations.h>): copied metadata,
+  exact namespace/local-ID/optional-version keys, one-way freeze and explicit
+  binding. An absent version is exactly unversioned, not latest. Duplicate
+  registration fails without mutation. Raw registration permits later forward
+  binding; `register_bound` checks already registered targets before appending.
+  Kind, exact version and both content-pin fields are checked. A failed report
+  exposes issues, never usable partial bindings. Payload indices refer only to
+  the associated owner snapshot.
+- [graph.h](<include/echelon_forge/kernel/graph.h>) and
+  [text.h](<include/echelon_forge/kernel/text.h>): Kahn ordering with unsigned UTF-8
+  byte tie-breaking, explicit duplicate/endpoint errors and deduplicated edges.
+  Positive-indegree residual nodes include blocked descendants; they are not an
+  SCC or minimal-cycle report. Structural names are nonempty UTF-8 without NUL,
+  not a universal domain identifier grammar or normalization policy.
+- [hash.h](<include/echelon_forge/kernel/hash.h>): the relocated existing SHA-256
+  implementation hashes exact bytes, including embedded NUL. It buffers its
+  input and retains uint64 bit-length arithmetic. Field selection, encoding,
+  domain prefixes and admission remain caller-owned; a digest is not authenticity.
+- [lifecycle.h](<include/echelon_forge/kernel/lifecycle.h>): frozen complete factory
+  metadata, prepared non-forgeable plans, typed synchronous borrows and
+  candidate-before-commit lifecycle. Failure releases effects before their
+  instances in reverse order; stop is idempotent. Successful suffix replacement
+  invalidates retired borrows and advances affected scope generations. External
+  publication overlap requires explicit effect handover support.
+- [json.h](<include/echelon_forge/kernel/json.h>): immutable owning documents and
+  synchronous non-owning cursors. Duplicate decoded object names are rejected,
+  including literal/escaped equivalents. Signed, unsigned and lexical floating
+  numbers stay distinct; integer reads never coerce `1.0`, `1e0` or `-0.0`.
+  Byte/depth limits are optional and unset by default. Exact-object diagnostics
+  report extras before missing fields; an explicit missing-field order preserves
+  an owner's declared ordering when needed. No mutable writer, schema or domain
+  canonical profile is introduced.
+
+Lifecycle control serialization does not make concurrent service use safe. A
+`BorrowedService<T>` neither pins its instance/module nor leases active readers.
+Owners quiesce workers and finish all raw-pointer borrows before replacement or
+stop. Only the prepared final publication swap is allocation-free/no-throw;
+parsing, preparation, staging, diagnostics and construction allocate. There is no
+whole-world transaction or guaranteed out-of-memory diagnostic.
+
+Runtime retains serialized DTOs, schema/profile identity, admission, its exact
+scope/service vocabulary, provider thunks, native publication and simulation
+truth. The foundation does not discover or include those owners.
+
+## Standalone configuration
+
+Use CMake 3.20 or newer and a C++20 compiler. The standalone
+[CMake entry](<CMakeLists.txt>) declares only `LANGUAGES CXX`; it performs no
+Python, Node, Flecs, Threads, spdlog, nanobind, engine or GPU discovery. The actual
+recursive-mutex lifecycle control uses the native standard-library toolchain;
+there is no inherited `find_package(Threads)` step or worker creation here.
+Parent toolchain, runtime-library and sanitizer settings stay parent-owned. The
+subproject does not enable a compiler cache or override an existing launcher.
+
+| Option | Default / behavior |
+| --- | --- |
+| `EF_KERNEL_WITH_JSON` | `ON` when configured directly, `OFF` when embedded unless the parent selects it. Only `ON` acquires nlohmann. |
+| `EF_KERNEL_BUILD_TESTS` | Defaults to the parent's `BUILD_TESTING` when defined, otherwise `OFF`; a direct standalone configure includes CTest, whose normal default is `BUILD_TESTING=ON`. |
+| `BUILD_TESTING` | `OFF` suppresses kernel tests and doctest acquisition even if `EF_KERNEL_BUILD_TESTS=ON`. Embedding projects include CTest at their own top level before adding the kernel if they want registered tests. |
+| `EF_ENABLE_PROJECT_WARNINGS` | `ON`; the shared warning helper applies flags privately to maintained targets. |
+| `EF_FETCHCONTENT_REVALIDATE_PINS` | `ON`; opt-out requires CMake 3.27 or newer. Source identity is still verified on every requested dependency use. |
+
+From the repository root, use fresh binary directories. These commands work with
+single- and multi-configuration generators; Windows callers first enter their
+normal MSVC developer environment.
+
+```sh
+# JSON-free core and its nonempty executable test suite.
+cmake -S native/kernel -B build-kernel-core -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=OFF
+cmake --build build-kernel-core --config Release --target ef_kernel_test
+ctest --test-dir build-kernel-core -C Release --output-on-failure --no-tests=error
+
+# The same core plus the optional privately pinned JSON implementation/tests.
+cmake -S native/kernel -B build-kernel-json -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON
+cmake --build build-kernel-json --config Release --target ef_kernel_test ef_kernel_json_test
+ctest --test-dir build-kernel-json -C Release --output-on-failure --no-tests=error
+
+# Dependency-free core configuration: no tests and no JSON acquisition.
+cmake -S native/kernel -B build-kernel-minimal -DBUILD_TESTING=OFF -DEF_KERNEL_WITH_JSON=OFF
+cmake --build build-kernel-minimal --config Release --target ef_kernel
+```
+
+### Exact pins and offline sources
+
+[kernel_dependencies.cmake](<../../cmake/kernel_dependencies.cmake>) is the single
+shared declaration/acquisition source for root and standalone:
+
+| Dependency | Exact Git revision | Requested by |
+| --- | --- | --- |
+| nlohmann_json | `9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03` | Optional JSON target only, unless another root-owned consumer requests it. |
+| doctest | `1da23a3e8119ec5cce4f9388e91b065e20bf06f5` | Executable tests only. |
+
+Including the helper has no acquisition/discovery side effects.
+`ef_declare_kernel_dependencies()` declares both pins once;
+`ef_make_kernel_dependency_available(nlohmann_json)` or
+`ef_make_kernel_dependency_available(doctest)` acquires only the requested input.
+Upstream SDK install rules and upstream test projects are not added. The root
+build uses these same functions and
+[project_warnings.cmake](<../../cmake/project_warnings.cmake>)'s
+`ef_enable_project_warnings(target_name)`, not copied declarations or warning
+bodies. Unrelated root dependency patches and pin checks remain root-owned.
+
+For offline configuration, supply clean exact-pin Git checkouts, for example:
+
+```sh
+cmake -S native/kernel -B build-kernel-offline -DBUILD_TESTING=ON -DEF_KERNEL_WITH_JSON=ON -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/absolute/deps/json -DFETCHCONTENT_SOURCE_DIR_DOCTEST=/absolute/deps/doctest
+```
+
+The helper verifies each source is its actual repository root, `HEAD` equals the
+declared commit, and no tracked or untracked source changes exist. It reports the
+verified revision and path. A stale cache, wrong override, unverified archive
+directory, arbitrary installed package or pre-created dependency target is not a
+fallback. A Git executable is needed only when a pinned dependency is requested.
+Read-only shared caches owned by another account are supported with an exact,
+command-local `safe.directory` setting; no global Git configuration is changed.
+
+## Real outside-tree source consumer
+
+The [consumer CMake project](<consumer/CMakeLists.txt>) compiles its own local
+[main.cpp](<consumer/main.cpp>) and links `EchelonForge::kernel`, plus
+`EchelonForge::kernel_json` when selected. Copy **both** files into a source
+directory outside the repository before configuring it. The project rejects
+in-tree execution; it is not an in-project passthrough to a checkout source file.
+The only source-location input is an explicit absolute `EF_KERNEL_SOURCE_DIR`.
+
+For POSIX shells, from the repository root:
+
+```sh
+kernel_source="$(pwd)/native/kernel"
+consumer_source="$(mktemp -d /tmp/ef-kernel-consumer-source.XXXXXX)"
+consumer_build="$(mktemp -d /tmp/ef-kernel-consumer-build.XXXXXX)"
+cp native/kernel/consumer/CMakeLists.txt native/kernel/consumer/main.cpp "$consumer_source/"
+cmake -S "$consumer_source" -B "$consumer_build/core" -DEF_KERNEL_SOURCE_DIR="$kernel_source" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DEF_KERNEL_WITH_JSON=OFF
+cmake --build "$consumer_build/core" --config Release --target ef_kernel_consumer
+ctest --test-dir "$consumer_build/core" -C Release --output-on-failure --no-tests=error
+cmake -S "$consumer_source" -B "$consumer_build/json" -DEF_KERNEL_SOURCE_DIR="$kernel_source" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DEF_KERNEL_WITH_JSON=ON
+cmake --build "$consumer_build/json" --config Release --target ef_kernel_consumer
+ctest --test-dir "$consumer_build/json" -C Release --output-on-failure --no-tests=error
+```
+
+For PowerShell, from the repository root in the MSVC environment:
+
+```powershell
+$kernelSource = (Resolve-Path native/kernel).Path
+$consumerSource = Join-Path $env:TEMP ("ef-kernel-consumer-source-" + [guid]::NewGuid())
+$consumerBuild = Join-Path $env:TEMP ("ef-kernel-consumer-build-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $consumerSource | Out-Null
+Copy-Item native/kernel/consumer/CMakeLists.txt,native/kernel/consumer/main.cpp -Destination $consumerSource
+cmake -S $consumerSource -B "$consumerBuild/core" "-DEF_KERNEL_SOURCE_DIR=$kernelSource" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DEF_KERNEL_WITH_JSON=OFF
+cmake --build "$consumerBuild/core" --config Release --target ef_kernel_consumer
+ctest --test-dir "$consumerBuild/core" -C Release --output-on-failure --no-tests=error
+cmake -S $consumerSource -B "$consumerBuild/json" "-DEF_KERNEL_SOURCE_DIR=$kernelSource" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DEF_KERNEL_WITH_JSON=ON
+cmake --build "$consumerBuild/json" --config Release --target ef_kernel_consumer
+ctest --test-dir "$consumerBuild/json" -C Release --output-on-failure --no-tests=error
+```
+
+The executable uses runtime checks that remain active with `NDEBUG`: actual
+declaration binding and duplicate/version/kind/pin/missing negatives, compiled
+graph/hash calls, a real factory and publication effect, missing-service rejection,
+typed borrow/type rejection, idempotent teardown, stale-handle rejection and
+failed-commit rollback before instance destruction. JSON mode also exercises
+typed reads, exact shape, decoded duplicate names and lexical-number rejection.
+The consumer's own kernel tests default `OFF`, so core-only consumption needs no
+third-party dependency; its CTest `kernel_consumer` still executes the consumer.
+Additional CTests compile real expected-failure probes for a private implementation
+include, Runtime's private domain and separate public include roots, the optional
+JSON backend header and a missing core-library link. The generated checker first
+requires a successful positive consumer build, then checks the failed probe's
+actual named-header/missing-symbol diagnostic. A generic toolchain error is not
+counted as a passed boundary test. Probe builds are excluded from ordinary builds
+and serialized during CTest; no additional source files need copying.
+
+Independent acceptance records clean configure, compilation, nonempty tests and
+outside-tree consumer execution **separately**, for core-only and JSON-enabled
+modes on Windows/MSVC and Linux/GCC. Include source/toolchain/cache/pin identity,
+compiler include/link closure and meaningful private/domain include and forbidden
+link negatives. A passing focused consumer is not application qualification.
+
+Each kernel binary directory contains generated
+`ef_kernel_boundary_manifest.txt` and, when enabled,
+`ef_kernel_json_boundary_manifest.txt`. They capture actual target properties at
+generation time, after parent mutations: sources, compile features/options,
+include interfaces, direct/interface links and PIC. Language-conditioned compile
+options are emitted separately as `<target>_compile_options_<config>_<language>.txt`
+so configurations/languages do not overwrite each other's evaluated flags.
+Combine these records with actual
+compiler/link commands and CMake's generated `cmake_install.cmake` for the
+no-SDK-install check; a property dump alone does not establish transitive closure.
+For a static JSON archive, a private backend may appear as a `LINK_ONLY` interface
+edge to complete downstream links; its include directories/types still remain
+private compile requirements.
+
+## Migration status and exact retirement duty
+
+This foundation is the K2 implementation surface. K3 Runtime production cutover
+is still pending: the old domain-valued catalog/realizer remains on the existing
+production route until both application surfaces migrate with parity evidence.
+There is no claim here that all audited families or K2–K7 migrations are complete.
+
+K3 must replace the generic bodies and old
+[`ef_composition` build route](<../../CMakeLists.txt>) under
+[runtime/composition](<../../src/runtime/composition>) with the narrow Runtime
+contracts and lifecycle adapter over these kernel targets. Both static
+`ef_core`/`ef_facade` and the separately compiled shared `ef_facade_backend` must
+cut over; authority must depend on read-only Runtime contracts, not a lifecycle
+publisher. Retire the old `ProviderCatalog`/`ServiceHandle`/context/lifecycle
+mechanics, generic result/graph/JSON copies, mixed generic archive, public private-
+source exposure and obsolete internal target/include aliases when their final
+callers move. No permanent forwarding shell is the endpoint. Retained Runtime
+DTO, admission, canonical-profile and concrete publication bodies remain with
+their real owners.
+
+That cutover closes actual includes/callers, both static/shared links, test
+selectors, warnings, generated outputs, exports, install/package surfaces, CI and
+living documentation together. Preserve full native owner/fault/authority and
+facade regressions, inspect test-definition isolation and actual link/include
+closure, and execute fresh wheel/sdist-derived outside-tree consumers. These are
+additional migration gates, not replaced by the focused foundation commands.
+The root build, CI and wider documentation are owned by the integrating parent;
+this README does not assert results for those gates.
