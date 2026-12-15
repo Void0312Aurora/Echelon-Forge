@@ -4,17 +4,6 @@
   "amended_at": "2026-10-10",
   "baseline_commit": "b618971f",
   "program_track": "T3 (unified_architecture_program) I38 slice 1, amended I41 slice 2, (f) re-adjudicated under the T1 schema-ownership option 2026-07-27",
-  "description": "Ratchet allowlist for tests/architecture/governance/test_cpp_include_direction.py. Each entry is a pre-existing include-direction violation identified by an exact (file, line, include spelling) fingerprint. The 2026-08-13 execution-controller retirement closed the engine-to-mission controller edge and the runtime-contracts-to-mission step-request edge; issue #226 removed the three engine-to-GPU compatibility edges on 2026-10-10. The remaining entry is the authority/parser adapter edge.",
-  "entries": [
-    {
-      "file": "src/runtime/contracts/authority/runtime_authority_contract.cpp",
-      "line": 15,
-      "include": "runtime/composition/composition_json.h",
-      "from_group": "runtime_contracts",
-      "to_group": "runtime_composition",
-      "owner": "P5-A authority compatibility adapter (deferred physical parser split)",
-      "next_gate": "Move resolved-composition parsing behind an engine-independent contract-owned boundary so the authority validator no longer includes runtime composition directly.",
-      "reason": "P5-A validates the resolved manifest nested in the execution-plan authority envelope by reusing the canonical native composition parser. The dependency is intentional and currently required for exact schema parity; it is explicitly retained as a bounded adapter edge until the parser boundary is split."
-    }
-  ]
+  "description": "Ratchet allowlist for tests/architecture/governance/test_cpp_include_direction.py. Each entry is a pre-existing include-direction violation identified by an exact (file, line, include spelling) fingerprint. The 2026-08-13 execution-controller retirement closed the engine-to-mission controller edge and the runtime-contracts-to-mission step-request edge; issue #226 removed the engine-to-GPU compatibility edges on 2026-10-10. Runtime kernel adoption moved the read-only parser under runtime/contracts/composition and closed the final authority/parser adapter edge.",
+  "entries": []
 }

@@ -1,101 +1,80 @@
-# `src/runtime/composition` 边界
+# Runtime Composition 适配器
 
-状态：`2026-08-17` P2-A 原生 lifecycle baseline 与独立审阅修复批次已实现并通过聚焦
-测试；不声明已迁移 engine、provider family、system、backend facade、binding 或 Cordis。
+语言：英文规范页为 [README.md](README.md)，本页为中文配套。
 
-语言：
+## 所有权
 
-- 英文规范页：[README.md](README.md)
-- 中文配套页：`README.zh.md`
+本目录负责 Runtime 领域准入和 lowering，不再实现另一套通用 composition 引擎。
+`ef_runtime_composition_adapter` 消费独立的 [native kernel](../../../native/kernel/README.md)
+与只读 `ef_runtime_composition_contracts`，保持 engine、facade、Flecs、nanobind、Python
+和 Node 之外的边界。
 
-## 目的
+- `runtime_factory.h` 持有 Runtime factory 的 provider/plugin/version、scope、规范配置和
+  完整原生 service 声明。`RuntimeFactory` 将领域身份降低为 kernel 声明；真正的
+  `FactoryCatalog` 持有注册、不可变快照和 factory，不另设 Runtime 注册表。
+- `composition_validation.cpp` 在只读 `contracts/composition/composition_validation.h`
+  的 value validator 上增加 catalog identity 和原生 service-type 一致性。合同 owner 保留
+  Runtime scope/service、backend/policy 准入、独立身份重算及稳定顺序声明；真实 kernel
+  declaration 和 explicit binding 负责 ID 唯一性、引用匹配及 required slot，已选依赖边
+  交给 kernel graph。结构计划本身不授予执行权。
+- `lifecycle_adapter.h` 暴露 `RuntimeComposition` 与 `realize_runtime_composition`，把
+  已准入 DTO 降低为 prepared kernel plan。真正的 `CompositionSession` 负责 provider
+  instance、effect commit/rollback、scope generation、replacement 和 teardown。
 
-本目录将 [`runtime/contracts`](../contracts/README.zh.md) 中 host-neutral composition
-value 实现为隔离的原生 lifecycle library。它解析 closed JSON envelope，重算
-requested/resolved identity，验证 graph 与稳定顺序，冻结 provider catalog，事务式构造 scoped provider
-instance，只在 commit 时发布 staged lifecycle effect，并按 realized dependency 的逆序
-teardown。
+只读 manifest ingestion、value validation、规范配置、requested/resolved identity、projection 和 evidence
+位于 `runtime/contracts/composition`。authority 只消费该 contract target，不依赖生命周期
+适配器。原混合 `ef_composition` archive 及本地 catalog/context/handle/result/lifecycle
+实现退役；内部调用方直接使用 kernel 类型，不保留转发壳。
+相同 ASCII/lowercase-hex value predicate 共用仅标准库依赖的 `contracts/byte_text.h`；
+composition 的 plugin set 字段与 UTF-8 排序共用 `composition/value_primitives.h`。
+identifier/version grammar、authority-v2 规范数字和 projection 的累积配置策略仍各有领域 owner。
+Graph/topology、reference parameter 与 evidence owner 通过
+`echelon_forge/kernel/hash.h` 直接散列各自定义的精确字节；原 projection hash 转发函数
+已退役，不保留内部便捷别名。
 
-目标为 `ef_composition`。它有意不链接 `ef_core`、`ef_facade`、Flecs、nanobind、Node
-或 Cordis；私有依赖为原生 JSON ingestion boundary 使用的 `nlohmann_json`，以及持有
-唯一共享原始字节 SHA-256 实现的 `EchelonForge::kernel`。
+## 领域策略与生命周期
 
-[#558 K2 基础](../../../native/kernel/README.md) 抽取中立机制供独立消费。本目录仍持有
-生产领域 catalog/realizer，直到 K3 将已准入的 Runtime DTO 降低为 kernel prepared plan，
-并退役被替代的通用实现和混合目标。该后续义务同时覆盖静态和共享生产路径；K2 不改变
-Runtime v1 规范字节、准入与有符号 int64 ingestion。
+Runtime 保留 application/backend/batch/world/episode 五层 scope、v1 ASCII/NFC 准入、
+有符号 int64/无浮点配置、requested/resolved 规范字节、service 词汇和执行策略。解码后同名的
+重复 object key 在 DTO 解析前报错；结构 reader 不解释 Runtime identifier、backend authority
+或规范 profile。
 
-## Lifecycle 模型
+替换时保持 component/system contribution、registration order、scope/reconfiguration/
+evidence policy、全部 service binding 和原生 service type 稳定。backend 选择只在
+application/backend scope 改变；未受影响 provider 和 contribution plugin identity 保持
+不可变。当前与替换计划的 barrier allowlist、provider restart policy 都先于 kernel replacement
+生效。适配器只保存不可变领域快照及 service-type 策略证据，不持有生命周期 record。
 
-1. 解析 closed requested/resolved JSON envelope。missing/extra field、错误类型、浮点配置
-   值与未知 scope 在 factory lookup 前失败。
-2. 冻结 `ProviderCatalog`；freeze 后拒绝继续注册。
-3. 重新计算并验证 requested/resolved SHA-256、稳定 provider/system order、service
-   binding、scope capture、conflict/cycle、backend、policy 与不可变 factory metadata 规则。
-4. 按已验证 dependency order 构造 provider。factory 必须立即通过 `ILifecycleEffect`
-   登记全部外部副作用。
-5. 只有全部 provider 存在后才 commit staged effect。任何 construction/effect-commit
-   失败都会逆序销毁 candidate instance 并 rollback effect，不发布 runnable runtime。
-6. 冻结 runtime，并暴露带 generation check 的 `ServiceHandle<T>`。
-7. 将一个 scope 及全部 descendant 构造成 candidate generation，并可输入新验证的 resolved
-   manifest/catalog。失败时旧 generation 与 identity 保持 live；成功后无分配交换 record/plan、
-   使旧 handle 失效并逆序 dispose retired provider。
-8. stop 幂等，先使 handle 失效、逆转 external effect，再按 provider 逆序销毁 instance。
+kernel 是 generation 的唯一 owner。candidate callback 看到旧 Runtime identity；kernel
+发布后、retired effect callback 执行期间看到新 identity 和 generation。适配器依据 kernel
+已发布 scope generation 选择预备领域快照，不自行推进 generation。操作保留共享 owner
+lifetime，串行化领域 query、rebuild 和 stop，包括重入 callback。
 
-## Handle 与 Barrier 合同
+## 原生生产集成
 
-`ServiceHandle<T>` 不拥有资源。consumer 保留 handle，而不是保留 `try_get()` 返回的
-pointer。lifecycle rebuild/stop 只能发生在既有治理下已经 quiescent 的 barrier，不能与
-active simulation-stage access 并发。这与父架构一致：影响 truth 的 reconfiguration 只在
-`pre_run`、`world_rebuild` 或 `episode_end` 发生，不能 mid-step。
+`runtime/providers` 通过 `RuntimeFactory`、kernel `ProviderInstance` 和 `LifecycleEffect`
+绑定真实 engine/model。静态 `ef_core`/`ef_facade` 与单独编译的共享 `ef_facade_backend`
+都链接适配器；factory lookup 不进入逐 tick 热路径。Flecs 发布、owner guard 与 executable
+graph admission 留在各自领域 owner。
 
-handle control block 携带 provider ID、scope、generation 与 atomic active bit，并在成功
-rebuild/stop 后拒绝访问。它无法让 caller 私自保留的 raw pointer 变安全；这种保留仍是
-禁止的 consumer 行为，必须在 provider migration 时消除。
-Native runtime 会串行化 lifecycle control operation。runtime 只允许 move construction，
-明确禁止 move assignment，避免 callback 通过隐式 move assignment 销毁当前实现。
+consumer 使用 kernel `BorrowedService<T>`，不是 owning lease。保留 borrow，而不是跨
+replacement/stop 保留 `try_get()` 的原始指针；结构 scope 通过 `scope_key()` 查询。
+`type_info` 语义相等只保证同进程检查，不代表跨构建 plugin ABI 或 module pin。owner 在
+既有准入 barrier 先使用户静止，再改变生命周期；控制操作串行化不等于活跃 service 并发使用
+受到保护。私有生产 rebuild gate 继续限制 mid-step、raw-world 暴露和已变更 truth；常规
+world replacement 仍销毁并重建 owner。
 
-## Effect 合同
+factory 构造阶段暂存外部状态，全部 provider 建好后才 commit。effect 的 rollback/dispose
+幂等且 `noexcept`；新旧发布重叠要求 token-owned handover。kernel 保留首个 context failure，
+并对已转移 effect 做补偿，即使 factory 忽略错误也失败。新增包装层不改变不可逆发布的准入条件。
 
-`ILifecycleEffect` 表示 provider instance 内普通 C++ RAII 无法单独逆转的外部发布：
+## 验证边界
 
-- `commit()` 发布 staged effect，可以失败；
-- `rollback()` 逆转 staged 或 committed 状态，且幂等；
-- `dispose()` 执行正常 committed teardown，且幂等；
-- old/new generation 都发布外部状态时必须通过 `supports_replacement_handover()`，其 opt-in
-  承诺 cleanup 只作用于 effect 自有 token/generation；
-- 两个 terminal method 都是 `noexcept`，保证 unwind 必定完成。
+聚焦生命周期测试覆盖真实 kernel transaction、领域准入、完整 offer/metadata mutation、首错
+保持、rollback 顺序、替换身份发布时间、stale borrow、callback 重入、移动 wrapper lifetime
+及并发控制串行化；完整 engine/provider/facade/authority、fault 和安装消费者仍另行验证。
 
-factory 在 `construct()` 中必须 stage 外部状态，而不能进行不可逆发布。无法满足此规则的
-provider 不得进入本 lifecycle kernel，除非另行验收 handover 设计。
-
-## Public Surface
-
-- `composition_json.h`：将 closed native JSON 解析为 P1-B value type；
-- `composition_identity.h`：共享 manifest/resolved canonical-byte SHA-256；
-- `provider_catalog.h`：factory catalog、provider/effect interface、带 generation check 的
-  typed handle 与 construction context；
-- `composition_runtime.h`：原生 validation、realization、service lookup、replacement-aware
-  scoped rebuild、immutable identity/generation query 与 deterministic stop；
-- `composition_error.h`：稳定 native lifecycle error code 与 result value。
-
-## 当前证据与残余
-
-聚焦 C++ suite 解析并验证冻结的 11-provider/82-component/34-system fixture，并测试 catalog
-freeze、hash tamper、非法 typed scope、自依赖 cycle、不可变 plugin/factory identity、进程内语义
-service-type identity、typed service lookup、失败清理顺序、lifecycle 重入、并发 rebuild 串行化、
-effect-commit failure、完整 rollback、replacement-aware scope rebuild、handover admission、
-stale-handle rejection 与 reverse teardown。聚焦 executable 在普通 MSVC build 与
-RelWithDebInfo MSVC AddressSanitizer build 中均通过 14 个 test case、430 个 assertion；
-architecture contract suite 为 20 passed、1 个 toolchain-dependent skip。
-
-本 baseline 使用同一冻结 fixture/canonical field rule 重算并公开 P1-B requested/resolved
-identity，不创建私有 runtime identity。Artifact provenance/signature 与 Cordis producer 的逐字节
-conformance 仍是后续 admission gate。当前 service-type 检查只保证进程内语义 identity，
-不构成外部 DLL/DSO ABI 保证；module pinning 与明确 host ABI 仍是后续 admission gate。默认
-model 构造与全部 simulation behavior 继续走既有
-路径，直到后续 migration cluster 提供 parity evidence。
-
-canonical contract 的长期语义仍是 Unicode NFC。当前原生 v1 admission profile 只接受
-ASCII string 与 object key；ASCII 是 NFC-safe 子集。在 Python producer 与原生 runtime
-共享同一个 normalization implementation 之前，非 ASCII manifest 将 fail closed。
+authority boundary 检查实际只读 source/link closure。测试专用 provider access 使用静态测试
+路径上的 target-private definition，不再通过 source property 污染共享 backend。评审实际
+compile/link 命令、新生产 wheel 和 sdist-derived 安装消费者及完整回归。聚焦 executable
+通过不等同整个迁移或后续 host-language/producer/retirement 阶段验收。

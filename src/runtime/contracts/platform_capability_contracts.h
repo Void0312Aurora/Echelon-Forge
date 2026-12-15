@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/contracts/byte_text.h"
+
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
@@ -160,11 +162,7 @@ struct PlatformCapabilityValidationResult {
 }
 
 [[nodiscard]] inline bool is_sha256_hex(std::string_view value) {
-    return value.size() == 64 &&
-           std::all_of(value.begin(), value.end(), [](unsigned char character) {
-               return (character >= '0' && character <= '9') ||
-                      (character >= 'a' && character <= 'f');
-           });
+    return contract_text::is_sha256_hex(value);
 }
 
 [[nodiscard]] inline std::vector<std::string_view> platform_capability_family_vocabulary() {

@@ -1,15 +1,16 @@
 #pragma once
 
-#include "runtime/composition/composition_error.h"
+#include "runtime/contracts/composition/composition_error.h"
 #include "runtime/contracts/simulation_composition_contract.h"
 
 #include <string_view>
 
 namespace runtime::composition {
 
-using ManifestParseResult = CompositionResult<composition_contracts::SimulationCompositionManifest>;
+using ManifestParseResult =
+    echelon_forge::kernel::Result<composition_contracts::SimulationCompositionManifest>;
 using ResolvedCompositionParseResult =
-    CompositionResult<composition_contracts::ResolvedSimulationComposition>;
+    echelon_forge::kernel::Result<composition_contracts::ResolvedSimulationComposition>;
 
 // These parsers are the native ingestion boundary for the host-neutral JSON
 // contract. They reject missing/extra fields, floating-point numbers, invalid

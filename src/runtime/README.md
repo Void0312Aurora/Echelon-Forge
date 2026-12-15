@@ -30,7 +30,7 @@ owner and schema exist.
 - `contracts/`: Stable DTOs and authority contract validators shared across facade, engine, composition, and bindings; must not pull in engine or facade headers.
 - Byte hashing is owned by the standalone [native kernel](../../native/kernel/README.md)
   (`echelon_forge/kernel/hash.h`); Runtime retains canonicalization and identity policy.
-- `composition/`: Isolated host-neutral composition ingestion, provider catalog, transaction, scope generation, typed-handle, and teardown owner.
+- `composition/`: Runtime admission, factory identity and lifecycle-plan lowering over the real kernel catalog/session; no duplicate transaction or handle owner.
 - `providers/`: Native provider catalogs and composition-root adapters binding admitted native implementations to `ef_core`.
 - `facade/`: Current maintained typed runtime facade (`ef_facade` / `ef_facade_backend`) and isolated experimental CUDA-resident backend sources under `facade/internal/cuda_resident/`.
 - `compatibility/`: Narrow visual-observation facade compatibility helper (`runtime_facade_visual_observation.*`) compiled into the production facade-only binding slice.
@@ -49,10 +49,11 @@ owner and schema exist.
 
 - `contracts/`
   - `world_batch_contracts.h`, `engagement_contracts.h`, `platform_capability_contracts.h`, `authority/runtime_authority_contract.h`
+  - `composition/composition_json.h`, `composition/composition_identity.h`: read-only Runtime ingestion/identity over the optional kernel structural reader; authority links this target, not the lifecycle adapter.
 - `../../native/kernel/`
   - `include/echelon_forge/kernel/hash.h`, `src/hash.cpp`
 - `composition/`
-  - `composition_json.h`, `provider_catalog.h`, `composition_runtime.h`
+  - `runtime_factory.h`, `lifecycle_adapter.h`, `composition_validation.cpp`
 - `providers/`
   - `default_simulation_provider_catalog.h`, `default_simulation_provider_catalog.cpp`
 - `facade/`
@@ -64,8 +65,14 @@ owner and schema exist.
 
 The #558 K2 foundation is independently consumable without Runtime. The byte
 hashing leaf and all maintained native callers have moved to that single owner;
-the former `runtime/crypto` implementation is retired. Composition lifecycle,
-domain DTO lowering and their production adoption remain a distinct K3 gate.
+the former `runtime/crypto` implementation is retired. Runtime production now
+lowers domain DTOs into prepared kernel plans, using kernel catalog, borrowed
+services and lifecycle sessions on both static and shared backend routes. The
+old mixed `ef_composition` implementation and internal include paths are retired.
+Read-only `ef_runtime_composition_contracts` is below authority;
+`ef_runtime_composition_adapter` owns Runtime admission/replacement policy above
+the kernel. Full migration acceptance still requires the corresponding native,
+fault, authority and fresh installed-package verification.
 Adding generic facilities does not grant new execution authority or change
 Runtime v1 canonical bytes, signed-int64 parsing or persisted-reader policy.
 

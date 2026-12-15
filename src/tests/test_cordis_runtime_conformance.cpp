@@ -2,9 +2,9 @@
 #include "core/engine/simulation_kernel_provider_access.h"
 #include "core/interfaces/control_model.h"
 #include "core/engine/default_executable_composition_graph.h"
-#include "runtime/composition/composition_identity.h"
-#include "runtime/composition/composition_json.h"
-#include "runtime/composition/provider_catalog.h"
+#include "runtime/contracts/composition/composition_identity.h"
+#include "runtime/contracts/composition/composition_json.h"
+#include "runtime/composition/runtime_factory.h"
 #include "runtime/contracts/runtime_composition_projection_contract.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 #include "echelon_forge/kernel/hash.h"
@@ -41,7 +41,7 @@ class AlternateControlModel final : public IControlModel {
                 IEnvironmentModel *) override {}
 };
 
-class AlternateControlProviderInstance final : public composition::IProviderInstance {
+class AlternateControlProviderInstance final : public kernel::ProviderInstance {
   public:
     void *query_service(std::string_view service_key,
                         const std::type_info &requested_type) noexcept override {
@@ -70,28 +70,40 @@ contracts::CompositionPluginDescriptor alternate_control_plugin_descriptor() {
     };
 }
 
-class AlternateControlProviderFactory final : public composition::IProviderFactory {
+class AlternateControlProviderFactory final : public composition::RuntimeFactory {
   public:
-    composition::ProviderFactoryMetadata metadata() const override {
-        composition::ProviderFactoryMetadata value;
-        value.provider_id = std::string(kAlternateControlProviderId);
+    explicit AlternateControlProviderFactory(
+        std::string provider_id = std::string(kAlternateControlProviderId),
+        int *construction_count = nullptr, bool invalid_metadata = false)
+        : provider_id_(std::move(provider_id)), construction_count_(construction_count),
+          invalid_metadata_(invalid_metadata) {}
+
+    composition::RuntimeFactoryMetadata metadata() const override {
+        composition::RuntimeFactoryMetadata value;
+        value.provider_id = provider_id_;
         value.plugin_id = std::string(kTestPluginId);
-        value.implementation_version = "1.0.0";
+        value.implementation_version = invalid_metadata_ ? "" : "1.0.0";
         value.scope = contracts::CompositionScope::world;
         value.canonical_configuration_json = "{}";
         value.plugin = alternate_control_plugin_descriptor();
         return value;
     }
 
-    const std::type_info *service_type(std::string_view service_key) const noexcept override {
-        return service_key == kControlServiceKey ? &typeid(IControlModel) : nullptr;
+    std::vector<kernel::ServiceDeclaration> services() const override {
+        return {{std::string(kControlServiceKey), &typeid(IControlModel)}};
     }
 
-    composition::ProviderInstanceResult
-    construct(composition::ProviderConstructionContext &) override {
-        return composition::ProviderInstanceResult::success(
+    kernel::Result<std::unique_ptr<kernel::ProviderInstance>>
+    construct(kernel::ConstructionContext &) override {
+        if (construction_count_) ++*construction_count_;
+        return kernel::Result<std::unique_ptr<kernel::ProviderInstance>>::success(
             std::make_unique<AlternateControlProviderInstance>());
     }
+
+  private:
+    std::string provider_id_;
+    int *construction_count_;
+    bool invalid_metadata_;
 };
 
 std::string resolved_manifest_with_alternate_control_provider(std::string_view baseline) {
@@ -582,6 +594,53 @@ int main(int argc, char **argv) {
             std::cerr << "manifest requiring a missing provider factory was not rejected\n";
             return 1;
         }
+        // Runtime errors expose logical provider IDs, not a neutral catalog's
+        // formatted declaration key. Exercise the actual production builder and
+        // prove rejection precedes any extension construction/publication.
+        for (const auto &provider_id :
+             {std::string("builtin.control.default"), std::string(kAlternateControlProviderId)}) {
+            int constructions = 0;
+            auto first =
+                std::make_shared<AlternateControlProviderFactory>(provider_id, &constructions);
+            const auto additional =
+                provider_id == kAlternateControlProviderId
+                    ? std::vector<std::shared_ptr<composition::RuntimeFactory>>{first, first}
+                    : std::vector<std::shared_ptr<composition::RuntimeFactory>>{first};
+            bool rejected = false;
+            try {
+                SimulationKernel duplicate_factory_kernel(resolved_manifest, additional);
+            } catch (const std::runtime_error &error) {
+                const std::string prefix = "default simulation composition failed: " +
+                                           std::string(composition::kErrorDuplicateFactory) + ":" +
+                                           provider_id + ":";
+                rejected = std::string_view(error.what()).starts_with(prefix);
+            }
+            if (!rejected || constructions != 0) {
+                std::cerr
+                    << "duplicate factory lost its Runtime subject or constructed a provider\n";
+                return 1;
+            }
+        }
+        {
+            int constructions = 0;
+            bool rejected = false;
+            try {
+                SimulationKernel invalid_factory_kernel(
+                    resolved_manifest,
+                    {std::make_shared<AlternateControlProviderFactory>(
+                        std::string(kAlternateControlProviderId), &constructions, true)});
+            } catch (const std::runtime_error &error) {
+                const std::string prefix = "default simulation composition failed: " +
+                                           std::string(composition::kErrorInvalidFactory) + ":" +
+                                           std::string(kAlternateControlProviderId) + ":";
+                rejected = std::string_view(error.what()).starts_with(prefix);
+            }
+            if (!rejected || constructions != 0) {
+                std::cerr << "invalid factory metadata lost its Runtime subject or constructed a "
+                             "provider\n";
+                return 1;
+            }
+        }
         {
             SimulationKernel unlisted_kernel(resolved_manifest,
                                              {std::make_shared<AlternateControlProviderFactory>()});
@@ -596,7 +655,7 @@ int main(int argc, char **argv) {
         auto alternate_control = extended_kernel.provider_service<IControlModel>(
             kAlternateControlProviderId, kControlServiceKey);
         if (!alternate_control || alternate_control.provider_id() != kAlternateControlProviderId ||
-            alternate_control.scope() != contracts::CompositionScope::world) {
+            alternate_control.scope_key() != contracts::kScopeWorld) {
             std::cerr << "admitted alternate control provider service is unavailable\n";
             return 1;
         }

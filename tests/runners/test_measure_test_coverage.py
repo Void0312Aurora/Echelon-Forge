@@ -158,7 +158,8 @@ def test_coverage_selection_rejects_stale_or_blank_nodes(tmp_path, monkeypatch, 
 
 @pytest.mark.parametrize("source,included", [
   ("src/core/engine/simulation_kernel.cpp", True),
-  ("src/runtime/composition/composition_identity.cpp", True),
+  ("src/runtime/contracts/composition/composition_identity.cpp", True),
+  ("src/runtime/composition/lifecycle_adapter.cpp", True),
   ("native/kernel/src/hash.cpp", True),
   ("native/kernel/src/lifecycle.cpp", True),
   ("native/kernel/include/echelon_forge/kernel/result.h", True),

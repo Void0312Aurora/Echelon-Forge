@@ -1,5 +1,9 @@
-#include "runtime/composition/composition_identity.h"
+#include "runtime/contracts/composition/composition_identity.h"
+#include "runtime/contracts/composition/canonical_configuration.h"
+#include "runtime/contracts/composition/value_primitives.h"
 #include "echelon_forge/kernel/hash.h"
+#include "echelon_forge/kernel/json.h"
+#include "echelon_forge/kernel/text.h"
 
 #include <nlohmann/json.hpp>
 
@@ -18,27 +22,16 @@ namespace runtime::composition {
 namespace {
 
 namespace contracts = composition_contracts;
+namespace kernel = echelon_forge::kernel;
 using Json = nlohmann::json;
 
-struct Utf8Less {
-    [[nodiscard]] bool operator()(std::string_view lhs, std::string_view rhs) const noexcept {
-        return std::lexicographical_compare(
-            lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), [](char left, char right) {
-                return static_cast<unsigned char>(left) < static_cast<unsigned char>(right);
-            });
-    }
-};
+using composition_detail::is_ascii;
+using kernel::Utf8Less;
 
 template <typename Range> [[nodiscard]] Json sorted_strings(const Range &values) {
     std::vector<std::string> sorted(values.begin(), values.end());
-    std::sort(sorted.begin(), sorted.end(), Utf8Less{});
+    composition_detail::sort_strings(sorted);
     return sorted;
-}
-
-[[nodiscard]] bool is_ascii(std::string_view value) noexcept {
-    return std::all_of(value.begin(), value.end(), [](char character) {
-        return static_cast<unsigned char>(character) < 0x80U;
-    });
 }
 
 [[nodiscard]] bool json_uses_ascii_text(const Json &value) {
@@ -58,20 +51,24 @@ template <typename Range> [[nodiscard]] Json sorted_strings(const Range &values)
     return true;
 }
 
-[[nodiscard]] CompositionResult<Json> parse_configuration(std::string_view encoded,
-                                                          std::string subject) {
-    try {
-        return CompositionResult<Json>::success(Json::parse(encoded.begin(), encoded.end()));
-    } catch (const Json::parse_error &error) {
-        return CompositionResult<Json>::failure({
-            std::string(contracts::kErrorInvalidJsonType),
-            std::move(subject),
-            error.what(),
-        });
+[[nodiscard]] kernel::Result<Json> parse_configuration(std::string_view encoded,
+                                                       std::string subject) {
+    auto document = kernel::parse_json(encoded);
+    if (!document) {
+        return kernel::Result<Json>::failure(
+            runtime_error(contracts::kErrorInvalidJsonType, std::move(subject),
+                          document.error().detail, document.error().path));
     }
+    auto canonical = canonical_runtime_configuration(document.value().root());
+    if (!canonical) {
+        auto error = canonical.error();
+        error.subject = std::move(subject);
+        return kernel::Result<Json>::failure(std::move(error));
+    }
+    return kernel::Result<Json>::success(Json::parse(canonical.value()));
 }
 
-[[nodiscard]] CompositionResult<Json>
+[[nodiscard]] kernel::Result<Json>
 manifest_json(const contracts::SimulationCompositionManifest &manifest) {
     Json plugins = Json::array();
     std::vector<const contracts::CompositionPluginDescriptor *> plugin_rows;
@@ -86,7 +83,7 @@ manifest_json(const contracts::SimulationCompositionManifest &manifest) {
         auto configuration =
             parse_configuration(plugin->canonical_configuration_json, plugin->plugin_id);
         if (!configuration) {
-            return CompositionResult<Json>::failure(configuration.error());
+            return kernel::Result<Json>::failure(configuration.error());
         }
         Json artifact = {
             {"identity", plugin->artifact.identity},
@@ -119,16 +116,14 @@ manifest_json(const contracts::SimulationCompositionManifest &manifest) {
     });
     for (const auto *provider : provider_rows) {
         if (!contracts::is_valid_scope(provider->scope)) {
-            return CompositionResult<Json>::failure({
-                std::string(contracts::kErrorInvalidScopePolicy),
-                provider->provider_id,
-                "provider scope is outside the v1 scope domain",
-            });
+            return kernel::Result<Json>::failure(
+                runtime_error(contracts::kErrorInvalidScopePolicy, provider->provider_id,
+                              "provider scope is outside the v1 scope domain"));
         }
         auto configuration =
             parse_configuration(provider->canonical_configuration_json, provider->provider_id);
         if (!configuration) {
-            return CompositionResult<Json>::failure(configuration.error());
+            return kernel::Result<Json>::failure(configuration.error());
         }
         providers.push_back({
             {"after_provider_ids", sorted_strings(provider->after_provider_ids)},
@@ -227,11 +222,9 @@ manifest_json(const contracts::SimulationCompositionManifest &manifest) {
     for (const auto *scope : scope_rows) {
         if (!contracts::is_valid_scope(scope->scope) ||
             (scope->parent_scope.has_value() && !contracts::is_valid_scope(*scope->parent_scope))) {
-            return CompositionResult<Json>::failure({
-                std::string(contracts::kErrorInvalidScopePolicy),
-                "$.manifest.scope_policies",
-                "scope policy contains an invalid typed scope",
-            });
+            return kernel::Result<Json>::failure(runtime_error(
+                contracts::kErrorInvalidScopePolicy, "$.manifest.scope_policies",
+                "scope policy contains an invalid typed scope", "$.manifest.scope_policies"));
         }
         scopes.push_back({
             {"cardinality", scope->cardinality},
@@ -288,23 +281,12 @@ manifest_json(const contracts::SimulationCompositionManifest &manifest) {
         {"system_contributions", std::move(systems)},
     };
     if (!json_uses_ascii_text(result)) {
-        return CompositionResult<Json>::failure({
-            std::string(contracts::kErrorInvalidJsonType),
-            "$.manifest",
+        return kernel::Result<Json>::failure(runtime_error(
+            contracts::kErrorInvalidJsonType, "$.manifest",
             "v1 native admission accepts ASCII text only until a shared NFC normalizer is linked",
-        });
+            "$.manifest"));
     }
-    return CompositionResult<Json>::success(std::move(result));
-}
-
-[[nodiscard]] constexpr std::uint32_t choose(std::uint32_t x, std::uint32_t y,
-                                             std::uint32_t z) noexcept {
-    return (x & y) ^ (~x & z);
-}
-
-[[nodiscard]] constexpr std::uint32_t majority(std::uint32_t x, std::uint32_t y,
-                                               std::uint32_t z) noexcept {
-    return (x & y) ^ (x & z) ^ (y & z);
+    return kernel::Result<Json>::success(std::move(result));
 }
 
 } // namespace

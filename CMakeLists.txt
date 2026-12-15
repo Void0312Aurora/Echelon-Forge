@@ -237,6 +237,11 @@ ef_make_kernel_dependency_available(nlohmann_json)
 include(CTest)
 option(EF_KERNEL_WITH_JSON "Build the optional structural JSON reader" ON)
 add_subdirectory(native/kernel)
+if (NOT TARGET EchelonForge::kernel_json)
+    message(FATAL_ERROR
+        "The Runtime production build requires EF_KERNEL_WITH_JSON=ON. "
+        "Configure native/kernel directly for the supported core-only standalone build.")
+endif()
 
 # --- Source Groups For Future Target Split ---
 set(EF_CORE_ENGINE_SOURCES
@@ -344,14 +349,19 @@ set(EF_CONTENT_SOURCES
     src/content/content_compile_passes.cpp
 )
 
-set(EF_COMPOSITION_SOURCES
-    src/runtime/composition/composition_identity.cpp
-    src/runtime/composition/composition_json.cpp
-    src/runtime/composition/runtime_composition_projection_contract.cpp
-    src/runtime/composition/runtime_composition_evidence_contract.cpp
-    src/runtime/composition/provider_catalog.cpp
+set(EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES
+    src/runtime/contracts/composition/canonical_configuration.cpp
+    src/runtime/contracts/composition/composition_identity.cpp
+    src/runtime/contracts/composition/composition_json.cpp
+    src/runtime/contracts/composition/composition_validation.cpp
+    src/runtime/contracts/composition/runtime_composition_projection_contract.cpp
+    src/runtime/contracts/composition/runtime_composition_evidence_contract.cpp
+)
+
+set(EF_RUNTIME_COMPOSITION_ADAPTER_SOURCES
+    src/runtime/composition/runtime_factory.cpp
     src/runtime/composition/composition_validation.cpp
-    src/runtime/composition/composition_runtime.cpp
+    src/runtime/composition/lifecycle_adapter.cpp
 )
 
 set(EF_CORE_SOURCES
@@ -386,11 +396,24 @@ target_include_directories(ef_runtime_contracts PUBLIC
 )
 target_compile_features(ef_runtime_contracts PUBLIC cxx_std_20)
 
-# Authority contract owner: native consumes canonical bytes and detached
-# digests from the same schema/vector surface as Python and Cordis.  The one
-# legacy `ef_composition` edge is a read-only parser adapter for validating the
-# current resolved artifact; this target cannot publish, persist, or replace
-# that artifact and has no engine/facade/binding dependency.
+# Runtime-owned composition values and read-only ingestion/canonical identity.
+# This is distinct from the public identity DTO target above: it keeps the v1
+# JSON/admission vocabulary private and never acquires lifecycle construction.
+add_library(ef_runtime_composition_contracts STATIC
+    ${EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES}
+)
+target_include_directories(ef_runtime_composition_contracts PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_compile_features(ef_runtime_composition_contracts PUBLIC cxx_std_20)
+target_link_libraries(ef_runtime_composition_contracts PRIVATE
+    EchelonForge::kernel
+    EchelonForge::kernel_json
+    nlohmann_json::nlohmann_json
+)
+
+# Authority validates canonical bytes and detached digests through the read-only
+# contract boundary. Provider catalog, realization and publication are excluded.
 add_library(ef_runtime_authority_contracts STATIC
     src/runtime/contracts/authority/runtime_authority_contract.h
     src/runtime/contracts/authority/runtime_authority_contract.cpp
@@ -401,7 +424,7 @@ target_include_directories(ef_runtime_authority_contracts PRIVATE
 target_compile_features(ef_runtime_authority_contracts PUBLIC cxx_std_20)
 target_link_libraries(ef_runtime_authority_contracts PRIVATE
     EchelonForge::kernel
-    ef_composition
+    ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
 )
 file(GENERATE
@@ -413,6 +436,10 @@ interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFAC
 includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INCLUDE_DIRECTORIES>,|>
 interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFACE_INCLUDE_DIRECTORIES>,|>
 sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,SOURCES>,|>
+composition_contract_type=$<TARGET_PROPERTY:ef_runtime_composition_contracts,TYPE>
+composition_contract_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,LINK_LIBRARIES>,|>
+composition_contract_interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,INTERFACE_LINK_LIBRARIES>,|>
+composition_contract_sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,SOURCES>,|>
 ")
 
 # Evaluated at generate time, after all target mutations. The CTest verifier
@@ -428,19 +455,22 @@ interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,INTERFACE_INCLU
 sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,SOURCES>,|>
 ")
 
-# --- Native Composition Lifecycle Library ---
-# This target realizes the host-neutral composition contract without depending
-# on ef_core, Flecs, a binding runtime, or Cordis. Keeping it as an independent
-# link unit prevents lifecycle ownership from becoming another engine/facade
-# compatibility path before the later provider-migration clusters are accepted.
-add_library(ef_composition STATIC
-    ${EF_COMPOSITION_SOURCES}
+# --- Runtime Composition Lifecycle Adapter ---
+# Runtime admission lowers its own DTOs/factories into the shared kernel plan.
+# This target owns only that adaptation, not a second generic lifecycle engine.
+# Both static and shared production routes consume this one implementation.
+add_library(ef_runtime_composition_adapter STATIC
+    ${EF_RUNTIME_COMPOSITION_ADAPTER_SOURCES}
 )
-target_include_directories(ef_composition PUBLIC
+target_include_directories(ef_runtime_composition_adapter PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(ef_composition PRIVATE
+target_compile_features(ef_runtime_composition_adapter PUBLIC cxx_std_20)
+target_link_libraries(ef_runtime_composition_adapter PUBLIC
     EchelonForge::kernel
+)
+target_link_libraries(ef_runtime_composition_adapter PRIVATE
+    ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
 )
 
@@ -489,8 +519,8 @@ target_include_directories(ef_core PUBLIC
 # resolve after ef_core on a single-pass link line.  CMake derives that order
 # from this dependency edge automatically for every downstream consumer.
 target_link_libraries(ef_core PUBLIC
-    EchelonForge::kernel
-    ef_composition
+    ef_runtime_composition_adapter
+    ef_runtime_composition_contracts
     ef_content
     ef_runtime_authority_contracts
     flecs::flecs
@@ -561,7 +591,8 @@ target_include_directories(ef_facade_backend PRIVATE
 target_compile_definitions(ef_facade_backend PRIVATE EF_FACADE_BACKEND_BUILD=1)
 target_link_libraries(ef_facade_backend PRIVATE
     EchelonForge::kernel
-    ef_composition
+    ef_runtime_composition_adapter
+    ef_runtime_composition_contracts
     ef_content
     ef_runtime_authority_contracts
     flecs::flecs
@@ -896,9 +927,11 @@ add_executable(ef_runtime_authority_contract_test
     src/tests/test_main.cpp
     src/tests/test_runtime_authority_contract.cpp
     src/tests/test_runtime_authority_unicode.cpp
+    src/tests/test_runtime_composition_validation.cpp
 )
 target_link_libraries(ef_runtime_authority_contract_test PRIVATE
     ef_runtime_authority_contracts
+    EchelonForge::kernel
     doctest::doctest
     nlohmann_json::nlohmann_json
 )
@@ -1025,14 +1058,11 @@ endif()
 add_executable(ef_test ${EF_TEST_SOURCES})
 # Existing Linux and Windows native-suite builds must also compile this fence.
 add_dependencies(ef_test ef_weapon_release_boundary)
-# Compile the private rollback implementation only into test-enabled ef_core.
-# The public provider header and SimulationKernel API expose no callable seam.
-set_property(
-    SOURCE
-        src/core/engine/testing/simulation_kernel_composition_test_access.cpp
-        src/runtime/providers/default_simulation_provider_catalog.cpp
-    APPEND PROPERTY COMPILE_DEFINITIONS EF_RUNTIME_COMPOSITION_TESTING
-)
+# These two targets compile the private rollback seam in test-enabled builds.
+# A source property would also affect the separate production shared-backend
+# compilation of the default provider catalog; keep that compilation unmodified.
+target_compile_definitions(ef_core PRIVATE EF_RUNTIME_COMPOSITION_TESTING)
+target_compile_definitions(ef_test PRIVATE EF_RUNTIME_COMPOSITION_TESTING)
 # test_runtime_facade_*.cpp reference RuntimeFacade symbols, so ef_test links
 # ef_facade ahead of ef_core; the remaining suites keep their direct ef_core /
 # ef_gpu_experiments edges unchanged.
@@ -1063,9 +1093,12 @@ endif()
 add_executable(ef_composition_lifecycle_test
     src/tests/test_main.cpp
     src/tests/test_composition_lifecycle.cpp
+    src/tests/test_runtime_composition_projection_ingestion.cpp
+    src/tests/test_runtime_composition_values.cpp
 )
 target_link_libraries(ef_composition_lifecycle_test PRIVATE
-    ef_composition
+    ef_runtime_composition_adapter
+    ef_runtime_composition_contracts
     doctest::doctest
     nlohmann_json::nlohmann_json
     Threads::Threads
@@ -1085,7 +1118,8 @@ add_executable(ef_cordis_runtime_conformance_test
 )
 target_link_libraries(ef_cordis_runtime_conformance_test PRIVATE
     ef_core
-    ef_composition
+    ef_runtime_composition_adapter
+    ef_runtime_composition_contracts
     ef_runtime_authority_contracts
     nlohmann_json::nlohmann_json
 )
@@ -1256,6 +1290,13 @@ add_test(
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/verify_runtime_contracts_boundary.cmake
 )
 add_test(
+    NAME runtime_composition_boundary
+    COMMAND ${CMAKE_COMMAND}
+        -DMANIFEST=${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_composition_boundary_manifest.txt
+        -DSOURCE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/verify_runtime_composition_boundary.cmake
+)
+add_test(
     NAME cordis_runtime_conformance
     COMMAND ef_cordis_runtime_conformance_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/default_runtime_composition_request.v1.json
@@ -1310,6 +1351,7 @@ set_tests_properties(
 set_tests_properties(
     runtime_authority_boundary
     runtime_contracts_boundary
+    runtime_composition_boundary
     PROPERTIES LABELS "qualification;native;boundary;release"
 )
 endif()
@@ -1317,7 +1359,8 @@ endif()
 set(EF_PROJECT_WARNING_TARGETS
     ef_runtime_contracts
     ef_runtime_authority_contracts
-    ef_composition
+    ef_runtime_composition_contracts
+    ef_runtime_composition_adapter
     ef_core
     ef_content
     ef_facade
@@ -1418,3 +1461,25 @@ function(ef_assert_runtime_contract_boundary)
 endfunction()
 
 ef_assert_runtime_contract_boundary()
+
+# Observe both independent TU compilations after all source/target mutations.
+get_source_file_property(provider_source_test_definitions
+    src/runtime/providers/default_simulation_provider_catalog.cpp COMPILE_DEFINITIONS)
+if (NOT provider_source_test_definitions)
+    set(provider_source_test_definitions "")
+endif()
+file(GENERATE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_composition_boundary_manifest.txt"
+    CONTENT
+"core_links=$<JOIN:$<TARGET_PROPERTY:ef_core,LINK_LIBRARIES>,|>
+shared_links=$<JOIN:$<TARGET_PROPERTY:ef_facade_backend,LINK_LIBRARIES>,|>
+adapter_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_adapter,LINK_LIBRARIES>,|>
+adapter_interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_adapter,INTERFACE_INCLUDE_DIRECTORIES>,|>
+contract_interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,INTERFACE_INCLUDE_DIRECTORIES>,|>
+kernel_interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_kernel,INTERFACE_INCLUDE_DIRECTORIES>,|>
+core_definitions=$<JOIN:$<TARGET_PROPERTY:ef_core,COMPILE_DEFINITIONS>,|>
+shared_definitions=$<JOIN:$<TARGET_PROPERTY:ef_facade_backend,COMPILE_DEFINITIONS>,|>
+source_test_definitions=$<JOIN:${provider_source_test_definitions},|>
+retired_target=$<TARGET_EXISTS:ef_composition>
+testing=$<BOOL:${BUILD_TESTING}>
+")

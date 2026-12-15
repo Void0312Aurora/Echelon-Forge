@@ -1,12 +1,12 @@
 #include "runtime/contracts/runtime_composition_evidence_contract.h"
 
+#include "runtime/contracts/composition/value_primitives.h"
 #include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <limits>
 #include <set>
 #include <string>
@@ -18,6 +18,8 @@ namespace runtime::composition_evidence_contracts {
 namespace {
 
 using Json = nlohmann::json;
+using composition_detail::is_ascii;
+using composition_detail::is_sha256_hex;
 
 constexpr std::array<std::string_view, 5> kScopeNames = {"application", "backend", "batch", "world",
                                                          "episode"};
@@ -25,16 +27,6 @@ constexpr std::array<std::string_view, 5> kScopeNames = {"application", "backend
 void add_issue(EvidenceValidationResult &result, std::string code, std::string path,
                std::string detail) {
     result.issues.push_back({std::move(code), std::move(path), std::move(detail)});
-}
-
-bool is_sha256(std::string_view value) noexcept {
-    return value.size() == 64 && std::all_of(value.begin(), value.end(), [](unsigned char ch) {
-               return std::isdigit(ch) != 0 || (ch >= 'a' && ch <= 'f');
-           });
-}
-
-bool is_ascii(std::string_view value) noexcept {
-    return std::all_of(value.begin(), value.end(), [](unsigned char ch) { return ch <= 0x7fU; });
 }
 
 bool valid_scope(std::string_view scope) noexcept {
@@ -180,7 +172,7 @@ validate_runtime_composition_evidence(const RuntimeCompositionEvidence &evidence
                       "v1 evidence strings must be ASCII");
             payload_strings_ascii = false;
         }
-        if (!is_sha256(value)) {
+        if (!is_sha256_hex(value)) {
             add_issue(result, "evidence.invalid_sha256", std::string(path),
                       "expected lowercase SHA-256");
         }
@@ -344,7 +336,7 @@ validate_runtime_composition_evidence(const RuntimeCompositionEvidence &evidence
         add_issue(result, "evidence.canonical_bytes_mismatch", "$.canonical_json",
                   "canonical bytes do not match the evidence payload");
     }
-    if (!is_sha256(evidence.evidence_sha256) ||
+    if (!is_sha256_hex(evidence.evidence_sha256) ||
         evidence.evidence_sha256 != echelon_forge::kernel::sha256_hex(expected_json)) {
         add_issue(result, "evidence.identity_mismatch", "$.evidence_sha256",
                   "evidence identity does not match canonical bytes");

@@ -22,6 +22,14 @@ request、evidence policy 与 stable validation error；不构造 provider、不
 位于 `tools/maintenance/simulation_composition_contract.py` 和
 `tests/architecture/composition/fixtures/`。
 
+只读原生 composition 实现位于 `composition/`，归 `ef_runtime_composition_contracts`
+目标：closed DTO ingestion、独立于 factory 的 value validation、Runtime 自有规范配置/
+identity、projection 与 evidence。真实 kernel declaration 和 explicit binding 提供唯一性、
+引用和 required-slot 机制；领域 owner 映射诊断词汇并选择依赖边。
+该目标消费 kernel core 与可选结构 JSON reader（backend 私有），不依赖 lifecycle adapter、
+engine 或 provider publisher。authority 直接消费这些只读合同。它与前述只含 public identity
+的 `ef_runtime_contracts` 不同；Runtime factory/session 适配留在 `runtime/composition`。
+
 ## 允许
 
 - `WorldEntityRef` 这类轻量引用。

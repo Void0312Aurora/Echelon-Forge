@@ -26,7 +26,7 @@
 - `contracts/`：facade、engine、composition 与 binding 共享的稳定 DTO 及权威契约校验器，不能反向包含 engine 或 facade 头文件。
 - 字节哈希归独立的 [native kernel](../../native/kernel/README.md) 所有
   （`echelon_forge/kernel/hash.h`）；Runtime 继续持有规范化与身份策略。
-- `composition/`：隔离的原生 host-neutral composition ingestion、provider catalog、transaction、scope generation、typed handle 与 teardown owner。
+- `composition/`：真实 kernel catalog/session 上的 Runtime 准入、factory identity 和生命周期计划 lowering，不再另设 transaction/handle owner。
 - `providers/`：将已准入的原生实现与 `ef_core` 对接的原生 provider catalog 与组合根适配器。
 - `facade/`：当前维护中的 typed runtime facade（`ef_facade` / `ef_facade_backend`），以及位于 `facade/internal/cuda_resident/` 的隔离实验性 CUDA-resident 后端源码。
 - `compatibility/`：供生产 facade-only 绑定切片使用的窄范围视觉观测兼容辅助（`runtime_facade_visual_observation.*`）。
@@ -45,10 +45,11 @@
 
 - `contracts/`
   - `world_batch_contracts.h`, `engagement_contracts.h`, `platform_capability_contracts.h`, `authority/runtime_authority_contract.h`
+  - `composition/composition_json.h`, `composition/composition_identity.h`：基于 kernel 可选结构 reader 的只读 Runtime ingestion/identity；authority 链接合同目标而非生命周期适配器。
 - `../../native/kernel/`
   - `include/echelon_forge/kernel/hash.h`, `src/hash.cpp`
 - `composition/`
-  - `composition_json.h`, `provider_catalog.h`, `composition_runtime.h`
+  - `runtime_factory.h`, `lifecycle_adapter.h`, `composition_validation.cpp`
 - `providers/`
   - `default_simulation_provider_catalog.h`, `default_simulation_provider_catalog.cpp`
 - `facade/`
@@ -59,8 +60,12 @@
 ## 迁移备注
 
 #558 K2 基础可脱离 Runtime 独立消费。字节哈希 leaf 与全部维护中的原生调用方
-已迁移到该唯一 owner，原 `runtime/crypto` 实现退役。composition 生命周期、领域
-DTO lowering 及其生产路径采用仍由独立的 K3 gate 验收。增加通用设施不引入新的
+已迁移到该唯一 owner，原 `runtime/crypto` 实现退役。静态和共享 backend 的 Runtime
+生产路径将领域 DTO 降低为 prepared kernel plan，使用真实 catalog、borrowed service
+和 lifecycle session；旧混合 `ef_composition` 及内部旧 include 路径退役。
+`ef_runtime_composition_contracts` 位于 authority 下层，`ef_runtime_composition_adapter`
+在 kernel 上方持有领域准入和 replacement policy。完整迁移验收仍须对应 native、fault、
+authority 和新安装包验证。增加通用设施不引入新的
 执行权，也不改变 Runtime v1 规范字节、有符号 int64 解析及持久化 reader 策略。
 
 新增主线能力应先形成 facade request/result，再由 Python 或其他接口层绑定。不要让外部调用者继续扩大对 `WorldBatchRuntime` 或 `SimulationKernel` 的直接依赖。

@@ -51,9 +51,12 @@ class SimulationKernelCompositionTestAccess;
 struct TypedPlatformSpawnRequest;
 
 namespace runtime::composition {
-class IProviderFactory;
-template <typename T> class ServiceHandle;
+class RuntimeFactory;
 } // namespace runtime::composition
+
+namespace echelon_forge::kernel {
+template <typename T> class BorrowedService;
+}
 
 namespace runtime::providers {
 class DefaultSimulationComposition;
@@ -158,7 +161,7 @@ class SimulationKernel {
     SimulationKernel();
     explicit SimulationKernel(std::string resolved_manifest_json);
     SimulationKernel(std::string resolved_manifest_json,
-                     std::vector<std::shared_ptr<runtime::composition::IProviderFactory>>
+                     std::vector<std::shared_ptr<runtime::composition::RuntimeFactory>>
                          additional_provider_factories);
     ~SimulationKernel();
     SimulationKernel(const SimulationKernel &) = delete;
@@ -213,7 +216,7 @@ class SimulationKernel {
     // within the owner operation boundary. Native callers include
     // core/engine/simulation_kernel_provider_access.h for the definition.
     template <typename T>
-    [[nodiscard]] runtime::composition::ServiceHandle<T>
+    [[nodiscard]] echelon_forge::kernel::BorrowedService<T>
     provider_service(std::string_view provider_id, std::string_view service_key) const;
     [[nodiscard]] std::string realized_cpu_scheduler_topology_json() const;
     [[nodiscard]] runtime::platform_capabilities::ResolvedPlatformSpawnPlan

@@ -18,7 +18,7 @@
 #include "core/engine/simulation_kernel_services.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "models/core/default_unit_factory.h"
-#include "runtime/composition/composition_error.h"
+#include "runtime/contracts/composition/composition_error.h"
 #include "runtime/contracts/composition/default_compatibility_manifest.v1.generated.h"
 #include "components/command/command_link.h"
 #include "components/command/command_link_qos.h"

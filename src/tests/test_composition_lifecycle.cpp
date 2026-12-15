@@ -1,8 +1,10 @@
 #include <ostream>
 
-#include "runtime/composition/composition_json.h"
-#include "runtime/composition/composition_identity.h"
-#include "runtime/composition/composition_runtime.h"
+#include "runtime/contracts/composition/composition_json.h"
+#include "runtime/contracts/composition/composition_identity.h"
+#include "runtime/composition/lifecycle_adapter.h"
+#include "runtime/composition/runtime_factory.h"
+#include "echelon_forge/kernel/lifecycle.h"
 #include "runtime/contracts/runtime_composition_projection_contract.h"
 
 #include <doctest/doctest.h>
@@ -34,6 +36,7 @@ namespace {
 namespace composition = runtime::composition;
 namespace contracts = runtime::composition_contracts;
 namespace projection_contracts = runtime::projection_contracts;
+namespace kernel = echelon_forge::kernel;
 
 struct Trace {
     std::vector<std::string> entries;
@@ -51,7 +54,7 @@ struct Trace {
     }
 };
 
-class TraceEffect final : public composition::ILifecycleEffect {
+class TraceEffect final : public kernel::LifecycleEffect {
   public:
     TraceEffect(Trace &trace, std::string provider_id, bool fail_commit, bool handover_safe = true,
                 std::function<void()> dispose_callback = {},
@@ -62,20 +65,18 @@ class TraceEffect final : public composition::ILifecycleEffect {
 
     ~TraceEffect() override { trace_.push("effect.destroy:" + provider_id_); }
 
-    composition::CompositionStatus commit() override {
+    kernel::Status commit() override {
         trace_.push("effect.commit:" + provider_id_);
         if (commit_callback_) {
             commit_callback_();
         }
         if (fail_commit_) {
-            return composition::CompositionStatus::failure({
-                std::string(composition::kErrorLifecycleEffectCommitFailed),
-                provider_id_,
-                "injected commit failure",
-            });
+            return kernel::Status::failure(
+                composition::runtime_error(composition::kErrorLifecycleEffectCommitFailed,
+                                           provider_id_, "injected commit failure"));
         }
         committed_ = true;
-        return composition::CompositionStatus::success();
+        return kernel::Status::success();
     }
 
     void rollback() noexcept override {
@@ -110,7 +111,7 @@ class TraceEffect final : public composition::ILifecycleEffect {
     std::function<void()> commit_callback_;
 };
 
-class IntProviderInstance final : public composition::IProviderInstance {
+class IntProviderInstance final : public kernel::ProviderInstance {
   public:
     IntProviderInstance(Trace &trace, std::string provider_id, std::string service_key, int value)
         : trace_(trace), provider_id_(std::move(provider_id)), service_key_(std::move(service_key)),
@@ -145,7 +146,7 @@ contracts::CompositionPluginDescriptor builtin_plugin_descriptor() {
     };
 }
 
-class IntProviderFactory final : public composition::IProviderFactory {
+class IntProviderFactory final : public composition::RuntimeFactory {
   public:
     IntProviderFactory(Trace &trace, std::string provider_id, std::string offered_service,
                        contracts::CompositionScope scope, int base_value,
@@ -159,7 +160,7 @@ class IntProviderFactory final : public composition::IProviderFactory {
           base_value_(base_value), required_services_(std::move(required_services)),
           handover_safe_(handover_safe) {}
 
-    composition::ProviderFactoryMetadata metadata() const override {
+    composition::RuntimeFactoryMetadata metadata() const override {
         if (throw_metadata_on_access_) {
             throw std::bad_alloc{};
         }
@@ -171,31 +172,47 @@ class IntProviderFactory final : public composition::IProviderFactory {
                 plugin_descriptor_};
     }
 
-    const std::type_info *service_type(std::string_view service_key) const noexcept override {
-        if (service_key != offered_service_) {
-            return nullptr;
+    std::vector<kernel::ServiceDeclaration> services() const override {
+        std::vector<kernel::ServiceDeclaration> offers{
+            {offered_service_, report_double_service_ ? &typeid(double) : &typeid(int)}};
+        if (extra_offer_) {
+            offers.push_back(
+                {"test.unselected.service", extra_offer_double_ ? &typeid(double) : &typeid(int)});
         }
-        return report_double_service_ ? &typeid(double) : &typeid(int);
+        return offers;
     }
 
-    composition::ProviderInstanceResult
-    construct(composition::ProviderConstructionContext &context) override {
+    kernel::Result<std::unique_ptr<kernel::ProviderInstance>>
+    construct(kernel::ConstructionContext &context) override {
         ++construction_count_;
         trace_.push("construct:" + provider_id_);
         const bool fail_effect_commit = fail_effect_commit_next_;
         fail_effect_commit_next_ = false;
         auto dispose_callback = std::move(dispose_callback_next_);
         auto commit_callback = std::move(commit_callback_next_);
-        context.adopt_effect(
-            std::make_unique<TraceEffect>(trace_, provider_id_, fail_effect_commit, handover_safe_,
-                                          std::move(dispose_callback), std::move(commit_callback)));
+        static_cast<void>(context.adopt_effect(std::make_unique<TraceEffect>(
+            trace_, provider_id_, fail_effect_commit, handover_safe_, std::move(dispose_callback),
+            std::move(commit_callback))));
+        if (invalid_context_sequence_next_) {
+            const bool null_first = *invalid_context_sequence_next_;
+            invalid_context_sequence_next_.reset();
+            const auto null_effect = [&] { static_cast<void>(context.adopt_effect(nullptr)); };
+            const auto wrong_type = [&] {
+                static_cast<void>(context.service<double>(contracts::kServiceEnvironmentModel));
+            };
+            if (null_first) {
+                null_effect();
+                wrong_type();
+            } else {
+                wrong_type();
+                null_effect();
+            }
+        }
         if (fail_next_) {
             fail_next_ = false;
-            return composition::ProviderInstanceResult::failure({
-                std::string(composition::kErrorProviderConstructionFailed),
-                provider_id_,
-                "injected construction failure",
-            });
+            return kernel::Result<std::unique_ptr<kernel::ProviderInstance>>::failure(
+                composition::runtime_error(composition::kErrorProviderConstructionFailed,
+                                           provider_id_, "injected construction failure"));
         }
 
         if (ignore_lookup_error_next_) {
@@ -209,18 +226,20 @@ class IntProviderFactory final : public composition::IProviderFactory {
             if (const int *pointer = dependency.try_get()) {
                 value += *pointer;
             } else {
-                return composition::ProviderInstanceResult::failure({
-                    std::string(composition::kErrorServiceUnavailable),
-                    provider_id_,
-                    service_key,
-                });
+                return kernel::Result<std::unique_ptr<kernel::ProviderInstance>>::failure(
+                    composition::runtime_error(composition::kErrorServiceUnavailable, provider_id_,
+                                               service_key));
             }
         }
         if (mutate_identity_during_construct_next_) {
             mutate_identity_during_construct_next_ = false;
             implementation_version_ = "9.9.9";
         }
-        return composition::ProviderInstanceResult::success(
+        if (mutate_extra_during_construct_next_) {
+            mutate_extra_during_construct_next_ = false;
+            extra_offer_double_ = true;
+        }
+        return kernel::Result<std::unique_ptr<kernel::ProviderInstance>>::success(
             std::make_unique<IntProviderInstance>(trace_, provider_id_, offered_service_, value));
     }
 
@@ -229,6 +248,18 @@ class IntProviderFactory final : public composition::IProviderFactory {
     void fail_next_effect_commit() noexcept { fail_effect_commit_next_ = true; }
 
     void ignore_lookup_error_next() noexcept { ignore_lookup_error_next_ = true; }
+
+    void invalid_context_sequence_next(bool null_first) noexcept {
+        invalid_context_sequence_next_ = null_first;
+    }
+
+    void offer_extra_service() noexcept { extra_offer_ = true; }
+
+    void mutate_extra_service() noexcept { extra_offer_double_ = true; }
+
+    void mutate_extra_during_next_construction() noexcept {
+        mutate_extra_during_construct_next_ = true;
+    }
 
     void set_dispose_callback(std::function<void()> callback) {
         dispose_callback_next_ = std::move(callback);
@@ -272,11 +303,15 @@ class IntProviderFactory final : public composition::IProviderFactory {
     bool report_double_service_ = false;
     bool throw_metadata_on_access_ = false;
     bool mutate_identity_during_construct_next_ = false;
+    bool extra_offer_ = false;
+    bool extra_offer_double_ = false;
+    bool mutate_extra_during_construct_next_ = false;
+    std::optional<bool> invalid_context_sequence_next_;
     std::function<void()> dispose_callback_next_;
     std::function<void()> commit_callback_next_;
 };
 
-class MetadataOnlyFactory final : public composition::IProviderFactory {
+class MetadataOnlyFactory final : public composition::RuntimeFactory {
   public:
     MetadataOnlyFactory(contracts::CompositionProviderDescriptor descriptor,
                         contracts::CompositionPluginDescriptor plugin)
@@ -289,23 +324,26 @@ class MetadataOnlyFactory final : public composition::IProviderFactory {
           offered_services_(descriptor.offered_services.begin(),
                             descriptor.offered_services.end()) {}
 
-    composition::ProviderFactoryMetadata metadata() const override { return metadata_; }
+    composition::RuntimeFactoryMetadata metadata() const override { return metadata_; }
 
-    const std::type_info *service_type(std::string_view service_key) const noexcept override {
-        return offered_services_.contains(service_key) ? &typeid(int) : nullptr;
+    std::vector<kernel::ServiceDeclaration> services() const override {
+        std::vector<kernel::ServiceDeclaration> offers;
+        for (const auto &service_key : offered_services_) {
+            offers.push_back({service_key, &typeid(int)});
+        }
+        return offers;
     }
 
-    composition::ProviderInstanceResult
-    construct(composition::ProviderConstructionContext &) override {
-        return composition::ProviderInstanceResult::failure({
-            std::string(composition::kErrorProviderConstructionFailed),
-            metadata_.provider_id,
-            "metadata-only factory must not be realized",
-        });
+    kernel::Result<std::unique_ptr<kernel::ProviderInstance>>
+    construct(kernel::ConstructionContext &) override {
+        return kernel::Result<std::unique_ptr<kernel::ProviderInstance>>::failure(
+            composition::runtime_error(composition::kErrorProviderConstructionFailed,
+                                       metadata_.provider_id,
+                                       "metadata-only factory must not be realized"));
     }
 
   private:
-    composition::ProviderFactoryMetadata metadata_;
+    composition::RuntimeFactoryMetadata metadata_;
     std::set<std::string, std::less<>> offered_services_;
 };
 
@@ -461,7 +499,7 @@ struct CatalogBundle {
     explicit CatalogBundle(Trace &trace, std::string world_version = "1.0.0",
                            std::string world_configuration = "{}", int world_base = 20,
                            bool world_handover_safe = true, bool world_reports_double = false,
-                           std::string plugin_version = "1.0.0") {
+                           std::string plugin_version = "1.0.0", bool extra_world_offer = false) {
         factories.emplace(
             "provider.application",
             std::make_shared<IntProviderFactory>(trace, "provider.application",
@@ -490,6 +528,9 @@ struct CatalogBundle {
         if (world_reports_double) {
             factories.at("provider.world")->mutate_service_type();
         }
+        if (extra_world_offer) {
+            factories.at("provider.world")->offer_extra_service();
+        }
         for (const auto &[_, factory] : factories) {
             factory->set_plugin_version(plugin_version);
             REQUIRE(catalog.register_factory(factory).ok());
@@ -501,13 +542,13 @@ struct CatalogBundle {
         return factories.at(std::string(provider_id));
     }
 
-    composition::ProviderCatalog catalog;
+    kernel::FactoryCatalog catalog;
     std::map<std::string, std::shared_ptr<IntProviderFactory>> factories;
 };
 
-composition::CompositionRuntime realize(contracts::ResolvedSimulationComposition resolved,
-                                        const composition::ProviderCatalog &catalog) {
-    auto result = composition::CompositionKernel::realize(std::move(resolved), catalog);
+composition::RuntimeComposition realize(contracts::ResolvedSimulationComposition resolved,
+                                        const kernel::FactoryCatalog &catalog) {
+    auto result = composition::realize_runtime_composition(std::move(resolved), catalog);
     REQUIRE(result.ok());
     return std::move(result).value();
 }
@@ -648,7 +689,7 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(resolved.provider_construction_order.size() == 11);
         CHECK(resolved.system_registration_order.size() == 37);
 
-        composition::ProviderCatalog catalog;
+        kernel::FactoryCatalog catalog;
         for (const auto &provider_descriptor : resolved.manifest.providers) {
             const auto plugin =
                 std::find_if(resolved.manifest.plugins.begin(), resolved.manifest.plugins.end(),
@@ -676,22 +717,71 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(rejected.error().code == contracts::kErrorNoncanonicalNumber);
     }
 
+    TEST_CASE("Runtime ingestion rejects nested decoded duplicate names before DTO parsing") {
+        const std::string fixture_path = std::string(EF_SOURCE_ROOT) +
+                                         "/tests/architecture/composition/fixtures/"
+                                         "default_compatibility_manifest.resolved.json";
+        const auto fixture = read_text_file(fixture_path);
+        const std::string marker = "\"configuration\": {}";
+        const auto position = fixture.find(marker);
+        REQUIRE(position != std::string::npos);
+        for (const auto configuration : {
+                 R"("configuration": {"outer":{"value":1,"value":2}})",
+                 R"("configuration": {"outer":{"value":1,"\u0076alue":2}})",
+             }) {
+            auto duplicate = fixture;
+            duplicate.replace(position, marker.size(), configuration);
+            const auto rejected = composition::parse_resolved_composition_json(duplicate);
+            CHECK_FALSE(rejected.ok());
+            CHECK(rejected.error().code == contracts::kErrorInvalidJsonType);
+            CHECK(rejected.error().path.starts_with("$.manifest."));
+            CHECK(rejected.error().path.ends_with(".configuration.outer.value"));
+            CHECK(rejected.error().subject == rejected.error().path);
+        }
+        const auto escaped_manifest =
+            composition::parse_resolved_composition_json(R"({"manifest":{},"\u006danifest":{}})");
+        CHECK_FALSE(escaped_manifest.ok());
+        CHECK(escaped_manifest.error().code == contracts::kErrorInvalidJsonType);
+        CHECK(escaped_manifest.error().path == "$.manifest");
+        // Duplicate rejection precedes closed-envelope missing-field admission;
+        // a last-key-wins DOM would have lost this second spelling entirely.
+        CHECK(escaped_manifest.error().subject == "$.manifest");
+    }
+
+    TEST_CASE("typed Runtime admission reports malformed UTF-8 instead of throwing") {
+        Trace trace;
+        CatalogBundle bundle(trace);
+        auto resolved = make_resolved();
+        auto &provider = resolved.manifest.providers.front();
+        provider.canonical_configuration_json =
+            std::string("{\"text\":\"") + static_cast<char>(0xff) + "\"}";
+        contracts::CompositionValidationResult validation;
+        CHECK_NOTHROW(validation =
+                          composition::validate_resolved_composition(resolved, bundle.catalog));
+        CHECK_FALSE(validation.valid);
+        CHECK(
+            std::any_of(validation.issues.begin(), validation.issues.end(), [](const auto &issue) {
+                return issue.code == contracts::kErrorInvalidJsonType;
+            }));
+    }
+
     TEST_CASE("provider catalog freezes deterministically and rejects duplicate mutation") {
         Trace trace;
-        composition::ProviderCatalog catalog;
+        kernel::FactoryCatalog catalog;
         auto factory = std::make_shared<IntProviderFactory>(
             trace, "provider.application", std::string(contracts::kServiceEnvironmentModel),
             contracts::CompositionScope::application, 10);
         CHECK(catalog.register_factory(factory).ok());
         const auto duplicate = catalog.register_factory(factory);
         CHECK_FALSE(duplicate.ok());
-        CHECK(duplicate.error().code == composition::kErrorDuplicateFactory);
+        CHECK(duplicate.error().code == "kernel.declaration.duplicate");
         CHECK(catalog.freeze().ok());
         CHECK(catalog.frozen());
         const auto frozen = catalog.register_factory(std::move(factory));
         CHECK_FALSE(frozen.ok());
-        CHECK(frozen.error().code == composition::kErrorCatalogFrozen);
-        CHECK(catalog.provider_ids() == std::vector<std::string>{"provider.application"});
+        CHECK(frozen.error().code == "kernel.catalog.frozen");
+        CHECK(catalog.keys() == std::vector<kernel::DeclarationKey>{
+                                    composition::runtime_factory_key("provider.application")});
     }
 
     TEST_CASE("native validation rejects catalog and resolved-order mismatch before construction") {
@@ -709,7 +799,7 @@ TEST_SUITE("composition_lifecycle") {
                 return issue.code == composition::kErrorResolvedOrderMismatch;
             }));
         const auto realized =
-            composition::CompositionKernel::realize(std::move(resolved), bundle.catalog);
+            composition::realize_runtime_composition(std::move(resolved), bundle.catalog);
         CHECK_FALSE(realized.ok());
         CHECK(trace.matching("construct:").empty());
     }
@@ -770,7 +860,7 @@ TEST_SUITE("composition_lifecycle") {
             runtime.service_for<int>("system", "system.test", contracts::kServiceSensorModel);
         REQUIRE(sensor.valid());
         CHECK(sensor.provider_id() == "provider.episode");
-        CHECK(sensor.scope() == contracts::CompositionScope::episode);
+        CHECK(sensor.scope_key() == contracts::kScopeEpisode);
         CHECK(sensor.generation() == 1);
         CHECK_FALSE(
             runtime.service_for<double>("system", "system.test", contracts::kServiceSensorModel)
@@ -856,7 +946,7 @@ TEST_SUITE("composition_lifecycle") {
             Trace trace;
             CatalogBundle bundle(trace);
             bundle.factory("provider.episode")->fail_next_construction();
-            auto result = composition::CompositionKernel::realize(make_resolved(), bundle.catalog);
+            auto result = composition::realize_runtime_composition(make_resolved(), bundle.catalog);
             CHECK_FALSE(result.ok());
             CHECK(result.error().code == composition::kErrorProviderConstructionFailed);
             CHECK(trace.matching("effect.rollback:") == std::vector<std::string>{
@@ -872,7 +962,7 @@ TEST_SUITE("composition_lifecycle") {
             Trace trace;
             CatalogBundle bundle(trace);
             bundle.factory("provider.world")->fail_next_effect_commit();
-            auto result = composition::CompositionKernel::realize(make_resolved(), bundle.catalog);
+            auto result = composition::realize_runtime_composition(make_resolved(), bundle.catalog);
             CHECK_FALSE(result.ok());
             CHECK(result.error().code == composition::kErrorLifecycleEffectCommitFailed);
             CHECK(trace.matching("effect.rollback:") == std::vector<std::string>{
@@ -1042,7 +1132,7 @@ TEST_SUITE("composition_lifecycle") {
         bundle.factory("provider.application")->ignore_lookup_error_next();
 
         const auto result =
-            composition::CompositionKernel::realize(make_resolved(), bundle.catalog);
+            composition::realize_runtime_composition(make_resolved(), bundle.catalog);
         CHECK_FALSE(result.ok());
         CHECK(result.error().code == composition::kErrorServiceUnavailable);
         const auto rollback = std::find(trace.entries.begin(), trace.entries.end(),
@@ -1058,10 +1148,32 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(effect_destroy < instance_destroy);
     }
 
+    TEST_CASE("Runtime construction retains the first ignored context failure") {
+        for (const bool null_first : {true, false}) {
+            Trace trace;
+            CatalogBundle bundle(trace);
+            bundle.factory("provider.world")->invalid_context_sequence_next(null_first);
+            const auto realized =
+                composition::realize_runtime_composition(make_resolved(), bundle.catalog);
+            CHECK_FALSE(realized.ok());
+            CHECK(realized.error().code == (null_first
+                                                ? composition::kErrorProviderConstructionFailed
+                                                : composition::kErrorServiceTypeMismatch));
+            CHECK(realized.error().subject == "provider.world");
+            CHECK(trace.matching("effect.commit:").empty());
+            CHECK(trace.matching("effect.rollback:") == std::vector<std::string>{
+                                                            "effect.rollback:provider.world",
+                                                            "effect.rollback:provider.backend",
+                                                            "effect.rollback:provider.application",
+                                                        });
+            CHECK(trace.matching("effect.dispose:").empty());
+        }
+    }
+
     TEST_CASE("lifecycle callbacks cannot reenter stop or rebuild") {
         Trace trace;
         CatalogBundle bundle(trace);
-        composition::CompositionRuntime *runtime_pointer = nullptr;
+        composition::RuntimeComposition *runtime_pointer = nullptr;
         bool callback_called = false;
         std::string nested_error;
         bundle.factory("provider.episode")->set_dispose_callback([&] {
@@ -1088,11 +1200,11 @@ TEST_SUITE("composition_lifecycle") {
         SUBCASE("explicit stop retains the active implementation") {
             Trace trace;
             CatalogBundle bundle(trace);
-            composition::CompositionRuntime *runtime_pointer = nullptr;
+            composition::RuntimeComposition *runtime_pointer = nullptr;
             bool callback_called = false;
             bundle.factory("provider.episode")->set_dispose_callback([&] {
                 callback_called = true;
-                composition::CompositionRuntime moved(std::move(*runtime_pointer));
+                composition::RuntimeComposition moved(std::move(*runtime_pointer));
             });
 
             auto runtime = realize(make_resolved(), bundle.catalog);
@@ -1107,12 +1219,12 @@ TEST_SUITE("composition_lifecycle") {
         SUBCASE("destruction clears wrapper ownership before lifecycle callbacks") {
             Trace trace;
             CatalogBundle bundle(trace);
-            composition::CompositionRuntime *runtime_pointer = nullptr;
+            composition::RuntimeComposition *runtime_pointer = nullptr;
             bool callback_called = false;
             bool moved_wrapper_was_inert = false;
             bundle.factory("provider.episode")->set_dispose_callback([&] {
                 callback_called = true;
-                composition::CompositionRuntime moved(std::move(*runtime_pointer));
+                composition::RuntimeComposition moved(std::move(*runtime_pointer));
                 moved_wrapper_was_inert = moved.shutdown() && moved.provider_count() == 0;
             });
 
@@ -1143,7 +1255,7 @@ TEST_SUITE("composition_lifecycle") {
 
         bundle.factory("provider.world")->mutate_identity_version("2.0.0");
         const auto result =
-            composition::CompositionKernel::realize(std::move(resolved), bundle.catalog);
+            composition::realize_runtime_composition(std::move(resolved), bundle.catalog);
         CHECK_FALSE(result.ok());
         CHECK(result.error().code == composition::kErrorFactoryMetadataMismatch);
 
@@ -1151,7 +1263,7 @@ TEST_SUITE("composition_lifecycle") {
         CatalogBundle construction_bundle(construction_trace);
         construction_bundle.factory("provider.world")->mutate_identity_during_next_construction();
         const auto construction_result =
-            composition::CompositionKernel::realize(make_resolved(), construction_bundle.catalog);
+            composition::realize_runtime_composition(make_resolved(), construction_bundle.catalog);
         CHECK_FALSE(construction_result.ok());
         CHECK(construction_result.error().code == composition::kErrorFactoryMetadataMismatch);
         CHECK(construction_trace.matching("effect.rollback:provider.world").size() == 1);
@@ -1170,7 +1282,7 @@ TEST_SUITE("composition_lifecycle") {
         CatalogBundle type_bundle(type_trace);
         type_bundle.factory("provider.world")->mutate_service_type();
         const auto type_result =
-            composition::CompositionKernel::realize(make_resolved(), type_bundle.catalog);
+            composition::realize_runtime_composition(make_resolved(), type_bundle.catalog);
         CHECK_FALSE(type_result.ok());
         CHECK(type_result.error().code == composition::kErrorServiceTypeMismatch);
 
@@ -1180,7 +1292,7 @@ TEST_SUITE("composition_lifecycle") {
         commit_factory->set_commit_callback(
             [factory = commit_factory.get()] { factory->mutate_identity_version("9.9.9"); });
         const auto commit_result =
-            composition::CompositionKernel::realize(make_resolved(), commit_bundle.catalog);
+            composition::realize_runtime_composition(make_resolved(), commit_bundle.catalog);
         CHECK_FALSE(commit_result.ok());
         CHECK(commit_result.error().code == composition::kErrorFactoryMetadataMismatch);
         CHECK(commit_trace.matching("effect.rollback:").size() == 4);
@@ -1191,7 +1303,7 @@ TEST_SUITE("composition_lifecycle") {
         commit_type_factory->set_commit_callback(
             [factory = commit_type_factory.get()] { factory->mutate_service_type(); });
         const auto commit_type_result =
-            composition::CompositionKernel::realize(make_resolved(), commit_type_bundle.catalog);
+            composition::realize_runtime_composition(make_resolved(), commit_type_bundle.catalog);
         CHECK_FALSE(commit_type_result.ok());
         CHECK(commit_type_result.error().code == composition::kErrorServiceTypeMismatch);
         CHECK(commit_type_trace.matching("effect.rollback:").size() == 4);
@@ -1201,7 +1313,7 @@ TEST_SUITE("composition_lifecycle") {
         auto commit_exception_factory = commit_exception_bundle.factory("provider.world");
         commit_exception_factory->set_commit_callback(
             [factory = commit_exception_factory.get()] { factory->throw_metadata_on_access(); });
-        const auto commit_exception_result = composition::CompositionKernel::realize(
+        const auto commit_exception_result = composition::realize_runtime_composition(
             make_resolved(), commit_exception_bundle.catalog);
         CHECK_FALSE(commit_exception_result.ok());
         CHECK(commit_exception_result.error().code == composition::kErrorFactoryMetadataMismatch);
@@ -1223,6 +1335,144 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(cross_factory_result.error().code == composition::kErrorFactoryMetadataMismatch);
         CHECK(current_runtime.scope_generation(contracts::CompositionScope::world) == 1);
         CHECK(cross_factory_trace.matching("effect.rollback:provider.world").size() == 1);
+    }
+
+    TEST_CASE("Runtime factories expose complete offers beyond the admitted service subset") {
+        SUBCASE("an unselected offer remains catalog-only") {
+            Trace trace;
+            CatalogBundle bundle(trace, "1.0.0", "{}", 20, true, false, "1.0.0", true);
+            auto runtime = realize(make_resolved(), bundle.catalog);
+            CHECK(runtime.root_service<int>("provider.world", contracts::kServiceEffectsModel));
+            CHECK_FALSE(runtime.root_service<int>("provider.world", "test.unselected.service"));
+        }
+
+        SUBCASE("unused offer mutation after freeze fails before construction") {
+            Trace trace;
+            CatalogBundle bundle(trace, "1.0.0", "{}", 20, true, false, "1.0.0", true);
+            bundle.factory("provider.world")->mutate_extra_service();
+            const auto rejected =
+                composition::realize_runtime_composition(make_resolved(), bundle.catalog);
+            CHECK_FALSE(rejected.ok());
+            CHECK(rejected.error().code == composition::kErrorServiceTypeMismatch);
+            CHECK(trace.matching("construct:").empty());
+        }
+
+        SUBCASE("unused offer mutation during construction rolls back the pending provider") {
+            Trace trace;
+            CatalogBundle bundle(trace, "1.0.0", "{}", 20, true, false, "1.0.0", true);
+            bundle.factory("provider.world")->mutate_extra_during_next_construction();
+            const auto rejected =
+                composition::realize_runtime_composition(make_resolved(), bundle.catalog);
+            CHECK_FALSE(rejected.ok());
+            CHECK(rejected.error().code == composition::kErrorServiceTypeMismatch);
+            CHECK(trace.matching("effect.rollback:provider.world").size() == 1);
+            CHECK(trace.matching("effect.commit:").empty());
+        }
+
+        SUBCASE("unused offer mutation during commit rolls back the whole candidate") {
+            Trace trace;
+            CatalogBundle bundle(trace, "1.0.0", "{}", 20, true, false, "1.0.0", true);
+            auto world = bundle.factory("provider.world");
+            world->set_commit_callback(
+                [factory = world.get()] { factory->mutate_extra_service(); });
+            const auto rejected =
+                composition::realize_runtime_composition(make_resolved(), bundle.catalog);
+            CHECK_FALSE(rejected.ok());
+            CHECK(rejected.error().code == composition::kErrorServiceTypeMismatch);
+            CHECK(trace.matching("effect.commit:").size() == 4);
+            CHECK(trace.matching("effect.rollback:").size() == 4);
+            CHECK(trace.matching("effect.dispose:").empty());
+        }
+    }
+
+    TEST_CASE("Runtime identity changes at kernel publication before retired effect callbacks") {
+        Trace trace;
+        CatalogBundle current_bundle(trace);
+        composition::RuntimeComposition *owner = nullptr;
+        std::string retired_requested;
+        std::string retired_resolved;
+        std::uint64_t retired_generation = 0;
+        int retired_callbacks = 0;
+        current_bundle.factory("provider.world")->set_dispose_callback([&] {
+            ++retired_callbacks;
+            retired_requested = owner->requested_manifest_sha256();
+            retired_resolved = owner->resolved_manifest_sha256();
+            retired_generation = owner->scope_generation(contracts::CompositionScope::world);
+        });
+        const auto current = make_resolved();
+        auto runtime = realize(current, current_bundle.catalog);
+        owner = &runtime;
+        struct StopBeforeObservationsExpire {
+            composition::RuntimeComposition &runtime;
+            ~StopBeforeObservationsExpire() { runtime.stop(); }
+        } stop_before_observations_expire{runtime};
+        const auto old_world =
+            runtime.root_service<int>("provider.world", contracts::kServiceEffectsModel);
+        REQUIRE(old_world);
+
+        auto replacement = make_resolved();
+        const auto world = std::find_if(
+            replacement.manifest.providers.begin(), replacement.manifest.providers.end(),
+            [](const auto &provider) { return provider.provider_id == "provider.world"; });
+        REQUIRE(world != replacement.manifest.providers.end());
+        auto &world_descriptor = *world;
+        world_descriptor.implementation_version = "2.0.0";
+        world_descriptor.canonical_configuration_json = "{\"gain\":2}";
+        replacement.manifest.composition_id = "test.lifecycle.publication";
+        refresh_identity(replacement);
+        CatalogBundle next_bundle(trace, "2.0.0", "{\"gain\":2}", 200);
+        std::string commit_requested;
+        std::string commit_resolved;
+        std::uint64_t commit_generation = 0;
+        int commit_callbacks = 0;
+        const auto observe_commit = [&] {
+            ++commit_callbacks;
+            commit_requested = runtime.requested_manifest_sha256();
+            commit_resolved = runtime.resolved_manifest_sha256();
+            commit_generation = runtime.scope_generation(contracts::CompositionScope::world);
+        };
+        next_bundle.factory("provider.world")->set_commit_callback(observe_commit);
+
+        SUBCASE("successful commit publishes the candidate before old disposal") {
+            const auto rebuilt =
+                runtime.rebuild_scope(contracts::CompositionScope::world, "world_rebuild",
+                                      replacement, next_bundle.catalog);
+            REQUIRE(rebuilt.ok());
+            CHECK(commit_callbacks == 1);
+            CHECK(commit_requested == current.requested_manifest_sha256);
+            CHECK(commit_resolved == current.resolved_manifest_sha256);
+            CHECK(commit_generation == 1);
+            CHECK(retired_callbacks == 1);
+            CHECK(retired_requested == replacement.requested_manifest_sha256);
+            CHECK(retired_resolved == replacement.resolved_manifest_sha256);
+            CHECK(retired_generation == 2);
+            CHECK(runtime.requested_manifest_sha256() == replacement.requested_manifest_sha256);
+            CHECK(runtime.resolved_manifest_sha256() == replacement.resolved_manifest_sha256);
+            CHECK_FALSE(old_world);
+        }
+
+        SUBCASE("failed commit preserves the old identity generation and borrows") {
+            next_bundle.factory("provider.world")->fail_next_effect_commit();
+            const auto rebuilt =
+                runtime.rebuild_scope(contracts::CompositionScope::world, "world_rebuild",
+                                      replacement, next_bundle.catalog);
+            CHECK_FALSE(rebuilt.ok());
+            CHECK(rebuilt.error().code == composition::kErrorLifecycleEffectCommitFailed);
+            CHECK(commit_callbacks == 1);
+            CHECK(commit_requested == current.requested_manifest_sha256);
+            CHECK(commit_resolved == current.resolved_manifest_sha256);
+            CHECK(commit_generation == 1);
+            CHECK(retired_callbacks == 0);
+            CHECK(runtime.requested_manifest_sha256() == current.requested_manifest_sha256);
+            CHECK(runtime.resolved_manifest_sha256() == current.resolved_manifest_sha256);
+            CHECK(runtime.scope_generation(contracts::CompositionScope::world) == 1);
+            CHECK(old_world);
+            CHECK(trace.matching("effect.rollback:provider.world").size() == 1);
+            CHECK(trace.matching("effect.rollback:provider.episode").size() == 1);
+        }
+        // The current-generation effect callback must not outlive its captured
+        // strings/counters at scope exit, even on the failed-replacement branch.
+        runtime.stop();
     }
 
     TEST_CASE("replacement rebuild updates identity atomically and enforces handover") {
@@ -1392,8 +1642,8 @@ TEST_SUITE("composition_lifecycle") {
                 condition.wait(lock, [&] { return release_commit; });
             });
 
-            std::optional<composition::CompositionStatus> first_status;
-            std::optional<composition::CompositionStatus> second_status;
+            std::optional<kernel::Status> first_status;
+            std::optional<kernel::Status> second_status;
             std::thread first([&] {
                 first_status =
                     runtime.rebuild_scope(contracts::CompositionScope::world, "world_rebuild",

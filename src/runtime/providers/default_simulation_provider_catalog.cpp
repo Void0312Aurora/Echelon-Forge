@@ -21,9 +21,9 @@
 #include "core/interfaces/weapon_release_damage_bridge.h"
 #include "core/interfaces/weapon_release_service.h"
 #include "models/core/default_unit_factory.h"
-#include "runtime/composition/composition_json.h"
-#include "runtime/composition/composition_runtime.h"
-#include "runtime/composition/provider_catalog.h"
+#include "runtime/contracts/composition/composition_json.h"
+#include "runtime/composition/lifecycle_adapter.h"
+#include "runtime/composition/runtime_factory.h"
 #include "runtime/contracts/composition/default_compatibility_manifest.v1.generated.h"
 #include "runtime/contracts/composition/mechanism_reference_manifest.v1.generated.h"
 #include "runtime/contracts/backend_profile_contracts.h"
@@ -46,6 +46,7 @@ namespace {
 
 namespace composition = runtime::composition;
 namespace contracts = runtime::composition_contracts;
+namespace substrate = echelon_forge::kernel;
 
 constexpr std::string_view kBuiltinPluginId = "builtin.core_runtime";
 constexpr std::string_view kEnvironmentProviderId = "builtin.environment.default";
@@ -59,13 +60,9 @@ constexpr std::string_view kEventStoreProviderId = "builtin.engagement_event_sto
 constexpr std::string_view kDamageBridgeProviderId = "builtin.weapon_release.damage_bridge";
 constexpr std::string_view kWeaponReleaseProviderId = "builtin.weapon_release.service";
 
-composition::CompositionRuntimeError provider_error(std::string_view provider_id,
-                                                    std::string detail) {
-    return {
-        std::string(composition::kErrorProviderConstructionFailed),
-        std::string(provider_id),
-        std::move(detail),
-    };
+substrate::Diagnostic provider_error(std::string_view provider_id, std::string detail) {
+    return composition::runtime_error(composition::kErrorProviderConstructionFailed,
+                                      std::string(provider_id), std::move(detail));
 }
 
 contracts::CompositionPluginDescriptor builtin_plugin_metadata() {
@@ -82,9 +79,9 @@ contracts::CompositionPluginDescriptor builtin_plugin_metadata() {
     return plugin;
 }
 
-composition::ProviderFactoryMetadata builtin_factory_metadata(std::string_view provider_id,
-                                                              contracts::CompositionScope scope) {
-    composition::ProviderFactoryMetadata metadata;
+composition::RuntimeFactoryMetadata builtin_factory_metadata(std::string_view provider_id,
+                                                             contracts::CompositionScope scope) {
+    composition::RuntimeFactoryMetadata metadata;
     metadata.provider_id = std::string(provider_id);
     metadata.plugin_id = std::string(kBuiltinPluginId);
     metadata.implementation_version = "1.0.0";
@@ -94,40 +91,43 @@ composition::ProviderFactoryMetadata builtin_factory_metadata(std::string_view p
     return metadata;
 }
 
-class LambdaProviderFactory final : public composition::IProviderFactory {
+class LambdaProviderFactory final : public composition::RuntimeFactory {
   public:
-    using Construction = std::function<composition::ProviderInstanceResult(
-        composition::ProviderConstructionContext &)>;
+    using Construction =
+        std::function<substrate::Result<std::unique_ptr<substrate::ProviderInstance>>(
+            substrate::ConstructionContext &)>;
 
-    LambdaProviderFactory(composition::ProviderFactoryMetadata metadata,
+    LambdaProviderFactory(composition::RuntimeFactoryMetadata metadata,
                           std::map<std::string, const std::type_info *, std::less<>> service_types,
                           Construction construction)
         : metadata_(std::move(metadata)), service_types_(std::move(service_types)),
           construction_(std::move(construction)) {}
 
-    [[nodiscard]] composition::ProviderFactoryMetadata metadata() const override {
+    [[nodiscard]] composition::RuntimeFactoryMetadata metadata() const override {
         return metadata_;
     }
 
-    [[nodiscard]] const std::type_info *
-    service_type(std::string_view service_key) const noexcept override {
-        const auto iterator = service_types_.find(service_key);
-        return iterator == service_types_.end() ? nullptr : iterator->second;
+    [[nodiscard]] std::vector<substrate::ServiceDeclaration> services() const override {
+        std::vector<substrate::ServiceDeclaration> offers;
+        offers.reserve(service_types_.size());
+        for (const auto &[key, type] : service_types_) {
+            offers.push_back({key, type});
+        }
+        return offers;
     }
 
-    [[nodiscard]] composition::ProviderInstanceResult
-    construct(composition::ProviderConstructionContext &context) override {
+    [[nodiscard]] substrate::Result<std::unique_ptr<substrate::ProviderInstance>>
+    construct(substrate::ConstructionContext &context) override {
         return construction_(context);
     }
 
   private:
-    const composition::ProviderFactoryMetadata metadata_;
+    const composition::RuntimeFactoryMetadata metadata_;
     const std::map<std::string, const std::type_info *, std::less<>> service_types_;
     const Construction construction_;
 };
 
-template <typename Service>
-class SingleServiceInstance final : public composition::IProviderInstance {
+template <typename Service> class SingleServiceInstance final : public substrate::ProviderInstance {
   public:
     SingleServiceInstance(std::string service_key, std::unique_ptr<Service> service)
         : service_key_(std::move(service_key)), service_(std::move(service)) {}
@@ -146,19 +146,20 @@ class SingleServiceInstance final : public composition::IProviderInstance {
 };
 
 template <typename Service>
-composition::ProviderInstanceResult single_service_instance(std::string_view service_key,
-                                                            std::unique_ptr<Service> service) {
+substrate::Result<std::unique_ptr<substrate::ProviderInstance>>
+single_service_instance(std::string_view service_key, std::unique_ptr<Service> service) {
     if (!service) {
-        return composition::ProviderInstanceResult::failure(
+        return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::failure(
             provider_error({}, "provider created a null service"));
     }
-    std::unique_ptr<composition::IProviderInstance> instance =
+    std::unique_ptr<substrate::ProviderInstance> instance =
         std::make_unique<SingleServiceInstance<Service>>(std::string(service_key),
                                                          std::move(service));
-    return composition::ProviderInstanceResult::success(std::move(instance));
+    return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::success(
+        std::move(instance));
 }
 
-class EngagementEventStoreInstance final : public composition::IProviderInstance {
+class EngagementEventStoreInstance final : public substrate::ProviderInstance {
   public:
     explicit EngagementEventStoreInstance(std::unique_ptr<IEngagementEventStore> store)
         : store_(std::move(store)) {}
@@ -216,7 +217,7 @@ class SimulationKernelWeaponReleaseDamageBridge final : public IWeaponReleaseDam
 };
 
 template <typename Ref, typename Service>
-class SingletonServiceEffect final : public composition::ILifecycleEffect {
+class SingletonServiceEffect final : public substrate::LifecycleEffect {
   public:
     SingletonServiceEffect(flecs::world &world, Service *Ref::*member, Service *service,
                            bool fail_commit = false)
@@ -226,32 +227,25 @@ class SingletonServiceEffect final : public composition::ILifecycleEffect {
         }
     }
 
-    [[nodiscard]] composition::CompositionStatus commit() override {
+    [[nodiscard]] substrate::Status commit() override {
         if (fail_commit_) {
-            return composition::CompositionStatus::failure({
-                std::string(composition::kErrorLifecycleEffectCommitFailed),
-                {},
-                "injected default-provider publication failure",
-            });
+            return substrate::Status::failure(
+                composition::runtime_error(composition::kErrorLifecycleEffectCommitFailed, {},
+                                           "injected default-provider publication failure"));
         }
         try {
             Ref next{};
             next.*member_ = service_;
             world_.set<Ref>(next);
             committed_ = true;
-            return composition::CompositionStatus::success();
+            return substrate::Status::success();
         } catch (const std::exception &exception) {
-            return composition::CompositionStatus::failure({
-                std::string(composition::kErrorLifecycleEffectCommitFailed),
-                {},
-                exception.what(),
-            });
+            return substrate::Status::failure(composition::runtime_error(
+                composition::kErrorLifecycleEffectCommitFailed, {}, exception.what()));
         } catch (...) {
-            return composition::CompositionStatus::failure({
-                std::string(composition::kErrorLifecycleEffectCommitFailed),
-                {},
-                "Flecs singleton publication failed",
-            });
+            return substrate::Status::failure(
+                composition::runtime_error(composition::kErrorLifecycleEffectCommitFailed, {},
+                                           "Flecs singleton publication failed"));
         }
     }
 
@@ -300,19 +294,18 @@ class SingletonServiceEffect final : public composition::ILifecycleEffect {
 };
 
 template <typename Ref, typename Service>
-void adopt_singleton_effect(composition::ProviderConstructionContext &context, flecs::world &world,
+void adopt_singleton_effect(substrate::ConstructionContext &context, flecs::world &world,
                             Service *Ref::*member, Service *service, bool fail_commit = false) {
-    context.adopt_effect(std::make_unique<SingletonServiceEffect<Ref, Service>>(
-        world, member, service, fail_commit));
+    static_cast<void>(context.adopt_effect(std::make_unique<SingletonServiceEffect<Ref, Service>>(
+        world, member, service, fail_commit)));
 }
 
 template <typename Dependency>
-bool require_service(composition::ProviderConstructionContext &context,
-                     std::string_view service_key) {
+bool require_service(substrate::ConstructionContext &context, std::string_view service_key) {
     return context.service<Dependency>(service_key).valid();
 }
 
-std::shared_ptr<composition::IProviderFactory>
+std::shared_ptr<composition::RuntimeFactory>
 make_factory(std::string_view provider_id, contracts::CompositionScope scope,
              std::map<std::string, const std::type_info *, std::less<>> service_types,
              LambdaProviderFactory::Construction construction) {
@@ -321,15 +314,15 @@ make_factory(std::string_view provider_id, contracts::CompositionScope scope,
                                                    std::move(construction));
 }
 
-composition::CompositionStatus
-register_default_factories(composition::ProviderCatalog &catalog, SimulationKernel &kernel,
+substrate::Status
+register_default_factories(substrate::FactoryCatalog &catalog, SimulationKernel &kernel,
                            flecs::world &world, MissileTuning &missile_tuning,
                            SimulationKernelRngStream &rng, std::string_view fail_effect_provider,
                            contracts::BuiltinExecutionProfile profile,
-                           const std::vector<std::shared_ptr<composition::IProviderFactory>>
+                           const std::vector<std::shared_ptr<composition::RuntimeFactory>>
                                &additional_provider_factories) {
-    const auto register_factory = [&](std::shared_ptr<composition::IProviderFactory> factory) {
-        return catalog.register_factory(std::move(factory));
+    const auto register_factory = [&](std::shared_ptr<composition::RuntimeFactory> factory) {
+        return composition::register_runtime_factory(catalog, std::move(factory));
     };
 
     auto status = register_factory(make_factory(
@@ -337,7 +330,7 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
         contracts::CompositionScope::backend,
         {{std::string(contracts::kServiceWorldBatchBackend),
           &typeid(DefaultWorldBatchBackendSelection)}},
-        [](composition::ProviderConstructionContext &) {
+        [](substrate::ConstructionContext &) {
             return single_service_instance(contracts::kServiceWorldBatchBackend,
                                            std::make_unique<DefaultWorldBatchBackendSelection>());
         }));
@@ -346,7 +339,7 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
     status = register_factory(make_factory(
         kEffectsProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceEffectsModel), &typeid(IEffectsModel)}},
-        [&world, fail_effect_provider](composition::ProviderConstructionContext &context) {
+        [&world, fail_effect_provider](substrate::ConstructionContext &context) {
             // Resolved once per world, here: after the registered components exist and
             // before the model is constructed, so the id is the one the spawn path writes.
             // This world-scoped step is the composition path's to own; a model translation
@@ -367,21 +360,22 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
              &typeid(IEngagementEventRecorder)},
             {std::string(contracts::kServiceEngagementEventStore), &typeid(IEngagementEventStore)},
         },
-        [&world](composition::ProviderConstructionContext &context) {
+        [&world](substrate::ConstructionContext &context) {
             std::unique_ptr<IEngagementEventStore> store =
                 std::make_unique<SimulationKernelEngagementEventStore>(world);
             auto *recorder = static_cast<IEngagementEventRecorder *>(store.get());
             adopt_singleton_effect(context, world, &EngagementEventRecorderRef::recorder, recorder);
-            std::unique_ptr<composition::IProviderInstance> instance =
+            std::unique_ptr<substrate::ProviderInstance> instance =
                 std::make_unique<EngagementEventStoreInstance>(std::move(store));
-            return composition::ProviderInstanceResult::success(std::move(instance));
+            return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::success(
+                std::move(instance));
         }));
     if (!status) return status;
 
     status = register_factory(make_factory(
         kEnvironmentProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceEnvironmentModel), &typeid(IEnvironmentModel)}},
-        [&world](composition::ProviderConstructionContext &context) {
+        [&world](substrate::ConstructionContext &context) {
             auto service = make_default_environment_model();
             IEnvironmentModel *pointer = service.get();
             adopt_singleton_effect(context, world, &EnvironmentModelRef::model, pointer);
@@ -392,9 +386,9 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
     status = register_factory(make_factory(
         kAcousticProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceAcousticModel), &typeid(IAcousticModel)}},
-        [&world](composition::ProviderConstructionContext &context) {
+        [&world](substrate::ConstructionContext &context) {
             if (!require_service<IEnvironmentModel>(context, contracts::kServiceEnvironmentModel)) {
-                return composition::ProviderInstanceResult::failure(
+                return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::failure(
                     provider_error(kAcousticProviderId, "environment dependency is unavailable"));
             }
             auto service = make_default_acoustic_model();
@@ -407,9 +401,9 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
     status = register_factory(make_factory(
         kControlProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceControlModel), &typeid(IControlModel)}},
-        [&world](composition::ProviderConstructionContext &context) {
+        [&world](substrate::ConstructionContext &context) {
             if (!require_service<IEnvironmentModel>(context, contracts::kServiceEnvironmentModel)) {
-                return composition::ProviderInstanceResult::failure(
+                return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::failure(
                     provider_error(kControlProviderId, "environment dependency is unavailable"));
             }
             auto service = make_default_control_model();
@@ -422,11 +416,11 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
     status = register_factory(make_factory(
         kGuidanceProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceGuidanceModel), &typeid(IGuidanceModel)}},
-        [&world](composition::ProviderConstructionContext &context) {
+        [&world](substrate::ConstructionContext &context) {
             if (!require_service<IEnvironmentModel>(context, contracts::kServiceEnvironmentModel) ||
                 !require_service<IEngagementEventRecorder>(
                     context, contracts::kServiceEngagementEventRecorder)) {
-                return composition::ProviderInstanceResult::failure(
+                return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::failure(
                     provider_error(kGuidanceProviderId, "guidance dependency is unavailable"));
             }
             auto service = make_default_guidance_model();
@@ -439,9 +433,9 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
     status = register_factory(make_factory(
         kSensorProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceSensorModel), &typeid(ISensorModel)}},
-        [&world](composition::ProviderConstructionContext &context) {
+        [&world](substrate::ConstructionContext &context) {
             if (!require_service<IEnvironmentModel>(context, contracts::kServiceEnvironmentModel)) {
-                return composition::ProviderInstanceResult::failure(
+                return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::failure(
                     provider_error(kSensorProviderId, "environment dependency is unavailable"));
             }
             auto service = make_default_sensor_model();
@@ -463,7 +457,7 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
         std::move(unit_factory_metadata),
         std::map<std::string, const std::type_info *, std::less<>>{
             {std::string(contracts::kServiceUnitFactory), &typeid(IUnitFactory)}},
-        [reference_physics_enabled](composition::ProviderConstructionContext &) {
+        [reference_physics_enabled](substrate::ConstructionContext &) {
             std::unique_ptr<IUnitFactory> service =
                 std::make_unique<DefaultUnitFactory>(std::string(), reference_physics_enabled);
             return single_service_instance(contracts::kServiceUnitFactory, std::move(service));
@@ -474,9 +468,9 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
         kDamageBridgeProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceWeaponReleaseDamageBridge),
           &typeid(IWeaponReleaseDamageBridge)}},
-        [&kernel](composition::ProviderConstructionContext &context) {
+        [&kernel](substrate::ConstructionContext &context) {
             if (!require_service<IEffectsModel>(context, contracts::kServiceEffectsModel)) {
-                return composition::ProviderInstanceResult::failure(
+                return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::failure(
                     provider_error(kDamageBridgeProviderId, "effects dependency is unavailable"));
             }
             std::unique_ptr<IWeaponReleaseDamageBridge> service =
@@ -490,15 +484,16 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
         kWeaponReleaseProviderId, contracts::CompositionScope::world,
         {{std::string(contracts::kServiceWeaponRelease), &typeid(IWeaponReleaseService)}},
         [&world, &missile_tuning, &rng,
-         fail_effect_provider](composition::ProviderConstructionContext &context) {
+         fail_effect_provider](substrate::ConstructionContext &context) {
             auto unit_factory = context.service<IUnitFactory>(contracts::kServiceUnitFactory);
             auto event_store =
                 context.service<IEngagementEventStore>(contracts::kServiceEngagementEventStore);
             auto damage_bridge = context.service<IWeaponReleaseDamageBridge>(
                 contracts::kServiceWeaponReleaseDamageBridge);
             if (!unit_factory || !event_store || !damage_bridge) {
-                return composition::ProviderInstanceResult::failure(provider_error(
-                    kWeaponReleaseProviderId, "weapon-release dependency is unavailable"));
+                return substrate::Result<std::unique_ptr<substrate::ProviderInstance>>::failure(
+                    provider_error(kWeaponReleaseProviderId,
+                                   "weapon-release dependency is unavailable"));
             }
             auto service = make_simulation_kernel_weapon_release_service(
                 world, *unit_factory.try_get(), missile_tuning, rng, *event_store.try_get(),
@@ -520,43 +515,37 @@ register_default_factories(composition::ProviderCatalog &catalog, SimulationKern
     return catalog.freeze();
 }
 
-composition::CompositionStatus
+substrate::Status
 admit_default_executable_graph(const contracts::ResolvedSimulationComposition &resolved) {
     auto admitted = composition::parse_resolved_composition_json(
         default_compatibility_resolved_manifest_json());
     if (!admitted) {
-        return composition::CompositionStatus::failure({
-            std::string(composition::kErrorExecutableGraphMismatch),
-            "builtin.default_compatibility",
-            "generated default compatibility graph cannot be parsed",
-        });
+        return substrate::Status::failure(composition::runtime_error(
+            composition::kErrorExecutableGraphMismatch, "builtin.default_compatibility",
+            "generated default compatibility graph cannot be parsed"));
     }
     const auto &expected = admitted.value();
     if (resolved.manifest.component_contributions != expected.manifest.component_contributions ||
         resolved.manifest.system_contributions != expected.manifest.system_contributions ||
         resolved.system_registration_order != expected.system_registration_order) {
-        return composition::CompositionStatus::failure({
-            std::string(composition::kErrorExecutableGraphMismatch),
-            "builtin.default_compatibility",
-            "resolved contribution graph is not the complete admitted default graph",
-        });
+        return substrate::Status::failure(composition::runtime_error(
+            composition::kErrorExecutableGraphMismatch, "builtin.default_compatibility",
+            "resolved contribution graph is not the complete admitted default graph"));
     }
 
     std::string graph_error;
     if (!runtime::engine::validate_default_executable_composition_graph(resolved, &graph_error)) {
-        return composition::CompositionStatus::failure({
-            std::string(composition::kErrorExecutableGraphMismatch),
-            "builtin.default_compatibility",
-            std::move(graph_error),
-        });
+        return substrate::Status::failure(
+            composition::runtime_error(composition::kErrorExecutableGraphMismatch,
+                                       "builtin.default_compatibility", std::move(graph_error)));
     }
-    return composition::CompositionStatus::success();
+    return substrate::Status::success();
 }
 
-composition::CompositionResult<contracts::BuiltinExecutionProfile>
+substrate::Result<contracts::BuiltinExecutionProfile>
 admit_executable_profile(const contracts::ResolvedSimulationComposition &resolved) {
     using Profile = contracts::BuiltinExecutionProfile;
-    using Result = composition::CompositionResult<Profile>;
+    using Result = substrate::Result<Profile>;
     const auto &requested = resolved.manifest.requested_profile;
     if (requested.profile_id == contracts::kDefaultCompatibilityProfileId &&
         requested.profile_version == "1.0.0") {
@@ -566,8 +555,9 @@ admit_executable_profile(const contracts::ResolvedSimulationComposition &resolve
     }
     if (requested.profile_id != contracts::kMechanismReferenceProfileId ||
         requested.profile_version != "1.0.0") {
-        return Result::failure({std::string(composition::kErrorExecutableGraphMismatch),
-                                requested.profile_id, "native execution profile is not admitted"});
+        return Result::failure(composition::runtime_error(
+            composition::kErrorExecutableGraphMismatch, requested.profile_id,
+            "native execution profile is not admitted"));
     }
     const auto expected =
         composition::parse_resolved_composition_json(mechanism_reference_resolved_manifest_json());
@@ -575,15 +565,16 @@ admit_executable_profile(const contracts::ResolvedSimulationComposition &resolve
     // self-consistent caller hashes. The default provider-extension seam stays
     // separate and retains its existing admission behavior.
     if (!expected || resolved != expected.value()) {
-        return Result::failure({std::string(composition::kErrorExecutableGraphMismatch),
-                                requested.profile_id,
-                                "reference composition is not the exact owner artifact"});
+        return Result::failure(composition::runtime_error(
+            composition::kErrorExecutableGraphMismatch, requested.profile_id,
+            "reference composition is not the exact owner artifact"));
     }
     std::string graph_error;
     if (!runtime::engine::validate_executable_composition_graph(
             resolved, Profile::MechanismReferenceV1, &graph_error)) {
-        return Result::failure({std::string(composition::kErrorExecutableGraphMismatch),
-                                requested.profile_id, std::move(graph_error)});
+        return Result::failure(
+            composition::runtime_error(composition::kErrorExecutableGraphMismatch,
+                                       requested.profile_id, std::move(graph_error)));
     }
     return Result::success(Profile::MechanismReferenceV1);
 }
@@ -591,7 +582,7 @@ admit_executable_profile(const contracts::ResolvedSimulationComposition &resolve
 } // namespace
 
 struct DefaultSimulationComposition::Impl {
-    explicit Impl(composition::CompositionRuntime runtime_value)
+    explicit Impl(composition::RuntimeComposition runtime_value)
         : runtime(std::move(runtime_value)) {}
 
     [[nodiscard]] bool refresh_handles() {
@@ -619,17 +610,17 @@ struct DefaultSimulationComposition::Impl {
                weapon_release_service;
     }
 
-    composition::CompositionRuntime runtime;
+    composition::RuntimeComposition runtime;
     mutable std::recursive_mutex lifecycle_mutex;
-    composition::ServiceHandle<IEnvironmentModel> environment_model;
-    composition::ServiceHandle<IUnitFactory> unit_factory;
-    composition::ServiceHandle<IEffectsModel> effects_model;
-    composition::ServiceHandle<ISensorModel> sensor_model;
-    composition::ServiceHandle<IAcousticModel> acoustic_model;
-    composition::ServiceHandle<IControlModel> control_model;
-    composition::ServiceHandle<IGuidanceModel> guidance_model;
-    composition::ServiceHandle<IEngagementEventStore> engagement_event_store;
-    composition::ServiceHandle<IWeaponReleaseService> weapon_release_service;
+    substrate::BorrowedService<IEnvironmentModel> environment_model;
+    substrate::BorrowedService<IUnitFactory> unit_factory;
+    substrate::BorrowedService<IEffectsModel> effects_model;
+    substrate::BorrowedService<ISensorModel> sensor_model;
+    substrate::BorrowedService<IAcousticModel> acoustic_model;
+    substrate::BorrowedService<IControlModel> control_model;
+    substrate::BorrowedService<IGuidanceModel> guidance_model;
+    substrate::BorrowedService<IEngagementEventStore> engagement_event_store;
+    substrate::BorrowedService<IWeaponReleaseService> weapon_release_service;
 };
 
 DefaultSimulationComposition::DefaultSimulationComposition(std::unique_ptr<Impl> impl) noexcept
@@ -693,12 +684,14 @@ IWeaponReleaseService *DefaultSimulationComposition::weapon_release_service() co
     return impl_->weapon_release_service.try_get();
 }
 
-composition::detail::UntypedServiceHandle DefaultSimulationComposition::provider_service_handle(
-    std::string_view provider_id, std::string_view service_key,
-    const std::type_info &requested_type) const noexcept {
-    if (!impl_) return {};
-    std::lock_guard lock(impl_->lifecycle_mutex);
-    return impl_->runtime.lookup_root_service(provider_id, service_key, requested_type);
+std::unique_lock<std::recursive_mutex> DefaultSimulationComposition::acquire_operation() const {
+    return impl_ ? std::unique_lock<std::recursive_mutex>(impl_->lifecycle_mutex)
+                 : std::unique_lock<std::recursive_mutex>{};
+}
+
+const composition::RuntimeComposition *
+DefaultSimulationComposition::runtime_composition() const noexcept {
+    return impl_ ? &impl_->runtime : nullptr;
 }
 
 std::string DefaultSimulationComposition::requested_manifest_sha256() const {
@@ -731,14 +724,11 @@ std::array<std::uint64_t, 5> DefaultSimulationComposition::scope_generations() c
     };
 }
 
-composition::CompositionStatus
-DefaultSimulationComposition::rebuild_world(std::string_view barrier) {
+substrate::Status DefaultSimulationComposition::rebuild_world(std::string_view barrier) {
     if (!impl_) {
-        return composition::CompositionStatus::failure({
-            std::string(composition::kErrorRuntimeShutdown),
-            std::string(contracts::kScopeWorld),
-            "default simulation composition is stopped",
-        });
+        return substrate::Status::failure(composition::runtime_error(
+            composition::kErrorRuntimeShutdown, std::string(contracts::kScopeWorld),
+            "default simulation composition is stopped"));
     }
     std::lock_guard lock(impl_->lifecycle_mutex);
     auto status = impl_->runtime.rebuild_scope(contracts::CompositionScope::world, barrier);
@@ -747,13 +737,11 @@ DefaultSimulationComposition::rebuild_world(std::string_view barrier) {
     }
     if (!impl_->refresh_handles()) {
         impl_->runtime.stop();
-        return composition::CompositionStatus::failure({
-            std::string(composition::kErrorServiceUnavailable),
-            std::string(contracts::kScopeWorld),
-            "rebuilt default composition did not expose every required root service",
-        });
+        return substrate::Status::failure(composition::runtime_error(
+            composition::kErrorServiceUnavailable, std::string(contracts::kScopeWorld),
+            "rebuilt default composition did not expose every required root service"));
     }
-    return composition::CompositionStatus::success();
+    return substrate::Status::success();
 }
 
 void DefaultSimulationComposition::stop() noexcept {
@@ -767,7 +755,7 @@ DefaultSimulationCompositionResult build_default_simulation_composition_impl(
     SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
     SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
     std::string_view fail_effect_provider,
-    const std::vector<std::shared_ptr<composition::IProviderFactory>>
+    const std::vector<std::shared_ptr<composition::RuntimeFactory>>
         &additional_provider_factories) {
     const std::string resolved_json(resolved_manifest_json);
     auto parsed = composition::parse_resolved_composition_json(resolved_json);
@@ -778,14 +766,14 @@ DefaultSimulationCompositionResult build_default_simulation_composition_impl(
     if (!graph_admission) {
         return DefaultSimulationCompositionResult::failure(graph_admission.error());
     }
-    composition::ProviderCatalog catalog;
+    substrate::FactoryCatalog catalog;
     auto catalog_status = register_default_factories(catalog, kernel, world, missile_tuning, rng,
                                                      fail_effect_provider, graph_admission.value(),
                                                      additional_provider_factories);
     if (!catalog_status) {
         return DefaultSimulationCompositionResult::failure(catalog_status.error());
     }
-    auto realized = composition::CompositionKernel::realize(std::move(parsed).value(), catalog);
+    auto realized = composition::realize_runtime_composition(std::move(parsed).value(), catalog);
     if (!realized) {
         return DefaultSimulationCompositionResult::failure(realized.error());
     }
@@ -793,22 +781,21 @@ DefaultSimulationCompositionResult build_default_simulation_composition_impl(
     auto impl = std::make_unique<DefaultSimulationComposition::Impl>(std::move(realized).value());
     if (!impl->refresh_handles()) {
         impl->runtime.stop();
-        return DefaultSimulationCompositionResult::failure({
-            std::string(composition::kErrorServiceUnavailable),
-            "builtin.default_compatibility",
-            "realized default composition did not expose every required root service",
-        });
+        return DefaultSimulationCompositionResult::failure(composition::runtime_error(
+            composition::kErrorServiceUnavailable, "builtin.default_compatibility",
+            "realized default composition did not expose every required root service"));
     }
     return DefaultSimulationCompositionResult::success(
         std::unique_ptr<DefaultSimulationComposition>(
             new DefaultSimulationComposition(std::move(impl))));
 }
 
-DefaultSimulationCompositionResult build_default_simulation_composition(
-    SimulationKernel &kernel, flecs::world &world, MissileTuning &missile_tuning,
-    SimulationKernelRngStream &rng, std::string_view resolved_manifest_json,
-    const std::vector<std::shared_ptr<composition::IProviderFactory>>
-        &additional_provider_factories) {
+DefaultSimulationCompositionResult
+build_default_simulation_composition(SimulationKernel &kernel, flecs::world &world,
+                                     MissileTuning &missile_tuning, SimulationKernelRngStream &rng,
+                                     std::string_view resolved_manifest_json,
+                                     const std::vector<std::shared_ptr<composition::RuntimeFactory>>
+                                         &additional_provider_factories) {
     return build_default_simulation_composition_impl(kernel, world, missile_tuning, rng,
                                                      resolved_manifest_json, {},
                                                      additional_provider_factories);
@@ -830,12 +817,11 @@ std::string mechanism_reference_resolved_manifest_json() {
     return resolved_json;
 }
 
-composition::CompositionResult<contracts::BuiltinExecutionProfile>
+substrate::Result<contracts::BuiltinExecutionProfile>
 admit_simulation_composition_profile(std::string_view resolved_manifest_json) {
     auto parsed = composition::parse_resolved_composition_json(resolved_manifest_json);
     if (!parsed) {
-        return composition::CompositionResult<contracts::BuiltinExecutionProfile>::failure(
-            parsed.error());
+        return substrate::Result<contracts::BuiltinExecutionProfile>::failure(parsed.error());
     }
     return admit_executable_profile(parsed.value());
 }
