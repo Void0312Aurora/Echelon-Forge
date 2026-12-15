@@ -13,7 +13,7 @@ _RED_SCRIPTED_AGENT_ALIASES = frozenset({"red_scripted_agent", "red_scripted_bas
 def _resolve_scripted_target_id(loader: Any, scripted_cfg: dict[str, Any], blue_id: int) -> int:
     try:
         target_id = int(scripted_cfg.get("target_id", 0))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         target_id = 0
     if target_id > 0:
         return target_id
@@ -103,7 +103,7 @@ class ScriptedOpponentRuntime:
                 continue
             try:
                 report = controller.step(current_time=float(sim_time))
-            except Exception as exc:
+            except Exception as exc:  # Boundary rationale (#430): isolate external scripted opponent fault and surface it in reports
                 report = {
                     "active": False,
                     "mode": "error",

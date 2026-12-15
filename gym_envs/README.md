@@ -35,6 +35,25 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 - Adding more isomorphic env scripts for a single experiment instead of reusing the existing loader/runtime subdomains.
 - Further growing single-file monster modules; prefer the existing split subpackages.
 
+## Defensive Boundary Policy (Two-Gate Rule)
+
+Boundary handling in `gym_envs/` follows a strict two-gate discipline (tracked under `#430`):
+
+1. **Ingress gate (scenario & input boundaries):** Validate scenario payloads, randomization overrides, and command/config fields explicitly at load/ingress boundaries (`python/scenario/compiler/`, `scenario_loader/loading.py`, `python/coercion.py`). Narrow exception handlers to expected conversion/lookup errors (such as `(TypeError, ValueError, OverflowError)` or specific boundary exceptions) instead of broad `except Exception:` blocks that silently swallow programming bugs.
+2. **Egress gate (`NanGuard` before sanitization):** Evaluate `finite_state_valid` / `NanGuard` strictly against raw kernel truth and raw `InstrumentState` fields (`scenario_loader/step_evaluation.py`) **before** any observation projection, clipping, or `nan_to_num` sanitization runs. Sanitization must never mask non-finite simulation state as a healthy step.
+
+### Intentionally Retained `except Exception` Boundaries in `gym_envs/`
+
+All remaining broad `except Exception` sites in `gym_envs/` are non-swallowing (re-raising, aggregating, or surfacing fault reports) or best-effort teardown hooks:
+
+| Location | Classification | Rationale |
+| --- | --- | --- |
+| `scenario_loader/behavior_runtime/scripted_opponents.py` | Fault-reporting isolation | Isolates external scripted opponent `step()` errors and records `mode="error"` + error detail in `scripted_opponent_reports`. |
+| `scenario_loader/reward_runtime/objectives.py` | Non-swallowing wrapper | Immediately re-raises `_objective_shaping_binding_error(exc) from exc` to preserve binding diagnostic context. |
+| `scenario_loader/runtime_state.py` | Non-swallowing aggregator | Collects every cache-rederivation failure across state-transfer replacement and raises an aggregated `RuntimeError`. |
+| `leader_env_parts/execution_runtime/policy_runtime.py` | Best-effort teardown | Closes heterogeneous user/RL execution policy runtimes during `close_execution_runtime()`. |
+| `leader_env_parts/runtime_facade.py` | Best-effort teardown | Invokes `super().close()` during Gymnasium environment shutdown. |
+
 ## Subdirectory Conventions
 
 - [universal_env_parts/](universal_env_parts)

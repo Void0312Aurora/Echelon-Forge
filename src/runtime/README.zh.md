@@ -58,3 +58,21 @@
 ## 迁移备注
 
 新增主线能力应先形成 facade request/result，再由 Python 或其他接口层绑定。不要让外部调用者继续扩大对 `WorldBatchRuntime` 或 `SimulationKernel` 的直接依赖。
+
+## WorldBatchRuntime 故障隔离边界（#429）
+
+- **批量入口保持 fail-closed 事务围栏**：任一 world 进入不健康状态后，维护中的批量入口（`step_batch`、`step_worlds`、批量命令/观测查询、`composition_diagnostics` 等）保持 fail-closed，绝不隐式继续部分批次。
+- **显式单 world 检查、隔离步进与定点恢复**：调用方可通过 `world_healthy(i)` / `world_failure_reason(i)` 检查受影响 world，通过 `step_world_isolated(i)` 显式推进健康兄弟 world，并通过 `reset_world(i, seed)` 单独重置故障 world（当所有 world 恢复且无全局调度故障时恢复整批健康状态）。
+- **并发故障确定性归并**：多线程 worker 步进异常先写入各自独立的 per-world 槽位，待全部 worker 线程 join 后在调用线程按 world 索引升序串行归并；除全局调度错误外，`batch_failure_reason()` 确定性选取最小索引故障 world。
+- **未完成原生管线宿主重建围栏**：任一 world 存在未完成的 Flecs 回调/原生管线（`has_unfinished_native_pipeline()`）时，`reset_world()` 与 `reset_batch()` 均 fail-closed（`batch_requires_host_recreate() == true`），必须重建宿主进程。
+
+## 兼容壳日落清单（#429）
+
+当前仍在追踪分阶段退场的运行时兼容壳如下：
+
+| 兼容面 | 文件落点 | 维护中替代接口 | 退场门槛 |
+| --- | --- | --- | --- |
+| 视觉观测 Facade 兼容层 | `src/runtime/compatibility/runtime_facade_visual_observation.*` | 维护中的 Facade packet / GPU 视觉渲染管线 | 所有仅 Facade 视觉消费者迁出兼容渲染后退场 |
+| 视觉绑定场景兼容类型 | `src/core/engine/world_batch_visual_binding_compatibility_*` | 基于候选 ID 的场景收集入口 | 移除已废弃的 `environment` 裸指针字段及裸世界逃生口 |
+| 任务/命令兼容壳转换 | `src/runtime/contracts/*_compatibility_shell_*`（`mission_command`、`task_order`、`leader_intent`、`pilot_report`） | 维护中的批量契约（`*_maintained_batch_contract`） | Python 与遗留绑定测试不再直接调用 shell 转换钩子后退场 |
+| 冻结默认兼容清单块 | `src/runtime/contracts/composition/default_compatibility_manifest.v1.generated.h` | 按域模块清单（`system_contribution_registry`，#392） | 仅保留供认证发布/Cordis 资格基线校验，不再为新开发域继续膨胀 |

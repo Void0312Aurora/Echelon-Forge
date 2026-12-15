@@ -57,7 +57,7 @@ def _apply_naval_screen_runtime_state(loader, *, truth=None) -> None:
     ):
         try:
             setattr(task, attr, value)
-        except Exception:
+        except (AttributeError, TypeError, ValueError):
             pass
     mission_cmd["target_heading"] = float(result["target_heading_deg"])
     mission_cmd["target_speed"] = float(result["target_speed_mps"])
@@ -69,19 +69,13 @@ def sync_kernel_mission_command(loader) -> None:
         return
     if not loader_owned_runtime_view(loader).supports("set_mission_command") or not hasattr(ef_py, "MissionCommand"):
         return
-    try:
-        _apply_naval_screen_runtime_state(loader)
-    except Exception:
-        pass
-    try:
-        # Deferred: `build_kernel_mission_command` stays python.rl-resident (profile dispatch).
-        from python.rl.tasking.bridge import build_kernel_mission_command
+    _apply_naval_screen_runtime_state(loader)
+    # Deferred: `build_kernel_mission_command` stays python.rl-resident (profile dispatch).
+    from python.rl.tasking.bridge import build_kernel_mission_command
 
-        cmd = build_kernel_mission_command(loader)
-        _apply_dynamic_naval_screen_command_overrides(loader, cmd)
-        sync_loader_mission_command(loader, cmd)
-    except Exception:
-        pass
+    cmd = build_kernel_mission_command(loader)
+    _apply_dynamic_naval_screen_command_overrides(loader, cmd)
+    sync_loader_mission_command(loader, cmd)
 
 
 def hierarchical_command_chain_active(loader) -> bool:
@@ -104,10 +98,7 @@ def sync_kernel_command_chain(loader) -> None:
         return
     if not hierarchical_command_chain_active(loader):
         return
-    try:
-        ensure_command_chain_owner(loader)._leader_phase_manager.sync_to_kernel(loader)
-    except Exception:
-        pass
+    ensure_command_chain_owner(loader)._leader_phase_manager.sync_to_kernel(loader)
 
 
 def reset_command_chain(loader, *, initial_truth=None, initial_inst=None, sync_to_kernel: bool = True) -> None:
@@ -148,15 +139,13 @@ def update_command_chain(loader, sim_time: float, *, truth=None, inst=None, sync
     )
     _apply_naval_screen_runtime_state(loader, truth=truth)
     if sync_to_kernel:
-        try:
+        if loader_owned_runtime_view(loader).supports("set_mission_command") and hasattr(ef_py, "MissionCommand"):
             # Deferred: `build_kernel_mission_command` stays python.rl-resident (profile dispatch).
             from python.rl.tasking.bridge import build_kernel_mission_command
 
             cmd = build_kernel_mission_command(loader)
             _apply_dynamic_naval_screen_command_overrides(loader, cmd)
             sync_loader_mission_command(loader, cmd)
-        except Exception:
-            pass
         sync_kernel_command_chain(loader)
 
 

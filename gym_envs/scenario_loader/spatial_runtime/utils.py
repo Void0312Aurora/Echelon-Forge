@@ -49,7 +49,7 @@ def get_ils_observation(loader, x_m: float, y_m: float, alt_m: float, runway_id:
         return np.zeros((4,), dtype=np.float32)
     try:
         threshold_crossing_height_m = max(0.0, float(cmd_view.float_field("threshold_crossing_height_m", 0.0)))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         threshold_crossing_height_m = 0.0
     selected_runway_id = declared_runway_id(loader) if runway_id is None else int(runway_id)
     ils = loader._spatial_geometry.query_ils(
@@ -82,13 +82,13 @@ def instrument_scalar(inst, attr_name: str, index: int | None = None, default: f
         value = float(getattr(inst, attr_name))
         if math.isfinite(value):
             return value
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         pass
     if index is not None:
         try:
             value = float(inst[index])
             if math.isfinite(value):
                 return value
-        except Exception:
+        except (IndexError, KeyError, TypeError, ValueError, OverflowError):
             pass
     return float(default)

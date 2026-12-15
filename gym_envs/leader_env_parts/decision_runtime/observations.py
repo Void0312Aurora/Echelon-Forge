@@ -72,7 +72,7 @@ def build_observation(env: Any) -> dict[str, np.ndarray]:
             runway_heading_err = wrap_deg(
                 float(getattr(inst, "heading", 0.0)) - float(beacon.get("heading", 0.0))
             )
-    except Exception:
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
         runway_heading_err = 0.0
 
     ownship = np.asarray(
