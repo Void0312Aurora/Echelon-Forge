@@ -79,7 +79,7 @@ a parent graph.
 The first proof should use two primitive adapters and one stateful adapter in a
 qualification lane. It must include one compatible edge, one unit/frame or
 schema mismatch, one forbidden cycle, one child fault, and one recursive
-composite. Existing `builtin.default_compatibility` behavior and facade/Cordis
+composite. Existing `builtin.default_compatibility` behavior and facade/Runtime producer
 parity remain unchanged.
 
 ## Alternatives rejected
@@ -132,7 +132,7 @@ vocabulary or an executable dispatcher.
 
 ## Ownership and retention audit (#292)
 
-The Cordis admitted catalog lock owns descriptor admission: `descriptor_id`,
+The Runtime admitted catalog lock owns descriptor admission: `descriptor_id`,
 `owner_id`, category authorities, capabilities, implementation/version,
 provenance and trust decision. Its `lock_id`, `lock_version`, contract/schema
 versions, request/authority bindings, canonical bytes and `lock_sha256` remain
@@ -145,7 +145,7 @@ the vocabulary nor the qualification projection replaces either native owner.
 | Qualification type and every field | Semantic owner and retention decision |
 | --- | --- |
 | `MechanismSchemaVocabulary.vocabulary_id`, `version` | Owner-supplied compiler namespace/revision; retain because these identify port evidence independently of catalog lock and implementation versions. |
-| `MechanismSchemaVocabulary.entries` (`schema`, `owner_ref`) | Explicit owner declarations for port labels and implementation references; retain. `owner_ref` is not a Cordis admission or trust decision. `schema_names` is a derived membership view. |
+| `MechanismSchemaVocabulary.entries` (`schema`, `owner_ref`) | Explicit owner declarations for port labels and implementation references; retain. `owner_ref` is not a Runtime admission or trust decision. `schema_names` is a derived membership view. |
 | `MechanismSchemaVocabulary.identity_digest` | Derived frontend qualification evidence; retain its existing payload and bytes, without applying it to native canonicalization. |
 | `MechanismSchemaVocabularyRegistry.registry_id`, `version`, `vocabularies` | Compiler input view selecting explicit owner vocabularies, **not a separately persisted artifact or catalog lock**. Retain source identities/revisions, sorted by vocabulary ID. `vocabulary_id` is a compiler interface alias for `registry_id`. |
 | `MechanismSchemaVocabularyRegistry.entries`, `schema_names`, `identity_digest` | Derive the merged membership from source vocabularies, without a stored shadow entry tuple. Shared schema names require identical owners; conflicting owners fail at construction. Preserve the existing serialized `entries` view and digest for compatibility. |

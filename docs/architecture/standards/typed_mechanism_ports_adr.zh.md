@@ -36,7 +36,7 @@ schema 必须在发布前拒绝。vocabulary 是不可变且带版本的资格�
 节点导出类型化公共端口及状态/效果契约后，才能作为父图中的节点重新验证。
 
 首个证明应放在资格验证路径，包含兼容连接、单位/坐标系或 schema 冲突、禁止环、子机制故障和
-递归组合；不得改变 `builtin.default_compatibility` 或 facade/Cordis 的既有行为。
+递归组合；不得改变 `builtin.default_compatibility` 或 facade/Runtime producer 的既有行为。
 
 最小语义表为：端口边检查物理单位和坐标系；每秒值由有状态 owner 模型积分，每 tick 值必须显式
 标记；采样/新鲜度属于端口契约；状态写入只在 owner 的 publication/commit barrier 后可见；延迟
@@ -61,7 +61,7 @@ schema 才会合并，owner 冲突会 fail closed。该 registry 只是显式 ow
 
 ## 所有权与保留审计（#292）
 
-Cordis admitted catalog lock 负责 descriptor 的准入、`owner_id`、category authority、capability、
+Runtime admitted catalog lock 负责 descriptor 的准入、`owner_id`、category authority、capability、
 实现及版本、来源与信任决定；其 lock 身份、版本、canonical bytes 与摘要仍由现有 native
 composition 契约负责。它不定义 Air 试点的细粒度端口 schema、单位、坐标系或采样语义。
 `StageNodeManifest` 负责 stage 的 packet 名称、状态分片及发布策略；packet 名称也不能代替类型化
@@ -69,13 +69,13 @@ composition 契约负责。它不定义 Air 试点的细粒度端口 schema、�
 
 | 类型与字段 | 所有权与保留决定 |
 | --- | --- |
-| `MechanismSchemaVocabulary.vocabulary_id`、`version`、`entries`（`schema`、`owner_ref`） | owner 提供的编译输入；保留独立命名空间、版本和 schema 所有权。`schema_names` 与 `identity_digest` 为派生视图；`owner_ref` 不表示 Cordis 已准入或信任该实现。 |
+| `MechanismSchemaVocabulary.vocabulary_id`、`version`、`entries`（`schema`、`owner_ref`） | owner 提供的编译输入；保留独立命名空间、版本和 schema 所有权。`schema_names` 与 `identity_digest` 为派生视图；`owner_ref` 不表示 Runtime 已准入或信任该实现。 |
 | `MechanismSchemaVocabularyRegistry.registry_id`、`version`、`vocabularies` | 编译器输入视图，**不是单独持久化的产物或 catalog lock**。`vocabulary_id` 是 `registry_id` 的接口别名。 |
 | Registry 的 `entries`、`schema_names`、`identity_digest` | 从排序后的 owner vocabulary 派生，移除单独存储的 merged entries。相同 owner 的重复 schema 合并，冲突在构造时拒绝；序列化内容和摘要保持兼容。 |
 | `NativeStageContractProjection.node_id`、`authored_node` | 保留 authored 节点绑定及端口、时钟、状态、实现、capability、backend、clock policy 证据；parameters 由图摘要绑定。 |
 | `NativeStageContractProjection.owner_contract` | 保留与源对象分离且冻结的 native 快照，禁止由 Python authored ports 推导 native manifest。 |
 | `stage_node_id`、`owner_module`、`identity_digest` | 从冻结的 owner contract 与现有绑定 payload 派生，移除独立存储；保留原有序列化别名及摘要字节。 |
-| `StageManifestQualificationProjection.graph_identity_digest`、`manifest_registry_digest` | 分别保留 authored 图身份与按图节点顺序绑定的 manifest 快照摘要。后者不是完整 runtime registry 或 Cordis lock 的摘要。 |
+| `StageManifestQualificationProjection.graph_identity_digest`、`manifest_registry_digest` | 分别保留 authored 图身份与按图节点顺序绑定的 manifest 快照摘要。后者不是完整 runtime registry 或 Runtime catalog lock 的摘要。 |
 | `node_contracts`、`edge_bindings`、`identity_digest`、`qualification_only`、`executable` | 保留 owner 绑定、含延迟窗口及状态 owner 的边、组合资格身份与显式不可执行标记。它们不授予 scheduler 准入权。 |
 
 owner 快照保留 `node_id`、`semantic_stage`、`owner_module`、`input_packets`、`output_packets`、

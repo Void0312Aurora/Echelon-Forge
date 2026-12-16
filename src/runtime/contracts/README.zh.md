@@ -18,9 +18,11 @@ contract 尚未维护。
 `composition/resolved_simulation_composition.v1.schema.json` 定义 host-neutral composition
 value contract。它们命名 version、scope、service、provider/system contribution、backend
 request、evidence policy 与 stable validation error；不构造 provider、不持有 scope resource、
-不解析 Cordis object，也不注册 Flecs system。Executable schema source 与 canonical fixture
-位于 `tools/maintenance/simulation_composition_contract.py` 和
-`tests/architecture/composition/fixtures/`。
+不解析 host producer object，也不注册 Flecs system。Executable schema source 与 canonical fixture
+位于 [`python/simulation/composition/manifest.py`](../../../python/simulation/composition/manifest.py) 和
+`tests/architecture/composition/fixtures/`。Runtime artifact graph CLI
+[`runtime_composition_artifacts.py`](../../../tools/maintenance/runtime_composition_artifacts.py)
+统筹生成与精确字节 freshness 检查。
 
 只读原生 composition 实现位于 `composition/`，归 `ef_runtime_composition_contracts`
 目标：closed DTO ingestion、独立于 factory 的 value validation、Runtime 自有规范配置/
@@ -29,6 +31,8 @@ identity、projection 与 evidence。真实 kernel declaration 和 explicit bind
 该目标消费 kernel core 与可选结构 JSON reader（backend 私有），不依赖 lifecycle adapter、
 engine 或 provider publisher。authority 直接消费这些只读合同。它与前述只含 public identity
 的 `ef_runtime_contracts` 不同；Runtime factory/session 适配留在 `runtime/composition`。
+Authority 生产准入与显式测试 qualification 分离，Python 语义 owner 是
+[authority.py](../../../python/runtime_contracts/authority.py)；qualification 适配不能作为生产准入。
 
 ## 允许
 

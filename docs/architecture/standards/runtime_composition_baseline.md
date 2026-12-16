@@ -25,14 +25,14 @@ Related authority:
 The maintained baseline is the repository-owned `builtin.default_compatibility`
 profile on the `cpu_exact.reference` backend, retaining its frozen 94 component,
 37 resolved-system and 3 kernel-system contributions. Experiment intent is lowered by
-the repository Cordis producer, joined to owner admission, emitted as canonical
+the repository stdlib Python Runtime producer, joined to owner admission, emitted as canonical
 requested/resolved artifacts, revalidated by native C++, and executed only by
 the native runtime. Python is an admitted caller of that native runtime; it is
 not a second simulation owner.
 
 The bounded RFC #458 implementation adds an explicitly selected
 `builtin.mechanism_reference.v1` reference profile (currently 101/43/3), not a
-replacement maintained default or broader Cordis production admission. Its exact
+replacement maintained default or broader production admission. Its exact
 generated closed plan reuses the same native owners and backend; see the
 [native reference implementation record](../work/issues/rfc458_native_reference_implementation.md).
 The `2026-12-07` `p3d` checkpoint records fresh direct native/binding verification
@@ -48,9 +48,10 @@ Node host, external plugin distribution and state-complete replay remain held.
 The maintained direction is singular:
 
 1. The Experiment Face owns experiment intent.
-2. `@echelon-forge/cordis-runtime` owns the admitted high-level default-profile
-   lowering and repository package/provenance layer.
-3. Category owners admit descriptors into the versioned catalog lock. Cordis
+2. [`python/simulation/composition/`](../../../python/simulation/composition/) owns
+   the admitted high-level default-profile lowering and repository package,
+   provenance and contract value semantics.
+3. Category owners admit descriptors into the versioned catalog lock. The producer
    cannot invent or privately admit model, system, backend, domain, evidence,
    or security implementations.
 4. The requested and resolved low-level manifests are the producer/native
@@ -64,7 +65,7 @@ The maintained direction is singular:
    also delegates to these same functions after exact native owner admission; it
    adds neither a service builder nor a system/implementation registry.
 6. `SimulationKernel::step` and the native stage/runtime owners remain the only
-   deterministic execution authority. Cordis and bindings never execute a
+   deterministic execution authority. The producer and bindings never execute a
    semantic stage callback.
 
 ## Construction And Compatibility Rules
@@ -107,8 +108,10 @@ The maintained direction is singular:
 ## Graph, Lifecycle, And Evidence Rules
 
 - Owner-derived contribution registries and the admitted catalog lock own
-  component/system/provider membership; file discovery and Cordis package
-  discovery do not grant admission.
+  component/system/provider membership; file or package discovery does not grant
+  admission. The Engine [declaration rows](../../../src/core/engine/system_contribution_registry_rows.inc)
+  supply both actual native registration and generated Python structural
+  metadata, while native admission remains independent.
 - Realization is deterministic, transactional, generation-checked, and
   reverse-disposed. Failed construction cannot publish partial services.
 - Truth-affecting rebuild is allowed only at its declared barrier and is closed
@@ -144,6 +147,23 @@ implicitly accepted by future use of the word "plugin" or "Cordis."
 
 ## Current Verification And Historical Evidence
 
+The maintained stdlib CLI is [runtime_composition_artifacts.py](../../../tools/maintenance/runtime_composition_artifacts.py).
+From the repository root, `python -S -B -m tools.maintenance.runtime_composition_artifacts generate`
+refreshes the dependency-ordered checked-in graph; use `check` to verify exact
+product bytes and the actual package handoff, or `produce` with an explicit
+package descriptor and output directory for the ten-file native handoff. See the
+[maintenance instructions](../../../tools/maintenance/README.md). The first
+seven interchange artifacts retain their existing contract bytes/values; the
+three package provenance/diagnostics/producer-metadata outputs identify the
+actual Python sources/interpreter and use `dependency_lock: null`, not npm
+provenance. The production Node/Cordis package is retired; the independent
+Node authority oracle remains test-only, and native Authority qualification
+cannot replace production admission. Serialized historical host tokens and
+fixture values remain unchanged where required by existing contracts.
+
+These implementation locations do not by themselves establish K4 acceptance or
+new production admission; see the open [migration TODO](../../reference/architecture/composition_migration.md).
+
 The aggregate host-parity and migration-closure generators retired in #356.
 Their former Windows measurements, budget, semantic reference, and sealed closure
 remain byte-for-byte in Git history at commit
@@ -165,7 +185,7 @@ report records the existing repeatability workload and measured costs; it does
 not claim a newly measured Python/native aggregate or a budget verdict.
 
 Changes to this baseline require the relevant owner, current producer-generated
-composition evidence, Cordis/native vertical conformance, focused native/Python
+composition evidence, Runtime producer/native vertical conformance, focused native/Python
 tests, and documentation/link validation.
 
 ## RFC #458: Entity-level mechanism composition (bounded implementation checkpoint)
@@ -174,7 +194,7 @@ tests, and documentation/link validation.
 entity-level heterogeneous mechanism selection as the target architecture. This
 section retains the migration direction and records the bounded reference
 exception above. It does not activate a broader production profile, retune
-existing algorithms, cut over the unit database, or extend Cordis profile admission.
+existing algorithms, cut over the unit database, or extend production profile admission.
 Bounded P3-P6 engineering delivery is complete on fresh direct verification and
 recorded cost evidence, not issue closure. The
 [bilingual implementation/evidence record](../work/issues/rfc458_native_reference_implementation.md)
@@ -190,7 +210,7 @@ broader production admission remains a separate owner decision.
   scope without a concrete resource-lifetime requirement.
 - Resolve and bind before publication. Native owners validate implementation,
   parameter, dependency and backend compatibility; the requested/resolved
-  identity must bind actual selections and dependencies. Cordis cannot admit
+  identity must bind actual selections and dependencies. The producer cannot admit
   descriptors on behalf of their owners.
 - Keep the native runtime and realized Flecs topology authoritative. Preserve
   frozen default-profile evidence and generation/rollback rules; no replacement

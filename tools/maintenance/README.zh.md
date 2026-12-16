@@ -9,6 +9,29 @@
 - **[cmo_env_validate_rl.py](cmo_env_validate_rl.py)** — 共享 RL 依赖导入检查（`ef_py`、`gymnasium`、`stable_baselines3`、`torch`）。
 - **[isolate_repro_workspace.sh](isolate_repro_workspace.sh)** — 隔离实验/数据集目录以便最小化复现。
 - **[dto_schema/](dto_schema/)** 与 **[experiment_matrix/](experiment_matrix/)** — C++ DTO Schema 解析与实验矩阵生成辅助工具。
-- `generate_runtime_authority_vectors.py`、`generate_launch_decision_fixtures.py`、`runtime_*_contract.py`、`simulation_composition_contract.py`、`runtime_run_receipt.py` — 现行运行时组合与权威向量契约脚本。
+- [`runtime_composition_artifacts.py`](runtime_composition_artifacts.py) — 唯一按依赖顺序维护 Runtime composition 产物图及显式纯标准库 producer CLI。
+  语义 owner 在 [`python/simulation/composition/`](../../python/simulation/composition/) 与
+  [`python/runtime_contracts/`](../../python/runtime_contracts/)；CLI 负责仓库读取、产物发布和精确 freshness 检查。
+- `generate_runtime_authority_vectors.py`、`generate_launch_decision_fixtures.py` — 独立测试 vector／fixture 生成，不作为其他生产准入路径或第二个 Runtime 产物图。
+
+## Runtime Composition 产物
+
+在仓库根目录运行：
+
+```sh
+python -S -B -m tools.maintenance.runtime_composition_artifacts generate
+python -S -B -m tools.maintenance.runtime_composition_artifacts check
+python -S -B -m tools.maintenance.runtime_composition_artifacts produce \
+  --package python/simulation/composition/packages/default-compatibility.package.json \
+  --out /tmp/runtime-handoff
+```
+
+`generate` 按依赖顺序刷新仓库产物（含 Engine 元数据、schema、fixture、生成 header 和 raw pin）。
+`check` 检查精确字节并编译实际 package handoff。
+`produce` 读取显式选择的 descriptor、依赖和 raw artifact pin，验证后将十文件交换产物发布到指定目录。
+可用 `--resource-root`、`--repo-root` 指定输入根，路径必须受根目录约束。
+不要求 site 依赖、Node、npm 或原生构建；原生独立准入 handoff。
+只读 `check` 适用于 CI，`generate` 是维护中的产物图 writer。
+独立 JS 与原生 qualification 仍为单独测试，不作为生产 producer／admission 路径。
 
 完整构建与 CI 验证流程见[测试与 CI 指南](../../docs/guides/engineering/testing_and_ci.md)。

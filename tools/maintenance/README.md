@@ -9,13 +9,38 @@
 - **[cmo_env_validate_rl.py](cmo_env_validate_rl.py)** — Shared RL stack import probe (`ef_py`, `gymnasium`, `stable_baselines3`, `torch`).
 - **[isolate_repro_workspace.sh](isolate_repro_workspace.sh)** — Moves selected experiment/dataset directories aside for minimal repro runs.
 - **[dto_schema/](dto_schema/)** & **[experiment_matrix/](experiment_matrix/)** — C++ DTO schema parser/freshness helpers and experiment matrix generators.
-- `generate_runtime_authority_vectors.py`, `generate_launch_decision_fixtures.py`, `runtime_*_contract.py`, `simulation_composition_contract.py`, `runtime_run_receipt.py` — Maintained composition & authority contract helpers.
-- [generate_runtime_authority_contracts.py](generate_runtime_authority_contracts.py)
-  — Emit both Authority schemas and native owner/field metadata from the pure
-  [Runtime declarations](../../python/runtime_contracts/authority_specifications.py);
-  `--check` verifies exact checked-in output. Generic v2 encoding now lives in
-  [composition identity](../../python/composition/identity.py), while the existing
-  semantic Authority/RunReceipt helpers retain their independent owner checks.
+- [`runtime_composition_artifacts.py`](runtime_composition_artifacts.py) — Single
+  dependency-ordered Runtime composition artifact graph and explicit stdlib
+  producer CLI. Semantic owners are
+  [`python/simulation/composition/`](../../python/simulation/composition/) and
+  [`python/runtime_contracts/`](../../python/runtime_contracts/); the CLI owns
+  repository reads, output publication and exact freshness checks.
+- `generate_runtime_authority_vectors.py`, `generate_launch_decision_fixtures.py`
+  — Independent test vector / fixture generation, not alternative production
+  admission or a second Runtime artifact graph.
+
+## Runtime Composition Artifacts
+
+Run from the repository root:
+
+```sh
+python -S -B -m tools.maintenance.runtime_composition_artifacts generate
+python -S -B -m tools.maintenance.runtime_composition_artifacts check
+python -S -B -m tools.maintenance.runtime_composition_artifacts produce \
+  --package python/simulation/composition/packages/default-compatibility.package.json \
+  --out /tmp/runtime-handoff
+```
+
+`generate` refreshes the ordered repository graph (including Engine metadata,
+schemas, fixtures, generated headers and raw pins), and `check` verifies exact
+bytes and compiles the actual package handoff. `produce` reads the explicitly
+selected descriptor, dependencies and raw artifact pins, then publishes the
+validated ten-file interchange to the specified output directory. Optional
+`--resource-root` and `--repo-root` select input roots; use confined paths.
+It requires no site dependencies, Node, npm, or native build. Native code still
+independently admits the handoff. The read-only check is suitable for CI;
+`generate` is the maintained graph writer. Independent JS and native
+qualification remain separate tests, not production producer/admission paths.
 
 ## Quick Usage
 

@@ -45,7 +45,7 @@ ef_py + python/scenario/{compiler,runtime}
 - `composition/`
   - 仅依赖标准库的快照、声明元数据/owner 序号、精确引用绑定、有限依赖排序、两个固定复制域的 overlay、existing-only 路径和命名身份编码机制。领域准入、callable 存储、profile 选择及执行仍归各 owner；现有可变 host 注册表只共用私有键机制。
 - `runtime_contracts/`
-  - 纯标准库 Authority kind/domain/media/writer 与不可变字段声明，生成受版本控制的 schema 和 native 元数据；这是声明所有权，不宣称所有语义验证器已迁出 tools。
+  - 纯标准库 Authority 和 RunReceipt 语义验证、命名身份／framing、kind/domain/media/writer 与不可变字段声明，生成受版本控制的 schema 和 native 元数据。显式 qualification 适配与生产准入分离；Experiment 拥有 input-lock 文档。
 - `content/`
   - 平台蓝图、能力包与单元挂载底板辅助模块。
 - `mechanisms/`
@@ -54,6 +54,7 @@ ef_py + python/scenario/{compiler,runtime}
   - 跨领域共享的 stdlib-first 指令、任务下达、决策运行时与故障域协议层。
 - `simulation/`
   - Provider 协议/选择、`facade_batch`、Air/Joint 脚本场景与重放，以及显式加载的 RL `world_batch` Provider。
+  - [`simulation/composition/`](simulation/composition/) 拥有纯标准库 Runtime manifest、request/catalog lock、profile、plan、evidence、package/provenance 及 producer。Native 独立准入并执行 handoff；[artifact graph CLI](../tools/maintenance/runtime_composition_artifacts.py) 负责仓库 I/O，而非领域准入。
 - `scenario/`
   - 打包后的场景编译与运行时主实现，按 `compiler/` 与 `runtime/` 子域维护（另含 `environment_substrate/` 与 `force_package*`）。
 - `rl/`

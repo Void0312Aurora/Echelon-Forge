@@ -66,6 +66,25 @@ Owner: `architecture/composition`
 - 结构相似或 helper 复用不授予新 authority、trust、plugin、reader population 或正常
   Force/CSG 执行能力。具体范围冲突交回维护者作有界裁决，不隐式加入例外。
 
+## Runtime 切换实装入口
+
+当前 Runtime 实装将语义 owner 迁入
+[`python/simulation/composition/`](../../../python/simulation/composition/) 与
+[`python/runtime_contracts/`](../../../python/runtime_contracts/)。
+Experiment 的 [InputLock owner](../../../python/experiment/resolved_input_lock.py)
+保留原 binding reader 职责；Native 注册展开同一份
+[Engine 声明行](../../../src/core/engine/system_contribution_registry_rows.inc)，并由其生成 Python 结构元数据。
+唯一 [artifact graph CLI](../../../tools/maintenance/runtime_composition_artifacts.py)
+提供 `generate`、`check` 与显式路径的 `produce` 命令；
+[producer](../../../python/simulation/composition/producer.py) 用纯标准库 handoff 至独立原生验证。
+生产 Cordis package 已退役，[独立 JS oracle](../../../tests/composition/authority_oracle.test.mjs)
+仅留测试域。[原生 Authority 生产测试](../../../src/tests/test_runtime_authority_production.cpp)
+与[独立 qualification 测试](../../../src/tests/test_runtime_authority_contract.cpp)
+不授予额外准入。
+
+此处仅记录实装入口，不代表验收裁决。等待真实执行、安装后消费者验证与独立审查，
+现有勾选与原证据检查点保持不变。
+
 ## 剩余实施与消费者 TODO——16 个单元
 
 ### Runtime 合同与 producer
@@ -77,7 +96,7 @@ Owner: `architecture/composition`
   完成条件：实际 imports/callers、schema/generation、native joins、package exports 与文档
   全部切换，旧 generic 实现退役。
 - [ ] **InputLock、RunReceipt 与剩余命名编码 profile。**
-  保留 [binding reader](../../../python/rl/runtime/resolved_input_lock_binding.py) 的实际
+  保留原 binding reader（现位于 [InputLock owner](../../../python/experiment/resolved_input_lock.py)）的实际
   支持职责，区分 Experiment 文档所有权与 Runtime receipt 所有权。收拢匹配的
   code-point／finite encoder 和 receipt 字段声明，不把文件序列化切成 v2 payload hash。
   完成条件：精确旧 file/digest 事实、joined/unjoined lock、artifact/completion/corruption/
@@ -88,8 +107,8 @@ Owner: `architecture/composition`
   重复成员表。保留真实函数、拓扑、顺序与领域 owner 映射；以实际 registry 观测和
   default/reference 产物等价验收，而非只比数量。
 - [ ] **中立 stdlib Runtime producer 与显式 CLI。**
-  依赖前述合同／元数据切换，接管
-  [当前 producer](../../../packages/cordis-runtime/src/producer.mjs) 的 descriptor、raw pin、
+  依赖前述合同／元数据切换，由
+  [Runtime producer](../../../python/simulation/composition/producer.py) 接管 descriptor、raw pin、
   provenance、scalar overlay、lowering、六输入 join、generation、文件输出与 native handoff。
   按既定处置保持前七项产物 bytes／逻辑；后三项 producer-specific 合同明确变更，记录真实
   Python source/interpreter 与 `dependency_lock: null`，不伪造 npm 事实。验收含真实 CLI、
@@ -97,7 +116,7 @@ Owner: `architecture/composition`
 - [ ] **生产 Cordis 完整退役。**
   替代 producer 可用后，同步 root/glob-subpath SDK、CLI、npm dependency/lock、raw-pin
   graph、生成 header、native handoff、CMake/CTest 名称、包装、CI 与 EN/ZH 文档，再删除
-  [生产 package](../../../packages/cordis-runtime/README.md) 及重复 producer。
+  原生产 Cordis package 及重复 producer。
   有价值的 dependency-free JS 验证仅留测试域。legacy-authority 生产适配在真实 caller
   切换后退役，独立有用的 qualification／负向 fixture 保留。
 

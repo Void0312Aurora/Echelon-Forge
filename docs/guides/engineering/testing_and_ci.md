@@ -66,9 +66,14 @@ install or production-JavaScript import). Outside CI, absent Node skips only the
 three oracle gates, not the literal Python cases; set
 `EF_REQUIRE_NODE_IDENTITY_ORACLE=1` for a required oracle. The native integer
 writer is the explicit safe-integer/UTF-16 subset, not a full floating renderer.
-Authority declaration outputs are refreshed with
-`python -B -m tools.maintenance.generate_runtime_authority_contracts` and checked
-with its `--check` option; native configure never invokes that generator.
+Authority declaration outputs, native Engine structural metadata, composition
+schemas/fixtures/headers, receipt schema and package raw pins are refreshed by
+`python -S -B -m tools.maintenance.runtime_composition_artifacts generate` and
+verified using the same CLI with `check`. It validates the actual ten-file
+producer handoff without site dependencies. Native configure never invokes the
+generator. The independent test-only Node Authority oracle is
+`node --test tests/composition/authority_oracle.test.mjs`; no npm production
+package or install is needed.
 
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
 corrected branch with `scope=windows-qualification`. This runs the existing
@@ -112,6 +117,13 @@ Do not use
 before marker filtering. Mixed modules need function markers; directories do not
 confer a test category or CI status. Manual audits remain separate review work.
 
+The Runtime conformance CTest is `runtime_composition_conformance` (target
+`ef_runtime_composition_conformance_test`). The independent production-only
+Authority case, `runtime_authority_contract_production` (target
+`ef_runtime_authority_production_test`), is built by the Authority test target.
+`runtime_authority_contract` retains explicit qualification coverage; it is not
+the production authority adapter or an alternate admission path.
+
 Actual configured CTest labels are checked by
 `tests/architecture/build_system/test_ctest_lane_labels.py`. Engineering audits
 review the actual workflow, configured inventory, and execution evidence; report
@@ -133,7 +145,11 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-workshop --target ef_core ef_py ef_test \
   ef_kernel_test ef_kernel_json_test \
   ef_environment_terrain_point_test ef_runtime_contracts_compile_test \
-  ef_runtime_authority_contract_test --parallel 2
+  ef_runtime_authority_contract_test ef_runtime_composition_conformance_test --parallel 2
+
+# Source-only artifact graph and independent JS qualification oracle
+python -S -B -m tools.maintenance.runtime_composition_artifacts check
+node --test tests/composition/authority_oracle.test.mjs
 
 # Native C++ tests
 ctest --test-dir build-workshop -L fast --output-on-failure --no-tests=error
@@ -170,13 +186,22 @@ cmake -S . -B build-windows-qualification -A x64 `
 cmake --build build-windows-qualification --config Release --parallel 2 `
   --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
   ef_kernel_test ef_kernel_json_test `
-  ef_composition_evidence_test ef_cordis_runtime_conformance_test `
+  ef_composition_evidence_test ef_runtime_composition_conformance_test `
   ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
   ef_py ef_test ef_native_system_fault_probe
+
+# Check the actual Runtime artifact graph and independent oracle.
+& $python -S -B -m tools.maintenance.runtime_composition_artifacts check
+node --test tests/composition/authority_oracle.test.mjs
 
 # Inspect the configured selection, then actually execute it.
 ctest --test-dir build-windows-qualification -C Release -L qualification --show-only=json-v1
 ctest --test-dir build-windows-qualification -C Release -L qualification --output-on-failure --no-tests=error
+
+# Actual stdlib producer → native conformance (not inferred from fixtures).
+$env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path
+& $python -m pytest -q --confcutdir=tests/architecture `
+  tests/architecture/composition/test_runtime_producer_vertical_slice.py
 
 # Independent native-fault qualification, not implied by CTest success.
 $env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path

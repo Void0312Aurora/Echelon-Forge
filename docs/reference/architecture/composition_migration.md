@@ -81,6 +81,28 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
   follows from structural compatibility or helper reuse. Concrete scope conflicts
   return for a scoped maintainer decision, not an implicit exception.
 
+## Runtime cutover implementation entry points
+
+The current Runtime implementation places semantic owners in
+[`python/simulation/composition/`](../../../python/simulation/composition/) and
+[`python/runtime_contracts/`](../../../python/runtime_contracts/).
+Experiment's [InputLock owner](../../../python/experiment/resolved_input_lock.py)
+retains the binding-reader roles, and native registration expands the same
+[Engine declaration rows](../../../src/core/engine/system_contribution_registry_rows.inc)
+that generate Python structural metadata.
+The single [artifact graph CLI](../../../tools/maintenance/runtime_composition_artifacts.py)
+provides `generate`, `check`, and explicitly addressed `produce` commands. The
+[producer](../../../python/simulation/composition/producer.py) performs the
+stdlib-only handoff to independent native admission. The production
+Cordis package is retired; the [independent JS oracle](../../../tests/composition/authority_oracle.test.mjs)
+is test-only. The [native production Authority test](../../../src/tests/test_runtime_authority_production.cpp)
+and [separate qualification test](../../../src/tests/test_runtime_authority_contract.cpp)
+do not grant additional admission.
+
+These locations are implementation pointers, not an acceptance decision.
+The checkboxes and existing evidence checkpoint below remain unchanged pending
+actual execution, installed-consumer verification and review.
+
 ## Remaining implementation and consumer TODO — 16 units
 
 ### Runtime contracts and producer
@@ -94,7 +116,7 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
   Done when real imports/callers, schemas/generation, native joins, package exports
   and docs use the new owner, and superseded generic bodies are removed.
 - [ ] **InputLock, RunReceipt and remaining named encoding profiles.**
-  Preserve the [binding reader](../../../python/rl/runtime/resolved_input_lock_binding.py)'s
+  Preserve the former binding reader's (now in the [InputLock owner](../../../python/experiment/resolved_input_lock.py))
   actual supported roles while separating Experiment document ownership from
   Runtime receipt ownership. Consolidate matching code-point/finite encoders and
   receipt field declarations; do not replace receipt-file serialization with v2
@@ -110,8 +132,8 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
 - [ ] **Neutral stdlib Runtime producer and explicit CLI.**
   Depends on the contract/metadata cutovers above. Transfer descriptor resolution,
   raw pins, provenance, scalar overlays, lowering, six-input plan joins, generation
-  and filesystem/native handoff from the
-  [current producer](../../../packages/cordis-runtime/src/producer.mjs).
+  and filesystem/native handoff to the
+  [Runtime producer](../../../python/simulation/composition/producer.py).
   Preserve the first seven retained outputs byte/logically as selected; revise
   the last three producer-specific contracts explicitly with real Python source/
   interpreter provenance and `dependency_lock: null`, not invented npm facts.
@@ -120,7 +142,7 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
   Follows the replacement producer. Migrate root and glob-subpath SDK consumers,
   CLI, npm dependency/lock, raw-pin graph, generated headers, native handoff,
   CMake/CTest names, package rules, CI and EN/ZH docs, then remove the
-  [production package](../../../packages/cordis-runtime/README.md) and redundant
+  former production Cordis package and redundant
   producer. Keep useful dependency-free JS verification in the test domain only.
   Retire obsolete legacy-authority production adaptation after its real callers
   move, while retaining meaningful qualification and negative fixtures.

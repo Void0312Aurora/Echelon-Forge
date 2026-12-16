@@ -1,0 +1,32 @@
+# Runtime composition owner
+
+This dependency-light, stdlib-only value layer owns the maintained Runtime
+composition contracts, not native execution. It is separate from generic
+[`python/composition/`](../../composition/), whose reusable mechanics carry no
+domain admission, and from [Authority and RunReceipt](../../runtime_contracts/).
+
+| Owner | Responsibility |
+| --- | --- |
+| [manifest.py](manifest.py) | Requested and resolved low-level manifests and direct Runtime v1 semantics |
+| [projection.py](projection.py) | Runtime request, authority registry and admitted catalog lock |
+| [profile.py](profile.py) | Profile selection and typed projection |
+| [plan.py](plan.py) | Closed execution plan and six-input joins |
+| [evidence.py](evidence.py) | Runtime composition evidence |
+| [registry_metadata.py](registry_metadata.py) | Immutable Engine-owned structural metadata derived from [native declaration rows](../../../src/core/engine/system_contribution_registry_rows.inc) |
+| [package.py](package.py) | Descriptor, raw pins, profile bundle and overlays; package resolution |
+| [package_provenance.py](package_provenance.py) | Actual Python producer source/interpreter provenance and diagnostics |
+| [producer.py](producer.py) | Owner-validated ten-file handoff |
+| [artifacts.py](artifacts.py) | Dependency-ordered pure owner products |
+
+The production producer is Python rather than the former Node/Cordis package.
+The shipped package descriptor and owner resources live in `packages/`,
+`profiles/`, `overlays/` and `contracts/`. Native owners independently reparse,
+validate, materialize and execute only admitted profiles. Existing interchange
+artifact identities and serialized historical host tokens do not gain a new
+meaning from this migration. No new backend, trust, plugin or execution owner
+is admitted.
+
+Use the [central artifact graph CLI](../../../tools/maintenance/README.md) for
+`generate`, `check` and explicit `produce`. Owner modules perform value operations,
+not repository publication. Independent test-only Node oracles and native
+Authority qualification remain distinct from production.

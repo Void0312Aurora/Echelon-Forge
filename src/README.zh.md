@@ -98,8 +98,8 @@ include root，也不反向包含这些领域组。Runtime 保留领域契约及
 `ef_runtime_composition_adapter`。`include/echelon_forge/runtime_contracts/` 与
 `src/runtime/contracts/public/` 编译进 `ef_runtime_contracts`，
 `src/runtime/contracts/authority/` 编译进 `ef_runtime_authority_contracts`，
-`runtime/facade/` 编译进 `ef_facade` / `ef_facade_backend`（同级
-`packages/cordis-runtime/` 承载 Cordis 生产端包）。Authority 仅链接只读 composition
+`runtime/facade/` 编译进 `ef_facade` / `ef_facade_backend`（纯标准库 producer 位于
+[`python/simulation/composition/`](../python/simulation/composition/)）。Authority 仅链接只读 composition
 目标，两条原生生产宿主路径均采用 adapter；原混合 `ef_composition` 目标已退役。
 `CMakeLists.txt` 中的源码按显式目标边界分组：
 
