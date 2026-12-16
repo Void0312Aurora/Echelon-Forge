@@ -1,0 +1,1648 @@
+{
+  "scope": "supplemental evidence only; never a waiver, formal K4 closure or general lifetime guarantee",
+  "maintainer_decision": "Keep both exact limitations pending evidence and decision; run actual final hosted CI; no merge or K5",
+  "fresh_prerequisite_build": {
+    "actions": 225,
+    "exit": 0,
+    "compiler_and_config_comparison": {
+      "prerequisite": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "EF_BUILD_DIAGNOSTICS_BINDINGS": "ON",
+        "EF_PRODUCTION_FACADE_ONLY": "OFF",
+        "EF_ENABLE_COMPILER_CACHE": "OFF",
+        "EF_FETCHCONTENT_REVALIDATE_PINS": "ON",
+        "BUILD_TESTING": "ON",
+        "compiler_version": "14.2.0"
+      },
+      "current": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "EF_BUILD_DIAGNOSTICS_BINDINGS": "ON",
+        "EF_PRODUCTION_FACADE_ONLY": "OFF",
+        "EF_ENABLE_COMPILER_CACHE": "OFF",
+        "EF_FETCHCONTENT_REVALIDATE_PINS": "ON",
+        "BUILD_TESTING": "ON",
+        "compiler_version": "14.2.0"
+      }
+    },
+    "dependency_pins": {
+      "doctest": "1da23a3e8119ec5cce4f9388e91b065e20bf06f5",
+      "nlohmann_json": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "flecs": "eeb9eaa64243536c5d5c19279c9c305a52d0b9b3",
+      "spdlog": "7c02e204c92545f869e2f04edaab1f19fe8b19fd",
+      "nanobind": "80a30c8efb093b14f0e744bc7f6a9ef34beb3f7f"
+    },
+    "build_log_sha256": "8499871272400ea991a537752bd7831406046db7909b6f923a0e09b2d30f7874",
+    "configure_log_sha256": "b717e45b46959dfb6bd1f8d6adb362e39d05ad78873a8da26ca390e08e8c326b"
+  },
+  "dynamic_reimport_and_optional_pilot": {
+    "prerequisite": {
+      "head": "4c671f13779b5edd8e204ddbe5d0d292d70f3038",
+      "ef_py_sha256": "1906df83bd42361843c5371035880345d1d77124c073fec202eeb98b75836d71",
+      "ef_py_diagnostics_sha256": "34000c1e368e0d4a7feee5b807e996338d7c8c88a8f968892a44dbefd14f1581",
+      "controls": {
+        "normal": {
+          "exit": 0,
+          "leak_counts": {},
+          "same_module": "True",
+          "same_exported_type": "True",
+          "sha256": "03d2fa316bffb5b33a9d4f5c9913b13eb303ca1586dd661421b199a5de26241a"
+        },
+        "pop-reimport": {
+          "exit": 0,
+          "leak_counts": {
+            "instances": 244,
+            "types": 256,
+            "functions": 5673
+          },
+          "same_module": "False",
+          "same_exported_type": "True",
+          "sha256": "014027166f64b03f56ae59475ee86def16285096587ca0af9ec7a54188d40028"
+        }
+      },
+      "optional_pilot": {
+        "exit": 0,
+        "xml_sha256": "7adc65c00ae63a92db27279ee12166867cdf3c0ef00dfa7706bace583a3eec42",
+        "records": [
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_named_spawn_rejects_duplicate_before_world_mutation",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_candidate_and_sibling_export_agent_observation_packets",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_invalid_batch_does_not_apply_earlier_valid_action_or_advance",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_pilot_can_persist_selected_numeric_exports",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_pilot_observation_refs_require_explicit_facade_provider",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_protocol_binds_actions_entities_evaluator_and_provenance",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[191]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[19]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[83]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_restore_resolves_logical_entity_and_applies_controls_to_imported_aircraft",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[191]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[19]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[83]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_runtime_session_consumes_real_native_kernel_sibling",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          }
+        ]
+      }
+    },
+    "current": {
+      "head": "3314431adfdba91d42eeedea30d5e30042575e2c",
+      "ef_py_sha256": "dcb05ae36957d6b67ccfdbf665a2b8319676a3b3d38146c73c246894481b14e1",
+      "ef_py_diagnostics_sha256": "256c647c631fc5c017f4b323f9a6a4dfe2cb5ce90cd53a4d1dc374d8a5d05268",
+      "controls": {
+        "normal": {
+          "exit": 0,
+          "leak_counts": {},
+          "same_module": "True",
+          "same_exported_type": "True",
+          "sha256": "48a763118f5eb1a96db39ff1d4abadd3296f1141b7bd623b595f6427ac1be57f"
+        },
+        "pop-reimport": {
+          "exit": 0,
+          "leak_counts": {
+            "instances": 244,
+            "types": 256,
+            "functions": 5673
+          },
+          "same_module": "False",
+          "same_exported_type": "True",
+          "sha256": "4cfd6087a79438276e52971a6e62285e2db186e0bedfc4fe55a2071dd98accb1"
+        }
+      },
+      "optional_pilot": {
+        "exit": 0,
+        "xml_sha256": "f31aa56be447088d09533059788adc3549bce52ecfc84ef122480178389e17ac",
+        "records": [
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_named_spawn_rejects_duplicate_before_world_mutation",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_candidate_and_sibling_export_agent_observation_packets",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_invalid_batch_does_not_apply_earlier_valid_action_or_advance",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_pilot_can_persist_selected_numeric_exports",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_native_pilot_observation_refs_require_explicit_facade_provider",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_protocol_binds_actions_entities_evaluator_and_provenance",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[191]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[19]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[83]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_native_pilot",
+            "name": "test_restore_resolves_logical_entity_and_applies_controls_to_imported_aircraft",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[191]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[19]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[83]",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          },
+          {
+            "classname": "tests.experiment.test_runtime_candidate",
+            "name": "test_runtime_session_consumes_real_native_kernel_sibling",
+            "outcome": "skipped",
+            "message": "could not import 'ef_runtime_candidate_py': No module named 'ef_runtime_candidate_py'"
+          }
+        ]
+      }
+    },
+    "same_exact_14_identity_outcome_reason": true,
+    "same_normal_and_forced_reimport_counts": true,
+    "unchanged_binding_bootstrap_pilot_and_trigger_sources": true,
+    "notes": "Direct matched process control uses actual separate baseline/current ef_py modules; diagnostics builds both enabled. Current source is documentation-only above previously built exact implementation. No domain operation needed for import-only probe. No dynamic generalized leak guarantee."
+  },
+  "optional_module_build_export": {
+    "absent_in_configured_ninja_targets_both": true,
+    "absent_in_prior_current_wheel": true,
+    "original_current_wheel_sha256": "ebcf225c9988611f867f698a2a9fadf413d38fa09521b0f384993ccd5e227423",
+    "frozen_scope_pointer": "migration-ledger.json#/rows/102 (session/branch contracts); source import is not established runnable evidence",
+    "boundary": "No new native binding was authorized; all 14 remain unpassed and maintainer disposition pending."
+  },
+  "adjacent_tests": {
+    "prerequisite": {
+      "passed": 114,
+      "skipped": 14,
+      "identities": [
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_ancestry_is_part_of_identity",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_intervention_must_be_sorted_unique_and_named[intervention0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_intervention_must_be_sorted_unique_and_named[intervention1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_intervention_must_be_sorted_unique_and_named[intervention2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_match_the_authority_canonical_json_profile",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value4]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value5]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value6]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_child_branch_must_start_from_a_snapshot_at_or_after_its_parent",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_child_branch_requires_parent_and_intervention",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_content_digest_is_domain_separated",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_contract_import_has_no_runtime_bootstrap_side_effects",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_every_contract_round_trips_through_its_payload",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_from_payload_rejects_unknown_missing_and_mistyped_fields",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_root_branch_cannot_carry_parent_or_intervention",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_evidence_labels_never_claim_runtime_authority",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides4]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides5]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides6]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides7]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides8]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_identity_covers_every_state_component",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_admits_maintained_inputs_or_explicitly_no_policy_observation",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides4]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides5]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides6]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_unencodable_text_fails_at_construction",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_is_immutable_and_evaluator_is_explicit",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_named_spawn_rejects_duplicate_before_world_mutation",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_candidate_and_sibling_export_agent_observation_packets",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_invalid_batch_does_not_apply_earlier_valid_action_or_advance",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_pilot_can_persist_selected_numeric_exports",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_pilot_observation_refs_require_explicit_facade_provider",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_protocol_binds_actions_entities_evaluator_and_provenance",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[191]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[19]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[83]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_restore_resolves_logical_entity_and_applies_controls_to_imported_aircraft",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_branch_returns_match_the_toy_rollout_model",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_fork_requires_a_snapshot_recorded_on_the_parent_branch",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_forked_branch_does_not_mutate_parent_or_sibling",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_identical_inputs_reproduce_identical_traces",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_intervention_is_applied_to_the_first_branch_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_manifest_round_trips_and_marks_toy_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_restore_reproduces_the_continuation_exactly",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_seed_is_bound_into_every_snapshot_component",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_session_identity_names_the_reference_backend_and_toy_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_snapshot_refs_carry_no_state_payload",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_snapshot_step_tracks_the_world_step_exactly",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_step_rejects_a_world_reward_count_that_differs_from_the_agents",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_step_rejects_policy_inputs_outside_maintained_provenance",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_step_rejects_unknown_agents_actions_and_branches",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_terminated_branch_cannot_step_further",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[False]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[True]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_backend_rejection_with_unchanged_native_facts_remains_retryable",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_fails_closed_for_fork_and_restore",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_records_agent_observation_refs_per_branch_without_inference",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_backend_step_identity_drift",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_incomplete_actions_and_rewards",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_invalid_provenance_before_backend_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_partial_or_identity_drifting_native_branch_backends",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_session_records_authoritative_identity_and_manifest",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_uses_native_sibling_branch_and_preserves_parent_head",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_checkpoint_identity_drift_does_not_publish_a_restore_source",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_config_digest_rejects_float_profile_values",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_divergent_replay_is_discarded_and_saved_checkpoint_remains_usable",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_failed_observation_capture_poisons_the_branch_instead_of_retrying",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_historical_and_descendant_forks_use_their_own_native_handles",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_identical_backend_inputs_produce_identical_manifest_identity",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_invalid_poststep_packet_does_not_append_partial_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_native_wrapper_reports_only_capabilities_exposed_by_the_native_producer",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_packet_mutation_does_not_rewrite_captured_replay_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_partial_checkpoint_seam_remains_disabled",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[191]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[19]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[83]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[event_cursor]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[rng_digest]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[state_digest]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[terminated]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[False]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[True]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_uses_relative_endpoints_for_nonzero_branch_origin",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_restore_rejects_unsaved_foreign_and_wrong_branch_snapshots_without_allocating",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_runtime_session_consumes_real_native_kernel_sibling",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_saved_checkpoint_restores_after_parent_termination_and_replays_without_rewriting",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_accepts_an_exact_owner_seed_including_zero[0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_accepts_an_exact_owner_seed_including_zero[19]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_poisoned_if_owner_reports_different_seed_after_native_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[-1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[18446744073709551616]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[20]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[None]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[True]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_state_only_backend_does_not_claim_observation_replay",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_step_rejects_native_state_changed_outside_the_session",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_terminal_result_rejects_following_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_malformed_stale_duplicate_and_unsupported_inputs_fail_closed",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_request_and_result_identity_provenance_is_bound",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_result_contract_rejects_tampered_digest_before_publication",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_single_step_setup_request_result_contract",
+          "outcome": "pass"
+        }
+      ],
+      "xml_sha256": "087b4e154ed0e1733cba436005da75bf7a8af629dd6ac7d75c7f7a5cd3620524"
+    },
+    "current": {
+      "passed": 117,
+      "skipped": 14,
+      "identities": [
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_ancestry_is_part_of_identity",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_intervention_must_be_sorted_unique_and_named[intervention0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_intervention_must_be_sorted_unique_and_named[intervention1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_branch_intervention_must_be_sorted_unique_and_named[intervention2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_and_experiment_framing_match_fixed_vectors[value0-{\"A\":-9007199254740991,\"z\":[3,{\"a\":true,\"\\xe9\":null}],\"\\u4e2d\":\"x\"}-881382dba136dd71e2d8693451e86b92b64b5cd67058afc8927c5a9f960ce397]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_and_experiment_framing_match_fixed_vectors[value1-{\"\\U00010000\":2,\"\\ue000\":[{\"\\U0001f600\":0,\"\\uffef\":null}],\"\\uffff\":1}-08750ff4f770b5ef353abc7371d99808b9ff2fa31521ee90dcf0ecb15a4c18e8]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value4]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value5]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_canonical_bytes_reject_values_outside_the_float_free_profile[value6]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_child_branch_must_start_from_a_snapshot_at_or_after_its_parent",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_child_branch_requires_parent_and_intervention",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_content_digest_is_domain_separated",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_contract_import_has_no_runtime_bootstrap_side_effects",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_decision_window_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_every_contract_round_trips_through_its_payload",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_existing_session_and_snapshot_digest_fixtures",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_from_payload_rejects_unknown_missing_and_mistyped_fields",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_root_branch_cannot_carry_parent_or_intervention",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_evidence_labels_never_claim_runtime_authority",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides4]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides5]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides6]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides7]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_session_spec_fails_closed[overrides8]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_identity_covers_every_state_component",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_snapshot_ref_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_admits_maintained_inputs_or_explicitly_no_policy_observation",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides4]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides5]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_transition_fails_closed[overrides6]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_experiment_contracts",
+          "name": "test_unencodable_text_fails_at_construction",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_is_immutable_and_evaluator_is_explicit",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values3]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_named_spawn_rejects_duplicate_before_world_mutation",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_candidate_and_sibling_export_agent_observation_packets",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_invalid_batch_does_not_apply_earlier_valid_action_or_advance",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_pilot_can_persist_selected_numeric_exports",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_native_pilot_observation_refs_require_explicit_facade_provider",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_protocol_binds_actions_entities_evaluator_and_provenance",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[191]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[19]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_real_controls_change_motion_and_scores_with_isolated_verified_replays[83]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_native_pilot",
+          "name": "test_restore_resolves_logical_entity_and_applies_controls_to_imported_aircraft",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_branch_returns_match_the_toy_rollout_model",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_fork_requires_a_snapshot_recorded_on_the_parent_branch",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_forked_branch_does_not_mutate_parent_or_sibling",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_identical_fork_rejects_before_replacing_live_branch_record",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_identical_inputs_reproduce_identical_traces",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_intervention_is_applied_to_the_first_branch_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_manifest_round_trips_and_marks_toy_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_restore_reproduces_the_continuation_exactly",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_seed_is_bound_into_every_snapshot_component",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_session_identity_names_the_reference_backend_and_toy_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_snapshot_refs_carry_no_state_payload",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_snapshot_step_tracks_the_world_step_exactly",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_step_rejects_a_world_reward_count_that_differs_from_the_agents",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_step_rejects_policy_inputs_outside_maintained_provenance",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_step_rejects_unknown_agents_actions_and_branches",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_reference_session",
+          "name": "test_terminated_branch_cannot_step_further",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[False]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[True]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_backend_rejection_with_unchanged_native_facts_remains_retryable",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_fails_closed_for_fork_and_restore",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_records_agent_observation_refs_per_branch_without_inference",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_backend_step_identity_drift",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_incomplete_actions_and_rewards",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_invalid_provenance_before_backend_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_rejects_partial_or_identity_drifting_native_branch_backends",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_session_records_authoritative_identity_and_manifest",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_candidate_uses_native_sibling_branch_and_preserves_parent_head",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_checkpoint_identity_drift_does_not_publish_a_restore_source",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_config_digest_rejects_float_profile_values",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_divergent_replay_is_discarded_and_saved_checkpoint_remains_usable",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_failed_observation_capture_poisons_the_branch_instead_of_retrying",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_historical_and_descendant_forks_use_their_own_native_handles",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_identical_backend_inputs_produce_identical_manifest_identity",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_invalid_poststep_packet_does_not_append_partial_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_native_wrapper_reports_only_capabilities_exposed_by_the_native_producer",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_packet_mutation_does_not_rewrite_captured_replay_evidence",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_partial_checkpoint_seam_remains_disabled",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[191]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[19]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[83]",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[event_cursor]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[rng_digest]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[state_digest]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_drift_in_every_native_snapshot_component[terminated]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[False]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[True]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_replay_uses_relative_endpoints_for_nonzero_branch_origin",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_restore_rejects_unsaved_foreign_and_wrong_branch_snapshots_without_allocating",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_runtime_session_consumes_real_native_kernel_sibling",
+          "outcome": "skipped"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_saved_checkpoint_restores_after_parent_termination_and_replays_without_rewriting",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_accepts_an_exact_owner_seed_including_zero[0]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_accepts_an_exact_owner_seed_including_zero[19]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[2]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_poisoned_if_owner_reports_different_seed_after_native_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[-1]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[18446744073709551616]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[20]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[None]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[True]",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_state_only_backend_does_not_claim_observation_replay",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_step_rejects_native_state_changed_outside_the_session",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_candidate",
+          "name": "test_terminal_result_rejects_following_step",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_malformed_stale_duplicate_and_unsupported_inputs_fail_closed",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_request_and_result_identity_provenance_is_bound",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_result_contract_rejects_tampered_digest_before_publication",
+          "outcome": "pass"
+        },
+        {
+          "classname": "tests.experiment.test_runtime_session_adapter",
+          "name": "test_single_step_setup_request_result_contract",
+          "outcome": "pass"
+        }
+      ],
+      "xml_sha256": "26586634f471c53d38c0466e2afd08cb30367d439307452f3197acccb1e2b7bf"
+    },
+    "unchanged_common_node_outcomes": 127,
+    "old_test_superseded": {
+      "classname": "tests.experiment.test_experiment_contracts",
+      "name": "test_canonical_bytes_match_the_authority_canonical_json_profile",
+      "successors": "two literal canonical identity/digest vectors plus existing session and snapshot digest fixtures; actual Experiment owner framing retained"
+    },
+    "new_nodes": [
+      {
+        "classname": "tests.experiment.test_experiment_contracts",
+        "name": "test_canonical_bytes_and_experiment_framing_match_fixed_vectors[value0-{\"A\":-9007199254740991,\"z\":[3,{\"a\":true,\"\\xe9\":null}],\"\\u4e2d\":\"x\"}-881382dba136dd71e2d8693451e86b92b64b5cd67058afc8927c5a9f960ce397]",
+        "outcome": "pass"
+      },
+      {
+        "classname": "tests.experiment.test_experiment_contracts",
+        "name": "test_canonical_bytes_and_experiment_framing_match_fixed_vectors[value1-{\"\\U00010000\":2,\"\\ue000\":[{\"\\U0001f600\":0,\"\\uffef\":null}],\"\\uffff\":1}-08750ff4f770b5ef353abc7371d99808b9ff2fa31521ee90dcf0ecb15a4c18e8]",
+        "outcome": "pass"
+      },
+      {
+        "classname": "tests.experiment.test_experiment_contracts",
+        "name": "test_existing_session_and_snapshot_digest_fixtures",
+        "outcome": "pass"
+      },
+      {
+        "classname": "tests.experiment.test_reference_session",
+        "name": "test_identical_fork_rejects_before_replacing_live_branch_record",
+        "outcome": "pass"
+      }
+    ]
+  },
+  "ci": {
+    "id": 49801133832,
+    "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49801133832",
+    "head_sha": "3314431adfdba91d42eeedea30d5e30042575e2c",
+    "status": "queued",
+    "conclusion": null,
+    "event": "workflow_dispatch",
+    "head_branch": "k4/stack/07-runtime-producer-cutover"
+  },
+  "raw_log_hashes": {
+    "limitation-probes/current-normal.log": "48a763118f5eb1a96db39ff1d4abadd3296f1141b7bd623b595f6427ac1be57f",
+    "limitation-probes/current-optional-pilot.log": "a05116623351318bab46df64494b55e3b1e93c9b72a6039c482fb8ec5daf503d",
+    "limitation-probes/current-optional-pilot.xml": "f31aa56be447088d09533059788adc3549bce52ecfc84ef122480178389e17ac",
+    "limitation-probes/current-pilot-adjacent.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "limitation-probes/current-pilot-adjacent.log": "49ff1ddff4c4f3f6175a2b1e4f9cca6ab47d58a9e335ef1b09a06d8b73f94875",
+    "limitation-probes/current-pilot-adjacent.xml": "26586634f471c53d38c0466e2afd08cb30367d439307452f3197acccb1e2b7bf",
+    "limitation-probes/current-pop-reimport.log": "4cfd6087a79438276e52971a6e62285e2db186e0bedfc4fe55a2071dd98accb1",
+    "limitation-probes/current-result.json": "c8bf69ccdee68c4c1a7e7351ee8814aac0cc2c816a1e45d9b3642c792e9ea8e6",
+    "limitation-probes/prerequisite-normal.log": "03d2fa316bffb5b33a9d4f5c9913b13eb303ca1586dd661421b199a5de26241a",
+    "limitation-probes/prerequisite-optional-pilot.log": "b4cb1a3222d3509a097bf42c990b0f29ec4a6d1dbea0efe505d50282a352f2f8",
+    "limitation-probes/prerequisite-optional-pilot.xml": "7adc65c00ae63a92db27279ee12166867cdf3c0ef00dfa7706bace583a3eec42",
+    "limitation-probes/prerequisite-pilot-adjacent.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "limitation-probes/prerequisite-pilot-adjacent.log": "33bf5d627c59b42aab600417788e35ea719bdddb6b7729002ece9af833d72f1f",
+    "limitation-probes/prerequisite-pilot-adjacent.xml": "087b4e154ed0e1733cba436005da75bf7a8af629dd6ac7d75c7f7a5cd3620524",
+    "limitation-probes/prerequisite-pop-reimport.log": "014027166f64b03f56ae59475ee86def16285096587ca0af9ec7a54188d40028",
+    "limitation-probes/prerequisite-result.json": "ff8833d05f25fd37072f17558d0ba73563678e42b630a3451a9a0b81caedff95"
+  }
+}
