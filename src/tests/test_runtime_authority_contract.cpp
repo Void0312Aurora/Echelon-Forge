@@ -4,7 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include "runtime/contracts/authority/runtime_authority_contract.h"
-#include "tests/runtime_authority_qualification.h"
+#include "runtime/contracts/authority/runtime_authority_qualification.h"
 
 namespace {
 

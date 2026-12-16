@@ -1,6 +1,6 @@
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 #ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
-#include "tests/runtime_authority_qualification.h"
+#include "runtime/contracts/authority/runtime_authority_qualification.h"
 #endif
 
 #include <nlohmann/json.hpp>
