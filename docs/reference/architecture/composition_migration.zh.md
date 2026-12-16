@@ -20,7 +20,7 @@ Owner: `architecture/composition`
 
 **检查点：2026-12-16。** 下列四个实施切片已存在于当前分支，基于已集成 main
 `96a252556e6db67901a4f6d8064106a18ee96bef`；不宣称已合入主线或整个 K4 已验收。
-剩余 **18 个工作单元＝16 个实施／消费者单元＋2 个闭合单元**。这是便于独立审阅的拆分，
+下列 **18 个工作单元＝16 个实施／消费者单元＋2 个闭合单元** 中，五个 K4 实施单元已有本地交付证据。这是便于独立审阅的拆分，
 不是强制 commit／PR 数量；相邻单元可合并以保证 caller 与退役切换原子完成，责任项仍保留。
 
 ## 当前分支已完成
@@ -82,38 +82,54 @@ Experiment 的 [InputLock owner](../../../python/experiment/resolved_input_lock.
 与[独立 qualification 测试](../../../src/tests/test_runtime_authority_contract.cpp)
 不授予额外准入。
 
-此处仅记录实装入口，不代表验收裁决。等待真实执行、安装后消费者验证与独立审查，
-现有勾选与原证据检查点保持不变。
+### K4 本地交付检查点
 
-## 剩余实施与消费者 TODO——16 个单元
+以实际分支基线 `4c671f1` 对重建源码 `ccbc7c7` 进行了本地验证。下列五个 Runtime
+实施单元已有本地实装及验证证据；勾选只表示本地状态，**不代表维护者验收、合入主线或产品发布**。
 
-### Runtime 合同与 producer
+- 真实旧 Cordis 与替代 stdlib CLI 生成十项产物，七项保留产物字节相同，后三项为明确的
+  producer-specific 变更，统一产物图检查 43 项。
+- `bf85e17` 的选定 Python 集成回归 1,323 项通过，无失败或跳过；原有 1,111 项通过节点
+  （含 17 项明确替换）全部保留结果。两项依赖未构建 `ef_test_all` 聚合可执行文件的
+  CTest 清单检查明确排除，不计作通过。
+- 实际原生 CTest：基线 11/11、重建 12/12；`ccbc7c7` 修复静态 include-direction
+  后独立复建 Authority 生产、qualification 与边界检查，3/3 通过。完整 CI 静态选择 139 项
+  通过，无失败或跳过。
+- `ccbc7c7` 的真实 Linux CPython 3.12 生产 wheel：隔离直接原生导入、owned branch/checkpoint、
+  安装后 Runtime owner 产物、evidence、receipt 与原 InputLock 文件/摘要读回通过。
 
-- [ ] **Runtime Python 语义合同所有权——下一片。**
+Windows CI、远端 stack 审核及维护者验收仍待完成；独立 frozen-reader、sdist、K6/K7 与其他
+责任族义务不豁免。保持 #558 开放。下一正常消费者实施为 K5 第一端点，而非继续增加 K4 脚手架。
+
+## 实施与消费者 TODO——16 个追踪单元（11 个待实施）
+
+### Runtime 合同与 producer——K4 本地已验证
+
+- [x] **Runtime Python 语义合同所有权。**
   将 manifest/request/catalog-lock/profile/closed-plan/evidence/Authority 的可导入 owner
   从 [maintenance tools](../../../tools/maintenance/README.md) 迁到对应 Runtime Python
   合同 owner；工具保留 CLI I/O。合并匹配的字段、shape、diagnostic 机制，保持独立语义验证。
   完成条件：实际 imports/callers、schema/generation、native joins、package exports 与文档
   全部切换，旧 generic 实现退役。
-- [ ] **InputLock、RunReceipt 与剩余命名编码 profile。**
+- [x] **InputLock、RunReceipt 与剩余命名编码 profile。**
   保留原 binding reader（现位于 [InputLock owner](../../../python/experiment/resolved_input_lock.py)）的实际
   支持职责，区分 Experiment 文档所有权与 Runtime receipt 所有权。收拢匹配的
   code-point／finite encoder 和 receipt 字段声明，不把文件序列化切成 v2 payload hash。
   完成条件：精确旧 file/digest 事实、joined/unjoined lock、artifact/completion/corruption/
   world-association 负向和安装后读取验证。
-- [ ] **Engine 注册元数据单一来源。**
+- [x] **Engine 注册元数据单一来源。**
   从实际 [registrar](../../../src/core/engine/system_contribution_registry.cpp) 抽出
   engine-owned component/system 声明，同时供 native 注册和 producer 使用；删除 producer
   重复成员表。保留真实函数、拓扑、顺序与领域 owner 映射；以实际 registry 观测和
   default/reference 产物等价验收，而非只比数量。
-- [ ] **中立 stdlib Runtime producer 与显式 CLI。**
+- [x] **中立 stdlib Runtime producer 与显式 CLI。**
   依赖前述合同／元数据切换，由
   [Runtime producer](../../../python/simulation/composition/producer.py) 接管 descriptor、raw pin、
   provenance、scalar overlay、lowering、六输入 join、generation、文件输出与 native handoff。
   按既定处置保持前七项产物 bytes／逻辑；后三项 producer-specific 合同明确变更，记录真实
   Python source/interpreter 与 `dependency_lock: null`，不伪造 npm 事实。验收含真实 CLI、
   malformed pin／overlay／join／cleanup 负向。
-- [ ] **生产 Cordis 完整退役。**
+- [x] **生产 Cordis 完整退役。**
   替代 producer 可用后，同步 root/glob-subpath SDK、CLI、npm dependency/lock、raw-pin
   graph、生成 header、native handoff、CMake/CTest 名称、包装、CI 与 EN/ZH 文档，再删除
   原生产 Cordis package 及重复 producer。
@@ -122,7 +138,7 @@ Experiment 的 [InputLock owner](../../../python/experiment/resolved_input_lock.
 
 ### 正常消费者与邻接机制
 
-- [ ] **Experiment matrix 正常消费者——K5 第一端点。**
+- [ ] **Experiment matrix 正常消费者——K5 第一端点（下一片）。**
   [Air](../../../python/experiment/air_combat_matrix.py) 与
   [cooperative](../../../python/experiment/cooperative_flight_matrix.py) 两套 generator 的
   check/write/manifest 均通过共同声明索引、显式 binder、选定 overlay 解析 owner snapshot。

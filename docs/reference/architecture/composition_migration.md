@@ -25,9 +25,10 @@ acceptance; a pushed branch or passing focused suite is not that acceptance.
 **Checkpoint: 2026-12-16.** The four completed implementation slices below are
 present on this branch above integrated main
 `96a252556e6db67901a4f6d8064106a18ee96bef`. They are not represented as merged
-mainline work or whole-K4 acceptance. The remaining **18 work units** are a
-reviewable planning split: **16 implementation/consumer units and two closure
-units**. They are not a mandated number of commits or PRs. Combine adjacent units
+mainline work or whole-K4 acceptance. The **18 work units** below record the reviewable
+planning split: **16 implementation/consumer units and two closure units**,
+of which five K4 implementation units now have local delivery evidence.
+They are not a mandated number of commits or PRs. Combine adjacent units
 when that keeps a caller/retirement cutover atomic; do not drop their obligations.
 
 ## Completed on this branch
@@ -99,15 +100,38 @@ is test-only. The [native production Authority test](../../../src/tests/test_run
 and [separate qualification test](../../../src/tests/test_runtime_authority_contract.cpp)
 do not grant additional admission.
 
-These locations are implementation pointers, not an acceptance decision.
-The checkboxes and existing evidence checkpoint below remain unchanged pending
-actual execution, installed-consumer verification and review.
+### K4 local delivery checkpoint
 
-## Remaining implementation and consumer TODO — 16 units
+The reconstructed source at `ccbc7c7` was verified locally against actual
+branch baseline `4c671f1`. All five Runtime implementation units below have
+local implementation and verification evidence; the checkboxes record that
+local state, **not maintainer acceptance, merged mainline, or a product release**.
 
-### Runtime contracts and producer
+- Real old Cordis and replacement stdlib CLI: ten files, seven retained
+  artifacts byte-identical and three deliberate producer-specific changes; the
+  shared graph checks 43 maintained products.
+- Selected Python integration at `bf85e17`: 1,323 passed, no failures/skips;
+  1,111 former passing nodes retained (including 17 explicit replacements).
+  Two CTest inventory checks requiring the unbuilt aggregate `ef_test_all`
+  were explicitly deselected in the final selection; they did not pass.
+- Actual native selection: baseline 11/11, reconstructed 12/12;
+  `ccbc7c7` corrected a static include-direction edge and independently
+  rebuilt/ran Authority production, qualification and boundary (3/3).
+  Full CI static selection: 139 passed with no failures/skips.
+- Actual Linux CPython 3.12 production wheel at `ccbc7c7`: isolated direct
+  native import, owned branch/checkpoint, installed Runtime owner products,
+  evidence, receipt and original InputLock file/digest readback passed.
 
-- [ ] **Runtime Python semantic-contract ownership** — **next unit**.
+Windows CI, remote stack review and maintainer acceptance remain open. The
+separate frozen-reader, sdist, K6/K7 and other responsibility-family obligations
+are not waived. Keep #558 open. The next normal-consumer implementation is the
+first K5 endpoint, not further K4 scaffolding.
+
+## Implementation and consumer TODO — 16 tracked units (11 remaining)
+
+### Runtime contracts and producer — K4 locally verified
+
+- [x] **Runtime Python semantic-contract ownership**.
   Move the importable manifest/request/catalog-lock/profile/closed-plan/evidence/
   Authority owners out of
   [maintenance tools](../../../tools/maintenance/README.md) into the appropriate
@@ -115,21 +139,21 @@ actual execution, installed-consumer verification and review.
   shape and diagnostic mechanics without merging independent semantic validators.
   Done when real imports/callers, schemas/generation, native joins, package exports
   and docs use the new owner, and superseded generic bodies are removed.
-- [ ] **InputLock, RunReceipt and remaining named encoding profiles.**
+- [x] **InputLock, RunReceipt and remaining named encoding profiles.**
   Preserve the former binding reader's (now in the [InputLock owner](../../../python/experiment/resolved_input_lock.py))
   actual supported roles while separating Experiment document ownership from
   Runtime receipt ownership. Consolidate matching code-point/finite encoders and
   receipt field declarations; do not replace receipt-file serialization with v2
   payload hashing. Done requires exact old file/digest facts, joined/unjoined lock,
   artifact/completion/corruption/world-association negatives and installed readback.
-- [ ] **Engine-owned registration metadata.**
+- [x] **Engine-owned registration metadata.**
   Extract the component/system declaration rows from the actual
   [registrar](../../../src/core/engine/system_contribution_registry.cpp) into one
   engine-owned declaration source usable by native registration and the producer.
   Remove duplicate producer membership tables; preserve real functions, topology,
   order and domain owner mapping. Done requires actual registry observation and
   default/reference artifact equivalence, not only matching counts.
-- [ ] **Neutral stdlib Runtime producer and explicit CLI.**
+- [x] **Neutral stdlib Runtime producer and explicit CLI.**
   Depends on the contract/metadata cutovers above. Transfer descriptor resolution,
   raw pins, provenance, scalar overlays, lowering, six-input plan joins, generation
   and filesystem/native handoff to the
@@ -138,7 +162,7 @@ actual execution, installed-consumer verification and review.
   the last three producer-specific contracts explicitly with real Python source/
   interpreter provenance and `dependency_lock: null`, not invented npm facts.
   Done includes real CLI execution, malformed-pin/overlay/join/cleanup negatives.
-- [ ] **Complete production Cordis retirement.**
+- [x] **Complete production Cordis retirement.**
   Follows the replacement producer. Migrate root and glob-subpath SDK consumers,
   CLI, npm dependency/lock, raw-pin graph, generated headers, native handoff,
   CMake/CTest names, package rules, CI and EN/ZH docs, then remove the
@@ -149,7 +173,7 @@ actual execution, installed-consumer verification and review.
 
 ### Normal consumers and adjacent mechanics
 
-- [ ] **Experiment matrix normal consumer — first K5 endpoint.**
+- [ ] **Experiment matrix normal consumer — first K5 endpoint (next).**
   Both [Air](../../../python/experiment/air_combat_matrix.py) and
   [cooperative](../../../python/experiment/cooperative_flight_matrix.py) generator
   check/write/manifest actions must resolve shared-bound owner snapshots and use
