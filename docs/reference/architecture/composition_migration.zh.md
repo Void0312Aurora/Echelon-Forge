@@ -1,0 +1,224 @@
+# 组合迁移状态与 TODO
+
+语言：[英文规范页](composition_migration.md) | 简体中文配套
+
+Document kind: `reference`
+Lifecycle: `maintained`
+Canonical: `docs/reference/architecture/composition_migration.md`
+Owner: `architecture/composition`
+
+## 用途与权威
+
+本页是 [#558](https://github.com/Void0312Aurora/Echelon-Forge/issues/558) 组合迁移的现行交接与
+可执行 TODO，不新增架构裁决、例外台账或发布框架，也不表示全部迁移完成。切片实际闭合时，
+同步更新勾选、实现入口与验证边界；Git 历史保留旧状态。
+
+[已接受的范围冻结](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7704666608)
+及 [K3 接受／K4 实施裁决](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7737812420)
+继续有效。132 个责任族、260 项问题决议、56 项保留机制处置及 supplemental 持久化 reader
+责任仍全部适用；不重开 K0–K3。分支推送、局部测试通过不等于迁移验收，#558 继续开放。
+
+**检查点：2026-12-16。** 下列四个实施切片已存在于当前分支，基于已集成 main
+`96a252556e6db67901a4f6d8064106a18ee96bef`；不宣称已合入主线或整个 K4 已验收。
+剩余 **18 个工作单元＝16 个实施／消费者单元＋2 个闭合单元**。这是便于独立审阅的拆分，
+不是强制 commit／PR 数量；相邻单元可合并以保证 caller 与退役切换原子完成，责任项仍保留。
+
+## 当前分支已完成
+
+- [x] **共享值快照与元数据遍历。**
+  [values.py](../../../python/composition/values.py) 用一个私有遍历承载原 JSON、Tasking
+  两个固定策略域；Experiment、Content、Mechanism、Force/CSG、Tasking 实际调用者已迁入。
+  旧 JSON-value 模块、Tasking 重复遍历与偶然导出已退役；opaque leaves、键转换／冲突顺序、
+  tuple 适配与 owner 准入各自保留。
+- [x] **声明／索引／引用与依赖机制。**
+  [声明](../../../python/composition/declarations.py)、
+  [引用](../../../python/composition/references.py)、
+  [图](../../../python/composition/graph.py) 具有独立 native/Python 交集验证。
+  Content family 注册、现有可变注册表键操作和 Runtime authoring 排序已实际使用。
+  binder 落地不等于 Experiment、Scenario 正常消费者已迁移。
+- [x] **固定 overlay 与 existing-only 路径。**
+  [overlay](../../../python/composition/overlay.py) 和
+  [路径](../../../python/composition/paths.py) 已迁移 Contract extends/case patch、
+  Experiment composition、Scenario generation 与 platform 路径调用。JSON 与 dict/deepcopy
+  拷贝策略仍分离；不以递归 overlay 替换 prefab 的 append／occurrence 语义。
+- [x] **命名 v2 身份与 Authority 声明／native 准入。**
+  [Python identity](../../../python/composition/identity.py) 服务真实 Authority、Experiment
+  调用，重复 generic encoder 已退役。
+  [Authority 声明](../../../python/runtime_contracts/authority_specifications.py) 生成两份
+  schema 及实际 native owner／field 表，包含既有第五种 execution-plan selector。
+  可选 [native 整数 writer](../../../native/kernel/src/identity.cpp) 已用于实际 Authority
+  字节比较，具备 UTF-16 排序、递归 safe integer 与 DOM 前 decoded duplicate 检查。
+  include 负向、独立 probe、CI 强制 Node oracle 与文档同步完成；尚不等于完整 Python
+  semantic owner 迁出 tools 或 Cordis 生产退役。
+
+## 后续每片共同保持的边界
+
+- 领域准入、不可变元数据、opaque owner payload 与执行权分离；不新增通用 service/event host
+  或领域行为。
+- Python full v2 是 Unicode scalar／no-NFC／UTF-16／safe-number；Experiment 保留
+  float-free 准入与独立 framing／错误。native Authority 是 integer-token 子域，不是完整
+  binary64 writer。
+- InputLock、receipt-file 的 code-point／finite-Python 编码、Force ASCII-escaped、
+  direct Runtime v1 ASCII／int64／nofloat、outer closed-plan sorted-UTF8 身份继续分离；
+  不静默重封持久化产物。
+- 有意义的独立准入与 oracle 保留；领域 wrapper 不构成重复 generic walker/index/encoder
+  的保留理由。迁移时同步 caller、exports、生成物、包装、CI 与现行文档。
+- 结构相似或 helper 复用不授予新 authority、trust、plugin、reader population 或正常
+  Force/CSG 执行能力。具体范围冲突交回维护者作有界裁决，不隐式加入例外。
+
+## 剩余实施与消费者 TODO——16 个单元
+
+### Runtime 合同与 producer
+
+- [ ] **Runtime Python 语义合同所有权——下一片。**
+  将 manifest/request/catalog-lock/profile/closed-plan/evidence/Authority 的可导入 owner
+  从 [maintenance tools](../../../tools/maintenance/README.md) 迁到对应 Runtime Python
+  合同 owner；工具保留 CLI I/O。合并匹配的字段、shape、diagnostic 机制，保持独立语义验证。
+  完成条件：实际 imports/callers、schema/generation、native joins、package exports 与文档
+  全部切换，旧 generic 实现退役。
+- [ ] **InputLock、RunReceipt 与剩余命名编码 profile。**
+  保留 [binding reader](../../../python/rl/runtime/resolved_input_lock_binding.py) 的实际
+  支持职责，区分 Experiment 文档所有权与 Runtime receipt 所有权。收拢匹配的
+  code-point／finite encoder 和 receipt 字段声明，不把文件序列化切成 v2 payload hash。
+  完成条件：精确旧 file/digest 事实、joined/unjoined lock、artifact/completion/corruption/
+  world-association 负向和安装后读取验证。
+- [ ] **Engine 注册元数据单一来源。**
+  从实际 [registrar](../../../src/core/engine/system_contribution_registry.cpp) 抽出
+  engine-owned component/system 声明，同时供 native 注册和 producer 使用；删除 producer
+  重复成员表。保留真实函数、拓扑、顺序与领域 owner 映射；以实际 registry 观测和
+  default/reference 产物等价验收，而非只比数量。
+- [ ] **中立 stdlib Runtime producer 与显式 CLI。**
+  依赖前述合同／元数据切换，接管
+  [当前 producer](../../../packages/cordis-runtime/src/producer.mjs) 的 descriptor、raw pin、
+  provenance、scalar overlay、lowering、六输入 join、generation、文件输出与 native handoff。
+  按既定处置保持前七项产物 bytes／逻辑；后三项 producer-specific 合同明确变更，记录真实
+  Python source/interpreter 与 `dependency_lock: null`，不伪造 npm 事实。验收含真实 CLI、
+  malformed pin／overlay／join／cleanup 负向。
+- [ ] **生产 Cordis 完整退役。**
+  替代 producer 可用后，同步 root/glob-subpath SDK、CLI、npm dependency/lock、raw-pin
+  graph、生成 header、native handoff、CMake/CTest 名称、包装、CI 与 EN/ZH 文档，再删除
+  [生产 package](../../../packages/cordis-runtime/README.md) 及重复 producer。
+  有价值的 dependency-free JS 验证仅留测试域。legacy-authority 生产适配在真实 caller
+  切换后退役，独立有用的 qualification／负向 fixture 保留。
+
+### 正常消费者与邻接机制
+
+- [ ] **Experiment matrix 正常消费者——K5 第一端点。**
+  [Air](../../../python/experiment/air_combat_matrix.py) 与
+  [cooperative](../../../python/experiment/cooperative_flight_matrix.py) 两套 generator 的
+  check/write/manifest 均通过共同声明索引、显式 binder、选定 overlay 解析 owner snapshot。
+  删除 [三个私有 registry map](../../../python/experiment/definition.py) 与重复 binding。
+  验收全部生成训练 bytes/types、stale/negative controls、mutation/order/config 和正常训练
+  readback；两套 matrix 合计只算 **一个** 正常端点。
+- [ ] **Scenario prefab 正常消费者——K5 第二端点。**
+  迁移 [compiler](../../../python/scenario/compiler/merge.py) 的实质 source/entity/
+  reference/occurrence 机制，不仅迁 hash。保留 lexical path、每 occurrence 读与验证、
+  append 顺序、重复实例、空名字豁免、编译阶段与 freshness。验收真实 airport prefab→
+  ScenarioCompiler→facade/setup，以及 missing/malformed/duplicate/repeated include、
+  mtime/semantic freshness。
+- [ ] **Experiment 邻接结构机制。**
+  完成 [Experiment](../../../python/experiment/) 剩余 branch/trace/projection/stage
+  结构、type-exact comparison 与匹配 Git revision 机制迁移。保留 lineage/state transition、
+  kind-specific framing、owner 错误处理与独立验证。验收实际 caller 和 trace/session/report/
+  replay/export 回归，不用 alias 对 alias 等式或新执行注册表代替。
+- [ ] **Mechanism／Force／CSG 通用索引、引用与 cycle 机制。**
+  迁移 [ports](../../../python/mechanisms/ports.py) 和
+  [Force package](../../../python/scenario/force_package.py) 中匹配机制。
+  共用 selected-edge DFS/cycle facts 时保留 root-reachable 分析和 scoped occurrence；
+  不把 Kahn residual 当 SCC，也不去重重复 child instance。保留 typed port legality、
+  独立 native admission、weak issuing receipt、seal、qualification-only 边界。
+  验收物理/native parity、独立负向和精确产物，不启用生产执行。
+- [ ] **World/content 元数据与 native content preflight。**
+  完成 [content](../../../python/content/) 和
+  [Environment substrate](../../../python/scenario/environment_substrate/) 的 Catalog、
+  Manifest、reference/provenance/projection、blueprint/capability/loadout、native hardpoint
+  immutable preflight 机制。保留各 owner 的 first/last/equal-coalescing、物理约束、
+  false/zero/held、rich attributes 与 seal。K5 两示例不替代这些责任族；验收完整受影响
+  suite 及实际安装后 resource/database 消费。
+- [ ] **Environment finite profile 与 generator 版本切换。**
+  在 [generator](../../../python/scenario/environment_substrate/generator.py) 实装既定
+  finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、
+  六位小数几何、manifest、provenance、projection 与 lock，finite 输入也在比较内。
+  保留历史 v1 bytes/provenance，不同版本明示，不保留无限期旧 producer；验收明确的
+  old/new version 和 fixture 事实。
+- [ ] **Policy v1 reader 结束支持。**
+  同步处理 [registry](../../../python/tasking_contracts/common/decision_registry.py) 的
+  已知消费者、adapter/alias exports、已接受 [Policy 裁决](../../decisions/policy_observation_action_contract_adr.md)
+  及中文配套支持说明，完成后删旧 reader。正常领域 registry 和运行行为保留；未知外部
+  用户不是永久兼容义务。
+
+### Arnis 退役与有界持久化 reader 切换
+
+- [ ] **Arnis 生产工具链退役。**
+  真实消费者切换后，删除 [bootstrap/build/pins/patch/export/CLI 及完整 importer](../../../tools/environment/arnis/README.md)。
+  保留历史输入、来源权利、attribution 与必要证据，不新增 Arnis 输入或宽化集成。
+  generator 与下列三个 owner reader 是独立义务；合并提交时仍须同时完成两套证据。
+- [ ] **Native Environment 冻结资源 reader。**
+  将精确命名的冻结 population 迁至 Environment-owned decoded-data／fixed-resource
+  入口，再删旧 bundle-schema decoder。保留 native interpolation、terrain、LOS、vector/
+  overlay、失败 candidate、原子状态语义。验收原始 bytes/hash/provenance、实际 native
+  parity，以及独立 admission/lineage/checksum 负向。
+- [ ] **Ground 冻结资源 reader 与独立 oracle。**
+  将已支持 fixture map、native probe/env bounds、proxy、curriculum readback 迁到
+  Ground-owned frozen-data 入口。保留原始 raster/overlay、独立预期、quarantine、
+  diagnostic-only 限制；不以生产 helper 等式替换 oracle，不暗示新增维护中 Ground runtime。
+- [ ] **Viz 冻结场景 reader。**
+  实际 Chicago normal profile 转用选定 fixed scene snapshot，删除运行期对退休 tools
+  decoder 的依赖。验收完整 geometry/profile/transport parity、held/source 绑定与原子替换，
+  保留 display-only/no-release 语义；不批准通用 World 格式或把源真值移入展示。
+
+## 剩余闭合 TODO——2 个单元
+
+- [ ] **全树退役、包装与持久化支持闭合——K6。**
+  各实施切换完成后逐项核对所有责任族和 supplemental population 的实际 caller、动态／
+  序列化引用、includes/imports、lazy exports/`__all__`、generated pins、CMake/install、
+  workflow/test selector、EN/ZH 文档，删无实际义务的过渡体。
+  构建并检查真实 wheel **及 sdist**，在仓库外消费，核对支持的资源与退休模块、依赖、SDK
+  消失。full-sdist redistribution 限制继续开放直至解决；wheel 成功不是 sdist 闭合。
+  不引入数字删除配额。
+- [ ] **集成回归、成本与迁移验收——K7。**
+  在最终实施版本上复核 static/shared 两种 native host、fresh standalone core/JSON
+  消费者、K5 两个正常端点、独立语言/profile、安装消费与完整受影响回归。
+  先证语义输出等价再计时；记录 source/toolchain/flags、cold/warm/cache/concurrency、
+  memory、native init/fork/teardown、process/import、build time、binary size。
+  显式 warmup，至少五次独立 warm run，报告 median/range。已披露 12–14% init/fork
+  成本增加须评估，不预设接受。列出 failure、skip、未执行项，取得实际迁移验收。
+
+## 顺序与每片完成规则
+
+下一片先做 **Runtime Python 语义合同所有权**，随后完成 producer 所需的命名 InputLock/
+RunReceipt profile 与 engine metadata；全部 producer 职责转移后再删 Cordis 生产链。
+Experiment、Scenario 是已落地共同层上的两个独立正常消费者。World/Environment/reader
+单元按各自 owner 依赖推进，不自动排到全部 producer 工作之后；K6、K7 收口已完成实施，
+不替代实施证据。
+
+每个 checkbox 必须把真实消费者与旧实现退役共同审阅，明示仍支持的持久化合同或已批准
+版本切换，运行完整受影响 owner 选集及独立负向。比较完整前后 node 身份／结果与 artifact
+bytes，不只比 passed 数。只有实际闭合才同步勾选英文与中文配套；这些是既有范围的执行
+标准，不新增架构审批门。
+
+## 验证检查点与开放基线债务
+
+以下是 **第四片源码已记录的本地执行**，不是本次文档提交的新 CI，也不是全 K4 完成证据。
+此前专用 build/environment 已在留存证据后清理；未来 native 执行重建必要实物，命令见
+[现行测试指南](../../guides/engineering/testing_and_ci.md)。
+
+| 已记录表面 | 实际结果／限制 |
+| --- | --- |
+| Windows/MSVC、WSL/GCC 独立 source probes＋强制 builtin-only Node | 两个平台各 418 个 composition tests 通过，该显式选集无 skip。 |
+| 独立 binary64 oracle | 24,293 distinct bits：12,763 exact bytes、11,525 finite unsafe-integral 排除、5 nonfinite 排除，0 mismatch；有限证据不是全 binary64 证明。 |
+| 五种 Authority＋actual default/reference schema | 69 passed；schema shape 仍弱于 owner 语义／digest 验证。 |
+| native Authority 与 standalone Kernel | Windows/GCC Authority 各 25 cases／713 assertions；GCC core 50 cases、JSON/identity 18 cases；native 仍是整数子域。 |
+| 真实产物与 profile | 57 份 retained/generated byte facts 一致；原档 public Authority／Experiment 编码各 1,526 输入，观测差分 0。 |
+| 扩大 owner 选集 | before 2,340 nodes：2,291 pass／25 skip／14 fail／10 error；after 2,531 nodes：2,481 pass／26 skip／14 fail／10 error。原 2,340 node 身份／结果全保，无新增 failure。 |
+| 扩大选集的缺件 | 6 个 coverage failure 与 10 个 missing native fault-probe error 在补齐真实前置条件后另跑：before16 passed／after16 passed。原完整 XML 仍红，不重写成全套新计数。 |
+| 剩余基线失败 | 同样 8 个旧 node：2 个 air launch acceptance、1 个 approach/phase expectation、5 个旧 `air_adapter.ef_py` mock 假设。与迁移完成分开跟踪，无生产 workaround 或削弱测试。 |
+| build/governance | 153 passed，7 个明确 opt-in pinned-fmt-source qualification skip；include gate19 passed、dependency findings空。 |
+| 包装 | 实际 facade-only Windows wheel 构建安装，仓库外隔离合同与 native-facade 消费通过；full-sdist 义务仍开放。 |
+
+原 native UTF-8-order helper testcase 按已批准的 UTF-16 integer-profile 预期明确替换，
+不宣称原 native expectation 全未变。lexical BOM/fraction/exponent/negative-zero 保持
+first-error 优先；结构 preflight 后 detail 可变化，owner 错误类别保持。
+
+机器路径、raw logs、恢复脚本与本地 archive 不进入产品源码；提交执行证据时沿用既有
+issue/PR 审阅流程保留来源，与本现行 TODO 分离。

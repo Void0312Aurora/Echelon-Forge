@@ -98,4 +98,5 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 - Domain maturity & roadmap: [docs/domains/status_and_roadmap.md](../domains/status_and_roadmap.md)
 - Build, testing & CI lanes: [Testing & CI Guide](../guides/engineering/testing_and_ci.md)
 - Task-to-owner lookup: [Code Navigation](../reference/architecture/code_navigation.md)
+- Composition migration: [completed branch work and remaining TODO](../reference/architecture/composition_migration.md) ([中文](../reference/architecture/composition_migration.zh.md)); implementation status is not whole-migration acceptance.
 - Detailed C++ directory boundaries: [src/README.md](../../src/README.md)
