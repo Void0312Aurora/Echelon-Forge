@@ -7,12 +7,21 @@ composition and scheduler evidence remain owned by the native contracts.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
-from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
+from python.composition.byte_facts import matches_raw_bytes, raw_sha256
+from python.composition.declarations import (
+    ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
+    DeclarationUnionConflict, FrozenDeclarations, union_owned_declarations,
+)
+from python.composition.graph import DependencyEdge, cycle_witnesses
+from python.composition.identity import encode_codepoint_finite_json_bytes
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+from python.composition.values import (
+    freeze_json_mapping, freeze_json_value, inspect_field_keys, thaw_json_value,
+)
 
 SCHEMA_VERSION = "echelon_forge.mechanism_ports.v1"
 
@@ -85,11 +94,6 @@ class MechanismSpec:
                 raise ValueError(f"{name} must be a non-empty string")
         object.__setattr__(self, "parameters", freeze_json_mapping(self.parameters))
         object.__setattr__(self, "clock_policy", freeze_json_mapping(self.clock_policy))
-
-    def port(self, name: str, *, output: bool) -> PortSpec | None:
-        ports = self.outputs if output else self.inputs
-        return next((port for port in ports if port.name == name), None)
-
 
 @dataclass(frozen=True)
 class GraphEdge:
@@ -219,7 +223,7 @@ class SchemaVocabularyEntry:
 class MechanismSchemaVocabulary:
     """Immutable owner vocabulary used to qualify mechanism port schemas.
 
-    Schema labels and owner references are compiler input evidence. Cordis
+    Schema labels and owner references are compiler input evidence. Runtime
     catalog locks own descriptor admission, implementation versions and trust;
     StageNodeManifest owns packet/shard/publication contracts. Neither owner
     defines the finer port units, frames or freshness labels in this view.
@@ -239,10 +243,21 @@ class MechanismSchemaVocabulary:
             raise ValueError("entries must not be empty")
         if any(not isinstance(entry, SchemaVocabularyEntry) for entry in entries):
             raise TypeError("entries must contain SchemaVocabularyEntry values")
-        schemas = [entry.schema for entry in entries]
-        if len(set(schemas)) != len(schemas):
-            raise ValueError("schema vocabulary entries must use unique schema names")
+        try:
+            self._entry_declarations(entries)
+        except DeclarationError as error:
+            raise ValueError("schema vocabulary entries must use unique schema names") from error
         object.__setattr__(self, "entries", entries)
+
+    @staticmethod
+    def _entry_declarations(
+        entries: tuple[SchemaVocabularyEntry, ...], *, offset: int = 0,
+    ) -> FrozenDeclarations:
+        return FrozenDeclarations(tuple(
+            Declaration(DeclarationKey("mechanism.schema", entry.schema),
+                        "schema", entry.owner_ref, offset + ordinal)
+            for ordinal, entry in enumerate(entries)
+        ))
 
     @property
     def schema_names(self) -> frozenset[str]:
@@ -286,9 +301,17 @@ class MechanismSchemaVocabularyRegistry:
             raise ValueError("vocabularies must not be empty")
         if any(not isinstance(item, MechanismSchemaVocabulary) for item in vocabularies):
             raise TypeError("vocabularies must contain MechanismSchemaVocabulary values")
-        vocabulary_ids = [item.vocabulary_id for item in vocabularies]
-        if len(set(vocabulary_ids)) != len(vocabulary_ids):
-            raise ValueError("schema vocabulary registry ids must be unique")
+        sources = DeclarationIndex()
+        for ordinal, item in enumerate(vocabularies):
+            # The source registry admits exactly one version per vocabulary
+            # ID, so the key is unversioned; the owner payload carries version.
+            try:
+                sources.register(Declaration(
+                    DeclarationKey("mechanism.schema_vocabulary", item.vocabulary_id),
+                    "schema_vocabulary", item.vocabulary_id, ordinal,
+                ))
+            except DeclarationError as error:
+                raise ValueError("schema vocabulary registry ids must be unique") from error
         object.__setattr__(
             self,
             "vocabularies",
@@ -298,17 +321,25 @@ class MechanismSchemaVocabularyRegistry:
 
     @property
     def entries(self) -> tuple[SchemaVocabularyEntry, ...]:
-        owners: dict[str, SchemaVocabularyEntry] = {}
+        sources: list[FrozenDeclarations] = []
+        owned_entries: list[SchemaVocabularyEntry] = []
         for vocabulary in self.vocabularies:
-            for entry in vocabulary.entries:
-                previous = owners.get(entry.schema)
-                if previous is not None and previous != entry:
-                    raise ValueError(
-                        f"schema registry owner conflict for {entry.schema!r}: "
-                        f"{previous.owner_ref!r} versus {entry.owner_ref!r}"
-                    )
-                owners[entry.schema] = entry
-        return tuple(owners[schema] for schema in sorted(owners))
+            sources.append(vocabulary._entry_declarations(vocabulary.entries, offset=len(owned_entries)))
+            owned_entries.extend(vocabulary.entries)
+        try:
+            groups = union_owned_declarations(
+                sources, payloads_equivalent=lambda left, right: owned_entries[left] == owned_entries[right],
+            )
+        except DeclarationUnionConflict as error:
+            raise ValueError(
+                f"schema registry owner conflict for {error.attempted.key.local_id!r}: "
+                f"{error.previous.owner_ref!r} versus {error.attempted.owner_ref!r}"
+            ) from error
+        # Select the later equivalent owner entry, as before, without storing
+        # a merged shadow catalog or dropping the original source vocabularies.
+        return tuple(owned_entries[group[-1].payload_index] for group in sorted(
+            groups, key=lambda group: group[0].key.local_id,
+        ))
 
     @property
     def vocabulary_id(self) -> str:
@@ -369,9 +400,14 @@ class FreshnessVocabulary:
             raise ValueError("entries must not be empty")
         if any(not isinstance(entry, FreshnessVocabularyEntry) for entry in entries):
             raise TypeError("entries must contain FreshnessVocabularyEntry values")
-        freshness_names = [entry.freshness for entry in entries]
-        if len(set(freshness_names)) != len(freshness_names):
-            raise ValueError("freshness vocabulary entries must use unique labels")
+        try:
+            FrozenDeclarations(tuple(
+                Declaration(DeclarationKey("mechanism.freshness", entry.freshness),
+                            "freshness", entry.owner_ref, ordinal)
+                for ordinal, entry in enumerate(entries)
+            ))
+        except DeclarationError as error:
+            raise ValueError("freshness vocabulary entries must use unique labels") from error
         object.__setattr__(self, "entries", entries)
 
     @property
@@ -538,10 +574,8 @@ def _identity_payload(
 
 
 def _digest(payload: Mapping[str, Any]) -> str:
-    encoded = json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    encoded = encode_codepoint_finite_json_bytes(payload)
+    return raw_sha256(encoded)
 
 
 def _parameter_kind(value: Any) -> str:
@@ -560,6 +594,113 @@ def _parameter_kind(value: Any) -> str:
     if isinstance(value, (tuple, list)):
         return "array"
     return "unsupported"
+
+
+class _MechanismIndex:
+    """Graph-instance metadata over owner-held mechanism and port objects."""
+
+    def __init__(self, nodes: Sequence[tuple[str, MechanismSpec]]) -> None:
+        builder = DeclarationIndex()
+        self.payloads: list[MechanismSpec | PortSpec] = []
+        for node_id, spec in nodes:
+            builder.register(Declaration(
+                self.node_key(node_id), "node", spec.mechanism_id, len(self.payloads)
+            ))
+            self.payloads.append(spec)
+            for kind, ports in (("input", spec.inputs), ("output", spec.outputs)):
+                for port in ports:
+                    builder.register(Declaration(
+                        self.port_key(node_id, port.name, kind), kind,
+                        spec.mechanism_id, len(self.payloads),
+                    ))
+                    self.payloads.append(port)
+        self.declarations = builder.snapshot()
+
+    @staticmethod
+    def node_key(node_id: str) -> DeclarationKey:
+        return DeclarationKey("mechanism.node", node_id)
+
+    @staticmethod
+    def port_key(node_id: str, port_name: str, kind: str) -> DeclarationKey:
+        # Namespace includes the instance and direction, not a flattened
+        # node.port wire label (names can themselves contain punctuation).
+        return DeclarationKey(f"mechanism.{kind}:{node_id}", port_name)
+
+    def node(self, node_id: str) -> MechanismSpec | None:
+        # Source override/binding ingress has historically treated unknown
+        # non-string references as misses rather than metadata declarations.
+        if not isinstance(node_id, str):
+            return None
+        row = self.declarations.find(self.node_key(node_id))
+        return None if row is None else self.payloads[row.payload_index]
+
+    def port(self, node_id: str, port_name: str, kind: str) -> PortSpec | None:
+        report = bind_references(self.declarations, (
+            ExplicitReference(self.node_key(node_id), kind,
+                              self.port_key(node_id, port_name, kind), kind),
+        ))
+        if not report.valid:
+            return None
+        return self.payloads[report.bindings.references[0].target.payload_index]
+
+    def boundary_has_coverage(
+        self, bindings: Mapping[str, str], public: Sequence[PortSpec], kind: str,
+    ) -> bool:
+        consumer = DeclarationKey("mechanism.composite", kind)
+        declarations = FrozenDeclarations((
+            *self.declarations.records, Declaration(consumer, "public_boundary", "composite"),
+        ))
+        refs = []
+        for slot, label in bindings.items():
+            if not isinstance(slot, str):
+                return False
+            if isinstance(label, str) and label.count(".") == 1:
+                node_id, port_name = label.split(".", 1)
+                target = self.port_key(node_id, port_name, kind)
+            else:
+                # Retain the owner phase order: coverage is checked before
+                # malformed or missing target diagnostics at the binding path.
+                target = DeclarationKey("mechanism.malformed_binding", slot)
+            refs.append(ExplicitReference(consumer, slot, target, kind))
+        report = bind_references(declarations, refs, [
+            RequiredSlots(consumer, tuple(dict.fromkeys(port.name for port in public)))
+        ])
+        return not any(issue.diagnostic.code in {
+            "kernel.binding.missing_slot", "kernel.binding.extra_slot",
+            "kernel.binding.duplicate_slot",
+        } for issue in report.issues)
+
+    def composite_port(self, ref: str, kind: str) -> PortSpec:
+        """Translate owner wire syntax and binding failure to existing errors."""
+        if not isinstance(ref, str) or ref.count(".") != 1:
+            raise MechanismGraphError(f"composite {kind} binding must be a node.port reference")
+        node_id, port_name = ref.split(".", 1)
+        if self.node(node_id) is None:
+            raise MechanismGraphError(f"composite {kind} binding references unknown node: {ref}")
+        port = self.port(node_id, port_name, kind)
+        if port is None:
+            raise MechanismGraphError(f"composite {kind} binding references unknown port: {ref}")
+        return port
+
+
+def _binding_graph_facts(
+    binding_id: str, graph_id: str, graph_identity_digest: str,
+) -> tuple[DeclarationKey, ContentPin]:
+    """Map the existing graph identity claim into common reference facts.
+
+    The authored graph's v1 schema identifies its existing code-point finite
+    JSON/SHA-256 content identity; neither its pin nor its unversioned logical
+    key establishes native admission or resolves an implementation.
+    """
+    if not isinstance(binding_id, str) or not binding_id.strip():
+        raise MechanismGraphError("mechanism.binding_id_required")
+    if not isinstance(graph_id, str) or not graph_id.strip():
+        raise MechanismGraphError("mechanism.binding_graph_id_required")
+    if not isinstance(graph_identity_digest, str) or len(graph_identity_digest) != 64 or any(
+        character not in "0123456789abcdef" for character in graph_identity_digest
+    ):
+        raise MechanismGraphError("mechanism.binding_graph_digest_invalid")
+    return DeclarationKey("mechanism.graph", graph_id), ContentPin(SCHEMA_VERSION, graph_identity_digest)
 
 
 @dataclass(frozen=True)
@@ -583,33 +724,22 @@ class MechanismBindingReference:
     identity_digest: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.binding_id, str) or not self.binding_id.strip():
-            raise MechanismGraphError("mechanism.binding_id_required")
-        if not isinstance(self.graph_id, str) or not self.graph_id.strip():
-            raise MechanismGraphError("mechanism.binding_graph_id_required")
-        if not isinstance(self.graph_identity_digest, str) or len(self.graph_identity_digest) != 64 or any(
-            character not in "0123456789abcdef" for character in self.graph_identity_digest
-        ):
-            raise MechanismGraphError("mechanism.binding_graph_digest_invalid")
+        graph_key, graph_pin = _binding_graph_facts(self.binding_id, self.graph_id, self.graph_identity_digest)
         try:
             parameters = json.loads(self.parameter_overrides_json)
         except (TypeError, json.JSONDecodeError) as error:
             raise MechanismGraphError("mechanism.binding_parameter_json_invalid") from error
         if not isinstance(parameters, dict):
             raise MechanismGraphError("mechanism.binding_parameter_object_required")
-        canonical_parameters = json.dumps(
-            parameters, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-            allow_nan=False,
-        )
+        canonical_parameters = encode_codepoint_finite_json_bytes(parameters).decode("utf-8")
         if canonical_parameters != self.parameter_overrides_json:
             raise MechanismGraphError("mechanism.binding_parameter_json_noncanonical")
-        parameter_digest = hashlib.sha256(canonical_parameters.encode("utf-8")).hexdigest()
-        if self.parameter_overrides_sha256 != parameter_digest:
+        if not matches_raw_bytes(canonical_parameters.encode("utf-8"), sha256=self.parameter_overrides_sha256):
             raise MechanismGraphError("mechanism.binding_parameter_digest_mismatch")
         identity_payload = {
             "binding_id": self.binding_id,
-            "graph_id": self.graph_id,
-            "graph_identity_digest": self.graph_identity_digest,
+            "graph_id": graph_key.local_id,
+            "graph_identity_digest": graph_pin.digest,
             "parameter_overrides_sha256": self.parameter_overrides_sha256,
         }
         if self.identity_digest != _digest(identity_payload):
@@ -627,10 +757,10 @@ class MechanismBindingReference:
         overrides = parameter_overrides or {}
         if not isinstance(overrides, Mapping):
             raise MechanismGraphError("mechanism.binding_parameter_object_required")
-        node_specs = dict(graph.nodes)
+        index = _MechanismIndex(graph.nodes)
         normalized: dict[str, dict[str, Any]] = {}
         for node_id, values in sorted(overrides.items()):
-            spec = node_specs.get(node_id)
+            spec = index.node(node_id)
             if spec is None:
                 raise MechanismGraphError(f"mechanism.binding_node_unknown:{node_id}")
             if not isinstance(values, Mapping):
@@ -649,21 +779,31 @@ class MechanismBindingReference:
                     raise MechanismGraphError(f"mechanism.binding_parameter_type_mismatch:{node_id}.{name}")
                 node_values[name] = thaw_json_value(freeze_json_value(value))
             normalized[node_id] = node_values
-        parameter_json = json.dumps(
-            normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-            allow_nan=False,
-        )
-        parameter_digest = hashlib.sha256(parameter_json.encode("utf-8")).hexdigest()
+        parameter_json = encode_codepoint_finite_json_bytes(normalized).decode("utf-8")
+        parameter_digest = raw_sha256(parameter_json.encode("utf-8"))
+        # The graph is already an explicit input, so adapt its logical and
+        # content identities directly, not by creating a self-binding registry.
         identity_payload = {
             "binding_id": binding_id,
             "graph_id": graph.graph_id,
             "graph_identity_digest": graph.identity_digest,
             "parameter_overrides_sha256": parameter_digest,
         }
+        try:
+            graph_key, graph_pin = _binding_graph_facts(binding_id, graph.graph_id, graph.identity_digest)
+        except MechanismGraphError:
+            # Before the DTO's identity checks, this authoring boundary
+            # historically encoded the raw claim. Preserve its diagnostic
+            # precedence for non-JSON, nonfinite or non-UTF-8 values. Never
+            # publish the result of encoding an invalid claim.
+            _digest(identity_payload)
+            raise
+        identity_payload["graph_id"] = graph_key.local_id
+        identity_payload["graph_identity_digest"] = graph_pin.digest
         return cls(
             binding_id=binding_id,
-            graph_id=graph.graph_id,
-            graph_identity_digest=graph.identity_digest,
+            graph_id=graph_key.local_id,
+            graph_identity_digest=graph_pin.digest,
             parameter_overrides_json=parameter_json,
             parameter_overrides_sha256=parameter_digest,
             identity_digest=_digest(identity_payload),
@@ -703,6 +843,7 @@ def compile_mechanism_graph(
     ):
         raise TypeError("freshness_vocabulary must be a FreshnessVocabulary")
     diagnostics: list[GraphDiagnostic] = []
+    index = _MechanismIndex(tuple(nodes.items()))
     normalized_external_inputs = frozenset(external_inputs)
     effective_schemas = (
         schema_vocabulary.schema_names if schema_vocabulary is not None else known_schemas
@@ -744,17 +885,17 @@ def compile_mechanism_graph(
             )
             continue
         node_id, port_name = external_ref.split(".", 1)
-        node = nodes.get(node_id)
-        if node is None or node.port(port_name, output=False) is None:
+        if index.port(node_id, port_name, "input") is None:
             diagnostics.append(
                 GraphDiagnostic("mechanism.external_input_unknown", "external_inputs", external_ref)
             )
-    incoming: dict[tuple[str, str], list[GraphEdge]] = {}
-    adjacency: dict[str, list[str]] = {node_id: [] for node_id in nodes}
+    producer_refs: list[ExplicitReference] = []
+    produced: set[tuple[str, str]] = set()
+    instantaneous_edges: list[DependencyEdge] = []
     for edge_index, edge in enumerate(edges):
         path = f"edges[{edge_index}]"
-        source = nodes.get(edge.source_node)
-        target = nodes.get(edge.target_node)
+        source = index.node(edge.source_node)
+        target = index.node(edge.target_node)
         if source is None:
             diagnostics.append(
                 GraphDiagnostic("mechanism.node_unknown", f"{path}.source_node", edge.source_node)
@@ -765,8 +906,8 @@ def compile_mechanism_graph(
                 GraphDiagnostic("mechanism.node_unknown", f"{path}.target_node", edge.target_node)
             )
             continue
-        source_port = source.port(edge.source_port, output=True)
-        target_port = target.port(edge.target_port, output=False)
+        source_port = index.port(edge.source_node, edge.source_port, "output")
+        target_port = index.port(edge.target_node, edge.target_port, "input")
         if source_port is None:
             diagnostics.append(
                 GraphDiagnostic("mechanism.output_unknown", f"{path}.source_port", edge.source_port)
@@ -835,7 +976,11 @@ def compile_mechanism_graph(
                     f"{source.clock} -> {target.clock}: explicit temporal adapter required",
                 )
             )
-        incoming.setdefault((edge.target_node, edge.target_port), []).append(edge)
+        producer_refs.append(ExplicitReference(
+            index.node_key(edge.target_node), edge.target_port,
+            index.port_key(edge.source_node, edge.source_port, "output"), "output",
+        ))
+        produced.add((edge.target_node, edge.target_port))
         if edge.delayed:
             if edge.delay_windows <= 0:
                 diagnostics.append(
@@ -878,16 +1023,34 @@ def compile_mechanism_graph(
                     )
                 )
         if not edge.delayed:
-            adjacency[edge.source_node].append(edge.target_node)
+            instantaneous_edges.append(DependencyEdge(edge.source_node, edge.target_node))
 
+    # Each input is an explicit slot. A graph external-input declaration is
+    # an owner-supplied producer claim, separate from graph output edges. Extra
+    # optional ports need not be produced; the owner selects required slots and
+    # the binder diagnoses duplicate or missing coverage.
+    required_slots: list[RequiredSlots] = []
     for node_id, spec in nodes.items():
+        key = index.node_key(node_id)
+        slots: list[str] = []
         for port in spec.inputs:
-            key = (node_id, port.name)
-            if (
-                port.required
-                and key not in incoming
-                and f"{node_id}.{port.name}" not in external_inputs
-            ):
+            external = f"{node_id}.{port.name}" in external_inputs
+            if external:
+                producer_refs.append(ExplicitReference(
+                    key, port.name, index.port_key(node_id, port.name, "input"), "input"
+                ))
+            if port.required or external or (node_id, port.name) in produced:
+                slots.append(port.name)
+        required_slots.append(RequiredSlots(key, tuple(slots)))
+    coverage = bind_references(index.declarations, producer_refs, required_slots)
+    # Mechanism's published phase order is node/port order, not edge order.
+    coverage_codes = {
+        (issue.consumer, issue.slot, issue.diagnostic.code) for issue in coverage.issues
+    }
+    for node_id, spec in nodes.items():
+        key = index.node_key(node_id)
+        for port in spec.inputs:
+            if (key, port.name, "kernel.binding.missing_slot") in coverage_codes:
                 diagnostics.append(
                     GraphDiagnostic(
                         "mechanism.required_input_missing",
@@ -895,9 +1058,7 @@ def compile_mechanism_graph(
                         "no producer or declared external input",
                     )
                 )
-            if len(incoming.get(key, ())) > 1 or (
-                key in incoming and f"{node_id}.{port.name}" in external_inputs
-            ):
+            if (key, port.name, "kernel.binding.duplicate_slot") in coverage_codes:
                 diagnostics.append(
                     GraphDiagnostic(
                         "mechanism.input_multiple_producers",
@@ -906,30 +1067,11 @@ def compile_mechanism_graph(
                     )
                 )
 
-    # A DFS over instantaneous edges rejects same-window cycles. Delayed edges
-    # are intentionally excluded and therefore represent an explicit feedback
-    # boundary rather than an accidental recursive execution path.
-    visiting: set[str] = set()
-    visited: set[str] = set()
-
-    def visit(node_id: str, path: tuple[str, ...]) -> None:
-        if node_id in visiting:
-            diagnostics.append(
-                GraphDiagnostic(
-                    "mechanism.instantaneous_cycle", "graph", " -> ".join(path + (node_id,))
-                )
-            )
-            return
-        if node_id in visited:
-            return
-        visiting.add(node_id)
-        for child in adjacency[node_id]:
-            visit(child, path + (node_id,))
-        visiting.remove(node_id)
-        visited.add(node_id)
-
-    for node_id in nodes:
-        visit(node_id, ())
+    # Delayed edges are intentionally excluded from the shared witness walk.
+    for witness in cycle_witnesses(nodes, instantaneous_edges):
+        diagnostics.append(GraphDiagnostic(
+            "mechanism.instantaneous_cycle", "graph", " -> ".join(witness)
+        ))
 
     payload = _identity_payload(
         graph_id,
@@ -985,26 +1127,13 @@ def compose_graph_as_mechanism(
         raise MechanismGraphError("composite backend policy requires an explicit native boundary")
     input_bindings = dict(input_bindings or {})
     output_bindings = dict(output_bindings or {})
-    input_names = {port.name for port in inputs}
-    output_names = {port.name for port in outputs}
-    if set(input_bindings) != input_names:
+    index = _MechanismIndex(graph.nodes)
+    if not index.boundary_has_coverage(input_bindings, inputs, "input"):
         raise MechanismGraphError("composite input bindings must cover every declared public input")
-    if set(output_bindings) != output_names:
+    if not index.boundary_has_coverage(output_bindings, outputs, "output"):
         raise MechanismGraphError(
             "composite output bindings must cover every declared public output"
         )
-
-    def resolve(ref: str, *, output: bool, kind: str) -> PortSpec:
-        if not isinstance(ref, str) or ref.count(".") != 1:
-            raise MechanismGraphError(f"composite {kind} binding must be a node.port reference")
-        node_id, port_name = ref.split(".", 1)
-        spec = dict(graph.nodes).get(node_id)
-        if spec is None:
-            raise MechanismGraphError(f"composite {kind} binding references unknown node: {ref}")
-        port = spec.port(port_name, output=output)
-        if port is None:
-            raise MechanismGraphError(f"composite {kind} binding references unknown port: {ref}")
-        return port
 
     def compatible(public: PortSpec, internal: PortSpec) -> bool:
         return (
@@ -1021,7 +1150,7 @@ def compose_graph_as_mechanism(
             raise MechanismGraphError(
                 f"composite input {public.name!r} is not bound to a declared graph external input: {internal_ref}"
             )
-        internal = resolve(internal_ref, output=False, kind="input")
+        internal = index.composite_port(internal_ref, "input")
         if not compatible(public, internal):
             raise MechanismGraphError(
                 f"composite input type mismatch: {public.name} -> {internal_ref}"
@@ -1032,7 +1161,7 @@ def compose_graph_as_mechanism(
         )
     for public in outputs:
         internal_ref = output_bindings[public.name]
-        internal = resolve(internal_ref, output=True, kind="output")
+        internal = index.composite_port(internal_ref, "output")
         if not compatible(public, internal):
             raise MechanismGraphError(
                 f"composite output type mismatch: {public.name} -> {internal_ref}"
@@ -1152,7 +1281,7 @@ def project_stage_manifest_qualification(
     closed on any validation diagnostic and never lowers authored nodes into a
     native scheduler or provider request. A caller reusing prior qualification
     evidence can pin its manifest_registry_digest to reject a stale snapshot.
-    This digest covers the selected binding snapshots, not the Cordis lock or
+    This digest covers the selected binding snapshots, not the Runtime catalog lock or
     a native canonicalization/version authority.
     """
 
@@ -1163,7 +1292,7 @@ def project_stage_manifest_qualification(
         for stage_id in set(node_stage_bindings.values())
         if stage_id in stage_manifests and stage_manifests[stage_id] is not None
     }
-    diagnostics = validate_stage_manifest_bindings(
+    diagnostics, bound_manifests = _analyze_stage_manifest_bindings(
         graph,
         node_stage_bindings=node_stage_bindings,
         stage_manifests=stage_manifests,
@@ -1175,12 +1304,12 @@ def project_stage_manifest_qualification(
         raise MechanismGraphError(f"native stage qualification rejected: {summary}")
 
     node_contracts: list[NativeStageContractProjection] = []
-    for node_id, spec in graph.nodes:
+    for (node_id, spec), manifest in zip(graph.nodes, bound_manifests, strict=True):
         node_contracts.append(
             NativeStageContractProjection(
                 node_id=node_id,
                 authored_node=_authored_node_payload(spec),
-                owner_contract=stage_manifests[node_stage_bindings[node_id]],
+                owner_contract=manifest,
             )
         )
 
@@ -1272,11 +1401,54 @@ def validate_stage_manifest_bindings(
     The snapshot is consumed as evidence. This adapter does not construct a
     provider, install a scheduler node or infer a native manifest from Python.
     """
+    diagnostics, _ = _analyze_stage_manifest_bindings(
+        graph, node_stage_bindings=node_stage_bindings, stage_manifests=stage_manifests,
+        pipeline_order=pipeline_order, require_native_contract=require_native_contract,
+    )
+    return diagnostics
+
+
+def _analyze_stage_manifest_bindings(
+    graph: CompiledMechanismGraph,
+    *,
+    node_stage_bindings: Mapping[str, str],
+    stage_manifests: Mapping[str, Any],
+    pipeline_order: Sequence[str],
+    require_native_contract: bool,
+) -> tuple[tuple[GraphDiagnostic, ...], tuple[Any, ...]]:
+    """One admission and selected-payload result for both owner entry points."""
 
     if not graph.valid:
         raise MechanismGraphError("cannot qualify an invalid mechanism graph")
-    expected_nodes = {node_id for node_id, _ in graph.nodes}
-    if set(node_stage_bindings) != expected_nodes:
+    index = DeclarationIndex()
+    manifests: list[Any] = []
+    required_slots: list[RequiredSlots] = []
+    bound_manifests: list[Any] = []
+    for node_id, spec in graph.nodes:
+        key = DeclarationKey("mechanism.stage_consumer", node_id)
+        index.register(Declaration(key, "node", spec.mechanism_id))
+        required_slots.append(RequiredSlots(key, ("native_stage",)))
+    # Only the selected snapshots enter the qualification join. Irrelevant
+    # owner manifests need not conform to this graph's binding contract.
+    refs = []
+    for node_id, stage_id in node_stage_bindings.items():
+        if not isinstance(node_id, str):
+            raise MechanismGraphError("native stage bindings must cover every graph node exactly")
+        target_key = DeclarationKey("mechanism.native_stage", stage_id)
+        manifest = stage_manifests.get(stage_id)
+        if manifest is not None and index.find(target_key) is None:
+            index.register(Declaration(target_key, "native_stage", stage_id, len(manifests)))
+            manifests.append(manifest)
+        refs.append(ExplicitReference(
+            DeclarationKey("mechanism.stage_consumer", node_id),
+            "native_stage", target_key, "native_stage",
+        ))
+    declarations = index.snapshot()
+    report = bind_references(declarations, refs, required_slots)
+    if any(issue.diagnostic.code in {
+        "kernel.binding.unknown_consumer", "kernel.binding.missing_slot",
+        "kernel.binding.extra_slot", "kernel.binding.duplicate_slot",
+    } for issue in report.issues):
         raise MechanismGraphError("native stage bindings must cover every graph node exactly")
     if len(set(node_stage_bindings.values())) != len(node_stage_bindings):
         raise MechanismGraphError("native stage bindings must be one-to-one")
@@ -1334,13 +1506,23 @@ def validate_stage_manifest_bindings(
     )
     for node_id, spec in graph.nodes:
         stage_id = node_stage_bindings[node_id]
-        manifest = stage_manifests.get(stage_id)
+        if report.valid:
+            bound = report.bindings.find(DeclarationKey("mechanism.stage_consumer", node_id), "native_stage")
+            assert bound is not None  # Valid exact required slots guarantee this binding.
+            selected = bound.target
+        else:
+            # Only collect independent semantic diagnostics from declarations
+            # on an invalid join; never publish a partial binding result.
+            selected = declarations.find(DeclarationKey("mechanism.native_stage", stage_id))
+        manifest = None if selected is None else manifests[selected.payload_index]
         path = f"nodes.{node_id}"
         if manifest is None:
             diagnostics.append(
                 GraphDiagnostic("mechanism.native_stage_manifest_missing", path, stage_id)
             )
             continue
+        if report.valid:
+            bound_manifests.append(manifest)
         if _manifest_field(manifest, "node_id") != stage_id:
             diagnostics.append(
                 GraphDiagnostic("mechanism.native_stage_manifest_identity_mismatch", path, stage_id)
@@ -1352,10 +1534,18 @@ def validate_stage_manifest_bindings(
                 GraphDiagnostic("mechanism.native_stage_manifest_incomplete", path, stage_id)
             )
         if require_native_contract:
+            field_values = {
+                field_name: _manifest_field(manifest, field_name)
+                for field_name in required_native_fields
+            }
+            field_facts = inspect_field_keys(
+                (name for name, value in field_values.items() if value is not None),
+                required_native_fields,
+            )
             missing = []
             for field_name in required_native_fields:
-                value = _manifest_field(manifest, field_name)
-                if value is None:
+                value = field_values[field_name]
+                if field_name in field_facts.missing:
                     missing.append(field_name)
                     continue
                 if field_name in string_fields and (
@@ -1510,11 +1700,13 @@ def validate_stage_manifest_bindings(
                 )
             )
 
-    if pipeline_order and len(node_systems) == len(expected_nodes):
+    if pipeline_order and len(node_systems) == len(required_slots):
         diagnostics.extend(
             validate_realized_order(graph, node_systems=node_systems, pipeline_order=pipeline_order)
         )
-    return tuple(diagnostics)
+    if not report.valid and not diagnostics:
+        raise MechanismGraphError("native stage bindings did not produce a complete binding result")
+    return tuple(diagnostics), tuple(bound_manifests) if report.valid and not diagnostics else ()
 
 
 __all__ = [

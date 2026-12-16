@@ -89,6 +89,94 @@ def test_entity_binding_shares_graph_but_isolates_parameter_sets_and_identity() 
         )
 
 
+def _example_binding_graph():
+    return compile_mechanism_graph(
+        "example.graph",
+        {"node": MechanismSpec(
+            "example.mechanism", "2", outputs=(PortSpec("record", "ExampleRecord.v1"),),
+            parameters={"gain": 0.5, "enabled": True},
+        )},
+        (),
+    )
+
+
+def test_binding_graph_input_projects_common_key_and_profile_pin_without_wire_change(monkeypatch):
+    import python.mechanisms.ports as ports
+    from python.composition.declarations import ContentPin, DeclarationKey
+
+    graph = _example_binding_graph()
+    actual = ports._binding_graph_facts
+    observed = []
+
+    def capture(*args):
+        facts = actual(*args)
+        observed.append(facts)
+        return facts
+
+    monkeypatch.setattr(ports, "_binding_graph_facts", capture)
+    binding = MechanismBindingReference.from_graph("example.binding", graph, {"node": {"gain": 2}})
+    expected = (
+        DeclarationKey("mechanism.graph", "example.graph"),
+        ContentPin("echelon_forge.mechanism_ports.v1", graph.identity_digest),
+    )
+    # The explicit input boundary projects the supplied graph before the
+    # independent wire-DTO constructor checks its own identity fields.
+    assert observed == [expected, expected]
+    # Captured from the preceding candidate, before the common-facts mapping.
+    assert binding.as_dict() == {
+        "binding_id": "example.binding",
+        "graph_id": "example.graph",
+        "graph_identity_digest": "f6448df400f0ca488d3ecc41596c62c4d4dd453f9a48cf54669d69c952d2b57f",
+        "parameter_overrides_json": '{"node":{"gain":2}}',
+        "parameter_overrides_sha256": "fe358bc0b249c28da0ad38228e35501a487581417e6eeb7f4a16ccf17882090e",
+        "identity_digest": "82dc7db90fe12b64af3eced984694c5be607de5edc074f19f39843db70629dbf",
+    }
+    assert MechanismBindingReference(**binding.as_dict()) == binding
+
+
+@pytest.mark.parametrize(("changes", "diagnostic"), [
+    ({"graph_id": " "}, "binding_graph_id_required"),
+    ({"graph_id": None}, "binding_graph_id_required"),
+    ({"identity_digest": "A" * 64}, "binding_graph_digest_invalid"),
+    ({"identity_digest": "bad"}, "binding_graph_digest_invalid"),
+    ({"identity_digest": None}, "binding_graph_digest_invalid"),
+])
+def test_binding_graph_input_keeps_owner_identity_errors(changes, diagnostic):
+    graph = _example_binding_graph()
+    with pytest.raises(MechanismGraphError, match=f"^mechanism\\.{diagnostic}$"):
+        MechanismBindingReference.from_graph("example.binding", replace(graph, **changes))
+
+
+def test_binding_graph_mapping_preserves_override_error_before_identity_error():
+    graph = replace(_example_binding_graph(), graph_id="")
+    with pytest.raises(MechanismGraphError, match="^mechanism\\.binding_node_unknown:missing$"):
+        MechanismBindingReference.from_graph("example.binding", graph, {"missing": {"gain": 2}})
+    with pytest.raises(MechanismGraphError, match="^mechanism\\.binding_id_required$"):
+        MechanismBindingReference.from_graph("", graph)
+
+
+@pytest.mark.parametrize("field", ["binding_id", "graph_id", "identity_digest"])
+@pytest.mark.parametrize(("value", "error", "message"), [
+    (object(), TypeError, "not JSON serializable"),
+    (float("nan"), ValueError, "Out of range float values"),
+])
+def test_binding_graph_mapping_preserves_raw_encoding_diagnostic_precedence(field, value, error, message):
+    graph = _example_binding_graph()
+    binding_id = "example.binding"
+    if field == "binding_id":
+        binding_id = value
+    else:
+        graph = replace(graph, **{field: value})
+    with pytest.raises(error, match=message):
+        MechanismBindingReference.from_graph(binding_id, graph)
+
+
+def test_binding_graph_mapping_preserves_surrogate_encoding_diagnostic_precedence():
+    graph = replace(_example_binding_graph(), identity_digest="\ud800")
+    with pytest.raises(UnicodeEncodeError, match="surrogates not allowed"):
+        MechanismBindingReference.from_graph("example.binding", graph)
+
+
 def test_valid_graph_is_deterministic_and_recursive_composition_preserves_external_ports() -> None:
     graph = compile_mechanism_graph(
         "perception",
@@ -272,6 +360,7 @@ def test_owner_schema_registry_merges_explicit_vocabularies_and_binds_digest() -
     assert graph.identity_digest == "6217d7083f890fe1314bae192717a92f998818d985d28a2434feeba213fbf7e2"
     assert registry.as_dict() == replace(registry, vocabularies=(first, second)).as_dict()
     assert [entry.schema for entry in registry.entries] == sorted(registry.schema_names)
+    assert next(entry for entry in registry.entries if entry.schema == "Measurement3D.v1") is second.entries[0]
     merged_graph = compile_mechanism_graph(
         "merged-owner-graph",
         {"sensor": _sensor(), "tracker": _tracker()},
@@ -295,6 +384,15 @@ def test_owner_schema_registry_merges_explicit_vocabularies_and_binds_digest() -
                 ),
             ),
         )
+
+
+def test_owner_schema_and_freshness_vocabulary_reject_duplicate_source_labels() -> None:
+    schema = SchemaVocabularyEntry("schema", "owner")
+    freshness = FreshnessVocabularyEntry("sample", "owner")
+    with pytest.raises(ValueError, match="schema vocabulary entries must use unique schema names"):
+        MechanismSchemaVocabulary("schemas", "1", (schema, schema))
+    with pytest.raises(ValueError, match="freshness vocabulary entries must use unique labels"):
+        FreshnessVocabulary("freshness", "1", (freshness, freshness))
 
 
 def test_freshness_is_part_of_edge_and_composite_compatibility() -> None:
@@ -433,6 +531,68 @@ def test_external_inputs_cover_required_ports() -> None:
         "external", {"tracker": _tracker()}, (), external_inputs=frozenset({"tracker.measurements"})
     )
     assert graph.valid
+
+
+def test_typed_endpoint_binding_and_slot_diagnostics_keep_owner_phase_order() -> None:
+    node = MechanismSpec(
+        "node", "1",
+        inputs=(PortSpec("in", "Scalar.v1"), PortSpec("optional", "Scalar.v1", required=False)),
+        outputs=(PortSpec("out", "Scalar.v1"),),
+    )
+    graph = compile_mechanism_graph(
+        "owner_binding", {"b": node, "a": node, "isolated": node}, (
+            GraphEdge("missing", "out", "a", "in"),
+            GraphEdge("a", "missing", "b", "missing"),
+            GraphEdge("a", "out", "b", "in"),
+            GraphEdge("a", "out", "b", "in"),
+            GraphEdge("b", "out", "a", "in"),
+        ), external_inputs=frozenset({"a.in", "missing.in"}),
+    )
+    assert [(row.code, row.path, row.message) for row in graph.diagnostics] == [
+        ("mechanism.external_input_unknown", "external_inputs", "missing.in"),
+        ("mechanism.node_unknown", "edges[0].source_node", "missing"),
+        ("mechanism.output_unknown", "edges[1].source_port", "missing"),
+        ("mechanism.input_unknown", "edges[1].target_port", "missing"),
+        ("mechanism.input_multiple_producers", "nodes.b.inputs.in", "an explicit fusion mechanism is required"),
+        ("mechanism.input_multiple_producers", "nodes.a.inputs.in", "an explicit fusion mechanism is required"),
+        ("mechanism.required_input_missing", "nodes.isolated.inputs.in", "no producer or declared external input"),
+        ("mechanism.instantaneous_cycle", "graph", "b -> a -> b"),
+        ("mechanism.instantaneous_cycle", "graph", "b -> a -> b"),
+    ]
+
+
+def test_exact_port_names_are_not_a_flattened_node_port_key() -> None:
+    output = MechanismSpec(
+        "source", "1", outputs=(PortSpec("nested.out", "Scalar.v1"),)
+    )
+    other_output = MechanismSpec(
+        "other", "1", outputs=(PortSpec("out", "Other.v1"),)
+    )
+    sink = MechanismSpec(
+        "sink", "1", inputs=(PortSpec("in", "Scalar.v1"),)
+    )
+    graph = compile_mechanism_graph("exact_ports", {
+        "source": output, "source.nested": other_output, "sink": sink,
+    }, [GraphEdge("source", "nested.out", "sink", "in")])
+    assert graph.valid
+
+
+def test_composite_slots_allow_repeated_targets_but_still_reject_extra_keys() -> None:
+    graph = compile_mechanism_graph("source", {"source": _sensor()}, [])
+    outputs = (
+        PortSpec("left", "Measurement3D.v1", "meter", "enu"),
+        PortSpec("right", "Measurement3D.v1", "meter", "enu"),
+    )
+    composite = compose_graph_as_mechanism(
+        graph, mechanism_id="composite", version="1", inputs=(), outputs=outputs,
+        output_bindings={"left": "source.measurements", "right": "source.measurements"},
+    )
+    assert composite.outputs == outputs
+    with pytest.raises(MechanismGraphError, match="cover every declared public output"):
+        compose_graph_as_mechanism(
+            graph, mechanism_id="composite", version="1", inputs=(), outputs=outputs,
+            output_bindings={"left": "unknown.port", "extra": "not-a-ref"},
+        )
 
 
 def test_delayed_feedback_requires_positive_window_and_source_state_owner() -> None:
@@ -896,6 +1056,31 @@ def test_projection_rejects_stale_native_manifest_version_under_new_binding():
             node_stage_bindings={"sensor": "stage.sensor.v2", "tracker": "stage.tracker"},
             stage_manifests={**manifests, "stage.sensor.v2": manifests["stage.sensor"]},
         )
+
+
+def test_projection_consumes_the_common_bound_owner_records(monkeypatch):
+    import python.mechanisms.ports as ports
+    from python.composition.references import FrozenBindings
+
+    graph, manifests = _native_projection_fixture()
+    actual_bind = ports.bind_references
+
+    def substituted_result(*args, **kwargs):
+        report = actual_bind(*args, **kwargs)
+        assert report.valid and len(report.bindings.references) == 2
+        first, second = report.bindings.references
+        # A contract-spy proves both qualification entry points consume the
+        # selected payload ordinal rather than redoing the owner lookup.
+        return replace(report, bindings=FrozenBindings((replace(first, target=second.target), second)))
+
+    monkeypatch.setattr(ports, "bind_references", substituted_result)
+    bindings = {"sensor": "stage.sensor", "tracker": "stage.tracker"}
+    diagnostics = validate_stage_manifest_bindings(
+        graph, node_stage_bindings=bindings, stage_manifests=manifests,
+    )
+    assert any(item.code == "mechanism.native_stage_manifest_identity_mismatch" for item in diagnostics)
+    with pytest.raises(MechanismGraphError, match="native_stage_manifest_identity_mismatch"):
+        project_stage_manifest_qualification(graph, node_stage_bindings=bindings, stage_manifests=manifests)
 
 
 @pytest.mark.parametrize("change", ["freshness", "visibility", "clock", "delay", "parameters"])

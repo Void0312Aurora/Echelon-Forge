@@ -172,11 +172,12 @@ def test_python_finite_admitted_model_runtime_failure_closes_batch_until_reset()
 
 @pytest.mark.parametrize("change", ["provider_configuration", "compatibility_claim"])
 def test_fully_rehashed_default_closure_with_owner_drift_is_rejected(change: str) -> None:
-    from tools.maintenance import runtime_profile_projection_contract as profile
-    from tools.maintenance import runtime_resolved_plan_contract as closed
-    from tools.maintenance import simulation_composition_contract as composition
+    from python.simulation.composition import profile
+    from python.simulation.composition import plan as closed
+    from tools.maintenance.runtime_resolved_plan_contract import _default_inputs
+    from python.simulation.composition import manifest as composition
 
-    request, lock, _, backend, requested, _ = closed._default_inputs()
+    request, lock, _, backend, requested, _ = _default_inputs()
     if change == "provider_configuration":
         provider = next(row for row in requested["providers"] if row["provider_id"] == "builtin.unit_factory.default")
         provider["configuration"] = {"unowned_configuration": "different"}

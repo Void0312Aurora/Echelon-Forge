@@ -15,10 +15,10 @@ the drag initial position/velocity belong to spawn placement.
 from __future__ import annotations
 
 import hashlib
-import json
 from types import MappingProxyType
 from typing import Any, Mapping
 
+from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.mechanisms.ports import (
     CompiledMechanismGraph,
     GraphEdge,
@@ -359,9 +359,7 @@ def graph_identity_payload(graph: CompiledMechanismGraph) -> dict[str, Any]:
     payload = _identity_payload(
         graph.graph_id, dict(graph.nodes), graph.edges, external_inputs=graph.external_inputs
     )
-    encoded = json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-    ).encode("utf-8")
+    encoded = encode_codepoint_finite_json_bytes(payload)
     if hashlib.sha256(encoded).hexdigest() != graph.identity_digest:
         raise MechanismGraphError("reference physics compiler identity mismatch")
     return payload
@@ -369,13 +367,7 @@ def graph_identity_payload(graph: CompiledMechanismGraph) -> dict[str, Any]:
 
 def graph_identity_json(graph: CompiledMechanismGraph) -> str:
     """Serialize the existing compiler payload as exact sorted UTF-8 JSON bytes."""
-    return json.dumps(
-        graph_identity_payload(graph),
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
+    return encode_codepoint_finite_json_bytes(graph_identity_payload(graph)).decode("utf-8")
 
 
 def project_reference_physics_qualification(
