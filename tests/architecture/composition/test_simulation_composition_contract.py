@@ -506,20 +506,102 @@ def test_invalid_common_report_is_never_emitted_as_a_usable_runtime_order(monkey
 
   def invalidate_resolved_analysis(nodes, edges):
     report = analyze(nodes, edges)
-    if isinstance(nodes, list) and set(nodes) == target_ids:
+    if set(nodes) == target_ids:
       assert report.valid and not report.residual
       return DagReport(report.order, (), (Diagnostic(common_code, "$.nodes[0]", "graph.subject", "graph issue"),))
     return report
 
   monkeypatch.setattr(contract, "order_dependencies", invalidate_resolved_analysis)
-  assert contract.validate_manifest(requested) == []
-  with pytest.raises(contract.ContractError) as raised:
-    contract.resolve_manifest(requested)
   if owner_code is None:
     owner_code = "composition.unknown_provider" if provider else "composition.unknown_system_dependency"
-  assert raised.value.issues == (contract.ValidationIssue(
+  expected = contract.ValidationIssue(
     owner_code, "$.providers" if provider else "$.system_contributions", "graph.subject",
-  ),)
+  )
+  # Validation and resolution use the same analyzed owner graph; neither can
+  # treat a partial or invalid common report as an admitted execution order.
+  assert contract.validate_manifest(requested) == [expected]
+  with pytest.raises(contract.ContractError) as raised:
+    contract.resolve_manifest(requested)
+  assert raised.value.issues == (expected,)
+
+
+def test_service_slot_binding_has_no_first_match_or_cross_kind_fallback() -> None:
+  requested = _read_json(REQUESTED)
+  binding = next(row for row in requested["service_bindings"] if row["consumer_kind"] == "provider")
+  consumer_id, service = binding["consumer_id"], binding["service_key"]
+  first = next(row for row in requested["providers"] if row["provider_id"] == binding["provider_id"])
+  alternative = deepcopy(first)
+  alternative["provider_id"] = "builtin.alternate"
+  requested["providers"].append(alternative)
+  duplicate = {**binding, "provider_id": alternative["provider_id"]}
+  requested["service_bindings"].append(duplicate)
+
+  case = deepcopy(requested)
+  expected = contract.ValidationIssue(
+    "composition.ambiguous_service_binding", f"$.providers[{consumer_id}].required_services", service,
+  )
+  assert expected in contract.validate_manifest(case)
+  with pytest.raises(contract.ContractError):
+    contract.resolve_manifest(case)
+
+  # A valid existing plugin identity is not a provider identity. A removed
+  # consumer reference also cannot satisfy the original consumer's slot.
+  candidate = deepcopy(requested)
+  candidate["service_bindings"].pop()
+  modified = next(row for row in candidate["service_bindings"] if row == binding)
+  ordinal = candidate["service_bindings"].index(modified)
+  plugin_id = candidate["plugins"][0]["plugin_id"]
+  modified["provider_id"] = plugin_id
+  modified["consumer_id"] = plugin_id
+  issues = contract.validate_manifest(candidate)
+  assert contract.ValidationIssue(
+    "composition.unknown_provider", f"$.service_bindings[{ordinal}].provider_id", plugin_id,
+  ) in issues
+  assert contract.ValidationIssue(
+    "composition.unknown_consumer", f"$.service_bindings[{ordinal}].consumer_id", plugin_id,
+  ) in issues
+  assert contract.ValidationIssue(
+    "composition.missing_service_binding", f"$.providers[{consumer_id}].required_services", service,
+  ) in issues
+  with pytest.raises(contract.ContractError):
+    contract.resolve_manifest(candidate)
+
+
+def test_owner_namespaces_distinguish_same_logical_id_and_do_not_bind_opaque_payload() -> None:
+  requested = _read_json(REQUESTED)
+  plugin_id = requested["plugins"][0]["plugin_id"]
+  replacement = requested["providers"][0]["provider_id"]
+  assert replacement != plugin_id
+  requested["plugins"][0]["plugin_id"] = replacement
+  for field in ("providers", "component_contributions", "system_contributions"):
+    for row in requested[field]:
+      if row["plugin_id"] == plugin_id:
+        row["plugin_id"] = replacement
+  # A configuration string may look like a declaration key but is opaque
+  # owner data, not a registration or an implicit cross-kind reference.
+  requested["plugins"][0]["configuration"] = {"provider_id": "nonexistent.provider"}
+  assert contract.validate_manifest(requested) == []
+  resolved = contract.resolve_manifest(requested)
+  assert resolved["manifest"]["plugins"][0]["configuration"] == {"provider_id": "nonexistent.provider"}
+  assert replacement in resolved["provider_construction_order"]
+
+
+def test_shared_structural_location_and_duplicates_preserve_owner_boundaries() -> None:
+  from python.simulation.composition.contract_shapes import duplicate_ordinals, iter_value_locations
+
+  value = {"outer": [{"é": "value"}, "text"]}
+  locations = list(iter_value_locations(value, "$", max_depth=2))
+  assert [(row.path, row.is_key, row.depth, row.depth_exceeded) for row in locations] == [
+    ("$", False, 0, False),
+    ("$.outer", True, 0, False),
+    ("$.outer", False, 1, False),
+    ("$.outer[0]", False, 2, False),
+    ("$.outer[0].é", True, 2, False),
+    ("$.outer[0].é", False, 3, True),
+    ("$.outer[1]", False, 2, False),
+  ]
+  assert duplicate_ordinals(["é", "e\u0301", "x", "x"]) == (3,)
+  assert duplicate_ordinals(["é", "e\u0301", "x", "x"], key=contract.normalize_nfc) == (1, 3)
 
 
 def test_raw_string_header_chunks_preserve_historical_framing() -> None:

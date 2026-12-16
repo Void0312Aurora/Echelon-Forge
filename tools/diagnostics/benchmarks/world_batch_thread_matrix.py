@@ -14,7 +14,6 @@ import argparse
 import math
 import os
 import platform
-import subprocess
 import sys
 import time
 from typing import Any
@@ -27,6 +26,7 @@ REPO_ROOT = ensure_repo_imports()
 os.chdir(REPO_ROOT)
 
 from tools.io_utils import write_json_output  # noqa: E402
+from python.experiment.report_envelope import _git_head  # noqa: E402
 
 
 def _parse_int_list(raw: str, *, name: str) -> list[int]:
@@ -65,13 +65,7 @@ def _summary(samples: list[float]) -> dict[str, Any]:
 
 def _git_revision() -> str:
     try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=REPO_ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        completed = _git_head(REPO_ROOT, timeout=None)
     except OSError:
         return "unknown"
     return completed.stdout.strip() if completed.returncode == 0 else "unknown"

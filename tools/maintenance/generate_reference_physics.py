@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 from typing import Mapping
@@ -12,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from python.composition.identity import encode_ascii_finite_json_bytes  # noqa: E402
 from python.mechanisms.reference_physics import (  # noqa: E402
     DRAG_NATIVE_STAGE_BINDINGS,
     ROOM_INPUT_BINDINGS,
@@ -22,13 +22,15 @@ from python.mechanisms.reference_physics import (  # noqa: E402
     linear_drag_graph,
     room_temperature_graph,
 )
-from tools.maintenance.generated_file_checks import diff_summary, uniform_line_ending  # noqa: E402
+from tools.maintenance.generated_file_checks import (  # noqa: E402
+    diff_summary, encode_generated_text, uniform_line_ending,
+)
 
 OUTPUT_PATH = REPO_ROOT / "src/runtime/contracts/mechanisms/reference_physics.v1.generated.h"
 
 
 def _json(mapping: Mapping[str, str]) -> str:
-    return json.dumps(dict(mapping), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return encode_ascii_finite_json_bytes(dict(mapping)).decode("utf-8")
 
 
 def _constant(name: str, value: str) -> str:
@@ -89,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     actual = OUTPUT_PATH.read_bytes() if OUTPUT_PATH.is_file() else b""
     newline = uniform_line_ending(actual) or "\n"
-    expected = render_header().replace("\n", newline).encode("utf-8")
+    expected = encode_generated_text(render_header(), newline)
     if args.check:
         if actual != expected:
             print(diff_summary(str(OUTPUT_PATH.relative_to(REPO_ROOT)), actual, expected))

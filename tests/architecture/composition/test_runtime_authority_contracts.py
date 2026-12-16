@@ -18,7 +18,7 @@ from python.runtime_contracts.authority_identity import (
   canonical_json_bytes,
   parse_canonical_json_bytes,
 )
-from python.runtime_contracts.authority_qualification import (
+from tests.support.authority_qualification import (
   adapt_current_resolved_manifest,
   validate_qualification_chain,
   validate_qualification_envelope,
@@ -142,6 +142,33 @@ def test_canonical_authority_encoding_matches_rfc_number_profile_and_rejects_amb
     canonical_json_bytes({"\ud800": 1})
   with pytest.raises(AuthorityContractError, match="BOM"):
     parse_canonical_json_bytes(b"\xef\xbb\xbf{}")
+
+
+def test_canonical_decimal_generations_do_not_depend_on_host_integer_conversion_limit() -> None:
+  from python.runtime_contracts.authority import validate_rollout_transition
+
+  # Generation values are canonical decimal *strings*. A valid value need
+  # not fit JS Number, native uint64, or Python's int string conversion limit.
+  previous_sequence = "9" * 5000
+  next_sequence = "1" + "0" * 5000
+  release_payload = _release_payload()
+  release_payload["reader_generation_min"] = previous_sequence
+  release_payload["reader_generation_max"] = next_sequence
+  release = build_release_manifest_shell(release_payload)
+  assert validate_authority_envelope(release) == release
+  with pytest.raises(AuthorityContractError, match="inverted"):
+    build_release_manifest_shell({
+      **release_payload, "reader_generation_min": next_sequence, "reader_generation_max": previous_sequence,
+    })
+  previous = _rollout_payload(release["payload_sha256"])
+  previous["decision_sequence"] = previous_sequence
+  current = {**previous, "decision_id": "decision-2", "predecessor_decision_id": previous["decision_id"], "decision_sequence": next_sequence}
+  old, new = [build_rollout_decision_shell(payload) for payload in (previous, current)]
+  validate_rollout_transition(old, new)
+  with pytest.raises(AuthorityContractError, match="monotonic"):
+    validate_rollout_transition(old, build_rollout_decision_shell({
+      **current, "decision_sequence": previous_sequence,
+    }))
 
 
 def test_historical_four_authorities_have_distinct_domains_and_typed_envelopes() -> None:

@@ -12,14 +12,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-import hashlib
 from pathlib import PurePosixPath
 import platform
 from typing import Any
 import unicodedata
 
+from python.composition.byte_facts import matches_raw_bytes, raw_sha256
 from python.composition.values import thaw_json_value
-from python.simulation.composition import manifest, package, profile, projection
+from python.runtime_contracts.authority import AuthorityContractError, validate_resolved_manifest
+from python.simulation.composition import manifest, package, plan, projection
 from python.simulation.composition.contract_shapes import object_schema
 
 
@@ -39,6 +40,7 @@ DIAGNOSTIC_SEVERITY = "info"
 SOURCE_INVENTORY_PATHS = tuple(sorted((
     "python/__init__.py",
     "python/composition/__init__.py",
+    "python/composition/byte_facts.py",
     "python/composition/declarations.py",
     "python/composition/diagnostics.py",
     "python/composition/graph.py",
@@ -87,7 +89,7 @@ def _source_hashes(source_inventory: Mapping[str, bytes]) -> dict[str, str]:
     if any(not isinstance(raw, bytes) for raw in source_inventory.values()):
         raise ValueError("producer source inventory must contain raw source bytes")
     return {
-        name: hashlib.sha256(source_inventory[name]).hexdigest()
+        name: raw_sha256(source_inventory[name])
         for name in SOURCE_INVENTORY_PATHS
     }
 
@@ -131,8 +133,69 @@ def _require_sealed(value: Mapping[str, Any], identity_field: str, label: str) -
         raise ValueError(f"{label} must be a sealed object")
     payload = {key: item for key, item in value.items() if key not in {"canonical_json", identity_field}}
     encoded = manifest.canonical_json_bytes(payload)
-    if value.get("canonical_json") != encoded.decode("utf-8") or value.get(identity_field) != hashlib.sha256(encoded).hexdigest():
+    if value.get("canonical_json") != encoded.decode("utf-8") or not matches_raw_bytes(encoded, sha256=value.get(identity_field)):
         raise ValueError(f"{label} sealed identity is invalid")
+
+
+def _require_valid(issues: list, label: str) -> None:
+    if issues:
+        raise ValueError(f"{label} owner admission failed: " + "; ".join(
+            f"{item.code}@{item.path}" for item in issues
+        ))
+
+
+def _admit_runtime_package_artifacts(
+    resolved_package: Mapping[str, Any], raw_artifacts: Mapping[str, bytes],
+) -> tuple[Mapping[str, Any], tuple[dict[str, Any], ...]]:
+    """Admit the complete actual raw bundle before declaring readiness.
+
+    Shared by the normal producer and direct receipt builders. Each owner
+    independently validates its selected value and joins; the package only
+    binds raw bytes and chooses the bounded default profile.
+    """
+    resolved_package = package.require_raw_package_resolution(resolved_package)
+    artifacts = package.bind_bundle_artifacts(resolved_package["profile_bundle"], raw_artifacts)
+
+    request = package.lower_default_profile(resolved_package["effective_profile"])
+    _require_valid(projection.validate_request(request), "request")
+    lock = artifacts["catalog_lock"]
+    _require_valid(projection.validate_catalog_lock(lock, request=request), "catalog lock")
+    registry = artifacts["authority_registry"]
+    _require_valid(projection.validate_authority_registry(registry), "authority registry")
+    if registry["registry_sha256"] != lock["authority_registry_sha256"]:
+        raise ValueError("owner authority registry does not match admitted lock")
+    # Admit the actual supplied template before normalization; normalizing first
+    # could manufacture required empty fields. Do not overwrite a mismatched
+    # contract version or substitute a separately recomputed document.
+    supplied_requested = artifacts["requested_manifest"]
+    _require_valid(manifest.validate_manifest(supplied_requested), "manifest")
+    if (supplied_requested["requested_profile"] != request["requested_profile"]
+            or supplied_requested["composition_id"] != request["requested_profile"]["profile_id"]
+            or supplied_requested["contract_versions"] != request["contract_versions"]):
+        raise ValueError("low-level manifest template does not match admitted request profile")
+    requested = manifest.normalize_manifest(supplied_requested)
+
+    resolved = artifacts["resolved_manifest"]
+    try:
+        validate_resolved_manifest(resolved)
+    except AuthorityContractError as error:
+        raise ValueError(f"resolved manifest does not match the owner-derived fixture: {error}") from error
+    expected_resolved = manifest.resolve_manifest(requested)
+    if manifest.canonical_json_bytes(resolved) != manifest.canonical_json_bytes(expected_resolved):
+        raise ValueError("resolved manifest does not match the owner-derived fixture")
+
+    projected = artifacts["profile_projection"]
+    backend = plan.backend_provider_request(lock, resolved)
+    try:
+        plan.validate_plan_inputs(request, lock, projected, backend, requested, resolved)
+    except plan.ClosedPlanError as error:
+        # Preserve the CLI's useful owner-boundary diagnostic while delegating
+        # all six-input admission (including backend binding) to the plan
+        # owner. Standalone readiness receipts use this same verification.
+        if str(error).startswith("profile projection validation failed"):
+            raise ValueError(f"profile projection owner admission failed: {error}") from error
+        raise
+    return resolved_package, (request, lock, registry, projected, backend, requested, resolved)
 
 
 def _artifact_bindings(
@@ -140,35 +203,34 @@ def _artifact_bindings(
     request: dict[str, Any],
     catalog_lock: dict[str, Any],
     profile_projection: dict[str, Any],
-) -> dict[str, str]:
-    package.validate_resolved_package(resolved_package)
-    if request != package.lower_default_profile(resolved_package["effective_profile"]):
-        raise ValueError("runtime package provenance request does not match the effective profile")
-    if projection.validate_request(request):
-        raise ValueError("runtime package provenance request is outside the admitted request contract")
-    if projection.validate_catalog_lock(catalog_lock, request=request):
-        raise ValueError("runtime package provenance catalog lock is outside the admitted lock contract")
-    # These receipts attest the three already admitted artifact identities;
-    # the producer separately validates the projection's manifest-dependent
-    # semantic join before handing it to this owner.
-    if profile.validate_projection_shape(profile_projection):
-        raise ValueError("runtime package provenance profile projection is outside its admitted shape")
-    _require_sealed(catalog_lock, "lock_sha256", "catalog lock")
-    _require_sealed(profile_projection, "projection_sha256", "profile projection")
-    request_sha256 = projection.request_identity(request)
-    if manifest.canonical_sha256(request) != request_sha256:
-        raise ValueError("runtime package provenance requires the canonical request value")
-    if (
-        catalog_lock["request_sha256"] != request_sha256
-        or profile_projection["request_sha256"] != request_sha256
-        or profile_projection["lock_sha256"] != catalog_lock["lock_sha256"]
-        or profile_projection["authority_registry_sha256"] != catalog_lock["authority_registry_sha256"]
-        or profile_projection["requested_profile"] != request["requested_profile"]
-        or profile.projection_identity(profile_projection) != profile_projection["projection_sha256"]
-    ):
-        raise ValueError("runtime package provenance artifacts are not identity-bound")
+    raw_artifacts: Mapping[str, bytes],
+) -> tuple[Mapping[str, Any], dict[str, str]]:
+    verified_package, actual = _admit_runtime_package_artifacts(
+        resolved_package, raw_artifacts,
+    )
+    actual_request, actual_lock, _, actual_projection, _, _, _ = actual
+    supplied = (request, catalog_lock, profile_projection)
+    trusted = (actual_request, actual_lock, actual_projection)
+    # Equality alone aliases bool/int or int/float in Python. Match both the
+    # actual owner-admitted value and its strict v1 canonical byte profile.
+    try:
+        bound = all(
+            value == expected
+            and manifest.canonical_json_bytes(value) == manifest.canonical_json_bytes(expected)
+            for value, expected in zip(supplied, trusted)
+        )
+    except (ValueError, TypeError, UnicodeError):
+        bound = False
+    if not bound:
+        raise ValueError("runtime package provenance artifacts do not match the pinned bundle")
+    return verified_package, _artifact_identities(
+        actual_request, actual_lock, actual_projection,
+    )
+
+
+def _artifact_identities(request: dict, lock: dict, projection_value: dict) -> dict[str, str]:
     return _artifact_field_values(
-        request_sha256, catalog_lock["lock_sha256"], profile_projection["projection_sha256"],
+        projection.request_identity(request), lock["lock_sha256"], projection_value["projection_sha256"],
     )
 
 
@@ -187,9 +249,18 @@ def build_runtime_package_provenance(
     catalog_lock: dict[str, Any],
     profile_projection: dict[str, Any],
     source_inventory: Mapping[str, bytes],
+    raw_artifacts: Mapping[str, bytes],
 ) -> dict[str, Any]:
     """Seal the package resolution, actual producer facts and bound artifacts."""
-    artifacts = _artifact_bindings(resolved_package, request, catalog_lock, profile_projection)
+    resolved_package, artifacts = _artifact_bindings(
+        resolved_package, request, catalog_lock, profile_projection, raw_artifacts,
+    )
+    return _render_provenance(resolved_package, artifacts, source_inventory)
+
+
+def _render_provenance(
+    resolved_package: Mapping[str, Any], artifacts: dict[str, str], source_inventory: Mapping[str, bytes],
+) -> dict[str, Any]:
     descriptor = resolved_package["descriptor"]
     payload = {
         "schema_version": PROVENANCE_SCHEMA_VERSION,
@@ -218,7 +289,7 @@ def build_runtime_package_provenance(
     return _closed_receipt({
         **payload,
         "canonical_json": canonical.decode("utf-8"),
-        "provenance_sha256": hashlib.sha256(canonical).hexdigest(),
+        "provenance_sha256": raw_sha256(canonical),
     }, runtime_package_provenance_schema())
 
 
@@ -230,18 +301,36 @@ def validate_runtime_package_provenance(
     catalog_lock: dict[str, Any],
     profile_projection: dict[str, Any],
     source_inventory: Mapping[str, bytes],
+    raw_artifacts: Mapping[str, bytes],
 ) -> None:
     """Reject bad seals and even internally resealed substitutions of facts."""
-    _require_sealed(provenance, "provenance_sha256", "runtime package provenance")
-    expected = build_runtime_package_provenance(
-        resolved_package,
+    _verified_provenance(
+        resolved_package, provenance,
         request=request,
         catalog_lock=catalog_lock,
         profile_projection=profile_projection,
-        source_inventory=source_inventory,
+        source_inventory=source_inventory, raw_artifacts=raw_artifacts,
     )
+
+
+def _verified_provenance(
+    resolved_package: Mapping[str, Any],
+    provenance: Mapping[str, Any],
+    *,
+    request: dict[str, Any],
+    catalog_lock: dict[str, Any],
+    profile_projection: dict[str, Any],
+    source_inventory: Mapping[str, bytes],
+    raw_artifacts: Mapping[str, bytes],
+) -> tuple[Mapping[str, Any], dict[str, Any]]:
+    _require_sealed(provenance, "provenance_sha256", "runtime package provenance")
+    verified, artifacts = _artifact_bindings(
+        resolved_package, request, catalog_lock, profile_projection, raw_artifacts,
+    )
+    expected = _render_provenance(verified, artifacts, source_inventory)
     if provenance != expected:
         raise ValueError("runtime package provenance does not match package resolution, artifacts or producer source")
+    return verified, expected
 
 
 def build_runtime_package_diagnostics(
@@ -252,14 +341,18 @@ def build_runtime_package_diagnostics(
     catalog_lock: dict[str, Any],
     profile_projection: dict[str, Any],
     source_inventory: Mapping[str, bytes],
+    raw_artifacts: Mapping[str, bytes],
 ) -> dict[str, Any]:
     """Emit success events only for completely bound, verified provenance."""
-    validate_runtime_package_provenance(
+    _, provenance = _verified_provenance(
         resolved_package, provenance,
         request=request, catalog_lock=catalog_lock, profile_projection=profile_projection,
-        source_inventory=source_inventory,
+        source_inventory=source_inventory, raw_artifacts=raw_artifacts,
     )
+    return _render_diagnostics(provenance)
 
+
+def _render_diagnostics(provenance: Mapping[str, Any]) -> dict[str, Any]:
     def event(code: str, subject_id: str) -> dict[str, str]:
         return {"code": code, "severity": DIAGNOSTIC_SEVERITY, "subject_id": subject_id}
 
@@ -293,13 +386,20 @@ def build_producer_metadata(
     catalog_lock: dict[str, Any],
     profile_projection: dict[str, Any],
     source_inventory: Mapping[str, bytes],
+    raw_artifacts: Mapping[str, bytes],
 ) -> dict[str, Any]:
     """Produce the explicit neutral replacement for the old producer metadata."""
-    validate_runtime_package_provenance(
+    resolved_package, provenance = _verified_provenance(
         resolved_package, provenance,
         request=request, catalog_lock=catalog_lock, profile_projection=profile_projection,
-        source_inventory=source_inventory,
+        source_inventory=source_inventory, raw_artifacts=raw_artifacts,
     )
+    return _render_metadata(resolved_package, provenance)
+
+
+def _render_metadata(
+    resolved_package: Mapping[str, Any], provenance: Mapping[str, Any],
+) -> dict[str, Any]:
     facts = deepcopy(provenance["producer"])
     facts.pop("package_name")
     bundle = resolved_package["profile_bundle"]
@@ -325,14 +425,36 @@ def build_producer_metadata(
     }, runtime_package_producer_metadata_schema())
 
 
+def prepare_runtime_package_handoff(
+    resolved_package: Mapping[str, Any], raw_artifacts: Mapping[str, bytes],
+    *, source_inventory: Mapping[str, bytes],
+) -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]]:
+    """Return admitted source values and their receipts, not native admission.
+
+    The normal producer owns plan assembly and the all-or-no output handoff.
+    Verify the actual source values once and render this invocation's own
+    receipts, without a second or third expensive replay merely to check a
+    local value we just produced. Direct receipt entry points still revalidate
+    their independently supplied input/provenance.
+    """
+    resolved_package, admitted = _admit_runtime_package_artifacts(resolved_package, raw_artifacts)
+    request, lock, _, projected, _, _, _ = admitted
+    provenance = _render_provenance(
+        resolved_package, _artifact_identities(request, lock, projected), source_inventory,
+    )
+    return admitted, (
+        provenance, _render_diagnostics(provenance), _render_metadata(resolved_package, provenance),
+    )
+
+
 def _schema(schema_id: str, properties: dict[str, Any]) -> dict[str, Any]:
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": schema_id,
         "$defs": {
             "ascii": {"type": "string", "minLength": 1, "pattern": manifest.ASCII_PATTERN},
-            "semver": {"type": "string", "pattern": manifest.VERSION_RE.pattern},
-            "sha256": {"type": "string", "pattern": manifest.HEX64_RE.pattern},
+            "semver": {"type": "string", "pattern": package.SEMVER_PATTERN},
+            "sha256": {"type": "string", "pattern": package.SHA256_PATTERN},
         },
         **object_schema({"schema_version": {"const": schema_id}, **properties}),
     }
@@ -384,7 +506,7 @@ def runtime_package_provenance_schema() -> dict[str, Any]:
             "items": object_schema({
                 "overlay_id": _ascii(),
                 "overlay_version": _semver(),
-                "precedence": {"type": "integer", "minimum": 0},
+                "precedence": package.overlay_precedence_schema(),
                 "sha256": _sha256(),
             }),
         },

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.abc
+import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -23,7 +24,7 @@ class _NoOptionalRuntimeImports(importlib.abc.MetaPathFinder):
 
     def find_spec(self, fullname: str, path=None, target=None):
         if fullname.partition(".")[0] in {
-            "tools", "ef_py", "numpy", "gymnasium", "jsonschema",
+            "tools", "tests", "ef_py", "numpy", "gymnasium", "jsonschema",
         }:
             raise AssertionError(f"pure Runtime owner attempted optional import: {fullname}")
         return None
@@ -79,14 +80,25 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
             })
             assert expected <= names, sorted(expected - names)
             assert not any(
-                name.startswith(("tools/", "packages/cordis-runtime/"))
+                name.startswith(("tools/", "tests/", "packages/cordis-runtime/"))
                 or "node_modules/" in name
                 or name.endswith((".mjs", "package-lock.json"))
-                or name == "python/rl/runtime/resolved_input_lock_binding.py"
+                or name in {
+                    "python/rl/runtime/resolved_input_lock_binding.py",
+                    "python/runtime_contracts/authority_qualification.py",
+                    "python/runtime_contracts/run_receipt_qualification.py",
+                }
                 for name in names
             )
             for name in expected:
                 assert archive.read(name) == (python_package.parent / name).read_bytes(), name
+        for retired_module in (
+            "python.runtime_contracts.authority_qualification",
+            "python.runtime_contracts.run_receipt_qualification",
+        ):
+            assert importlib.util.find_spec(retired_module) is None, retired_module
+        assert not hasattr(authority, "adapt_current_resolved_manifest")
+        assert not hasattr(run_receipt, "build_run_receipt")
 
     parse = package.parse_runtime_package_json
     descriptor_raw = (resource_root / package.DEFAULT_DESCRIPTOR_PATH).read_bytes()
@@ -131,7 +143,7 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
         json.loads(products[name]) for name in frozen
         if name != "owner_authority_registry.v1.json"
     )
-    backend = producer.backend_provider_request(catalog, resolved)
+    backend = plan.backend_provider_request(catalog, resolved)
     assert projection.validate_request(request) == []
     assert projection.validate_catalog_lock(catalog, request=request) == []
     assert projection.validate_authority_registry(json.loads(products["owner_authority_registry.v1.json"])) == []
@@ -159,6 +171,13 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
     receipt = json.loads(vector["canonical_envelope_json"])
     assert run_receipt.validate_run_receipt(receipt) == receipt
     assert validate_run_receipt_document(receipt) == receipt
+    legacy = json.loads((fixture_root / "authority_resolved_composition_plan.v1.json").read_bytes())
+    try:
+        authority.validate_authority_envelope(json.loads(legacy["envelope_json"]))
+    except authority.AuthorityContractError as exc:
+        assert "qualification" in str(exc), exc
+    else:
+        raise AssertionError("production Authority admitted retired legacy compatibility")
     # Compare the real installed writer and both reader roles to measured
     # persisted bytes from the original branch, not another new-code oracle.
     registry = ExperimentRegistry()
@@ -195,9 +214,9 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
         ):
             assert Path(module.__file__).resolve().is_relative_to(python_package), module
     assert not any(name.partition(".")[0] in {
-        "tools", "ef_py", "numpy", "gymnasium", "jsonschema",
+        "tools", "tests", "ef_py", "numpy", "gymnasium", "jsonschema",
     } for name in sys.modules)
-    print("Runtime owner consumer validated packaged resources, seven owner products, evidence, receipt and InputLock readback")
+    print("Runtime owner consumer validated packaged resources, seven owner products, evidence, receipt, InputLock readback and qualification isolation")
 
 
 if __name__ == "__main__":

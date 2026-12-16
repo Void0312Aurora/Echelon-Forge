@@ -60,7 +60,7 @@ def _capability_identity(value: Any) -> tuple[Any, ...]:
 def _capability_key_entry(
     vocabulary: PlatformCapabilityKeyVocabulary, key: str, slot: str
 ) -> Any:
-    entry = vocabulary.key_map.get(key)
+    entry = vocabulary._find_entry(key)
     if entry is None:
         raise PlatformAssemblyError(f"platform.native_capability_key_unknown:{slot}:{key}")
     if entry.native_family not in _NATIVE_CAPABILITY_FAMILIES:

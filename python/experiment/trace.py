@@ -33,6 +33,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from python.composition.references import ExplicitReference, FrozenBindings, bind_references
+from python.composition.values import inspect_field_keys
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import ContractError
 from python.experiment.contracts import SessionSpec
@@ -85,7 +88,9 @@ def _canonical_order(branches: tuple[BranchTrace, ...]) -> tuple[BranchTrace, ..
     return tuple(sorted(branches, key=lambda trace: (trace.branch.depth, trace.branch.digest)))
 
 
-def _check_branch_tree(session: SessionSpec, branches: tuple[BranchTrace, ...]) -> None:
+def _check_branch_tree(
+    session: SessionSpec, branches: tuple[BranchTrace, ...], parents: FrozenBindings,
+) -> None:
     """Reject manifests whose branches do not describe a reachable tree.
 
     Per-field checks on ``BranchRef`` cannot see the parent, so a decoded
@@ -94,7 +99,9 @@ def _check_branch_tree(session: SessionSpec, branches: tuple[BranchTrace, ...]) 
     """
 
     agents = set(session.agent_ids)
-    by_digest = {trace.branch.digest: trace for trace in branches}
+    # The successful batch preserves the authored order of child references.
+    # Each target ordinal names an owner BranchTrace, not a payload in the index.
+    parent_refs = iter(parents.references)
     for trace in branches:
         branch = trace.branch
         for agent_id, _ in branch.intervention:
@@ -108,7 +115,7 @@ def _check_branch_tree(session: SessionSpec, branches: tuple[BranchTrace, ...]) 
                     )
         if branch.parent_digest is None:
             continue
-        parent = by_digest[branch.parent_digest]
+        parent = branches[next(parent_refs).target.payload_index]
         if branch.depth != parent.branch.depth + 1:
             raise ContractError("a child branch's depth must be its parent's depth plus one")
         reached = {(parent.branch.origin_snapshot_digest, parent.branch.origin_step)}
@@ -145,20 +152,27 @@ class TraceManifest:
         ):
             raise ContractError("branches must be a tuple of BranchTrace")
         session_digest = self.session.digest
-        digests: set[str] = set()
-        for trace in self.branches:
-            if trace.branch.session_digest != session_digest:
+        index = DeclarationIndex()
+        references: list[ExplicitReference] = []
+        for ordinal, trace in enumerate(self.branches):
+            branch = trace.branch
+            if branch.session_digest != session_digest:
                 raise ContractError("a branch belongs to another session")
-            if trace.branch.digest in digests:
-                raise ContractError("duplicate branch in manifest")
-            digests.add(trace.branch.digest)
-        for trace in self.branches:
-            parent = trace.branch.parent_digest
-            if parent is not None and parent not in digests:
-                raise ContractError("a child branch's parent is missing from the manifest")
+            key = DeclarationKey("experiment.branch", branch.digest)
+            try:
+                index.register(Declaration(key, "branch", session_digest, ordinal))
+            except DeclarationError as exc:
+                raise ContractError("duplicate branch in manifest") from exc
+            if branch.parent_digest is not None:
+                references.append(ExplicitReference(
+                    key, "parent", DeclarationKey("experiment.branch", branch.parent_digest), "branch",
+                ))
+        report = bind_references(index.snapshot(), references)
+        if report.bindings is None:
+            raise ContractError("a child branch's parent is missing from the manifest")
         if not any(trace.branch.parent_digest is None for trace in self.branches):
             raise ContractError("a manifest needs at least one root branch")
-        _check_branch_tree(self.session, self.branches)
+        _check_branch_tree(self.session, self.branches, report.bindings)
         object.__setattr__(self, "branches", _canonical_order(self.branches))
 
     def to_payload(self) -> dict[str, Any]:
@@ -184,8 +198,9 @@ def _decode(payload: Mapping[str, Any], expected: type) -> Any:
 def _require_keys(payload: Any, keys: frozenset[str], name: str) -> None:
     if not isinstance(payload, Mapping):
         raise ContractError(f"{name} must be a mapping")
-    unknown = sorted(set(payload) - keys)
-    missing = sorted(keys - set(payload))
+    facts = inspect_field_keys(payload, keys)
+    unknown = sorted(facts.unexpected)
+    missing = sorted(facts.missing)
     if unknown:
         raise ContractError(f"{name}: unknown fields {unknown}")
     if missing:

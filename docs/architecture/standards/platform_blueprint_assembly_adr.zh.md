@@ -371,4 +371,4 @@ selector 包含已不存在的旧输入，并非 native build 失败；补充 pr
 冻结 code revision 后的仅文档修改不代表重建 native artifact。此前失败/中断 HEI 尝试及失败
 cost smoke 仅保留为历史记录，不是新 `p3d` metric；前文 #293/#236 benchmark 也保留原
 build/fixture 范围。这项工程交付及 RFC issue closed 均不引发默认算法 retuning、生产 database
-切换或更广 Cordis profile 准入。
+切换或更广 Runtime profile 准入。

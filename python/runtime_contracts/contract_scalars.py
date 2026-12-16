@@ -40,9 +40,14 @@ def is_generation(value: Any) -> TypeGuard[str]:
   return isinstance(value, str) and _GENERATION_RE.fullmatch(value) is not None
 
 
+def generation_order_key(value: str) -> tuple[int, str]:
+  """Order an admitted canonical decimal string without numeric coercion."""
+  return len(value), value
+
+
 def is_generation_window_inverted(minimum: str, maximum: str) -> bool:
   """Compare the endpoints of an already admitted decimal-string window."""
-  return int(minimum) > int(maximum)
+  return generation_order_key(minimum) > generation_order_key(maximum)
 
 
 def is_nonnegative_safe_integer(value: Any) -> TypeGuard[int]:

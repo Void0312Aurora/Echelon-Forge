@@ -7,13 +7,14 @@ lock, host services, dynamic plugin admission or execution authority is implied.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
-from collections.abc import Set
+from collections.abc import Iterator, Set
+from dataclasses import dataclass
 from typing import Any, Mapping
 
+from python.composition.byte_facts import raw_sha256 as _raw_sha256
 from python.composition.declarations import (
     ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
 )
@@ -23,18 +24,23 @@ from python.composition.identity import MAX_SAFE_INTEGER, reject_duplicate_json_
 from python.composition.paths import replace_mapping_path
 from python.composition.values import freeze_json_value, thaw_json_value
 from python.simulation.composition import manifest, projection
-from python.simulation.composition.contract_shapes import inspect_closed_object, object_schema, string_schema
+from python.simulation.composition.contract_shapes import (
+    duplicate_ordinals, inspect_closed_object, object_schema, string_schema,
+)
 
 PACKAGE_SCHEMA_VERSION = "echelon_forge.runtime_package.v1"
 OVERLAY_SCHEMA_VERSION = "echelon_forge.runtime_configuration_overlay.v1"
 RESOLVED_PACKAGE_SCHEMA_VERSION = "echelon_forge.runtime_resolved_package.v1"
 DIAGNOSTICS_SCHEMA_VERSION = "echelon_forge.runtime_package_diagnostics.v1"
 
-SEMVER_PATTERN = r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$"
-SHA256_PATTERN = r"^[0-9a-f]{64}$"
+# Schema ``pattern`` searches rather than performing a Python fullmatch. A
+# terminal ``$`` can match before a trailing newline in schema validators;
+# this explicit end-of-input assertion works in both ECMAScript and Python.
+SEMVER_PATTERN = r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?(?![\s\S])"
+SHA256_PATTERN = r"^[0-9a-f]{64}(?![\s\S])"
 # Lexical, unambiguous package paths: no drive prefix, backslash, absolute,
 # dot, traversal, empty segment or characters outside the admitted grammar.
-RELATIVE_PATH_PATTERN = r"^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\.{1,2}(?:/|$))[0-9A-Za-z._-]+(?:/[0-9A-Za-z._-]+)*$"
+RELATIVE_PATH_PATTERN = r"^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\.{1,2}(?:/|$))[0-9A-Za-z._-]+(?:/[0-9A-Za-z._-]+)*(?![\s\S])"
 SEMVER = re.compile(SEMVER_PATTERN)
 SHA256 = re.compile(SHA256_PATTERN)
 RELATIVE_PATH = re.compile(RELATIVE_PATH_PATTERN)
@@ -93,11 +99,18 @@ _PACKAGE_FIELDS = freeze_json_value({
 _TARGET_PROFILE_FIELDS = freeze_json_value({
     "profile_id": string_schema(), "profile_version": string_schema(SEMVER_PATTERN, min_length=None),
 })
+
+
+def overlay_precedence_schema() -> dict[str, Any]:
+    """The same safe integer wire constraint for overlays and their receipts."""
+    return {"type": "integer", "minimum": 0, "maximum": MAX_SAFE_INTEGER}
+
+
 _OVERLAY_FIELDS = freeze_json_value({
     "schema_version": {"const": OVERLAY_SCHEMA_VERSION}, "overlay_id": string_schema(),
     "overlay_version": string_schema(SEMVER_PATTERN, min_length=None),
     "target_profile": object_schema(thaw_json_value(_TARGET_PROFILE_FIELDS)),
-    "precedence": {"type": "integer", "minimum": 0, "maximum": MAX_SAFE_INTEGER},
+    "precedence": overlay_precedence_schema(),
     "configuration_patch": {
         "type": "object", "minProperties": 1, "propertyNames": string_schema(),
         "additionalProperties": {"oneOf": [
@@ -151,12 +164,23 @@ def _relative_path(value: Any, label: str) -> None:
 
 
 def _unique_ascii(values: Any, label: str) -> None:
-    seen: set[str] = set()
-    for value in _array(values, label):
-        _ascii(value, f"{label} entry")
-        if value in seen:
-            raise ValueError(f"{label} contains a duplicate: {value}")
-        seen.add(value)
+    values = _array(values, label)
+    invalid: ValueError | None = None
+    for ordinal, value in enumerate(values):
+        try:
+            _ascii(value, f"{label} entry")
+        except ValueError as error:
+            # The old package boundary reports the first bad occurrence.
+            # Compare duplicates only in the admitted prefix so a later type
+            # error cannot hide an earlier duplicate (or vice versa).
+            invalid = error
+            values = values[:ordinal]
+            break
+    duplicates = duplicate_ordinals(values)
+    if duplicates:
+        raise ValueError(f"{label} contains a duplicate: {values[duplicates[0]]}")
+    if invalid is not None:
+        raise invalid
 
 
 def _raw(value: Any, label: str) -> bytes:
@@ -166,7 +190,7 @@ def _raw(value: Any, label: str) -> bytes:
 
 
 def raw_sha256(value: bytes) -> str:
-    return hashlib.sha256(_raw(value, "raw artifact")).hexdigest()
+    return _raw_sha256(_raw(value, "raw artifact"))
 
 
 def parse_runtime_package_json(value: bytes, label: str = "runtime package input") -> Any:
@@ -391,6 +415,43 @@ def _profile_bundle(candidate: Any) -> dict[str, Any]:
     return thaw_json_value(bundle)
 
 
+def bind_bundle_artifacts(
+    bundle: Mapping[str, Any], raw_artifacts: Mapping[str, bytes],
+) -> dict[str, Any]:
+    """Bind declared artifact slots to the actual owner-supplied raw byte pins."""
+    pins = bundle["artifacts"]
+    if set(raw_artifacts) != set(pins):
+        raise ValueError("bundle artifact inputs differ from the declared artifact set")
+    index = DeclarationIndex()
+    consumer = DeclarationKey("runtime.package.profile_bundle", bundle["profile_id"], bundle["profile_version"])
+    index.register(Declaration(consumer, "runtime.package.profile_bundle", "profile.bundle"))
+    rows = tuple(raw_artifacts.items())
+    for ordinal, (name, raw) in enumerate(rows):
+        if not isinstance(raw, bytes):
+            raise ValueError(f"bundle artifact hash mismatch: {name}")
+        target = DeclarationKey("runtime.package.bundle_artifact", name)
+        index.register(Declaration(
+            target, "runtime.package.bundle_artifact", f"bundle.artifact:{name}", ordinal,
+            ContentPin("raw.sha256", raw_sha256(raw)),
+        ))
+    report = bind_references(
+        index.snapshot(),
+        tuple(ExplicitReference(
+            consumer, name, DeclarationKey("runtime.package.bundle_artifact", name),
+            "runtime.package.bundle_artifact", ContentPin("raw.sha256", pin["sha256"]),
+        ) for name, pin in pins.items()),
+        (RequiredSlots(consumer, tuple(pins)),),
+    )
+    if not report.valid:
+        raise ValueError(f"bundle artifact hash mismatch: {report.issues[0].slot}")
+    return {
+        item.slot: parse_runtime_package_json(
+            rows[item.target.payload_index][1], f"bundle artifact {item.slot}",
+        ) for item in report.bindings.references
+    }
+
+
+
 def dependency_graph(runtime_package: Mapping[str, Any]) -> dict[str, Any]:
     """Resolve the selected DAG using shared prerequisite-first UTF-8 ordering."""
     package = define_runtime_package(runtime_package)
@@ -429,6 +490,32 @@ def dependency_graph(runtime_package: Mapping[str, Any]) -> dict[str, Any]:
         "order": list(report.order),
         "graph_sha256": manifest.canonical_sha256({"nodes": nodes}),
     }
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _ResolvedRuntimePackage(Mapping[str, Any]):
+    """Runtime-owned detached resolution plus the exact admitted byte inputs.
+
+    The Mapping is the existing inspectable/serializable value, not a proof by
+    itself. Retain the octets outside that export so evidence-producing callers
+    can recheck the resolution; no trust in a type marker or caller-provided
+    hash is required.
+    """
+
+    _snapshot: Mapping[str, Any]
+    _descriptor_bytes: bytes
+    _profile_definition_bytes: bytes
+    _profile_bundle_bytes: bytes
+    _overlay_bytes: tuple[bytes, ...]
+
+    def __getitem__(self, key: str) -> Any:
+        return self._snapshot[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._snapshot)
+
+    def __len__(self) -> int:
+        return len(self._snapshot)
 
 
 def resolve_runtime_package(
@@ -518,7 +605,7 @@ def resolve_runtime_package(
         raise ValueError("runtime package received an undeclared configuration overlay")
     effective = apply_configuration_overlays(profile, admitted)
     lower_default_profile(effective)
-    return freeze_json_value({
+    snapshot = freeze_json_value({
         "schema_version": RESOLVED_PACKAGE_SCHEMA_VERSION,
         "descriptor": runtime_package,
         "descriptor_sha256": raw_sha256(descriptor_bytes),
@@ -529,50 +616,37 @@ def resolve_runtime_package(
         "dependency_graph": graph,
         "configuration_overlays": summaries,
     })
+    return _ResolvedRuntimePackage(
+        snapshot, descriptor_bytes, profile_definition_bytes, profile_bundle_bytes,
+        tuple(raw for _, raw in supplied),
+    )
 
 
-def validate_resolved_package(candidate: Any) -> None:
-    """Check internal consistency, not provenance of arbitrary mappings.
+def require_raw_package_resolution(candidate: Any) -> Mapping[str, Any]:
+    """Re-admit the original bytes before emitting any producer evidence.
 
-    Raw input proof is established only by resolve_runtime_package, which
-    returns an immutable snapshot. Exported/thawed mappings can be inspected
-    here, but cannot prove the original descriptor/bundle/overlay octets.
+    An arbitrary mapping (even a truthful serialized export or independently
+    frozen copy) lacks the descriptor and overlay octets needed to prove its
+    raw pins. Replaying the same resolver also prevents forged summaries even
+    when an internal record is constructed with a different snapshot.
     """
-    resolved = _exact_keys(candidate, {
-        "schema_version", "descriptor", "descriptor_sha256", "profile_definition_sha256",
-        "profile_bundle", "profile_bundle_sha256", "effective_profile",
-        "dependency_graph", "configuration_overlays",
-    }, "resolved runtime package")
-    if resolved["schema_version"] != RESOLVED_PACKAGE_SCHEMA_VERSION:
-        raise ValueError("resolved runtime package schema version is unsupported")
-    for field in ("descriptor_sha256", "profile_definition_sha256", "profile_bundle_sha256"):
-        _sha256(resolved[field], f"resolved runtime package.{field}")
-    descriptor = define_runtime_package(resolved["descriptor"])
-    profile_ref = descriptor["profile"]
-    dependencies = {row["dependency_id"]: row for row in descriptor["dependencies"]}
-    for field, dependency_field in (
-        ("profile_definition_sha256", "definition_dependency_id"),
-        ("profile_bundle_sha256", "bundle_dependency_id"),
-    ):
-        if resolved[field] != dependencies[profile_ref[dependency_field]]["sha256"]:
-            raise ValueError("resolved runtime package profile pin mismatch")
-    bundle = _profile_bundle(resolved["profile_bundle"])
-    profile = resolved["effective_profile"]
-    lower_default_profile(profile)
-    for field in ("profile_id", "profile_version"):
-        if profile[field] != profile_ref[field] or bundle[field] != profile_ref[field]:
-            raise ValueError("resolved runtime package profile identity mismatch")
-    if not _same_json(resolved["dependency_graph"], dependency_graph(descriptor)):
-        raise ValueError("resolved runtime package dependency graph mismatch")
-    summaries = _array(resolved["configuration_overlays"], "resolved configuration overlays")
-    if len(summaries) != len(descriptor["overlays"]):
-        raise ValueError("resolved runtime package overlay summary count mismatch")
-    for summary, ref in zip(summaries, descriptor["overlays"]):
-        summary = _exact_keys(summary, {"overlay_id", "overlay_version", "precedence", "sha256"}, "resolved overlay summary")
-        _semver(summary["overlay_version"], "resolved overlay version")
-        if (summary["overlay_id"] != ref["overlay_id"] or summary["sha256"] != ref["sha256"]
-                or not _safe_integer(summary["precedence"]) or summary["precedence"] < 0):
-            raise ValueError("resolved runtime package overlay summary mismatch")
+    if type(candidate) is not _ResolvedRuntimePackage:
+        raise ValueError("runtime package producer requires a raw-input resolution, not an exported mapping")
+    actual = resolve_runtime_package(
+        descriptor=parse_runtime_package_json(candidate._descriptor_bytes, "runtime package descriptor"),
+        descriptor_bytes=candidate._descriptor_bytes,
+        profile=parse_runtime_package_json(candidate._profile_definition_bytes, "profile definition"),
+        profile_definition_bytes=candidate._profile_definition_bytes,
+        profile_bundle=parse_runtime_package_json(candidate._profile_bundle_bytes, "profile bundle"),
+        profile_bundle_bytes=candidate._profile_bundle_bytes,
+        overlays=[
+            {"overlay": parse_runtime_package_json(raw, "configuration overlay"), "bytes": raw}
+            for raw in candidate._overlay_bytes
+        ],
+    )
+    if not _same_json(actual, candidate):
+        raise ValueError("runtime package resolution does not match its raw inputs")
+    return actual
 
 
 def package_schema() -> dict[str, Any]:

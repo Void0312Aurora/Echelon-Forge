@@ -6,6 +6,10 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
+from python.composition.identity import encode_ascii_escaped_python_json_v1_bytes
+from python.scenario.normalization import finite_float_or_none
+
+from ._resource_index import _ResourceIndex
 from .catalog import (
     EnvironmentCatalogDescriptor,
     default_environment_catalog_descriptors,
@@ -39,12 +43,8 @@ ENVIRONMENT_GENERATION_KINDS = ("environment_manifest",)
 
 
 def canonical_environment_bytes(value: Any) -> bytes:
-    return json.dumps(
-        value,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    # Current v1 compatibility; finite v2 is a separate versioned cutover.
+    return encode_ascii_escaped_python_json_v1_bytes(value)
 
 
 @dataclass(frozen=True)
@@ -291,12 +291,6 @@ def _first_failure(failures: list[tuple[str, str]]) -> EnvironmentGeneratorValid
     )
 
 
-def _finite_number(value: Any) -> bool:
-    try:
-        return math.isfinite(float(value))
-    except Exception:
-        return False
-
 
 def validate_environment_generator_request(
     request: EnvironmentGeneratorRequest,
@@ -396,7 +390,7 @@ def validate_environment_generator_request(
                 "branch_scope must not be empty",
             )
         )
-    catalog_map = {catalog.catalog_id: catalog for catalog in catalogs}
+    catalog_map = _ResourceIndex(catalogs, kind="catalog", id_field="catalog_id")
     if catalog_map:
         unknown_catalogs = sorted(set(request.catalog_refs) - set(catalog_map))
         if unknown_catalogs:
@@ -453,7 +447,7 @@ def validate_environment_generator_request(
         request.tile_scheme.origin_x,
         request.tile_scheme.origin_y,
     )
-    if not all(_finite_number(value) for value in extent_values):
+    if not all(finite_float_or_none(value) is not None for value in extent_values):
         failures.append(
             (
                 "environment_substrate_tile_extent_invalid",
@@ -581,7 +575,7 @@ def build_deterministic_generated_environment_manifest(
     if not request_validation.valid:
         raise ValueError(request_validation.rejection_reason)
 
-    catalog_map = {catalog.catalog_id: catalog for catalog in catalog_tuple}
+    catalog_map = _ResourceIndex(catalog_tuple, kind="catalog", id_field="catalog_id")
     tile_ids = request.tile_scheme.tile_ids()
     objects: list[EnvironmentObject] = []
     for index, catalog_ref in enumerate(request.catalog_refs):

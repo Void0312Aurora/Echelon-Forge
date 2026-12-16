@@ -15,9 +15,9 @@
 Experiment 的 [resolved input lock](../experiment/resolved_input_lock.py) 拥有 InputLock
 文档与现有 binding reader 职责。
 
-[`authority_qualification.py`](authority_qualification.py) 与
-[`run_receipt_qualification.py`](run_receipt_qualification.py) 仅用于显式 qualification，
-不作为生产准入。独立原生 Authority 生产测试不调用 qualification 适配；
+[`authority_qualification.py`](../../tests/support/authority_qualification.py) 与
+[`run_receipt_qualification.py`](../../tests/support/run_receipt_qualification.py) 位于仓库测试支撑域，仅用于显式 qualification，
+不安装到生产 wheel，也不作为生产准入。独立原生 Authority 生产测试不调用 qualification 适配；
 测试 helper 或 producer 声称的身份均不扩大权威边界。
 
 从仓库根目录按依赖顺序刷新或检查产物图：

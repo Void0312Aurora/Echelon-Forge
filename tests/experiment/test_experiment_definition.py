@@ -21,6 +21,7 @@ from python.experiment.definition import (
   ExperimentRegistry,
   ScenarioRef,
   SeedSpec,
+  resolve_experiment,
 )
 
 
@@ -177,6 +178,52 @@ class TestExperimentRegistry:
     registry = self._registry()
     with pytest.raises(TypeError):
       registry.config_base("example_base_v1")["n_envs"] = 8  # type: ignore[index]
+
+  def test_exact_role_binding_detached_owner_plan_and_atomic_registration(self) -> None:
+    registry = ExperimentRegistry()
+    source = {"nested": {"x": 1, "y": 2}, "items": [1, 2]}
+    registry.register_config_base("shared_v1", source)
+    source["nested"]["x"] = 99
+    registry.register_evaluation_protocol(EvaluationProtocol("shared_v1", "protocol"))
+    candidate = _experiment(experiment_id="shared_v1", base_id="shared_v1", protocol="shared_v1",
+                            delta={"nested": {"x": 0}, "items": [], "next": None})
+    plan = resolve_experiment(candidate, registry)
+    assert plan.experiment is candidate
+    assert plan.protocol.description == "protocol"
+    assert list(plan.config) == ["nested", "items", "next"]
+    assert dict(plan.config["nested"]) == {"x": 0, "y": 2}
+    assert plan.config["items"] == () and plan.config["next"] is None
+    assert registry.experiments == ()  # Qualification doesn't register a candidate.
+    with pytest.raises(TypeError):
+      plan.config["nested"]["x"] = 42
+    registry.register_experiment(candidate)
+    assert registry.experiments == (candidate,)
+
+    dangling = _experiment(experiment_id="shared_v1", base_id="missing_v1", protocol="missing_v1")
+    with pytest.raises(ValueError, match="duplicate experiment registration"):
+      registry.register_experiment(dangling)
+    dangling = _experiment(experiment_id="later_v1", base_id="missing_v1", protocol="missing_v1")
+    with pytest.raises(ValueError, match="unregistered config base"):
+      registry.register_experiment(dangling)
+    # Same ID in the wrong role cannot supply a protocol or a base.
+    with pytest.raises(KeyError, match="unknown config base"):
+      resolve_experiment(dangling, registry)
+    registry.register_config_base("missing_v1", {})
+    with pytest.raises(ValueError, match="unregistered evaluation protocol"):
+      registry.register_experiment(dangling)
+    with pytest.raises(KeyError, match="unknown evaluation protocol"):
+      resolve_experiment(dangling, registry)
+    assert registry.experiments == (candidate,)
+    registry.register_evaluation_protocol(EvaluationProtocol("missing_v1"))
+    registry.register_experiment(dangling)
+    assert registry.experiments == (candidate, dangling)
+    assert registry.config_base_ids == ("shared_v1", "missing_v1")
+    assert registry.evaluation_protocol_names == ("shared_v1", "missing_v1")
+    assert plan.protocol.description == "protocol"  # Later registration doesn't change the plan.
+    # Duplicate base detection precedes payload admission and never appends.
+    with pytest.raises(ValueError, match="duplicate config base"):
+      registry.register_config_base("shared_v1", {"bad": object()})
+    assert registry.config_base("shared_v1")["nested"]["x"] == 1
 
 
 class TestComposeConfig:

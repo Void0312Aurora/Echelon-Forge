@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
 import sys
 from types import ModuleType, SimpleNamespace
 
@@ -11,6 +12,38 @@ import numpy as np
 import pytest
 
 from tools.diagnostics.benchmarks import world_batch_thread_matrix as matrix
+from python.experiment.report_envelope import git_revision
+
+
+def test_shared_head_operation_preserves_each_callers_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands = []
+
+    def run(args, **kwargs):
+        commands.append((args, kwargs))
+        return subprocess.CompletedProcess(args, 0, stdout="  \n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert git_revision(matrix.REPO_ROOT) is None
+    assert matrix._git_revision() == ""
+    assert [command for command, _ in commands] == [["git", "rev-parse", "HEAD"]] * 2
+    assert [kwargs["timeout"] for _, kwargs in commands] == [5.0, None]
+    assert all(kwargs["check"] is False and kwargs["text"] is True and kwargs["capture_output"] is True
+               for _, kwargs in commands)
+
+    def unavailable(*args, **kwargs):
+        raise OSError("no git")
+
+    monkeypatch.setattr(subprocess, "run", unavailable)
+    assert git_revision(matrix.REPO_ROOT) is None
+    assert matrix._git_revision() == "unknown"
+
+    def unexpected(*args, **kwargs):
+        raise RuntimeError("unexpected subprocess failure")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    assert git_revision(matrix.REPO_ROOT) is None
+    with pytest.raises(RuntimeError, match="unexpected"):
+        matrix._git_revision()
 
 
 @pytest.mark.parametrize("action_dim", [3, 4])

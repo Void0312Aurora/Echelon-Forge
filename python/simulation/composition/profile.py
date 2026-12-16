@@ -15,6 +15,7 @@ from python.composition.declarations import (
   ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
 )
 from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+from python.runtime_contracts.authority import AuthorityContractError, validate_resolved_manifest
 
 from python.simulation.composition import projection
 from python.simulation.composition import manifest as low_level
@@ -23,6 +24,7 @@ from python.simulation.composition.contract_shapes import (
   ValidationIssue,
   append_issue as _issue,
   inspect_closed_object,
+  duplicate_ordinals,
   object_schema,
   string_array_schema,
   string_schema,
@@ -132,7 +134,7 @@ def _validate_string_array(
   valid = True
   for index, item in enumerate(value):
     valid = _validate_string(item, f"{path}[{index}]", issues) and valid
-  if valid and len(value) != len(set(value)):
+  if valid and duplicate_ordinals(value):
     _issue(issues, "profile.invalid_value", path, "string array values must be unique")
     valid = False
   return valid
@@ -326,7 +328,7 @@ def _bind_owner_rows(
     index.register(Declaration(key, "runtime.manifest.system", row["plugin_id"], ordinal))
 
   system_order = resolved["system_registration_order"]
-  if len(system_order) != len(manifest_rows) or len(set(system_order)) != len(system_order):
+  if len(system_order) != len(manifest_rows) or duplicate_ordinals(system_order):
     raise ContractError([ValidationIssue("profile.manifest_mismatch", "$.system_contributions", "resolved system order does not cover the owner contributions exactly")])
 
   references = [
@@ -391,11 +393,6 @@ def build_profile_projection(
       ValidationIssue(issue.code, f"lock.{issue.path}", issue.detail)
       for issue in lock_issues
     ])
-  if request["required_capabilities"] != definition["required_capabilities"] or \
-      request["required_policies"] != definition["required_policies"]:
-    raise ContractError([ValidationIssue(
-      "profile.capability_policy_mismatch", "$.requested_profile", "profile alias does not match its admitted capability/policy set",
-    )])
   manifest = resolved_manifest.get("manifest") if isinstance(resolved_manifest, dict) else None
   requested = requested_manifest.get("manifest", requested_manifest) if isinstance(requested_manifest, dict) else None
   try:
@@ -409,12 +406,26 @@ def build_profile_projection(
   manifest_issues = low_level.validate_manifest(requested)
   if manifest_issues:
     raise ContractError([ValidationIssue(issue.code, f"manifest.{issue.path}", issue.detail) for issue in manifest_issues])
-  if (not isinstance(resolved_manifest.get("system_registration_order"), list)
+  if requested["contract_versions"] != request["contract_versions"]:
+    raise ContractError([ValidationIssue(
+      "profile.manifest_mismatch", "$.manifest.contract_versions", "request and manifest contract versions differ",
+    )])
+  if (not isinstance(resolved_manifest, dict)
+      or not isinstance(resolved_manifest.get("system_registration_order"), list)
       or not all(isinstance(row, str) for row in resolved_manifest["system_registration_order"])
       or not isinstance(resolved_manifest.get("schema_version"), str)
       or not isinstance(resolved_manifest.get("requested_manifest_sha256"), str)):
     raise ContractError([ValidationIssue("profile.manifest_mismatch", "$.manifest", "resolved input bindings are incomplete")])
   catalog_entries, systems = _bind_owner_rows(request, lock, requested, resolved_manifest, definition["required_categories"])
+  # Binding proves each declared reference exists; it does not establish the
+  # resolver's canonical dependency order or validate its schema and digest.
+  # Require the recomputed artifact before emitting those rows as executable.
+  try:
+    validate_resolved_manifest(resolved_manifest)
+  except AuthorityContractError as error:
+    raise ContractError([ValidationIssue(
+      "profile.manifest_mismatch", "$.manifest", str(error),
+    )]) from error
   components = [
     {"component_id": row["component_id"], "registration_id": row["registration_id"]}
     for row in low_level.normalize_manifest(manifest)["component_contributions"]

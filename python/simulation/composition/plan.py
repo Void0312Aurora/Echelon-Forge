@@ -14,7 +14,10 @@ from copy import deepcopy
 import json
 from typing import Any, Mapping
 
+from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references
 from python.runtime_contracts import authority
+from python.simulation.composition.contract_shapes import duplicate_ordinals, inspect_closed_object, string_schema, string_array_schema
 from python.simulation.composition import projection
 from python.simulation.composition import profile
 from python.simulation.composition import manifest as composition
@@ -46,22 +49,15 @@ BACKEND_SCHEMA_VERSION = "echelon_forge.runtime_backend_provider_request.v1"
 
 def backend_request_schema() -> dict[str, Any]:
   """Describe the same v1 backend admission surface, without filesystem I/O."""
-  def ascii_string() -> dict[str, Any]:
-    return {"type": "string", "minLength": 1, "pattern": composition.ASCII_PATTERN}
-
   return {
     "$id": BACKEND_SCHEMA_VERSION,
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": False,
     "properties": {
-      "backend_profile_id": ascii_string(),
-      "provider_id": ascii_string(),
-      "provider_implementation_version": {
-        "type": "string", "minLength": 1, "pattern": composition.VERSION_RE.pattern,
-      },
-      "required_capabilities": {
-        "type": "array", "items": ascii_string(), "minItems": 1, "uniqueItems": True,
-      },
+      "backend_profile_id": string_schema(),
+      "provider_id": string_schema(),
+      "provider_implementation_version": string_schema(composition.VERSION_RE.pattern),
+      "required_capabilities": string_array_schema(min_items=1),
       "schema_version": {"const": BACKEND_SCHEMA_VERSION},
     },
     "required": [
@@ -76,7 +72,7 @@ def backend_request_schema() -> dict[str, Any]:
 def _validate_backend_request(value: Mapping[str, Any]) -> None:
   """Admit only the v1 shape and scalar constraints, then join owner identities."""
   required = set(backend_request_schema()["required"])
-  if set(value) != required:
+  if not inspect_closed_object(value, required).exact:
     raise ClosedPlanError("backend request rejected: fields are not exact")
   if value["schema_version"] != BACKEND_SCHEMA_VERSION:
     raise ClosedPlanError("backend request rejected: schema version is not admitted")
@@ -96,55 +92,94 @@ def _validate_backend_request(value: Mapping[str, Any]) -> None:
   if (
     not isinstance(capabilities, list) or not capabilities
     or not all(is_ascii_string(item) for item in capabilities)
-    or len(capabilities) != len(set(capabilities))
+    or duplicate_ordinals(capabilities)
   ):
     raise ClosedPlanError("backend request rejected: capabilities must be a non-empty unique ASCII string array")
 
 
-def _validate_inputs(
+def backend_provider_request(lock: Mapping[str, Any], resolved: Mapping[str, Any]) -> dict[str, Any]:
+  """Derive a candidate backend request for the six-input owner join."""
+  backend = resolved["manifest"]["backend_request"]
+  entries = [row for row in lock["entries"] if row["category"] == "backend"]
+  if len(entries) != 1:
+    raise ClosedPlanError("resolved plan requires exactly one admitted backend entry")
+  return {
+    "schema_version": BACKEND_SCHEMA_VERSION,
+    "backend_profile_id": backend["backend_profile_id"],
+    "provider_id": backend["provider_id"],
+    "provider_implementation_version": entries[0]["implementation_version"],
+    "required_capabilities": sorted(backend["required_capabilities"]),
+  }
+
+
+def _bind_backend_owner(
+  lock: dict[str, Any], resolved_manifest: dict[str, Any], backend_request: dict[str, Any],
+) -> dict[str, Any]:
+  """Use exact metadata bindings for both backend owner declarations.
+
+  The lock and manifest have already passed their independent domain
+  validators; the binding does not confer either admission or a new provider.
+  """
+  entries = [entry for entry in lock["entries"] if entry["category"] == "backend"]
+  if len(entries) != 1:
+    raise ClosedPlanError("catalog lock must contain exactly one admitted backend entry")
+  entry = entries[0]
+  manifest = resolved_manifest["manifest"]
+  providers = manifest["providers"]
+  consumer = DeclarationKey("runtime.closed_plan.input", "backend_request")
+  index = DeclarationIndex()
+  index.register(Declaration(consumer, "backend_request", "runtime.closed_plan"))
+  index.register(Declaration(
+    DeclarationKey("runtime.catalog.backend", entry["descriptor_id"], entry["implementation_version"]),
+    "catalog_backend", entry["owner_id"],
+  ))
+  for ordinal, row in enumerate(providers):
+    index.register(Declaration(
+      DeclarationKey("runtime.manifest.provider", row["provider_id"], row["implementation_version"]),
+      "manifest_provider", row["plugin_id"], ordinal,
+    ))
+  backend_id = backend_request["provider_id"]
+  version = backend_request["provider_implementation_version"]
+  report = bind_references(
+    index.snapshot(),
+    (
+      ExplicitReference(consumer, "catalog_backend", DeclarationKey("runtime.catalog.backend", backend_id, version), "catalog_backend"),
+      ExplicitReference(consumer, "manifest_backend", DeclarationKey("runtime.manifest.provider", backend_id, version), "manifest_provider"),
+    ),
+    (RequiredSlots(consumer, ("catalog_backend", "manifest_backend")),),
+  )
+  if entry["trust_decision"] != "admitted" or any(issue.slot == "catalog_backend" for issue in report.issues):
+    raise ClosedPlanError("backend request is not bound to the admitted catalog backend entry")
+  if not report.valid:
+    raise ClosedPlanError("backend request implementation version does not match resolved provider")
+  backend = manifest["backend_request"]
+  if (
+    backend["provider_id"] != backend_id
+    or backend["backend_profile_id"] != backend_request["backend_profile_id"]
+    or backend["required_capabilities"] != backend_request["required_capabilities"]
+  ):
+    raise ClosedPlanError("backend request does not match resolved manifest owner input")
+  return entry
+
+
+def validate_plan_inputs(
   request: Mapping[str, Any],
   lock: Mapping[str, Any],
   projection_value: Mapping[str, Any],
   backend_request: Mapping[str, Any],
   requested_manifest: Mapping[str, Any],
   resolved_manifest: Mapping[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
-  request_value = deepcopy(dict(request))
-  lock_value = deepcopy(dict(lock))
-  projection_value = deepcopy(dict(projection_value))
-  backend_value = deepcopy(dict(backend_request))
-  requested_value = deepcopy(dict(requested_manifest))
-  resolved_value = deepcopy(dict(resolved_manifest))
-
-  request_issues = projection.validate_request(request_value)
-  lock_issues = projection.validate_catalog_lock(lock_value, request=request_value)
-  if request_issues or lock_issues:
-    raise ClosedPlanError(
-      "request/lock validation failed: "
-      + "; ".join(f"{issue.code}@{issue.path}" for issue in [*request_issues, *lock_issues])
-    )
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+  """Admit the six owner inputs once for plan and static evidence assembly."""
+  inputs = (request, lock, projection_value, backend_request, requested_manifest, resolved_manifest)
+  if not all(isinstance(value, Mapping) for value in inputs):
+    raise ClosedPlanError("closed plan owner inputs must be objects")
+  request_value, lock_value, projection_value, backend_value, requested_value, resolved_value = (
+    deepcopy(dict(value)) for value in inputs
+  )
   _validate_backend_request(backend_value)
-  backend_entries = [entry for entry in lock_value["entries"] if entry["category"] == "backend"]
-  if len(backend_entries) != 1:
-    raise ClosedPlanError("catalog lock must contain exactly one admitted backend entry")
-  backend_entry = backend_entries[0]
-  if (
-    backend_entry["descriptor_id"] != backend_value["provider_id"]
-    or backend_entry["implementation_version"] != backend_value["provider_implementation_version"]
-    or backend_entry["trust_decision"] != "admitted"
-  ):
-    raise ClosedPlanError("backend request is not bound to the admitted catalog backend entry")
-  requested_issues = composition.validate_manifest(requested_value)
-  try:
-    authority.validate_resolved_manifest(resolved_value)
-    resolved_issues = composition.validate_manifest(resolved_value.get("manifest"))
-  except (authority.AuthorityContractError, TypeError, KeyError, ValueError) as error:
-    resolved_issues = [composition.ValidationIssue("composition.resolved_invalid", "$", str(error))]
-  if requested_issues or resolved_issues:
-    raise ClosedPlanError(
-      "manifest validation failed: "
-      + "; ".join(f"{issue.code}@{issue.path}" for issue in [*requested_issues, *resolved_issues])
-    )
+  # This is the owning four-input join: it verifies request, catalog seals,
+  # alias policy, requested manifest, exact resolver output and projection.
   projection_issues = profile.validate_profile_projection(
     projection_value, request_value, lock_value, requested_value, resolved_value
   )
@@ -153,33 +188,16 @@ def _validate_inputs(
       "profile projection validation failed: "
       + "; ".join(f"{issue.code}@{issue.path}" for issue in projection_issues)
     )
-  if lock_value["request_sha256"] != projection.request_identity(request_value):
-    raise ClosedPlanError("catalog lock request identity does not match request")
-  if lock_value["lock_sha256"] != projection.catalog_lock_identity(lock_value):
-    raise ClosedPlanError("catalog lock digest is stale")
-  if projection_value["projection_sha256"] != profile.projection_identity(projection_value):
-    raise ClosedPlanError("profile projection digest is stale")
-  manifest = resolved_value.get("manifest", resolved_value)
-  requested_payload = requested_value.get("manifest", requested_value)
-  backend_from_manifest = manifest.get("backend_request")
-  if (
-    not isinstance(backend_from_manifest, Mapping)
-    or backend_from_manifest.get("provider_id") != backend_value["provider_id"]
-    or backend_from_manifest.get("backend_profile_id") != backend_value["backend_profile_id"]
-    or backend_from_manifest.get("required_capabilities") != backend_value["required_capabilities"]
-  ):
-    raise ClosedPlanError("backend request does not match resolved manifest owner input")
-  provider_rows = [row for row in resolved_value["manifest"]["providers"] if row["provider_id"] == backend_value["provider_id"]]
-  if len(provider_rows) != 1 or provider_rows[0]["implementation_version"] != backend_value["provider_implementation_version"]:
-    raise ClosedPlanError("backend request implementation version does not match resolved provider")
-  if manifest != requested_payload:
+  if resolved_value["manifest"] != requested_value:
     raise ClosedPlanError("requested and resolved manifest payloads differ")
-  if resolved_value["requested_manifest_sha256"] != composition.canonical_sha256(requested_value):
-    raise ClosedPlanError("resolved requested-manifest digest is stale")
-  resolved_body = {key: value for key, value in resolved_value.items() if key != "resolved_manifest_sha256"}
-  if resolved_value["resolved_manifest_sha256"] != composition.canonical_sha256(resolved_body):
-    raise ClosedPlanError("resolved-manifest digest is stale")
-  return request_value, lock_value, projection_value, backend_value, requested_value, resolved_value
+
+  # The request and lock identities are defined over normalized sets. Embed
+  # those exact pinned payloads rather than accepting an internally valid
+  # permutation and handing native admission a different byte representation.
+  request_value = projection.normalize_request(request_value)
+  lock_value = projection.normalize_lock(lock_value)
+  backend_entry = _bind_backend_owner(lock_value, resolved_value, backend_value)
+  return request_value, lock_value, projection_value, backend_value, requested_value, resolved_value, backend_entry
 
 
 def build_closed_plan(
@@ -195,7 +213,7 @@ def build_closed_plan(
   reader_generation_min: str = "1",
   reader_generation_max: str = "1",
 ) -> dict[str, Any]:
-  request_value, lock_value, projection_value, backend_value, requested_value, resolved_value = _validate_inputs(
+  request_value, lock_value, projection_value, backend_value, requested_value, resolved_value, backend_entry = validate_plan_inputs(
     request, lock, projection_value, backend_request, requested_manifest, resolved_manifest
   )
   bindings = {
@@ -212,10 +230,10 @@ def build_closed_plan(
     "backend_provider_id": backend_value["provider_id"],
     "backend_profile_id": backend_value["backend_profile_id"],
     "backend_implementation_version": backend_value["provider_implementation_version"],
-    "catalog_backend_owner_id": next(entry for entry in lock_value["entries"] if entry["category"] == "backend")["owner_id"],
-    "catalog_backend_implementation_id": next(entry for entry in lock_value["entries"] if entry["category"] == "backend")["implementation_id"],
-    "catalog_backend_provenance": deepcopy(next(entry for entry in lock_value["entries"] if entry["category"] == "backend")["provenance"]),
-    "catalog_backend_capabilities": sorted(next(entry for entry in lock_value["entries"] if entry["category"] == "backend")["capabilities"]),
+    "catalog_backend_owner_id": backend_entry["owner_id"],
+    "catalog_backend_implementation_id": backend_entry["implementation_id"],
+    "catalog_backend_provenance": deepcopy(backend_entry["provenance"]),
+    "catalog_backend_capabilities": sorted(backend_entry["capabilities"]),
     "resolver_contract_version": resolved_value["resolver_contract_version"],
   }
   authority_payload = {

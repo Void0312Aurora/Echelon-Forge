@@ -21,6 +21,8 @@ from python.simulation.composition.contract_shapes import (
   ValidationIssue,
   append_issue as _issue,
   inspect_closed_object,
+  iter_value_locations,
+  duplicate_ordinals,
   object_schema as _object_schema,
   string_array_schema as _string_array,
   string_schema,
@@ -35,6 +37,9 @@ AUTHORITY_REGISTRY_ID = "echelon_forge.runtime_composition_owners"
 AUTHORITY_REGISTRY_VERSION = "1.0.0"
 CANONICALIZATION_ID = low_level.CANONICALIZATION_ID
 HASH_ALGORITHM = low_level.HASH_ALGORITHM
+# Runtime request values intentionally have a stricter domain than the v1
+# canonical encoder; this named profile does not alter serialized identities.
+REQUEST_VALUE_PROFILE = "echelon_forge.runtime_request_values.v1"
 MAX_CANONICAL_VALUE_DEPTH = 64
 
 ID_RE = low_level.ID_RE
@@ -367,7 +372,7 @@ def _validate_string_array(values: Any, path: str, issues: list[ValidationIssue]
   for index, value in enumerate(values):
     if not value or not value.isascii() or normalized[index] != value:
       _issue(issues, "projection.invalid_string_value", f"{path}[{index}]", "expected non-empty ASCII NFC string")
-  if len(normalized) != len(set(normalized)):
+  if duplicate_ordinals(normalized):
     _issue(issues, "projection.duplicate_value", path, "values must be unique after NFC normalization")
 
 
@@ -383,34 +388,27 @@ def _validate_exact_object(value: Any, path: str, fields: set[str], issues: list
   return shape.exact
 
 
-def _validate_canonical_value(value: Any, path: str, issues: list[ValidationIssue], depth: int = 0) -> None:
-  if depth > MAX_CANONICAL_VALUE_DEPTH:
-    _issue(issues, "projection.configuration_depth_exceeded", path, f"maximum depth is {MAX_CANONICAL_VALUE_DEPTH}")
-    return
-  if value is None or isinstance(value, bool):
-    return
-  if isinstance(value, int):
-    if not low_level.INT64_MIN <= value <= low_level.INT64_MAX:
-      _issue(issues, "projection.noncanonical_configuration", path, "integer outside signed 64-bit range")
-    return
-  if isinstance(value, float):
-    _issue(issues, "projection.noncanonical_configuration", path, "floating-point values are forbidden")
-    return
-  if isinstance(value, str):
-    if not value.isascii():
-      _issue(issues, "projection.invalid_string_value", path, "configuration strings must be ASCII")
-    return
-  if isinstance(value, list):
-    for index, item in enumerate(value):
-      _validate_canonical_value(item, f"{path}[{index}]", issues, depth + 1)
-    return
-  if isinstance(value, dict):
-    for key, item in value.items():
-      if not isinstance(key, str) or not key.isascii():
-        _issue(issues, "projection.invalid_string_value", f"{path}.{key}", "configuration keys must be ASCII")
-      _validate_canonical_value(item, f"{path}.{key}", issues, depth + 1)
-    return
-  _issue(issues, "projection.noncanonical_configuration", path, f"unsupported JSON type {type(value).__name__}")
+def _validate_canonical_value(value: Any, path: str, issues: list[ValidationIssue]) -> None:
+  """Admit runtime_request_values.v1: ASCII, signed int64, no float, depth 64."""
+  for location in iter_value_locations(value, path, max_depth=MAX_CANONICAL_VALUE_DEPTH):
+    item, where = location.value, location.path
+    if location.depth_exceeded:
+      _issue(issues, "projection.configuration_depth_exceeded", where, f"maximum depth is {MAX_CANONICAL_VALUE_DEPTH}")
+    elif location.is_key:
+      if not isinstance(item, str) or not item.isascii():
+        _issue(issues, "projection.invalid_string_value", where, "configuration keys must be ASCII")
+    elif item is None or isinstance(item, bool | list | dict):
+      continue
+    elif isinstance(item, int):
+      if not low_level.INT64_MIN <= item <= low_level.INT64_MAX:
+        _issue(issues, "projection.noncanonical_configuration", where, "integer outside signed 64-bit range")
+    elif isinstance(item, float):
+      _issue(issues, "projection.noncanonical_configuration", where, "floating-point values are forbidden")
+    elif isinstance(item, str):
+      if not item.isascii():
+        _issue(issues, "projection.invalid_string_value", where, "configuration strings must be ASCII")
+    else:
+      _issue(issues, "projection.noncanonical_configuration", where, f"unsupported JSON type {type(item).__name__}")
 
 
 def _lock_payload(lock: dict[str, Any]) -> dict[str, Any]:

@@ -241,34 +241,47 @@ def test_python_producer_matches_frozen_owner_artifacts(tmp_path: Path) -> None:
   assert diagnostics["summary"]["provenance_sha256"] == provenance["provenance_sha256"]
   assert str(PACKAGE) not in json.dumps(diagnostics)
 
-  binary = _native_conformance_binary()
-  if binary is None:
-    if os.environ.get("CI", "").lower() == "true":
-      pytest.fail("CI built no ef_runtime_composition_conformance executable")
-    return
+def test_producer_source_inventory_covers_executed_source_only_owner_closure():
+  # Run outside pytest's imports/site dependencies. Check both the actual
+  # pure producer and maintained graph generation path, not just the files a
+  # hand-maintained inventory already names.
+  script = """
+from pathlib import Path
+import sys
+from python.simulation.composition import package
+from python.simulation.composition.package_provenance import SOURCE_INVENTORY_PATHS
+from tools.maintenance import runtime_composition_artifacts as cli
+
+root = Path.cwd()
+cli.package_outputs(cli.RESOURCE_ROOT / package.DEFAULT_DESCRIPTOR_PATH,
+                    cli.RESOURCE_ROOT, cli.REPO_ROOT)
+cli._maintained_products()
+loaded = set()
+for module in tuple(sys.modules.values()):
+    filename = getattr(module, "__file__", None)
+    if filename is not None:
+        path = Path(filename).resolve()
+        if path.is_file() and path.is_relative_to(root):
+            loaded.add(path.relative_to(root).as_posix())
+inventory = set(SOURCE_INVENTORY_PATHS)
+assert loaded == {name for name in inventory if name.endswith(".py")}, (loaded-inventory, inventory-loaded)
+assert inventory-loaded == {"src/core/engine/system_contribution_registry_rows.inc"}
+"""
   result = subprocess.run(
-    [
-      str(binary),
-      str(output / "runtime_composition_request.v1.json"),
-      str(output / "admitted_catalog_lock.v1.json"),
-      str(output / "owner_authority_registry.v1.json"),
-      str(output / "default_compatibility_manifest.requested.json"),
-      str(output / "default_compatibility_manifest.resolved.json"),
-      str(output / "runtime_profile_projection.v1.json"),
-      str(output / "default_resolved_execution_plan.v1.json"),
-    ],
-    cwd=REPO_ROOT,
-    check=False,
-    capture_output=True,
-    text=True,
+    [sys.executable, "-S", "-B", "-c", script],
+    cwd=REPO_ROOT, check=False, capture_output=True, text=True,
   )
-  assert result.returncode == 0, result.stderr
-  assert "native projection and low-level manifest conformance passed" in result.stdout
+  assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(
   ("tamper", "diagnostic"),
   (
+    ("descriptor_invalid_utf8", "not valid UTF-8 JSON"),
+    ("descriptor_duplicate_key", "duplicate decoded object key"),
+    ("descriptor_unsafe_path", "literal relative path"),
+    ("descriptor_symlink_escape", "escapes its repository root"),
+    ("missing_catalog_lock", "default_admitted_catalog_lock.v1.json"),
     ("raw_bundle_pin", "bundle artifact hash mismatch"),
     ("unowned_overlay", "configuration overlay introduces an unowned key"),
     ("request_manifest_join", "low-level manifest template does not match admitted request profile"),
@@ -300,7 +313,25 @@ def test_stdlib_producer_rejects_before_publication(
     path.write_bytes(raw)
     return hashlib.sha256(raw).hexdigest()
 
-  if tamper == "raw_bundle_pin":
+  if tamper == "descriptor_invalid_utf8":
+    descriptor_path.write_bytes(b"\xff")
+  elif tamper == "descriptor_duplicate_key":
+    # Reject duplicate decoded members before constructing the descriptor.
+    descriptor_path.write_bytes(b'{"schema_version": "x", "\\u0073chema_version": "y"}')
+  elif tamper == "descriptor_unsafe_path":
+    descriptor["dependencies"][0]["path"] = "../outside.json"
+    rewrite(descriptor_path, descriptor)
+  elif tamper == "descriptor_symlink_escape":
+    path = resources / "profiles/default-compatibility.definition.json"
+    outside = tmp_path / "outside-definition.json"
+    path.rename(outside)
+    try:
+      path.symlink_to(outside)
+    except OSError:
+      pytest.skip("Symlink creation is unavailable on this filesystem")
+  elif tamper == "missing_catalog_lock":
+    (artifacts / bundle["artifacts"]["catalog_lock"]["path"]).unlink()
+  elif tamper == "raw_bundle_pin":
     path = artifacts / bundle["artifacts"]["resolved_manifest"]["path"]
     path.write_bytes(path.read_bytes() + b"\n")
   elif tamper == "unowned_overlay":
@@ -358,7 +389,7 @@ def test_stdlib_producer_rejects_before_publication(
   assert marker.read_bytes() == b"prior output must survive admission failure"
 
 
-def test_native_conformance_seam_rejects_tampered_artifacts(tmp_path: Path) -> None:
+def test_native_conformance_seam_admits_handoff_and_rejects_tampered_artifacts(tmp_path: Path) -> None:
   binary = _native_conformance_binary()
   if binary is None:
     if os.environ.get("CI", "").lower() == "true":
@@ -410,6 +441,20 @@ def test_native_conformance_seam_rejects_tampered_artifacts(tmp_path: Path) -> N
       canonical_json.encode("utf-8")
     ).hexdigest()
     path.write_text(json.dumps(candidate, indent=2) + "\n", encoding="utf-8")
+
+  # A local source-only test cannot stand in for this native seam. First
+  # prove the actual seven-file handoff succeeds; the explicit binary gate
+  # above makes absence a reported skip (or failure in CI), not a hidden
+  # successful return from the source-only producer test.
+  result = run_conformance(
+    output / "admitted_catalog_lock.v1.json",
+    output / "default_compatibility_manifest.requested.json",
+    output / "default_compatibility_manifest.resolved.json",
+    output / "runtime_profile_projection.v1.json",
+    output / "default_resolved_execution_plan.v1.json",
+  )
+  assert result.returncode == 0, result.stderr
+  assert "native projection and low-level manifest conformance passed" in result.stdout
 
   lock = json.loads((output / "admitted_catalog_lock.v1.json").read_text(encoding="utf-8"))
   lock["lock_version"] = "not-semver"

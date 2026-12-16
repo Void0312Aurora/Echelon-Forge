@@ -8,11 +8,17 @@ Joint contracts.
 
 from __future__ import annotations
 
-import hashlib
+from collections import deque
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping
 
+from python.composition.byte_facts import raw_sha256
+from python.composition.declarations import (
+    Declaration, DeclarationError, DeclarationIndex, DeclarationKey, FrozenDeclarations,
+)
+from python.composition.graph import DependencyEdge, rooted_cycle_witnesses
 from python.composition.identity import encode_ascii_escaped_python_json_v1_bytes
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references
 
 SCHEMA_VERSION = "echelon_forge.force_package.v1"
 _SUPPORTED_FRAMES = frozenset({"local_enu", "geodetic"})
@@ -76,16 +82,49 @@ class ForcePackage:
             raise ValueError("package_id must be a scoped path segment")
         if self.reference_frame not in _SUPPORTED_FRAMES:
             raise ValueError(f"unsupported reference_frame: {self.reference_frame!r}")
-        ids = [member.member_id for member in self.members]
-        if len(ids) != len(set(ids)):
-            duplicate = min(member_id for member_id in ids if ids.count(member_id) > 1)
-            raise ForcePackageError(
-                f"force.member_id_duplicate:packages.{self.ref}.members.{duplicate}.member_id"
-            )
+        _member_declarations(self)
 
     @property
     def ref(self) -> str:
         return f"{self.package_id}@{self.version}"
+
+
+def _member_declarations(package: ForcePackage) -> FrozenDeclarations:
+    """Declare scoped members; retain the owner's sorted duplicate diagnostic."""
+    index = DeclarationIndex()
+    index.register(Declaration(_package_key(package), "package", package.ref))
+    duplicates = []
+    for ordinal, member in enumerate(package.members):
+        try:
+            index.register(Declaration(
+                DeclarationKey("force.member", member.member_id),
+                "member", package.ref, ordinal,
+            ))
+        except DeclarationError:
+            duplicates.append(member.member_id)
+    if duplicates:
+        raise ForcePackageError(
+            f"force.member_id_duplicate:packages.{package.ref}.members.{min(duplicates)}.member_id"
+        )
+    return index.snapshot()
+
+
+def _package_key(package: ForcePackage) -> DeclarationKey:
+    return DeclarationKey("force.package", package.package_id, package.version)
+
+
+def _relationship_is_bound(
+    package: ForcePackage, declarations: FrozenDeclarations, relationship: PackageRelationship,
+) -> bool:
+    consumer = _package_key(package)
+    return bind_references(
+        declarations,
+        (
+            ExplicitReference(consumer, "source", DeclarationKey("force.member", relationship.source), "member"),
+            ExplicitReference(consumer, "target", DeclarationKey("force.member", relationship.target), "member"),
+        ),
+        (RequiredSlots(consumer, ("source", "target")),),
+    ).valid
 
 
 @dataclass(frozen=True)
@@ -147,9 +186,7 @@ class CompiledForcePackage:
 
     def _calculate_identity_digest(self) -> str:
         # Preserve the v1 serialization, including JSON's default ASCII escaping.
-        return hashlib.sha256(
-            encode_ascii_escaped_python_json_v1_bytes(self._identity_payload())
-        ).hexdigest()
+        return raw_sha256(encode_ascii_escaped_python_json_v1_bytes(self._identity_payload()))
 
     def is_fresh(self) -> bool:
         """Check all compiled content, including the package graph and type bindings."""
@@ -158,6 +195,101 @@ class CompiledForcePackage:
     def as_dict(self) -> dict[str, Any]:
         """Export detached evidence without exposing frozen records' mutable dictionaries."""
         return {**self._identity_payload(), "identity_digest": self.identity_digest}
+
+
+@dataclass(frozen=True)
+class _BoundPackage:
+    members: tuple[Declaration | None, ...]
+    relationship_endpoints: tuple[bool, ...]
+
+
+def _bind_force_references(
+    root: ForcePackage,
+    packages: Mapping[str, ForcePackage],
+    assemblies: Mapping[str, AssemblyReference],
+) -> tuple[int, tuple[ForcePackage | AssemblyReference, ...], dict[int, _BoundPackage], set[tuple[str, ...]]]:
+    """Bind logical owner declarations once; expand scoped occurrences later.
+
+    Wire labels are matched to the actual supplied declaration, never split on
+    '@' or resolved by version fallback. Noncanonical explicit mapping labels
+    stay literal. Unreachable payloads are not walked or admitted.
+    """
+    registry = dict(packages)
+    if root.ref in registry and registry[root.ref] != root:
+        raise ForcePackageError("force.root_reference_conflict")
+    registry.setdefault(root.ref, root)
+
+    index = DeclarationIndex()
+    payloads: list[ForcePackage | AssemblyReference] = []
+    package_labels: dict[str, DeclarationKey] = {}
+    for label, payload in registry.items():
+        if not isinstance(label, str) or payload is None:
+            # These entries were never resolvable by an authored string ref.
+            continue
+        key = DeclarationKey("force.package.wire", label)
+        if (
+            isinstance(payload, ForcePackage)
+            and isinstance(payload.package_id, str)
+            and isinstance(payload.version, str)
+            and payload.ref == label
+        ):
+            key = _package_key(payload)
+        index.register(Declaration(key, "package", label, len(payloads)))
+        package_labels[label] = key
+        payloads.append(payload)
+    for label, payload in assemblies.items():
+        if not isinstance(label, str) or payload is None:
+            continue
+        index.register(Declaration(
+            DeclarationKey("force.assembly", label), "assembly", label, len(payloads),
+        ))
+        payloads.append(payload)
+    declarations = index.snapshot()
+    root_record = declarations.find(package_labels[root.ref])
+    assert root_record is not None
+
+    bound_packages: dict[int, _BoundPackage] = {}
+    logical_nodes: dict[str, None] = {}
+    edges: list[DependencyEdge] = []
+    pending = deque([root_record])
+    while pending:
+        record = pending.popleft()
+        if record.payload_index in bound_packages:
+            continue
+        package = payloads[record.payload_index]
+        logical_nodes[package.ref] = None
+        member_declarations = _member_declarations(package)
+        bound_members: list[Declaration | None] = []
+        for member in package.members:
+            if member.ref_kind == "package":
+                target = package_labels.get(member.ref, DeclarationKey("force.package.wire", member.ref))
+            else:
+                target = DeclarationKey("force.assembly", member.ref)
+            # Bind individually so an unrelated missing target cannot suppress
+            # independent domain diagnostics from valid sibling references.
+            report = bind_references(
+                declarations,
+                (ExplicitReference(record.key, member.member_id, target, member.ref_kind),),
+            )
+            target_record = report.bindings.references[0].target if report.valid else None
+            bound_members.append(target_record)
+            if target_record is not None and member.ref_kind == "package":
+                child = payloads[target_record.payload_index]
+                logical_nodes[child.ref] = None
+                edges.append(DependencyEdge(package.ref, child.ref))
+                pending.append(target_record)
+        bound_packages[record.payload_index] = _BoundPackage(
+            tuple(bound_members), tuple(
+                _relationship_is_bound(package, member_declarations, relationship)
+                for relationship in package.relationships
+            ),
+        )
+
+    # Identical logical edges have the same cycle path fact even if separate
+    # member slots (or explicit wire labels) refer to that edge. Occurrence
+    # multiplicity is retained in bound_members and the domain visit below.
+    cycle_paths = set(rooted_cycle_witnesses(logical_nodes, dict.fromkeys(edges), root.ref))
+    return root_record.payload_index, tuple(payloads), bound_packages, cycle_paths
 
 
 def compile_force_package(
@@ -170,10 +302,7 @@ def compile_force_package(
 ) -> CompiledForcePackage:
     """Expand a finite package DAG before scenario/native publication."""
 
-    registry = dict(packages)
-    if root.ref in registry and registry[root.ref] != root:
-        raise ForcePackageError("force.root_reference_conflict")
-    registry.setdefault(root.ref, root)
+    root_ordinal, payloads, bound_packages, cycle_paths = _bind_force_references(root, packages, assemblies)
     errors: list[str] = []
     entities: list[FlattenedEntity] = []
     relationships: list[CompiledRelationship] = []
@@ -181,9 +310,10 @@ def compile_force_package(
     type_bindings: dict[str, str] = {}
 
     def visit(
-        package: ForcePackage, path: tuple[str, ...], stack: tuple[str, ...]
+        ordinal: int, path: tuple[str, ...], logical_path: tuple[str, ...]
     ) -> frozenset[str]:
-        if package.ref in stack:
+        package = payloads[ordinal]
+        if logical_path in cycle_paths:
             errors.append(f"force.membership_cycle:packages.{package.ref}")
             return frozenset()
         capabilities: set[str] = set()
@@ -196,9 +326,9 @@ def compile_force_package(
                 package.provenance_ref,
             )
         )
-        member_ids = {member.member_id for member in package.members}
-        for relationship in package.relationships:
-            if relationship.source not in member_ids or relationship.target not in member_ids:
+        bound = bound_packages[ordinal]
+        for relationship, endpoints_bound in zip(package.relationships, bound.relationship_endpoints, strict=True):
+            if not endpoints_bound:
                 errors.append(
                     f"force.relationship_endpoint_unknown:packages.{package.ref}.{relationship.source}->{relationship.target}"
                 )
@@ -211,13 +341,13 @@ def compile_force_package(
                     package.ref,
                 )
             )
-        for member in package.members:
+        for member, target in zip(package.members, bound.members, strict=True):
             member_path = path + (member.member_id,)
             if member.ref_kind == "package":
-                child = registry.get(member.ref)
-                if child is None:
+                if target is None:
                     errors.append(f"force.package_unknown:members.{'.'.join(member_path)}")
                     continue
+                child = payloads[target.payload_index]
                 if member.side is not None and member.side != package.side:
                     errors.append(f"force.side_conflict:members.{'.'.join(member_path)}")
                 if child.side != package.side:
@@ -229,15 +359,15 @@ def compile_force_package(
                 required = role_capabilities.get(member.role)
                 if required is None:
                     errors.append(f"force.role_unknown:members.{'.'.join(member_path)}")
-                child_capabilities = visit(child, member_path, stack + (package.ref,))
+                child_capabilities = visit(target.payload_index, member_path, logical_path + (child.ref,))
                 if required is not None and not required.issubset(child_capabilities):
                     errors.append(f"force.role_capability_missing:members.{'.'.join(member_path)}")
                 capabilities.update(child_capabilities)
                 continue
-            assembly = assemblies.get(member.ref)
-            if assembly is None:
+            if target is None:
                 errors.append(f"force.assembly_unknown:members.{'.'.join(member_path)}")
                 continue
+            assembly = payloads[target.payload_index]
             if assembly_type_names is not None:
                 native_type = assembly_type_names.get(assembly.assembly_id)
                 if not isinstance(native_type, str) or not native_type.strip():
@@ -266,7 +396,7 @@ def compile_force_package(
             capabilities.update(assembly.capabilities)
         return frozenset(capabilities)
 
-    visit(root, (root.package_id,), ())
+    visit(root_ordinal, (root.package_id,), (root.ref,))
     if errors:
         raise ForcePackageError("; ".join(sorted(set(errors))))
     entities.sort(key=lambda entity: entity.entity_id)

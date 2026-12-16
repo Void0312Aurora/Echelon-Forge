@@ -26,6 +26,21 @@ artifact identities and serialized historical host tokens do not gain a new
 meaning from this migration. No new backend, trust, plugin or execution owner
 is admitted.
 
+The package resolver's read-only Mapping view can be exported for inspection.
+Such an export does not prove the original raw descriptor, profile, bundle or
+overlay bytes. The producer and direct receipt builders require the resolver's
+raw-input result, re-admit its exact octets and bind the five actual raw bundle
+artifacts before declaring readiness. They verify the six owner inputs through
+the closed-plan owner. Producer source evidence covers supplied actual source
+bytes; it is neither an attestation inferred from an exported digest nor
+native execution authority.
+
+Default and bounded reference static graph emission use the same selected
+engine metadata binder, registration/factory/domain owner comparison and
+graph identity assembly. Static graph products express fixture identity;
+independently observed native registration, owner scope and topology remain
+authoritative for actual execution evidence.
+
 Use the [central artifact graph CLI](../../../tools/maintenance/README.md) for
 `generate`, `check` and explicit `produce`. Owner modules perform value operations,
 not repository publication. Independent test-only Node oracles and native

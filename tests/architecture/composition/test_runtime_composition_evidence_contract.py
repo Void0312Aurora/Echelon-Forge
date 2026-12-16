@@ -90,6 +90,85 @@ def test_provider_input_permutation_does_not_change_evidence_identity() -> None:
   )
 
 
+@pytest.mark.parametrize("mutation", ["request", "lock", "profile", "backend", "provider_order", "resolved_digest"])
+def test_evidence_compiler_cannot_seal_unadmitted_owner_inputs(mutation) -> None:
+  request, lock, projection, backend, resolved = _inputs()
+  if mutation == "request":
+    request["request_id"] = "attacker.request"
+  elif mutation == "lock":
+    lock["lock_sha256"] = "0" * 64
+  elif mutation == "profile":
+    projection["projection_sha256"] = "0" * 64
+  elif mutation == "backend":
+    backend["provider_implementation_version"] = "9.9.9"
+  elif mutation == "provider_order":
+    resolved["provider_construction_order"][0] = "attacker.provider"
+    resolved["resolved_manifest_sha256"] = manifest.canonical_sha256({
+      key: value for key, value in resolved.items() if key != "resolved_manifest_sha256"
+    })
+  else:
+    resolved["resolved_manifest_sha256"] = "0" * 64
+  with pytest.raises(evidence.ContractError, match="evidence.invalid_shape"):
+    evidence.build_evidence(request, lock, projection, backend, resolved, registry_source=_registry_source())
+  actual = _read("default_runtime_composition_evidence.v1.json")
+  assert evidence.validate_evidence(
+    actual, request, lock, projection, backend, resolved, registry_source=_registry_source()
+  )
+
+
+def test_registry_comparison_rejects_factory_change_with_same_contribution_order() -> None:
+  resolved = _inputs()[-1]
+  source = _registry_source()
+  changed = source.replace('"register_action_mapping_system"', '"register_other_system"', 1)
+  assert changed != source
+  with pytest.raises(evidence.ContractError, match="evidence.registry_manifest_mismatch"):
+    evidence.graph_payload(resolved, registry_source=changed)
+
+
+
+@pytest.mark.parametrize("reference", [False, True])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "unknown", "registration", "factory", "order"])
+def test_graph_selection_binds_exact_implemented_rows(reference: bool, mutation: str) -> None:
+  """Neither emitter can produce a graph from incomplete or mismatched selections."""
+  from python.simulation.composition.registry_metadata import parse_registry_metadata
+
+  if reference:
+    path = REPO_ROOT / "tests/fixtures/mechanisms/mechanism_reference_manifest.resolved.json"
+    resolved = json.loads(path.read_bytes())
+  else:
+    resolved = _inputs()[-1]
+  metadata = parse_registry_metadata(_registry_source())
+  # Check the actual selected profile, including the separate reference suffix.
+  payload = evidence.graph_payload_from_metadata(resolved, metadata, include_reference=reference)
+  assert len(payload["component_contributions"]) == (101 if reference else 94)
+  assert len(payload["resolved_system_contributions"]) == (43 if reference else 37)
+  candidate = deepcopy(resolved)
+  if mutation == "duplicate":
+    candidate["manifest"]["component_contributions"][-1] = deepcopy(candidate["manifest"]["component_contributions"][0])
+  elif mutation == "missing":
+    candidate["manifest"]["system_contributions"].pop()
+  elif mutation == "unknown":
+    candidate["manifest"]["system_contributions"][-1]["contribution_id"] = "unregistered.contribution"
+  elif mutation == "registration":
+    candidate["manifest"]["component_contributions"][-1]["registration_id"] = "different.registration"
+  elif mutation == "factory":
+    candidate["manifest"]["system_contributions"][-1]["registration_factory_id"] = "different.factory"
+  else:
+    candidate["system_registration_order"].reverse()
+  with pytest.raises(evidence.ContractError, match="evidence.registry_manifest_mismatch"):
+    evidence.graph_payload_from_metadata(candidate, metadata, include_reference=reference)
+  with pytest.raises(evidence.ContractError, match="evidence.registry_manifest_mismatch"):
+    evidence.graph_payload_from_metadata(resolved, metadata, include_reference=not reference)
+
+
+def test_evidence_rejects_non_scalar_unicode_without_throwing() -> None:
+  candidate = _read("default_runtime_composition_evidence.v1.json")
+  candidate["host_mode"] = "\ud800"
+  issues = evidence.validate_evidence(candidate, *_inputs(), registry_source=_registry_source())
+  assert any(issue.code == "evidence.non_ascii_string" for issue in issues)
+  assert any(issue.code == "evidence.invalid_shape" for issue in issues)
+
+
 def test_invalid_evidence_matrix_rejects_every_identity_surface() -> None:
   actual = _read("default_runtime_composition_evidence.v1.json")
   matrix = _read("invalid_runtime_composition_evidence_matrix.v1.json")

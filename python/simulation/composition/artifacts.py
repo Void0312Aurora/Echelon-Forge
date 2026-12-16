@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from python.simulation.composition import evidence, manifest, package, plan, profile, projection
 from python.simulation.composition.package_provenance import provenance_schemas
-from python.simulation.composition.producer import backend_provider_request
 from python.simulation.composition.registry_metadata import parse_registry_metadata, render_registry_metadata
 
 RESOURCES = "python/simulation/composition/"
@@ -20,7 +19,7 @@ def default_owner_products(registry_source: str) -> dict[str, bytes]:
     requested = manifest.normalize_manifest(manifest.default_compatibility_manifest(registry_metadata=metadata))
     resolved = manifest.resolve_manifest(requested)
     projected = profile.build_profile_projection(request, lock, requested, resolved)
-    backend = backend_provider_request(lock, resolved)
+    backend = plan.backend_provider_request(lock, resolved)
     closed = plan.build_closed_plan(request, lock, projected, backend, requested, resolved)
     plan.validate_closed_plan(closed, request, lock, projected, backend, requested, resolved)
     observed = evidence.build_evidence(request, lock, projected, backend, resolved, registry_source=registry_source)

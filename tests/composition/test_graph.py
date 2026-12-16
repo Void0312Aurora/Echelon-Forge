@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from python.composition.diagnostics import Diagnostic
-from python.composition.graph import DependencyEdge, order_dependencies
+from python.composition.graph import DependencyEdge, cycle_witnesses, order_dependencies, rooted_cycle_witnesses
 
 
 def test_empty_and_disconnected_graphs_use_unsigned_utf8_order() -> None:
@@ -148,6 +148,66 @@ def test_finite_iterables_are_consumed_without_mutating_input_or_recursing() -> 
     report = order_dependencies(iter(reversed(nodes)), iter(reversed(edges)))
     assert report.valid and report.order == tuple(nodes) and report.residual == ()
     assert nodes == original_nodes and edges == original_edges
+
+
+def test_cycle_witnesses_preserve_selected_order_repeated_edges_and_prefix() -> None:
+    edges = [
+        DependencyEdge("root", "b"),
+        DependencyEdge("b", "a"),
+        DependencyEdge("a", "b"),
+        DependencyEdge("a", "b"),
+        DependencyEdge("a", "a"),
+        DependencyEdge("b", "blocked"),
+    ]
+    assert cycle_witnesses(["root", "b", "a", "blocked"], edges) == (
+        ("root", "b", "a", "b"),
+        ("root", "b", "a", "b"),
+        ("root", "b", "a", "a"),
+    )
+    assert cycle_witnesses(["root", "a", "b", "blocked"], [
+        DependencyEdge("a", "b"), DependencyEdge("b", "a"),
+    ]) == (("a", "b", "a"),)
+
+
+def test_witness_existence_agrees_with_exhaustive_order_oracle() -> None:
+    possible = tuple(DependencyEdge(left, right) for left in "abc" for right in "abc")
+    for mask in range(1 << len(possible)):
+        edges = [edge for bit, edge in enumerate(possible) if mask & (1 << bit)]
+        exists_total_order = any(
+            all(candidate.index(edge.prerequisite) < candidate.index(edge.dependent) for edge in edges)
+            for candidate in permutations("abc")
+        )
+        witnesses = cycle_witnesses(["c", "a", "b"], edges)
+        assert bool(witnesses) != exists_total_order, mask
+        for witness in witnesses:
+            assert witness[-1] in witness[:-1]
+            assert all(DependencyEdge(left, right) in edges for left, right in zip(witness, witness[1:]))
+
+
+def test_witness_walk_accepts_large_bound_python_graph() -> None:
+    nodes = [f"node{index}" for index in range(1600)]
+    edges = [DependencyEdge(left, right) for left, right in zip(nodes, nodes[1:])]
+    assert cycle_witnesses(nodes, edges) == ()
+    assert cycle_witnesses(nodes, [*edges, DependencyEdge(nodes[-1], nodes[-2])]) == (
+        (*nodes, nodes[-2]),
+    )
+    with pytest.raises(KeyError, match="unknown"):
+        cycle_witnesses(nodes, [DependencyEdge(nodes[0], "unknown")])
+
+
+def test_rooted_witnesses_keep_shared_occurrence_paths_without_unreachable_cycles() -> None:
+    nodes = ["root", "left", "right", "a", "b", "unrelated"]
+    edges = [
+        DependencyEdge("root", "left"), DependencyEdge("root", "right"),
+        DependencyEdge("left", "a"), DependencyEdge("right", "b"),
+        DependencyEdge("a", "b"), DependencyEdge("b", "a"),
+        DependencyEdge("unrelated", "unrelated"),
+    ]
+    assert rooted_cycle_witnesses(nodes, edges, "root") == (
+        ("root", "left", "a", "b", "a"),
+        ("root", "right", "b", "a", "b"),
+    )
+    assert rooted_cycle_witnesses(nodes, edges, "unrelated") == (("unrelated", "unrelated"),)
 
 
 def test_reports_are_immutable_analysis_snapshots() -> None:

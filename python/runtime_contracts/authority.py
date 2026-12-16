@@ -10,6 +10,7 @@ from python.composition.identity import (
   IdentityEncodingError,
   normalize_canonical_v2,
 )
+from python.composition.values import inspect_field_keys
 from python.runtime_contracts.authority_identity import (
   AuthorityContractError,
   authority_digest_sha256,
@@ -22,6 +23,7 @@ from python.runtime_contracts.authority_specifications import (
 )
 from python.runtime_contracts.contract_scalars import (
   SIGNATURE_FIELDS,
+  generation_order_key,
   is_exact_object,
   is_generation,
   is_generation_window_inverted,
@@ -34,7 +36,7 @@ from python.simulation.composition.manifest import (
   RESOLVER_CONTRACT_VERSION,
   RESOLVED_SCHEMA_VERSION,
   canonical_sha256 as manifest_canonical_sha256,
-  validate_manifest,
+  resolve_manifest,
 )
 
 
@@ -119,11 +121,24 @@ def validate_resolved_manifest(value: Any) -> None:
   _require_sha256(value["resolved_manifest_sha256"], "resolved_plan.resolved_manifest_sha256")
   for field in ("provider_construction_order", "system_registration_order"):
     _require_sequence_array(value[field], f"resolved_plan.{field}")
-  if not isinstance(value["manifest"], dict) or validate_manifest(value["manifest"]):
+  if not isinstance(value["manifest"], dict):
     raise AuthorityContractError("resolved_plan.manifest is not a valid current manifest")
+  # An untrusted producer can re-seal any order or requested identity. The
+  # manifest owner, not the submitted digest, decides both dependency orders.
+  try:
+    expected = resolve_manifest(value["manifest"])
+  except (TypeError, ValueError) as error:
+    raise AuthorityContractError("resolved_plan.manifest is not a valid current manifest") from error
   body = {key: nested for key, nested in value.items() if key != "resolved_manifest_sha256"}
   if manifest_canonical_sha256(body) != value["resolved_manifest_sha256"]:
     raise AuthorityContractError("resolved_plan digest mismatch")
+  if value["requested_manifest_sha256"] != expected["requested_manifest_sha256"]:
+    raise AuthorityContractError("resolved_plan requested manifest digest mismatch")
+  for field in ("provider_construction_order", "system_registration_order"):
+    if value[field] != expected[field]:
+      raise AuthorityContractError(f"resolved_plan {field} does not match the owner-derived order")
+  if value["resolved_manifest_sha256"] != expected["resolved_manifest_sha256"]:
+    raise AuthorityContractError("resolved_plan does not match the owner-derived canonical artifact")
 
 
 def _validate_payload_fields(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -136,8 +151,9 @@ def _validate_payload_fields(kind: str, payload: Mapping[str, Any]) -> dict[str,
     normalized = normalize_canonical_v2(dict(payload))
   except IdentityEncodingError as error:
     raise AuthorityContractError(str(error)) from None
-  missing = sorted(spec.required_fields - normalized.keys())
-  unknown = sorted(normalized.keys() - spec.required_fields)
+  fields = inspect_field_keys(normalized, spec.required_fields)
+  missing = sorted(fields.missing)
+  unknown = sorted(fields.unexpected)
   if missing:
     raise AuthorityContractError(f"{kind} missing required fields: {missing}")
   if unknown:
@@ -196,11 +212,21 @@ def validate_authority_payload(kind: str, payload: Mapping[str, Any]) -> dict[st
       manifest = resolved["manifest"]
       if manifest["composition_id"] != normalized["composition_id"] or manifest["requested_profile"] != normalized["requested_profile"]:
         raise AuthorityContractError("execution-plan composition/profile binding mismatch")
-      if manifest["backend_request"]["provider_id"] != backend["provider_id"] or manifest["backend_request"]["backend_profile_id"] != backend["profile_id"]:
+      if (
+        manifest["backend_request"]["provider_id"] != backend["provider_id"]
+        or manifest["backend_request"]["backend_profile_id"] != backend["profile_id"]
+        or manifest["backend_request"]["required_capabilities"] != backend["required_capabilities"]
+      ):
         raise AuthorityContractError("execution-plan backend binding mismatch")
       provider_rows = [row for row in manifest["providers"] if row["provider_id"] == backend["provider_id"]]
       if len(provider_rows) != 1 or provider_rows[0]["implementation_version"] != backend["implementation_version"]:
         raise AuthorityContractError("execution-plan backend implementation mismatch")
+      expected_versions = [
+        {"provider_id": row["provider_id"], "implementation_version": row["implementation_version"]}
+        for row in manifest["providers"]
+      ]
+      if normalized["provider_versions"] != expected_versions:
+        raise AuthorityContractError("execution-plan provider versions do not match the resolved manifest")
     except (KeyError, TypeError, ValueError) as error:
       raise AuthorityContractError(f"resolved_manifest rejected: {error}") from error
     if normalized["requested_manifest_sha256"] != resolved["requested_manifest_sha256"] or normalized["resolved_manifest_sha256"] != resolved["resolved_manifest_sha256"]:
@@ -273,7 +299,7 @@ def validate_authority_payload(kind: str, payload: Mapping[str, Any]) -> dict[st
     world_ids = [fragment["world_id"] for fragment in fragments]
     if len(set(world_ids)) != len(world_ids):
       raise AuthorityContractError("world_fragments must cover each world exactly once")
-    if not is_sorted_unique(sequences, key=int):
+    if not is_sorted_unique(sequences, key=generation_order_key):
       raise AuthorityContractError("world_fragments must be ordered and sequence-unique")
   return normalized
 
@@ -294,7 +320,7 @@ def _make_authority_envelope(kind: str, normalized: dict[str, Any]) -> dict[str,
 
 def _build_authority_envelope(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
   normalized = validate_authority_payload(kind, payload)
-  return validate_authority_envelope(_make_authority_envelope(kind, normalized))
+  return _make_authority_envelope(kind, normalized)
 
 
 def _validate_authority_envelope(
@@ -380,9 +406,9 @@ def _validate_authority_chain(plan: Mapping[str, Any], release: Mapping[str, Any
     raise AuthorityContractError("rollout plan digest does not match plan envelope")
   if d["manifest_sha256"] != release["payload_sha256"]:
     raise AuthorityContractError("rollout manifest digest does not match release envelope")
-  if int(d["decision_sequence"]) == 0 and d["predecessor_decision_id"]:
+  if d["decision_sequence"] == "0" and d["predecessor_decision_id"]:
     raise AuthorityContractError("initial rollout cannot have a predecessor")
-  if int(d["decision_sequence"]) > 0 and not d["predecessor_decision_id"]:
+  if d["decision_sequence"] != "0" and not d["predecessor_decision_id"]:
     raise AuthorityContractError("non-initial rollout must name a predecessor")
   if is_generation_window_inverted(r["reader_generation_min"], p["reader_generation_max"]):
     raise AuthorityContractError("plan/release reader generation windows do not overlap")
@@ -401,5 +427,13 @@ def validate_rollout_transition(previous: Mapping[str, Any], current: Mapping[st
     raise AuthorityContractError("rollout transition owner kind mismatch")
   if current_payload["predecessor_decision_id"] != previous_payload["decision_id"]:
     raise AuthorityContractError("rollout predecessor identity mismatch")
-  if int(current_payload["decision_sequence"]) != int(previous_payload["decision_sequence"]) + 1:
+  # Both endpoints have already passed the canonical decimal string contract.
+  # Increment only the final non-nine digit, including the all-nines carry.
+  previous_sequence = previous_payload["decision_sequence"]
+  prefix = previous_sequence.rstrip("9")
+  trailing_nines = len(previous_sequence) - len(prefix)
+  expected = (
+    prefix[:-1] + chr(ord(prefix[-1]) + 1) if prefix else "1"
+  ) + "0" * trailing_nines
+  if current_payload["decision_sequence"] != expected:
     raise AuthorityContractError("rollout decision sequence is not monotonic")

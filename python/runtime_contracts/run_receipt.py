@@ -84,7 +84,7 @@ def validate_run_receipt_payload(value: Mapping[str, Any]) -> dict[str, Any]:
   if not isinstance(value, Mapping):
     raise RunReceiptError("receipt payload must be an object")
   payload = deepcopy(dict(value))
-  if set(payload) != PAYLOAD_REQUIRED_FIELDS:
+  if not is_exact_object(payload, PAYLOAD_REQUIRED_FIELDS):
     raise RunReceiptError("receipt payload fields are not exact")
   if (
     payload["authority_kind"] != AUTHORITY_KIND
@@ -170,7 +170,8 @@ def validate_run_receipt_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     _require_safe_integer(row["sequence"], f"lifecycle[{index}].sequence")
     if row["sequence"] != index:
       raise RunReceiptError("lifecycle sequence must be contiguous from zero")
-    if row["event"] not in event_order or event_order[row["event"]] < previous_rank:
+    if (not isinstance(row["event"], str) or row["event"] not in event_order
+        or event_order[row["event"]] < previous_rank):
       raise RunReceiptError("lifecycle events are not admitted or ordered")
     previous_rank = event_order[row["event"]]
     _require_text(row["timestamp"], f"lifecycle[{index}].timestamp")
@@ -200,7 +201,7 @@ def validate_run_receipt_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     for field in ("media_type", "availability", "retrieval_location"):
       _require_text(row[field], f"results.output_artifacts[{index}].{field}")
     _require_safe_integer(row["size"], f"results.output_artifacts[{index}].size")
-    if row["retention_class"] not in RETENTION_CLASSES:
+    if not isinstance(row["retention_class"], str) or row["retention_class"] not in RETENTION_CLASSES:
       raise RunReceiptError("output artifact retention class is not admitted")
     output_names.append(row["name"])
   if not is_sorted_unique(output_names):
@@ -248,12 +249,12 @@ def validate_run_receipt_payload(value: Mapping[str, Any]) -> dict[str, Any]:
     _require_text(completion[field], f"completion.{field}")
   if completion["durable_ack"] is not True:
     raise RunReceiptError("completion requires a durable acknowledgement")
-  if payload["terminal_state"] not in TERMINAL_STATES:
+  if not isinstance(payload["terminal_state"], str) or payload["terminal_state"] not in TERMINAL_STATES:
     raise RunReceiptError("terminal_state is not admitted")
   _require_text(payload["terminal_reason"], "terminal_reason")
   _require_safe_integer(payload["journal_last_sequence"], "journal_last_sequence")
   _require_sha(payload["journal_last_record_sha256"], "journal_last_record_sha256")
-  if payload["retention_class"] not in RETENTION_CLASSES:
+  if not isinstance(payload["retention_class"], str) or payload["retention_class"] not in RETENTION_CLASSES:
     raise RunReceiptError("retention_class is not admitted")
   if payload["terminal_state"] == "completed":
     if not results["result_digest"] or not native_validation["accepted"]:
@@ -279,7 +280,7 @@ def validate_run_receipt(value: Mapping[str, Any]) -> dict[str, Any]:
   if not isinstance(value, Mapping):
     raise RunReceiptError("receipt envelope must be an object")
   envelope = deepcopy(dict(value))
-  if set(envelope) != REQUIRED_FIELDS:
+  if not is_exact_object(envelope, REQUIRED_FIELDS):
     raise RunReceiptError("receipt envelope fields are not exact")
   if (
     envelope["canonicalization"] != CANONICALIZATION

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+from types import MappingProxyType
 
 import pytest
 
@@ -143,6 +144,8 @@ def test_all_declared_consumers_share_the_same_projection_contract(consumer: str
     )
     assert projection.consumer == consumer
     assert len(projection.compatibility_records()) == 3
+    if consumer == "bc":
+        assert projection.digest == "ea7d4f72fc4c99ae3fc4d0f9f15d948606d4608bd251b8f6680d3ca340530037"
 
 
 def test_projection_rejects_leakage_and_mixed_authority() -> None:
@@ -176,6 +179,12 @@ def test_projection_decoder_fails_closed_on_unknown_schema_fields() -> None:
     projection = _project_all(
         (_manifest(11),), SeedSplit(training=(11,), evaluation=(17,)), consumer="world_model"
     )
+    payload = projection.to_payload()
+    assert projection_from_payload(MappingProxyType(payload)) == projection
+    del payload["consumer"]
+    payload["extra"] = None
+    with pytest.raises(ContractError, match=r"unknown=\['extra'\], missing=\['consumer'\]"):
+        projection_from_payload(payload)
     payload = projection.to_payload()
     payload["unknown"] = True
     with pytest.raises(ContractError, match="keys differ"):

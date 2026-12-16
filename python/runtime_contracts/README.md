@@ -17,10 +17,10 @@ receipt-file encoding remains distinct from v2 payload hashing.
 Experiment's [resolved input lock](../experiment/resolved_input_lock.py) owns
 InputLock documents and supported binding-reader roles.
 
-[`authority_qualification.py`](authority_qualification.py) and
-[`run_receipt_qualification.py`](run_receipt_qualification.py) exist for explicit
-qualification only, not production admission. The independent native production
-Authority case does not invoke qualification adapters; neither test helpers nor
+[`authority_qualification.py`](../../tests/support/authority_qualification.py) and
+[`run_receipt_qualification.py`](../../tests/support/run_receipt_qualification.py) live under
+repository test support for explicit qualification only and are not installed in
+the production wheel. The independent native production Authority case does not invoke qualification adapters; neither test helpers nor
 a producer claim extend the authority boundary.
 
 Refresh or check the dependency-ordered artifact graph from the repository root:

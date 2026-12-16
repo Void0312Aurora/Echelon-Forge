@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -282,3 +283,43 @@ def test_missing_authority_and_owner_forgery_are_independent_of_descriptor_uniqu
   lock["entries"].append(deepcopy(target))
   codes = {issue.code for issue in projection.validate_catalog_lock(lock, check_identity=False)}
   assert {"projection.invalid_authority", "projection.owner_mismatch", "projection.duplicate_entry"} <= codes
+
+
+@pytest.mark.parametrize(("mutation", "code"), [
+  ("category_owner", "projection.owner_authority_mismatch"),
+  ("entry_owner", "projection.owner_mismatch"),
+  ("category", "projection.unknown_category"),
+  ("artifact_kind", "projection.invalid_provenance"),
+  ("unpinned_artifact", "projection.provenance_hash_required"),
+  ("trust_decision", "projection.unadmitted_implementation"),
+  ("duplicate_descriptor", "projection.duplicate_entry"),
+  ("missing_category", "projection.missing_category"),
+])
+def test_catalog_owner_invariants_reject_independently_of_fresh_seal(mutation: str, code: str) -> None:
+  lock = _read(LOCK)
+  backend = next(row for row in lock["entries"] if row["category"] == "backend")
+  if mutation == "category_owner":
+    authority = next(row for row in lock["category_authorities"] if row["category"] == "backend")
+    authority["owner_id"] = backend["owner_id"] = "owner.other"
+  elif mutation == "entry_owner":
+    backend["owner_id"] = "owner.other"
+  elif mutation == "category":
+    backend["category"] = "unadmitted.category"
+  elif mutation == "artifact_kind":
+    backend["provenance"]["artifact_kind"] = "unknown_artifact"
+  elif mutation == "unpinned_artifact":
+    backend["provenance"]["artifact_kind"] = "native_package"
+  elif mutation == "trust_decision":
+    backend["trust_decision"] = "held"
+  elif mutation == "duplicate_descriptor":
+    lock["entries"].append(deepcopy(backend))
+  else:
+    lock["entries"].remove(backend)
+  lock = projection.normalize_lock(lock)
+  body = {name: value for name, value in lock.items() if name not in {"canonical_json", "lock_sha256"}}
+  lock["canonical_json"] = manifest.canonical_json_bytes(body).decode()
+  lock["lock_sha256"] = manifest.canonical_sha256(body)
+  assert lock["lock_sha256"] == hashlib.sha256(lock["canonical_json"].encode()).hexdigest()
+  issues = projection.validate_catalog_lock(lock, request=_read(REQUEST))
+  assert code in {issue.code for issue in issues}
+  assert not {"projection.identity_mismatch", "projection.canonical_bytes_mismatch"} & {issue.code for issue in issues}

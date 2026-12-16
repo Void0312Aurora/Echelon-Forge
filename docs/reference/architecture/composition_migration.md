@@ -26,33 +26,35 @@ acceptance; a pushed branch or passing focused suite is not that acceptance.
 present on this branch above integrated main
 `96a252556e6db67901a4f6d8064106a18ee96bef`. They are not represented as merged
 mainline work or whole-K4 acceptance. The **18 work units** below record the reviewable
-planning split: **16 implementation/consumer units and two closure units**,
-of which five K4 implementation units now have local delivery evidence.
+planning split: **16 implementation/consumer units and two closure units**.
+Five K4 units have prior local implementation evidence, but independent scope
+and adversarial review reopened K4; none of those summary checkboxes is an
+acceptance gate. The frozen ledger and its amended acceptance plan control.
 They are not a mandated number of commits or PRs. Combine adjacent units
 when that keeps a caller/retirement cutover atomic; do not drop their obligations.
 
-## Completed on this branch
+## Previously landed foundation (under K4 scope re-verification)
 
-- [x] **Shared value snapshots and metadata traversal.** One private walk behind
+- [ ] **Shared value snapshots and metadata traversal.** One private walk behind
   the existing JSON and Tasking container policies in
   [values.py](../../../python/composition/values.py); actual Experiment, Content,
   Mechanism, Force/CSG and Tasking callers migrated. The former JSON-value module,
   duplicate Tasking traversal and incidental exports were retired. Opaque leaves,
   key coercion/collision order, tuple adaptation and owner admission remain distinct.
-- [x] **Declaration/index/reference and dependency mechanics.**
+- [ ] **Declaration/index/reference and dependency mechanics.**
   [Declarations](../../../python/composition/declarations.py),
   [references](../../../python/composition/references.py) and
   [graphs](../../../python/composition/graph.py) have independently exercised
   native/Python intersection tests. Content family registration, existing mutable
   registry key operations and Runtime authoring ordering use the shared mechanics.
   Landing a binder is not normal Experiment or Scenario consumer adoption.
-- [x] **Fixed overlays and existing-only paths.**
+- [ ] **Fixed overlays and existing-only paths.**
   [Overlay](../../../python/composition/overlay.py) and
   [path](../../../python/composition/paths.py) consumers migrated, including Contract
   extends/case patches, Experiment composition, Scenario generation and platform
   paths. JSON copies and dict/deepcopy copies retain separate policies. Scenario
   prefab append/occurrence behavior is not replaced by recursive overlay merging.
-- [x] **Named v2 identity and Authority declaration/native admission.**
+- [ ] **Named v2 identity and Authority declaration/native admission.**
   [Python identity](../../../python/composition/identity.py) serves real Authority
   and Experiment callers without duplicate generic encoders.
   [Authority declarations](../../../python/runtime_contracts/authority_specifications.py)
@@ -100,12 +102,15 @@ is test-only. The [native production Authority test](../../../src/tests/test_run
 and [separate qualification test](../../../src/tests/test_runtime_authority_contract.cpp)
 do not grant additional admission.
 
-### K4 local delivery checkpoint
+### Prior K4 local delivery evidence (not closure)
 
 The reconstructed source at `ccbc7c7` was verified locally against actual
-branch baseline `4c671f1`. All five Runtime implementation units below have
-local implementation and verification evidence; the checkboxes record that
-local state, **not maintainer acceptance, merged mainline, or a product release**.
+branch baseline `4c671f1`. The following evidence records that revision's selected checks, not current
+K4 closure. Independent review found unfinished shared Runtime binding/index
+mechanics, re-sealed invalid order/owner inputs accepted by Python consumers,
+and qualification-only compatibility code shipped in the prior production wheel.
+The native admission boundary independently rejected the malformed execution plan.
+The K4 completion judgment is withdrawn; the old checkpoint remains evidence.
 
 - Real old Cordis and replacement stdlib CLI: ten files, seven retained
   artifacts byte-identical and three deliberate producer-specific changes; the
@@ -124,14 +129,16 @@ local state, **not maintainer acceptance, merged mainline, or a product release*
 
 Windows CI, remote stack review and maintainer acceptance remain open. The
 separate frozen-reader, sdist, K6/K7 and other responsibility-family obligations
-are not waived. Keep #558 open. The next normal-consumer implementation is the
-first K5 endpoint, not further K4 scaffolding.
+are not waived. Keep #558 open. Complete the frozen K4-specific responsibilities, actual caller retirement and
+independent verification before claiming the K4 gate closed. Explicit K4–K6
+overlap duties remain binding at their selected endpoints; do not infer their
+closure from a K4 summary. Then execute K5's two normal-consumer endpoints.
 
-## Implementation and consumer TODO — 16 tracked units (11 remaining)
+## Implementation and consumer TODO — 16 planning units
 
-### Runtime contracts and producer — K4 locally verified
+### Runtime contracts and producer — K4 reopened for frozen-scope acceptance
 
-- [x] **Runtime Python semantic-contract ownership**.
+- [ ] **Runtime Python semantic-contract ownership**.
   Move the importable manifest/request/catalog-lock/profile/closed-plan/evidence/
   Authority owners out of
   [maintenance tools](../../../tools/maintenance/README.md) into the appropriate
@@ -139,21 +146,21 @@ first K5 endpoint, not further K4 scaffolding.
   shape and diagnostic mechanics without merging independent semantic validators.
   Done when real imports/callers, schemas/generation, native joins, package exports
   and docs use the new owner, and superseded generic bodies are removed.
-- [x] **InputLock, RunReceipt and remaining named encoding profiles.**
+- [ ] **InputLock, RunReceipt and remaining named encoding profiles.**
   Preserve the former binding reader's (now in the [InputLock owner](../../../python/experiment/resolved_input_lock.py))
   actual supported roles while separating Experiment document ownership from
   Runtime receipt ownership. Consolidate matching code-point/finite encoders and
   receipt field declarations; do not replace receipt-file serialization with v2
   payload hashing. Done requires exact old file/digest facts, joined/unjoined lock,
   artifact/completion/corruption/world-association negatives and installed readback.
-- [x] **Engine-owned registration metadata.**
+- [ ] **Engine-owned registration metadata.**
   Extract the component/system declaration rows from the actual
   [registrar](../../../src/core/engine/system_contribution_registry.cpp) into one
   engine-owned declaration source usable by native registration and the producer.
   Remove duplicate producer membership tables; preserve real functions, topology,
   order and domain owner mapping. Done requires actual registry observation and
   default/reference artifact equivalence, not only matching counts.
-- [x] **Neutral stdlib Runtime producer and explicit CLI.**
+- [ ] **Neutral stdlib Runtime producer and explicit CLI.**
   Depends on the contract/metadata cutovers above. Transfer descriptor resolution,
   raw pins, provenance, scalar overlays, lowering, six-input plan joins, generation
   and filesystem/native handoff to the
@@ -162,7 +169,7 @@ first K5 endpoint, not further K4 scaffolding.
   the last three producer-specific contracts explicitly with real Python source/
   interpreter provenance and `dependency_lock: null`, not invented npm facts.
   Done includes real CLI execution, malformed-pin/overlay/join/cleanup negatives.
-- [x] **Complete production Cordis retirement.**
+- [ ] **Complete production Cordis retirement.**
   Follows the replacement producer. Migrate root and glob-subpath SDK consumers,
   CLI, npm dependency/lock, raw-pin graph, generated headers, native handoff,
   CMake/CTest names, package rules, CI and EN/ZH docs, then remove the
@@ -173,13 +180,14 @@ first K5 endpoint, not further K4 scaffolding.
 
 ### Normal consumers and adjacent mechanics
 
-- [ ] **Experiment matrix normal consumer — first K5 endpoint (next).**
+- [ ] **Experiment matrix normal consumer — first K5 endpoint (after K4).**
   Both [Air](../../../python/experiment/air_combat_matrix.py) and
   [cooperative](../../../python/experiment/cooperative_flight_matrix.py) generator
   check/write/manifest actions must resolve shared-bound owner snapshots and use
-  the same declaration index, explicit binder and selected overlay. Retire the
-  [three private registry maps](../../../python/experiment/definition.py) and
-  duplicate binding bodies. Done requires all generated training bytes/types,
+  the same declaration index, explicit binder and selected overlay. Reuse the
+  [shared-bound Experiment owner plan](../../../python/experiment/definition.py)
+  already introduced for the qualification InputLock builder; retire any remaining
+  separate matrix binding bodies. Done requires all generated training bytes/types,
   stale/negative controls, mutation/order/config checks and normal training readback.
   The two matrices count as **one**, not two, normal endpoints.
 - [ ] **Scenario prefab normal consumer — second K5 endpoint.**

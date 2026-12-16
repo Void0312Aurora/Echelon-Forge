@@ -10,7 +10,9 @@ from python.composition.declarations import (
     DeclarationError,
     DeclarationIndex,
     DeclarationKey,
+    DeclarationUnionConflict,
     FrozenDeclarations,
+    union_owned_declarations,
 )
 from python.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
 
@@ -38,6 +40,57 @@ def test_exact_keys_not_kind_owner_pin_or_payload_define_duplicates() -> None:
     assert [row.key.exact_version for row in index.records] == ["1", "2", None]
     assert index.find(key("item", "1")) is first
     assert index.find(key("item", "missing")) is None
+
+
+def test_owned_union_preserves_order_provenance_and_uses_owner_equivalence() -> None:
+    a, b, c = record("a", token=0), record("b", token=1), record("a", token=2)
+    later = record("c", token=3)
+    sources = (FrozenDeclarations((b, a)), FrozenDeclarations((c, later)))
+    payloads = ("same", "other", "same", "third")
+    calls = []
+
+    def equivalent(left: int, right: int) -> bool:
+        calls.append((left, right))
+        return type(payloads[left]) is type(payloads[right]) and payloads[left] == payloads[right]
+
+    groups = union_owned_declarations(sources, payloads_equivalent=equivalent)
+    assert groups == ((b,), (a, c), (later,))
+    assert calls == [(0, 2)]
+    # Source snapshots remain immutable and duplicate registration remains strict.
+    assert sources[0].records == (b, a)
+    assert sources[1].records == (c, later)
+    with pytest.raises(DeclarationError):
+        FrozenDeclarations((a, c))
+    with pytest.raises(TypeError):
+        union_owned_declarations(((a, c),), payloads_equivalent=equivalent)
+
+
+@pytest.mark.parametrize("different", ["kind", "owner", "pin", "payload"])
+def test_owned_union_rejects_equal_key_but_incompatible_metadata_or_payload(different) -> None:
+    first = record("a", token=0, pin=ContentPin("raw", "digest"))
+    second = Declaration(
+        first.key,
+        "mesh" if different == "kind" else first.kind,
+        "another" if different == "owner" else first.owner_ref,
+        1,
+        ContentPin("other", "digest") if different == "pin" else first.content_pin,
+    )
+    # Equal pins, and Python's equality of False and zero, must not suffice.
+    payloads = (False, 0 if different == "payload" else False)
+    calls = []
+
+    def equivalent(left: int, right: int) -> bool:
+        calls.append((left, right))
+        return type(payloads[left]) is type(payloads[right]) and payloads[left] == payloads[right]
+
+    sources = (FrozenDeclarations((first,)), FrozenDeclarations((second,)))
+    with pytest.raises(DeclarationUnionConflict) as raised:
+        union_owned_declarations(sources, payloads_equivalent=equivalent)
+    assert raised.value.previous is first
+    assert raised.value.attempted is second
+    assert raised.value.diagnostic.code == "kernel.declaration.union_conflict"
+    assert calls == ([(0, 1)] if different == "payload" else [])
+    assert tuple(source.records for source in sources) == ((first,), (second,))
 
 
 def test_snapshots_are_structural_immutable_and_independent_of_later_registration() -> None:

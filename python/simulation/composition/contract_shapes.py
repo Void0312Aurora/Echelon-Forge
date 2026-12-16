@@ -8,9 +8,11 @@ constraints.
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Callable, Iterator, Set
 from dataclasses import dataclass
 from typing import Any, Iterable
+
+from python.composition.values import inspect_field_keys
 
 
 ASCII_PATTERN = r"^[\u0000-\u007F]*$"
@@ -64,9 +66,64 @@ def inspect_closed_object(value: Any, fields: Set[str]) -> ClosedObjectInspectio
   """
   if not isinstance(value, dict):
     return ClosedObjectInspection(False, frozenset(), frozenset())
-  actual = frozenset(value)
-  required = frozenset(fields)
-  return ClosedObjectInspection(True, required - actual, actual - required)
+  facts = inspect_field_keys(value, fields)
+  return ClosedObjectInspection(True, facts.missing, facts.unexpected)
+
+
+@dataclass(frozen=True)
+class ValueLocation:
+  """Structural location in a JSON-shaped owner value, not an admission result."""
+
+  path: str
+  value: Any
+  depth: int
+  is_key: bool = False
+  depth_exceeded: bool = False
+
+
+def iter_value_locations(
+  value: Any, path: str = "$", *, max_depth: int | None = None,
+) -> Iterator[ValueLocation]:
+  """Walk dict/list values and object keys in authored order.
+
+  A bounded caller sees each too-deep subtree root once and no descendants.
+  Keys belong to their containing object; key and child have the same path
+  but distinct roles. Scalar/type/depth admission and error text stay with
+  the caller, including whether to inspect keys at all.
+  """
+  def walk(item: Any, item_path: str, depth: int) -> Iterator[ValueLocation]:
+    exceeded = max_depth is not None and depth > max_depth
+    yield ValueLocation(item_path, item, depth, depth_exceeded=exceeded)
+    if exceeded:
+      return
+    if isinstance(item, list):
+      for ordinal, child in enumerate(item):
+        yield from walk(child, f"{item_path}[{ordinal}]", depth + 1)
+    elif isinstance(item, dict):
+      for key, child in item.items():
+        child_path = f"{item_path}.{key}"
+        yield ValueLocation(child_path, key, depth, is_key=True)
+        yield from walk(child, child_path, depth + 1)
+
+  yield from walk(value, path, 0)
+
+
+def duplicate_ordinals(
+  values: Iterable[Any], *, key: Callable[[Any], Any] = lambda value: value,
+) -> tuple[int, ...]:
+  """Return occurrences after the first equal owner-selected identity.
+
+  No normalization, sorting, or diagnostic policy is imposed. Callers supply
+  any identity projection needed for their accepted value domain.
+  """
+  seen: set[Any] = set()
+  duplicates: list[int] = []
+  for ordinal, value in enumerate(values):
+    marker = key(value)
+    if marker in seen:
+      duplicates.append(ordinal)
+    seen.add(marker)
+  return tuple(duplicates)
 
 
 def object_schema(

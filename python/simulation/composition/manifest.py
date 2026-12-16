@@ -9,6 +9,7 @@ identity remains separate from Authority v2.
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 import json
 import re
 from typing import Any, Iterable
@@ -22,6 +23,10 @@ from python.composition.identity import (
   normalize_v1_nfc as normalize_nfc,
   normalize_v1_value as normalize_value,
 )
+from python.composition.declarations import (
+  Declaration, DeclarationError, DeclarationIndex, DeclarationKey, FrozenDeclarations,
+)
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references
 from python.composition.graph import DagReport, DependencyEdge, order_dependencies
 from python.simulation.composition._native_registry_metadata_generated import REGISTRY_METADATA
 from python.simulation.composition.registry_metadata import ComponentRegistration, RegistryMetadata
@@ -31,7 +36,9 @@ from python.simulation.composition.contract_shapes import (
   ContractIssuesError,
   ValidationIssue,
   append_issue,
+  duplicate_ordinals,
   inspect_closed_object,
+  iter_value_locations,
   object_schema as _object_schema,
   string_array_schema,
   string_schema as _string_schema,
@@ -343,7 +350,7 @@ def _sorted_unique_strings(values: Any) -> list[str]:
   if not isinstance(values, list):
     return values
   normalized = [normalize_nfc(value) for value in values]
-  if len(set(normalized)) != len(normalized):
+  if duplicate_ordinals(normalized):
     raise ValueError("duplicate string after Unicode NFC normalization")
   return sorted(normalized, key=lambda value: value.encode("utf-8"))
 
@@ -433,29 +440,15 @@ def _issue(issues: list[ValidationIssue], code: str, path: str, detail: Any) -> 
 
 
 def _validate_ascii_text(issues: list[ValidationIssue], value: Any, path: str) -> None:
-  if isinstance(value, str):
-    if not value.isascii():
+  for location in iter_value_locations(value, path):
+    if isinstance(location.value, str) and not location.value.isascii():
       _issue(
         issues,
         "composition.invalid_json_type",
-        path,
-        "v1 native admission accepts ASCII text only",
+        location.path,
+        "v1 native admission accepts ASCII object keys only"
+        if location.is_key else "v1 native admission accepts ASCII text only",
       )
-    return
-  if isinstance(value, list):
-    for index, item in enumerate(value):
-      _validate_ascii_text(issues, item, f"{path}[{index}]")
-    return
-  if isinstance(value, dict):
-    for key, item in value.items():
-      if isinstance(key, str) and not key.isascii():
-        _issue(
-          issues,
-          "composition.invalid_json_type",
-          path,
-          "v1 native admission accepts ASCII object keys only",
-        )
-      _validate_ascii_text(issues, item, f"{path}.{key}")
 
 
 def _validate_identifier(
@@ -472,26 +465,6 @@ def _validate_identifier(
     _issue(issues, "composition.invalid_identifier", path, "identifier exceeds 128 characters")
 
 
-def _validate_unique(
-  issues: list[ValidationIssue], values: Any, path: str, *, code: str = "composition.duplicate_value"
-) -> None:
-  if not isinstance(values, list):
-    _issue(issues, "composition.invalid_json_type", path, "expected array")
-    return
-  seen: set[Any] = set()
-  for index, value in enumerate(values):
-    marker_value = normalize_nfc(value) if isinstance(value, str) else value
-    marker = json.dumps(marker_value, sort_keys=True, ensure_ascii=False)
-    if marker in seen:
-      detail = (
-        f"duplicate value {value!r} after Unicode NFC normalization"
-        if isinstance(value, str)
-        else f"duplicate value {value!r}"
-      )
-      _issue(issues, code, f"{path}[{index}]", detail)
-    seen.add(marker)
-
-
 def _validate_string_array(
   issues: list[ValidationIssue],
   values: Any,
@@ -506,22 +479,31 @@ def _validate_string_array(
   if len(values) < min_items:
     _issue(issues, "composition.invalid_json_type", path, f"expected at least {min_items} entries")
   valid = True
-  normalized_seen: set[str] = set()
   for index, value in enumerate(values):
     item_path = f"{path}[{index}]"
     if not isinstance(value, str) or not value:
       _issue(issues, "composition.invalid_json_type", item_path, "expected non-empty string")
       valid = False
       continue
-    normalized = normalize_nfc(value)
-    if normalized in normalized_seen:
-      _issue(issues, "composition.duplicate_value", item_path, "duplicate after Unicode NFC")
-      valid = False
-    normalized_seen.add(normalized)
     if allowed is not None and value not in allowed:
       _issue(issues, "composition.invalid_json_type", item_path, f"unsupported value {value!r}")
       valid = False
-  _validate_unique(issues, values, path)
+
+  def marker(value: Any) -> str:
+    marker_value = normalize_nfc(value) if isinstance(value, str) else value
+    return json.dumps(marker_value, sort_keys=True, ensure_ascii=False)
+
+  for index in duplicate_ordinals(values, key=marker):
+    value = values[index]
+    item_path = f"{path}[{index}]"
+    if isinstance(value, str) and value:
+      _issue(issues, "composition.duplicate_value", item_path, "duplicate after Unicode NFC")
+      valid = False
+    detail = (
+      f"duplicate value {value!r} after Unicode NFC normalization"
+      if isinstance(value, str) else f"duplicate value {value!r}"
+    )
+    _issue(issues, "composition.duplicate_value", item_path, detail)
   return valid
 
 
@@ -537,6 +519,49 @@ def _required_fields(
   for field in sorted(shape.unexpected):
     _issue(issues, "composition.unexpected_field", f"{path}.{field}", "field is not allowed")
   return shape.has_required_fields
+
+
+def _declaration_key(kind: str, identifier: str) -> DeclarationKey:
+  # Runtime manifest references are explicitly unversioned. Version fields are
+  # domain payload, never guessed reference versions. The v1 owner diagnoses
+  # NFC-colliding identifiers even outside the admitted ASCII subset.
+  return DeclarationKey(f"runtime.{kind}", normalize_nfc(identifier))
+
+
+def _register_declaration(
+  declarations: DeclarationIndex, issues: list[ValidationIssue], kind: str,
+  identifier: Any, ordinal: int, path: str,
+) -> None:
+  if not isinstance(identifier, str):
+    return
+  try:
+    declarations.register(Declaration(_declaration_key(kind, identifier), kind, path, ordinal))
+  except DeclarationError as error:
+    if error.diagnostic.code != "kernel.declaration.duplicate":
+      raise
+    _issue(
+      issues, "composition.duplicate_id", path,
+      f"duplicate value {identifier!r} after Unicode NFC normalization",
+    )
+
+
+def _find_declaration(
+  declarations: DeclarationIndex | FrozenDeclarations, kind: str, identifier: Any,
+) -> Declaration | None:
+  return declarations.find(_declaration_key(kind, identifier)) if isinstance(identifier, str) else None
+
+
+def _strings(value: Any) -> list[str]:
+  # Shape/type diagnostics are emitted at the owning field before these facts
+  # are projected into common binding and graph inputs.
+  return [entry for entry in value if isinstance(entry, str)] if isinstance(value, list) else []
+
+
+@dataclass(frozen=True)
+class _ManifestAnalysis:
+  issues: list[ValidationIssue]
+  provider_graph: DagReport = DagReport()
+  system_graph: DagReport = DagReport()
 
 
 def _scope_can_supply(provider_scope: str, consumer_scope: str) -> bool:
@@ -571,26 +596,16 @@ def _dependency_issues(report: DagReport, *, provider: bool) -> list[ValidationI
   return issues
 
 
-def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
+def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
   issues: list[ValidationIssue] = []
-  top_fields = {
-    "schema_version",
-    "composition_id",
-    "contract_versions",
-    "requested_profile",
-    "plugins",
-    "providers",
-    "service_bindings",
-    "component_contributions",
-    "system_contributions",
-    "backend_request",
-    "scope_policies",
-    "reconfiguration_policy",
-    "evidence_policy",
-    "compatibility_claims",
-  }
+  # Schema emission and executable closed-object checks read the same
+  # owner declarations. The executable validator still owns all semantic,
+  # lexical-number, conflict and scope checks independently of JSON Schema.
+  schema = manifest_schema()
+  properties = schema["properties"]
+  top_fields = set(schema["required"])
   if not _required_fields(issues, manifest, "$", top_fields):
-    return sorted(issues)
+    return _ManifestAnalysis(sorted(issues))
   _validate_ascii_text(issues, manifest, "$")
 
   if manifest["schema_version"] != SCHEMA_VERSION:
@@ -602,7 +617,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     )
   _validate_identifier(issues, manifest["composition_id"], "$.composition_id")
 
-  contract_fields = {"composition", "runtime", "content", "stage"}
+  contract_fields = set(properties["contract_versions"]["required"])
   if _required_fields(issues, manifest["contract_versions"], "$.contract_versions", contract_fields):
     for field in sorted(contract_fields):
       _validate_identifier(
@@ -619,7 +634,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
         f"expected {COMPOSITION_CONTRACT_VERSION}",
       )
 
-  profile_fields = {"profile_id", "profile_version"}
+  profile_fields = set(properties["requested_profile"]["required"])
   if _required_fields(issues, manifest["requested_profile"], "$.requested_profile", profile_fields):
     _validate_identifier(issues, manifest["requested_profile"]["profile_id"], "$.requested_profile.profile_id")
     _validate_identifier(
@@ -629,53 +644,12 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
       version=True,
     )
 
-  plugin_fields = {
-    "plugin_id",
-    "implementation_id",
-    "plugin_version",
-    "composition_contract_range",
-    "host_support",
-    "determinism_class",
-    "artifact",
-    "required_capabilities",
-    "conflicts",
-    "configuration",
-  }
-  provider_fields = {
-    "provider_id",
-    "plugin_id",
-    "implementation_version",
-    "scope",
-    "cardinality",
-    "offered_services",
-    "required_services",
-    "required_capabilities",
-    "conflicts",
-    "after_provider_ids",
-    "restart_policy",
-    "teardown_policy",
-    "configuration",
-  }
-  binding_fields = {"consumer_kind", "consumer_id", "service_key", "provider_id"}
-  component_fields = {"component_id", "plugin_id", "registration_id"}
-  system_fields = {
-    "contribution_id",
-    "plugin_id",
-    "registration_factory_id",
-    "domain",
-    "required_services",
-    "required_components",
-    "provided_components",
-    "semantic_stage_ids",
-    "executable_node_ids",
-    "read_state_shards",
-    "write_state_shards",
-    "required_barriers",
-    "required_capabilities",
-    "conflicts",
-    "after",
-    "before",
-  }
+  plugin_properties = properties["plugins"]["items"]
+  plugin_fields = set(plugin_properties["required"])
+  provider_fields = set(properties["providers"]["items"]["required"])
+  binding_fields = set(properties["service_bindings"]["items"]["required"])
+  component_fields = set(properties["component_contributions"]["items"]["required"])
+  system_fields = set(properties["system_contributions"]["items"]["required"])
 
   plugins = manifest["plugins"] if isinstance(manifest["plugins"], list) else []
   providers = manifest["providers"] if isinstance(manifest["providers"], list) else []
@@ -706,7 +680,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     if not isinstance(manifest[field], list):
       _issue(issues, "composition.invalid_json_type", f"$.{field}", "expected array")
 
-  plugin_ids: list[str] = []
+  declarations = DeclarationIndex()
   for index, plugin in enumerate(plugins):
     path = f"$.plugins[{index}]"
     if not _required_fields(issues, plugin, path, plugin_fields):
@@ -714,8 +688,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     _validate_identifier(issues, plugin["plugin_id"], f"{path}.plugin_id")
     _validate_identifier(issues, plugin["implementation_id"], f"{path}.implementation_id")
     _validate_identifier(issues, plugin["plugin_version"], f"{path}.plugin_version", version=True)
-    if isinstance(plugin["plugin_id"], str):
-      plugin_ids.append(plugin["plugin_id"])
+    _register_declaration(declarations, issues, "plugin", plugin["plugin_id"], index, path)
     if not isinstance(plugin["composition_contract_range"], str) or not plugin[
       "composition_contract_range"
     ]:
@@ -744,7 +717,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
         f"{path}.determinism_class",
         "unknown determinism class",
       )
-    artifact_fields = {"kind", "identity", "sha256"}
+    artifact_fields = set(plugin_properties["properties"]["artifact"]["required"])
     if _required_fields(issues, plugin["artifact"], f"{path}.artifact", artifact_fields):
       artifact = plugin["artifact"]
       if artifact["kind"] not in {"repository_builtin", "native_package", "cordis_package"}:
@@ -764,12 +737,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
       normalize_value(plugin["configuration"], f"{path}.configuration")
     except ValueError as exc:
       _issue(issues, "composition.noncanonical_number", f"{path}.configuration", str(exc))
-  _validate_unique(issues, plugin_ids, "$.plugins", code="composition.duplicate_id")
-  plugin_set = set(plugin_ids)
 
-  provider_ids: list[str] = []
-  provider_by_id: dict[str, dict[str, Any]] = {}
-  offered_by_provider: dict[str, set[str]] = {}
   provider_edges: list[DependencyEdge] = []
   for index, provider in enumerate(providers):
     path = f"$.providers[{index}]"
@@ -781,10 +749,8 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     _validate_identifier(
       issues, provider["implementation_version"], f"{path}.implementation_version", version=True
     )
-    if isinstance(provider_id, str):
-      provider_ids.append(provider_id)
-      provider_by_id.setdefault(provider_id, provider)
-    if provider["plugin_id"] not in plugin_set:
+    _register_declaration(declarations, issues, "provider", provider_id, index, path)
+    if _find_declaration(declarations, "plugin", provider["plugin_id"]) is None:
       _issue(issues, "composition.unknown_plugin", f"{path}.plugin_id", provider["plugin_id"])
     if provider["scope"] not in SCOPE_ORDER:
       _issue(issues, "composition.invalid_scope_policy", f"{path}.scope", provider["scope"])
@@ -811,10 +777,6 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
       )
     offered_services = provider["offered_services"] if isinstance(provider["offered_services"], list) else []
     required_services = provider["required_services"] if isinstance(provider["required_services"], list) else []
-    if isinstance(provider_id, str):
-      offered_by_provider[provider_id] = {
-        value for value in offered_services if isinstance(value, str)
-      }
     for service in [*offered_services, *required_services]:
       if not isinstance(service, str):
         continue
@@ -824,10 +786,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
       normalize_value(provider["configuration"], f"{path}.configuration")
     except ValueError as exc:
       _issue(issues, "composition.noncanonical_number", f"{path}.configuration", str(exc))
-  _validate_unique(issues, provider_ids, "$.providers", code="composition.duplicate_id")
-  provider_set = set(provider_ids)
 
-  component_ids: list[str] = []
   for index, component in enumerate(components):
     path = f"$.component_contributions[{index}]"
     if not _required_fields(issues, component, path, component_fields):
@@ -835,17 +794,10 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     if not isinstance(component["component_id"], str) or not component["component_id"]:
       _issue(issues, "composition.invalid_json_type", f"{path}.component_id", "expected string")
     else:
-      component_ids.append(component["component_id"])
-    if component["plugin_id"] not in plugin_set:
+      _register_declaration(declarations, issues, "component", component["component_id"], index, path)
+    if _find_declaration(declarations, "plugin", component["plugin_id"]) is None:
       _issue(issues, "composition.unknown_plugin", f"{path}.plugin_id", component["plugin_id"])
     _validate_identifier(issues, component["registration_id"], f"{path}.registration_id")
-  _validate_unique(
-    issues, component_ids, "$.component_contributions", code="composition.duplicate_id"
-  )
-  component_set = set(component_ids)
-
-  system_ids: list[str] = []
-  system_by_id: dict[str, dict[str, Any]] = {}
   for index, system in enumerate(systems):
     path = f"$.system_contributions[{index}]"
     if not _required_fields(issues, system, path, system_fields):
@@ -853,10 +805,8 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     system_id = system["contribution_id"]
     _validate_identifier(issues, system_id, f"{path}.contribution_id")
     _validate_identifier(issues, system["registration_factory_id"], f"{path}.registration_factory_id")
-    if isinstance(system_id, str):
-      system_ids.append(system_id)
-      system_by_id.setdefault(system_id, system)
-    if system["plugin_id"] not in plugin_set:
+    _register_declaration(declarations, issues, "system", system_id, index, path)
+    if _find_declaration(declarations, "plugin", system["plugin_id"]) is None:
       _issue(issues, "composition.unknown_plugin", f"{path}.plugin_id", system["plugin_id"])
     if system["domain"] not in {"common", "air", "naval", "ground", "cross_domain", "diagnostics"}:
       _issue(issues, "composition.invalid_json_type", f"{path}.domain", system["domain"])
@@ -872,12 +822,25 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     for component_id in required_components:
       if not isinstance(component_id, str):
         continue
-      if component_id not in component_set:
+      if _find_declaration(declarations, "component", component_id) is None:
         _issue(issues, "composition.unknown_component", f"{path}.required_components", component_id)
-  _validate_unique(issues, system_ids, "$.system_contributions", code="composition.duplicate_id")
-  system_set = set(system_ids)
 
-  binding_groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+  frozen = declarations.snapshot()
+  consumers = tuple(row for row in frozen.records if row.kind in ("provider", "system"))
+  def payload(record: Declaration) -> dict[str, Any]:
+    return (providers if record.kind == "provider" else systems)[record.payload_index]
+
+  def required_path(record: Declaration) -> str:
+    collection = "providers" if record.kind == "provider" else "system_contributions"
+    field = "provider_id" if record.kind == "provider" else "contribution_id"
+    return f"$.{collection}[{payload(record)[field]}].required_services"
+
+  requirements = tuple(
+    RequiredSlots(record.key, tuple(_strings(payload(record)["required_services"])))
+    for record in consumers
+  )
+  references: list[ExplicitReference] = []
+  reference_rows: list[tuple[str, dict[str, Any]]] = []
   for index, binding in enumerate(bindings):
     path = f"$.service_bindings[{index}]"
     if not _required_fields(issues, binding, path, binding_fields):
@@ -891,175 +854,119 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     if not isinstance(service_key, str) or not service_key:
       _issue(issues, "composition.invalid_json_type", f"{path}.service_key", "expected string")
       continue
-    if provider_id not in provider_set:
-      _issue(issues, "composition.unknown_provider", f"{path}.provider_id", provider_id)
-    if consumer_kind == "provider":
-      if consumer_id not in provider_set:
-        _issue(issues, "composition.unknown_consumer", f"{path}.consumer_id", consumer_id)
-      else:
-        required = set(provider_by_id[consumer_id]["required_services"])
-        if service_key not in required:
-          _issue(issues, "composition.unknown_service", f"{path}.service_key", "consumer does not require service")
-    elif consumer_kind == "system":
-      if consumer_id not in system_set:
-        _issue(issues, "composition.unknown_consumer", f"{path}.consumer_id", consumer_id)
-      else:
-        required = set(system_by_id[consumer_id]["required_services"])
-        if service_key not in required:
-          _issue(issues, "composition.unknown_service", f"{path}.service_key", "consumer does not require service")
-    else:
+    known_kind = consumer_kind in ("provider", "system")
+    if not known_kind:
       _issue(issues, "composition.invalid_json_type", f"{path}.consumer_kind", consumer_kind)
     if service_key not in SERVICE_KEYS:
       _issue(issues, "composition.unknown_service", f"{path}.service_key", service_key)
-    if provider_id in offered_by_provider and service_key not in offered_by_provider[provider_id]:
-      _issue(issues, "composition.service_not_offered", f"{path}.provider_id", service_key)
-    binding_groups.setdefault((consumer_kind, consumer_id, service_key), []).append(binding)
+    if not isinstance(consumer_id, str) or not isinstance(provider_id, str):
+      continue
+    consumer_key = _declaration_key(consumer_kind if known_kind else "invalid_consumer", consumer_id)
+    provider_key = _declaration_key("provider", provider_id)
+    references.append(ExplicitReference(consumer_key, service_key, provider_key, "provider"))
+    reference_rows.append((path, binding))
 
-    if consumer_kind == "provider" and consumer_id in provider_by_id and provider_id in provider_by_id:
-      provider_scope = provider_by_id[provider_id]["scope"]
-      consumer_scope = provider_by_id[consumer_id]["scope"]
+  # The common binder owns exact target/consumer joins and slot completeness.
+  # Translate its structural diagnostics back to Runtime owner vocabulary.
+  binding_report = bind_references(frozen, references, requirements)
+  for issue in binding_report.issues:
+    code = issue.diagnostic.code
+    if issue.source == "reference":
+      path, binding = reference_rows[issue.source_ordinal]
+      if code == "kernel.binding.missing_reference":
+        _issue(issues, "composition.unknown_provider", f"{path}.provider_id", binding["provider_id"])
+      elif code == "kernel.binding.unknown_consumer":
+        if binding["consumer_kind"] in ("provider", "system"):
+          _issue(issues, "composition.unknown_consumer", f"{path}.consumer_id", binding["consumer_id"])
+      elif code == "kernel.binding.extra_slot":
+        _issue(issues, "composition.unknown_service", f"{path}.service_key", "consumer does not require service")
+      elif code == "kernel.binding.duplicate_slot":
+        record = frozen.find(issue.consumer)
+        if record is not None and issue.slot in _strings(payload(record)["required_services"]):
+          _issue(issues, "composition.ambiguous_service_binding", required_path(record), issue.slot)
+      else:
+        raise RuntimeError(f"unexpected Runtime binding issue: {code}")
+    elif code == "kernel.binding.missing_slot":
+      record = consumers[issue.source_ordinal]
+      _issue(issues, "composition.missing_service_binding", required_path(record), issue.slot)
+    elif code != "kernel.binding.duplicate_slot":
+      raise RuntimeError(f"unexpected Runtime required-slot issue: {code}")
+    # Repeated required slots are independently rejected by the owner's array
+    # shape checks. Wrong consumer kind is an owner enum diagnostic, not a
+    # second unknown-consumer issue.
+
+  # Failed batches have no usable resolved bindings. For owner-policy
+  # diagnostics only, inspect known endpoints, including malformed/duplicate
+  # rows. On success the provider graph uses the common bound endpoints.
+  if binding_report.valid:
+    endpoints = tuple(
+      (reference_rows[row.source_ordinal], frozen.find(row.consumer), row.target)
+      for row in binding_report.bindings.references
+    )
+  else:
+    endpoints = tuple(
+      (reference_rows[ordinal], frozen.find(ref.consumer), frozen.find(ref.target))
+      for ordinal, ref in enumerate(references)
+    )
+  for (path, binding), consumer, provider in endpoints:
+    if provider is not None and binding["service_key"] not in _strings(payload(provider)["offered_services"]):
+      _issue(issues, "composition.service_not_offered", f"{path}.provider_id", binding["service_key"])
+    if consumer is not None and provider is not None and consumer.kind == "provider":
+      provider_scope = payload(provider)["scope"]
+      consumer_scope = payload(consumer)["scope"]
       if not _scope_can_supply(provider_scope, consumer_scope):
         _issue(
-          issues,
-          "composition.scope_capture_violation",
-          path,
+          issues, "composition.scope_capture_violation", path,
           f"{provider_scope} provider cannot be retained by {consumer_scope} consumer",
         )
-      provider_edges.append(DependencyEdge(provider_id, consumer_id))
-
-  for provider_id, provider in provider_by_id.items():
-    for service in provider["required_services"]:
-      rows = binding_groups.get(("provider", provider_id, service), [])
-      if not rows:
-        _issue(
-          issues,
-          "composition.missing_service_binding",
-          f"$.providers[{provider_id}].required_services",
-          service,
-        )
-      elif len(rows) > 1:
-        _issue(
-          issues,
-          "composition.ambiguous_service_binding",
-          f"$.providers[{provider_id}].required_services",
-          service,
-        )
-    for dependency in provider["after_provider_ids"]:
-      if dependency not in provider_set:
-        _issue(
-          issues,
-          "composition.unknown_provider",
-          f"$.providers[{provider_id}].after_provider_ids",
-          dependency,
-        )
-      elif dependency == provider_id:
-        _issue(
-          issues,
-          "composition.provider_dependency_cycle",
-          f"$.providers[{provider_id}].after_provider_ids",
-          provider_id,
-        )
-        provider_edges.append(DependencyEdge(dependency, provider_id))
-      else:
-        provider_edges.append(DependencyEdge(dependency, provider_id))
-    for conflict in provider["conflicts"]:
-      if conflict in provider_set:
-        _issue(
-          issues,
-          "composition.provider_conflict",
-          f"$.providers[{provider_id}].conflicts",
-          conflict,
-        )
-
-  for system_id, system in system_by_id.items():
-    for service in system["required_services"]:
-      rows = binding_groups.get(("system", system_id, service), [])
-      if not rows:
-        _issue(
-          issues,
-          "composition.missing_service_binding",
-          f"$.system_contributions[{system_id}].required_services",
-          service,
-        )
-      elif len(rows) > 1:
-        _issue(
-          issues,
-          "composition.ambiguous_service_binding",
-          f"$.system_contributions[{system_id}].required_services",
-          service,
-        )
-
-  provider_graph = order_dependencies(provider_set, provider_edges)
-  if provider_graph.residual:
-    _issue(
-      issues,
-      "composition.provider_dependency_cycle",
-      "$.providers",
-      ",".join(provider_graph.residual),
-    )
+      provider_edges.append(DependencyEdge(provider.key.local_id, consumer.key.local_id))
 
   system_edges: list[DependencyEdge] = []
-  for system_id, system in system_by_id.items():
-    for dependency in system["after"]:
-      if dependency not in system_set:
-        _issue(
-          issues,
-          "composition.unknown_system_dependency",
-          f"$.system_contributions[{system_id}].after",
-          dependency,
-        )
-      elif dependency == system_id:
-        _issue(
-          issues,
-          "composition.system_dependency_cycle",
-          f"$.system_contributions[{system_id}].after",
-          system_id,
-        )
-        system_edges.append(DependencyEdge(dependency, system_id))
-      else:
-        system_edges.append(DependencyEdge(dependency, system_id))
-    for successor in system["before"]:
-      if successor not in system_set:
-        _issue(
-          issues,
-          "composition.unknown_system_dependency",
-          f"$.system_contributions[{system_id}].before",
-          successor,
-        )
-      elif successor == system_id:
-        _issue(
-          issues,
-          "composition.system_dependency_cycle",
-          f"$.system_contributions[{system_id}].before",
-          system_id,
-        )
-        system_edges.append(DependencyEdge(system_id, successor))
-      else:
-        system_edges.append(DependencyEdge(system_id, successor))
-    for conflict in system["conflicts"]:
-      if conflict in system_set:
-        _issue(
-          issues,
-          "composition.system_conflict",
-          f"$.system_contributions[{system_id}].conflicts",
-          conflict,
-        )
-  system_graph = order_dependencies(system_set, system_edges)
-  if system_graph.residual:
-    _issue(
-      issues,
-      "composition.system_dependency_cycle",
-      "$.system_contributions",
-      ",".join(system_graph.residual),
-    )
+  for record in consumers:
+    provider = record.kind == "provider"
+    row = payload(record)
+    kind = record.kind
+    id_field = "provider_id" if provider else "contribution_id"
+    collection = "providers" if provider else "system_contributions"
+    path = f"$.{collection}[{row[id_field]}]"
+    edges = provider_edges if provider else system_edges
+    after = "after_provider_ids" if provider else "after"
+    unknown_code = "composition.unknown_provider" if provider else "composition.unknown_system_dependency"
+    cycle_code = "composition.provider_dependency_cycle" if provider else "composition.system_dependency_cycle"
+    conflict_code = "composition.provider_conflict" if provider else "composition.system_conflict"
+    fields = (after,) if provider else (after, "before")
+    for field in fields:
+      for dependency in _strings(row[field]):
+        target = _find_declaration(frozen, kind, dependency)
+        if target is None:
+          _issue(issues, unknown_code, f"{path}.{field}", dependency)
+          continue
+        if target.key == record.key:
+          _issue(issues, cycle_code, f"{path}.{field}", row[id_field])
+        source, dependent = (record, target) if field == "before" else (target, record)
+        edges.append(DependencyEdge(source.key.local_id, dependent.key.local_id))
+    for conflict in _strings(row["conflicts"]):
+      if _find_declaration(frozen, kind, conflict) is not None:
+        _issue(issues, conflict_code, f"{path}.conflicts", conflict)
 
-  backend_fields = {"backend_profile_id", "provider_id", "required_capabilities"}
+  provider_graph = order_dependencies(
+    [record.key.local_id for record in consumers if record.kind == "provider"], provider_edges,
+  )
+  system_graph = order_dependencies(
+    [record.key.local_id for record in consumers if record.kind == "system"], system_edges,
+  )
+  issues.extend(_dependency_issues(provider_graph, provider=True))
+  issues.extend(_dependency_issues(system_graph, provider=False))
+
+  backend_fields = set(properties["backend_request"]["required"])
   if _required_fields(issues, manifest["backend_request"], "$.backend_request", backend_fields):
     backend = manifest["backend_request"]
     _validate_identifier(issues, backend["backend_profile_id"], "$.backend_request.backend_profile_id")
-    if backend["provider_id"] not in provider_set:
+    backend_provider = _find_declaration(frozen, "provider", backend["provider_id"])
+    _validate_identifier(issues, backend["provider_id"], "$.backend_request.provider_id")
+    if backend_provider is None:
       _issue(issues, "composition.unknown_provider", "$.backend_request.provider_id", backend["provider_id"])
-    elif BACKEND_SERVICE_KEY not in offered_by_provider[backend["provider_id"]]:
+    elif BACKEND_SERVICE_KEY not in _strings(payload(backend_provider)["offered_services"]):
       _issue(
         issues,
         "composition.backend_provider_mismatch",
@@ -1070,7 +977,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
       issues, backend["required_capabilities"], "$.backend_request.required_capabilities"
     )
 
-  scope_fields = {"scope", "parent_scope", "cardinality", "rebuild_trigger"}
+  scope_fields = set(properties["scope_policies"]["items"]["required"])
   scope_rows = manifest["scope_policies"] if isinstance(manifest["scope_policies"], list) else []
   scope_names: list[str] = []
   for index, row in enumerate(scope_rows):
@@ -1098,11 +1005,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
   if set(scope_names) != set(SCOPE_ORDER) or len(scope_names) != len(SCOPE_ORDER):
     _issue(issues, "composition.invalid_scope_policy", "$.scope_policies", "exact scope hierarchy required")
 
-  reconfiguration_fields = {
-    "truth_affecting_change",
-    "active_episode_change",
-    "allowed_barriers",
-  }
+  reconfiguration_fields = set(properties["reconfiguration_policy"]["required"])
   if _required_fields(
     issues,
     manifest["reconfiguration_policy"],
@@ -1123,13 +1026,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
       issues, policy["allowed_barriers"], "$.reconfiguration_policy.allowed_barriers", min_items=1
     )
 
-  evidence_fields = {
-    "canonicalization",
-    "hash_algorithm",
-    "include_provider_versions",
-    "include_graph_hash",
-    "include_scope_generations",
-  }
+  evidence_fields = set(properties["evidence_policy"]["required"])
   if _required_fields(issues, manifest["evidence_policy"], "$.evidence_policy", evidence_fields):
     evidence = manifest["evidence_policy"]
     if (
@@ -1151,55 +1048,30 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
     normalize_manifest(manifest)
   except (TypeError, ValueError) as exc:
     _issue(issues, "composition.invalid_json_type", "$", str(exc))
-  return sorted(set(issues))
+  return _ManifestAnalysis(sorted(set(issues)), provider_graph, system_graph)
+
+
+def _analyze_manifest(manifest: Any) -> _ManifestAnalysis:
+  try:
+    return _analyze_manifest_impl(manifest)
+  except (AttributeError, IndexError, KeyError, RecursionError, TypeError, ValueError):
+    return _ManifestAnalysis([
+      ValidationIssue("composition.invalid_json_type", "$", "malformed manifest shape or value")
+    ])
 
 
 def validate_manifest(manifest: Any) -> list[ValidationIssue]:
   """Validate arbitrary input without allowing malformed shapes to escape as exceptions."""
-  try:
-    return _validate_manifest_impl(manifest)
-  except (AttributeError, IndexError, KeyError, RecursionError, TypeError, ValueError):
-    return [
-      ValidationIssue(
-        "composition.invalid_json_type",
-        "$",
-        "malformed manifest shape or value",
-      )
-    ]
+  return _analyze_manifest(manifest).issues
 
 
 def resolve_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
-  issues = validate_manifest(manifest)
-  if issues:
-    raise ContractError(issues)
+  analysis = _analyze_manifest(manifest)
+  if analysis.issues:
+    raise ContractError(analysis.issues)
   normalized = normalize_manifest(manifest)
-  provider_ids = [row["provider_id"] for row in normalized["providers"]]
-  provider_edges: list[DependencyEdge] = []
-  for binding in normalized["service_bindings"]:
-    if binding["consumer_kind"] == "provider" and binding["provider_id"] != binding["consumer_id"]:
-      provider_edges.append(DependencyEdge(binding["provider_id"], binding["consumer_id"]))
-  for provider in normalized["providers"]:
-    provider_edges.extend(
-      DependencyEdge(dependency, provider["provider_id"])
-      for dependency in provider["after_provider_ids"]
-    )
-  provider_graph = order_dependencies(provider_ids, provider_edges)
-  if not provider_graph.valid:
-    raise ContractError(_dependency_issues(provider_graph, provider=True))
-
-  system_ids = [row["contribution_id"] for row in normalized["system_contributions"]]
-  system_edges: list[DependencyEdge] = []
-  for system in normalized["system_contributions"]:
-    system_edges.extend(
-      DependencyEdge(dependency, system["contribution_id"]) for dependency in system["after"]
-    )
-    system_edges.extend(
-      DependencyEdge(system["contribution_id"], successor) for successor in system["before"]
-    )
-  system_graph = order_dependencies(system_ids, system_edges)
-  if not system_graph.valid:
-    raise ContractError(_dependency_issues(system_graph, provider=False))
-
+  provider_graph = analysis.provider_graph
+  system_graph = analysis.system_graph
   requested_hash = canonical_sha256(normalized)
   resolved_payload = {
     "schema_version": RESOLVED_SCHEMA_VERSION,

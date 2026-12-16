@@ -14,7 +14,7 @@ from python.runtime_contracts.authority_identity import (
   authority_digest_sha256,
   canonical_json_bytes,
 )
-from python.runtime_contracts.authority_qualification import validate_qualification_envelope
+from tests.support.authority_qualification import validate_qualification_envelope
 from python.runtime_contracts.authority_specifications import (
   AUTHORITY_SPECS,
   authority_envelope_schema,

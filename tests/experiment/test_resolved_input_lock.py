@@ -25,6 +25,7 @@ from python.experiment.resolved_input_lock import (
     compare_resolved_input_locks,
     join_run_receipt,
     join_run_receipt_path,
+    load_resolved_input_lock_path,
     project_compiled_scenario_dependencies,
     project_native_composition_evidence,
     canonical_json_bytes,
@@ -37,7 +38,7 @@ from python.tasking_contracts.failure_domains import (
     build_batch_outcome,
     project_unresolved_batch_fault,
 )
-from python.runtime_contracts.run_receipt_qualification import build_run_receipt
+from tests.support.run_receipt_qualification import build_run_receipt
 
 
 def test_input_lock_rejects_mutated_compiler_snapshot_with_unchanged_source(tmp_path):
@@ -67,6 +68,36 @@ def _experiment(seeds: SeedSpec | None = None) -> Experiment:
         "smoke",
     )
 
+
+
+def test_qualification_builder_uses_common_bound_owner_plan(monkeypatch):
+    from python.experiment import definition, resolved_input_lock
+
+    registry = _registry()
+    experiment = _experiment()
+    calls = []
+    real_bind = definition.bind_references
+
+    def observe_binding(declarations, references, required_slots):
+        result = real_bind(declarations, references, required_slots)
+        calls.append(result)
+        return result
+
+    def obsolete_lookup(*args):
+        pytest.fail("qualification path bypassed common owner reference binding")
+
+    monkeypatch.setattr(definition, "bind_references", observe_binding)
+    monkeypatch.setattr(registry, "config_base", obsolete_lookup)
+    monkeypatch.setattr(registry, "evaluation_protocol", obsolete_lookup)
+    lock = build_resolved_input_lock(experiment, registry)
+    assert lock.as_dict()["input_lock"]["config"] == {"mode": "air", "n_envs": 2}
+    assert lock.as_dict()["input_lock"]["evaluation_protocol"] == {
+        "name": "smoke", "description": "bounded smoke",
+    }
+    assert len(calls) == 1
+    assert tuple(ref.slot for ref in calls[0].bindings.references) == ("config_base", "evaluation_protocol")
+    assert registry.experiments == ()
+    assert resolved_input_lock.resolve_experiment is definition.resolve_experiment
 
 def _receipt_payload():
     vector = json.loads(
@@ -518,6 +549,72 @@ def test_host_published_receipt_path_requires_canonical_owner_bytes(tmp_path) ->
         )
 
 
+def test_receipt_file_transport_keeps_unicode_bytes_and_independent_framing(tmp_path):
+    from python.composition.identity import authority_digest_sha256, canonical_v2_bytes
+    from python.runtime_contracts.run_receipt import RunReceiptError
+
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    payload = _receipt(candidate)["payload"]
+    # Owner-admitted text deliberately uses a decomposed grapheme and a
+    # supplementary character. The file transport does not normalize/escape.
+    payload["plan_binding"]["plan_location"] = "ledger://e\u0301/\U00010000"
+    receipt = build_run_receipt(**payload)
+    path = tmp_path / "receipt.json"
+    raw = canonical_json_bytes(receipt)
+    expected = json.dumps(receipt, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False, allow_nan=False).encode("utf-8")
+    assert raw == expected
+    assert "e\u0301/\U00010000".encode("utf-8") in raw
+    assert hashlib.sha256(raw).hexdigest() != receipt["payload_sha256"]
+    assert authority_digest_sha256(receipt["domain"], receipt["media_type"],
+                                   canonical_v2_bytes(receipt["payload"])) == receipt["payload_sha256"]
+    path.write_bytes(raw)
+
+    def join():
+        return join_run_receipt_path(candidate, receipt_path=path,
+                                     native_runtime=_native(), outcome=_complete_outcome())
+
+    assert join().status == "completed"
+
+    # Escaping selected scalar text keeps the exact same decoded envelope
+    # and owner payload digest, but is not the v1 file transport.
+    escaped = json.dumps(receipt, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=True, allow_nan=False).encode("ascii")
+    assert json.loads(escaped) == receipt
+    assert escaped != raw
+    path.write_bytes(escaped)
+    with pytest.raises(InputLockError, match="receipt_not_canonical"):
+        join()
+
+    # Conversely, canonical file bytes do not grant valid payload identity.
+    receipt["payload_sha256"] = hashlib.sha256(raw).hexdigest()
+    path.write_bytes(canonical_json_bytes(receipt))
+    with pytest.raises(RunReceiptError, match="detached payload digest mismatch"):
+        join()
+
+
+def test_receipt_file_preserves_float_token_but_owner_rejects_retyped_integer(tmp_path):
+    from python.composition.identity import canonical_v2_bytes
+    from python.runtime_contracts.run_receipt import RunReceiptError
+
+    candidate = build_resolved_input_lock(_experiment(), _registry())
+    receipt = _receipt(candidate)
+    old_transport = canonical_json_bytes(receipt)
+    old_v2_payload = canonical_v2_bytes(receipt["payload"])
+    # Numeric v2 normalization alone does not enforce the receipt schema's
+    # integer token requirement. File transport preserves the float spelling.
+    receipt["payload"]["journal_last_sequence"] = -0.0
+    assert canonical_v2_bytes(receipt["payload"]) == old_v2_payload
+    raw = canonical_json_bytes(receipt)
+    assert b'"journal_last_sequence":-0.0' in raw
+    assert raw != old_transport
+    path = tmp_path / "receipt.json"
+    path.write_bytes(raw)
+    with pytest.raises(RunReceiptError, match="non-negative interoperable integer"):
+        join_run_receipt_path(candidate, receipt_path=path,
+                              native_runtime=_native(), outcome=_complete_outcome())
+
+
 def test_policy_axis_only_permits_policy_keys_in_training_configuration():
     registry = _registry()
     left = _completed_lock(_experiment(), registry, policy={"id": "a"})
@@ -651,7 +748,7 @@ def _join_case(case):
     )
 
 
-def test_new_projection_checks_then_removes_receipt_copies_and_reads_historical_schema():
+def test_new_projection_checks_then_removes_receipt_copies_and_reads_historical_schema(tmp_path):
     candidate = build_resolved_input_lock(_experiment(), _registry())
     completed = _completed_lock(_experiment(), _registry())
     document = completed.as_dict()
@@ -662,6 +759,12 @@ def test_new_projection_checks_then_removes_receipt_copies_and_reads_historical_
     legacy_native["receipt_world_bindings"] = document["completion_evidence"]["world_scope"]["bindings"]
     historical = ResolvedInputLock(document, candidate.digest)
     assert historical.as_dict() == document  # Old v1 fields remain readable.
+    # The opt-in preflight/normal unjoined-file role remains exact-seven-field
+    # and must not silently acquire a new persisted joined-evidence reader.
+    path = tmp_path / "historical.joined.json"
+    path.write_bytes(canonical_json_bytes(document))
+    with pytest.raises(InputLockError, match="document_schema_invalid"):
+        load_resolved_input_lock_path(path)
     # A serialized projection cannot carry proof of an owner validator call.
     assert not compare_resolved_input_locks(historical, historical).comparable
     joined = join_run_receipt(
@@ -849,13 +952,13 @@ def test_mapping_and_file_join_each_validate_owner_receipt_once(tmp_path, monkey
 
     candidate, native, receipt, _ = case = _receipt_case(tmp_path)
     calls = []
-    original = module._validate_run_receipt_document
+    original = module.validate_run_receipt_document
 
     def counted(value):
         calls.append(value)
         return original(value)
 
-    monkeypatch.setattr(module, "_validate_run_receipt_document", counted)
+    monkeypatch.setattr(module, "validate_run_receipt_document", counted)
     direct = join_run_receipt(candidate, receipt=receipt, native_runtime=native, outcome=_complete_outcome())
     assert len(calls) == 1
     file_bound = _join_case(case)

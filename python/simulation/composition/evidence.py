@@ -11,15 +11,20 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references
 from python.simulation.composition import manifest as low_level
+from python.simulation.composition.plan import ClosedPlanError, validate_plan_inputs
 from python.simulation.composition.contract_shapes import (
   ContractIssuesError,
   ValidationIssue,
+  iter_value_locations,
+  inspect_closed_object,
   object_schema,
   string_array_schema,
   string_schema,
 )
-from python.simulation.composition.registry_metadata import RegistryCensusError, parse_registry_metadata
+from python.simulation.composition.registry_metadata import RegistryCensusError, RegistryMetadata, parse_registry_metadata
 
 
 SCHEMA_VERSION = "echelon_forge.runtime_composition_evidence.v1"
@@ -65,57 +70,107 @@ def _payload(value: dict[str, Any]) -> dict[str, Any]:
 
 def _non_ascii_issues(value: Any, path: str = "$") -> list[ValidationIssue]:
   issues: list[ValidationIssue] = []
-  if isinstance(value, str):
-    if not value.isascii():
-      issues.append(
-        ValidationIssue("evidence.non_ascii_string", path, "v1 evidence strings must be ASCII")
-      )
-  elif isinstance(value, list):
-    for index, item in enumerate(value):
-      issues.extend(_non_ascii_issues(item, f"{path}[{index}]"))
-  elif isinstance(value, dict):
-    for key, item in value.items():
-      issues.extend(_non_ascii_issues(item, f"{path}.{key}"))
+  try:
+    for location in iter_value_locations(value, path):
+      if not location.is_key and isinstance(location.value, str) and not location.value.isascii():
+        issues.append(ValidationIssue("evidence.non_ascii_string", location.path, "v1 evidence strings must be ASCII"))
+  except RecursionError:
+    issues.append(ValidationIssue("evidence.invalid_shape", path, "evidence contains a recursive or excessively nested value"))
   return issues
 
 
-def registry_graph(registry_source: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-  """Project the explicit engine-owned declaration into the existing v1 graph."""
+def _registry_metadata(registry_source: str) -> RegistryMetadata:
   try:
-    metadata = parse_registry_metadata(registry_source)
+    return parse_registry_metadata(registry_source)
   except RegistryCensusError as error:
     raise ContractError([ValidationIssue("evidence.registry_drift", "$", str(error))]) from error
-  return (
-    [row._asdict() for row in metadata.default_components],
-    [row._asdict() for row in metadata.kernel_systems],
-    [row._asdict() for row in metadata.default_systems],
-  )
 
 
-def graph_payload(resolved: dict[str, Any], *, registry_source: str) -> dict[str, Any]:
-  components, kernel_systems, systems = registry_graph(registry_source)
-  manifest_components = sorted(
-    (
-      {"component_id": row["component_id"], "registration_id": row["registration_id"]}
-      for row in resolved["manifest"]["component_contributions"]
-    ),
-    key=lambda row: row["component_id"].encode(),
+def _bind_registry_rows(
+  declared: list[dict[str, Any]], selected: list[dict[str, Any]],
+  *, kind: str, id_field: str, owner_fields: tuple[str, ...],
+) -> None:
+  """Join exactly one manifest row per implemented registration identity.
+
+  The shared binder owns reference resolution and exact slot coverage; the
+  selected/native rows stay in separate owner collections. Runtime owns the
+  comparison of factory IDs, registration IDs and execution domains.
+  """
+  path = f"$.{kind}_contributions"
+  consumer = DeclarationKey("runtime.evidence.selection", kind)
+  index = DeclarationIndex()
+  index.register(Declaration(consumer, "manifest_selection", path))
+  namespace = f"runtime.engine.registration.{kind}"
+  try:
+    for ordinal, row in enumerate(declared):
+      index.register(Declaration(
+        DeclarationKey(namespace, row[id_field]), kind, "engine.registry", ordinal,
+      ))
+  except DeclarationError as error:
+    raise ContractError([ValidationIssue("evidence.registry_drift", path, str(error))]) from error
+  refs = tuple(
+    ExplicitReference(consumer, row[id_field], DeclarationKey(namespace, row[id_field]), kind)
+    for row in selected
   )
-  if sorted(components, key=lambda row: row["component_id"].encode()) != manifest_components:
-    raise ContractError(
-      [ValidationIssue("evidence.registry_manifest_mismatch", "$.component_contributions", "owner registry and resolved manifest differ")]
-    )
-  if [row["contribution_id"] for row in sorted(systems, key=lambda row: row["stage_order"])] != resolved["system_registration_order"]:
-    raise ContractError(
-      [ValidationIssue("evidence.registry_manifest_mismatch", "$.system_registration_order", "owner registry and resolved order differ")]
-    )
+  report = bind_references(index.snapshot(), refs, (
+    RequiredSlots(consumer, tuple(row[id_field] for row in declared)),
+  ))
+  if not report.valid:
+    raise ContractError([ValidationIssue(
+      "evidence.registry_manifest_mismatch", path,
+      f"owner registry and resolved manifest differ: {report.issues[0].diagnostic.code}",
+    )])
+  for binding in report.bindings.references:
+    registered = declared[binding.target.payload_index]
+    manifest = selected[binding.source_ordinal]
+    if any(registered[field] != manifest[field] for field in owner_fields):
+      raise ContractError([ValidationIssue(
+        "evidence.registry_manifest_mismatch", path,
+        "owner registry registration metadata differs from selected contributions",
+      )])
+
+
+def graph_payload_from_metadata(
+  resolved: dict[str, Any], metadata: RegistryMetadata, *, include_reference: bool = False,
+) -> dict[str, Any]:
+  """Assemble a checked graph from engine metadata for a selected owner profile.
+
+  The sole bounded reference generator explicitly selects its additional rows;
+  the default producer never selects them, even through its profile alias.
+  The result is static identity material, not observed runtime topology.
+  """
+  component_rows = metadata.default_components
+  system_rows = metadata.default_systems
+  if include_reference:
+    component_rows += metadata.reference_components
+    system_rows += metadata.reference_systems
+  components = [row._asdict() for row in component_rows]
+  kernel_systems = [row._asdict() for row in metadata.kernel_systems]
+  systems = [row._asdict() for row in system_rows]
+  selected = resolved["manifest"]
+  _bind_registry_rows(
+    components, selected["component_contributions"], kind="component",
+    id_field="component_id", owner_fields=("registration_id",),
+  )
+  _bind_registry_rows(
+    systems, selected["system_contributions"], kind="system",
+    id_field="contribution_id", owner_fields=("registration_factory_id", "domain"),
+  )
+  if [row.contribution_id for row in sorted(system_rows, key=lambda row: row.stage_order)] != resolved["system_registration_order"]:
+    raise ContractError([
+      ValidationIssue("evidence.registry_manifest_mismatch", "$.system_registration_order", "owner registry and resolved order differ")
+    ])
   return {
     "graph_contract_version": "echelon_forge.executable_system_graph.v1",
-    "stage_contract_version": resolved["manifest"]["contract_versions"]["stage"],
+    "stage_contract_version": selected["contract_versions"]["stage"],
     "component_contributions": components,
     "kernel_system_contributions": kernel_systems,
     "resolved_system_contributions": systems,
   }
+
+
+def graph_payload(resolved: dict[str, Any], *, registry_source: str) -> dict[str, Any]:
+  return graph_payload_from_metadata(resolved, _registry_metadata(registry_source))
 
 
 def executable_graph_sha256(resolved: dict[str, Any], *, registry_source: str) -> str:
@@ -132,7 +187,20 @@ def build_evidence(
   registry_source: str,
   world_instances: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-  manifest = resolved["manifest"]
+  # A static evidence artifact is a derived observation fixture, not an
+  # alternative admission path. Normalize only a validated manifest's set
+  # fields (the evidence contract accepts provider permutations), then require
+  # the actual resolved owner artifact and every upstream identity/owner join.
+  try:
+    supplied_manifest = resolved["manifest"]
+    if low_level.validate_manifest(supplied_manifest):
+      raise ClosedPlanError("resolved evidence manifest is invalid")
+    resolved = {**resolved, "manifest": low_level.normalize_manifest(supplied_manifest)}
+    request, lock, projection, backend_request, manifest, resolved, _ = validate_plan_inputs(
+      request, lock, projection, backend_request, resolved["manifest"], resolved,
+    )
+  except (ClosedPlanError, KeyError, TypeError) as error:
+    raise ContractError([ValidationIssue("evidence.invalid_shape", "$", f"owner inputs rejected: {error}")]) from error
   providers = sorted(
     (
       {
@@ -198,7 +266,7 @@ def validate_evidence(
 ) -> list[ValidationIssue]:
   issues: list[ValidationIssue] = []
   required = set(evidence_schema()["required"])
-  if not isinstance(value, dict) or set(value) != required:
+  if not inspect_closed_object(value, required).exact:
     return [ValidationIssue("evidence.invalid_shape", "$", "fields do not match v1")]
 
   issues.extend(_non_ascii_issues(value))
@@ -209,7 +277,7 @@ def validate_evidence(
   seen_worlds: set[int] = set()
   worlds_safe_for_normalization = True
   for world_index, world in enumerate(worlds):
-    if not isinstance(world, dict) or set(world) != {"world_index", "scope_generations"}:
+    if not inspect_closed_object(world, {"world_index", "scope_generations"}).exact:
       issues.append(ValidationIssue("evidence.invalid_world_instances", f"$.world_instances[{world_index}]", "invalid world row"))
       worlds_safe_for_normalization = False
       continue
@@ -233,7 +301,7 @@ def validate_evidence(
     seen_instance_ids: set[str] = set()
     for scope_index, row in enumerate(scopes):
       path = f"$.world_instances[{world_index}].scope_generations[{scope_index}]"
-      if not isinstance(row, dict) or set(row) != {"scope", "instance_id", "generation"}:
+      if not inspect_closed_object(row, {"scope", "instance_id", "generation"}).exact:
         issues.append(ValidationIssue("evidence.invalid_scope_generation", path, "invalid row"))
         worlds_safe_for_normalization = False
         continue
@@ -318,10 +386,15 @@ def validate_evidence(
     return sorted(set(issues))
   if normalized["provider_versions"] != value["provider_versions"] or normalized["backend"]["admitted_capabilities"] != value["backend"]["admitted_capabilities"] or normalized["world_instances"] != value["world_instances"]:
     issues.append(ValidationIssue("evidence.noncanonical_order", "$", "set-like fields are not normalized"))
-  canonical = low_level.canonical_json_bytes(_payload(normalized)).decode("utf-8")
+  try:
+    canonical = low_level.canonical_json_bytes(_payload(normalized)).decode("utf-8")
+    digest = low_level.canonical_sha256(_payload(normalized))
+  except (TypeError, ValueError) as error:
+    issues.append(ValidationIssue("evidence.invalid_shape", "$", f"canonicalization rejected malformed evidence: {error}"))
+    return sorted(set(issues))
   if value.get("canonical_json") != canonical:
     issues.append(ValidationIssue("evidence.canonical_bytes_mismatch", "$.canonical_json", "canonical bytes mismatch"))
-  if value.get("evidence_sha256") != low_level.canonical_sha256(_payload(normalized)):
+  if value.get("evidence_sha256") != digest:
     issues.append(ValidationIssue("evidence.identity_mismatch", "$.evidence_sha256", "identity mismatch"))
   return sorted(set(issues))
 

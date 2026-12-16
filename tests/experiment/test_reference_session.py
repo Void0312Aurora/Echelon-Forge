@@ -101,6 +101,18 @@ def test_forked_branch_does_not_mutate_parent_or_sibling() -> None:
     assert commit.parent_digest == hold.parent_digest == session.baseline.digest
 
 
+def test_identical_fork_rejects_before_replacing_live_branch_record() -> None:
+    session = _session()
+    origin = session.head(session.baseline)
+    child = session.fork(session.baseline, origin, intervention={"agent_0": "hold"}, label="child")
+    _run(session, child, 2, _hold())
+    before = session.manifest().to_payload()
+    with pytest.raises(SessionError, match="an identical branch already exists"):
+        session.fork(session.baseline, origin, intervention={"agent_0": "hold"}, label="child")
+    assert session.manifest().to_payload() == before
+    assert session.head(child).step == 2
+
+
 def test_fork_requires_a_snapshot_recorded_on_the_parent_branch() -> None:
     session = _session()
     _run(session, session.baseline, 2, _hold())

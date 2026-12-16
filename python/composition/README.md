@@ -28,6 +28,11 @@ freezer, a configurable registry, or a native-extension dependency. Experiment,
 Content, Mechanism, Force/CSG and Tasking consumers import the named entries
 directly instead of keeping historical forwarding modules or incidental exports.
 
+`inspect_field_keys` reports only exact missing/unexpected key facts for an
+already selected object shape. Owners choose admission, required/optional
+fields, diagnostic order and error text; it neither validates values nor
+coerces names.
+
 ## Ordered overlays and existing paths
 
 [`overlay.py`](overlay.py) has one private merge walk and two fixed entries:
@@ -72,6 +77,12 @@ as ECMAScript conformance. Neither entry performs NFC or gains Runtime's depth c
 Resolved InputLock and receipt-file transport remain code-point/finite-Python-JSON;
 Force's ASCII-escaped profile and direct Runtime v1 ASCII/int64 profile also remain
 distinct. Existing artifact bytes are not re-encoded under v2 by this extraction.
+The finite ASCII profile preserves existing Scenario/Environment escaping and
+rejects nonfinite values; the historical ASCII Python-JSON profile retains its
+previous number spelling and admission. Content's existing finite code-point
+profile alone adapts Mapping and sorted set containers. `byte_facts.py` provides
+exact raw SHA-256 and optional byte-size comparison without resolving paths,
+repairing newlines, inferring profile membership or granting authority.
 The independent builtin-only Node oracle reconstructs exact binary64 bits and uses
 `JSON.stringify`; it imports no production JavaScript. Set
 `EF_REQUIRE_NODE_IDENTITY_ORACLE=1` to require that test dependency rather than
@@ -104,9 +115,19 @@ The content family registry uses the index with owner callable ordinals. Existin
 backend, Policy and execution-mode registries instead share only the small private
 checked-key operations over their existing live dictionaries. Lazy loading,
 reserved names, owner filtering, factory dispatch and direct per-step calls stay
-with those owners. The reference binder is foundation for the subsequent Runtime,
-Experiment and Scenario migrations; this is not a claim those consumers already
-use it. Policy's bounded historical reader retirement is a separate support cutover.
+with those owners. Mechanism graph qualification uses a structural node/port
+index, consumer slot bindings, explicit composite boundary references and
+owner-selected native stage references. Schema and freshness vocabularies use
+common strict snapshot uniqueness in distinct semantic namespaces. The explicit
+`union_owned_declarations` operation groups internally unique source declarations
+by key, preserving source/ordinal provenance; a group coalesces only after exact
+kind, owner, pin and synchronous owner-payload equivalence checks. The owner
+keeps and compares its own payloads and selects the historically equivalent
+entry from each group. No payload, callback or persisted shadow catalog is
+retained by the common mechanism, and ordinary strict registration still
+rejects duplicates. These are qualification-only authoring paths, not either of the
+normal Experiment/Scenario adoption endpoints. Policy's historical reader is
+a separate support cutover.
 
 ## Dependency ordering
 
@@ -118,8 +139,14 @@ nodes: it is neither an SCC decomposition nor a minimal cycle witness.
 
 Runtime's manifest validator maps these facts to its existing domain diagnostics
 after owner endpoint checks; valid manifest identities and order stay unchanged.
-Selected Mechanism/Force cycle analysis and independent source-audit SCC reporting
-remain distinct operations, not implicit uses of this dependency-order function.
+Mechanism's instantaneous-edge validator uses the selected-edge
+`cycle_witnesses` operation after endpoint binding; each repeated active node
+produces a complete path witness in owner traversal order. The related
+`rooted_cycle_witnesses` operation examines every root-reachable occurrence
+path but stops at a repeated active node. Force's expansion, instances and
+scoped diagnostics remain domain-owned. Neither witness entry is an
+execution order or an SCC decomposition; independent source-audit SCC
+reporting remains its own operation.
 
 ## Independent language conformance
 

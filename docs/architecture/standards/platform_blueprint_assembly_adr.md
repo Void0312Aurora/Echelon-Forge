@@ -519,5 +519,5 @@ physical calibration is claimed. Documentation-only changes after the frozen cod
 revision do not represent a rebuilt native artifact. Earlier failed/interrupted HEI
 attempts and the failed cost smoke remain historical records, not new `p3d` metrics.
 The #293/#236 benchmarks above likewise retain their original build/fixture scope.
-No default algorithm retuning, production database cutover or broader Cordis profile
+No default algorithm retuning, production database cutover or broader Runtime profile
 admission follows from this engineering delivery or from RFC issue closure.

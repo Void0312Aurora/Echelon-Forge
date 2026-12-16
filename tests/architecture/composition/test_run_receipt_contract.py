@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from python.runtime_contracts import authority, run_receipt
 from python.composition.identity import authority_digest_sha256, canonical_v2_bytes
 from python.runtime_contracts.run_receipt import RunReceiptError, validate_run_receipt, validate_run_receipt_payload
-from python.runtime_contracts.run_receipt_qualification import build_run_receipt
+from tests.support.run_receipt_qualification import build_run_receipt
 from python.runtime_contracts.run_receipt_specifications import DOMAIN, MEDIA_TYPE, run_receipt_schema
 from tools.maintenance.generate_run_receipt_contract import OUTPUT, render_schema
 
@@ -60,12 +64,16 @@ def test_existing_receipt_vector_framing_and_qualification_rebuild():
     (("lifecycle", 0, "sequence"), True, "non-negative interoperable integer"),
     (("lifecycle", 0, "sequence"), 2, "contiguous from zero"),
     (("lifecycle", 0, "event"), "unadmitted", "events are not admitted"),
+    (("lifecycle", 0, "event"), [], "events are not admitted"),
     (("lifecycle", 0, "durable_sequence"), 999999, "durable sequence"),
     (("completion", "durable_ack"), False, "requires a durable acknowledgement"),
     (("results", "native_validation", "accepted"), False, "completed receipt requires a validated result digest"),
     (("results", "output_artifacts"), [], "completed receipt requires at least one durable output artifact"),
     (("terminal_state",), "invented", "terminal_state is not admitted"),
+    (("terminal_state",), {}, "terminal_state is not admitted"),
     (("retention_class",), "invented", "retention_class is not admitted"),
+    (("retention_class",), [], "retention_class is not admitted"),
+    (("results", "output_artifacts", 0, "retention_class"), [], "retention class is not admitted"),
 ])
 def test_receipt_owner_rejects_invalid_scalar_reference_and_completion_policy(path, bad, error):
     payload = _envelope()["payload"]
@@ -88,3 +96,27 @@ def test_receipt_envelope_owner_rejects_tampering(field, bad, error):
     envelope[field] = bad
     with pytest.raises(RunReceiptError, match=error):
         validate_run_receipt(envelope)
+
+
+@pytest.mark.static_check
+def test_synthetic_issuance_and_legacy_adapter_live_outside_production_package():
+    """The actual source package must not expose qualification builders."""
+    for retired_module in (
+        "python.runtime_contracts.authority_qualification",
+        "python.runtime_contracts.run_receipt_qualification",
+    ):
+        assert importlib.util.find_spec(retired_module) is None
+    assert not hasattr(authority, "adapt_current_resolved_manifest")
+    assert not hasattr(run_receipt, "build_run_receipt")
+
+
+def test_receipt_and_input_lock_owner_paths_import_without_optional_dependencies():
+    probe = """
+import sys
+from python.experiment.input_lock_artifacts import load_resolved_input_lock_artifacts
+from python.experiment.resolved_input_lock import load_resolved_input_lock_path
+from python.runtime_contracts import authority, run_receipt
+for name in ("tools", "tests", "numpy", "gymnasium", "torch", "ef_py", "jsonschema", "python.rl"):
+    assert not any(value == name or value.startswith(name + ".") for value in sys.modules), name
+"""
+    subprocess.run([sys.executable, "-S", "-B", "-c", probe], cwd=ROOT, check=True)

@@ -61,8 +61,10 @@ def test_metadata_parser_rejects_old_discovery_and_missing_or_malformed_rows() -
   # Remove a complete row (with continuation) rather than hide a malformed one.
   dropped = re.sub(r"(?m)^    X\([^\n]*\)\s*\\\n", "", SOURCE, count=1)
   assert dropped != SOURCE
-  with pytest.raises(RegistryCensusError, match="registry census is 93 components"):
+  with pytest.raises(RegistryCensusError, match="registry census is 93 components") as error:
     parse_registry_metadata(dropped)
+  assert "tools.maintenance.runtime_composition_artifacts generate" in str(error.value)
+  assert "closure and host-batch reference" not in str(error.value)
   duplicate = SOURCE.replace(
     'X(Velocity, "Velocity",', 'X(Velocity, "Transform",', 1
   )

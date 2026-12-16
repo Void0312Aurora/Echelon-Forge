@@ -77,7 +77,7 @@ Python 仅 author data 并调用维护中原生 facade；raw-world binding/callb
 
 默认 `RuntimeFacade`、`WorldBatchRuntime` 与 `SimulationKernel` constructor 均显式委托
 generated default closed execution plan，与显式 default-plan caller 走共同路径。这是构造
-共享路径，不是默认 physics retuning、database migration 或 Cordis production-profile cutover。
+共享路径，不是默认 physics retuning、database migration 或 Runtime production-profile cutover。
 
 Flecs 跨 world 缓存 C++ component ID。统一
 [`register_selected_contributions`](../../../../src/core/engine/system_contribution_registry.cpp)
@@ -250,7 +250,7 @@ identity，不宣称回滚失败时已完成的工作。
   environment settings/tuning；这个更窄的 restore function 不是 reference state-complete
   world codec 或 fork/replay 证明。
 - 不启用 raw binding 业务执行、live graph interpreter、外部 artifact distribution、新 registry、
-  model/state 热替换、database cutover、默认算法 retuning 或更广 Cordis profile/provider 准入。
+  model/state 热替换、database cutover、默认算法 retuning 或更广 Runtime profile/provider 准入。
 
 ## 验证与成本证据账本
 
@@ -414,7 +414,7 @@ selected object dependency record 存在，两份关键 world-batch/runtime-engi
 | 5 — authored 与 realized 证据 | 六节点 installed/candidate/active order、native DTO qualification、16-step reset/反序 allocation/fresh-kernel determinism、publish 前 state/epoch probe 通过。Python graph valid 不单独构成 native proof。**已交付。** |
 | 6 — construction/step/memory/throughput | 19 shared-process 加 19 fresh-case-process 测量，保留 identity/settings 与 untimed memory observation。**已记录**，diagnostic、无 threshold。 |
 | 7 — 唯一 authority/factory 及退役 | 既有 factory/kernel/catalog 保持 owner，共同 default path 与无 consumer API 退役已核对，live fixture delegate 保留。**已交付。** |
-| 8 — broader production admission | 仅精确有界 profile，不扩大通用 graph dispatch、第三方替换、replay/snapshot、database/Cordis cutover 或 CUDA parity。**Owner 签字仍 pending。** |
+| 8 — broader production admission | 仅精确有界 profile，不扩大通用 graph dispatch、第三方替换、replay/snapshot、database/Runtime-profile cutover 或 CUDA parity。**Owner 签字仍 pending。** |
 
 | Phase | 由本证据支持的工程结论 |
 | --- | --- |

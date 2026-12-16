@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 
 import jsonschema
 import pytest
 
-from python.composition.values import thaw_json_value
-from python.simulation.composition import package, projection
+from python.composition.values import freeze_json_value, thaw_json_value
+from python.simulation.composition import package, package_provenance, producer, projection
 
 ROOT = Path(__file__).resolve().parents[3]
 RESOURCES = ROOT / "python/simulation/composition"
@@ -119,11 +121,20 @@ def test_resource_generation_uses_actual_upstream_artifact_bytes() -> None:
 def test_resolved_package_deterministic_and_request_unchanged() -> None:
     inputs = _inputs()
     original = package.resolve_runtime_package(**inputs)
-    package.validate_resolved_package(original)
+    assert package.require_raw_package_resolution(original) == original
     assert original["descriptor"]["package_id"] == "builtin.default_compatibility.package"
     assert original["dependency_graph"]["order"] == (
         "profile.definition", "profile.bundle", "builtin.default_compatibility.overlay.default",
     )
+    # The graph seal covers the actual sorted node payload, not the derived
+    # order or descriptor's raw encoding. Compute it independently of the
+    # production canonical/hash helper for this admitted ASCII graph.
+    graph_nodes = thaw_json_value(original["dependency_graph"]["nodes"])
+    assert [row["node_id"] for row in graph_nodes] == sorted(row["node_id"] for row in graph_nodes)
+    expected_seal = hashlib.sha256(
+        json.dumps({"nodes": graph_nodes}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    assert original["dependency_graph"]["graph_sha256"] == expected_seal
     assert original["profile_definition_sha256"] == package.raw_sha256(inputs["profile_definition_bytes"])
     assert original["profile_bundle_sha256"] == package.raw_sha256(inputs["profile_bundle_bytes"])
     assert thaw_json_value(original["effective_profile"]) == inputs["profile"]
@@ -207,16 +218,55 @@ def test_graph_rejects_invalid_or_unverified_dependencies(mutation: str, diagnos
         package.resolve_runtime_package(**inputs)
 
 
+@pytest.mark.parametrize(("requires", "diagnostic"), [
+    (["profile.bundle", "profile.bundle", False], "contains a duplicate"),
+    ([False, "profile.bundle", "profile.bundle"], "non-empty ASCII string"),
+])
+def test_duplicate_and_type_diagnostic_preserves_first_bad_occurrence(requires, diagnostic):
+    inputs = _inputs()
+    inputs["descriptor"]["dependencies"][0]["requires"] = requires
+    with pytest.raises(ValueError, match=diagnostic):
+        package.define_runtime_package(inputs["descriptor"])
+
+
 @pytest.mark.parametrize("path", [
     "../out.json", "nested/../out.json", "./out.json", "a//out.json", ".",
-    "/abs.json", "C:/abs.json", "a\\b.json", "a b.json", "a?b.json", "a\n.json",
+    "/abs.json", "C:/abs.json", "a\\b.json", "a b.json", "a?b.json", "a\n.json", "safe.json\n",
 ])
 def test_unsafe_descriptor_paths_fail_closed(path: str) -> None:
     inputs = _inputs()
     inputs["descriptor"]["dependencies"][0]["path"] = path
+    assert not jsonschema.Draft202012Validator(package.package_schema()).is_valid(inputs["descriptor"])
     _seal_descriptor(inputs)
     with pytest.raises(ValueError, match="literal relative path"):
         package.resolve_runtime_package(**inputs)
+
+
+@pytest.mark.parametrize("location", [
+    ("package_version",), ("dependencies", 0, "sha256"),
+    ("overlays", 0, "sha256"), ("profile", "profile_version"),
+])
+def test_schema_and_descriptor_require_full_version_and_digest_text(location):
+    descriptor = _inputs()["descriptor"]
+    obj = descriptor
+    for part in location[:-1]:
+        obj = obj[part]
+    obj[location[-1]] += "\n"
+    assert not jsonschema.Draft202012Validator(package.package_schema()).is_valid(descriptor)
+    with pytest.raises(ValueError, match="semantic version text|lowercase SHA-256"):
+        package.define_runtime_package(descriptor)
+
+
+@pytest.mark.parametrize("location", [("overlay_version",), ("target_profile", "profile_version")])
+def test_schema_and_overlay_require_full_version_text(location):
+    overlay = _inputs()["overlays"][0]["overlay"]
+    obj = overlay
+    for part in location[:-1]:
+        obj = obj[part]
+    obj[location[-1]] += "\n"
+    assert not jsonschema.Draft202012Validator(package.configuration_overlay_schema()).is_valid(overlay)
+    with pytest.raises(ValueError, match="semantic version text"):
+        package.define_configuration_overlay(overlay)
 
 
 @pytest.mark.parametrize(("raw", "message"), [
@@ -337,6 +387,52 @@ def test_scalar_overlay_order_is_deterministic_and_precedence_is_owner_only() ->
     package.lower_default_profile(effective)
 
 
+@pytest.mark.parametrize(
+    ("precedence", "admitted"),
+    [(0, True), (9007199254740991, True), (9007199254740992, False), (-1, False), (True, False)],
+)
+def test_overlay_precedence_schema_and_resolver_share_the_safe_integer_boundary(precedence, admitted):
+    inputs = _inputs()
+    overlay = inputs["overlays"][0]["overlay"]
+    overlay["precedence"] = precedence
+    validator = jsonschema.Draft202012Validator(package.configuration_overlay_schema())
+    assert validator.is_valid(overlay) is admitted
+    _seal_overlay(inputs)
+    if admitted:
+        resolved = package.resolve_runtime_package(**inputs)
+        assert resolved["configuration_overlays"][0]["precedence"] == precedence
+    else:
+        with pytest.raises(ValueError, match="non-negative safe integer"):
+            package.resolve_runtime_package(**inputs)
+
+
+def test_structurally_valid_fraction_does_not_admit_an_integer_runtime_profile():
+    inputs = _inputs()
+    overlay = inputs["overlays"][0]["overlay"]
+    overlay["configuration_patch"]["seed"] = 42.5
+    jsonschema.validate(overlay, package.configuration_overlay_schema())
+    assert package.define_configuration_overlay(overlay)["configuration_patch"]["seed"] == 42.5
+    _seal_overlay(inputs)
+    with pytest.raises(ValueError, match="changes the type of key"):
+        package.resolve_runtime_package(**inputs)
+
+
+@pytest.mark.parametrize("field", ["backend_request", "provider_catalog", "component_contributions", "system_registration_order"])
+def test_schema_and_executable_reject_truth_fields_in_authoring_envelopes(field):
+    inputs = _inputs()
+    descriptor = inputs["descriptor"]
+    overlay = inputs["overlays"][0]["overlay"]
+    descriptor[field] = []
+    overlay[field] = []
+    for value, schema, define in (
+        (descriptor, package.package_schema(), package.define_runtime_package),
+        (overlay, package.configuration_overlay_schema(), package.define_configuration_overlay),
+    ):
+        assert not jsonschema.Draft202012Validator(schema).is_valid(value)
+        with pytest.raises(ValueError, match="unsupported fields"):
+            define(value)
+
+
 @pytest.mark.parametrize("field", ["path", "extra", "source"])
 def test_unverified_profile_bundle_members_rejected(field: str) -> None:
     inputs = _inputs()
@@ -356,8 +452,9 @@ def test_unverified_profile_bundle_members_rejected(field: str) -> None:
 
 
 @pytest.mark.parametrize("field", ["graph", "summary", "profile-pin", "bundle", "profile"])
-def test_resolved_package_consistency_validator_rejects_forgery(field: str) -> None:
-    resolved = thaw_json_value(package.resolve_runtime_package(**_inputs()))
+def test_resolved_package_raw_replay_rejects_even_internal_snapshot_forgery(field: str) -> None:
+    original = package.resolve_runtime_package(**_inputs())
+    resolved = thaw_json_value(original)
     if field == "graph":
         resolved["dependency_graph"]["order"].reverse()
     elif field == "summary":
@@ -368,8 +465,48 @@ def test_resolved_package_consistency_validator_rejects_forgery(field: str) -> N
         resolved["profile_bundle"]["profile_version"] = "9.9.9"
     else:
         resolved["effective_profile"]["configuration"]["seed"] = 999
-    with pytest.raises(ValueError):
-        package.validate_resolved_package(resolved)
+    forged = replace(original, _snapshot=freeze_json_value(resolved))
+    with pytest.raises(ValueError, match="does not match its raw inputs"):
+        package.require_raw_package_resolution(forged)
+
+
+@pytest.mark.parametrize("field", [
+    "_descriptor_bytes", "_profile_definition_bytes", "_profile_bundle_bytes", "_overlay_bytes",
+])
+def test_resolved_package_raw_replay_rejects_substituted_byte_evidence(field):
+    original = package.resolve_runtime_package(**_inputs())
+    source = getattr(original, field)
+    changed = (source[0] + b"\n",) if field == "_overlay_bytes" else source + b"\n"
+    forged = replace(original, **{field: changed})
+    with pytest.raises(ValueError, match="does not match its raw inputs|hash mismatch"):
+        package.require_raw_package_resolution(forged)
+
+
+def test_producer_attests_a_legitimate_repacked_overlay_not_a_fixed_fixture():
+    inputs = _inputs()
+    overlay = inputs["overlays"][0]["overlay"]
+    overlay["overlay_version"] = "99.0.0"
+    overlay["precedence"] = 777
+    # These fields are legal when the real overlay and descriptor are pinned
+    # anew; a fix must not merely reject any nonbaseline summary.
+    _seal_overlay(inputs)
+    resolved = package.resolve_runtime_package(**inputs)
+    products = producer.produce_runtime_package(
+        resolved, _artifact_inputs(),
+        source_inventory={path: (ROOT / path).read_bytes()
+                          for path in package_provenance.SOURCE_INVENTORY_PATHS},
+    )
+    provenance = json.loads(products["runtime_package_provenance.v1.json"])
+    assert provenance["package"]["descriptor_sha256"] == package.raw_sha256(inputs["descriptor_bytes"])
+    assert provenance["configuration_overlays"] == [{
+        "overlay_id": overlay["overlay_id"],
+        "overlay_version": "99.0.0",
+        "precedence": 777,
+        "sha256": package.raw_sha256(inputs["overlays"][0]["bytes"]),
+    }]
+    assert products["runtime_composition_request.v1.json"] == (
+        ROOT / "tests/architecture/composition/fixtures/default_runtime_composition_request.v1.json"
+    ).read_bytes()
 
 
 def test_overlay_binding_returns_payload_ordinals_independent_of_discovery_order() -> None:

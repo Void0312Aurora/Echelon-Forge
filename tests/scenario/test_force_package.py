@@ -362,3 +362,87 @@ def test_compiled_snapshot_detects_mutation_bypassing_frozen_records() -> None:
     compiled = _compiled_snapshot()
     object.__setattr__(compiled.package_instances[0], "reference_frame", "geodetic")
     assert not compiled.is_fresh()
+
+
+def test_rooted_cycle_binding_preserves_every_scoped_error_and_ignores_unreachable() -> None:
+    # The two entrances into the same logical cycle must each be analyzed.
+    # This exact error list was captured on the pre-migration owner, not an
+    # independently reimplemented version of the new generic graph algorithm.
+    a = ForcePackage(
+        "a", "v", "Blue",
+        (PackageMember("next", "package", "b@v", "r"), PackageMember("missing", "assembly", "unknown", "r")),
+        relationships=(PackageRelationship("communication", "next", "absent"),),
+    )
+    b = ForcePackage(
+        "b", "v", "Red",
+        (PackageMember("next", "package", "a@v", "unknown"), PackageMember("leaf", "assembly", "asm", "r")),
+        reference_frame="geodetic",
+    )
+    root = ForcePackage(
+        "root", "v", "Blue",
+        (PackageMember("alpha", "package", "a@v", "r"), PackageMember("beta", "package", "b@v", "r")),
+    )
+    disconnected = ForcePackage(
+        "unused", "v", "Blue",
+        (PackageMember("loop", "package", "unused@v", "r"), PackageMember("bad", "assembly", "missing", "r")),
+    )
+    with pytest.raises(ForcePackageError) as exc:
+        compile_force_package(
+            root,
+            packages={p.ref: p for p in (a, b, disconnected)},
+            assemblies={"asm": AssemblyReference("asm", "Blue", frozenset({"r"}))},
+            role_capabilities={"r": frozenset({"r"})},
+        )
+    assert str(exc.value).split("; ") == [
+        "force.assembly_unknown:members.root.alpha.missing",
+        "force.assembly_unknown:members.root.beta.next.missing",
+        "force.frame_anchor_conflict:members.root.alpha.next",
+        "force.frame_anchor_conflict:members.root.alpha.next.next",
+        "force.frame_anchor_conflict:members.root.beta",
+        "force.frame_anchor_conflict:members.root.beta.next",
+        "force.frame_anchor_conflict:members.root.beta.next.next",
+        "force.membership_cycle:packages.a@v",
+        "force.membership_cycle:packages.b@v",
+        "force.relationship_endpoint_unknown:packages.a@v.next->absent",
+        "force.role_capability_missing:members.root.beta.next.next",
+        "force.role_unknown:members.root.alpha.next.next",
+        "force.role_unknown:members.root.beta.next",
+        "force.side_conflict:members.root.alpha.next.leaf",
+        "force.side_conflict:members.root.alpha.next.next:child_side=Blue",
+        "force.side_conflict:members.root.alpha.next:child_side=Red",
+        "force.side_conflict:members.root.beta.leaf",
+        "force.side_conflict:members.root.beta.next.next:child_side=Red",
+        "force.side_conflict:members.root.beta.next:child_side=Blue",
+        "force.side_conflict:members.root.beta:child_side=Red",
+    ]
+
+
+def test_exact_package_label_normalization_does_not_parse_or_infer_version() -> None:
+    child = ForcePackage(
+        "child@internal", "v@1+spot", "Blue",
+        (PackageMember("leaf", "assembly", "asm", "r"),),
+    )
+    root = ForcePackage(
+        "root", "v", "Blue",
+        (PackageMember("alpha", "package", child.ref, "r"), PackageMember("bravo", "package", "literal-alias", "r")),
+    )
+    kwargs = dict(
+        packages={child.ref: child, "literal-alias": child, "unused@1": object()},
+        assemblies={"asm": AssemblyReference("asm", "Blue", frozenset({"r"}))},
+        role_capabilities={"r": frozenset({"r"})},
+    )
+    compiled = compile_force_package(root, **kwargs)
+    assert compiled.identity_digest == "d912a850ed680193d79bef3b2e445d7bbab5cbff6ed909d4c390b97c9af70e11"
+    assert [entity.entity_id for entity in compiled.entities] == ["root/alpha/leaf", "root/bravo/leaf"]
+    bad = replace(root, members=(PackageMember("alpha", "package", child.package_id, "r"),))
+    with pytest.raises(ForcePackageError) as exc:
+        compile_force_package(bad, **kwargs)
+    assert str(exc.value) == "force.package_unknown:members.root.alpha"
+
+
+def test_member_duplicate_keeps_sorted_owner_diagnostic() -> None:
+    z = PackageMember("z", "assembly", "asm", "r")
+    a = PackageMember("a", "assembly", "asm", "r")
+    with pytest.raises(ForcePackageError) as exc:
+        ForcePackage("root", "v", "Blue", (z, z, a, a))
+    assert str(exc.value) == "force.member_id_duplicate:packages.root@v.members.a.member_id"

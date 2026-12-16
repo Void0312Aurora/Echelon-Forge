@@ -215,16 +215,49 @@ def encode_codepoint_finite_json_bytes(value: Any) -> bytes:
     return encode_codepoint_finite_json_text(value).encode("utf-8")
 
 
-def encode_codepoint_finite_json_text(value: Any) -> str:
-    """Text variant of the same owner-admitted finite code-point profile."""
+def _codepoint_finite_json_text(value: Any, *, default=None) -> str:
     return json.dumps(
         value, ensure_ascii=False, allow_nan=False, sort_keys=True,
-        separators=(",", ":"),
+        separators=(",", ":"), default=default,
     )
 
 
+def encode_codepoint_finite_json_text(value: Any) -> str:
+    """Text variant of the same owner-admitted finite code-point profile."""
+    return _codepoint_finite_json_text(value)
+
+
+def encode_content_finite_json_bytes(value: Any) -> bytes:
+    """Emit content identity/seal bytes with its existing container adaptation.
+
+    Content admits detached Mapping values and represents set metadata by
+    sorted elements. This is a fixed profile; ordinary finite JSON or v2
+    callers do not inherit those container rules.
+    """
+    def adapt_content_container(item: Any) -> Any:
+        if isinstance(item, Mapping):
+            return dict(item)
+        if isinstance(item, (set, frozenset)):
+            return sorted(item)
+        raise TypeError(f"unsupported identity value: {type(item).__name__}")
+
+    return _codepoint_finite_json_text(value, default=adapt_content_container).encode("utf-8")
+
+
+def encode_ascii_finite_json_bytes(value: Any) -> bytes:
+    """Emit finite compact ASCII-escaped Python JSON using code-point order.
+
+    Scenario generation and Environment projection ingestion use this spelling.
+    Their own value admission and seed/identity framing remain local.
+    """
+    return json.dumps(
+        value, ensure_ascii=True, allow_nan=False, sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
 def encode_ascii_escaped_python_json_v1_bytes(value: Any) -> bytes:
-    """Preserve the legacy Force identity's exact Python JSON defaults.
+    """Preserve legacy ASCII identities with their exact Python JSON defaults.
 
     ASCII escaping and Python number spelling are intentionally distinct from
     v2 and the finite-only profile. This emits already-admitted owner values.

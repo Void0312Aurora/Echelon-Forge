@@ -1,6 +1,7 @@
 """The neutral producer receipts bind real package resolution and input identities."""
 
 from copy import deepcopy
+from dataclasses import replace
 import hashlib
 import json
 import platform
@@ -9,8 +10,8 @@ import unicodedata
 from jsonschema import Draft202012Validator
 import pytest
 
-from python.composition.values import thaw_json_value
-from python.simulation.composition import manifest, package, package_provenance as owner
+from python.composition.values import freeze_json_value, thaw_json_value
+from python.simulation.composition import manifest, package, package_provenance as owner, producer
 from tests.architecture.helpers import REPO_ROOT
 
 
@@ -42,6 +43,8 @@ def receipt_inputs():
         "request": package.lower_default_profile(resolved["effective_profile"]),
         "catalog_lock": _read(FIXTURES / "default_admitted_catalog_lock.v1.json")[0],
         "profile_projection": _read(FIXTURES / "default_runtime_profile_projection.v1.json")[0],
+        "raw_artifacts": {name: (REPO_ROOT / path).read_bytes()
+                          for name, path in package.BUNDLE_ARTIFACT_PATHS.items()},
         # Explicit test-only byte inputs to the pure owner. The real CLI
         # and isolated installed-consumer seam test actual repo/source bytes.
         "source_inventory": {path: ("test-only: " + path).encode() for path in owner.SOURCE_INVENTORY_PATHS},
@@ -107,18 +110,123 @@ def test_provenance_uses_actual_interpreter_and_explicit_producer_source_bytes(r
         Draft202012Validator(schema).validate(document)
 
 
+def test_receipt_schemas_require_exact_version_digest_and_overlay_precedence(receipt_inputs):
+    resolved, inputs = receipt_inputs
+    _, (provenance, diagnostics, metadata) = owner.prepare_runtime_package_handoff(
+        resolved, inputs["raw_artifacts"], source_inventory=inputs["source_inventory"],
+    )
+    checks = (
+        (owner.runtime_package_provenance_schema(), provenance, ("package", "package_version"), "1.0.0\n"),
+        (owner.runtime_package_provenance_schema(), provenance, ("profile", "definition_sha256"), "a" * 64 + "\n"),
+        (owner.runtime_package_provenance_schema(), provenance, ("configuration_overlays", 0, "precedence"), 9007199254740992),
+        (owner.runtime_package_diagnostics_schema(), diagnostics, ("summary", "provenance_sha256"), "a" * 64 + "\n"),
+        (owner.runtime_package_producer_metadata_schema(), metadata, ("runtime_package_version",), "1.0.0\n"),
+    )
+    for schema, receipt, loc, malformed in checks:
+        value = deepcopy(receipt)
+        obj = value
+        for part in loc[:-1]:
+            obj = obj[part]
+        obj[loc[-1]] = malformed
+        assert not Draft202012Validator(schema).is_valid(value), loc
+
+    # Recompute the seal independently of its prior value; a correct seal
+    # does not make the invalid receipt precedence an admitted fact.
+    provenance["configuration_overlays"][0]["precedence"] = 9007199254740992
+    _reseal(provenance, "provenance_sha256")
+    with pytest.raises(ValueError, match="does not match package resolution"):
+        owner.validate_runtime_package_provenance(resolved, provenance, **inputs)
+
+
 def test_provenance_detaches_admitted_package_snapshot(receipt_inputs):
     resolved, inputs = receipt_inputs
     original = thaw_json_value(resolved)
     value = owner.build_runtime_package_provenance(resolved, **inputs)
-    # The raw resolver freezes its evidence; a structural export is not
-    # itself raw-input proof, but yields identical receipt bytes when valid.
-    assert value == owner.build_runtime_package_provenance(original, **inputs)
+    # A structural export (even one with absolutely identical values) is not
+    # itself raw-input proof and cannot be used to issue producer evidence.
+    with pytest.raises(ValueError, match="requires a raw-input resolution"):
+        owner.build_runtime_package_provenance(original, **inputs)
     with pytest.raises(TypeError):
         resolved["configuration_overlays"][0]["sha256"] = "a" * 64
     value["configuration_overlays"][0]["sha256"] = "a" * 64
     assert thaw_json_value(resolved) == original
     assert owner.build_runtime_package_provenance(resolved, **inputs)["configuration_overlays"] == original["configuration_overlays"]
+
+
+@pytest.mark.parametrize("form", ["truthful-copy", "forged-copy", "refrozen", "internal-forgery"])
+def test_only_replayed_raw_package_inputs_can_issue_readiness(receipt_inputs, form):
+    resolved, inputs = receipt_inputs
+    valid_provenance = owner.build_runtime_package_provenance(resolved, **inputs)
+    candidate = thaw_json_value(resolved)
+    if form != "truthful-copy":
+        # These fields cannot be independently recovered from the descriptor
+        # or overlay digest strings that an exported Mapping contains.
+        candidate["descriptor_sha256"] = "0" * 64
+        candidate["configuration_overlays"][0]["overlay_version"] = "99.0.0"
+        candidate["configuration_overlays"][0]["precedence"] = 777
+    if form == "refrozen":
+        candidate = freeze_json_value(candidate)
+    elif form == "internal-forgery":
+        # The private record type alone is no trust boundary: even a forged
+        # record carrying authentic octets fails resolution replay.
+        candidate = replace(resolved, _snapshot=freeze_json_value(candidate))
+    diagnostic = "raw-input resolution" if form != "internal-forgery" else "does not match its raw inputs"
+    for call in (
+        lambda: owner.build_runtime_package_provenance(candidate, **inputs),
+        lambda: owner.validate_runtime_package_provenance(candidate, valid_provenance, **inputs),
+        lambda: owner.build_runtime_package_diagnostics(candidate, valid_provenance, **inputs),
+        lambda: owner.build_producer_metadata(candidate, valid_provenance, **inputs),
+        lambda: producer.produce_runtime_package(
+            candidate, inputs["raw_artifacts"], source_inventory=inputs["source_inventory"],
+        ),
+    ):
+        with pytest.raises(ValueError, match=diagnostic):
+            call()
+
+
+@pytest.mark.parametrize("tamper", ["raw-pin", "missing-artifact", "resealed-projection", "boolean-order"])
+def test_direct_receipt_api_requires_exact_pinned_owner_artifacts(receipt_inputs, tamper):
+    resolved, inputs = receipt_inputs
+    provenance = owner.build_runtime_package_provenance(resolved, **inputs)
+    if tamper == "raw-pin":
+        inputs["raw_artifacts"]["catalog_lock"] += b"\n"
+        diagnostic = "bundle artifact hash mismatch"
+    elif tamper == "missing-artifact":
+        del inputs["raw_artifacts"]["resolved_manifest"]
+        diagnostic = "bundle artifact inputs differ"
+    else:
+        if tamper == "resealed-projection":
+            inputs["profile_projection"]["compatibility_claims"] = ["counterfeit.claim"]
+            _reseal(inputs["profile_projection"], "projection_sha256")
+        else:
+            assert inputs["profile_projection"]["system_contributions"][0]["stage_order"] == 0
+            inputs["profile_projection"]["system_contributions"][0]["stage_order"] = False
+        diagnostic = "provenance artifacts do not match the pinned bundle"
+    with pytest.raises(ValueError, match=diagnostic):
+        owner.build_runtime_package_provenance(resolved, **inputs)
+    for build in (owner.build_runtime_package_diagnostics, owner.build_producer_metadata):
+        with pytest.raises(ValueError, match=diagnostic):
+            build(resolved, provenance, **inputs)
+
+
+def test_failed_producer_invocation_retains_no_partial_state(receipt_inputs):
+    resolved, inputs = receipt_inputs
+    raw = inputs["raw_artifacts"]
+    inventory = inputs["source_inventory"]
+    before = producer.produce_runtime_package(resolved, raw, source_inventory=inventory)
+    # Exercise the direct normal owner (not a new process or a simulated
+    # disposal event). A failed invocation must not poison a later one.
+    with pytest.raises(ValueError, match="bundle artifact inputs differ"):
+        producer.produce_runtime_package(
+            resolved, {key: value for key, value in raw.items() if key != "catalog_lock"},
+            source_inventory=inventory,
+        )
+    with pytest.raises(ValueError, match="bundle artifact hash mismatch"):
+        producer.produce_runtime_package(
+            resolved, {**raw, "profile_projection": raw["profile_projection"] + b"\n"},
+            source_inventory=inventory,
+        )
+    assert producer.produce_runtime_package(resolved, raw, source_inventory=inventory) == before
 
 
 @pytest.mark.parametrize("tamper", ["descriptor", "profile", "graph", "overlays", "artifact", "source", "interpreter", "lock"])

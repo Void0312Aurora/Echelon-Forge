@@ -15,7 +15,7 @@ from python.runtime_contracts.authority import (
   build_state_checkpoint_shell,
 )
 from python.runtime_contracts.authority_identity import canonical_json_bytes
-from python.runtime_contracts.authority_qualification import (
+from tests.support.authority_qualification import (
   adapt_current_resolved_manifest,
   validate_qualification_chain,
 )

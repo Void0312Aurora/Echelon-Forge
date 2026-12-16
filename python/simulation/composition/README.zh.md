@@ -23,6 +23,17 @@
 既有交换产物 identity 与历史序列化 host token 不会因迁移产生新语义。
 不授予新 backend、trust、plugin 或执行 owner。
 
+Package resolver 的只读 Mapping 视图可导出用于检查，但导出值并不能证明原始
+descriptor、profile、bundle 或 overlay 字节。Producer 与直接 receipt builder
+均要求 resolver 的原始输入解析结果，重新准入其确切字节，并绑定实际的五项
+raw bundle artifact；由 closed-plan owner 校验六项 owner 输入后才声明 readiness。
+Producer 源码证据来自实际提供的源码字节，而不是从导出摘要推断的证明，也不构成
+原生执行 authority。
+
+Default 与限定 reference 的静态图生成使用同一套选定的 engine metadata binder、
+registration/factory/domain owner 比较与图 identity 组装。静态图产物表达 fixture
+identity；原生执行证据仍以独立观测的 registration、owner scope 与 topology 为准。
+
 使用[统一产物图 CLI](../../../tools/maintenance/README.zh.md) 执行
 `generate`、`check` 与显式 `produce`。Owner 模块执行 value 操作，不负责仓库发布。
 独立测试 Node oracle 和 native Authority qualification 与生产保持分离。

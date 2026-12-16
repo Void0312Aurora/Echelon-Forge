@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
+from python.simulation.composition.contract_shapes import duplicate_ordinals
+
 
 class ComponentRegistration(NamedTuple):
   component_id: str
@@ -81,8 +83,7 @@ def _rows(body: str, pattern: re.Pattern[str], name: str) -> list[tuple[str, ...
 
 
 def _unique(rows: tuple, field_index: int, name: str) -> None:
-  identifiers = [row[field_index] for row in rows]
-  if len(identifiers) != len(set(identifiers)):
+  if duplicate_ordinals(rows, key=lambda row: row[field_index]):
     raise RegistryCensusError(f"duplicate native contribution metadata identifier in {name}")
 
 
@@ -128,9 +129,11 @@ def parse_registry_metadata(source: str) -> RegistryMetadata:
     raise RegistryCensusError(
       f"registry census is {default_census[0]} components, {default_census[1]} kernel systems "
       f"and {default_census[2]} resolved systems; the recorded census is 94 components, "
-      "3 kernel systems and 37 resolved systems. Re-affirm this pin, then regenerate "
-      "the projection, evidence, closure and host-batch reference in that order "
-      "(docs/architecture/work/issues/runtime_composition_registry_sync.md)."
+      "3 kernel systems and 37 resolved systems. Review the owner declaration and "
+      "census pin, then use the maintained artifact graph: "
+      "python -S -B -m tools.maintenance.runtime_composition_artifacts generate; "
+      "verify with the corresponding check command "
+      "(docs/architecture/standards/runtime_composition_baseline.md)."
     )
   reference_census = (len(metadata.reference_components), len(metadata.reference_systems))
   if reference_census != (7, 6):

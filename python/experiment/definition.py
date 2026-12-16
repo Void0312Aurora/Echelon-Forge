@@ -28,9 +28,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, cast
 
+from python.composition.declarations import (
+    Declaration, DeclarationError, DeclarationIndex, DeclarationKey, FrozenDeclarations,
+)
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
 from python.composition.values import freeze_json_mapping
+from python.experiment.composition import compose_config
 
 _IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_]*\Z")
 
@@ -151,75 +156,159 @@ class Experiment:
         _require_identifier(self.evaluation_protocol, "evaluation protocol reference")
 
 
+@dataclass(frozen=True)
+class ResolvedExperiment:
+    """Detached Experiment owner projection, not a run or receipt.
+
+    The common binder has resolved both exact input references against the
+    current registry. Payloads remain here, not in common declarations.
+    """
+
+    experiment: Experiment
+    config: Mapping[str, Any]
+    protocol: EvaluationProtocol
+
+
+def _key(kind: str, identifier: str) -> DeclarationKey:
+    # Experiment namespaces are role-specific and unversioned: suffixes in
+    # authored identifiers are literal text, not a version selector.
+    return DeclarationKey(f"experiment.{kind}", identifier)
+
+
+def _input_references(experiment: Experiment, consumer: DeclarationKey) -> tuple[ExplicitReference, ...]:
+    return (
+        ExplicitReference(consumer, "config_base", _key("config_base", experiment.config.base_id), "config_base"),
+        ExplicitReference(consumer, "evaluation_protocol",
+                          _key("evaluation_protocol", experiment.evaluation_protocol), "evaluation_protocol"),
+    )
+
+
+def _input_slots(consumer: DeclarationKey) -> tuple[RequiredSlots, ...]:
+    return (RequiredSlots(consumer, ("config_base", "evaluation_protocol")),)
+
+
 class ExperimentRegistry:
     """Registration socket for config bases, protocols, and experiments (G5).
 
-    Registration is fail-fast: duplicate names and dangling references
-    (unknown config base, unknown evaluation protocol) raise immediately.
+    The common index owns structural metadata and binding, while the owner
+    keeps detached frozen base snapshots and immutable typed payloads by
+    ordinal. Registration binds immediately and fails before appending data.
     """
 
     def __init__(self) -> None:
-        self._config_bases: dict[str, Mapping[str, Any]] = {}
-        self._protocols: dict[str, EvaluationProtocol] = {}
-        self._experiments: dict[str, Experiment] = {}
+        self._index = DeclarationIndex()
+        self._payloads: list[Mapping[str, Any] | EvaluationProtocol | Experiment] = []
+
+    def _declaration(self, kind: str, identifier: str) -> Declaration:
+        return Declaration(_key(kind, identifier), kind, "experiment.registry", len(self._payloads))
+
+    def _registered(self, kind: str, identifier: str, label: str) -> Declaration:
+        record = self._index.find(_key(kind, identifier))
+        if record is None:
+            raise KeyError(f"unknown {label}: {identifier}")
+        return record
+
+    def _append(self, record: Declaration, payload: Mapping[str, Any] | EvaluationProtocol | Experiment) -> None:
+        self._index.register(record)
+        self._payloads.append(payload)
 
     def register_config_base(self, base_id: str, config: Mapping[str, Any]) -> None:
         _require_identifier(base_id, "config base id")
-        if base_id in self._config_bases:
+        record = self._declaration("config_base", base_id)
+        # Preserve duplicate-before-payload-validation ordering.
+        if self._index.find(record.key) is not None:
             raise ValueError(f"duplicate config base registration: {base_id}")
-        self._config_bases[base_id] = freeze_json_mapping(config)
+        self._append(record, freeze_json_mapping(config))
 
     def register_evaluation_protocol(self, protocol: EvaluationProtocol) -> None:
         if not isinstance(protocol, EvaluationProtocol):
             raise TypeError(
                 f"expected an EvaluationProtocol, got {type(protocol).__name__}"
             )
-        if protocol.name in self._protocols:
+        record = self._declaration("evaluation_protocol", protocol.name)
+        if self._index.find(record.key) is not None:
             raise ValueError(f"duplicate evaluation protocol registration: {protocol.name}")
-        self._protocols[protocol.name] = protocol
+        self._append(record, protocol)
 
     def register_experiment(self, experiment: Experiment) -> None:
         if not isinstance(experiment, Experiment):
             raise TypeError(f"expected an Experiment, got {type(experiment).__name__}")
-        if experiment.experiment_id in self._experiments:
-            raise ValueError(
-                f"duplicate experiment registration: {experiment.experiment_id}"
-            )
-        if experiment.config.base_id not in self._config_bases:
-            raise ValueError(
-                f"experiment {experiment.experiment_id} references unregistered "
-                f"config base: {experiment.config.base_id}"
-            )
-        if experiment.evaluation_protocol not in self._protocols:
-            raise ValueError(
-                f"experiment {experiment.experiment_id} references unregistered "
-                f"evaluation protocol: {experiment.evaluation_protocol}"
-            )
-        self._experiments[experiment.experiment_id] = experiment
+        record = self._declaration("definition", experiment.experiment_id)
+        try:
+            register_bound(self._index, record, _input_references(experiment, record.key), _input_slots(record.key))
+        except DeclarationError as exc:
+            # register_bound reports the first failure in authored order and
+            # does not commit its record; the owner preserves its existing
+            # duplicate-before-dangling diagnostic vocabulary.
+            if exc.diagnostic.code == "kernel.declaration.duplicate":
+                raise ValueError(f"duplicate experiment registration: {experiment.experiment_id}") from exc
+            if exc.diagnostic.path == "$.references[0].target":
+                raise ValueError(
+                    f"experiment {experiment.experiment_id} references unregistered "
+                    f"config base: {experiment.config.base_id}"
+                ) from exc
+            if exc.diagnostic.path == "$.references[1].target":
+                raise ValueError(
+                    f"experiment {experiment.experiment_id} references unregistered "
+                    f"evaluation protocol: {experiment.evaluation_protocol}"
+                ) from exc
+            raise
+        self._payloads.append(experiment)
 
     def config_base(self, base_id: str) -> Mapping[str, Any]:
-        if base_id not in self._config_bases:
-            raise KeyError(f"unknown config base: {base_id}")
-        return self._config_bases[base_id]
+        record = self._registered("config_base", base_id, "config base")
+        return cast(Mapping[str, Any], self._payloads[record.payload_index])
 
     def evaluation_protocol(self, name: str) -> EvaluationProtocol:
-        if name not in self._protocols:
-            raise KeyError(f"unknown evaluation protocol: {name}")
-        return self._protocols[name]
+        record = self._registered("evaluation_protocol", name, "evaluation protocol")
+        return cast(EvaluationProtocol, self._payloads[record.payload_index])
 
     def experiment(self, experiment_id: str) -> Experiment:
-        if experiment_id not in self._experiments:
-            raise KeyError(f"unknown experiment: {experiment_id}")
-        return self._experiments[experiment_id]
+        record = self._registered("definition", experiment_id, "experiment")
+        return cast(Experiment, self._payloads[record.payload_index])
 
     @property
     def config_base_ids(self) -> tuple[str, ...]:
-        return tuple(self._config_bases)
+        return tuple(row.key.local_id for row in self._index.records if row.kind == "config_base")
 
     @property
     def evaluation_protocol_names(self) -> tuple[str, ...]:
-        return tuple(self._protocols)
+        return tuple(row.key.local_id for row in self._index.records if row.kind == "evaluation_protocol")
 
     @property
     def experiments(self) -> tuple[Experiment, ...]:
-        return tuple(self._experiments.values())
+        return tuple(
+            cast(Experiment, self._payloads[row.payload_index])
+            for row in self._index.records if row.kind == "definition"
+        )
+
+
+def resolve_experiment(experiment: Experiment, registry: ExperimentRegistry) -> ResolvedExperiment:
+    """Resolve the authored config/protocol slots and compose a detached plan.
+
+    A qualification candidate need not be registered. Binding uses a local
+    metadata-only consumer in an immutable snapshot and never registers or
+    changes the candidate in the owner's registry.
+    """
+    if not isinstance(experiment, Experiment):
+        raise TypeError("experiment must be an Experiment")
+    if not isinstance(registry, ExperimentRegistry):
+        raise TypeError("registry must be an ExperimentRegistry")
+
+    consumer = _key("input", experiment.experiment_id)
+    declarations = FrozenDeclarations((
+        *registry._index.records, Declaration(consumer, "input", "experiment.candidate", len(registry._payloads)),
+    ))
+    report = bind_references(declarations, _input_references(experiment, consumer), _input_slots(consumer))
+    if report.bindings is None:
+        issue = report.issues[0]
+        if issue.slot == "config_base":
+            raise KeyError(f"unknown config base: {experiment.config.base_id}")
+        if issue.slot == "evaluation_protocol":
+            raise KeyError(f"unknown evaluation protocol: {experiment.evaluation_protocol}")
+        raise DeclarationError(issue.diagnostic)
+
+    base_ref, protocol_ref = report.bindings.references
+    base = cast(Mapping[str, Any], registry._payloads[base_ref.target.payload_index])
+    protocol = cast(EvaluationProtocol, registry._payloads[protocol_ref.target.payload_index])
+    return ResolvedExperiment(experiment, freeze_json_mapping(compose_config(base, experiment.config.delta)), protocol)

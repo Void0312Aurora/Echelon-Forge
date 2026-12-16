@@ -110,15 +110,51 @@ def test_resolved_manifest_pin_and_system_rows_are_bound_to_actual_owner_inputs(
 
   changed = deepcopy(resolved)
   changed["system_registration_order"].reverse()
-  original = profile.build_profile_projection(request, lock, requested, resolved)
-  reordered = profile.build_profile_projection(request, lock, requested, changed)
-  assert reordered["projection_sha256"] != original["projection_sha256"]
-  assert [row["contribution_id"] for row in reordered["system_contributions"]] == (
-    changed["system_registration_order"]
-  )
-  assert [row["stage_order"] for row in reordered["system_contributions"]] == list(
-    range(len(changed["system_registration_order"]))
-  )
+  changed["resolved_manifest_sha256"] = manifest.canonical_sha256({
+    key: value for key, value in changed.items() if key != "resolved_manifest_sha256"
+  })
+  # A self-consistent digest of an ordered array is not proof that the
+  # submitted array is the actual dependency order selected by its owner.
+  with pytest.raises(profile.ContractError, match="profile.manifest_mismatch") as error:
+    profile.build_profile_projection(request, lock, requested, changed)
+  assert "system_registration_order does not match the owner-derived order" in error.value.issues[0].detail
+
+
+@pytest.mark.parametrize(("field", "replacement"), [
+  ("schema_version", "bogus"),
+  ("resolver_contract_version", "bogus"),
+  ("provider_construction_order", []),
+  ("provider_construction_order", ["attacker.provider"]),
+  ("requested_manifest_sha256", "0" * 64),
+])
+def test_direct_profile_rejects_resealed_invalid_resolver_artifacts(field, replacement) -> None:
+  request, lock, requested, resolved = _inputs()
+  resolved[field] = replacement
+  resolved["resolved_manifest_sha256"] = manifest.canonical_sha256({
+    key: value for key, value in resolved.items() if key != "resolved_manifest_sha256"
+  })
+  with pytest.raises(profile.ContractError, match="profile.manifest_mismatch"):
+    profile.build_profile_projection(request, lock, requested, resolved)
+  projected = _read("default_runtime_profile_projection.v1.json")
+  assert any(issue.code == "profile.manifest_mismatch" for issue in profile.validate_profile_projection(
+    projected, request, lock, requested, resolved,
+  ))
+
+
+def test_direct_profile_rejects_stale_resolver_digest_and_resealed_contract_version_mismatch() -> None:
+  from python.simulation.composition import projection
+
+  request, lock, requested, resolved = _inputs()
+  stale = deepcopy(resolved)
+  stale["resolved_manifest_sha256"] = "0" * 64
+  with pytest.raises(profile.ContractError, match="profile.manifest_mismatch"):
+    profile.build_profile_projection(request, lock, requested, stale)
+
+  request["contract_versions"]["content"] = "2.0.0"
+  lock = projection.build_catalog_lock(request, lock["entries"])
+  with pytest.raises(profile.ContractError, match="profile.manifest_mismatch") as error:
+    profile.build_profile_projection(request, lock, requested, resolved)
+  assert "contract versions differ" in error.value.issues[0].detail
 
 
 def test_profile_alias_exact_version_and_manifest_owner_join() -> None:

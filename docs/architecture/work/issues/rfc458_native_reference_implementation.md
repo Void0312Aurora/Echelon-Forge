@@ -97,7 +97,7 @@ not the mechanism business execution path.
 Default `RuntimeFacade`, `WorldBatchRuntime` and `SimulationKernel` constructors
 explicitly delegate to the generated default closed execution plan and the same
 path as an explicit default-plan caller. This is shared-path construction, not
-default physics retuning, database migration or Cordis production-profile cutover.
+default physics retuning, database migration or Runtime production-profile cutover.
 
 Flecs caches C++ component IDs across worlds. The unified
 [`register_selected_contributions`](../../../../src/core/engine/system_contribution_registry.cpp)
@@ -317,7 +317,7 @@ restarts episode clock/serial identity; it does not claim rollback of failed wor
   or fork/replay proof.
 - No raw binding business execution, live graph interpreter, external artifact
   distribution, new registry, model/state hot replacement, database cutover,
-  default algorithm retuning or broader Cordis profile/provider admission.
+  default algorithm retuning or broader Runtime profile/provider admission.
 
 ## Verification and cost evidence ledger
 
@@ -505,7 +505,7 @@ rewrite. The strict summary preserves its original missing-object finding.
 | 5 — Authored versus realized evidence | Six-node installed/candidate/active order, native DTO qualification, 16-step reset/reordered-allocation/fresh-kernel determinism and pre-publish state/epoch probes passed. Python graph validity alone is not native proof. **Delivered.** |
 | 6 — Construction/step/memory/throughput | 19 shared-process plus 19 fresh-case-process measurements, preserved identities/settings and untimed memory observations. **Recorded**, diagnostic with no thresholds. |
 | 7 — Single authority/factory and retirement | Existing factory/kernel/catalog remain owners, shared default path and unused-API retirement verified; live fixture delegates retained. **Delivered.** |
-| 8 — Broader production admission | Exact bounded profile only; no general graph dispatch, third-party replacement, replay/snapshot, database/Cordis cutover or CUDA parity promotion. **Owner signoff remains pending.** |
+| 8 — Broader production admission | Exact bounded profile only; no general graph dispatch, third-party replacement, replay/snapshot, database/Runtime-profile cutover or CUDA parity promotion. **Owner signoff remains pending.** |
 
 | Phase | Engineering disposition from this evidence |
 | --- | --- |
