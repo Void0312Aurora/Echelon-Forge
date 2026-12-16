@@ -34,7 +34,8 @@ authority::ValidationResult validate_unicode_release(Json envelope, bool qualifi
         envelope.at("domain").get<std::string>(), envelope.at("media_type").get<std::string>(),
         payload_bytes);
     if (qualification)
-        return authority::qualification::validate_authority_envelope_json(envelope.dump(), payload_bytes);
+        return authority::qualification::validate_authority_envelope_json(envelope.dump(),
+                                                                          payload_bytes);
     return authority::validate_authority_envelope_json(envelope.dump(), payload_bytes);
 }
 

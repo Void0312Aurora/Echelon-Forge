@@ -70,9 +70,10 @@ TEST_SUITE("runtime_authority_contract") {
               "authority_resolved_composition_plan.generation2.v1.json",
               "authority_rollout_decision.v1.json", "authority_state_checkpoint.v1.json"}) {
             const auto vector = authority_fixture(name);
-            const auto result = runtime::authority_contracts::qualification::validate_authority_envelope_json(
-                vector.at("envelope_json").get<std::string>(),
-                vector.at("canonical_payload_bytes").get<std::string>());
+            const auto result =
+                runtime::authority_contracts::qualification::validate_authority_envelope_json(
+                    vector.at("envelope_json").get<std::string>(),
+                    vector.at("canonical_payload_bytes").get<std::string>());
             CHECK(result.valid);
             CHECK(vector.at("payload_sha256") ==
                   runtime::authority_contracts::authority_digest_sha256_hex(
@@ -162,8 +163,9 @@ TEST_SUITE("runtime_authority_contract") {
         plan_envelope["payload_sha256"] = runtime::authority_contracts::authority_digest_sha256_hex(
             plan_envelope.at("domain").get<std::string>(),
             plan_envelope.at("media_type").get<std::string>(), plan_bytes);
-        const auto plan_result = runtime::authority_contracts::qualification::validate_authority_envelope_json(
-            plan_envelope.dump(), plan_bytes);
+        const auto plan_result =
+            runtime::authority_contracts::qualification::validate_authority_envelope_json(
+                plan_envelope.dump(), plan_bytes);
         CHECK_FALSE(plan_result.valid);
         CHECK(plan_result.code == "authority.payload_type");
 

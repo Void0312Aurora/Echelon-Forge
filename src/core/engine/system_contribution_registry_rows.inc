@@ -199,7 +199,7 @@
     X("builtin.kernel.system.esm_reset", "kernel.pre_update.01", 1, register_esm_reset_system)     \
     X("builtin.kernel.system.maws_update", "kernel.pre_update.02", 2, register_maws_update_system)
 
-#define EF_REFERENCE_COMPONENT_CONTRIBUTIONS(X)                                                     \
+#define EF_REFERENCE_COMPONENT_CONTRIBUTIONS(X)                                                    \
     X(reference::ThermalModel, "ReferenceThermalModel",                                            \
       "flecs.component.reference_physics.thermal_model")                                           \
     X(reference::ThermalState, "ReferenceThermalState",                                            \
@@ -215,7 +215,7 @@
     X(reference::FailureState, "ReferenceFailureState",                                            \
       "flecs.component.reference_physics.failure_state")
 
-#define EF_REFERENCE_SYSTEM_CONTRIBUTIONS(X)                                                        \
+#define EF_REFERENCE_SYSTEM_CONTRIBUTIONS(X)                                                       \
     X("builtin.system.reference.sample_environment", "register_sample_environment", "common",      \
       "reference.stage.00", 37, "builtin.system.ground_infantry_endurance_commit",                 \
       reference::register_sample_environment)                                                      \
