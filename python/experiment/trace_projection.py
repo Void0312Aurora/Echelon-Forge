@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping, Sequence
 
+from python.composition.values import inspect_field_keys
 from python.experiment.contracts import ContractError, content_digest
 from python.experiment.trace import TraceManifest
 
@@ -219,8 +220,9 @@ class TraceProjection:
 def _require_keys(value: Any, expected: frozenset[str], name: str) -> None:
     if not isinstance(value, Mapping):
         raise ContractError(f"{name} must be a mapping")
-    unknown = sorted(set(value) - expected)
-    missing = sorted(expected - set(value))
+    facts = inspect_field_keys(value, expected)
+    unknown = sorted(facts.unexpected)
+    missing = sorted(facts.missing)
     if unknown or missing:
         raise ContractError(f"{name} keys differ: unknown={unknown}, missing={missing}")
 

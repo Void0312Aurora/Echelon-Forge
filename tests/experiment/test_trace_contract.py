@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+from types import MappingProxyType
 
 import pytest
 
@@ -76,6 +77,7 @@ def test_manifest_digest_is_stable_and_round_trips() -> None:
     manifest, _ = _manifest()
     again, _ = _manifest()
     assert manifest.digest == again.digest
+    assert manifest.digest == "3041fb8bc11e175c9721abcf8379bb84cbd3730ab7bd7d38070b2e6795450ed4"
     payload = manifest.to_payload()
     assert payload["schema_version"] == TRACE_SCHEMA_VERSION
     rebuilt = manifest_from_payload(payload)
@@ -90,6 +92,37 @@ def test_manifest_digest_is_independent_of_branch_order() -> None:
     assert [trace.branch.digest for trace in reordered.branches] == [
         trace.branch.digest for trace in manifest.branches
     ]
+
+
+def test_out_of_order_multigeneration_and_sibling_parent_bindings() -> None:
+    manifest, session = _manifest()
+    root, child = manifest.branches
+    grandchild = BranchRef.child(
+        child.branch, _snapshot(session, 1, "4"), intervention=(("agent_0", "hold"),), label="child",
+    )
+    sibling = BranchRef.child(
+        root.branch, _snapshot(session, 1, "1"), intervention=(("agent_0", "commit"),), label="sibling",
+    )
+    resolved = dataclasses.replace(
+        manifest, branches=(BranchTrace(grandchild), BranchTrace(sibling), child, root)
+    )
+    assert [trace.branch.depth for trace in resolved.branches] == [0, 1, 1, 2]
+    assert manifest_from_payload(resolved.to_payload()).digest == resolved.digest
+    # Recomputed child identity with a target digest that cannot be resolved;
+    # root is still present, so this specifically exercises parent binding.
+    orphan = dataclasses.replace(grandchild, parent_digest="f" * 64)
+    with pytest.raises(ContractError, match="a child branch's parent is missing from the manifest"):
+        dataclasses.replace(manifest, branches=(BranchTrace(orphan), child, root))
+
+
+def test_manifest_exact_fields_keep_mapping_and_error_precedence() -> None:
+    manifest, _ = _manifest()
+    payload = manifest.to_payload()
+    assert manifest_from_payload(MappingProxyType(payload)) == manifest
+    del payload["policy_ref"]
+    payload["extra"] = None
+    with pytest.raises(ContractError, match=r"manifest: unknown fields \['extra'\]"):
+        manifest_from_payload(payload)
 
 
 def test_manifest_digest_changes_when_any_transition_changes() -> None:

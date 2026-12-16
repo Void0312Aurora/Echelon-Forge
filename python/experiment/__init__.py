@@ -16,8 +16,10 @@ from python.experiment.definition import (
     EvaluationProtocol,
     Experiment,
     ExperimentRegistry,
+    ResolvedExperiment,
     ScenarioRef,
     SeedSpec,
+    resolve_experiment,
 )
 from python.experiment.report_envelope import (
     ENVELOPE_SCHEMA_VERSION,
@@ -33,6 +35,7 @@ __all__ = [
     "EvaluationProtocol",
     "Experiment",
     "ExperimentRegistry",
+    "ResolvedExperiment",
     "ScenarioRef",
     "SeedSpec",
     "add_report_envelope_arg",
@@ -41,4 +44,5 @@ __all__ = [
     "compose_config",
     "git_revision",
     "normalize_trailing_keys",
+    "resolve_experiment",
 ]
