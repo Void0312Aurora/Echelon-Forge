@@ -1,0 +1,32 @@
+# Runtime value contract
+
+[`authority.py`](authority.py) 拥有 Authority 语义准入；
+五个既有 kind/domain/media/writer/required-field 声明位于
+[`authority_specifications.py`](authority_specifications.py)。
+[`authority_identity.py`](authority_identity.py) 保留 Authority 命名编码域，
+共享字节机制交给 [`composition/identity.py`](../composition/identity.py)。
+声明生成两份 checked-in Authority schema 与原生 selector/required-field 元数据。
+第五个 execution-plan selector 修复原有遗漏，不增加 kind 或 trust 准入。
+原生语义 join 仍独立校验。
+
+[`run_receipt.py`](run_receipt.py) 和
+[`run_receipt_specifications.py`](run_receipt_specifications.py) 拥有 Runtime receipt
+语义与字段声明，code-point/finite-Python receipt-file 编码与 v2 payload hash 继续分离。
+Experiment 的 [resolved input lock](../experiment/resolved_input_lock.py) 拥有 InputLock
+文档与现有 binding reader 职责。
+
+[`authority_qualification.py`](../../tests/support/authority_qualification.py) 与
+[`run_receipt_qualification.py`](../../tests/support/run_receipt_qualification.py) 位于仓库测试支撑域，仅用于显式 qualification，
+不安装到生产 wheel，也不作为生产准入。独立原生 Authority 生产测试不调用 qualification 适配；
+测试 helper 或 producer 声称的身份均不扩大权威边界。
+
+从仓库根目录按依赖顺序刷新或检查产物图：
+
+```sh
+python -S -B -m tools.maintenance.runtime_composition_artifacts generate
+python -S -B -m tools.maintenance.runtime_composition_artifacts check
+```
+
+Schema 与原生元数据受版本控制；原生构建／运行时不调用 Python 或 Node 生成。
+CLI 执行仓库 I/O，纯 owner 不导入 CLI。另见
+[composition owner](../simulation/composition/) 和[维护说明](../../tools/maintenance/README.zh.md)。

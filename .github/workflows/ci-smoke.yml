@@ -144,6 +144,10 @@ jobs:
           cmake --build "${{ runner.temp }}/composition-contract-consumer"
           --config Release --target ef_composition_contract_probe --parallel 2
 
+      - name: Run independent builtin authority oracle
+        if: matrix.json == 'OFF'
+        run: node --test tests/composition/authority_oracle.test.mjs
+
       - name: Run source-only and native common contract conformance
         if: matrix.json == 'OFF'
         shell: pwsh
@@ -208,7 +212,6 @@ jobs:
             gym_envs
             include
             native
-            packages
             pyproject.toml
             python
             requirements
@@ -231,6 +234,19 @@ jobs:
       - name: Install Windows qualification Python test dependencies
         run: python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
+      - name: Set up independent builtin authority oracle
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check Runtime artifacts and independent authority identity
+        shell: pwsh
+        run: |
+          python -S -B -m tools.maintenance.runtime_composition_artifacts check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test tests/composition/authority_oracle.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Configure Windows native qualification
         run: >-
           cmake -S . -B build-windows-qualification -A x64
@@ -243,7 +259,7 @@ jobs:
           cmake --build build-windows-qualification --config Release --parallel 2
           --target ef_composition_lifecycle_test ef_backend_provider_migration_test
           ef_kernel_test ef_kernel_json_test
-          ef_composition_evidence_test ef_cordis_runtime_conformance_test
+          ef_composition_evidence_test ef_runtime_composition_conformance_test
           ef_runtime_contracts_compile_test ef_runtime_authority_contract_test
           ef_py ef_test ef_native_system_fault_probe
 
@@ -251,6 +267,19 @@ jobs:
         run: >-
           ctest --test-dir build-windows-qualification -C Release -L qualification
           --output-on-failure --no-tests=error
+
+      - name: Run current and historical Authority contract tests
+        run: >-
+          ctest --test-dir build-windows-qualification -C Release
+          -R '^runtime_authority_contract(_production)?$'
+          --output-on-failure --no-tests=error
+
+      - name: Run actual Runtime producer and native handoff gates
+        env:
+          CMO_BUILD_DIR: build-windows-qualification
+        run: >-
+          python -m pytest -q --confcutdir=tests/architecture
+          tests/architecture/composition/test_runtime_producer_vertical_slice.py
 
       - name: Run native fault qualification gates
         env:
@@ -321,6 +350,8 @@ jobs:
           del checkpoint, child, owner
           print(extension)
           '@ | & $python -I -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH
           exit $LASTEXITCODE
 
   build-and-test:
@@ -387,13 +418,11 @@ jobs:
           cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python"
 
-      - name: Install Cordis runtime producer dependencies
-        working-directory: packages/cordis-runtime
-        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check Runtime artifact graph without site dependencies
+        run: ./.venv/bin/python -S -B -m tools.maintenance.runtime_composition_artifacts check
 
-      - name: Run Cordis runtime producer unit tests
-        working-directory: packages/cordis-runtime
-        run: npm test
+      - name: Run independent builtin authority oracle
+        run: node --test tests/composition/authority_oracle.test.mjs
 
       - name: Run source-only static checks
         env:
@@ -410,14 +439,14 @@ jobs:
 
       - name: Build ef_core, ef_py, and C++ tests
         run: |
-          cmake --build build-workshop --target ef_core ef_py ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_cordis_runtime_conformance_test -j2
+          cmake --build build-workshop --target ef_core ef_py ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test -j2
 
       - name: Run C++ smoke tests
         run: |
           ctest --test-dir build-workshop -L release --output-on-failure --no-tests=error
           ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
 
-      - name: Run Cordis producer and composition architecture gates
+      - name: Run Runtime producer and composition architecture gates
         env:
           CMO_BUILD_DIR: build-workshop
         run: |
@@ -494,6 +523,8 @@ jobs:
           "${wheel_venv}/bin/python" -m pip install --no-deps "${wheel_path}"
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -c \
             'import ef_py; print(ef_py.__file__)')
+          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/architecture/composition/runtime_owner_consumer.py" "${GITHUB_WORKSPACE}" --wheel "${wheel_path}")
           "${wheel_venv}/bin/python" -m pip install \
             -c requirements/constraints-smoke.txt \
             numpy gymnasium

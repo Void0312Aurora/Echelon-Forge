@@ -1149,20 +1149,20 @@ target_compile_definitions(ef_composition_lifecycle_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-# Runtime conformance seam: Cordis-produced request, lock, manifest, and
+# Runtime conformance seam: Python-produced request, lock, manifest, and
 # profile-projection artifacts must survive native revalidation, then exercise
 # the production default provider composition for one native step.
-add_executable(ef_cordis_runtime_conformance_test
-    src/tests/test_cordis_runtime_conformance.cpp
+add_executable(ef_runtime_composition_conformance_test
+    src/tests/test_runtime_composition_conformance.cpp
 )
-target_link_libraries(ef_cordis_runtime_conformance_test PRIVATE
+target_link_libraries(ef_runtime_composition_conformance_test PRIVATE
     ef_core
     ef_runtime_composition_adapter
     ef_runtime_composition_contracts
     ef_runtime_authority_contracts
     nlohmann_json::nlohmann_json
 )
-target_include_directories(ef_cordis_runtime_conformance_test PRIVATE
+target_include_directories(ef_runtime_composition_conformance_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
@@ -1337,8 +1337,8 @@ add_test(
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/verify_runtime_composition_boundary.cmake
 )
 add_test(
-    NAME cordis_runtime_conformance
-    COMMAND ef_cordis_runtime_conformance_test
+    NAME runtime_composition_conformance
+    COMMAND ef_runtime_composition_conformance_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/default_runtime_composition_request.v1.json
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/default_admitted_catalog_lock.v1.json
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/composition/fixtures/owner_authority_registry.v1.json
@@ -1379,7 +1379,7 @@ set_tests_properties(
     composition_lifecycle
     backend_provider_migration
     composition_evidence
-    cordis_runtime_conformance
+    runtime_composition_conformance
     PROPERTIES LABELS "qualification;native;release"
 )
 # Linux release executes these suites through ef_test_all; Windows qualification
@@ -1427,7 +1427,7 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_composition_lifecycle_test
     ef_backend_provider_migration_test
     ef_composition_evidence_test
-    ef_cordis_runtime_conformance_test
+    ef_runtime_composition_conformance_test
     ef_cuda_resident_lifecycle_test
     ef_cuda_resident_replay_test
     ef_cuda_resident_full_window_test

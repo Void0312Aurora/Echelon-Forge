@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from python.runtime_contracts import run_receipt
+from python.runtime_contracts import authority, run_receipt
 from python.composition.identity import authority_digest_sha256, canonical_v2_bytes
 from python.runtime_contracts.run_receipt import RunReceiptError, validate_run_receipt, validate_run_receipt_payload
 from tests.support.run_receipt_qualification import build_run_receipt
@@ -106,6 +106,7 @@ def test_synthetic_issuance_and_legacy_adapter_live_outside_production_package()
         "python.runtime_contracts.run_receipt_qualification",
     ):
         assert importlib.util.find_spec(retired_module) is None
+    assert not hasattr(authority, "adapt_current_resolved_manifest")
     assert not hasattr(run_receipt, "build_run_receipt")
 
 
@@ -114,7 +115,7 @@ def test_receipt_and_input_lock_owner_paths_import_without_optional_dependencies
 import sys
 from python.experiment.input_lock_artifacts import load_resolved_input_lock_artifacts
 from python.experiment.resolved_input_lock import load_resolved_input_lock_path
-from python.runtime_contracts import run_receipt
+from python.runtime_contracts import authority, run_receipt
 for name in ("tools", "tests", "numpy", "gymnasium", "torch", "ef_py", "jsonschema", "python.rl"):
     assert not any(value == name or value.startswith(name + ".") for value in sys.modules), name
 """

@@ -24,13 +24,13 @@ Last verified: `2026-12-07`（有界 RFC #458 证据更新；保留原基线范�
 
 维护中的默认基线是仓库自有 `builtin.default_compatibility` profile 与
 `cpu_exact.reference` backend，继续冻结 94 个 component、37 个 resolved system 和
-3 个 kernel system contribution。Experiment intent 由仓库 Cordis producer lowering，
+3 个 kernel system contribution。Experiment intent 由仓库纯标准库 Python Runtime producer lowering，
 与 owner admission join，生成 canonical requested/resolved artifact，再由原生 C++
 重新校验并仅由原生 runtime 执行。Python 是该原生 runtime 的已接受 caller，不是第二个
 仿真 owner。
 
 RFC #458 的有界实现新增显式选择的 `builtin.mechanism_reference.v1` reference
-profile（当前 101/43/3），不是替换维护中默认值，也不是更广 Cordis 生产准入。其精确 generated
+profile（当前 101/43/3），不是替换维护中默认值，也不是更广生产准入。其精确 generated
 closed plan 复用同一原生 owner 和 backend，详见
 [原生 reference 实现记录](../work/issues/rfc458_native_reference_implementation.zh.md)。
 `2026-12-07` 的 `p3d` 检查点已记录新构建直接 native/binding 验证及正式成本证据，
@@ -44,9 +44,9 @@ CUDA parity、Node host、外部 plugin distribution 和 state-complete replay �
 维护中的方向只有一条：
 
 1. Experiment Face 拥有实验意图。
-2. `@echelon-forge/cordis-runtime` 拥有已准入默认 profile 的高层 lowering 与仓库
-   package/provenance layer。
-3. 各 category owner 把 descriptor 准入版本化 catalog lock。Cordis 不能发明或私自
+2. [`python/simulation/composition/`](../../../python/simulation/composition/) 拥有已准入
+   默认 profile 的高层 lowering 与仓库 package、provenance 和 contract value 语义。
+3. 各 category owner 把 descriptor 准入版本化 catalog lock。Producer 不能发明或私自
    准入 model、system、backend、domain、evidence 或 security implementation。
 4. requested/resolved 低层 manifest 是 producer/native 交换面；原生代码重新解析、
    校验 identity 和 owner join。
@@ -57,7 +57,7 @@ CUDA parity、Node host、外部 plugin distribution 和 state-complete replay �
    有界 reference profile 在精确原生 owner 准入后也委托这些函数，不增加 service builder
    或 system/implementation registry。
 6. `SimulationKernel::step` 与原生 stage/runtime owner 继续是唯一确定性执行权威。
-   Cordis 与 binding 不执行 semantic stage callback。
+   Producer 与 binding 不执行 semantic stage callback。
 
 ## 构造与兼容规则
 
@@ -89,7 +89,8 @@ CUDA parity、Node host、外部 plugin distribution 和 state-complete replay �
 ## Graph、Lifecycle 与 Evidence 规则
 
 - owner-derived contribution registry 与 admitted catalog lock 拥有 component/system/provider
-  membership；文件发现和 Cordis package discovery 不授予 admission。
+  membership；文件或 package discovery 不授予 admission。Engine [声明行](../../../src/core/engine/system_contribution_registry_rows.inc)
+  同时供实际 native 注册与 generated Python 结构元数据使用，原生独立准入不变。
 - realization 必须确定、transactional、generation-checked 且逆序 disposal；失败构造不得
   发布部分 service。
 - truth-affecting rebuild 只能在声明 barrier 执行；raw-world exposure 或 world mutation 后，
@@ -121,6 +122,18 @@ held 残余不得削弱默认 producer/native 路径，也不会因未来使用�
 
 ## 当前验证与历史证据
 
+维护中的纯标准库 CLI 是 [runtime_composition_artifacts.py](../../../tools/maintenance/runtime_composition_artifacts.py)。
+在仓库根目录运行 `python -S -B -m tools.maintenance.runtime_composition_artifacts generate`
+可按依赖顺序刷新 checked-in 产物图；`check` 比对精确产物字节及实际 package handoff；
+`produce` 需要显式 package descriptor 和 output directory，输出十文件 native handoff。
+详见[维护说明](../../../tools/maintenance/README.zh.md)。前七个交换产物保留原合同字节／值，
+三个 package provenance／diagnostics／producer metadata 产物记录实际 Python 源码及解释器，
+使用 `dependency_lock: null`，不伪造 npm provenance。生产 Node/Cordis package 已退役；
+独立 Node authority oracle 仅留测试域，native Authority qualification 不代替生产 admission。
+按照既有合同要求保留历史序列化 host token 与 fixture 值。
+
+上述实装入口本身不等于 K4 验收，也不授予新生产准入，参见开放的[迁移 TODO](../../reference/architecture/composition_migration.zh.md)。
+
 聚合 host-parity 与 migration-closure 生成器已在 #356 退休。原 Windows 测量、预算、
 语义参考及封存 closure 按原字节保存在 Git 历史提交
 `4960c26978f5084ec7aa3f08e1677f1df3bb7413`：
@@ -138,13 +151,13 @@ held 残余不得削弱默认 producer/native 路径，也不会因未来使用�
 重复性 workload 与实测成本，不声称重新完成 Python/native 聚合测量或预算判定。
 
 修改本基线需要相关 owner、由当前生产者生成的 composition evidence、
-Cordis/native vertical conformance、聚焦 native/Python test 与 documentation/link validation。
+Runtime producer/native vertical conformance、聚焦 native/Python test 与 documentation/link validation。
 
 ## RFC #458：实体级机制组合（有界实现检查点）
 
 [RFC #458](https://github.com/Void0312Aurora/Echelon-Forge/issues/458) 将实体级异构
 机制选择确定为目标架构。本节保留迁移方向，并记录上文有界 reference 例外；不启用更广生产
-profile，不 retune 既有算法，不切换 unit database，也不扩大 Cordis profile 准入。
+profile，不 retune 既有算法，不切换 unit database，也不扩大生产 profile 准入。
 有界 P3-P6 工程交付依据新构建直接验证及已记录成本证据完成，而非依据 issue closed。
 [双语实现/证据记录](../work/issues/rfc458_native_reference_implementation.zh.md)负责详细结果
 及继承的 aggregate guard 处置；更广生产准入仍是独立 owner 决策。
@@ -154,7 +167,7 @@ profile，不 retune 既有算法，不切换 unit database，也不扩大 Cordi
 - 分离 provider/service 生命周期、实体绑定和可变状态。执行契约允许时共享不可变实现资源和
   结构相同的解析计划；没有具体资源生命周期需求时不增加 entity provider scope。
 - 在发布前完成解析和绑定。原生 owner 校验实现、参数、依赖及后端兼容性；requested/resolved
-  identity 绑定实际选择及依赖。Cordis 不得代替 owner 准入 descriptor。
+  identity 绑定实际选择及依赖。Producer 不得代替 owner 准入 descriptor。
 - 原生 runtime 与实际 Flecs topology 保持权威。保留冻结默认 profile 的证据及 generation/rollback
   规则；不引入 replacement setter、第二调度器或未准入机制图的解释执行。
 

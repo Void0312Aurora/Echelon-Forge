@@ -101,8 +101,8 @@ uses the pinned JSON backend. Shared pin and warning declarations are owned by
 `include/echelon_forge/runtime_contracts/` + `src/runtime/contracts/public/` compile
 into `ef_runtime_contracts`, `src/runtime/contracts/authority/` into
 `ef_runtime_authority_contracts`, and `runtime/facade/` into `ef_facade` /
-`ef_facade_backend` (with `packages/cordis-runtime/` holding the sibling Cordis
-producer package). Authority links only the read-only composition target; both
+`ef_facade_backend` (with the stdlib producer under
+[`python/simulation/composition/`](../python/simulation/composition/)). Authority links only the read-only composition target; both
 native production hosts consume the adapter. The former mixed `ef_composition`
 target is retired. The source files in `CMakeLists.txt` stay grouped along explicit
 target boundaries:

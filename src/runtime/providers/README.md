@@ -11,5 +11,6 @@ static core/facade and separately compiled shared backend use this same route.
 This layer may depend on native engine ownership, abstract model interfaces,
 components, models, and runtime contracts. It must not define a second
 manifest resolver, bypass native admission, or place provider callbacks in the
-simulation step hot path. Cordis and Node adapters remain separate host-side
-layers and lower into the same native composition boundary.
+simulation step hot path. The stdlib Python Runtime producer remains a separate host-side
+value layer and lowers into the same independent native composition boundary.
+A Node host adapter is not admitted.

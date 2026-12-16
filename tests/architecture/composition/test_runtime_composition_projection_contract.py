@@ -3,10 +3,13 @@ from __future__ import annotations
 import pytest
 
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 
-from tools.maintenance import runtime_composition_projection_contract as projection
+from python.simulation.composition import manifest, projection
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -18,6 +21,10 @@ REQUEST_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/runtime_composit
 LOCK_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/admitted_catalog_lock.v1.schema.json"
 AUTHORITY_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/owner_authority_registry.v1.schema.json"
 AUTHORITY = FIXTURES / "owner_authority_registry.v1.json"
+
+
+def _pretty(value: object) -> str:
+  return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
 
 
 def _read(path: Path) -> dict:
@@ -37,14 +44,17 @@ def _set_pointer(value: dict, pointer: str, replacement: object) -> None:
 
 @pytest.mark.static_check
 def test_generated_request_lock_schemas_and_fixtures_are_fresh() -> None:
-  request = projection._normalize_request(projection.default_request())
+  request = projection.normalize_request(projection.default_request())
   lock = projection.build_catalog_lock(request, projection.default_entries())
-  assert REQUEST_SCHEMA.read_text(encoding="utf-8") == projection._pretty(projection.request_schema())
-  assert LOCK_SCHEMA.read_text(encoding="utf-8") == projection._pretty(projection.lock_schema())
-  assert AUTHORITY_SCHEMA.read_text(encoding="utf-8") == projection._pretty(projection.authority_registry_schema())
-  assert REQUEST.read_text(encoding="utf-8") == projection._pretty(request)
-  assert LOCK.read_text(encoding="utf-8") == projection._pretty(lock)
-  assert AUTHORITY.read_text(encoding="utf-8") == projection._pretty(projection.default_authority_registry())
+  assert REQUEST_SCHEMA.read_text(encoding="utf-8") == _pretty(projection.request_schema())
+  assert LOCK_SCHEMA.read_text(encoding="utf-8") == _pretty(projection.lock_schema())
+  assert AUTHORITY_SCHEMA.read_text(encoding="utf-8") == _pretty(projection.authority_registry_schema())
+  assert REQUEST.read_text(encoding="utf-8") == _pretty(request)
+  assert LOCK.read_text(encoding="utf-8") == _pretty(lock)
+  assert AUTHORITY.read_text(encoding="utf-8") == _pretty(projection.default_authority_registry())
+  assert MATRIX.read_text(encoding="utf-8") == _pretty(
+    projection.projection_invalid_matrix(REQUEST.name, LOCK.name)
+  )
 
 
 def test_request_and_lock_identity_roundtrip() -> None:
@@ -204,3 +214,112 @@ def test_invalid_projection_matrix_fails_closed_with_stable_codes() -> None:
       else projection.validate_catalog_lock(candidate)
     )
     assert any(issue.code == case["code"] for issue in issues), (case, issues)
+
+
+@pytest.mark.parametrize("text", [
+  '{"request_id":"bad","request_id":"good"}',
+  r'{"request_id":"bad","request_\u0069d":"good"}',
+  r'{"configuration":[{"key":0,"\u006bey":1}]}',
+])
+def test_raw_request_parser_rejects_duplicate_decoded_members(text: str) -> None:
+  with pytest.raises(ValueError, match="duplicate decoded object key"):
+    projection.parse_request_json(text)
+
+
+def test_raw_request_parser_preserves_v1_admission_and_identity() -> None:
+  request = projection.parse_request_json(REQUEST.read_text(encoding="utf-8"))
+  assert request == _read(REQUEST)
+  assert projection.request_identity(request) == _read(LOCK)["request_sha256"]
+  request = projection.parse_request_json(json.dumps(request | {"configuration": {"value": 1.5}}))
+  assert any(
+    issue.code == "projection.noncanonical_configuration"
+    for issue in projection.validate_request(request)
+  )
+
+
+def test_request_cli_rejects_duplicate_decoded_members_before_lock_join(tmp_path: Path) -> None:
+  request_path = tmp_path / "request.json"
+  text = REQUEST.read_text(encoding="utf-8")
+  request_path.write_text(text.replace("{", '{"request_\\u0069d":"spoofed",', 1), encoding="utf-8")
+  result = subprocess.run(
+    [sys.executable, "-B", "-m", "tools.maintenance.runtime_composition_projection_contract",
+     "validate", "--request", str(request_path), "--lock", str(LOCK)],
+    cwd=REPO_ROOT, check=False, capture_output=True, text=True,
+  )
+  assert result.returncode == 2
+  assert "projection.input_error: duplicate decoded object key 'request_id'" in result.stdout
+  assert result.stderr == ""
+
+
+def test_catalog_descriptor_exact_uniqueness_does_not_change_with_implementation_version() -> None:
+  lock = _read(LOCK)
+  repeated = deepcopy(lock["entries"][0])
+  repeated["implementation_version"] = "2.0.0"
+  lock["entries"].append(repeated)
+  issues = projection.validate_catalog_lock(lock, check_identity=False, request=_read(REQUEST))
+  assert any(issue.code == "projection.duplicate_entry" for issue in issues)
+
+
+@pytest.mark.parametrize(("field", "code"), [
+  ("authority_registry_sha256", "projection.authority_registry_mismatch"),
+  ("request_sha256", "projection.request_identity_mismatch"),
+])
+def test_resealed_catalog_pin_substitution_does_not_grant_admission(field: str, code: str) -> None:
+  lock = _read(LOCK)
+  lock[field] = "0" * 64
+  payload = {name: value for name, value in lock.items() if name not in {"canonical_json", "lock_sha256"}}
+  lock["canonical_json"] = manifest.canonical_json_bytes(payload).decode("utf-8")
+  lock["lock_sha256"] = manifest.canonical_sha256(payload)
+  issues = projection.validate_catalog_lock(lock, request=_read(REQUEST))
+  assert [issue.code for issue in issues] == [code]
+
+
+def test_missing_authority_and_owner_forgery_are_independent_of_descriptor_uniqueness() -> None:
+  lock = _read(LOCK)
+  target = lock["entries"][0]
+  owner = target["owner_id"]
+  target["owner_id"] = "owner.attacker"
+  lock["category_authorities"] = [row for row in lock["category_authorities"] if row["owner_id"] != owner]
+  lock["entries"].append(deepcopy(target))
+  codes = {issue.code for issue in projection.validate_catalog_lock(lock, check_identity=False)}
+  assert {"projection.invalid_authority", "projection.owner_mismatch", "projection.duplicate_entry"} <= codes
+
+
+@pytest.mark.parametrize(("mutation", "code"), [
+  ("category_owner", "projection.owner_authority_mismatch"),
+  ("entry_owner", "projection.owner_mismatch"),
+  ("category", "projection.unknown_category"),
+  ("artifact_kind", "projection.invalid_provenance"),
+  ("unpinned_artifact", "projection.provenance_hash_required"),
+  ("trust_decision", "projection.unadmitted_implementation"),
+  ("duplicate_descriptor", "projection.duplicate_entry"),
+  ("missing_category", "projection.missing_category"),
+])
+def test_catalog_owner_invariants_reject_independently_of_fresh_seal(mutation: str, code: str) -> None:
+  lock = _read(LOCK)
+  backend = next(row for row in lock["entries"] if row["category"] == "backend")
+  if mutation == "category_owner":
+    authority = next(row for row in lock["category_authorities"] if row["category"] == "backend")
+    authority["owner_id"] = backend["owner_id"] = "owner.other"
+  elif mutation == "entry_owner":
+    backend["owner_id"] = "owner.other"
+  elif mutation == "category":
+    backend["category"] = "unadmitted.category"
+  elif mutation == "artifact_kind":
+    backend["provenance"]["artifact_kind"] = "unknown_artifact"
+  elif mutation == "unpinned_artifact":
+    backend["provenance"]["artifact_kind"] = "native_package"
+  elif mutation == "trust_decision":
+    backend["trust_decision"] = "held"
+  elif mutation == "duplicate_descriptor":
+    lock["entries"].append(deepcopy(backend))
+  else:
+    lock["entries"].remove(backend)
+  lock = projection.normalize_lock(lock)
+  body = {name: value for name, value in lock.items() if name not in {"canonical_json", "lock_sha256"}}
+  lock["canonical_json"] = manifest.canonical_json_bytes(body).decode()
+  lock["lock_sha256"] = manifest.canonical_sha256(body)
+  assert lock["lock_sha256"] == hashlib.sha256(lock["canonical_json"].encode()).hexdigest()
+  issues = projection.validate_catalog_lock(lock, request=_read(REQUEST))
+  assert code in {issue.code for issue in issues}
+  assert not {"projection.identity_mismatch", "projection.canonical_bytes_mismatch"} & {issue.code for issue in issues}

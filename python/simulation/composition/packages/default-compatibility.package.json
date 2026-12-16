@@ -1,0 +1,47 @@
+{
+  "dependencies": [
+    {
+      "dependency_id": "profile.definition",
+      "kind": "repository_artifact",
+      "path": "profiles/default-compatibility.definition.json",
+      "requires": [],
+      "sha256": "30256574c56449e29a041d2ee9be34e94bd22e143f142172de2029eb47e08f81"
+    },
+    {
+      "dependency_id": "profile.bundle",
+      "kind": "repository_artifact",
+      "path": "profiles/default-compatibility.bundle.json",
+      "requires": [
+        "profile.definition"
+      ],
+      "sha256": "afda7d5ae787174eea0f9de8d90a5e2d3b09e83036ded54e85e65ce78c38c4a1"
+    }
+  ],
+  "diagnostics_policy": {
+    "redact_absolute_paths": true,
+    "schema_version": "echelon_forge.runtime_package_diagnostics.v1"
+  },
+  "overlays": [
+    {
+      "overlay_id": "builtin.default_compatibility.overlay.default",
+      "path": "overlays/default-compatibility.default.v1.json",
+      "required": true,
+      "requires": [
+        "profile.bundle"
+      ],
+      "sha256": "407259bac8b31d73961fe065c273fba156b24dcdb31a9522402e89a0d12b6484"
+    }
+  ],
+  "package_id": "builtin.default_compatibility.package",
+  "package_version": "1.0.0",
+  "profile": {
+    "bundle_dependency_id": "profile.bundle",
+    "definition_dependency_id": "profile.definition",
+    "profile_id": "builtin.default_compatibility",
+    "profile_version": "1.0.0"
+  },
+  "provenance_policy": {
+    "require_artifact_hashes": true
+  },
+  "schema_version": "echelon_forge.runtime_package.v1"
+}

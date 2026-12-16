@@ -9,5 +9,5 @@ catalog/session。`RuntimeFactory` 提供领域 identity，kernel 的 `ProviderI
 
 该层可以依赖 native engine owner、抽象 model interface、components、models 与
 runtime contracts，但不得定义第二套 manifest resolver、绕过 native admission，
-或把 provider callback 放入仿真 step hot path。Cordis 与 Node adapter 保持为独立
-host-side 层，并降低到同一个 native composition 边界。
+或把 provider callback 放入仿真 step hot path。纯标准库 Python Runtime producer 是独立 host-side value 层，
+降低到同一个原生独立 composition 边界；Node host adapter 未准入。
