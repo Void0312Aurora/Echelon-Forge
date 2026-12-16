@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 
 from python.composition.byte_facts import matches_raw_bytes, raw_sha256
 from python.composition.declarations import (
-    Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
+    ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
     DeclarationUnionConflict, FrozenDeclarations, union_owned_declarations,
 )
 from python.composition.graph import DependencyEdge, cycle_witnesses
@@ -223,7 +223,7 @@ class SchemaVocabularyEntry:
 class MechanismSchemaVocabulary:
     """Immutable owner vocabulary used to qualify mechanism port schemas.
 
-    Schema labels and owner references are compiler input evidence. Cordis
+    Schema labels and owner references are compiler input evidence. Runtime
     catalog locks own descriptor admission, implementation versions and trust;
     StageNodeManifest owns packet/shard/publication contracts. Neither owner
     defines the finer port units, frames or freshness labels in this view.
@@ -682,6 +682,27 @@ class _MechanismIndex:
             raise MechanismGraphError(f"composite {kind} binding references unknown port: {ref}")
         return port
 
+
+def _binding_graph_facts(
+    binding_id: str, graph_id: str, graph_identity_digest: str,
+) -> tuple[DeclarationKey, ContentPin]:
+    """Map the existing graph identity claim into common reference facts.
+
+    The authored graph's v1 schema identifies its existing code-point finite
+    JSON/SHA-256 content identity; neither its pin nor its unversioned logical
+    key establishes native admission or resolves an implementation.
+    """
+    if not isinstance(binding_id, str) or not binding_id.strip():
+        raise MechanismGraphError("mechanism.binding_id_required")
+    if not isinstance(graph_id, str) or not graph_id.strip():
+        raise MechanismGraphError("mechanism.binding_graph_id_required")
+    if not isinstance(graph_identity_digest, str) or len(graph_identity_digest) != 64 or any(
+        character not in "0123456789abcdef" for character in graph_identity_digest
+    ):
+        raise MechanismGraphError("mechanism.binding_graph_digest_invalid")
+    return DeclarationKey("mechanism.graph", graph_id), ContentPin(SCHEMA_VERSION, graph_identity_digest)
+
+
 @dataclass(frozen=True)
 class MechanismBindingReference:
     """Immutable authoring reference to a mechanism graph and parameter set.
@@ -703,14 +724,7 @@ class MechanismBindingReference:
     identity_digest: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.binding_id, str) or not self.binding_id.strip():
-            raise MechanismGraphError("mechanism.binding_id_required")
-        if not isinstance(self.graph_id, str) or not self.graph_id.strip():
-            raise MechanismGraphError("mechanism.binding_graph_id_required")
-        if not isinstance(self.graph_identity_digest, str) or len(self.graph_identity_digest) != 64 or any(
-            character not in "0123456789abcdef" for character in self.graph_identity_digest
-        ):
-            raise MechanismGraphError("mechanism.binding_graph_digest_invalid")
+        graph_key, graph_pin = _binding_graph_facts(self.binding_id, self.graph_id, self.graph_identity_digest)
         try:
             parameters = json.loads(self.parameter_overrides_json)
         except (TypeError, json.JSONDecodeError) as error:
@@ -724,8 +738,8 @@ class MechanismBindingReference:
             raise MechanismGraphError("mechanism.binding_parameter_digest_mismatch")
         identity_payload = {
             "binding_id": self.binding_id,
-            "graph_id": self.graph_id,
-            "graph_identity_digest": self.graph_identity_digest,
+            "graph_id": graph_key.local_id,
+            "graph_identity_digest": graph_pin.digest,
             "parameter_overrides_sha256": self.parameter_overrides_sha256,
         }
         if self.identity_digest != _digest(identity_payload):
@@ -767,16 +781,19 @@ class MechanismBindingReference:
             normalized[node_id] = node_values
         parameter_json = encode_codepoint_finite_json_bytes(normalized).decode("utf-8")
         parameter_digest = raw_sha256(parameter_json.encode("utf-8"))
+        # The graph is already an explicit input, so adapt its logical and
+        # content identities directly, not by creating a self-binding registry.
+        graph_key, graph_pin = _binding_graph_facts(binding_id, graph.graph_id, graph.identity_digest)
         identity_payload = {
             "binding_id": binding_id,
-            "graph_id": graph.graph_id,
-            "graph_identity_digest": graph.identity_digest,
+            "graph_id": graph_key.local_id,
+            "graph_identity_digest": graph_pin.digest,
             "parameter_overrides_sha256": parameter_digest,
         }
         return cls(
             binding_id=binding_id,
-            graph_id=graph.graph_id,
-            graph_identity_digest=graph.identity_digest,
+            graph_id=graph_key.local_id,
+            graph_identity_digest=graph_pin.digest,
             parameter_overrides_json=parameter_json,
             parameter_overrides_sha256=parameter_digest,
             identity_digest=_digest(identity_payload),
@@ -1254,7 +1271,7 @@ def project_stage_manifest_qualification(
     closed on any validation diagnostic and never lowers authored nodes into a
     native scheduler or provider request. A caller reusing prior qualification
     evidence can pin its manifest_registry_digest to reject a stale snapshot.
-    This digest covers the selected binding snapshots, not the Cordis lock or
+    This digest covers the selected binding snapshots, not the Runtime catalog lock or
     a native canonicalization/version authority.
     """
 

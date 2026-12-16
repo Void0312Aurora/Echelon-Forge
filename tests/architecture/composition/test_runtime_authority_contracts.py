@@ -288,6 +288,31 @@ def test_current_nested_plan_shape_rejects_wrong_types_before_join(field, invali
     validate_authority_envelope(envelope)
 
 
+def test_manifest_owner_rejections_preserve_production_and_qualification_error_boundaries() -> None:
+  from python.runtime_contracts import authority
+
+  assert not hasattr(authority, "validate_resolved_manifest")
+  current = json.loads(_fixture("default_resolved_execution_plan.v1.json")["authority_envelope_json"])
+  legacy = json.loads(_fixture("authority_resolved_composition_plan.v1.json")["envelope_json"])
+  expected = "resolved_plan has unknown or missing fields"
+  del current["payload"]["resolved_manifest"]["provider_construction_order"]
+  del legacy["payload"]["resolved_plan"]["provider_construction_order"]
+  with pytest.raises(AuthorityContractError) as production_rejection:
+    validate_authority_envelope(current)
+  assert str(production_rejection.value) == f"resolved_manifest rejected: {expected}"
+  with pytest.raises(AuthorityContractError) as legacy_rejection:
+    validate_qualification_envelope(legacy)
+  assert str(legacy_rejection.value) == expected
+  with pytest.raises(AuthorityContractError) as adapter_rejection:
+    adapt_current_resolved_manifest(
+      legacy["payload"]["resolved_plan"],
+      source_request=_source_request(),
+      source_requested_manifest=_legacy_resolved()["manifest"],
+      plan_id="plan-1",
+    )
+  assert str(adapter_rejection.value) == expected
+
+
 def test_illegal_envelope_and_payload_kind_types_fail_closed() -> None:
   with pytest.raises(AuthorityContractError, match="envelope must be an object"):
     validate_authority_envelope(None)

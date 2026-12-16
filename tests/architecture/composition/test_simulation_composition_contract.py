@@ -665,3 +665,123 @@ def test_manifest_evidence_boolean_fields_do_not_accept_integers(flag):
   value = _read_json(REQUESTED)
   value["evidence_policy"][flag] = 1
   assert any(row.code == "composition.invalid_evidence_policy" for row in contract.validate_manifest(value))
+
+
+@pytest.mark.parametrize(("collection", "id_field", "field", "legacy_code"), [
+  ("providers", "provider_id", "required_services", "composition.missing_service_binding"),
+  ("providers", "provider_id", "after_provider_ids", "composition.unknown_provider"),
+  ("system_contributions", "contribution_id", "required_services", "composition.missing_service_binding"),
+  ("system_contributions", "contribution_id", "after", "composition.unknown_system_dependency"),
+  ("system_contributions", "contribution_id", "before", "composition.unknown_system_dependency"),
+])
+def test_malformed_scalar_reference_preserves_v1_issue_aggregation(collection, id_field, field, legacy_code) -> None:
+  candidate = _read_json(REQUESTED)
+  owner_id = candidate[collection][0][id_field]
+  candidate[collection][0][field] = "xyx"
+  expected = [contract.ValidationIssue("composition.invalid_json_type", f"$.{collection}[0].{field}", "expected array")]
+  expected += [contract.ValidationIssue(legacy_code, f"$.{collection}[{owner_id}].{field}", ch) for ch in ("x", "y")]
+  if collection == "providers" and field == "required_services":
+    expected.append(contract.ValidationIssue("composition.unknown_service", "$.service_bindings[0].service_key", "consumer does not require service"))
+  # Historical v1 rejects the scalar shape but reports its iterable occurrence
+  # facts as well. The shared binding graph must never admit the scalar input.
+  assert contract.validate_manifest(candidate) == sorted(expected)
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == tuple(sorted(expected))
+
+
+@pytest.mark.parametrize(("pointer", "value"), [
+  ("/providers/0/plugin_id", []),
+  ("/component_contributions/0/plugin_id", {}),
+  ("/providers/0/required_services", None),
+  ("/providers/0/after_provider_ids", 7),
+  ("/system_contributions/0/after", [None, 7, {}]),
+  ("/system_contributions/0/before", False),
+  ("/service_bindings/0/consumer_kind", []),
+])
+def test_unhashable_or_noniterable_reference_preserves_v1_malformed_aggregate(pointer, value) -> None:
+  candidate = _read_json(REQUESTED)
+  candidate["composition_id"] = ""  # compound invalid input: prior aggregate owns visibility
+  parent, field = _pointer_parent(candidate, pointer)
+  parent[field] = value
+  expected = contract.ValidationIssue("composition.invalid_json_type", "$", "malformed manifest shape or value")
+  assert contract.validate_manifest(candidate) == [expected]
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == (expected,)
+
+
+def test_non_ascii_nested_object_key_preserves_containing_owner_path() -> None:
+  candidate = _read_json(REQUESTED)
+  candidate["plugins"][0]["configuration"] = {"nested": {"with.dot.é": 1}}
+  assert contract.validate_manifest(candidate) == [contract.ValidationIssue(
+    "composition.invalid_json_type", "$.plugins[0].configuration.nested",
+    "v1 native admission accepts ASCII object keys only",
+  )]
+
+
+@pytest.mark.parametrize(("collection", "id_field", "missing_field"), [
+  ("plugins", "plugin_id", "artifact"),
+  ("providers", "provider_id", "configuration"),
+  ("component_contributions", "component_id", "registration_id"),
+  ("system_contributions", "contribution_id", "registration_factory_id"),
+])
+def test_declaration_duplicate_diagnostic_uses_filtered_owner_ordinal(collection, id_field, missing_field) -> None:
+  candidate = _read_json(REQUESTED)
+  original = deepcopy(candidate[collection][0])
+  previous_count = len(candidate[collection])
+  incomplete = deepcopy(original)
+  del incomplete[missing_field]
+  candidate[collection].insert(0, incomplete)
+  candidate[collection].append(original)
+  assert contract.validate_manifest(candidate) == [
+    contract.ValidationIssue("composition.duplicate_id", f"$.{collection}[{previous_count}]", f"duplicate value {original[id_field]!r} after Unicode NFC normalization"),
+    contract.ValidationIssue("composition.missing_field", f"$.{collection}[0].{missing_field}", "field is required"),
+  ]
+
+
+def test_invalid_duplicate_provider_keeps_offered_service_diagnostic_without_authorizing_it() -> None:
+  candidate = _read_json(REQUESTED)
+  original = deepcopy(candidate["providers"][0])
+  original["offered_services"] = []
+  ordinal = len(candidate["providers"])
+  candidate["providers"].append(original)
+  expected = [
+    contract.ValidationIssue("composition.duplicate_id", f"$.providers[{ordinal}]", f"duplicate value {original['provider_id']!r} after Unicode NFC normalization"),
+    contract.ValidationIssue("composition.invalid_json_type", f"$.providers[{ordinal}].offered_services", "expected at least 1 entries"),
+    contract.ValidationIssue("composition.service_not_offered", "$.service_bindings[21].provider_id", "simulation.acoustic.model"),
+  ]
+  assert contract.validate_manifest(candidate) == expected
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == tuple(expected)
+
+
+@pytest.mark.parametrize("value", [None, False, 0, "", "\x00"])
+def test_backend_join_preserves_existing_unknown_provider_diagnostic(value) -> None:
+  candidate = _read_json(REQUESTED)
+  candidate["backend_request"]["provider_id"] = value
+  expected = contract.ValidationIssue("composition.unknown_provider", "$.backend_request.provider_id", str(value))
+  assert contract.validate_manifest(candidate) == [expected]
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == (expected,)
+
+
+@pytest.mark.parametrize(("field", "mutation", "message"), [
+  ("provider_construction_order", "reverse", "does not match the owner-derived order"),
+  ("system_registration_order", "unknown", "does not match the owner-derived order"),
+  ("provider_construction_order", "duplicate", "must be duplicate-free"),
+])
+def test_resolved_artifact_validator_belongs_to_manifest_owner(field, mutation, message) -> None:
+  resolved = _read_json(RESOLVED)
+  contract.validate_resolved_manifest(resolved)
+  if mutation == "reverse":
+    resolved[field].reverse()
+  elif mutation == "unknown":
+    resolved[field][0] = "unknown.contribution"
+  else:
+    resolved[field].append(resolved[field][0])
+  resolved["resolved_manifest_sha256"] = contract.canonical_sha256({key: value for key, value in resolved.items() if key != "resolved_manifest_sha256"})
+  with pytest.raises(contract.ResolvedManifestError, match=message):
+    contract.validate_resolved_manifest(resolved)

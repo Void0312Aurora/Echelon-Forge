@@ -15,7 +15,6 @@ from python.composition.declarations import (
   ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
 )
 from python.composition.references import ExplicitReference, RequiredSlots, bind_references
-from python.runtime_contracts.authority import AuthorityContractError, validate_resolved_manifest
 
 from python.simulation.composition import projection
 from python.simulation.composition import manifest as low_level
@@ -421,8 +420,8 @@ def build_profile_projection(
   # resolver's canonical dependency order or validate its schema and digest.
   # Require the recomputed artifact before emitting those rows as executable.
   try:
-    validate_resolved_manifest(resolved_manifest)
-  except AuthorityContractError as error:
+    low_level.validate_resolved_manifest(resolved_manifest)
+  except low_level.ResolvedManifestError as error:
     raise ContractError([ValidationIssue(
       "profile.manifest_mismatch", "$.manifest", str(error),
     )]) from error

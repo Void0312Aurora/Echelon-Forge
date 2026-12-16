@@ -98,6 +98,7 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
         ):
             assert importlib.util.find_spec(retired_module) is None, retired_module
         assert not hasattr(authority, "adapt_current_resolved_manifest")
+        assert not hasattr(authority, "validate_resolved_manifest")
         assert not hasattr(run_receipt, "build_run_receipt")
 
     parse = package.parse_runtime_package_json

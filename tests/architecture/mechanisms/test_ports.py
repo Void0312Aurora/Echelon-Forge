@@ -89,6 +89,72 @@ def test_entity_binding_shares_graph_but_isolates_parameter_sets_and_identity() 
         )
 
 
+def _example_binding_graph():
+    return compile_mechanism_graph(
+        "example.graph",
+        {"node": MechanismSpec(
+            "example.mechanism", "2", outputs=(PortSpec("record", "ExampleRecord.v1"),),
+            parameters={"gain": 0.5, "enabled": True},
+        )},
+        (),
+    )
+
+
+def test_binding_graph_input_projects_common_key_and_profile_pin_without_wire_change(monkeypatch):
+    import python.mechanisms.ports as ports
+    from python.composition.declarations import ContentPin, DeclarationKey
+
+    graph = _example_binding_graph()
+    actual = ports._binding_graph_facts
+    observed = []
+
+    def capture(*args):
+        facts = actual(*args)
+        observed.append(facts)
+        return facts
+
+    monkeypatch.setattr(ports, "_binding_graph_facts", capture)
+    binding = MechanismBindingReference.from_graph("example.binding", graph, {"node": {"gain": 2}})
+    expected = (
+        DeclarationKey("mechanism.graph", "example.graph"),
+        ContentPin("echelon_forge.mechanism_ports.v1", graph.identity_digest),
+    )
+    # The explicit input boundary projects the supplied graph before the
+    # independent wire-DTO constructor checks its own identity fields.
+    assert observed == [expected, expected]
+    # Captured from the preceding candidate, before the common-facts mapping.
+    assert binding.as_dict() == {
+        "binding_id": "example.binding",
+        "graph_id": "example.graph",
+        "graph_identity_digest": "f6448df400f0ca488d3ecc41596c62c4d4dd453f9a48cf54669d69c952d2b57f",
+        "parameter_overrides_json": '{"node":{"gain":2}}',
+        "parameter_overrides_sha256": "fe358bc0b249c28da0ad38228e35501a487581417e6eeb7f4a16ccf17882090e",
+        "identity_digest": "82dc7db90fe12b64af3eced984694c5be607de5edc074f19f39843db70629dbf",
+    }
+    assert MechanismBindingReference(**binding.as_dict()) == binding
+
+
+@pytest.mark.parametrize(("changes", "diagnostic"), [
+    ({"graph_id": " "}, "binding_graph_id_required"),
+    ({"graph_id": None}, "binding_graph_id_required"),
+    ({"identity_digest": "A" * 64}, "binding_graph_digest_invalid"),
+    ({"identity_digest": "bad"}, "binding_graph_digest_invalid"),
+    ({"identity_digest": None}, "binding_graph_digest_invalid"),
+])
+def test_binding_graph_input_keeps_owner_identity_errors(changes, diagnostic):
+    graph = _example_binding_graph()
+    with pytest.raises(MechanismGraphError, match=f"^mechanism\\.{diagnostic}$"):
+        MechanismBindingReference.from_graph("example.binding", replace(graph, **changes))
+
+
+def test_binding_graph_mapping_preserves_override_error_before_identity_error():
+    graph = replace(_example_binding_graph(), graph_id="")
+    with pytest.raises(MechanismGraphError, match="^mechanism\\.binding_node_unknown:missing$"):
+        MechanismBindingReference.from_graph("example.binding", graph, {"missing": {"gain": 2}})
+    with pytest.raises(MechanismGraphError, match="^mechanism\\.binding_id_required$"):
+        MechanismBindingReference.from_graph("", graph)
+
+
 def test_valid_graph_is_deterministic_and_recursive_composition_preserves_external_ports() -> None:
     graph = compile_mechanism_graph(
         "perception",

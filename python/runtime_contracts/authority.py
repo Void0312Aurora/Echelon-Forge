@@ -32,12 +32,7 @@ from python.runtime_contracts.contract_scalars import (
   is_sha256,
   is_sorted_unique,
 )
-from python.simulation.composition.manifest import (
-  RESOLVER_CONTRACT_VERSION,
-  RESOLVED_SCHEMA_VERSION,
-  canonical_sha256 as manifest_canonical_sha256,
-  resolve_manifest,
-)
+from python.simulation.composition import manifest as _manifest_owner
 
 
 CANONICALIZATION = CANONICAL_JSON_V2
@@ -87,13 +82,6 @@ def _require_set_array(value: Any, field: str, *, object_key: str | None = None)
       raise AuthorityContractError(f"{field} must be sorted and duplicate-free by {object_key}")
 
 
-def _require_sequence_array(value: Any, field: str) -> None:
-  if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
-    raise AuthorityContractError(f"{field} must contain non-empty strings")
-  if len(set(value)) != len(value):
-    raise AuthorityContractError(f"{field} must be duplicate-free")
-
-
 def _require_signatures(value: Any) -> None:
   if not isinstance(value, list):
     raise AuthorityContractError("signatures must be an array")
@@ -103,42 +91,6 @@ def _require_signatures(value: Any) -> None:
       raise AuthorityContractError(f"signatures[{index}] has an invalid typed context")
     for field in required:
       _require_string(item[field], f"signatures[{index}].{field}")
-
-
-def validate_resolved_manifest(value: Any) -> None:
-  if not isinstance(value, dict):
-    raise AuthorityContractError("resolved_plan must be an object")
-  expected = {"schema_version", "resolver_contract_version", "requested_manifest_sha256", "provider_construction_order", "system_registration_order", "manifest", "resolved_manifest_sha256"}
-  if not is_exact_object(value, expected):
-    raise AuthorityContractError("resolved_plan has unknown or missing fields")
-  if value["schema_version"] != RESOLVED_SCHEMA_VERSION:
-    raise AuthorityContractError("resolved_plan schema version mismatch")
-  for field in ("resolver_contract_version", "requested_manifest_sha256", "resolved_manifest_sha256"):
-    _require_string(value[field], f"resolved_plan.{field}")
-  _require_sha256(value["requested_manifest_sha256"], "resolved_plan.requested_manifest_sha256")
-  if value["resolver_contract_version"] != RESOLVER_CONTRACT_VERSION:
-    raise AuthorityContractError("resolved_plan resolver contract version mismatch")
-  _require_sha256(value["resolved_manifest_sha256"], "resolved_plan.resolved_manifest_sha256")
-  for field in ("provider_construction_order", "system_registration_order"):
-    _require_sequence_array(value[field], f"resolved_plan.{field}")
-  if not isinstance(value["manifest"], dict):
-    raise AuthorityContractError("resolved_plan.manifest is not a valid current manifest")
-  # An untrusted producer can re-seal any order or requested identity. The
-  # manifest owner, not the submitted digest, decides both dependency orders.
-  try:
-    expected = resolve_manifest(value["manifest"])
-  except (TypeError, ValueError) as error:
-    raise AuthorityContractError("resolved_plan.manifest is not a valid current manifest") from error
-  body = {key: nested for key, nested in value.items() if key != "resolved_manifest_sha256"}
-  if manifest_canonical_sha256(body) != value["resolved_manifest_sha256"]:
-    raise AuthorityContractError("resolved_plan digest mismatch")
-  if value["requested_manifest_sha256"] != expected["requested_manifest_sha256"]:
-    raise AuthorityContractError("resolved_plan requested manifest digest mismatch")
-  for field in ("provider_construction_order", "system_registration_order"):
-    if value[field] != expected[field]:
-      raise AuthorityContractError(f"resolved_plan {field} does not match the owner-derived order")
-  if value["resolved_manifest_sha256"] != expected["resolved_manifest_sha256"]:
-    raise AuthorityContractError("resolved_plan does not match the owner-derived canonical artifact")
 
 
 def _validate_payload_fields(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -208,7 +160,7 @@ def validate_authority_payload(kind: str, payload: Mapping[str, Any]) -> dict[st
     if not isinstance(resolved, dict) or not resolved.get("manifest"):
       raise AuthorityContractError("resolved_manifest is not a resolved composition artifact")
     try:
-      validate_resolved_manifest(resolved)
+      _manifest_owner.validate_resolved_manifest(resolved)
       manifest = resolved["manifest"]
       if manifest["composition_id"] != normalized["composition_id"] or manifest["requested_profile"] != normalized["requested_profile"]:
         raise AuthorityContractError("execution-plan composition/profile binding mismatch")

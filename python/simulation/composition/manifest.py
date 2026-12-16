@@ -445,7 +445,7 @@ def _validate_ascii_text(issues: list[ValidationIssue], value: Any, path: str) -
       _issue(
         issues,
         "composition.invalid_json_type",
-        location.path,
+        location.path.removesuffix(f".{location.value}") if location.is_key else location.path,
         "v1 native admission accepts ASCII object keys only"
         if location.is_key else "v1 native admission accepts ASCII text only",
       )
@@ -522,39 +522,63 @@ def _required_fields(
 
 
 def _declaration_key(kind: str, identifier: str) -> DeclarationKey:
-  # Runtime manifest references are explicitly unversioned. Version fields are
-  # domain payload, never guessed reference versions. The v1 owner diagnoses
-  # NFC-colliding identifiers even outside the admitted ASCII subset.
-  return DeclarationKey(f"runtime.{kind}", normalize_nfc(identifier))
+  # Runtime reference spelling is exact (valid identifiers are ASCII). NFC
+  # collisions among rejected spellings are an independent owner diagnostic.
+  return DeclarationKey(f"runtime.{kind}", identifier)
 
 
 def _register_declaration(
-  declarations: DeclarationIndex, issues: list[ValidationIssue], kind: str,
+  declarations: DeclarationIndex, authored_ids: list[str], kind: str,
   identifier: Any, ordinal: int, path: str,
-) -> None:
+) -> bool | None:
   if not isinstance(identifier, str):
-    return
+    return None
+  authored_ids.append(identifier)
   try:
     declarations.register(Declaration(_declaration_key(kind, identifier), kind, path, ordinal))
   except DeclarationError as error:
     if error.diagnostic.code != "kernel.declaration.duplicate":
       raise
-    _issue(
-      issues, "composition.duplicate_id", path,
-      f"duplicate value {identifier!r} after Unicode NFC normalization",
-    )
+    # The owner reports filtered declaration ordinals, including NFC-only
+    # collisions, below. Duplicate declarations never replace the first row.
+    return False
+  return True
+
+
+def _diagnose_declaration_collisions(
+  issues: list[ValidationIssue], authored_ids: list[str], collection: str,
+) -> None:
+  for ordinal in duplicate_ordinals(authored_ids, key=normalize_nfc):
+    _issue(issues, "composition.duplicate_id", f"$.{collection}[{ordinal}]",
+           f"duplicate value {authored_ids[ordinal]!r} after Unicode NFC normalization")
+  authored_ids.clear()
 
 
 def _find_declaration(
   declarations: DeclarationIndex | FrozenDeclarations, kind: str, identifier: Any,
 ) -> Declaration | None:
+  # An unhashable JSON field historically failed aggregate manifest shape
+  # admission before its lookup diagnostic could be emitted, unlike a scalar
+  # wrong-type value. Preserve that owner diagnostic without another registry.
+  hash(identifier)
   return declarations.find(_declaration_key(kind, identifier)) if isinstance(identifier, str) else None
 
 
 def _strings(value: Any) -> list[str]:
-  # Shape/type diagnostics are emitted at the owning field before these facts
-  # are projected into common binding and graph inputs.
+  # Offered-service policy only examines string entries in actual arrays.
   return [entry for entry in value if isinstance(entry, str)] if isinstance(value, list) else []
+
+
+def _reference_items(value: Any) -> Iterable[Any]:
+  """Preserve v1 diagnostics on malformed fields after owner shape rejection.
+
+  Strings and object keys were historically visited as iterable occurrences;
+  non-iterable fields or unhashable occurrences trigger the aggregate malformed
+  value issue. This never admits a malformed array or changes successful inputs.
+  """
+  for item in value:
+    hash(item)
+    yield item
 
 
 @dataclass(frozen=True)
@@ -570,11 +594,19 @@ def _scope_can_supply(provider_scope: str, consumer_scope: str) -> bool:
   return SCOPE_ORDER.index(provider_scope) <= SCOPE_ORDER.index(consumer_scope)
 
 
-def _dependency_issues(report: DagReport, *, provider: bool) -> list[ValidationIssue]:
+def _dependency_issues(
+  report: DagReport, *, provider: bool, malformed_nodes: frozenset[str] = frozenset(),
+) -> list[ValidationIssue]:
   """Present common graph facts using the Runtime owner's diagnostic vocabulary."""
   path = "$.providers" if provider else "$.system_contributions"
   issues: list[ValidationIssue] = []
   for issue in report.issues:
+    # The graph's invalid-node facts about an already diagnosed malformed
+    # identifier were not separately exposed by v1. Unexpected common graph
+    # failures on well-formed identities still reject rather than publishing
+    # a partial order.
+    if issue.code in {"kernel.graph.invalid_node", "kernel.graph.unknown_endpoint"} and issue.subject in malformed_nodes:
+      continue
     if issue.code == "kernel.graph.cycle":
       code = (
         "composition.provider_dependency_cycle"
@@ -681,6 +713,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
       _issue(issues, "composition.invalid_json_type", f"$.{field}", "expected array")
 
   declarations = DeclarationIndex()
+  authored_ids: list[str] = []
   for index, plugin in enumerate(plugins):
     path = f"$.plugins[{index}]"
     if not _required_fields(issues, plugin, path, plugin_fields):
@@ -688,7 +721,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     _validate_identifier(issues, plugin["plugin_id"], f"{path}.plugin_id")
     _validate_identifier(issues, plugin["implementation_id"], f"{path}.implementation_id")
     _validate_identifier(issues, plugin["plugin_version"], f"{path}.plugin_version", version=True)
-    _register_declaration(declarations, issues, "plugin", plugin["plugin_id"], index, path)
+    _register_declaration(declarations, authored_ids, "plugin", plugin["plugin_id"], index, path)
     if not isinstance(plugin["composition_contract_range"], str) or not plugin[
       "composition_contract_range"
     ]:
@@ -738,7 +771,9 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     except ValueError as exc:
       _issue(issues, "composition.noncanonical_number", f"{path}.configuration", str(exc))
 
+  _diagnose_declaration_collisions(issues, authored_ids, "plugins")
   provider_edges: list[DependencyEdge] = []
+  duplicate_provider_rows: list[int] = []
   for index, provider in enumerate(providers):
     path = f"$.providers[{index}]"
     if not _required_fields(issues, provider, path, provider_fields):
@@ -749,7 +784,8 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     _validate_identifier(
       issues, provider["implementation_version"], f"{path}.implementation_version", version=True
     )
-    _register_declaration(declarations, issues, "provider", provider_id, index, path)
+    if _register_declaration(declarations, authored_ids, "provider", provider_id, index, path) is False:
+      duplicate_provider_rows.append(index)
     if _find_declaration(declarations, "plugin", provider["plugin_id"]) is None:
       _issue(issues, "composition.unknown_plugin", f"{path}.plugin_id", provider["plugin_id"])
     if provider["scope"] not in SCOPE_ORDER:
@@ -787,6 +823,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     except ValueError as exc:
       _issue(issues, "composition.noncanonical_number", f"{path}.configuration", str(exc))
 
+  _diagnose_declaration_collisions(issues, authored_ids, "providers")
   for index, component in enumerate(components):
     path = f"$.component_contributions[{index}]"
     if not _required_fields(issues, component, path, component_fields):
@@ -794,10 +831,11 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     if not isinstance(component["component_id"], str) or not component["component_id"]:
       _issue(issues, "composition.invalid_json_type", f"{path}.component_id", "expected string")
     else:
-      _register_declaration(declarations, issues, "component", component["component_id"], index, path)
+      _register_declaration(declarations, authored_ids, "component", component["component_id"], index, path)
     if _find_declaration(declarations, "plugin", component["plugin_id"]) is None:
       _issue(issues, "composition.unknown_plugin", f"{path}.plugin_id", component["plugin_id"])
     _validate_identifier(issues, component["registration_id"], f"{path}.registration_id")
+  _diagnose_declaration_collisions(issues, authored_ids, "component_contributions")
   for index, system in enumerate(systems):
     path = f"$.system_contributions[{index}]"
     if not _required_fields(issues, system, path, system_fields):
@@ -805,7 +843,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     system_id = system["contribution_id"]
     _validate_identifier(issues, system_id, f"{path}.contribution_id")
     _validate_identifier(issues, system["registration_factory_id"], f"{path}.registration_factory_id")
-    _register_declaration(declarations, issues, "system", system_id, index, path)
+    _register_declaration(declarations, authored_ids, "system", system_id, index, path)
     if _find_declaration(declarations, "plugin", system["plugin_id"]) is None:
       _issue(issues, "composition.unknown_plugin", f"{path}.plugin_id", system["plugin_id"])
     if system["domain"] not in {"common", "air", "naval", "ground", "cross_domain", "diagnostics"}:
@@ -825,20 +863,38 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
       if _find_declaration(declarations, "component", component_id) is None:
         _issue(issues, "composition.unknown_component", f"{path}.required_components", component_id)
 
+  _diagnose_declaration_collisions(issues, authored_ids, "system_contributions")
   frozen = declarations.snapshot()
   consumers = tuple(row for row in frozen.records if row.kind in ("provider", "system"))
   def payload(record: Declaration) -> dict[str, Any]:
     return (providers if record.kind == "provider" else systems)[record.payload_index]
+
+  def offered_service_facts(record: Declaration) -> list[str]:
+    # A duplicate provider already rejects the manifest. The legacy owner
+    # diagnosed offered services using its last authored duplicate row, while
+    # retaining the first declaration's payload for scope/required services.
+    # Preserve those diagnostics on the failed path without creating a second
+    # successful provider lookup or storing alternate payloads in the index.
+    for ordinal in reversed(duplicate_provider_rows):
+      if providers[ordinal]["provider_id"] == record.key.local_id:
+        return _strings(providers[ordinal]["offered_services"])
+    return _strings(payload(record)["offered_services"])
 
   def required_path(record: Declaration) -> str:
     collection = "providers" if record.kind == "provider" else "system_contributions"
     field = "provider_id" if record.kind == "provider" else "contribution_id"
     return f"$.{collection}[{payload(record)[field]}].required_services"
 
-  requirements = tuple(
-    RequiredSlots(record.key, tuple(_strings(payload(record)["required_services"])))
-    for record in consumers
-  )
+  requirements = []
+  for record in consumers:
+    slots = []
+    for service in _reference_items(payload(record)["required_services"]):
+      if isinstance(service, str):
+        slots.append(service)
+      else:
+        # A non-string service key cannot populate an explicit v1 binding.
+        _issue(issues, "composition.missing_service_binding", required_path(record), service)
+    requirements.append(RequiredSlots(record.key, tuple(slots)))
   references: list[ExplicitReference] = []
   reference_rows: list[tuple[str, dict[str, Any]]] = []
   for index, binding in enumerate(bindings):
@@ -854,6 +910,11 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     if not isinstance(service_key, str) or not service_key:
       _issue(issues, "composition.invalid_json_type", f"{path}.service_key", "expected string")
       continue
+    # The historical aggregate failure for unhashable key fields is a v1
+    # diagnostic choice, not a common binder requirement.
+    hash(consumer_kind)
+    hash(consumer_id)
+    hash(provider_id)
     known_kind = consumer_kind in ("provider", "system")
     if not known_kind:
       _issue(issues, "composition.invalid_json_type", f"{path}.consumer_kind", consumer_kind)
@@ -882,7 +943,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
         _issue(issues, "composition.unknown_service", f"{path}.service_key", "consumer does not require service")
       elif code == "kernel.binding.duplicate_slot":
         record = frozen.find(issue.consumer)
-        if record is not None and issue.slot in _strings(payload(record)["required_services"]):
+        if record is not None and issue.slot in _reference_items(payload(record)["required_services"]):
           _issue(issues, "composition.ambiguous_service_binding", required_path(record), issue.slot)
       else:
         raise RuntimeError(f"unexpected Runtime binding issue: {code}")
@@ -909,7 +970,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
       for ordinal, ref in enumerate(references)
     )
   for (path, binding), consumer, provider in endpoints:
-    if provider is not None and binding["service_key"] not in _strings(payload(provider)["offered_services"]):
+    if provider is not None and binding["service_key"] not in offered_service_facts(provider):
       _issue(issues, "composition.service_not_offered", f"{path}.provider_id", binding["service_key"])
     if consumer is not None and provider is not None and consumer.kind == "provider":
       provider_scope = payload(provider)["scope"]
@@ -936,7 +997,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
     conflict_code = "composition.provider_conflict" if provider else "composition.system_conflict"
     fields = (after,) if provider else (after, "before")
     for field in fields:
-      for dependency in _strings(row[field]):
+      for dependency in _reference_items(row[field]):
         target = _find_declaration(frozen, kind, dependency)
         if target is None:
           _issue(issues, unknown_code, f"{path}.{field}", dependency)
@@ -945,7 +1006,7 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
           _issue(issues, cycle_code, f"{path}.{field}", row[id_field])
         source, dependent = (record, target) if field == "before" else (target, record)
         edges.append(DependencyEdge(source.key.local_id, dependent.key.local_id))
-    for conflict in _strings(row["conflicts"]):
+    for conflict in _reference_items(row["conflicts"]):
       if _find_declaration(frozen, kind, conflict) is not None:
         _issue(issues, conflict_code, f"{path}.conflicts", conflict)
 
@@ -955,18 +1016,22 @@ def _analyze_manifest_impl(manifest: Any) -> _ManifestAnalysis:
   system_graph = order_dependencies(
     [record.key.local_id for record in consumers if record.kind == "system"], system_edges,
   )
-  issues.extend(_dependency_issues(provider_graph, provider=True))
-  issues.extend(_dependency_issues(system_graph, provider=False))
+  def malformed_nodes(kind: str) -> frozenset[str]:
+    return frozenset(record.key.local_id for record in consumers if record.kind == kind
+                     and (not record.key.local_id or "\0" in record.key.local_id
+                          or any(0xD800 <= ord(char) <= 0xDFFF for char in record.key.local_id)))
+
+  issues.extend(_dependency_issues(provider_graph, provider=True, malformed_nodes=malformed_nodes("provider")))
+  issues.extend(_dependency_issues(system_graph, provider=False, malformed_nodes=malformed_nodes("system")))
 
   backend_fields = set(properties["backend_request"]["required"])
   if _required_fields(issues, manifest["backend_request"], "$.backend_request", backend_fields):
     backend = manifest["backend_request"]
     _validate_identifier(issues, backend["backend_profile_id"], "$.backend_request.backend_profile_id")
     backend_provider = _find_declaration(frozen, "provider", backend["provider_id"])
-    _validate_identifier(issues, backend["provider_id"], "$.backend_request.provider_id")
     if backend_provider is None:
       _issue(issues, "composition.unknown_provider", "$.backend_request.provider_id", backend["provider_id"])
-    elif BACKEND_SERVICE_KEY not in _strings(payload(backend_provider)["offered_services"]):
+    elif BACKEND_SERVICE_KEY not in offered_service_facts(backend_provider):
       _issue(
         issues,
         "composition.backend_provider_mismatch",
@@ -1085,6 +1150,59 @@ def resolve_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     **resolved_payload,
     "resolved_manifest_sha256": canonical_sha256(resolved_payload),
   }
+
+
+class ResolvedManifestError(ValueError):
+  """A supplied resolved artifact is not the exact Runtime v1 owner product."""
+
+
+def validate_resolved_manifest(value: Any) -> None:
+  """Admit an externally supplied resolved artifact by owner recomputation.
+
+  This is the low-level manifest's v1 validation, not Authority envelope
+  admission. Profile, package and Authority independently retain their own
+  additional joins and error vocabulary.
+  """
+  if not isinstance(value, dict):
+    raise ResolvedManifestError("resolved_plan must be an object")
+  fields = set(resolved_schema()["required"])
+  if not inspect_closed_object(value, fields).exact:
+    raise ResolvedManifestError("resolved_plan has unknown or missing fields")
+  if value["schema_version"] != RESOLVED_SCHEMA_VERSION:
+    raise ResolvedManifestError("resolved_plan schema version mismatch")
+  for field in ("resolver_contract_version", "requested_manifest_sha256", "resolved_manifest_sha256"):
+    if not isinstance(value[field], str) or not value[field]:
+      raise ResolvedManifestError(f"resolved_plan.{field} must be a non-empty string")
+  if HEX64_RE.fullmatch(value["requested_manifest_sha256"]) is None:
+    raise ResolvedManifestError("resolved_plan.requested_manifest_sha256 must be lowercase SHA-256 hex")
+  if value["resolver_contract_version"] != RESOLVER_CONTRACT_VERSION:
+    raise ResolvedManifestError("resolved_plan resolver contract version mismatch")
+  if HEX64_RE.fullmatch(value["resolved_manifest_sha256"]) is None:
+    raise ResolvedManifestError("resolved_plan.resolved_manifest_sha256 must be lowercase SHA-256 hex")
+  for field in ("provider_construction_order", "system_registration_order"):
+    order = value[field]
+    if not isinstance(order, list) or any(not isinstance(item, str) or not item for item in order):
+      raise ResolvedManifestError(f"resolved_plan.{field} must contain non-empty strings")
+    if duplicate_ordinals(order):
+      raise ResolvedManifestError(f"resolved_plan.{field} must be duplicate-free")
+  if not isinstance(value["manifest"], dict):
+    raise ResolvedManifestError("resolved_plan.manifest is not a valid current manifest")
+  # An identity seal cannot prove that the producer used the correct
+  # declarations or deterministic dependency order. Recompute at the owner.
+  try:
+    expected = resolve_manifest(value["manifest"])
+  except (TypeError, ValueError) as error:
+    raise ResolvedManifestError("resolved_plan.manifest is not a valid current manifest") from error
+  body = {key: nested for key, nested in value.items() if key != "resolved_manifest_sha256"}
+  if canonical_sha256(body) != value["resolved_manifest_sha256"]:
+    raise ResolvedManifestError("resolved_plan digest mismatch")
+  if value["requested_manifest_sha256"] != expected["requested_manifest_sha256"]:
+    raise ResolvedManifestError("resolved_plan requested manifest digest mismatch")
+  for field in ("provider_construction_order", "system_registration_order"):
+    if value[field] != expected[field]:
+      raise ResolvedManifestError(f"resolved_plan {field} does not match the owner-derived order")
+  if value["resolved_manifest_sha256"] != expected["resolved_manifest_sha256"]:
+    raise ResolvedManifestError("resolved_plan does not match the owner-derived canonical artifact")
 
 
 # Runtime manifest service policy is independent of the engine structural rows.

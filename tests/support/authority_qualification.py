@@ -19,13 +19,21 @@ from python.runtime_contracts.authority import (
   _validate_authority_envelope,
   _validate_payload_fields,
   validate_authority_payload,
-  validate_resolved_manifest,
 )
+from python.simulation.composition import manifest as _manifest_owner
 from python.simulation.composition.manifest import (
   RESOLVED_SCHEMA_VERSION,
   canonical_sha256 as manifest_canonical_sha256,
 )
 from python.simulation.composition.projection import validate_request
+
+
+def _require_resolved_manifest(value: Any) -> None:
+  """Translate the manifest owner's rejection at the legacy qualification boundary."""
+  try:
+    _manifest_owner.validate_resolved_manifest(value)
+  except _manifest_owner.ResolvedManifestError as exc:
+    raise AuthorityContractError(str(exc)) from exc
 
 
 def validate_qualification_payload(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -42,7 +50,7 @@ def validate_qualification_payload(kind: str, payload: Mapping[str, Any]) -> dic
   _require_sha256(normalized["source_request_manifest_binding_sha256"], "source_request_manifest_binding_sha256")
   if normalized["source_artifact_schema_version"] != RESOLVED_SCHEMA_VERSION:
     raise AuthorityContractError("source artifact schema version mismatch")
-  validate_resolved_manifest(normalized["resolved_plan"])
+  _require_resolved_manifest(normalized["resolved_plan"])
   if normalized["source_requested_manifest_sha256"] != normalized["resolved_plan"]["requested_manifest_sha256"]:
     raise AuthorityContractError("source requested-manifest digest mismatch")
   expected_binding = hashlib.sha256(
@@ -83,7 +91,7 @@ def adapt_current_resolved_manifest(
   if request_issues:
     raise AuthorityContractError("source request is not a valid admitted request")
   candidate = dict(resolved_manifest)
-  validate_resolved_manifest(candidate)
+  _require_resolved_manifest(candidate)
   requested_manifest_digest = manifest_canonical_sha256(dict(source_requested_manifest))
   if requested_manifest_digest != candidate["requested_manifest_sha256"]:
     raise AuthorityContractError("source requested manifest does not match resolved artifact")

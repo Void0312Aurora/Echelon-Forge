@@ -19,7 +19,6 @@ import unicodedata
 
 from python.composition.byte_facts import matches_raw_bytes, raw_sha256
 from python.composition.values import thaw_json_value
-from python.runtime_contracts.authority import AuthorityContractError, validate_resolved_manifest
 from python.simulation.composition import manifest, package, plan, projection
 from python.simulation.composition.contract_shapes import object_schema
 
@@ -177,8 +176,8 @@ def _admit_runtime_package_artifacts(
 
     resolved = artifacts["resolved_manifest"]
     try:
-        validate_resolved_manifest(resolved)
-    except AuthorityContractError as error:
+        manifest.validate_resolved_manifest(resolved)
+    except manifest.ResolvedManifestError as error:
         raise ValueError(f"resolved manifest does not match the owner-derived fixture: {error}") from error
     expected_resolved = manifest.resolve_manifest(requested)
     if manifest.canonical_json_bytes(resolved) != manifest.canonical_json_bytes(expected_resolved):
