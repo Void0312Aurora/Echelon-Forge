@@ -155,6 +155,28 @@ def test_binding_graph_mapping_preserves_override_error_before_identity_error():
         MechanismBindingReference.from_graph("", graph)
 
 
+@pytest.mark.parametrize("field", ["binding_id", "graph_id", "identity_digest"])
+@pytest.mark.parametrize(("value", "error", "message"), [
+    (object(), TypeError, "not JSON serializable"),
+    (float("nan"), ValueError, "Out of range float values"),
+])
+def test_binding_graph_mapping_preserves_raw_encoding_diagnostic_precedence(field, value, error, message):
+    graph = _example_binding_graph()
+    binding_id = "example.binding"
+    if field == "binding_id":
+        binding_id = value
+    else:
+        graph = replace(graph, **{field: value})
+    with pytest.raises(error, match=message):
+        MechanismBindingReference.from_graph(binding_id, graph)
+
+
+def test_binding_graph_mapping_preserves_surrogate_encoding_diagnostic_precedence():
+    graph = replace(_example_binding_graph(), identity_digest="\ud800")
+    with pytest.raises(UnicodeEncodeError, match="surrogates not allowed"):
+        MechanismBindingReference.from_graph("example.binding", graph)
+
+
 def test_valid_graph_is_deterministic_and_recursive_composition_preserves_external_ports() -> None:
     graph = compile_mechanism_graph(
         "perception",

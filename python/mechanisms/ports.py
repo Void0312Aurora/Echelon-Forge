@@ -783,13 +783,23 @@ class MechanismBindingReference:
         parameter_digest = raw_sha256(parameter_json.encode("utf-8"))
         # The graph is already an explicit input, so adapt its logical and
         # content identities directly, not by creating a self-binding registry.
-        graph_key, graph_pin = _binding_graph_facts(binding_id, graph.graph_id, graph.identity_digest)
         identity_payload = {
             "binding_id": binding_id,
-            "graph_id": graph_key.local_id,
-            "graph_identity_digest": graph_pin.digest,
+            "graph_id": graph.graph_id,
+            "graph_identity_digest": graph.identity_digest,
             "parameter_overrides_sha256": parameter_digest,
         }
+        try:
+            graph_key, graph_pin = _binding_graph_facts(binding_id, graph.graph_id, graph.identity_digest)
+        except MechanismGraphError:
+            # Before the DTO's identity checks, this authoring boundary
+            # historically encoded the raw claim. Preserve its diagnostic
+            # precedence for non-JSON, nonfinite or non-UTF-8 values. Never
+            # publish the result of encoding an invalid claim.
+            _digest(identity_payload)
+            raise
+        identity_payload["graph_id"] = graph_key.local_id
+        identity_payload["graph_identity_digest"] = graph_pin.digest
         return cls(
             binding_id=binding_id,
             graph_id=graph_key.local_id,
