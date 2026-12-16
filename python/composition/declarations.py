@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Mapping, TypeVar
+from typing import Callable, Iterable, Mapping, TypeVar
 
 from .diagnostics import Diagnostic
 
@@ -89,6 +89,18 @@ class DeclarationError(ValueError):
         super().__init__(f"{diagnostic.code}@{diagnostic.path}: {diagnostic.detail}")
 
 
+class DeclarationUnionConflict(DeclarationError):
+    """An explicit owned-union cannot coalesce these two source declarations."""
+
+    def __init__(self, previous: Declaration, attempted: Declaration):
+        self.previous = previous
+        self.attempted = attempted
+        super().__init__(Diagnostic(
+            "kernel.declaration.union_conflict", "$.declaration.key", _key_label(attempted.key),
+            f"incompatible declarations by {previous.owner_ref} and {attempted.owner_ref}",
+        ))
+
+
 def _duplicate(record: Declaration, previous: Declaration) -> DeclarationError:
     return DeclarationError(Diagnostic(
         "kernel.declaration.duplicate", "$.declaration.key", _key_label(record.key),
@@ -137,3 +149,36 @@ class DeclarationIndex:
 
     def snapshot(self) -> FrozenDeclarations:
         return FrozenDeclarations(self.records)
+
+
+def union_owned_declarations(
+    sources: Iterable[FrozenDeclarations],
+    *,
+    payloads_equivalent: Callable[[int, int], bool],
+) -> tuple[tuple[Declaration, ...], ...]:
+    """Group explicit equal-owner declarations from internally unique sources.
+
+    Groups and records retain first-key and source order, respectively. The
+    owner supplies synchronous equivalence of its separately held payloads;
+    equal pins alone are insufficient. No arbitrary payload or comparison
+    callable is retained, and strict registration still rejects all duplicates.
+    """
+    groups: dict[DeclarationKey, list[Declaration]] = {}
+    for source in sources:
+        if not isinstance(source, FrozenDeclarations):
+            raise TypeError("owned union requires internally unique declaration snapshots")
+        for record in source.records:
+            group = groups.get(record.key)
+            if group is None:
+                groups[record.key] = [record]
+                continue
+            previous = group[-1]
+            if (
+                previous.kind != record.kind
+                or previous.owner_ref != record.owner_ref
+                or previous.content_pin != record.content_pin
+                or not payloads_equivalent(previous.payload_index, record.payload_index)
+            ):
+                raise DeclarationUnionConflict(previous, record)
+            group.append(record)
+    return tuple(tuple(group) for group in groups.values())

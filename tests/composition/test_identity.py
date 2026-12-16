@@ -462,7 +462,7 @@ def test_experiment_keeps_literal_digest_prefix_and_domain_errors() -> None:
 
 
 def test_authority_adapter_retains_owner_class_and_parser_duplicate_constant_context() -> None:
-    from tools.maintenance.runtime_authority_contracts import (
+    from python.runtime_contracts.authority_identity import (
         AuthorityContractError,
         canonical_json_bytes,
         parse_canonical_json_bytes,
@@ -486,7 +486,7 @@ def test_authority_adapter_retains_owner_class_and_parser_duplicate_constant_con
 
 @pytest.mark.parametrize("raw,category", PARSE_CASES)
 def test_authority_parser_has_independent_literal_acceptance_and_rejection(raw, category) -> None:
-    from tools.maintenance.runtime_authority_contracts import AuthorityContractError, parse_canonical_json_bytes
+    from python.runtime_contracts.authority_identity import AuthorityContractError, parse_canonical_json_bytes
 
     if category == "ok":
         assert type(parse_canonical_json_bytes(raw)) is dict
@@ -558,3 +558,49 @@ assert canonical_bytes({'':(True,None,7)}) == b'{"":[true,null,7]}'
 """
     result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(ROOT)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("value", [
+    {"\U00010000": -0.0, "\ue000": 1.0, "empty": "", "nested": [42, True, None]},
+    {"text": "é中", "exponent": 1e-7, "n": 9007199254740992},
+])
+def test_distinct_python_number_profiles_preserve_legacy_bytes(value):
+    from python.composition.identity import (
+        encode_ascii_escaped_python_json_v1_bytes,
+        encode_codepoint_finite_json_bytes,
+    )
+    assert encode_codepoint_finite_json_bytes(value) == json.dumps(
+        value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+    assert encode_ascii_escaped_python_json_v1_bytes(value) == json.dumps(
+        value, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def test_finite_profile_does_not_reseal_nonfinite_value():
+    from python.composition.identity import encode_codepoint_finite_json_bytes
+    with pytest.raises(ValueError):
+        encode_codepoint_finite_json_bytes({"invalid": float("inf")})
+
+
+def test_runtime_v1_nfc_int64_profile_is_distinct_and_detached():
+    from python.composition.identity import canonical_v1_bytes, normalize_v1_value
+    value = {"z": [-(2**63), 2**63 - 1], "e\u0301": "e\u0301", "a": True}
+    expected = '{"a":true,"z":[-9223372036854775808,9223372036854775807],"é":"é"}'.encode("utf-8")
+    assert canonical_v1_bytes(value) == expected
+    detached = normalize_v1_value(value)
+    value["z"][0] = 0
+    assert detached["z"][0] == -(2**63)
+    with pytest.raises(ValueError, match="signed 64-bit"):
+        canonical_v1_bytes(2**63)
+    with pytest.raises(ValueError, match="floating-point"):
+        canonical_v1_bytes(1.0)
+    with pytest.raises(ValueError, match="NFC object-key collision"):
+        canonical_v1_bytes({"e\u0301": 1, "é": 2})
+    assert canonical_v1_bytes({"\ue000": 1, "\U00010000": 2}) == '{"\ue000":1,"\U00010000":2}'.encode("utf-8")
+
+
+def test_duplicate_decoded_json_keys_rejected():
+    from python.composition.identity import reject_duplicate_json_pairs
+    with pytest.raises(ValueError, match="duplicate decoded object key"):
+        json.loads(r'{"x": 1, "\u0078": 2}', object_pairs_hook=reject_duplicate_json_pairs)
