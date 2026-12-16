@@ -22,18 +22,25 @@ remain controlling. All 132 responsibility families, 260 question resolutions,
 remain in scope. K0–K3 are not reopened. Keep #558 open until its actual migration
 acceptance; a pushed branch or passing focused suite is not that acceptance.
 
-**Checkpoint: 2026-12-16.** The four completed implementation slices below are
-present on this branch above integrated main
-`96a252556e6db67901a4f6d8064106a18ee96bef`. They are not represented as merged
-mainline work or whole-K4 acceptance. The **18 work units** below record the reviewable
-planning split: **16 implementation/consumer units and two closure units**.
-Five K4 units have prior local implementation evidence, but independent scope
-and adversarial review reopened K4; none of those summary checkboxes is an
-acceptance gate. The frozen ledger and its amended acceptance plan control.
-They are not a mandated number of commits or PRs. Combine adjacent units
-when that keeps a caller/retirement cutover atomic; do not drop their obligations.
+**Checkpoint: 2026-12-16 — implementation candidate under formal review.**
+The four foundation slices and the selected K4 implementation are present in
+[the draft stack #565–#571](https://github.com/Void0312Aurora/Echelon-Forge/pull/571).
+The integrated K3 baseline is main `96a252556e6db67901a4f6d8064106a18ee96bef`;
+the exact five-commit prerequisite `4c671f1` (87 files) needs its own
+[formal integration review](https://github.com/Void0312Aurora/Echelon-Forge/pull/565#issuecomment-7771028179).
+The previously reopened findings were reconciled at `b6337d7` for **local K4
+scope only**, and the original stack implementation `f41bf4d` has that exact
+Git tree. [The final stack review](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7771017602)
+accepted the implementation candidate for qualification, not K4 closure.
 
-## Previously landed foundation (under K4 scope re-verification)
+The **18 work units** below (16 implementation/consumer units and two closure
+units) are a planning split, not a mandated number of commits or PRs.
+Unchecked K4 boxes now mean formal integration/qualification remains open, not
+that the observed implementation is absent or that the old findings necessarily
+remain unfixed. The frozen ledger and amended acceptance plan control; do not
+credit K5–K7 or proceed to K5 before formal K4 acceptance.
+
+## Prerequisite foundation (implementation present; integration review pending)
 
 - [ ] **Shared value snapshots and metadata traversal.** One private walk behind
   the existing JSON and Tasking container policies in
@@ -102,7 +109,32 @@ is test-only. The [native production Authority test](../../../src/tests/test_run
 and [separate qualification test](../../../src/tests/test_runtime_authority_contract.cpp)
 do not grant additional admission.
 
-### Prior K4 local delivery evidence (not closure)
+### Current K4 local qualification (not formal closure)
+
+The [immutable separate review evidence record](https://github.com/Void0312Aurora/Echelon-Forge/tree/80e0be4c2141c8a4e333d9017ec1d89ae0c6e089) publishes the
+132 family, 260 question and 56 retained-mechanics dispositions, supplemental
+reader obligation, exact test identity/outcome inventory, reopened finding
+remediation, old producer retirement and explicit later gate crosswalk. It
+anchors the actual local executions and artifacts to `b6337d7` and its original
+stack tree, not to the subsequent documentation-only review update.
+
+- Local Linux: full configured native 309 build actions, 14 main and four
+  distinct owner CTest passes, 543 aggregate doctest cases and three separate
+  child-probe cases. Actual affected owner selections, independent native
+  handoff/source comparisons, installed production wheel and extracted sdist
+  source checks are in that record; overlapping counts are not additive.
+- Formal review still requires the prerequisite review, examination of the
+  frozen evidence and applicable final-tree cross-platform qualification.
+  The previously skipped draft workflows are not passes. At this checkpoint
+  no successful hosted Linux/Windows result is established for the final stack.
+- The 14 absent optional pilot-module cases are not passed, the bounded forced
+  reimport nanobind diagnostic remains recorded, and local RECORD-verified
+  dependency provisioning is not fresh hosted dependency resolution or the
+  pinned CI toolchain. Explicit maintainer disposition is required; no exception
+  is inferred. Full extracted-sdist build/install and the K5–K7 obligations
+  remain open. Keep #558 open.
+
+### Prior K4 local delivery evidence (historical, superseded for current scope)
 
 The reconstructed source at `ccbc7c7` was verified locally against actual
 branch baseline `4c671f1`. The following evidence records that revision's selected checks, not current
@@ -127,16 +159,14 @@ The K4 completion judgment is withdrawn; the old checkpoint remains evidence.
   native import, owned branch/checkpoint, installed Runtime owner products,
   evidence, receipt and original InputLock file/digest readback passed.
 
-Windows CI, remote stack review and maintainer acceptance remain open. The
-separate frozen-reader, sdist, K6/K7 and other responsibility-family obligations
-are not waived. Keep #558 open. Complete the frozen K4-specific responsibilities, actual caller retirement and
-independent verification before claiming the K4 gate closed. Explicit K4–K6
-overlap duties remain binding at their selected endpoints; do not infer their
-closure from a K4 summary. Then execute K5's two normal-consumer endpoints.
+That historical checkpoint was superseded by the local reconciliation above.
+The separate formal review and qualification gates remain open. Explicit
+K4–K6 overlap duties remain binding at their selected endpoints; do not infer
+their closure from a K4 summary.
 
 ## Implementation and consumer TODO — 16 planning units
 
-### Runtime contracts and producer — K4 reopened for frozen-scope acceptance
+### Runtime contracts and producer — implementation candidate; formal K4 gate open
 
 - [ ] **Runtime Python semantic-contract ownership**.
   Move the importable manifest/request/catalog-lock/profile/closed-plan/evidence/
@@ -287,10 +317,11 @@ closure from a K4 summary. Then execute K5's two normal-consumer endpoints.
 
 ## Execution order and per-unit done rule
 
-Start with **Runtime Python semantic-contract ownership**, then close the named
-InputLock/RunReceipt profiles and engine metadata needed by the neutral producer.
-Transfer all producer duties before Cordis production removal. Experiment and
-Scenario are separate normal-consumer units over the already landed common layer.
+The current implementation candidate includes **Runtime Python semantic-contract
+ownership**, the named InputLock/RunReceipt profiles and engine metadata, neutral
+producer cutover and Cordis production removal. Finish prerequisite review and
+formal K4 qualification before moving to the two normal consumers. Experiment
+and Scenario are separate normal-consumer units over the common layer.
 The World/Environment/reader units retain their own owner dependencies; they are
 not automatically postponed until every producer task finishes. K6 and K7 close
 the completed implementation, not replace implementation evidence.
@@ -302,7 +333,7 @@ before/after test node identities/outcomes and artifact bytes, not only pass cou
 Update this document and its companion only with observed completion. These are
 execution criteria from the existing scope, not new architecture approval gates.
 
-## Verification checkpoint and open baseline debt
+## Historical fourth-slice verification and open baseline debt
 
 The following are **recorded local results for the fourth-slice source**, not new
 CI results for the pushed documentation commit or proof of full K4 completion.

@@ -18,12 +18,19 @@ Owner: `architecture/composition`
 继续有效。132 个责任族、260 项问题决议、56 项保留机制处置及 supplemental 持久化 reader
 责任仍全部适用；不重开 K0–K3。分支推送、局部测试通过不等于迁移验收，#558 继续开放。
 
-**检查点：2026-12-16。** 下列四个实施切片已存在于当前分支，基于已集成 main
-`96a252556e6db67901a4f6d8064106a18ee96bef`；不宣称已合入主线或整个 K4 已验收。
-下列 **18 个工作单元＝16 个实施／消费者单元＋2 个闭合单元** 中，五个 K4 实施单元有此前的本地实装证据。独立范围与对抗审阅后，K4 已重开；汇总勾选并非验收门禁，冻结账本与修订验收计划才是依据。这是便于独立审阅的拆分，
-不是强制 commit／PR 数量；相邻单元可合并以保证 caller 与退役切换原子完成，责任项仍保留。
+**检查点：2026-12-16——实施候选进入正式审阅。** 四个基础实施切片和选定 K4 实装已存在于
+[Draft stack #565–#571](https://github.com/Void0312Aurora/Echelon-Forge/pull/571)。已集成 K3 基线为
+main `96a252556e6db67901a4f6d8064106a18ee96bef`；前置 `4c671f1` 的五个提交（87 个文件）
+仍需[独立正式集成审阅](https://github.com/Void0312Aurora/Echelon-Forge/pull/565#issuecomment-7771028179)。
+此前重开问题已在 `b6337d7` 按 **K4 本地适用范围**完成证据对账，原 stack 实装 `f41bf4d`
+具有完全相同的 Git tree。[最终层审阅](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7771017602)
+仅接受实施候选进入资格验证，不代表 K4 正式闭合。
 
-## 当前分支既有基础实装（K4 范围复核中）
+下列 **18 个工作单元＝16 个实施／消费者单元＋2 个闭合单元** 是规划拆分，不是强制 commit／PR 数量。
+K4 未勾选表示正式集成／资格验证仍开放，不等于已观测的实装不存在或旧问题必然未修复。
+冻结账本及修订验收计划控制范围；不提前计入 K5–K7，正式 K4 验收前不进入 K5。
+
+## 前置基础实装（已存在；集成审阅待完成）
 
 - [ ] **共享值快照与元数据遍历。**
   [values.py](../../../python/composition/values.py) 用一个私有遍历承载原 JSON、Tasking
@@ -82,7 +89,22 @@ Experiment 的 [InputLock owner](../../../python/experiment/resolved_input_lock.
 与[独立 qualification 测试](../../../src/tests/test_runtime_authority_contract.cpp)
 不授予额外准入。
 
-### 此前的 K4 本地交付证据（非闭合）
+### 当前 K4 本地资格证据（非正式闭合）
+
+[独立、不可变的审阅证据记录](https://github.com/Void0312Aurora/Echelon-Forge/tree/80e0be4c2141c8a4e333d9017ec1d89ae0c6e089) 提供 132 个责任族、260 项问题、56 项保留机制、
+supplemental reader、实际测试身份及结果、重开问题修复、旧 producer 退役及后续门禁的逐项对账。
+它将实际本地执行与产物锚定到 `b6337d7` 及原 stack tree，而非后续仅修改审阅状态的文档提交。
+
+- 本地 Linux：完整 configured native 309 项构建动作、14 项主 CTest 与四项独立 owner CTest 通过，
+  聚合 doctest 543 项及独立 child probe 三项。实际受影响 owner 选集、独立 native handoff／源码对照、
+  生产 wheel 安装与 extracted sdist 源码检查均有该记录；重叠选集不相加。
+- 正式审阅仍须完成前置层集成审阅、冻结证据审查和适用的最终树跨平台资格验证。此前 draft workflow
+  被跳过，不计作通过；本检查点尚无最终 stack 成功的托管 Linux／Windows 结果。
+- 14 项缺失可选 pilot 模块测试不计通过；有界强制重复导入的 nanobind 诊断保留；本地 RECORD 验证的
+  依赖准备不等于托管网络重新解析或 CI 固定工具链。须维护者明确处置，不推定例外。完整 extracted-sdist
+  编译安装、K5–K7 义务仍开放，#558 保持开放。
+
+### 此前的 K4 本地交付证据（历史；当前范围以上述对账为准）
 
 以实际分支基线 `4c671f1` 对重建源码 `ccbc7c7` 进行了本地验证。以下是该版本的
 选定检查证据，不代表当前 K4 闭合。独立审阅发现 Runtime 通用绑定／索引机制尚未完整迁移，
@@ -100,12 +122,12 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 - `ccbc7c7` 的真实 Linux CPython 3.12 生产 wheel：隔离直接原生导入、owned branch/checkpoint、
   安装后 Runtime owner 产物、evidence、receipt 与原 InputLock 文件/摘要读回通过。
 
-Windows CI、远端 stack 审核及维护者验收仍待完成；独立 frozen-reader、sdist、K6/K7 与其他
-责任族义务不豁免。保持 #558 开放。先依据冻结范围闭合 K4 专属责任、实际 caller 退役及独立验证；K4–K6 重叠责任仍按既定端点约束，不因 K4 汇总判断而闭合。随后执行 K5 的两个正常消费者端点。
+该历史检查点由上述本地对账取代；正式审阅及资格验证仍开放。K4–K6 重叠责任仍按既定端点约束，
+不因 K4 汇总判断而闭合。
 
 ## 实施与消费者 TODO——16 个规划单元
 
-### Runtime 合同与 producer——K4 重开冻结范围验收
+### Runtime 合同与 producer——实施候选已存在；正式 K4 门禁开放
 
 - [ ] **Runtime Python 语义合同所有权。**
   将 manifest/request/catalog-lock/profile/closed-plan/evidence/Authority 的可导入 owner
@@ -224,9 +246,9 @@ Windows CI、远端 stack 审核及维护者验收仍待完成；独立 frozen-r
 
 ## 顺序与每片完成规则
 
-下一片先做 **Runtime Python 语义合同所有权**，随后完成 producer 所需的命名 InputLock/
-RunReceipt profile 与 engine metadata；全部 producer 职责转移后再删 Cordis 生产链。
-Experiment、Scenario 是已落地共同层上的两个独立正常消费者。World/Environment/reader
+当前实施候选已包含 **Runtime Python 语义合同所有权**、命名 InputLock/RunReceipt profile 与
+engine metadata、中立 producer 切换和 Cordis 生产链退役。正式前置层审阅与 K4 资格验证后再进入
+两个正常消费者；Experiment、Scenario 是共同层上的两个独立正常消费者。World/Environment/reader
 单元按各自 owner 依赖推进，不自动排到全部 producer 工作之后；K6、K7 收口已完成实施，
 不替代实施证据。
 
@@ -235,7 +257,7 @@ Experiment、Scenario 是已落地共同层上的两个独立正常消费者。W
 bytes，不只比 passed 数。只有实际闭合才同步勾选英文与中文配套；这些是既有范围的执行
 标准，不新增架构审批门。
 
-## 验证检查点与开放基线债务
+## 历史第四片验证与开放基线债务
 
 以下是 **第四片源码已记录的本地执行**，不是本次文档提交的新 CI，也不是全 K4 完成证据。
 此前专用 build/environment 已在留存证据后清理；未来 native 执行重建必要实物，命令见
