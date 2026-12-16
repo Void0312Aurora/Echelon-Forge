@@ -9,10 +9,12 @@ commands, the repository fixture tree, or a standalone producer CLI.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.abc
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import zipfile
 
 
@@ -31,7 +33,15 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
     sys.meta_path.insert(0, _NoOptionalRuntimeImports())
 
     import python as installed_package
-    from python.experiment.resolved_input_lock import validate_run_receipt_document
+    from python.experiment.definition import (
+        ConfigComposition, EvaluationProtocol, Experiment, ExperimentRegistry, ScenarioRef, SeedSpec,
+    )
+    from python.experiment.input_lock_artifacts import (
+        load_resolved_input_lock_artifacts, write_resolved_input_lock_artifacts,
+    )
+    from python.experiment.resolved_input_lock import (
+        build_resolved_input_lock, load_resolved_input_lock_path, validate_run_receipt_document,
+    )
     from python.runtime_contracts import authority, authority_identity, run_receipt
     from python.simulation.composition import (
         evidence, manifest, package, package_provenance, plan, producer, profile,
@@ -149,6 +159,35 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
     receipt = json.loads(vector["canonical_envelope_json"])
     assert run_receipt.validate_run_receipt(receipt) == receipt
     assert validate_run_receipt_document(receipt) == receipt
+    # Compare the real installed writer and both reader roles to measured
+    # persisted bytes from the original branch, not another new-code oracle.
+    registry = ExperimentRegistry()
+    registry.register_config_base("installed_readback", {
+        "n_envs": 1, "metadata": {
+            "unicode": "e\u0301", "number": -0.0, "nested": {"\U00010000": 1.0, "\ue000": 2},
+        },
+    })
+    registry.register_evaluation_protocol(EvaluationProtocol("smoke", "bounded smoke"))
+    experiment = Experiment(
+        "installed_readback", ScenarioRef("scenarios/test/test_free_fall.json"),
+        ConfigComposition("installed_readback"), SeedSpec((239,)), "smoke",
+    )
+    lock = build_resolved_input_lock(experiment, registry, provenance={"note": "输入锁"})
+    with TemporaryDirectory() as temp:
+        projection_path = Path(temp) / "projection.json"
+        payload_path = Path(temp) / "input-lock.json"
+        write_resolved_input_lock_artifacts(
+            lock, projection_path=projection_path, native_input_lock_path=payload_path,
+        )
+        assert lock.digest == "15ce646fd3c89b56b857cb32fefef6037e9166ab010b5cc144d04f0b471c0174"
+        assert hashlib.sha256(payload_path.read_bytes()).hexdigest() == lock.digest
+        assert hashlib.sha256(projection_path.read_bytes()).hexdigest() == (
+            "044216d1f13bb6066c27a8f59d9aa60cd401212aa470d7c16835cd87c69d77bc"
+        )
+        assert load_resolved_input_lock_path(projection_path) == lock
+        assert load_resolved_input_lock_artifacts(
+            projection_path=projection_path, native_input_lock_path=payload_path,
+        ) == lock
     if wheel is not None:
         for module in (
             authority, authority_identity, run_receipt, evidence, manifest, package, package_provenance,
@@ -158,7 +197,7 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
     assert not any(name.partition(".")[0] in {
         "tools", "ef_py", "numpy", "gymnasium", "jsonschema",
     } for name in sys.modules)
-    print("Runtime owner consumer validated packaged resources, seven owner products, evidence and receipt")
+    print("Runtime owner consumer validated packaged resources, seven owner products, evidence, receipt and InputLock readback")
 
 
 if __name__ == "__main__":

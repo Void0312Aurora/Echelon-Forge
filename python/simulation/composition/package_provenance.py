@@ -20,12 +20,17 @@ import unicodedata
 
 from python.composition.values import thaw_json_value
 from python.simulation.composition import manifest, package, profile, projection
+from python.simulation.composition.contract_shapes import object_schema
 
 
 PROVENANCE_SCHEMA_VERSION = "echelon_forge.runtime_package_provenance.v1"
 DIAGNOSTICS_SCHEMA_VERSION = "echelon_forge.runtime_package_diagnostics.v1"
 METADATA_SCHEMA_VERSION = "echelon_forge.runtime_package_producer_metadata.v1"
 PRODUCER_PACKAGE = "python.simulation.composition"
+PRODUCER = "python"
+READY_FOR_NATIVE_VALIDATION = "ready_for_native_validation"
+REQUEST_LOCK_VALIDATED = "validated"
+DIAGNOSTIC_SEVERITY = "info"
 
 # The finite maintained producer and generation closure. These paths identify
 # bytes supplied to this pure owner. The CLI reads the actual files; graph
@@ -87,15 +92,37 @@ def _source_hashes(source_inventory: Mapping[str, bytes]) -> dict[str, str]:
     }
 
 
+def _producer_field_values(
+    implementation: Any, version: Any, unicode_version: Any,
+    source_inventory: Any, dependency_lock: Any,
+) -> dict[str, Any]:
+    """The shared producer field declaration, for facts and their schema."""
+    return {
+        "python_implementation": implementation,
+        "python_version": version,
+        "unicode_database_version": unicode_version,
+        "source_inventory": source_inventory,
+        "dependency_lock": dependency_lock,
+    }
+
+
+def _artifact_field_values(request: Any, lock: Any, projection: Any) -> dict[str, Any]:
+    """Names of the three admitted runtime artifact identities and their schema."""
+    return {
+        "request_sha256": request,
+        "lock_sha256": lock,
+        "profile_projection_sha256": projection,
+    }
+
+
 def _producer_facts(source_inventory: Mapping[str, bytes]) -> dict[str, Any]:
     # Do not assume CPython or infer the Unicode database from a fixed version.
     return {
         "package_name": PRODUCER_PACKAGE,
-        "python_implementation": platform.python_implementation(),
-        "python_version": platform.python_version(),
-        "unicode_database_version": unicodedata.unidata_version,
-        "source_inventory": _source_hashes(source_inventory),
-        "dependency_lock": None,
+        **_producer_field_values(
+            platform.python_implementation(), platform.python_version(), unicodedata.unidata_version,
+            _source_hashes(source_inventory), None,
+        ),
     }
 
 
@@ -140,11 +167,17 @@ def _artifact_bindings(
         or profile.projection_identity(profile_projection) != profile_projection["projection_sha256"]
     ):
         raise ValueError("runtime package provenance artifacts are not identity-bound")
-    return {
-        "request_sha256": request_sha256,
-        "lock_sha256": catalog_lock["lock_sha256"],
-        "profile_projection_sha256": profile_projection["projection_sha256"],
-    }
+    return _artifact_field_values(
+        request_sha256, catalog_lock["lock_sha256"], profile_projection["projection_sha256"],
+    )
+
+
+def _closed_receipt(value: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+    # The schema's root declaration owns the exact field set. Semantic truth is
+    # still established by the independent package/artifact binding checks.
+    if value.keys() != schema["properties"].keys():
+        raise ValueError(f"{schema['$id']} emitted fields differ from its declaration")
+    return value
 
 
 def build_runtime_package_provenance(
@@ -182,11 +215,11 @@ def build_runtime_package_provenance(
         "hash_algorithm": manifest.HASH_ALGORITHM,
     }
     canonical = manifest.canonical_json_bytes(payload)
-    return {
+    return _closed_receipt({
         **payload,
         "canonical_json": canonical.decode("utf-8"),
         "provenance_sha256": hashlib.sha256(canonical).hexdigest(),
-    }
+    }, runtime_package_provenance_schema())
 
 
 def validate_runtime_package_provenance(
@@ -228,11 +261,11 @@ def build_runtime_package_diagnostics(
     )
 
     def event(code: str, subject_id: str) -> dict[str, str]:
-        return {"code": code, "severity": "info", "subject_id": subject_id}
+        return {"code": code, "severity": DIAGNOSTIC_SEVERITY, "subject_id": subject_id}
 
-    return {
+    return _closed_receipt({
         "schema_version": DIAGNOSTICS_SCHEMA_VERSION,
-        "status": "ready_for_native_validation",
+        "status": READY_FOR_NATIVE_VALIDATION,
         "package_id": provenance["package"]["package_id"],
         "package_version": provenance["package"]["package_version"],
         "events": [
@@ -246,10 +279,10 @@ def build_runtime_package_diagnostics(
         "summary": {
             "dependency_count": len(provenance["dependency_resolution"]["order"]),
             "overlay_count": len(provenance["configuration_overlays"]),
-            "request_lock_binding": "validated",
+            "request_lock_binding": REQUEST_LOCK_VALIDATED,
             "provenance_sha256": provenance["provenance_sha256"],
         },
-    }
+    }, runtime_package_diagnostics_schema())
 
 
 def build_producer_metadata(
@@ -270,14 +303,14 @@ def build_producer_metadata(
     facts = deepcopy(provenance["producer"])
     facts.pop("package_name")
     bundle = resolved_package["profile_bundle"]
-    return {
+    return _closed_receipt({
         "schema_version": METADATA_SCHEMA_VERSION,
-        "producer": "python",
+        "producer": PRODUCER,
         "package": PRODUCER_PACKAGE,
         **facts,
         "profile_id": provenance["profile"]["profile_id"],
         **deepcopy(provenance["runtime_artifacts"]),
-        "request_lock_binding": "validated",
+        "request_lock_binding": REQUEST_LOCK_VALIDATED,
         "runtime_package_id": provenance["package"]["package_id"],
         "runtime_package_version": provenance["package"]["package_version"],
         "runtime_package_descriptor_sha256": provenance["package"]["descriptor_sha256"],
@@ -289,11 +322,7 @@ def build_producer_metadata(
         "artifact_source": bundle["artifact_source"],
         "low_level_manifest_fixture": PurePosixPath(bundle["artifacts"]["requested_manifest"]["path"]).name,
         "resolved_manifest_fixture": PurePosixPath(bundle["artifacts"]["resolved_manifest"]["path"]).name,
-    }
-
-
-def _object(properties: dict[str, Any]) -> dict[str, Any]:
-    return {"type": "object", "additionalProperties": False, "properties": properties, "required": list(properties)}
+    }, runtime_package_producer_metadata_schema())
 
 
 def _schema(schema_id: str, properties: dict[str, Any]) -> dict[str, Any]:
@@ -305,7 +334,7 @@ def _schema(schema_id: str, properties: dict[str, Any]) -> dict[str, Any]:
             "semver": {"type": "string", "pattern": manifest.VERSION_RE.pattern},
             "sha256": {"type": "string", "pattern": manifest.HEX64_RE.pattern},
         },
-        **_object({"schema_version": {"const": schema_id}, **properties}),
+        **object_schema({"schema_version": {"const": schema_id}, **properties}),
     }
 
 
@@ -322,47 +351,45 @@ def _sha256() -> dict[str, str]:
 
 
 def _artifact_fields() -> dict[str, Any]:
-    return {field: _sha256() for field in ("request_sha256", "lock_sha256", "profile_projection_sha256")}
+    return _artifact_field_values(_sha256(), _sha256(), _sha256())
 
 
 def _producer_fields() -> dict[str, Any]:
-    return {
-        "python_implementation": _ascii(),
-        "python_version": _ascii(),
-        "unicode_database_version": _ascii(),
-        "source_inventory": _object({name: _sha256() for name in SOURCE_INVENTORY_PATHS}),
-        "dependency_lock": {"type": "null"},
-    }
+    return _producer_field_values(
+        _ascii(), _ascii(), _ascii(),
+        object_schema({name: _sha256() for name in SOURCE_INVENTORY_PATHS}),
+        {"type": "null"},
+    )
 
 
 def runtime_package_provenance_schema() -> dict[str, Any]:
     return _schema(PROVENANCE_SCHEMA_VERSION, {
-        "package": _object({
+        "package": object_schema({
             "package_id": _ascii(),
             "package_version": _semver(),
             "descriptor_sha256": _sha256(),
         }),
-        "profile": _object({
+        "profile": object_schema({
             "profile_id": _ascii(),
             "profile_version": _semver(),
             "definition_sha256": _sha256(),
             "bundle_sha256": _sha256(),
         }),
-        "dependency_resolution": _object({
+        "dependency_resolution": object_schema({
             "order": {"type": "array", "minItems": 1, "uniqueItems": True, "items": _ascii()},
             "graph_sha256": _sha256(),
         }),
         "configuration_overlays": {
             "type": "array",
-            "items": _object({
+            "items": object_schema({
                 "overlay_id": _ascii(),
                 "overlay_version": _semver(),
                 "precedence": {"type": "integer", "minimum": 0},
                 "sha256": _sha256(),
             }),
         },
-        "producer": _object({"package_name": {"const": PRODUCER_PACKAGE}, **_producer_fields()}),
-        "runtime_artifacts": _object(_artifact_fields()),
+        "producer": object_schema({"package_name": {"const": PRODUCER_PACKAGE}, **_producer_fields()}),
+        "runtime_artifacts": object_schema(_artifact_fields()),
         "canonicalization": {"const": manifest.CANONICALIZATION_ID},
         "hash_algorithm": {"const": manifest.HASH_ALGORITHM},
         "canonical_json": _ascii(),
@@ -372,23 +399,23 @@ def runtime_package_provenance_schema() -> dict[str, Any]:
 
 def runtime_package_diagnostics_schema() -> dict[str, Any]:
     return _schema(DIAGNOSTICS_SCHEMA_VERSION, {
-        "status": {"const": "ready_for_native_validation"},
+        "status": {"const": READY_FOR_NATIVE_VALIDATION},
         "package_id": _ascii(),
         "package_version": _semver(),
         "events": {
             "type": "array",
             "minItems": 1,
             "uniqueItems": True,
-            "items": _object({
+            "items": object_schema({
                 "code": _ascii(),
-                "severity": {"const": "info"},
+                "severity": {"const": DIAGNOSTIC_SEVERITY},
                 "subject_id": _ascii(),
             }),
         },
-        "summary": _object({
+        "summary": object_schema({
             "dependency_count": {"type": "integer", "minimum": 1},
             "overlay_count": {"type": "integer", "minimum": 0},
-            "request_lock_binding": {"const": "validated"},
+            "request_lock_binding": {"const": REQUEST_LOCK_VALIDATED},
             "provenance_sha256": _sha256(),
         }),
     })
@@ -396,12 +423,12 @@ def runtime_package_diagnostics_schema() -> dict[str, Any]:
 
 def runtime_package_producer_metadata_schema() -> dict[str, Any]:
     return _schema(METADATA_SCHEMA_VERSION, {
-        "producer": {"const": "python"},
+        "producer": {"const": PRODUCER},
         "package": {"const": PRODUCER_PACKAGE},
         **_producer_fields(),
         "profile_id": _ascii(),
         **_artifact_fields(),
-        "request_lock_binding": {"const": "validated"},
+        "request_lock_binding": {"const": REQUEST_LOCK_VALIDATED},
         "runtime_package_id": _ascii(),
         "runtime_package_version": _semver(),
         "runtime_package_descriptor_sha256": _sha256(),
@@ -410,7 +437,7 @@ def runtime_package_producer_metadata_schema() -> dict[str, Any]:
         "applied_configuration_overlays": {"type": "array", "uniqueItems": True, "items": _ascii()},
         "profile_definition_sha256": _sha256(),
         "profile_bundle_sha256": _sha256(),
-        "artifact_source": {"const": "repository_fixture_bundle"},
+        "artifact_source": {"const": package.ARTIFACT_SOURCE},
         "low_level_manifest_fixture": _ascii(),
         "resolved_manifest_fixture": _ascii(),
     })

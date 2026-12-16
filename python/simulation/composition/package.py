@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Set
 from typing import Any, Mapping
 
 from python.composition.declarations import (
@@ -56,13 +57,66 @@ BUNDLE_ARTIFACT_PATHS = {
 }
 
 
+def _ref(name: str) -> dict[str, str]:
+    return {"$ref": f"#/$defs/{name}"}
+
+
+# Closed-object field declarations are shared by admission and schema emission.
+# Their constraints describe the wire shape; Runtime policy below still decides
+# whether a structurally valid descriptor or overlay is admitted.
+_REQUIRES_SCHEMA = {"type": "array", "items": _ref("ascii"), "uniqueItems": True}
+_DEPENDENCY_FIELDS = freeze_json_value({
+    "dependency_id": _ref("ascii"), "kind": {"const": "repository_artifact"},
+    "path": _ref("relative_path"), "sha256": _ref("sha256"), "requires": _REQUIRES_SCHEMA,
+})
+_PROFILE_REFERENCE_FIELDS = freeze_json_value({
+    "profile_id": _ref("ascii"), "profile_version": _ref("semver"),
+    "definition_dependency_id": _ref("ascii"), "bundle_dependency_id": _ref("ascii"),
+})
+_OVERLAY_REFERENCE_FIELDS = freeze_json_value({
+    "overlay_id": _ref("ascii"), "path": _ref("relative_path"),
+    "sha256": _ref("sha256"), "required": {"const": True}, "requires": _REQUIRES_SCHEMA,
+})
+_PROVENANCE_POLICY_FIELDS = freeze_json_value({"require_artifact_hashes": {"const": True}})
+_DIAGNOSTICS_POLICY_FIELDS = freeze_json_value({
+    "schema_version": {"const": DIAGNOSTICS_SCHEMA_VERSION}, "redact_absolute_paths": {"const": True},
+})
+_PACKAGE_FIELDS = freeze_json_value({
+    "schema_version": {"const": PACKAGE_SCHEMA_VERSION}, "package_id": _ref("ascii"),
+    "package_version": _ref("semver"),
+    "profile": object_schema(thaw_json_value(_PROFILE_REFERENCE_FIELDS)),
+    "dependencies": {"type": "array", "items": _ref("dependency"), "minItems": 2, "maxItems": 2},
+    "overlays": {"type": "array", "items": object_schema(thaw_json_value(_OVERLAY_REFERENCE_FIELDS))},
+    "provenance_policy": object_schema(thaw_json_value(_PROVENANCE_POLICY_FIELDS)),
+    "diagnostics_policy": object_schema(thaw_json_value(_DIAGNOSTICS_POLICY_FIELDS)),
+})
+_TARGET_PROFILE_FIELDS = freeze_json_value({
+    "profile_id": string_schema(), "profile_version": string_schema(SEMVER_PATTERN, min_length=None),
+})
+_OVERLAY_FIELDS = freeze_json_value({
+    "schema_version": {"const": OVERLAY_SCHEMA_VERSION}, "overlay_id": string_schema(),
+    "overlay_version": string_schema(SEMVER_PATTERN, min_length=None),
+    "target_profile": object_schema(thaw_json_value(_TARGET_PROFILE_FIELDS)),
+    "precedence": {"type": "integer", "minimum": 0, "maximum": MAX_SAFE_INTEGER},
+    "configuration_patch": {
+        "type": "object", "minProperties": 1, "propertyNames": string_schema(),
+        "additionalProperties": {"oneOf": [
+            {"type": "boolean"},
+            {"type": "integer", "minimum": -MAX_SAFE_INTEGER, "maximum": MAX_SAFE_INTEGER},
+            {"type": "number", "not": {"type": "integer"}},
+            {"type": "string"},
+        ]},
+    },
+})
+
+
 def _object(value: Any, label: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError(f"{label} must be an object")
     return value
 
 
-def _exact_keys(value: Any, expected: set[str], label: str) -> Mapping[str, Any]:
+def _exact_keys(value: Any, expected: Set[str], label: str) -> Mapping[str, Any]:
     obj = _object(value, label)
     if not inspect_closed_object(dict(obj), expected).exact:
         raise ValueError(f"{label} has unsupported fields")
@@ -190,17 +244,12 @@ def _register_input(
 def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
     """Admit a descriptor and freeze its metadata, without loading any files."""
     label = "runtime package"
-    obj = _exact_keys(candidate, {
-        "schema_version", "package_id", "package_version", "profile", "dependencies",
-        "overlays", "provenance_policy", "diagnostics_policy",
-    }, label)
+    obj = _exact_keys(candidate, _PACKAGE_FIELDS.keys(), label)
     if obj["schema_version"] != PACKAGE_SCHEMA_VERSION:
         raise ValueError("runtime package schema version is unsupported")
     _ascii(obj["package_id"], f"{label}.package_id")
     _semver(obj["package_version"], f"{label}.package_version")
-    profile = _exact_keys(obj["profile"], {
-        "profile_id", "profile_version", "definition_dependency_id", "bundle_dependency_id",
-    }, f"{label}.profile")
+    profile = _exact_keys(obj["profile"], _PROFILE_REFERENCE_FIELDS.keys(), f"{label}.profile")
     for field in ("profile_id", "definition_dependency_id", "bundle_dependency_id"):
         _ascii(profile[field], f"{label}.profile.{field}")
     _semver(profile["profile_version"], f"{label}.profile.profile_version")
@@ -211,7 +260,7 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
     duplicate_error = f"{label} dependency node identities contains a duplicate"
     for index, item in enumerate(dependencies):
         dep_label = f"dependencies[{index}]"
-        dependency = _exact_keys(item, {"dependency_id", "kind", "path", "sha256", "requires"}, dep_label)
+        dependency = _exact_keys(item, _DEPENDENCY_FIELDS.keys(), dep_label)
         if dependency["kind"] != "repository_artifact":
             raise ValueError(f"{dep_label}.kind is unsupported")
         _ascii(dependency["dependency_id"], f"{dep_label}.dependency_id")
@@ -223,7 +272,7 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
     overlays = _array(obj["overlays"], f"{label}.overlays")
     for index, item in enumerate(overlays):
         ref_label = f"overlays[{index}]"
-        reference = _exact_keys(item, {"overlay_id", "path", "sha256", "required", "requires"}, ref_label)
+        reference = _exact_keys(item, _OVERLAY_REFERENCE_FIELDS.keys(), ref_label)
         _ascii(reference["overlay_id"], f"{ref_label}.overlay_id")
         _relative_path(reference["path"], f"{ref_label}.path")
         _sha256(reference["sha256"], f"{ref_label}.sha256")
@@ -232,10 +281,10 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
         _unique_ascii(reference["requires"], f"{ref_label}.requires")
         _register_input(declarations, reference["overlay_id"], "configuration_overlay",
                         ref_label, index, reference["sha256"], duplicate_error)
-    provenance = _exact_keys(obj["provenance_policy"], {"require_artifact_hashes"}, f"{label}.provenance_policy")
+    provenance = _exact_keys(obj["provenance_policy"], _PROVENANCE_POLICY_FIELDS.keys(), f"{label}.provenance_policy")
     if provenance["require_artifact_hashes"] is not True:
         raise ValueError("runtime package provenance policy must require artifact hashes")
-    diagnostics = _exact_keys(obj["diagnostics_policy"], {"schema_version", "redact_absolute_paths"}, f"{label}.diagnostics_policy")
+    diagnostics = _exact_keys(obj["diagnostics_policy"], _DIAGNOSTICS_POLICY_FIELDS.keys(), f"{label}.diagnostics_policy")
     if diagnostics["schema_version"] != DIAGNOSTICS_SCHEMA_VERSION or diagnostics["redact_absolute_paths"] is not True:
         raise ValueError("runtime package diagnostics policy is unsupported")
     required_ids = {profile["definition_dependency_id"], profile["bundle_dependency_id"]}
@@ -252,15 +301,12 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
 
 def define_configuration_overlay(candidate: Any) -> Mapping[str, Any]:
     label = "configuration overlay"
-    obj = _exact_keys(candidate, {
-        "schema_version", "overlay_id", "overlay_version", "target_profile",
-        "precedence", "configuration_patch",
-    }, label)
+    obj = _exact_keys(candidate, _OVERLAY_FIELDS.keys(), label)
     if obj["schema_version"] != OVERLAY_SCHEMA_VERSION:
         raise ValueError(f"{label} schema version is unsupported")
     _ascii(obj["overlay_id"], f"{label}.overlay_id")
     _semver(obj["overlay_version"], f"{label}.overlay_version")
-    target = _exact_keys(obj["target_profile"], {"profile_id", "profile_version"}, f"{label}.target_profile")
+    target = _exact_keys(obj["target_profile"], _TARGET_PROFILE_FIELDS.keys(), f"{label}.target_profile")
     _ascii(target["profile_id"], f"{label} target profile id")
     _semver(target["profile_version"], f"{label} target profile version")
     if not _safe_integer(obj["precedence"]) or obj["precedence"] < 0:
@@ -529,62 +575,23 @@ def validate_resolved_package(candidate: Any) -> None:
             raise ValueError("resolved runtime package overlay summary mismatch")
 
 
-def _ref(name: str) -> dict[str, str]:
-    return {"$ref": f"#/$defs/{name}"}
-
-
 def package_schema() -> dict[str, Any]:
     """Neutral descriptor schema, deliberately with no npm dependency alternative."""
-    requires = {"type": "array", "items": _ref("ascii"), "uniqueItems": True}
-    dependency = object_schema({
-        "dependency_id": _ref("ascii"), "kind": {"const": "repository_artifact"},
-        "path": _ref("relative_path"), "sha256": _ref("sha256"), "requires": requires,
-    })
     return {
         "$id": PACKAGE_SCHEMA_VERSION, "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$defs": {
-            "ascii": string_schema(), "dependency": dependency,
+            "ascii": string_schema(), "dependency": object_schema(thaw_json_value(_DEPENDENCY_FIELDS)),
             "relative_path": {"type": "string", "minLength": 1, "pattern": RELATIVE_PATH_PATTERN},
             "semver": string_schema(SEMVER_PATTERN, min_length=None), "sha256": {"type": "string", "pattern": SHA256_PATTERN},
         },
-        **object_schema({
-            "schema_version": {"const": PACKAGE_SCHEMA_VERSION}, "package_id": _ref("ascii"),
-            "package_version": _ref("semver"),
-            "profile": object_schema({
-                "profile_id": _ref("ascii"), "profile_version": _ref("semver"),
-                "definition_dependency_id": _ref("ascii"), "bundle_dependency_id": _ref("ascii"),
-            }),
-            "dependencies": {"type": "array", "items": _ref("dependency"), "minItems": 2, "maxItems": 2},
-            "overlays": {"type": "array", "items": object_schema({
-                "overlay_id": _ref("ascii"), "path": _ref("relative_path"),
-                "sha256": _ref("sha256"), "required": {"const": True}, "requires": requires,
-            })},
-            "provenance_policy": object_schema({"require_artifact_hashes": {"const": True}}),
-            "diagnostics_policy": object_schema({
-                "schema_version": {"const": DIAGNOSTICS_SCHEMA_VERSION}, "redact_absolute_paths": {"const": True},
-            }),
-        }),
+        **object_schema(thaw_json_value(_PACKAGE_FIELDS)),
     }
 
 
 def configuration_overlay_schema() -> dict[str, Any]:
     return {
         "$id": OVERLAY_SCHEMA_VERSION, "$schema": "https://json-schema.org/draft/2020-12/schema",
-        **object_schema({
-            "schema_version": {"const": OVERLAY_SCHEMA_VERSION}, "overlay_id": string_schema(),
-            "overlay_version": string_schema(SEMVER_PATTERN, min_length=None),
-            "target_profile": object_schema({"profile_id": string_schema(), "profile_version": string_schema(SEMVER_PATTERN, min_length=None)}),
-            "precedence": {"type": "integer", "minimum": 0, "maximum": MAX_SAFE_INTEGER},
-            "configuration_patch": {
-                "type": "object", "minProperties": 1, "propertyNames": string_schema(),
-                "additionalProperties": {"oneOf": [
-                    {"type": "boolean"},
-                    {"type": "integer", "minimum": -MAX_SAFE_INTEGER, "maximum": MAX_SAFE_INTEGER},
-                    {"type": "number", "not": {"type": "integer"}},
-                    {"type": "string"},
-                ]},
-            },
-        }),
+        **object_schema(thaw_json_value(_OVERLAY_FIELDS)),
     }
 
 
