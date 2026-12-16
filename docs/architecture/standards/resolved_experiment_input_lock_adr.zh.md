@@ -12,6 +12,12 @@ Last verified: `2026-12-03`
 
 **状态：** 可选的静态/资格验证投影；native composition 与 RunReceipt authority 仍是权威。
 
+当前资格验证构建器通过 Experiment 的
+[`resolve_experiment`](../../../python/experiment/definition.py) 计划取得已注册的 config base 和
+evaluation protocol。共享声明与引用绑定返回精确的 owner ordinal，由 owner 从冻结快照组合 config。
+未注册的资格验证 candidate 可在不注册定义的情况下解析。这只是静态输入投影，不创建 receipt，
+也不证明普通 matrix 执行。
+
 新增可选的 `ResolvedExperiment` 投影，只引用而不重算或替代现有 native composition identity、
 realized scheduler topology evidence、RunReceipt 和 ledger。区分 experiment intent、解析后的
 输入闭包、native admitted composition、run receipt 和 comparison profile。输入锁记录 scenario/
@@ -195,6 +201,15 @@ Triton、NumPy FFT、TensorBoard 与标准库 C 扩展从而在结束校验触�
   扁平 receipt 字段或 `receipt_world_bindings`（仅在旧适配器输入存在时经
   `_validate_native_receipt_projection` 交叉核验一致性）；全部 receipt 绑定、world 作用域与
   #251 outcome 单源存于 `completion_evidence`。
+Experiment 的 `load_resolved_input_lock_path` 只读取 canonical、未 join 的 v1
+projection，要求恰好七个字段（`schema_version`、`status`、`experiment_ref`、
+`intent`、`input_lock`、`native_runtime`、`provenance`）。历史 joined 值仍可通过
+`ResolvedInputLock` 领域构造器和输入摘要读取，但未 join 文件读取器不接收额外的
+`completion_evidence` 字段；反序列化不会恢复进程内 receipt 校验标记。
+InputLock 和 RunReceipt 文件传输保留紧凑 UTF-8、码点键排序、有限 Python 数值拼写和
+未经归一化的文本；Runtime receipt 校验器独立验证 Authority-v2 带 framing 的 payload
+身份。两种编码不可互相替换。
+
 - **信任边界分层与防伪造**：文件读取统一经 `_load_canonical_receipt` 执行规范字节校验；
   `ResolvedInputLock` 增加非序列化的进程内 `_validated_receipt_sha256` 来源标记，任何直接构造
   或反序列化伪造的 `status="completed"` 对象若未经 owner `join_run_receipt` 校验，均在

@@ -11,6 +11,9 @@ from typing import Any, Mapping
 
 from python.composition.identity import CANONICAL_JSON_V2
 from python.composition.values import freeze_json_value, thaw_json_value
+from python.runtime_contracts.contract_scalars import (
+    GENERATION_PATTERN, IDENTIFIER_PATTERN, SHA256_PATTERN, SIGNATURE_FIELDS,
+)
 
 
 ENVELOPE_VERSION = "echelon_forge.authority_envelope.v1"
@@ -21,15 +24,13 @@ ENVELOPE_PROPERTIES = freeze_json_value({
     "envelope_version": {"const": ENVELOPE_VERSION},
     "media_type": {"type": "string", "minLength": 1},
     "payload": {"$ref": "authority_payloads.v1.schema.json"},
-    "payload_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "payload_sha256": {"type": "string", "pattern": SHA256_PATTERN},
     "signatures": {
         "type": "array",
         "items": {
             "type": "object", "additionalProperties": False,
-            "required": ["algorithm", "key_id", "signature", "signer_context"],
-            "properties": {name: {"type": "string", "minLength": 1} for name in (
-                "algorithm", "key_id", "signature", "signer_context",
-            )},
+            "required": list(SIGNATURE_FIELDS),
+            "properties": {name: {"type": "string", "minLength": 1} for name in SIGNATURE_FIELDS},
         },
     },
 })
@@ -138,7 +139,7 @@ AUTHORITY_SPECS: dict[str, AuthoritySpec] = {
     'release_manifest': _spec(
         'release_manifest', 'release.manifest',
         'application/vnd.echelon-forge.release-manifest.v1+json', 'release_artifact_pipeline',
-        {'release_id': {'type': 'string', 'pattern': '^[A-Za-z][A-Za-z0-9._:-]{0,127}$'},
+        {'release_id': {'type': 'string', 'pattern': IDENTIFIER_PATTERN},
          'writer_generation': {'$ref': '#/$defs/generation'},
          'reader_generation_min': {'$ref': '#/$defs/generation'},
          'reader_generation_max': {'$ref': '#/$defs/generation'},
@@ -228,8 +229,8 @@ AUTHORITY_SPECS: dict[str, AuthoritySpec] = {
 }
 
 
-SCHEMA_SHARED_DEFINITIONS = freeze_json_value({'sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
- 'generation': {'type': 'string', 'pattern': '^(?:0|[1-9][0-9]*)$'}})
+SCHEMA_SHARED_DEFINITIONS = freeze_json_value({'sha256': {'type': 'string', 'pattern': SHA256_PATTERN},
+ 'generation': {'type': 'string', 'pattern': GENERATION_PATTERN}})
 
 
 def authority_payloads_schema() -> dict[str, Any]:

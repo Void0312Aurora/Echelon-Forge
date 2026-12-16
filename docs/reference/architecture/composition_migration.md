@@ -94,7 +94,7 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
   Done when real imports/callers, schemas/generation, native joins, package exports
   and docs use the new owner, and superseded generic bodies are removed.
 - [ ] **InputLock, RunReceipt and remaining named encoding profiles.**
-  Preserve the [binding reader](../../../python/rl/runtime/resolved_input_lock_binding.py)'s
+  Preserve the [binding reader](../../../python/experiment/resolved_input_lock.py)'s
   actual supported roles while separating Experiment document ownership from
   Runtime receipt ownership. Consolidate matching code-point/finite encoders and
   receipt field declarations; do not replace receipt-file serialization with v2
