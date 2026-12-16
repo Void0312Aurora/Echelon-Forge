@@ -11,12 +11,18 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from python.composition.declarations import (
+  ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
+)
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+
 from python.simulation.composition import projection
 from python.simulation.composition import manifest as low_level
 from python.simulation.composition.contract_shapes import (
   ContractIssuesError,
   ValidationIssue,
   append_issue as _issue,
+  inspect_closed_object,
   object_schema,
   string_array_schema,
   string_schema,
@@ -89,10 +95,11 @@ def _validate_exact_object(
   fields: set[str],
   issues: list[ValidationIssue],
 ) -> bool:
-  if not isinstance(value, dict):
+  shape = inspect_closed_object(value, fields)
+  if not shape.is_object:
     _issue(issues, "profile.invalid_json_type", path, "expected object")
     return False
-  if set(value) != fields:
+  if not shape.exact:
     _issue(issues, "profile.invalid_shape", path, "fields do not match the v1 contract")
     return False
   return True
@@ -257,6 +264,107 @@ def profile_schema() -> dict[str, Any]:
   }
 
 
+def _admitted_profile_definition(value: Any) -> dict[str, Any]:
+  """Resolve the request's exact alias definition, not a contribution selector."""
+  if not isinstance(value, dict) or not all(
+    isinstance(value.get(field), str) for field in ("profile_id", "profile_version")
+  ):
+    raise ContractError([ValidationIssue("profile.unadmitted", "$.requested_profile", "profile is not owner-admitted")])
+  definitions = tuple(PROFILE_DEFINITIONS.items())
+  index = DeclarationIndex()
+  consumer = DeclarationKey("runtime.profile.input", "requested_profile")
+  index.register(Declaration(consumer, "runtime.profile.input", "runtime.request"))
+  for ordinal, ((profile_id, version), _) in enumerate(definitions):
+    key = DeclarationKey("runtime.profile.definition", profile_id, version)
+    index.register(Declaration(key, "runtime.profile.definition", f"profile.definition:{profile_id}@{version}", ordinal))
+  target = DeclarationKey("runtime.profile.definition", value["profile_id"], value["profile_version"])
+  report = bind_references(
+    index.snapshot(), (ExplicitReference(consumer, "alias", target, "runtime.profile.definition"),),
+    (RequiredSlots(consumer, ("alias",)),),
+  )
+  if not report.valid:
+    raise ContractError([ValidationIssue("profile.unadmitted", "$.requested_profile", "profile is not owner-admitted")])
+  binding = report.bindings.find(consumer, "alias")
+  return definitions[binding.target.payload_index][1]
+
+
+def _bind_owner_rows(
+  request: dict[str, Any], lock: dict[str, Any], requested: dict[str, Any],
+  resolved: dict[str, Any], required_categories: list[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+  """Bind the actual admitted owner inputs and execution rows by ID/slot.
+
+  Runtime still decides category cardinality and required alias membership;
+  shared declaration/reference metadata owns exact target and content pin
+  resolution. Payload rows remain in their original owner collections.
+  """
+  index = DeclarationIndex()
+  request_key = DeclarationKey("runtime.request", request["request_id"], request["request_version"])
+  lock_key = DeclarationKey("runtime.catalog.lock", lock["lock_id"], lock["lock_version"])
+  requested_key = DeclarationKey("runtime.manifest", requested["composition_id"], requested["schema_version"])
+  resolved_key = DeclarationKey("runtime.manifest.resolved", requested["composition_id"], resolved["schema_version"])
+  v1 = low_level.CANONICALIZATION_ID
+  index.register(Declaration(request_key, "runtime.request", "runtime.request", content_pin=ContentPin(v1, projection.request_identity(request))))
+  index.register(Declaration(lock_key, "runtime.catalog.lock", "runtime.catalog"))
+  index.register(Declaration(requested_key, "runtime.manifest", "runtime.manifest", content_pin=ContentPin(v1, low_level.canonical_sha256(requested))))
+  index.register(Declaration(resolved_key, "runtime.manifest.resolved", "runtime.manifest.resolver"))
+
+  catalog_rows = tuple(lock["entries"])
+  for ordinal, row in enumerate(catalog_rows):
+    category = row["category"]
+    if category not in required_categories:
+      continue
+    key = DeclarationKey("runtime.catalog.category", category)
+    try:
+      index.register(Declaration(key, "runtime.catalog.category", row["owner_id"], ordinal))
+    except DeclarationError:
+      raise ContractError([ValidationIssue("profile.category_admission", f"$.catalog_entries.{category}", "profile requires exactly one owner-admitted entry")]) from None
+
+  manifest_rows = tuple(requested["system_contributions"])
+  for ordinal, row in enumerate(manifest_rows):
+    key = DeclarationKey("runtime.manifest.system", row["contribution_id"])
+    index.register(Declaration(key, "runtime.manifest.system", row["plugin_id"], ordinal))
+
+  system_order = resolved["system_registration_order"]
+  if len(system_order) != len(manifest_rows) or len(set(system_order)) != len(system_order):
+    raise ContractError([ValidationIssue("profile.manifest_mismatch", "$.system_contributions", "resolved system order does not cover the owner contributions exactly")])
+
+  references = [
+    ExplicitReference(lock_key, "request", request_key, "runtime.request",
+                      ContentPin(v1, lock["request_sha256"])),
+    ExplicitReference(resolved_key, "requested_manifest", requested_key, "runtime.manifest",
+                      ContentPin(v1, resolved["requested_manifest_sha256"])),
+    *(ExplicitReference(
+      lock_key, f"category:{category}", DeclarationKey("runtime.catalog.category", category), "runtime.catalog.category",
+    ) for category in required_categories),
+    *(ExplicitReference(
+      resolved_key, f"system:{ordinal}", DeclarationKey("runtime.manifest.system", contribution_id), "runtime.manifest.system",
+    ) for ordinal, contribution_id in enumerate(system_order)),
+  ]
+  report = bind_references(index.snapshot(), references, (
+    RequiredSlots(lock_key, ("request", *(f"category:{category}" for category in required_categories))),
+    RequiredSlots(resolved_key, ("requested_manifest", *(f"system:{i}" for i in range(len(system_order))))),
+  ))
+  if not report.valid:
+    issue = report.issues[0]
+    if issue.slot.startswith("category:"):
+      category = issue.slot.removeprefix("category:")
+      raise ContractError([ValidationIssue("profile.category_admission", f"$.catalog_entries.{category}", "profile requires exactly one owner-admitted entry")])
+    raise ContractError([ValidationIssue("profile.manifest_mismatch", "$.manifest", f"owner input binding failed for {issue.slot}: {issue.diagnostic.code}")])
+
+  catalog_entries = []
+  for category in required_categories:
+    binding = report.bindings.find(lock_key, f"category:{category}")
+    row = catalog_rows[binding.target.payload_index]
+    catalog_entries.append({key: row[key] for key in ("category", "owner_id", "descriptor_id", "capabilities")})
+  systems = []
+  for ordinal in range(len(system_order)):
+    binding = report.bindings.find(resolved_key, f"system:{ordinal}")
+    row = manifest_rows[binding.target.payload_index]
+    systems.append({"contribution_id": row["contribution_id"], "stage_order": ordinal})
+  return catalog_entries, systems
+
+
 def build_profile_projection(
   request: dict[str, Any],
   lock: dict[str, Any],
@@ -264,12 +372,7 @@ def build_profile_projection(
   resolved_manifest: dict[str, Any],
 ) -> dict[str, Any]:
   profile = request.get("requested_profile") if isinstance(request, dict) else None
-  key = (
-    profile.get("profile_id"), profile.get("profile_version")
-  ) if isinstance(profile, dict) else (None, None)
-  definition = PROFILE_DEFINITIONS.get(key)
-  if definition is None:
-    raise ContractError([ValidationIssue("profile.unadmitted", "$.requested_profile", "profile is not owner-admitted")])
+  definition = _admitted_profile_definition(profile)
   if (
     not isinstance(request, dict)
     or request.get("required_capabilities") != definition["required_capabilities"]
@@ -293,30 +396,28 @@ def build_profile_projection(
     raise ContractError([ValidationIssue(
       "profile.capability_policy_mismatch", "$.requested_profile", "profile alias does not match its admitted capability/policy set",
     )])
-  manifest = resolved_manifest.get("manifest", resolved_manifest)
-  requested = requested_manifest.get("manifest", requested_manifest)
-  if manifest != requested:
+  manifest = resolved_manifest.get("manifest") if isinstance(resolved_manifest, dict) else None
+  requested = requested_manifest.get("manifest", requested_manifest) if isinstance(requested_manifest, dict) else None
+  try:
+    payloads_match = low_level.canonical_json_bytes(manifest) == low_level.canonical_json_bytes(requested)
+  except (TypeError, ValueError, UnicodeError):
+    payloads_match = False
+  if not payloads_match:
     raise ContractError([ValidationIssue("profile.manifest_mismatch", "$.manifest", "requested and resolved payloads differ")])
-  catalog_entries = []
-  for category in definition["required_categories"]:
-    matches = [entry for entry in lock["entries"] if entry["category"] == category]
-    if len(matches) != 1:
-      raise ContractError([ValidationIssue("profile.category_admission", f"$.catalog_entries.{category}", "profile requires exactly one owner-admitted entry")])
-    entry = matches[0]
-    catalog_entries.append({
-      "category": entry["category"],
-      "owner_id": entry["owner_id"],
-      "descriptor_id": entry["descriptor_id"],
-      "capabilities": entry["capabilities"],
-    })
+  if not isinstance(requested, dict) or requested.get("requested_profile") != profile:
+    raise ContractError([ValidationIssue("profile.manifest_mismatch", "$.manifest.requested_profile", "manifest and requested profile differ")])
+  manifest_issues = low_level.validate_manifest(requested)
+  if manifest_issues:
+    raise ContractError([ValidationIssue(issue.code, f"manifest.{issue.path}", issue.detail) for issue in manifest_issues])
+  if (not isinstance(resolved_manifest.get("system_registration_order"), list)
+      or not all(isinstance(row, str) for row in resolved_manifest["system_registration_order"])
+      or not isinstance(resolved_manifest.get("schema_version"), str)
+      or not isinstance(resolved_manifest.get("requested_manifest_sha256"), str)):
+    raise ContractError([ValidationIssue("profile.manifest_mismatch", "$.manifest", "resolved input bindings are incomplete")])
+  catalog_entries, systems = _bind_owner_rows(request, lock, requested, resolved_manifest, definition["required_categories"])
   components = [
     {"component_id": row["component_id"], "registration_id": row["registration_id"]}
     for row in low_level.normalize_manifest(manifest)["component_contributions"]
-  ]
-  system_order = list(resolved_manifest.get("system_registration_order", []))
-  systems = [
-    {"contribution_id": contribution_id, "stage_order": index}
-    for index, contribution_id in enumerate(system_order)
   ]
   payload: dict[str, Any] = {
     "schema_version": SCHEMA_VERSION,
@@ -358,9 +459,9 @@ def validate_profile_projection(
     expected_value = build_profile_projection(request, lock, requested_manifest, resolved_manifest)
   except ContractError as error:
     return [ValidationIssue(issue.code, issue.path, issue.detail) for issue in error.issues]
-  if value != expected_value:
-    _issue(issues, "profile.projection_mismatch", "$", "projection is not the owner-derived request/lock/manifest join")
   try:
+    if low_level.canonical_json_bytes(value) != low_level.canonical_json_bytes(expected_value):
+      _issue(issues, "profile.projection_mismatch", "$", "projection is not the owner-derived request/lock/manifest join")
     if value.get("projection_sha256") != projection_identity(value):
       _issue(issues, "profile.identity_mismatch", "$.projection_sha256", "does not match canonical projection payload")
     if value.get("canonical_json") != low_level.canonical_json_bytes(_payload(_normalize(value))).decode("utf-8"):

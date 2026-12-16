@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import sys
 
@@ -11,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if __package__ in (None, ""):
   sys.path.insert(0, str(REPO_ROOT))
 
-from python.simulation.composition import profile
+from python.simulation.composition import profile, projection
 
 PROJECTION_FIXTURE_PATH = REPO_ROOT / (
   "tests/architecture/composition/fixtures/default_runtime_profile_projection.v1.json"
@@ -35,11 +34,15 @@ def main(argv: list[str] | None = None) -> int:
   if args.projection is None:
     raise SystemExit("validate requires --projection")
   fixture_dir = REPO_ROOT / "tests/architecture/composition/fixtures"
-  value = json.loads(args.projection.read_text(encoding="utf-8"))
-  request = json.loads((fixture_dir / "default_runtime_composition_request.v1.json").read_text(encoding="utf-8"))
-  lock = json.loads((fixture_dir / "default_admitted_catalog_lock.v1.json").read_text(encoding="utf-8"))
-  requested = json.loads((fixture_dir / "default_compatibility_manifest.requested.json").read_text(encoding="utf-8"))
-  resolved = json.loads((fixture_dir / "default_compatibility_manifest.resolved.json").read_text(encoding="utf-8"))
+  try:
+    value = projection.parse_request_json(args.projection.read_text(encoding="utf-8"))
+    request = projection.parse_request_json((fixture_dir / "default_runtime_composition_request.v1.json").read_text(encoding="utf-8"))
+    lock = projection.parse_request_json((fixture_dir / "default_admitted_catalog_lock.v1.json").read_text(encoding="utf-8"))
+    requested = projection.parse_request_json((fixture_dir / "default_compatibility_manifest.requested.json").read_text(encoding="utf-8"))
+    resolved = projection.parse_request_json((fixture_dir / "default_compatibility_manifest.resolved.json").read_text(encoding="utf-8"))
+  except (OSError, UnicodeError, ValueError, RecursionError) as error:
+    print(f"profile.input_error: {error}", file=sys.stderr)
+    return 1
   issues = profile.validate_profile_projection(value, request, lock, requested, resolved)
   if issues:
     for issue in issues:

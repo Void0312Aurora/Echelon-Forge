@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from python.simulation.composition import projection
+from python.simulation.composition import manifest, projection
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -248,3 +248,37 @@ def test_request_cli_rejects_duplicate_decoded_members_before_lock_join(tmp_path
   assert result.returncode == 2
   assert "projection.input_error: duplicate decoded object key 'request_id'" in result.stdout
   assert result.stderr == ""
+
+
+def test_catalog_descriptor_exact_uniqueness_does_not_change_with_implementation_version() -> None:
+  lock = _read(LOCK)
+  repeated = deepcopy(lock["entries"][0])
+  repeated["implementation_version"] = "2.0.0"
+  lock["entries"].append(repeated)
+  issues = projection.validate_catalog_lock(lock, check_identity=False, request=_read(REQUEST))
+  assert any(issue.code == "projection.duplicate_entry" for issue in issues)
+
+
+@pytest.mark.parametrize(("field", "code"), [
+  ("authority_registry_sha256", "projection.authority_registry_mismatch"),
+  ("request_sha256", "projection.request_identity_mismatch"),
+])
+def test_resealed_catalog_pin_substitution_does_not_grant_admission(field: str, code: str) -> None:
+  lock = _read(LOCK)
+  lock[field] = "0" * 64
+  payload = {name: value for name, value in lock.items() if name not in {"canonical_json", "lock_sha256"}}
+  lock["canonical_json"] = manifest.canonical_json_bytes(payload).decode("utf-8")
+  lock["lock_sha256"] = manifest.canonical_sha256(payload)
+  issues = projection.validate_catalog_lock(lock, request=_read(REQUEST))
+  assert [issue.code for issue in issues] == [code]
+
+
+def test_missing_authority_and_owner_forgery_are_independent_of_descriptor_uniqueness() -> None:
+  lock = _read(LOCK)
+  target = lock["entries"][0]
+  owner = target["owner_id"]
+  target["owner_id"] = "owner.attacker"
+  lock["category_authorities"] = [row for row in lock["category_authorities"] if row["owner_id"] != owner]
+  lock["entries"].append(deepcopy(target))
+  codes = {issue.code for issue in projection.validate_catalog_lock(lock, check_identity=False)}
+  assert {"projection.invalid_authority", "projection.owner_mismatch", "projection.duplicate_entry"} <= codes

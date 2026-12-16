@@ -13,6 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if __package__ in (None, ""):
   sys.path.insert(0, str(REPO_ROOT))
 
+from python.composition.identity import reject_duplicate_json_pairs
 from python.simulation.composition import manifest as contract
 
 
@@ -34,8 +35,8 @@ def main(argv: list[str] | None = None) -> int:
   if args.manifest is None:
     raise SystemExit("--manifest is required for validate/resolve")
   try:
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"), parse_float=lambda value: (_ for _ in ()).throw(ValueError(f"noncanonical number {value}")))
-  except (OSError, json.JSONDecodeError, ValueError) as exc:
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_json_pairs, parse_float=lambda value: (_ for _ in ()).throw(ValueError(f"noncanonical number {value}")))
+  except (OSError, UnicodeError, ValueError, RecursionError) as exc:
     print(
       contract.pretty_json_text(
         {

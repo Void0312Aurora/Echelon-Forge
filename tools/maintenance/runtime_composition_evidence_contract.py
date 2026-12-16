@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import sys
 from typing import Any
@@ -12,7 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if __package__ in (None, ""):
   sys.path.insert(0, str(REPO_ROOT))
 
-from python.simulation.composition import evidence
+from python.simulation.composition import evidence, projection
 
 
 FIXTURES = REPO_ROOT / "tests/architecture/composition/fixtures"
@@ -33,7 +32,7 @@ REGISTRY_PATH = REPO_ROOT / "src/core/engine/system_contribution_registry_rows.i
 
 
 def _read(path: Path) -> dict[str, Any]:
-  return json.loads(path.read_text(encoding="utf-8"))
+  return projection.parse_request_json(path.read_text(encoding="utf-8"))
 
 
 def _inputs() -> tuple[dict[str, Any], ...]:
@@ -51,7 +50,11 @@ def main() -> int:
   if args.command in {"generate", "check"}:
     from tools.maintenance.runtime_composition_artifacts import main as artifacts_main
     return artifacts_main([args.command])
-  issues = evidence.validate_evidence(_read(args.evidence), *_inputs(), registry_source=REGISTRY_PATH.read_text(encoding="utf-8"))
+  try:
+    issues = evidence.validate_evidence(_read(args.evidence), *_inputs(), registry_source=REGISTRY_PATH.read_text(encoding="utf-8"))
+  except (OSError, UnicodeError, ValueError, RecursionError) as error:
+    print(f"evidence.input_error: {error}", file=sys.stderr)
+    return 1
   for issue in issues:
     print(f"{issue.code}@{issue.path}: {issue.detail}", file=sys.stderr)
   return 1 if issues else 0

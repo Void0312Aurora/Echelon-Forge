@@ -9,6 +9,7 @@ import unicodedata
 from jsonschema import Draft202012Validator
 import pytest
 
+from python.composition.values import thaw_json_value
 from python.simulation.composition import manifest, package, package_provenance as owner
 from tests.architecture.helpers import REPO_ROOT
 
@@ -57,11 +58,11 @@ def _reseal(value, key):
 
 def test_provenance_uses_actual_interpreter_and_explicit_producer_source_bytes(receipt_inputs):
     resolved, inputs = receipt_inputs
-    original = deepcopy((resolved, inputs))
+    original = (thaw_json_value(resolved), deepcopy(inputs))
     provenance = owner.build_runtime_package_provenance(resolved, **inputs)
     diagnostics = owner.build_runtime_package_diagnostics(resolved, provenance, **inputs)
     metadata = owner.build_producer_metadata(resolved, provenance, **inputs)
-    assert (resolved, inputs) == original
+    assert (thaw_json_value(resolved), inputs) == original
 
     expected_hashes = {
         path: hashlib.sha256(raw).hexdigest() for path, raw in inputs["source_inventory"].items()
@@ -104,6 +105,20 @@ def test_provenance_uses_actual_interpreter_and_explicit_producer_source_bytes(r
     for schema, document in zip(owner.provenance_schemas().values(), (provenance, diagnostics, metadata)):
         Draft202012Validator.check_schema(schema)
         Draft202012Validator(schema).validate(document)
+
+
+def test_provenance_detaches_admitted_package_snapshot(receipt_inputs):
+    resolved, inputs = receipt_inputs
+    original = thaw_json_value(resolved)
+    value = owner.build_runtime_package_provenance(resolved, **inputs)
+    # The raw resolver freezes its evidence; a structural export is not
+    # itself raw-input proof, but yields identical receipt bytes when valid.
+    assert value == owner.build_runtime_package_provenance(original, **inputs)
+    with pytest.raises(TypeError):
+        resolved["configuration_overlays"][0]["sha256"] = "a" * 64
+    value["configuration_overlays"][0]["sha256"] = "a" * 64
+    assert thaw_json_value(resolved) == original
+    assert owner.build_runtime_package_provenance(resolved, **inputs)["configuration_overlays"] == original["configuration_overlays"]
 
 
 @pytest.mark.parametrize("tamper", ["descriptor", "profile", "graph", "overlays", "artifact", "source", "interpreter", "lock"])

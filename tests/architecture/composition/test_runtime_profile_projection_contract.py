@@ -92,3 +92,76 @@ def test_profile_projection_rejects_catalog_or_execution_graph_forgery() -> None
     _set_pointer(candidate, case["path"], case["value"])
     issues = profile.validate_profile_projection(candidate, request, lock, requested, resolved)
     assert any(issue.code == case["code"] for issue in issues), (case, issues)
+
+
+def test_resolved_manifest_pin_and_system_rows_are_bound_to_actual_owner_inputs() -> None:
+  request, lock, requested, resolved = _inputs()
+  changed = deepcopy(resolved)
+  changed["requested_manifest_sha256"] = "0" * 64
+  with pytest.raises(profile.ContractError, match="profile.manifest_mismatch") as error:
+    profile.build_profile_projection(request, lock, requested, changed)
+  assert "kernel.binding.content_mismatch" in error.value.issues[0].detail
+
+  changed = deepcopy(resolved)
+  changed["system_registration_order"][0] = "attacker.unadmitted_system"
+  with pytest.raises(profile.ContractError, match="profile.manifest_mismatch") as error:
+    profile.build_profile_projection(request, lock, requested, changed)
+  assert "kernel.binding.missing_reference" in error.value.issues[0].detail
+
+  changed = deepcopy(resolved)
+  changed["system_registration_order"].reverse()
+  original = profile.build_profile_projection(request, lock, requested, resolved)
+  reordered = profile.build_profile_projection(request, lock, requested, changed)
+  assert reordered["projection_sha256"] != original["projection_sha256"]
+  assert [row["contribution_id"] for row in reordered["system_contributions"]] == (
+    changed["system_registration_order"]
+  )
+  assert [row["stage_order"] for row in reordered["system_contributions"]] == list(
+    range(len(changed["system_registration_order"]))
+  )
+
+
+def test_profile_alias_exact_version_and_manifest_owner_join() -> None:
+  request, lock, requested, resolved = _inputs()
+  changed = deepcopy(request)
+  changed["requested_profile"]["profile_version"] = "2.0.0"
+  with pytest.raises(profile.ContractError, match="profile.unadmitted"):
+    profile.build_profile_projection(changed, lock, requested, resolved)
+
+  supplied = deepcopy(requested)
+  supplied["requested_profile"]["profile_id"] = "builtin.mechanism_reference.v1"
+  changed = manifest.resolve_manifest(supplied)
+  with pytest.raises(profile.ContractError, match="profile.manifest_mismatch"):
+    profile.build_profile_projection(request, lock, supplied, changed)
+
+
+def test_required_category_cardinality_remains_profile_owner_policy() -> None:
+  from python.simulation.composition import projection
+
+  request, lock, requested, resolved = _inputs()
+  other = deepcopy(lock["entries"][0])
+  other["descriptor_id"] = "builtin.alternative_descriptor"
+  lock["entries"].append(other)
+  lock = projection.normalize_lock(lock)
+  lock_payload = {key: value for key, value in lock.items() if key not in {"canonical_json", "lock_sha256"}}
+  lock["canonical_json"] = manifest.canonical_json_bytes(lock_payload).decode("utf-8")
+  lock["lock_sha256"] = manifest.canonical_sha256(lock_payload)
+  # General catalog admission allows distinct descriptors in the same owner
+  # category. This named profile requires one exact entry in each category.
+  assert projection.validate_catalog_lock(lock, request=request) == []
+  with pytest.raises(profile.ContractError, match="profile.category_admission"):
+    profile.build_profile_projection(request, lock, requested, resolved)
+
+
+def test_reference_profile_uses_same_compiler_without_default_alias_substitution() -> None:
+  path = REPO_ROOT / "tests/fixtures/mechanisms/mechanism_reference_execution_plan.v1.json"
+  closed = json.loads(path.read_bytes())
+  owner_inputs = closed["owner_inputs"]
+  request = owner_inputs["request"]
+  lock = owner_inputs["catalog_lock"]
+  requested = owner_inputs["requested_manifest"]
+  resolved = closed["authority_payload_bytes"]["resolved_manifest"]
+  actual = profile.build_profile_projection(request, lock, requested, resolved)
+  assert actual == owner_inputs["profile_projection"]
+  assert actual["requested_profile"]["profile_id"] == "builtin.mechanism_reference.v1"
+  assert actual["projection_sha256"] != _read("default_runtime_profile_projection.v1.json")["projection_sha256"]

@@ -574,3 +574,12 @@ def test_raw_string_header_chunks_reject_bad_sizes(chunk_size: int) -> None:
 
   with pytest.raises(ValueError, match="chunk_size"):
     cpp_raw_string_chunks("content", chunk_size=chunk_size, delimiter="EFJSON")
+
+
+@pytest.mark.parametrize("flag", [
+  "include_provider_versions", "include_graph_hash", "include_scope_generations",
+])
+def test_manifest_evidence_boolean_fields_do_not_accept_integers(flag):
+  value = _read_json(REQUESTED)
+  value["evidence_policy"][flag] = 1
+  assert any(row.code == "composition.invalid_evidence_policy" for row in contract.validate_manifest(value))

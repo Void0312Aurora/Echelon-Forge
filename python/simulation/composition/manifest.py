@@ -9,12 +9,19 @@ identity remains separate from Authority v2.
 from __future__ import annotations
 
 from copy import deepcopy
-import hashlib
 import json
 import re
-import unicodedata
 from typing import Any, Iterable
 
+from python.composition.identity import (
+  SORTED_UTF8_JSON_V1 as CANONICALIZATION_ID,
+  INT64_MIN,
+  INT64_MAX,
+  canonical_v1_bytes as canonical_json_bytes,
+  canonical_v1_sha256 as canonical_sha256,
+  normalize_v1_nfc as normalize_nfc,
+  normalize_v1_value as normalize_value,
+)
 from python.composition.graph import DagReport, DependencyEdge, order_dependencies
 from python.simulation.composition._native_registry_metadata_generated import REGISTRY_METADATA
 from python.simulation.composition.registry_metadata import ComponentRegistration, RegistryMetadata
@@ -24,6 +31,7 @@ from python.simulation.composition.contract_shapes import (
   ContractIssuesError,
   ValidationIssue,
   append_issue,
+  inspect_closed_object,
   object_schema as _object_schema,
   string_array_schema,
   string_schema as _string_schema,
@@ -34,15 +42,12 @@ SCHEMA_VERSION = "echelon_forge.simulation_composition_manifest.v1"
 RESOLVED_SCHEMA_VERSION = "echelon_forge.resolved_simulation_composition.v1"
 COMPOSITION_CONTRACT_VERSION = "1.0.0"
 RESOLVER_CONTRACT_VERSION = "echelon_forge.simulation_composition_resolver.v1"
-CANONICALIZATION_ID = "echelon_forge.sorted_utf8_json.v1"
 HASH_ALGORITHM = "sha256"
 BACKEND_SERVICE_KEY = "runtime.world_batch_backend"
 
 ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$")
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-INT64_MIN = -(2**63)
-INT64_MAX = 2**63 - 1
 
 SCOPE_ORDER = ("application", "backend", "batch", "world", "episode")
 SCOPE_PARENT = {
@@ -334,38 +339,6 @@ def resolved_schema() -> dict[str, Any]:
   }
 
 
-def normalize_nfc(value: str) -> str:
-  """Normalize text using the historical Runtime v1 profile."""
-  return unicodedata.normalize("NFC", value)
-
-
-def normalize_value(value: Any, path: str = "$.") -> Any:
-  """Detach a v1 value, preserving signed int64, NFC and collision admission."""
-  if value is None or isinstance(value, bool):
-    return value
-  if isinstance(value, int):
-    if not INT64_MIN <= value <= INT64_MAX:
-      raise ValueError(f"integer outside signed 64-bit range at {path}")
-    return value
-  if isinstance(value, float):
-    raise ValueError(f"floating-point values are forbidden at {path}")
-  if isinstance(value, str):
-    return normalize_nfc(value)
-  if isinstance(value, list):
-    return [normalize_value(item, f"{path}[]") for item in value]
-  if isinstance(value, dict):
-    normalized: dict[str, Any] = {}
-    for key, item in value.items():
-      if not isinstance(key, str):
-        raise ValueError(f"non-string object key at {path}")
-      normalized_key = normalize_nfc(key)
-      if normalized_key in normalized:
-        raise ValueError(f"Unicode NFC object-key collision at {path}.{key}")
-      normalized[normalized_key] = normalize_value(item, f"{path}.{key}")
-    return normalized
-  raise ValueError(f"unsupported JSON type {type(value).__name__} at {path}")
-
-
 def _sorted_unique_strings(values: Any) -> list[str]:
   if not isinstance(values, list):
     return values
@@ -453,21 +426,6 @@ def normalize_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     normalized.get("compatibility_claims", [])
   )
   return normalized
-
-
-def canonical_json_bytes(value: Any) -> bytes:
-  normalized = normalize_value(value, "$")
-  return json.dumps(
-    normalized,
-    ensure_ascii=False,
-    allow_nan=False,
-    sort_keys=True,
-    separators=(",", ":"),
-  ).encode("utf-8")
-
-
-def canonical_sha256(value: Any) -> str:
-  return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
 
 def _issue(issues: list[ValidationIssue], code: str, path: str, detail: Any) -> None:
@@ -570,14 +528,15 @@ def _validate_string_array(
 def _required_fields(
   issues: list[ValidationIssue], value: Any, path: str, expected: set[str]
 ) -> bool:
-  if not isinstance(value, dict):
+  shape = inspect_closed_object(value, expected)
+  if not shape.is_object:
     _issue(issues, "composition.invalid_json_type", path, "expected object")
     return False
-  for field in sorted(expected - set(value)):
+  for field in sorted(shape.missing):
     _issue(issues, "composition.missing_field", f"{path}.{field}", "field is required")
-  for field in sorted(set(value) - expected):
+  for field in sorted(shape.unexpected):
     _issue(issues, "composition.unexpected_field", f"{path}.{field}", "field is not allowed")
-  return expected <= set(value)
+  return shape.has_required_fields
 
 
 def _scope_can_supply(provider_scope: str, consumer_scope: str) -> bool:
@@ -1173,13 +1132,13 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
   }
   if _required_fields(issues, manifest["evidence_policy"], "$.evidence_policy", evidence_fields):
     evidence = manifest["evidence_policy"]
-    if evidence != {
-      "canonicalization": CANONICALIZATION_ID,
-      "hash_algorithm": HASH_ALGORITHM,
-      "include_provider_versions": True,
-      "include_graph_hash": True,
-      "include_scope_generations": True,
-    }:
+    if (
+      evidence["canonicalization"] != CANONICALIZATION_ID
+      or evidence["hash_algorithm"] != HASH_ALGORITHM
+      or any(evidence[field] is not True for field in (
+        "include_provider_versions", "include_graph_hash", "include_scope_generations",
+      ))
+    ):
       _issue(
         issues,
         "composition.invalid_evidence_policy",

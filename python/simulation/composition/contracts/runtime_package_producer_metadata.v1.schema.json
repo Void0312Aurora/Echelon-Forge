@@ -112,6 +112,9 @@
         "python/composition/paths.py": {
           "$ref": "#/$defs/sha256"
         },
+        "python/composition/references.py": {
+          "$ref": "#/$defs/sha256"
+        },
         "python/composition/values.py": {
           "$ref": "#/$defs/sha256"
         },
@@ -220,6 +223,7 @@
         "python/composition/graph.py",
         "python/composition/identity.py",
         "python/composition/paths.py",
+        "python/composition/references.py",
         "python/composition/values.py",
         "python/runtime_contracts/__init__.py",
         "python/runtime_contracts/authority.py",

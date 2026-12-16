@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any
 import sys
@@ -12,7 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if __package__ in (None, ""):
   sys.path.insert(0, str(REPO_ROOT))
 
-from python.simulation.composition import plan
+from python.simulation.composition import plan, projection
 from python.simulation.composition.manifest import canonical_json_bytes
 
 BACKEND_SCHEMA_PATH = REPO_ROOT / "src/runtime/contracts/composition/runtime_backend_provider_request.v1.schema.json"
@@ -23,7 +22,7 @@ DEFAULT_OUTPUT = FIXTURE_DIR / "default_resolved_execution_plan.v1.json"
 
 
 def _read(path: Path) -> dict[str, Any]:
-  return json.loads(path.read_text(encoding="utf-8"))
+  return projection.parse_request_json(path.read_text(encoding="utf-8"))
 
 
 def _default_inputs() -> tuple[dict[str, Any], ...]:
@@ -45,13 +44,18 @@ def main(argv: list[str] | None = None) -> int:
   if args.command == "generate" and args.plan.resolve() == DEFAULT_OUTPUT.resolve():
     from tools.maintenance.runtime_composition_artifacts import main as artifacts_main
     return artifacts_main(["generate"])
-  inputs = _default_inputs()
+  try:
+    inputs = _default_inputs()
+    supplied = _read(args.plan) if args.command == "validate" else None
+  except (OSError, UnicodeError, ValueError, RecursionError) as error:
+    print(f"plan.input_error: {error}", file=sys.stderr)
+    return 1
   if args.command == "generate":
     value = plan.build_closed_plan(*inputs)
     args.plan.write_bytes(canonical_json_bytes(value))
     print(value["plan_sha256"])
     return 0
-  value = _read(args.plan)
+  value = supplied
   # Optional structural validation belongs to the repository CLI/test boundary.
   import jsonschema
 

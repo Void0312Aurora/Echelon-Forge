@@ -11,8 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import unicodedata
 from typing import Any, Mapping
 
+
+SORTED_UTF8_JSON_V1 = "echelon_forge.sorted_utf8_json.v1"
+INT64_MIN = -(2**63)
+INT64_MAX = 2**63 - 1
 
 CANONICAL_JSON_V2 = "echelon_forge.canonical_json.v2"
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
@@ -144,6 +149,62 @@ def encode_float_free_v2_bytes(value: Any) -> bytes:
     return _encode(value, float_free=True).encode("utf-8")
 
 
+class DuplicateJsonKeyError(ValueError):
+    def __init__(self, key: str):
+        self.key = key
+        super().__init__(f"duplicate decoded object key {key!r}")
+
+
+def reject_duplicate_json_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build a decoded object without accepting duplicate raw JSON members."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise DuplicateJsonKeyError(key)
+        result[key] = value
+    return result
+
+
+def normalize_v1_nfc(value: str) -> str:
+    """Normalize text using the historical Runtime v1 profile."""
+    return unicodedata.normalize("NFC", value)
+
+
+def normalize_v1_value(value: Any, path: str = "$.") -> Any:
+    """Detach a v1 value, preserving signed int64, NFC and collision admission."""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if not INT64_MIN <= value <= INT64_MAX:
+            raise ValueError(f"integer outside signed 64-bit range at {path}")
+        return value
+    if isinstance(value, float):
+        raise ValueError(f"floating-point values are forbidden at {path}")
+    if isinstance(value, str):
+        return normalize_v1_nfc(value)
+    if isinstance(value, list):
+        return [normalize_v1_value(item, f"{path}[]") for item in value]
+    if isinstance(value, dict):
+        normalized: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError(f"non-string object key at {path}")
+            normalized_key = normalize_v1_nfc(key)
+            if normalized_key in normalized:
+                raise ValueError(f"Unicode NFC object-key collision at {path}.{key}")
+            normalized[normalized_key] = normalize_v1_value(item, f"{path}.{key}")
+        return normalized
+    raise ValueError(f"unsupported JSON type {type(value).__name__} at {path}")
+
+
+def canonical_v1_bytes(value: Any) -> bytes:
+    """Encode the distinct full NFC/int64 v1 profile, not native ASCII admission."""
+    return encode_codepoint_finite_json_bytes(normalize_v1_value(value, "$"))
+
+
+def canonical_v1_sha256(value: Any) -> str:
+    return hashlib.sha256(canonical_v1_bytes(value)).hexdigest()
+
 
 def encode_codepoint_finite_json_bytes(value: Any) -> bytes:
     """Emit owner-admitted code-point ordered, finite Python JSON.
@@ -151,10 +212,15 @@ def encode_codepoint_finite_json_bytes(value: Any) -> bytes:
     Owner validation/snapshots remain separate. This is not the Authority v2
     safe-number/UTF-16 profile and does not decide any domain's key admission.
     """
+    return encode_codepoint_finite_json_text(value).encode("utf-8")
+
+
+def encode_codepoint_finite_json_text(value: Any) -> str:
+    """Text variant of the same owner-admitted finite code-point profile."""
     return json.dumps(
         value, ensure_ascii=False, allow_nan=False, sort_keys=True,
         separators=(",", ":"),
-    ).encode("utf-8")
+    )
 
 
 def encode_ascii_escaped_python_json_v1_bytes(value: Any) -> bytes:

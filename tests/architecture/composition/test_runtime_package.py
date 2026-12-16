@@ -8,6 +8,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+from python.composition.values import thaw_json_value
 from python.simulation.composition import package, projection
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -120,12 +121,12 @@ def test_resolved_package_deterministic_and_request_unchanged() -> None:
     original = package.resolve_runtime_package(**inputs)
     package.validate_resolved_package(original)
     assert original["descriptor"]["package_id"] == "builtin.default_compatibility.package"
-    assert original["dependency_graph"]["order"] == [
+    assert original["dependency_graph"]["order"] == (
         "profile.definition", "profile.bundle", "builtin.default_compatibility.overlay.default",
-    ]
+    )
     assert original["profile_definition_sha256"] == package.raw_sha256(inputs["profile_definition_bytes"])
     assert original["profile_bundle_sha256"] == package.raw_sha256(inputs["profile_bundle_bytes"])
-    assert original["effective_profile"] == inputs["profile"]
+    assert thaw_json_value(original["effective_profile"]) == inputs["profile"]
     fixture = ROOT / "tests/architecture/composition/fixtures/default_runtime_composition_request.v1.json"
     request = package.lower_default_profile(original["effective_profile"])
     assert _json_bytes(request) == fixture.read_bytes()
@@ -139,7 +140,7 @@ def test_resolved_package_deterministic_and_request_unchanged() -> None:
     assert reordered["descriptor_sha256"] != original["descriptor_sha256"]
 
 
-def test_definitions_are_immutable_and_resolved_values_are_detached() -> None:
+def test_definitions_and_resolved_package_are_immutable_and_detached() -> None:
     inputs = _inputs()
     descriptor = package.define_runtime_package(inputs["descriptor"])
     overlay = package.define_configuration_overlay(inputs["overlays"][0]["overlay"])
@@ -150,14 +151,25 @@ def test_definitions_are_immutable_and_resolved_values_are_detached() -> None:
     with pytest.raises(TypeError):
         overlay["configuration_patch"]["seed"] = 999
     result = package.resolve_runtime_package(**inputs)
-    result["effective_profile"]["configuration"]["seed"] = 999
-    result["descriptor"]["profile"]["profile_id"] = "attacker.profile"
+    with pytest.raises(TypeError):
+        result["effective_profile"]["configuration"]["seed"] = 999
+    with pytest.raises(TypeError):
+        result["descriptor"]["profile"]["profile_id"] = "attacker.profile"
+    with pytest.raises(TypeError):
+        result["configuration_overlays"][0]["precedence"] = 99
+    with pytest.raises(TypeError):
+        result["descriptor_sha256"] = "0" * 64
+    exported = thaw_json_value(result)
+    exported["effective_profile"]["configuration"]["seed"] = 999
+    assert result["effective_profile"]["configuration"]["seed"] == 42
     assert inputs["profile"]["configuration"]["seed"] == 42
     assert inputs["descriptor"]["profile"]["profile_id"] == "builtin.default_compatibility"
     inputs["descriptor"]["profile"]["profile_id"] = "different.profile"
     inputs["overlays"][0]["overlay"]["configuration_patch"]["seed"] = 123
     assert descriptor["profile"]["profile_id"] == "builtin.default_compatibility"
     assert overlay["configuration_patch"]["seed"] == 42
+    assert result["descriptor"]["profile"]["profile_id"] == "builtin.default_compatibility"
+    assert result["effective_profile"]["configuration"]["seed"] == 42
 
 
 @pytest.mark.parametrize(("mutation", "diagnostic"), [
@@ -345,7 +357,7 @@ def test_unverified_profile_bundle_members_rejected(field: str) -> None:
 
 @pytest.mark.parametrize("field", ["graph", "summary", "profile-pin", "bundle", "profile"])
 def test_resolved_package_consistency_validator_rejects_forgery(field: str) -> None:
-    resolved = package.resolve_runtime_package(**_inputs())
+    resolved = thaw_json_value(package.resolve_runtime_package(**_inputs()))
     if field == "graph":
         resolved["dependency_graph"]["order"].reverse()
     elif field == "summary":
@@ -358,3 +370,24 @@ def test_resolved_package_consistency_validator_rejects_forgery(field: str) -> N
         resolved["effective_profile"]["configuration"]["seed"] = 999
     with pytest.raises(ValueError):
         package.validate_resolved_package(resolved)
+
+
+def test_overlay_binding_returns_payload_ordinals_independent_of_discovery_order() -> None:
+    inputs = _inputs()
+    overlay = copy.deepcopy(inputs["overlays"][0]["overlay"])
+    first = inputs["overlays"][0]
+    first["overlay"]["configuration_patch"]["seed"] = 99
+    _seal_overlay(inputs)
+    overlay["overlay_id"] = "restore.owner.overlay"
+    overlay["precedence"] = 1
+    overlay["configuration_patch"]["seed"] = 42
+    _append_overlay(inputs, overlay)
+    expected = package.resolve_runtime_package(**inputs)
+    inputs["overlays"].reverse()
+    assert package.resolve_runtime_package(**inputs) == expected
+    assert expected["effective_profile"]["configuration"]["seed"] == 42
+    # Supplying the raw bytes of a different exact overlay cannot be repaired
+    # by selecting a sibling declaration, even when both have valid digests.
+    inputs["overlays"][0]["bytes"] = inputs["overlays"][1]["bytes"]
+    with pytest.raises(ValueError, match="bytes do not match"):
+        package.resolve_runtime_package(**inputs)

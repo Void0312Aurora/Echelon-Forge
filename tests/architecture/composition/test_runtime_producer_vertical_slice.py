@@ -272,6 +272,11 @@ def test_python_producer_matches_frozen_owner_artifacts(tmp_path: Path) -> None:
     ("raw_bundle_pin", "bundle artifact hash mismatch"),
     ("unowned_overlay", "configuration overlay introduces an unowned key"),
     ("request_manifest_join", "low-level manifest template does not match admitted request profile"),
+    ("requested_missing_empty_field", "manifest owner admission failed"),
+    ("projection_bool_integer", "profile projection owner admission failed"),
+    ("projection_float_integer", "profile projection owner admission failed"),
+    ("resolved_integer_bool", "resolved_plan"),
+    ("resolved_resealed_reordered", "resolved manifest does not match the owner-derived fixture"),
   ),
 )
 def test_stdlib_producer_rejects_before_publication(
@@ -306,11 +311,33 @@ def test_stdlib_producer_rejects_before_publication(
     ref["sha256"] = rewrite(path, overlay)
     rewrite(descriptor_path, descriptor)
   else:
-    ref = bundle["artifacts"]["requested_manifest"]
+    artifact_name = (
+      "profile_projection" if tamper.startswith("projection_") else
+      "resolved_manifest" if tamper.startswith("resolved_") else
+      "requested_manifest"
+    )
+    ref = bundle["artifacts"][artifact_name]
     path = artifacts / ref["path"]
-    requested = json.loads(path.read_bytes())
-    requested["composition_id"] = "attacker.other_composition"
-    ref["sha256"] = rewrite(path, requested)
+    candidate = json.loads(path.read_bytes())
+    if tamper == "request_manifest_join":
+      candidate["composition_id"] = "attacker.other_composition"
+    elif tamper == "requested_missing_empty_field":
+      del candidate["providers"][0]["conflicts"]
+    elif tamper == "resolved_integer_bool":
+      candidate["manifest"]["evidence_policy"]["include_graph_hash"] = 1
+    elif tamper == "resolved_resealed_reordered":
+      candidate["system_registration_order"].reverse()
+      candidate["resolved_manifest_sha256"] = composition_contract.canonical_sha256({
+        key: value for key, value in candidate.items() if key != "resolved_manifest_sha256"
+      })
+    else:
+      assert candidate["system_contributions"][0]["stage_order"] == 0
+      candidate["system_contributions"][0]["stage_order"] = (
+        False if tamper == "projection_bool_integer" else 0.0
+      )
+    # Re-pin both layers of raw bytes to exercise semantic admission, not
+    # simply failure to match the old descriptor's hash.
+    ref["sha256"] = rewrite(path, candidate)
     bundle_pin = rewrite(bundle_path, bundle)
     for dep in descriptor["dependencies"]:
       if dep["dependency_id"] == "profile.bundle":

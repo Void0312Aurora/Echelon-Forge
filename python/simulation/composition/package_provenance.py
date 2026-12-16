@@ -18,6 +18,7 @@ import platform
 from typing import Any
 import unicodedata
 
+from python.composition.values import thaw_json_value
 from python.simulation.composition import manifest, package, profile, projection
 
 
@@ -38,6 +39,7 @@ SOURCE_INVENTORY_PATHS = tuple(sorted((
     "python/composition/graph.py",
     "python/composition/identity.py",
     "python/composition/paths.py",
+    "python/composition/references.py",
     "python/composition/values.py",
     "python/runtime_contracts/__init__.py",
     "python/runtime_contracts/authority.py",
@@ -173,7 +175,7 @@ def build_runtime_package_provenance(
             "order": list(resolved_package["dependency_graph"]["order"]),
             "graph_sha256": resolved_package["dependency_graph"]["graph_sha256"],
         },
-        "configuration_overlays": deepcopy(resolved_package["configuration_overlays"]),
+        "configuration_overlays": thaw_json_value(resolved_package["configuration_overlays"]),
         "producer": _producer_facts(source_inventory),
         "runtime_artifacts": artifacts,
         "canonicalization": manifest.CANONICALIZATION_ID,

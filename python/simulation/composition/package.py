@@ -2,7 +2,7 @@
 
 All filesystem I/O belongs to the caller. Resolution consumes exact supplied
 bytes, not paths that this owner may open. Descriptor and overlay definition
-snapshots are immutable; the resolved handoff is detached JSON data. No npm
+snapshots and resolved handoff are immutable; thaw explicitly for JSON export. No npm
 lock, host services, dynamic plugin admission or execution authority is implied.
 """
 from __future__ import annotations
@@ -13,12 +13,16 @@ import math
 import re
 from typing import Any, Mapping
 
+from python.composition.declarations import (
+    ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
+)
+from python.composition.references import ExplicitReference, RequiredSlots, bind_references
 from python.composition.graph import DependencyEdge, order_dependencies
-from python.composition.identity import MAX_SAFE_INTEGER
+from python.composition.identity import MAX_SAFE_INTEGER, reject_duplicate_json_pairs
 from python.composition.paths import replace_mapping_path
 from python.composition.values import freeze_json_value, thaw_json_value
 from python.simulation.composition import manifest, projection
-from python.simulation.composition.contract_shapes import object_schema, string_schema
+from python.simulation.composition.contract_shapes import inspect_closed_object, object_schema, string_schema
 
 PACKAGE_SCHEMA_VERSION = "echelon_forge.runtime_package.v1"
 OVERLAY_SCHEMA_VERSION = "echelon_forge.runtime_configuration_overlay.v1"
@@ -41,6 +45,8 @@ PACKAGE_SCHEMA_PATH = "contracts/runtime_package.v1.schema.json"
 OVERLAY_SCHEMA_PATH = "contracts/runtime_configuration_overlay.v1.schema.json"
 
 ARTIFACT_SOURCE = "repository_fixture_bundle"
+RAW_PIN_PROFILE = "raw.sha256"
+_INPUT_NAMESPACE = "runtime.package.input"
 BUNDLE_ARTIFACT_PATHS = {
     "catalog_lock": "tests/architecture/composition/fixtures/default_admitted_catalog_lock.v1.json",
     "authority_registry": "tests/architecture/composition/fixtures/owner_authority_registry.v1.json",
@@ -58,7 +64,7 @@ def _object(value: Any, label: str) -> Mapping[str, Any]:
 
 def _exact_keys(value: Any, expected: set[str], label: str) -> Mapping[str, Any]:
     obj = _object(value, label)
-    if set(obj) != expected:
+    if not inspect_closed_object(dict(obj), expected).exact:
         raise ValueError(f"{label} has unsupported fields")
     return obj
 
@@ -111,14 +117,6 @@ def raw_sha256(value: bytes) -> str:
 
 def parse_runtime_package_json(value: bytes, label: str = "runtime package input") -> Any:
     """Parse strict UTF-8 JSON with duplicate decoded member rejection."""
-    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, item in pairs:
-            if key in result:
-                raise ValueError(f"duplicate decoded object key {key!r}")
-            result[key] = item
-        return result
-
     def bad_constant(token: str) -> Any:
         raise ValueError(f"non-finite JSON number {token}")
 
@@ -131,7 +129,7 @@ def parse_runtime_package_json(value: bytes, label: str = "runtime package input
     try:
         return json.loads(
             _raw(value, label).decode("utf-8", errors="strict"),
-            object_pairs_hook=unique_object,
+            object_pairs_hook=reject_duplicate_json_pairs,
             parse_constant=bad_constant,
             parse_float=finite_number,
         )
@@ -169,9 +167,24 @@ def _match_bytes(raw: bytes, candidate: Any, label: str) -> None:
         raise ValueError(f"{label} bytes do not match the supplied object")
 
 
-def _matches_pin(raw: bytes, expected: str, label: str) -> None:
-    if raw_sha256(_raw(raw, label)) != expected:
-        raise ValueError(f"{label} hash mismatch")
+def _input_key(dependency_id: str) -> DeclarationKey:
+    # Descriptor dependency IDs are exact unversioned keys. Profile and package
+    # version constraints remain in their respective owner contracts.
+    return DeclarationKey(_INPUT_NAMESPACE, dependency_id)
+
+
+def _raw_pin(digest: str) -> ContentPin:
+    return ContentPin(RAW_PIN_PROFILE, digest)
+
+
+def _register_input(
+    index: DeclarationIndex, dependency_id: str, kind: str, owner_token: str,
+    ordinal: int, digest: str, duplicate_error: str,
+) -> None:
+    try:
+        index.register(Declaration(_input_key(dependency_id), kind, owner_token, ordinal, _raw_pin(digest)))
+    except DeclarationError as error:
+        raise ValueError(duplicate_error) from error
 
 
 def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
@@ -194,7 +207,8 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
     dependencies = _array(obj["dependencies"], f"{label}.dependencies")
     if not dependencies:
         raise ValueError(f"{label}.dependencies must not be empty")
-    node_ids: list[str] = []
+    declarations = DeclarationIndex()
+    duplicate_error = f"{label} dependency node identities contains a duplicate"
     for index, item in enumerate(dependencies):
         dep_label = f"dependencies[{index}]"
         dependency = _exact_keys(item, {"dependency_id", "kind", "path", "sha256", "requires"}, dep_label)
@@ -204,7 +218,8 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
         _relative_path(dependency["path"], f"{dep_label}.path")
         _sha256(dependency["sha256"], f"{dep_label}.sha256")
         _unique_ascii(dependency["requires"], f"{dep_label}.requires")
-        node_ids.append(dependency["dependency_id"])
+        _register_input(declarations, dependency["dependency_id"], dependency["kind"],
+                        dep_label, index, dependency["sha256"], duplicate_error)
     overlays = _array(obj["overlays"], f"{label}.overlays")
     for index, item in enumerate(overlays):
         ref_label = f"overlays[{index}]"
@@ -215,8 +230,8 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
         if reference["required"] is not True:
             raise ValueError(f"{ref_label}.required must be true")
         _unique_ascii(reference["requires"], f"{ref_label}.requires")
-        node_ids.append(reference["overlay_id"])
-    _unique_ascii(node_ids, f"{label} dependency node identities")
+        _register_input(declarations, reference["overlay_id"], "configuration_overlay",
+                        ref_label, index, reference["sha256"], duplicate_error)
     provenance = _exact_keys(obj["provenance_policy"], {"require_artifact_hashes"}, f"{label}.provenance_policy")
     if provenance["require_artifact_hashes"] is not True:
         raise ValueError("runtime package provenance policy must require artifact hashes")
@@ -226,7 +241,7 @@ def define_runtime_package(candidate: Any) -> Mapping[str, Any]:
     required_ids = {profile["definition_dependency_id"], profile["bundle_dependency_id"]}
     if len(required_ids) != 2:
         raise ValueError("runtime package must name distinct profile artifact dependencies")
-    actual_ids = {dependency["dependency_id"] for dependency in dependencies}
+    actual_ids = {record.key.local_id for record in declarations.records if record.kind == "repository_artifact"}
     if not required_ids <= actual_ids:
         raise ValueError("runtime package profile dependency is missing")
     if required_ids != actual_ids:
@@ -374,68 +389,109 @@ def resolve_runtime_package(
     *, descriptor: Any, descriptor_bytes: bytes,
     profile: Any, profile_definition_bytes: bytes,
     profile_bundle: Any, profile_bundle_bytes: bytes, overlays: Any,
-) -> dict[str, Any]:
-    """Resolve admitted descriptor + exact raw profile, bundle and overlay bytes."""
+) -> Mapping[str, Any]:
+    """Resolve exact inputs as an immutable snapshot; never trust a caller's pin."""
     runtime_package = define_runtime_package(descriptor)
     _match_bytes(descriptor_bytes, runtime_package, "runtime package descriptor")
     graph = dependency_graph(runtime_package)
-    dependencies = {row["dependency_id"]: row for row in runtime_package["dependencies"]}
     profile_ref = runtime_package["profile"]
-    definition_dep = dependencies[profile_ref["definition_dependency_id"]]
-    bundle_dep = dependencies[profile_ref["bundle_dependency_id"]]
+    definition_dep, bundle_dep = (
+        next(row for row in runtime_package["dependencies"] if row["dependency_id"] == profile_ref[field])
+        for field in ("definition_dependency_id", "bundle_dependency_id")
+    )
     lower_default_profile(profile)
     _match_bytes(profile_definition_bytes, profile, "profile definition")
-    _matches_pin(profile_definition_bytes, definition_dep["sha256"], "profile definition")
     bundle = _profile_bundle(profile_bundle)
     _match_bytes(profile_bundle_bytes, bundle, "profile bundle")
-    _matches_pin(profile_bundle_bytes, bundle_dep["sha256"], "profile bundle")
     for field in ("profile_id", "profile_version"):
         if profile[field] != profile_ref[field] or bundle[field] != profile_ref[field]:
             raise ValueError("runtime package profile identity mismatch")
 
-    supplied: dict[str, tuple[Mapping[str, Any], bytes]] = {}
-    for item in _array(overlays, "resolved overlays"):
+    consumer = DeclarationKey("runtime.package", runtime_package["package_id"], runtime_package["package_version"])
+    observed = DeclarationIndex()
+    observed.register(Declaration(consumer, "runtime_package", "runtime package descriptor"))
+    references: list[ExplicitReference] = []
+    for ordinal, (dependency, raw, token) in enumerate((
+        (definition_dep, profile_definition_bytes, "profile definition"),
+        (bundle_dep, profile_bundle_bytes, "profile bundle"),
+    )):
+        dependency_id = dependency["dependency_id"]
+        _register_input(observed, dependency_id, "repository_artifact", token, ordinal,
+                        raw_sha256(raw), "runtime package profile dependency is duplicated")
+        references.append(ExplicitReference(
+            consumer, token, _input_key(dependency_id), "repository_artifact", _raw_pin(dependency["sha256"]),
+        ))
+
+    # Payloads remain owner-local. Binding returns metadata/ordinal tokens,
+    # never the profile or overlay data itself. Raw pins are computed here from
+    # supplied bytes, and are distinct from canonical semantic identities.
+    supplied: list[tuple[Mapping[str, Any], bytes]] = []
+    for ordinal, item in enumerate(_array(overlays, "resolved overlays")):
         row = _exact_keys(item, {"overlay", "bytes"}, "resolved overlay item")
         overlay = define_configuration_overlay(row["overlay"])
         overlay_id = overlay["overlay_id"]
-        if overlay_id in supplied:
-            raise ValueError(f"resolved overlay is duplicated: {overlay_id}")
-        supplied[overlay_id] = (overlay, _raw(row["bytes"], "overlay bytes"))
-    admitted = []
-    summaries = []
+        raw = _raw(row["bytes"], "overlay bytes")
+        _register_input(observed, overlay_id, "configuration_overlay", f"configuration overlay {overlay_id}",
+                        ordinal, raw_sha256(raw), f"resolved overlay is duplicated: {overlay_id}")
+        supplied.append((overlay, raw))
     for reference in runtime_package["overlays"]:
         overlay_id = reference["overlay_id"]
-        if overlay_id not in supplied:
-            raise ValueError(f"required configuration overlay is missing: {overlay_id}")
-        overlay, raw = supplied[overlay_id]
-        _match_bytes(raw, overlay, f"configuration overlay {overlay_id}")
-        _matches_pin(raw, reference["sha256"], f"configuration overlay {overlay_id}")
+        key = _input_key(overlay_id)
+        record = observed.find(key)
+        if record is not None and record.kind == "configuration_overlay":
+            overlay, raw = supplied[record.payload_index]
+            _match_bytes(raw, overlay, record.owner_ref)
+        references.append(ExplicitReference(
+            consumer, f"overlay:{overlay_id}", key, "configuration_overlay", _raw_pin(reference["sha256"]),
+        ))
+    report = bind_references(observed.snapshot(), references, [
+        RequiredSlots(consumer, ("profile definition", "profile bundle",
+                                  *(f"overlay:{row['overlay_id']}" for row in runtime_package["overlays"]))),
+    ])
+    if not report.valid:
+        issue = report.issues[0]
+        if issue.diagnostic.code == "kernel.binding.missing_reference":
+            raise ValueError(f"required configuration overlay is missing: {issue.target.local_id}")
+        if issue.diagnostic.code == "kernel.binding.content_mismatch":
+            raise ValueError(f"{observed.find(issue.target).owner_ref} hash mismatch")
+        raise ValueError(f"runtime package input binding failed: {issue.diagnostic.code}")
+    bound = report.bindings.references
+    admitted = []
+    summaries = []
+    for binding in bound[2:]:
+        declaration = binding.target
+        overlay, _ = supplied[declaration.payload_index]
         admitted.append(overlay)
         summaries.append({
-            "overlay_id": overlay_id,
+            "overlay_id": overlay["overlay_id"],
             "overlay_version": overlay["overlay_version"],
             "precedence": overlay["precedence"],
-            "sha256": raw_sha256(raw),
+            "sha256": declaration.content_pin.digest,
         })
     if len(supplied) != len(admitted):
         raise ValueError("runtime package received an undeclared configuration overlay")
     effective = apply_configuration_overlays(profile, admitted)
     lower_default_profile(effective)
-    return {
+    return freeze_json_value({
         "schema_version": RESOLVED_PACKAGE_SCHEMA_VERSION,
-        "descriptor": thaw_json_value(runtime_package),
+        "descriptor": runtime_package,
         "descriptor_sha256": raw_sha256(descriptor_bytes),
-        "profile_definition_sha256": raw_sha256(profile_definition_bytes),
+        "profile_definition_sha256": bound[0].target.content_pin.digest,
         "profile_bundle": bundle,
-        "profile_bundle_sha256": raw_sha256(profile_bundle_bytes),
-        "effective_profile": thaw_json_value(effective),
+        "profile_bundle_sha256": bound[1].target.content_pin.digest,
+        "effective_profile": effective,
         "dependency_graph": graph,
         "configuration_overlays": summaries,
-    }
+    })
 
 
 def validate_resolved_package(candidate: Any) -> None:
-    """Check the resolved shape and internal consistency; raw proof is resolve-only."""
+    """Check internal consistency, not provenance of arbitrary mappings.
+
+    Raw input proof is established only by resolve_runtime_package, which
+    returns an immutable snapshot. Exported/thawed mappings can be inspected
+    here, but cannot prove the original descriptor/bundle/overlay octets.
+    """
     resolved = _exact_keys(candidate, {
         "schema_version", "descriptor", "descriptor_sha256", "profile_definition_sha256",
         "profile_bundle", "profile_bundle_sha256", "effective_profile",

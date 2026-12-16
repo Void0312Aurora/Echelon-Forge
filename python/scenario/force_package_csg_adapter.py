@@ -13,6 +13,7 @@ from dataclasses import dataclass, fields, replace
 from typing import Any, Mapping, Protocol, Sequence
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
+from python.composition.identity import encode_codepoint_finite_json_text
 from python.composition.values import freeze_json_mapping
 from python.scenario.compiler import CompiledScenario
 
@@ -123,7 +124,7 @@ def _digest(value: Any) -> str:
 
 
 def _encode_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return encode_codepoint_finite_json_text(value)
 
 
 def _csg_entities(compiled_scenario: CompiledScenario, group_id: str) -> dict[str, dict[str, Any]]:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import sys
 
@@ -53,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     raise SystemExit("validate requires --request and --lock")
   try:
     request = projection.parse_request_json(args.request.read_text(encoding="utf-8"))
-    lock = json.loads(args.lock.read_text(encoding="utf-8"))
+    lock = projection.parse_request_json(args.lock.read_text(encoding="utf-8"))
   except (OSError, UnicodeError, ValueError, RecursionError) as error:
     print(f"projection.input_error: {error}")
     return 2

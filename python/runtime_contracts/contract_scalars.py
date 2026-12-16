@@ -11,6 +11,7 @@ from collections.abc import Callable, Set
 from typing import Any, TypeGuard
 
 from python.composition.identity import MAX_SAFE_INTEGER
+from python.simulation.composition.contract_shapes import inspect_closed_object
 
 
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
@@ -49,7 +50,7 @@ def is_nonnegative_safe_integer(value: Any) -> TypeGuard[int]:
 
 
 def is_exact_object(value: Any, fields: Set[str]) -> TypeGuard[dict[str, Any]]:
-  return isinstance(value, dict) and set(value) == fields
+  return inspect_closed_object(value, fields).exact
 
 
 def is_sorted_unique(values: list[str], *, key: Callable[[str], Any] | None = None) -> bool:

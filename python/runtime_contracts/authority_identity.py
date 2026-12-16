@@ -7,6 +7,8 @@ from typing import Any
 
 from python.composition.identity import (
   IdentityEncodingError,
+  DuplicateJsonKeyError,
+  reject_duplicate_json_pairs,
   authority_digest_sha256 as _authority_digest_sha256,
   canonical_v2_bytes,
 )
@@ -32,12 +34,10 @@ def authority_digest_sha256(domain: str, media_type: str, payload_bytes: bytes) 
 
 
 def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-  result: dict[str, Any] = {}
-  for key, value in pairs:
-    if key in result:
-      raise AuthorityContractError(f"duplicate object key: {key!r}")
-    result[key] = value
-  return result
+  try:
+    return reject_duplicate_json_pairs(pairs)
+  except DuplicateJsonKeyError as error:
+    raise AuthorityContractError(f"duplicate object key: {error.key!r}") from None
 
 
 def parse_canonical_json_bytes(payload_bytes: bytes) -> dict[str, Any]:

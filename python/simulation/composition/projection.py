@@ -10,11 +10,17 @@ from copy import deepcopy
 import json
 from typing import Any
 
+from python.composition.declarations import (
+  ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
+)
+from python.composition.references import ExplicitReference, bind_references
+from python.composition.identity import reject_duplicate_json_pairs
 from python.simulation.composition import manifest as low_level
 from python.simulation.composition.contract_shapes import (
   ContractIssuesError,
   ValidationIssue,
   append_issue as _issue,
+  inspect_closed_object,
   object_schema as _object_schema,
   string_array_schema as _string_array,
   string_schema,
@@ -51,21 +57,36 @@ class ContractError(ContractIssuesError):
   """Raised when request or owner-catalog admission fails."""
 
 
+def _category_key(category: str) -> DeclarationKey:
+  return DeclarationKey("runtime.catalog.category", category)
+
+
+def _descriptor_key(category: str, descriptor_id: str) -> DeclarationKey:
+  # V1 uniqueness is by category + descriptor ID, not implementation version.
+  # Implementation IDs/versions are separately owner fields with validation.
+  return DeclarationKey(f"runtime.catalog.descriptor.{category}", descriptor_id)
+
+
+def _try_register(index: DeclarationIndex, record: Declaration) -> bool:
+  try:
+    index.register(record)
+  except DeclarationError:
+    return False
+  return True
+
+
+def _semantic_pin(digest: str) -> ContentPin:
+  # The manifest v1 canonical payload identity is not a raw-octet SHA pin.
+  return ContentPin(CANONICALIZATION_ID, digest)
+
+
 def parse_request_json(text: str) -> Any:
   """Decode raw JSON text without silently accepting repeated decoded keys.
 
   Parsing is distinct from v1 admission: the result must still be passed to
   validate_request (including its ASCII, integer, and shape checks).
   """
-  def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-      if key in result:
-        raise ValueError(f"duplicate decoded object key {key!r}")
-      result[key] = value
-    return result
-
-  return json.loads(text, object_pairs_hook=unique_object)
+  return json.loads(text, object_pairs_hook=reject_duplicate_json_pairs)
 
 
 def _string_schema(pattern: str | None = None) -> dict[str, Any]:
@@ -110,7 +131,7 @@ def validate_authority_registry(registry: Any) -> list[ValidationIssue]:
     "schema_version", "registry_id", "registry_version", "categories",
     "canonicalization", "hash_algorithm", "canonical_json", "registry_sha256",
   }
-  if set(registry) != required:
+  if not inspect_closed_object(registry, required).exact:
     _issue(issues, "projection.invalid_authority_registry", "$", "invalid authority registry shape")
     return sorted(issues)
   if registry["schema_version"] != AUTHORITY_SCHEMA_VERSION:
@@ -127,20 +148,20 @@ def validate_authority_registry(registry: Any) -> list[ValidationIssue]:
   if not isinstance(categories, list) or not categories:
     _issue(issues, "projection.invalid_json_type", "$.categories", "expected non-empty array")
   else:
-    seen: set[str] = set()
+    declared = DeclarationIndex()
     for index, row in enumerate(categories):
       path = f"$.categories[{index}]"
-      if not isinstance(row, dict) or set(row) != {"category", "owner_id"}:
+      if not inspect_closed_object(row, {"category", "owner_id"}).exact:
         _issue(issues, "projection.invalid_authority", path, "invalid category authority")
         continue
       category, owner = row["category"], row["owner_id"]
       if not isinstance(category, str) or category not in CATEGORIES or owner != OWNER_AUTHORITY_BY_CATEGORY.get(category):
         _issue(issues, "projection.invalid_authority", path, "category owner does not match repository authority")
-      if isinstance(category, str) and category in seen:
+      if isinstance(category, str) and not _try_register(declared, Declaration(
+        _category_key(category), "category_authority", path, index,
+      )):
         _issue(issues, "projection.duplicate_value", f"{path}.category", "category is repeated")
-      if isinstance(category, str):
-        seen.add(category)
-    if set(seen) != set(CATEGORIES):
+    if {row.key.local_id for row in declared.records} != set(CATEGORIES):
       _issue(issues, "projection.invalid_authority", "$.categories", "registry must cover every admitted category")
   if not issues:
     normalized = low_level.normalize_value(deepcopy(registry), "$")
@@ -351,14 +372,15 @@ def _validate_string_array(values: Any, path: str, issues: list[ValidationIssue]
 
 
 def _validate_exact_object(value: Any, path: str, fields: set[str], issues: list[ValidationIssue]) -> bool:
-  if not isinstance(value, dict):
+  shape = inspect_closed_object(value, fields)
+  if not shape.is_object:
     _issue(issues, "projection.invalid_json_type", path, "expected object")
     return False
-  for field in sorted(fields - set(value)):
+  for field in sorted(shape.missing):
     _issue(issues, "projection.missing_field", f"{path}.{field}", "required field is missing")
-  for field in sorted(set(value) - fields):
+  for field in sorted(shape.unexpected):
     _issue(issues, "projection.unexpected_field", f"{path}.{field}", "field is not in v1 contract")
-  return set(value) == fields
+  return shape.exact
 
 
 def _validate_canonical_value(value: Any, path: str, issues: list[ValidationIssue], depth: int = 0) -> None:
@@ -404,17 +426,11 @@ def catalog_lock_identity(lock: dict[str, Any]) -> str:
 
 def validate_request(request: Any) -> list[ValidationIssue]:
   issues: list[ValidationIssue] = []
-  if not isinstance(request, dict):
-    return [ValidationIssue("projection.invalid_json_type", "$", "expected object")]
   required = {
     "schema_version", "request_id", "request_version", "contract_versions", "intent",
     "requested_profile", "required_capabilities", "required_policies", "configuration",
   }
-  for field in sorted(required - request.keys()):
-    _issue(issues, "projection.missing_field", f"$.{field}", "required field is missing")
-  for field in sorted(request.keys() - required):
-    _issue(issues, "projection.unexpected_field", f"$.{field}", "field is not in v1 contract")
-  if issues:
+  if not _validate_exact_object(request, "$", required, issues):
     return issues
   if request["schema_version"] != REQUEST_SCHEMA_VERSION:
     _issue(issues, "projection.unsupported_schema_version", "$.schema_version", REQUEST_SCHEMA_VERSION)
@@ -451,18 +467,12 @@ def validate_request(request: Any) -> list[ValidationIssue]:
 
 def validate_catalog_lock(lock: Any, *, check_identity: bool = True, request: Any | None = None) -> list[ValidationIssue]:
   issues: list[ValidationIssue] = []
-  if not isinstance(lock, dict):
-    return [ValidationIssue("projection.invalid_json_type", "$", "expected object")]
   required = {
     "schema_version", "contract_version", "lock_id", "lock_version", "request_schema_version",
     "request_sha256", "authority_registry_sha256", "category_authorities", "entries", "canonicalization", "hash_algorithm",
     "canonical_json", "lock_sha256",
   }
-  for field in sorted(required - lock.keys()):
-    _issue(issues, "projection.missing_field", f"$.{field}", "required field is missing")
-  for field in sorted(lock.keys() - required):
-    _issue(issues, "projection.unexpected_field", f"$.{field}", "field is not in v1 contract")
-  if issues:
+  if not _validate_exact_object(lock, "$", required, issues):
     return issues
   if lock["schema_version"] != LOCK_SCHEMA_VERSION:
     _issue(issues, "projection.unsupported_schema_version", "$.schema_version", LOCK_SCHEMA_VERSION)
@@ -478,9 +488,25 @@ def validate_catalog_lock(lock: Any, *, check_identity: bool = True, request: An
   if not isinstance(lock["request_sha256"], str) or HEX64_RE.fullmatch(lock["request_sha256"]) is None:
     _issue(issues, "projection.invalid_identity", "$.request_sha256", "expected SHA-256")
   authority_registry = default_authority_registry()
+  # The lock is the consumer; its owner-pinned source objects and their exact
+  # keys are registered independently of the lock's submitted digest fields.
+  declarations = DeclarationIndex()
+  lock_key = DeclarationKey(
+    "runtime.catalog.lock",
+    lock["lock_id"] if isinstance(lock["lock_id"], str) else "",
+    lock["lock_version"] if isinstance(lock["lock_version"], str) else None,
+  )
+  declarations.register(Declaration(lock_key, "catalog_lock", "$"))
+  registry_key = DeclarationKey("runtime.catalog.registry", AUTHORITY_REGISTRY_ID, AUTHORITY_REGISTRY_VERSION)
+  declarations.register(Declaration(
+    registry_key, "authority_registry", "repository.owner_authority_registry",
+    content_pin=_semantic_pin(authority_registry["registry_sha256"]),
+  ))
   if not isinstance(lock["authority_registry_sha256"], str) or HEX64_RE.fullmatch(lock["authority_registry_sha256"]) is None:
     _issue(issues, "projection.invalid_identity", "$.authority_registry_sha256", "expected SHA-256")
-  elif lock["authority_registry_sha256"] != authority_registry["registry_sha256"]:
+  elif not bind_references(declarations.snapshot(), [ExplicitReference(
+    lock_key, "authority_registry", registry_key, "authority_registry", _semantic_pin(lock["authority_registry_sha256"]),
+  )]).valid:
     _issue(issues, "projection.authority_registry_mismatch", "$.authority_registry_sha256", "does not match repository authority registry")
   if lock["canonicalization"] != CANONICALIZATION_ID or lock["hash_algorithm"] != HASH_ALGORITHM:
     _issue(issues, "projection.invalid_identity", "$.canonicalization", "identity algorithm mismatch")
@@ -492,16 +518,24 @@ def validate_catalog_lock(lock: Any, *, check_identity: bool = True, request: An
     request_issues = validate_request(request)
     if request_issues:
       issues.extend(ValidationIssue(issue.code, f"$.request{issue.path[1:]}", issue.detail) for issue in request_issues)
-    elif lock["request_sha256"] != request_identity(request):
-      _issue(issues, "projection.request_identity_mismatch", "$.request_sha256", "does not match supplied request")
+    else:
+      request_key = DeclarationKey("runtime.composition.request", request["request_id"], request["request_version"])
+      declarations.register(Declaration(
+        request_key, "composition_request", "$.request", content_pin=_semantic_pin(request_identity(request)),
+      ))
+      if not isinstance(lock["request_sha256"], str) or not bind_references(
+        declarations.snapshot(), [ExplicitReference(
+          lock_key, "request", request_key, "composition_request", _semantic_pin(lock["request_sha256"]),
+        )],
+      ).valid:
+        _issue(issues, "projection.request_identity_mismatch", "$.request_sha256", "does not match supplied request")
   authorities = lock["category_authorities"]
   entries = lock["entries"]
   if not isinstance(authorities, list) or not isinstance(entries, list) or not authorities or not entries:
     _issue(issues, "projection.invalid_json_type", "$.entries", "expected non-empty arrays")
     return sorted(issues)
-  authority_map: dict[str, str] = {}
   for index, authority in enumerate(authorities):
-    if not isinstance(authority, dict) or set(authority) != {"category", "owner_id"}:
+    if not inspect_closed_object(authority, {"category", "owner_id"}).exact:
       _issue(issues, "projection.invalid_authority", f"$.category_authorities[{index}]", "invalid authority")
       continue
     category, owner = authority["category"], authority["owner_id"]
@@ -509,30 +543,37 @@ def validate_catalog_lock(lock: Any, *, check_identity: bool = True, request: An
       _issue(issues, "projection.invalid_authority", f"$.category_authorities[{index}]", "invalid category or owner")
     elif owner != OWNER_AUTHORITY_BY_CATEGORY[category]:
       _issue(issues, "projection.owner_authority_mismatch", f"$.category_authorities[{index}].owner_id", "owner does not match repository authority")
-    elif category in authority_map:
+    elif not _try_register(declarations, Declaration(
+      _category_key(category), "category_authority", owner, index,
+    )):
       _issue(issues, "projection.duplicate_value", f"$.category_authorities[{index}].category", "category has two owners")
-    else:
-      authority_map[category] = owner
-  if set(authority_map) != set(CATEGORIES):
+  admitted_categories = {row.key.local_id for row in declarations.records if row.kind == "category_authority"}
+  if admitted_categories != set(CATEGORIES):
     _issue(issues, "projection.invalid_authority", "$.category_authorities", "authority list must cover every admitted category")
-  seen_entries: set[tuple[str, str]] = set()
+  # Freeze authority metadata; declaration identity is not an admission grant.
+  owner_declarations = declarations.snapshot()
   for index, entry in enumerate(entries):
     path = f"$.entries[{index}]"
     expected = {"category", "owner_id", "descriptor_id", "implementation_id", "implementation_version", "capabilities", "provenance", "trust_decision"}
-    if not isinstance(entry, dict) or set(entry) != expected:
+    if not inspect_closed_object(entry, expected).exact:
       _issue(issues, "projection.invalid_entry", path, "invalid entry shape")
       continue
     category = entry["category"]
     descriptor_id = entry["descriptor_id"]
-    key = (category, descriptor_id) if isinstance(category, str) and isinstance(descriptor_id, str) else None
+    key = _descriptor_key(category, descriptor_id) if isinstance(category, str) and isinstance(descriptor_id, str) else None
     if not isinstance(category, str) or category not in CATEGORIES:
       _issue(issues, "projection.unknown_category", f"{path}.category", "category is not admitted in v1")
-    if key is not None and key in seen_entries:
+    if key is not None and not _try_register(declarations, Declaration(
+      key, "catalog_descriptor", path, index,
+    )):
       _issue(issues, "projection.duplicate_entry", path, "descriptor is repeated")
-    if key is not None:
-      seen_entries.add(key)
-    if isinstance(category, str) and authority_map.get(category) != entry["owner_id"]:
-      _issue(issues, "projection.owner_mismatch", path, "entry owner does not match category authority")
+    if isinstance(category, str):
+      report = bind_references(owner_declarations, [ExplicitReference(
+        lock_key, f"entry[{index}].owner", _category_key(category), "category_authority",
+      )])
+      owner = report.bindings.references[0].target.owner_ref if report.valid else None
+      if owner != entry["owner_id"]:
+        _issue(issues, "projection.owner_mismatch", path, "entry owner does not match category authority")
     for field in ("owner_id", "descriptor_id", "implementation_id"):
       if not isinstance(entry[field], str) or ID_RE.fullmatch(entry[field]) is None:
         _issue(issues, "projection.invalid_identifier", f"{path}.{field}", "expected stable identifier")
@@ -542,7 +583,7 @@ def validate_catalog_lock(lock: Any, *, check_identity: bool = True, request: An
     if entry["trust_decision"] not in TRUST_DECISIONS:
       _issue(issues, "projection.unadmitted_implementation", f"{path}.trust_decision", "only admitted entries may be locked")
     provenance = entry["provenance"]
-    if not isinstance(provenance, dict) or set(provenance) != {"artifact_kind", "artifact_identity", "artifact_sha256"}:
+    if not inspect_closed_object(provenance, {"artifact_kind", "artifact_identity", "artifact_sha256"}).exact:
       _issue(issues, "projection.invalid_provenance", f"{path}.provenance", "invalid provenance shape")
     elif (
       provenance["artifact_kind"] not in ARTIFACT_KINDS
@@ -679,7 +720,7 @@ def build_catalog_lock(request: dict[str, Any], entries: list[dict[str, Any]], *
     except (TypeError, ValueError, KeyError, OverflowError, UnicodeError) as error:
       entry_issues.append(ValidationIssue("projection.invalid_entry", path, str(error)))
       continue
-    if set(normalized) != expected_entry_fields:
+    if not inspect_closed_object(normalized, expected_entry_fields).exact:
       entry_issues.append(ValidationIssue("projection.invalid_entry", path, "invalid entry shape"))
       continue
     if not isinstance(normalized["category"], str) or not isinstance(normalized["owner_id"], str):
