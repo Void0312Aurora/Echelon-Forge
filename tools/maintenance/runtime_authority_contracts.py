@@ -10,11 +10,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import re
-from dataclasses import dataclass
 from typing import Any, Mapping
 
+from python.composition.identity import (
+  IdentityEncodingError,
+  authority_digest_sha256 as _authority_digest_sha256,
+  canonical_v2_bytes,
+  normalize_canonical_v2,
+)
+from python.runtime_contracts.authority_specifications import (
+  AUTHORITY_ENVELOPE_FIELDS,
+  AUTHORITY_SPECS,
+  ENVELOPE_VERSION,
+)
 from tools.maintenance.simulation_composition_contract import (
   RESOLVER_CONTRACT_VERSION,
   RESOLVED_SCHEMA_VERSION,
@@ -25,12 +34,6 @@ from tools.maintenance.runtime_composition_projection_contract import validate_r
 
 
 CANONICALIZATION = "echelon_forge.canonical_json.v2"
-ENVELOPE_VERSION = "echelon_forge.authority_envelope.v1"
-DOMAIN_SEPARATOR = b"echelon-forge-authority-v1\x00"
-MAX_SAFE_INTEGER = 9_007_199_254_740_991
-AUTHORITY_ENVELOPE_FIELDS = frozenset(
-  {"canonicalization", "domain", "envelope_version", "media_type", "payload", "payload_sha256", "signatures"}
-)
 DECIMAL_GENERATION_RE = re.compile(r"^(?:0|[1-9][0-9]*)$")
 IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._:-]{0,127}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -40,193 +43,19 @@ class AuthorityContractError(ValueError):
   """Raised when an authority payload or envelope fails closed."""
 
 
-@dataclass(frozen=True, slots=True)
-class AuthoritySpec:
-  kind: str
-  domain: str
-  media_type: str
-  writer_role: str
-  required_fields: frozenset[str]
-
-
-AUTHORITY_SPECS: dict[str, AuthoritySpec] = {
-  "resolved_execution_plan": AuthoritySpec(
-    "resolved_execution_plan",
-    "composition.execution-plan",
-    "application/vnd.echelon-forge.resolved-execution-plan.v1+json",
-    "plan_compiler",
-    frozenset({
-      "authority_kind", "schema_version", "contract_version", "writer_role", "plan_id",
-      "writer_generation", "reader_generation_min", "reader_generation_max", "request_sha256",
-      "catalog_lock_sha256", "profile_projection_sha256", "backend_request_sha256",
-      "requested_manifest_sha256", "resolved_manifest_sha256", "composition_id",
-      "requested_profile", "backend", "provider_versions", "resolved_manifest",
-    }),
-  ),
-  "resolved_composition_plan": AuthoritySpec(
-    "resolved_composition_plan",
-    "composition.resolved-plan",
-    "application/vnd.echelon-forge.resolved-composition-plan.v1+json",
-    "plan_compiler",
-    frozenset({
-      "authority_kind", "schema_version", "contract_version", "writer_role", "adapter_role",
-       "plan_id", "request_sha256", "writer_generation", "reader_generation_min",
-       "reader_generation_max", "source_artifact_sha256", "source_artifact_schema_version",
-       "source_request_manifest_binding_sha256", "source_requested_manifest_sha256", "resolved_plan",
-    }),
-  ),
-  "release_manifest": AuthoritySpec(
-    "release_manifest",
-    "release.manifest",
-    "application/vnd.echelon-forge.release-manifest.v1+json",
-    "release_artifact_pipeline",
-    frozenset({
-      "authority_kind", "schema_version", "contract_version", "writer_role", "release_id",
-      "writer_generation", "reader_generation_min", "reader_generation_max", "package_set",
-      "supported_rows", "provenance_sha256", "sbom_sha256", "toolchain_identity", "source_revision",
-      "compatibility_generation", "minimum_reader_generation", "state_schema_generation", "rollback_policy",
-      "stored_artifact_inventory_sha256", "rollback_deadline", "last_reader_deadline", "irreversible_write_boundary",
-    }),
-  ),
-  "rollout_decision": AuthoritySpec(
-    "rollout_decision",
-    "release.rollout-decision",
-    "application/vnd.echelon-forge.rollout-decision.v1+json",
-    "release_controller",
-    frozenset({
-      "authority_kind", "schema_version", "contract_version", "writer_role", "decision_id",
-      "release_id", "manifest_sha256", "plan_sha256", "plan_reader_generation_min", "plan_reader_generation_max",
-      "predecessor_decision_id", "state", "writer_generation",
-      "decision_sequence", "cohort", "rollback_deadline", "checkpoint_id", "irreversible_write_boundary",
-    }),
-  ),
-  "state_checkpoint": AuthoritySpec(
-    "state_checkpoint",
-    "runtime.state-checkpoint",
-    "application/vnd.echelon-forge.state-checkpoint.v1+json",
-    "runtime_host",
-    frozenset({
-      "authority_kind", "schema_version", "contract_version", "writer_role", "writer_generation",
-      "checkpoint_id", "plan_sha256", "release_id", "decision_id", "run_id", "host_boot_id",
-      "incarnation_epoch", "transfer_fence_sequence", "world_fragments", "aggregate_state_sha256",
-      "state_schema_generation", "target_reader_generation_min", "target_reader_generation_max",
-    }),
-  ),
-}
-
-
-def _error(path: str, detail: str) -> AuthorityContractError:
-  return AuthorityContractError(f"{path}: {detail}")
-
-
-def _canonical_number(value: int | float, path: str) -> str:
-  if isinstance(value, bool):
-    raise _error(path, "boolean is not a number")
-  if isinstance(value, int):
-    if abs(value) > MAX_SAFE_INTEGER:
-      raise _error(path, "integer outside exact cross-language range must be a decimal string")
-    return str(value)
-  if not math.isfinite(value):
-    raise _error(path, "non-finite number is forbidden")
-  if value.is_integer() and abs(value) > MAX_SAFE_INTEGER:
-    raise _error(path, "integer-valued float outside exact cross-language range must be a decimal string")
-  if value == 0:
-    return "0"
-  text = repr(value).lower()
-  negative = text.startswith("-")
-  unsigned = text[1:] if negative else text
-  if "e" not in unsigned:
-    if unsigned.endswith(".0"):
-      unsigned = unsigned[:-2]
-    return ("-" if negative else "") + unsigned
-  significand, exponent_text = unsigned.split("e", 1)
-  exponent = int(exponent_text)
-  digits = significand.replace(".", "")
-  decimal_index = (significand.find(".") if "." in significand else len(significand)) + exponent
-  if 1e-6 <= abs(value) < 1e21:
-    if decimal_index <= 0:
-      fixed = "0." + ("0" * -decimal_index) + digits
-    elif decimal_index >= len(digits):
-      fixed = digits + ("0" * (decimal_index - len(digits)))
-    else:
-      fixed = digits[:decimal_index] + "." + digits[decimal_index:]
-    if "." in fixed:
-      fixed = fixed.rstrip("0").rstrip(".")
-    return ("-" if negative else "") + fixed
-  mantissa = digits[0] + (("." + digits[1:].rstrip("0")) if digits[1:].rstrip("0") else "")
-  sign = "+" if exponent >= 0 else "-"
-  return ("-" if negative else "") + mantissa + "e" + sign + str(abs(exponent))
-
-
-def _canonical_string(value: str, path: str) -> str:
-  if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
-    raise _error(path, "lone UTF-16 surrogate is forbidden")
-  return value
-
-
-def _canonical_value(value: Any, path: str = "$") -> Any:
-  if value is None or isinstance(value, bool):
-    return value
-  if isinstance(value, (int, float)):
-    _canonical_number(value, path)
-    return value
-  if isinstance(value, str):
-    return _canonical_string(value, path)
-  if isinstance(value, list):
-    return [_canonical_value(item, f"{path}[{index}]") for index, item in enumerate(value)]
-  if isinstance(value, Mapping):
-    normalized: dict[str, Any] = {}
-    keys: list[str] = []
-    for key in value:
-      if not isinstance(key, str):
-        raise _error(path, "object keys must be strings")
-      _canonical_string(key, f"{path}.<key>")
-      keys.append(key)
-    for key in sorted(keys, key=lambda item: item.encode("utf-16-be")):
-      if key in normalized:
-        raise _error(path, f"duplicate object key {key!r}")
-      normalized[key] = _canonical_value(value[key], f"{path}.{key}")
-    return normalized
-  raise _error(path, f"unsupported JSON value {type(value).__name__}")
-
-
-def _encode(value: Any, path: str = "$") -> str:
-  if value is None:
-    return "null"
-  if isinstance(value, bool):
-    return "true" if value else "false"
-  if isinstance(value, (int, float)):
-    return _canonical_number(value, path)
-  if isinstance(value, str):
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-  if isinstance(value, list):
-    return "[" + ",".join(_encode(item, f"{path}[{index}]") for index, item in enumerate(value)) + "]"
-  if isinstance(value, Mapping):
-    keys = sorted(value, key=lambda item: item.encode("utf-16-be"))
-    return "{" + ",".join(
-      json.dumps(key, ensure_ascii=False) + ":" + _encode(value[key], f"{path}.{key}") for key in keys
-    ) + "}"
-  raise _error(path, f"unsupported JSON value {type(value).__name__}")
-
-
 def canonical_json_bytes(value: Any) -> bytes:
   """Return UTF-8 RFC-8785 profile bytes with project schema restrictions."""
-
-  return _encode(_canonical_value(value)).encode("utf-8")
+  try:
+    return canonical_v2_bytes(value)
+  except IdentityEncodingError as error:
+    raise AuthorityContractError(str(error)) from None
 
 
 def authority_digest_sha256(domain: str, media_type: str, payload_bytes: bytes) -> str:
-  if not isinstance(domain, str) or not domain or "\x00" in domain:
-    raise AuthorityContractError("domain must be a non-empty UTF-8 string without NUL")
-  if not isinstance(media_type, str) or not media_type or "\x00" in media_type:
-    raise AuthorityContractError("media_type must be a non-empty UTF-8 string without NUL")
-  _canonical_string(domain, "domain")
-  _canonical_string(media_type, "media_type")
-  if not isinstance(payload_bytes, bytes):
-    raise AuthorityContractError("payload_bytes must be bytes")
-  return hashlib.sha256(
-    DOMAIN_SEPARATOR + domain.encode("utf-8") + b"\x00" + media_type.encode("utf-8") + b"\x00" + payload_bytes
-  ).hexdigest()
+  try:
+    return _authority_digest_sha256(domain, media_type, payload_bytes)
+  except IdentityEncodingError as error:
+    raise AuthorityContractError(str(error)) from None
 
 
 def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -347,7 +176,10 @@ def validate_authority_payload(kind: str, payload: Mapping[str, Any]) -> dict[st
     raise AuthorityContractError(f"unknown authority kind: {kind}")
   if not isinstance(payload, Mapping):
     raise AuthorityContractError("authority payload must be an object")
-  normalized = _canonical_value(dict(payload))
+  try:
+    normalized = normalize_canonical_v2(dict(payload))
+  except IdentityEncodingError as error:
+    raise AuthorityContractError(str(error)) from None
   missing = sorted(spec.required_fields - normalized.keys())
   unknown = sorted(normalized.keys() - spec.required_fields)
   if missing:
@@ -521,7 +353,10 @@ def _build_authority_envelope(kind: str, payload: Mapping[str, Any]) -> dict[str
 
 
 def validate_authority_envelope(envelope: Mapping[str, Any]) -> dict[str, Any]:
-  normalized = _canonical_value(dict(envelope))
+  try:
+    normalized = normalize_canonical_v2(dict(envelope))
+  except IdentityEncodingError as error:
+    raise AuthorityContractError(str(error)) from None
   if set(normalized) != AUTHORITY_ENVELOPE_FIELDS:
     raise AuthorityContractError("authority envelope fields are not exact")
   if normalized["canonicalization"] != CANONICALIZATION:

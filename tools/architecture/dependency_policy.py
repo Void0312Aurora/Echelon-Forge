@@ -30,6 +30,7 @@ _PREFIX_ROLES = (
   ("python.angles", "contracts"),
   ("python.coercion", "contracts"),
   ("python.composition", "contracts"),
+  ("python.runtime_contracts", "contracts"),
   ("python.mission_obs_taxonomy", "contracts"),
   ("python.scenario", "substrate"),
   ("python.content", "substrate"),

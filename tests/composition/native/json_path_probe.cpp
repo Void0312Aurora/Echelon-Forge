@@ -1,4 +1,5 @@
 #include <echelon_forge/kernel/json.h>
+#include <echelon_forge/kernel/identity.h>
 
 #include <charconv>
 #include <cstddef>
@@ -196,16 +197,34 @@ void lookup() {
     success(cursor);
 }
 
+void encode_integer_identity() {
+    const auto json = unhex(token());
+    const auto document = kernel::parse_json(json);
+    if (!document) {
+        error(document.error());
+        return;
+    }
+    const auto encoded = kernel::canonical_json_integer_utf16(document.value().root());
+    if (!encoded) {
+        error(encoded.error());
+        return;
+    }
+    std::cout << "canonical " << hex(encoded.value()) << '\n';
+}
+
 } // namespace
 
 int main() {
     try {
         std::string command;
         while (std::cin >> command) {
-            if (command != "lookup") {
+            if (command == "lookup") {
+                lookup();
+            } else if (command == "identity") {
+                encode_integer_identity();
+            } else {
                 throw std::runtime_error("unknown JSON path probe command");
             }
-            lookup();
         }
     } catch (const std::exception &exception) {
         std::cerr << exception.what() << '\n';

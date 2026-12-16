@@ -13,13 +13,20 @@
 #include <utility>
 
 #include "runtime/contracts/composition/composition_json.h"
+#include "runtime/contracts/authority/authority_metadata.generated.h"
 #include "echelon_forge/kernel/hash.h"
+#include "echelon_forge/kernel/identity.h"
+#include "echelon_forge/kernel/json.h"
+#include "echelon_forge/kernel/text.h"
 
 namespace runtime::authority_contracts {
 namespace {
 
 using Json = nlohmann::json;
+namespace kernel = echelon_forge::kernel;
 
+// The outer closed plan and its nested owner inputs retain their distinct v1
+// sorted-UTF8 identities. Authority v2 bytes use the kernel integer encoder.
 Json sorted_json_value(const Json &value) {
     if (value.is_object()) {
         Json result = Json::object();
@@ -100,59 +107,6 @@ bool generation_window(const Json &value, const char *minimum, const char *maxim
     return low.size() < high.size() || (low.size() == high.size() && low <= high);
 }
 
-std::u16string utf16_key(const std::string &text) {
-    // Array identities use UTF-16 code-unit order, including surrogate pairs.
-    // Object canonicalization above deliberately retains its UTF-8 byte order.
-    std::u16string result;
-    result.reserve(text.size());
-    std::size_t index = 0U;
-    while (index < text.size()) {
-        const auto lead = static_cast<unsigned char>(text[index++]);
-        std::uint32_t code_point = 0U;
-        std::uint32_t minimum = 0U;
-        std::size_t continuation_count = 0U;
-        if (lead <= 0x7FU) {
-            code_point = lead;
-        } else if (lead >= 0xC2U && lead <= 0xDFU) {
-            code_point = lead & 0x1FU;
-            minimum = 0x80U;
-            continuation_count = 1U;
-        } else if (lead >= 0xE0U && lead <= 0xEFU) {
-            code_point = lead & 0x0FU;
-            minimum = 0x800U;
-            continuation_count = 2U;
-        } else if (lead >= 0xF0U && lead <= 0xF4U) {
-            code_point = lead & 0x07U;
-            minimum = 0x10000U;
-            continuation_count = 3U;
-        } else {
-            throw std::range_error("invalid UTF-8 authority sort key");
-        }
-        if (text.size() - index < continuation_count) {
-            throw std::range_error("truncated UTF-8 authority sort key");
-        }
-        for (std::size_t offset = 0U; offset < continuation_count; ++offset) {
-            const auto continuation = static_cast<unsigned char>(text[index++]);
-            if ((continuation & 0xC0U) != 0x80U) {
-                throw std::range_error("invalid UTF-8 authority sort key continuation");
-            }
-            code_point = (code_point << 6U) | (continuation & 0x3FU);
-        }
-        if (code_point < minimum || code_point > 0x10FFFFU ||
-            (code_point >= 0xD800U && code_point <= 0xDFFFU)) {
-            throw std::range_error("invalid UTF-8 authority sort key scalar");
-        }
-        if (code_point <= 0xFFFFU) {
-            result.push_back(static_cast<char16_t>(code_point));
-        } else {
-            code_point -= 0x10000U;
-            result.push_back(static_cast<char16_t>(0xD800U + (code_point >> 10U)));
-            result.push_back(static_cast<char16_t>(0xDC00U + (code_point & 0x3FFU)));
-        }
-    }
-    return result;
-}
-
 bool sorted_unique_strings(const Json &value, bool identifiers) {
     if (!value.is_array() || value.empty()) return false;
     std::u16string previous;
@@ -160,9 +114,9 @@ bool sorted_unique_strings(const Json &value, bool identifiers) {
     for (const auto &item : value) {
         if (!(identifiers ? identifier_string(item) : nonempty_string(item))) return false;
         const auto &current = item.get_ref<const std::string &>();
-        const auto current_key = utf16_key(current);
-        if (!first && current_key <= previous) return false;
-        previous = current_key;
+        auto current_key = kernel::utf16_sort_key(current);
+        if (!current_key || (!first && current_key.value() <= previous)) return false;
+        previous = std::move(current_key).value();
         first = false;
     }
     return true;
@@ -224,32 +178,14 @@ std::string sha256_hex(std::string_view bytes) {
 }
 
 std::optional<std::string> canonical_authority_json(std::string_view json_bytes) {
-    try {
-        const auto value = Json::parse(json_bytes.begin(), json_bytes.end());
-        return sorted_json_dump(value);
-    } catch (const Json::exception &) {
+    if (json_bytes.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(json_bytes)) {
         return std::nullopt;
     }
-}
-
-std::optional<std::string>
-checkpoint_replay_aggregate_sha256(std::string_view checkpoint_payload_json) {
-    try {
-        const auto payload =
-            Json::parse(checkpoint_payload_json.begin(), checkpoint_payload_json.end());
-        if (!payload.is_object() || !payload.contains("state_schema_generation") ||
-            !payload.contains("transfer_fence_sequence") || !payload.contains("world_fragments")) {
-            return std::nullopt;
-        }
-        const Json material = {
-            {"state_schema_generation", payload.at("state_schema_generation")},
-            {"transfer_fence_sequence", payload.at("transfer_fence_sequence")},
-            {"world_fragments", payload.at("world_fragments")},
-        };
-        return echelon_forge::kernel::sha256_hex(sorted_json_dump(material));
-    } catch (const Json::exception &) {
-        return std::nullopt;
-    }
+    auto document = kernel::parse_json(json_bytes);
+    if (!document) return std::nullopt;
+    auto encoded = kernel::canonical_json_integer_utf16(document.value().root());
+    if (!encoded) return std::nullopt;
+    return std::move(encoded).value();
 }
 
 ValidationResult validate_authority_envelope_json(std::string_view envelope_json,
@@ -260,6 +196,31 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         has_noncanonical_numeric_token(canonical_payload_bytes)) {
         return invalid("authority.noncanonical_payload",
                        "BOM or non-canonical numeric token is forbidden");
+    }
+    // Reuse structural ingress before a DOM could collapse decoded duplicate
+    // names. It owns syntax/scalars only: the safe-integer restriction belongs
+    // exclusively to this authority admission profile, not parse_json or v1.
+    auto envelope_document = kernel::parse_json(envelope_json);
+    if (!envelope_document) {
+        const auto &issue = envelope_document.error();
+        return invalid("authority.input_error", issue.path + ": " + issue.detail);
+    }
+    auto payload_document = kernel::parse_json(canonical_payload_bytes);
+    if (!payload_document) {
+        const auto &issue = payload_document.error();
+        return invalid("authority.input_error", issue.path + ": " + issue.detail);
+    }
+    const auto encoded_envelope =
+        kernel::canonical_json_integer_utf16(envelope_document.value().root());
+    if (!encoded_envelope) {
+        const auto &issue = encoded_envelope.error();
+        return invalid("authority.noncanonical_payload", issue.path + ": " + issue.detail);
+    }
+    const auto encoded_payload =
+        kernel::canonical_json_integer_utf16(payload_document.value().root());
+    if (!encoded_payload) {
+        const auto &issue = encoded_payload.error();
+        return invalid("authority.noncanonical_payload", issue.path + ": " + issue.detail);
     }
     Json envelope;
     Json payload;
@@ -293,8 +254,8 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
             return invalid("authority.signatures", "signature context fields are not exact");
         }
     }
-    if (envelope.dump() != envelope_json || payload.dump() != canonical_payload_bytes ||
-        envelope.at("payload") != payload) {
+    if (encoded_envelope.value() != envelope_json ||
+        encoded_payload.value() != canonical_payload_bytes || envelope.at("payload") != payload) {
         return invalid("authority.noncanonical_payload", "native payload bytes are not canonical");
     }
     if (!payload.is_object()) {
@@ -304,65 +265,29 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         return invalid("authority.payload_type", "authority_kind must be a string");
     }
     const auto kind = payload.at("authority_kind").get<std::string>();
-    const auto expected_domain = kind == "release_manifest"          ? "release.manifest"
-                                 : kind == "resolved_execution_plan" ? "composition.execution-plan"
-                                 : kind == "resolved_composition_plan" ? "composition.resolved-plan"
-                                 : kind == "rollout_decision"          ? "release.rollout-decision"
-                                 : kind == "state_checkpoint"          ? "runtime.state-checkpoint"
-                                                                       : "";
-    const auto expected_media =
-        kind == "release_manifest" ? "application/vnd.echelon-forge.release-manifest.v1+json"
-        : kind == "resolved_execution_plan"
-            ? "application/vnd.echelon-forge.resolved-execution-plan.v1+json"
-        : kind == "resolved_composition_plan"
-            ? "application/vnd.echelon-forge.resolved-composition-plan.v1+json"
-        : kind == "rollout_decision" ? "application/vnd.echelon-forge.rollout-decision.v1+json"
-        : kind == "state_checkpoint" ? "application/vnd.echelon-forge.state-checkpoint.v1+json"
-                                     : "";
-    if (expected_domain[0] == '\0' || expected_media[0] == '\0' ||
-        envelope.at("domain").get<std::string>() != expected_domain ||
-        envelope.at("media_type").get<std::string>() != expected_media) {
+    const auto *spec = metadata::find(kind);
+    if (!spec || envelope.at("domain").get<std::string>() != spec->domain ||
+        envelope.at("media_type").get<std::string>() != spec->media_type) {
         return invalid("authority.owner", "authority kind/domain owner mismatch");
     }
-    const auto expected_schema = std::string("echelon_forge.") + kind + ".v1";
-    const auto expected_contract = std::string("echelon_forge.") + kind + "_contract.v1";
-    const auto expected_writer = kind == "release_manifest"            ? "release_artifact_pipeline"
-                                 : kind == "resolved_execution_plan"   ? "plan_compiler"
-                                 : kind == "resolved_composition_plan" ? "plan_compiler"
-                                 : kind == "rollout_decision"          ? "release_controller"
-                                                                       : "runtime_host";
     if (!payload.contains("schema_version") || !payload.contains("contract_version") ||
         !payload.contains("writer_role") || !payload.contains("writer_generation") ||
         !payload.at("schema_version").is_string() || !payload.at("contract_version").is_string() ||
-        !payload.at("writer_role").is_string() || payload.at("schema_version") != expected_schema ||
-        payload.at("contract_version") != expected_contract ||
-        payload.at("writer_role") != expected_writer ||
+        !payload.at("writer_role").is_string() ||
+        payload.at("schema_version").get<std::string>() != spec->schema_version ||
+        payload.at("contract_version").get<std::string>() != spec->contract_version ||
+        payload.at("writer_role").get<std::string>() != spec->writer_role ||
         !generation_string(payload.at("writer_generation"))) {
         return invalid("authority.owner", "authority schema/contract/writer generation mismatch");
     }
-    if (kind == "release_manifest" && !exact_fields(payload, {"authority_kind",
-                                                              "contract_version",
-                                                              "package_set",
-                                                              "provenance_sha256",
-                                                              "reader_generation_max",
-                                                              "reader_generation_min",
-                                                              "release_id",
-                                                              "sbom_sha256",
-                                                              "schema_version",
-                                                              "source_revision",
-                                                              "supported_rows",
-                                                              "toolchain_identity",
-                                                              "writer_generation",
-                                                              "writer_role",
-                                                              "compatibility_generation",
-                                                              "minimum_reader_generation",
-                                                              "state_schema_generation",
-                                                              "rollback_policy",
-                                                              "stored_artifact_inventory_sha256",
-                                                              "rollback_deadline",
-                                                              "last_reader_deadline",
-                                                              "irreversible_write_boundary"})) {
-        return invalid("authority.payload_fields", "release payload fields are not exact");
+    if (!kernel::exact_object(payload_document.value().root(), spec->required_fields).empty()) {
+        const auto detail =
+            kind == "release_manifest"            ? "release payload fields are not exact"
+            : kind == "resolved_execution_plan"   ? "execution plan payload fields are not exact"
+            : kind == "resolved_composition_plan" ? "plan payload fields are not exact"
+            : kind == "rollout_decision"          ? "rollout payload fields are not exact"
+                                                  : "checkpoint payload fields are not exact";
+        return invalid("authority.payload_fields", detail);
     }
     if (kind == "release_manifest") {
         for (const auto field : {"authority_kind",
@@ -390,11 +315,7 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
                                "release string field is empty or non-string");
             }
         }
-        if (payload.at("authority_kind") != "release_manifest" ||
-            payload.at("schema_version") != "echelon_forge.release_manifest.v1" ||
-            payload.at("contract_version") != "echelon_forge.release_manifest_contract.v1" ||
-            payload.at("writer_role") != "release_artifact_pipeline" ||
-            !identifier_string(payload.at("release_id")) ||
+        if (!identifier_string(payload.at("release_id")) ||
             !nonempty_string(payload.at("toolchain_identity")) ||
             !nonempty_string(payload.at("source_revision")) ||
             !generation_string(payload.at("writer_generation")) ||
@@ -419,11 +340,11 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
                 return invalid("authority.payload_type", "release package entry is not typed");
             }
             const auto &name = package.at("name").get_ref<const std::string &>();
-            const auto name_key = utf16_key(name);
-            if (!first_package && name_key <= previous_package)
+            auto name_key = kernel::utf16_sort_key(name);
+            if (!name_key || (!first_package && name_key.value() <= previous_package))
                 return invalid("authority.payload_type",
                                "release package_set is not sorted and unique");
-            previous_package = name_key;
+            previous_package = std::move(name_key).value();
             first_package = false;
         }
         for (const auto field :
@@ -437,17 +358,6 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         }
     }
     if (kind == "resolved_execution_plan") {
-        if (!exact_fields(payload,
-                          {"authority_kind", "backend", "backend_request_sha256",
-                           "catalog_lock_sha256", "composition_id", "contract_version",
-                           "profile_projection_sha256", "provider_versions", "plan_id",
-                           "reader_generation_max", "reader_generation_min", "request_sha256",
-                           "requested_manifest_sha256", "requested_profile", "resolved_manifest",
-                           "resolved_manifest_sha256", "schema_version", "writer_generation",
-                           "writer_role"})) {
-            return invalid("authority.payload_fields",
-                           "execution plan payload fields are not exact");
-        }
         for (const auto field :
              {"request_sha256", "catalog_lock_sha256", "profile_projection_sha256",
               "backend_request_sha256", "requested_manifest_sha256", "resolved_manifest_sha256"}) {
@@ -491,15 +401,6 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         }
     }
     if (kind == "resolved_composition_plan") {
-        if (!exact_fields(payload,
-                          {"adapter_role", "authority_kind", "contract_version", "plan_id",
-                           "reader_generation_max", "reader_generation_min", "request_sha256",
-                           "resolved_plan", "schema_version", "source_artifact_schema_version",
-                           "source_artifact_sha256", "source_request_manifest_binding_sha256",
-                           "source_requested_manifest_sha256", "writer_generation",
-                           "writer_role"})) {
-            return invalid("authority.payload_fields", "plan payload fields are not exact");
-        }
         const auto &resolved = payload.at("resolved_plan");
         if (!resolved.is_object() ||
             !exact_fields(resolved,
@@ -554,20 +455,7 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         }
     }
     if (kind == "rollout_decision") {
-        if (!exact_fields(payload,
-                          {"authority_kind", "checkpoint_id", "cohort", "contract_version",
-                           "decision_id", "decision_sequence", "irreversible_write_boundary",
-                           "manifest_sha256", "plan_sha256", "plan_reader_generation_min",
-                           "plan_reader_generation_max", "predecessor_decision_id", "release_id",
-                           "rollback_deadline", "schema_version", "state", "writer_generation",
-                           "writer_role"})) {
-            return invalid("authority.payload_fields", "rollout payload fields are not exact");
-        }
-        if (payload.at("authority_kind") != "rollout_decision" ||
-            payload.at("schema_version") != "echelon_forge.rollout_decision.v1" ||
-            payload.at("contract_version") != "echelon_forge.rollout_decision_contract.v1" ||
-            payload.at("writer_role") != "release_controller" ||
-            !identifier_string(payload.at("decision_id")) ||
+        if (!identifier_string(payload.at("decision_id")) ||
             !identifier_string(payload.at("release_id")) ||
             !nonempty_string(payload.at("cohort")) ||
             !nonempty_string(payload.at("rollback_deadline")) ||
@@ -588,20 +476,7 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         }
     }
     if (kind == "state_checkpoint") {
-        if (!exact_fields(payload,
-                          {"aggregate_state_sha256", "authority_kind", "checkpoint_id",
-                           "contract_version", "decision_id", "host_boot_id", "incarnation_epoch",
-                           "plan_sha256", "release_id", "run_id", "schema_version",
-                           "state_schema_generation", "target_reader_generation_min",
-                           "target_reader_generation_max", "transfer_fence_sequence",
-                           "world_fragments", "writer_generation", "writer_role"})) {
-            return invalid("authority.payload_fields", "checkpoint payload fields are not exact");
-        }
-        if (payload.at("authority_kind") != "state_checkpoint" ||
-            payload.at("schema_version") != "echelon_forge.state_checkpoint.v1" ||
-            payload.at("contract_version") != "echelon_forge.state_checkpoint_contract.v1" ||
-            payload.at("writer_role") != "runtime_host" ||
-            !identifier_string(payload.at("checkpoint_id")) ||
+        if (!identifier_string(payload.at("checkpoint_id")) ||
             !identifier_string(payload.at("release_id")) ||
             !identifier_string(payload.at("decision_id")) ||
             !identifier_string(payload.at("run_id")) ||
@@ -643,34 +518,6 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
             first_sequence = false;
         }
     }
-    if (kind == "resolved_composition_plan" &&
-        !exact_fields(payload,
-                      {"adapter_role", "authority_kind", "contract_version", "plan_id",
-                       "reader_generation_max", "reader_generation_min", "request_sha256",
-                       "resolved_plan", "schema_version", "source_artifact_schema_version",
-                       "source_artifact_sha256", "source_request_manifest_binding_sha256",
-                       "source_requested_manifest_sha256", "writer_generation", "writer_role"})) {
-        return invalid("authority.payload_fields", "plan payload fields are not exact");
-    }
-    if (kind == "rollout_decision" &&
-        !exact_fields(payload, {"authority_kind", "checkpoint_id", "cohort", "contract_version",
-                                "decision_id", "decision_sequence", "irreversible_write_boundary",
-                                "manifest_sha256", "plan_sha256", "plan_reader_generation_min",
-                                "plan_reader_generation_max", "predecessor_decision_id",
-                                "release_id", "rollback_deadline", "schema_version", "state",
-                                "writer_generation", "writer_role"})) {
-        return invalid("authority.payload_fields", "rollout payload fields are not exact");
-    }
-    if (kind == "state_checkpoint" &&
-        !exact_fields(payload,
-                      {"aggregate_state_sha256", "authority_kind", "checkpoint_id",
-                       "contract_version", "decision_id", "host_boot_id", "incarnation_epoch",
-                       "plan_sha256", "release_id", "run_id", "schema_version",
-                       "state_schema_generation", "target_reader_generation_min",
-                       "target_reader_generation_max", "transfer_fence_sequence", "world_fragments",
-                       "writer_generation", "writer_role"})) {
-        return invalid("authority.payload_fields", "checkpoint payload fields are not exact");
-    }
     const auto expected = authority_digest_sha256_hex(envelope.at("domain").get<std::string>(),
                                                       envelope.at("media_type").get<std::string>(),
                                                       canonical_payload_bytes);
@@ -685,6 +532,14 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
     if (plan_json.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(plan_json)) {
         return invalid("plan.noncanonical_payload",
                        "BOM or non-canonical numeric token is forbidden");
+    }
+    // The wrapper retains sorted_utf8_json.v1 and its existing numeric domain.
+    // Only duplicate/scalar/syntax ingress is shared here; do not apply the
+    // authority safe-integer profile to every owner input in this v1 wrapper.
+    auto document = kernel::parse_json(plan_json);
+    if (!document) {
+        const auto &issue = document.error();
+        return invalid("plan.input_error", issue.path + ": " + issue.detail);
     }
     Json plan;
     try {
@@ -833,7 +688,13 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
     } catch (const Json::exception &error) {
         return invalid("plan.authority", error.what());
     }
-    const auto payload_bytes = plan.at("authority_payload_bytes").dump();
+    const auto payload_cursor = document.value().root().member("authority_payload_bytes");
+    const auto encoded_payload = kernel::canonical_json_integer_utf16(payload_cursor.value());
+    if (!encoded_payload) {
+        const auto &issue = encoded_payload.error();
+        return invalid("authority.noncanonical_payload", issue.path + ": " + issue.detail);
+    }
+    const auto &payload_bytes = encoded_payload.value();
     const auto authority_result = validate_authority_envelope_json(
         plan.at("authority_envelope_json").get<std::string>(), payload_bytes);
     if (!authority_result.valid) return authority_result;

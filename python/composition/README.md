@@ -58,6 +58,25 @@ Scenario's create-container helper and PlatformBlueprint's frozen-value/digest
 comparison remain owner operations. These extractions do not count as the K5
 normal prefab-resource selection/binding migration.
 
+## Canonical identity profiles
+
+[`identity.py`](identity.py) owns the shared v2 Unicode-scalar/UTF-16 encoding
+walk and Authority domain/media/raw-byte framing. `canonical_v2_bytes` validates
+and detaches full v2 input; `encode_float_free_v2_bytes` emits the values already
+admitted by Experiment's meaningful validator. Experiment retains tuple arrays,
+all-float rejection, its own error text and digest prefix. The full profile
+retains finite binary64 spelling and safe-integer admission; numeric subclass
+formatting hooks retain their existing Python behavior rather than being claimed
+as ECMAScript conformance. Neither entry performs NFC or gains Runtime's depth cap.
+
+Resolved InputLock and receipt-file transport remain code-point/finite-Python-JSON;
+Force's ASCII-escaped profile and direct Runtime v1 ASCII/int64 profile also remain
+distinct. Existing artifact bytes are not re-encoded under v2 by this extraction.
+The independent builtin-only Node oracle reconstructs exact binary64 bits and uses
+`JSON.stringify`; it imports no production JavaScript. Set
+`EF_REQUIRE_NODE_IDENTITY_ORACLE=1` to require that test dependency rather than
+skip its three oracle gates when Node is absent.
+
 ## Declarations and exact references
 
 [`declarations.py`](declarations.py) stores immutable structural metadata and a

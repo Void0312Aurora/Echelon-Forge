@@ -417,6 +417,7 @@ target_link_libraries(ef_runtime_composition_contracts PRIVATE
 add_library(ef_runtime_authority_contracts STATIC
     src/runtime/contracts/authority/runtime_authority_contract.h
     src/runtime/contracts/authority/runtime_authority_contract.cpp
+    src/runtime/contracts/authority/authority_metadata.generated.h
 )
 target_include_directories(ef_runtime_authority_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -424,6 +425,7 @@ target_include_directories(ef_runtime_authority_contracts PRIVATE
 target_compile_features(ef_runtime_authority_contracts PUBLIC cxx_std_20)
 target_link_libraries(ef_runtime_authority_contracts PRIVATE
     EchelonForge::kernel
+    EchelonForge::kernel_json
     ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
 )

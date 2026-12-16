@@ -24,12 +24,10 @@ inline constexpr std::string_view kEnvelopeVersion = "echelon_forge.authority_en
                                                       std::string_view media_type,
                                                       std::string_view payload_bytes);
 
+// Native authority_integer_admission.v1: canonical_json.v2 byte semantics for
+// Unicode scalars and safe integer tokens only. Fractions, exponents, lexical -0,
+// document BOM and duplicate decoded names are rejected; this is not Runtime v1.
 [[nodiscard]] std::optional<std::string> canonical_authority_json(std::string_view json_bytes);
-
-// Deterministic replay material for a state-checkpoint payload. Both native
-// producers and qualification readers use this projection.
-[[nodiscard]] std::optional<std::string>
-checkpoint_replay_aggregate_sha256(std::string_view checkpoint_payload_json);
 
 // Native consumes canonical bytes produced by the shared schema/vector owner;
 // it never reserializes an admitted payload or creates a second authority.

@@ -103,7 +103,8 @@ def classify_project_file(path: Path, src_root: Path, repo_root: Path) -> str:
   relative = path.relative_to(repo_root / "native" / "kernel").as_posix()
   if relative.startswith(("tests/", "consumer/")):
     return "tests"
-  if relative in {"include/echelon_forge/kernel/json.h", "src/json.cpp"}:
+  if relative in {"include/echelon_forge/kernel/json.h", "src/json.cpp",
+                  "include/echelon_forge/kernel/identity.h", "src/identity.cpp"}:
     return "native_kernel_json"
   if relative.startswith(("include/", "src/")):
     return "native_kernel"

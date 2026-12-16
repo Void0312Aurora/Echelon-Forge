@@ -44,6 +44,7 @@ foreach(field IN ITEMS links interface_links)
         string(REGEX REPLACE "^\\$<LINK_ONLY:([^>]+)>$" "\\1" target "${edge}")
         if (NOT target STREQUAL "" AND
             NOT target STREQUAL "EchelonForge::kernel" AND
+            NOT target STREQUAL "EchelonForge::kernel_json" AND
             NOT target STREQUAL "ef_runtime_composition_contracts" AND
             NOT target STREQUAL "nlohmann_json::nlohmann_json")
             message(FATAL_ERROR "authority contract target gained an unadmitted link: ${edge}")

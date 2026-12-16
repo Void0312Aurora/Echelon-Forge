@@ -112,6 +112,12 @@ jobs:
       - name: Install source-only contract test dependencies
         run: python -m pip install pytest -c requirements/constraints-smoke.txt
 
+      - name: Set up independent builtin identity oracle
+        if: matrix.json == 'OFF'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Run optional native JSON path conformance
         if: matrix.json == 'ON'
         shell: pwsh
@@ -121,7 +127,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw "Explicit JSON path probe was not built: $probe" }
           $env:EF_COMPOSITION_JSON_PATH_PROBE = $probe
           $env:PYTHONDONTWRITEBYTECODE = '1'
-          python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition/test_native_paths.py
+          python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition/test_native_paths.py tests/composition/test_native_identity.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Configure independent cross-language contract consumer
@@ -146,6 +152,7 @@ jobs:
           $probe = if ($IsWindows) { "$build/Release/ef_composition_contract_probe.exe" } else { "$build/ef_composition_contract_probe" }
           if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw "Explicit contract probe was not built: $probe" }
           $env:EF_COMPOSITION_CONFORMANCE_PROBE = $probe
+          $env:EF_REQUIRE_NODE_IDENTITY_ORACLE = '1'
           $env:PYTHONDONTWRITEBYTECODE = '1'
           python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

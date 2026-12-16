@@ -45,9 +45,13 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 - `composition/`
   - Dependency-terminal, stdlib-only snapshots, declaration metadata/owner
     ordinals, exact-reference binding, finite dependency ordering, two fixed
-    overlay copy profiles and existing-only paths. Domain
-    admission, callable storage, canonical identities and execution stay with
+    overlay copy profiles, existing-only paths and named canonical identity
+    byte mechanics. Domain admission, callable storage, profile selection and execution stay with
     their owners; existing mutable host registries share only private key mechanics.
+- `runtime_contracts/`
+  - Stdlib Authority kind/domain/media/writer and immutable field declarations,
+    generating checked-in schemas and native metadata. This is declaration
+    ownership, not a claim that all semantic validators have moved out of tools.
 - `content/`
   - Platform blueprint, capability bundles, and unit loadout substrate helpers.
 - `mechanisms/`
