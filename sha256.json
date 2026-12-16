@@ -1,0 +1,17 @@
+{
+  "EXECUTED-GATES.md": "76f6eb17d7e15865ba768a5c3fa63131005b11221f65d2a309d8056488fdc0ec",
+  "FINAL-LOCAL-K4-VERDICT.md": "b6c0c2be13e565f29664ee446911531d38f10291a18cfe394b0bb271a923c999",
+  "README.md": "a2ae60993347aa68969a1a48e75675fd972ef2870c118d6632c86dce03619f27",
+  "current-source-evidence-snapshot-b6337d7.json": "047fa5b0555664936162e0922f2aa323fc8456772c36095134f407627fab538d",
+  "final-gate-matrix-b6337d7.json": "33c66abc5bfeaa48702d764de47b70d4c3b4cfdc71e3630975631009d6b8730f",
+  "final-local-K4-reconciliation-b6337d7.json": "8c9a03201b77f1896113d3067e5dd0586845a6c60757c4cf6dceb2633ede64dd",
+  "final-local-K4-row-disposition-b6337d7.tsv": "6094f2528ce43ef402948419ac3f1b412e7010b840c7a83a994d7ab2a28d2419",
+  "prerequisite-inventory.json": "ec534616968d4daa7daaf8013fba16f62843a63ee28ff44663d627a2e0b95191",
+  "prior-reopened-scope-review.md": "d5983da57749c91420c1202a76b05657c547f0fe27ed6e8f2c3f593518c43399",
+  "retirement-inventory.json": "f800573ef6a582d09a39de6d588b35eb9c78d3c74782ccfb5d32c8037b4f29cb",
+  "row109-after.json": "6cfcbd721eeefc757fa41d035fadb99ac464e8777bbae778f18ab7772c18fd0e",
+  "row109-before.json": "6cfcbd721eeefc757fa41d035fadb99ac464e8777bbae778f18ab7772c18fd0e",
+  "row109-independent-recheck.md": "b92b75509bf5638fedac3f2615083e60a7f1191cad9a9fa4d7358849e6819af6",
+  "runtime-review-remediation.md": "f67415229442e55bf28c80e41bf869d77f9907dd6dc1d1d5e6c2339055f23192",
+  "verification.json": "4cb61b1e57719cde2697455f6c988a17868c03a62e3fbaf28268d0c10f466451"
+}

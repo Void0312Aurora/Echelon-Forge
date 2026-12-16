@@ -1,0 +1,47 @@
+{
+  "source_baseline": "4c671f13779b5edd8e204ddbe5d0d292d70f3038",
+  "reviewed_implementation": "f41bf4dea243ddb3f056b33461f0afd939645aaa",
+  "reviewed_tree": "1b426b319829c503b32418fd54eda46619099665",
+  "all_removed_cordis_package_tracked_paths": [
+    "packages/cordis-runtime/.gitignore",
+    "packages/cordis-runtime/README.md",
+    "packages/cordis-runtime/README.zh.md",
+    "packages/cordis-runtime/contracts/cordis_runtime_configuration_overlay.v1.schema.json",
+    "packages/cordis-runtime/contracts/cordis_runtime_package.v1.schema.json",
+    "packages/cordis-runtime/contracts/cordis_runtime_package_diagnostics.v1.schema.json",
+    "packages/cordis-runtime/contracts/cordis_runtime_package_provenance.v1.schema.json",
+    "packages/cordis-runtime/overlays/default-compatibility.default.v1.json",
+    "packages/cordis-runtime/package-lock.json",
+    "packages/cordis-runtime/package.json",
+    "packages/cordis-runtime/packages/default-compatibility.package.json",
+    "packages/cordis-runtime/profiles/default-compatibility.bundle.json",
+    "packages/cordis-runtime/profiles/default-compatibility.mjs",
+    "packages/cordis-runtime/src/authority.mjs",
+    "packages/cordis-runtime/src/cli.mjs",
+    "packages/cordis-runtime/src/index.mjs",
+    "packages/cordis-runtime/src/package.mjs",
+    "packages/cordis-runtime/src/producer.mjs",
+    "packages/cordis-runtime/src/resolved-plan.mjs",
+    "packages/cordis-runtime/test/authority.test.mjs",
+    "packages/cordis-runtime/test/package.test.mjs",
+    "packages/cordis-runtime/test/producer.test.mjs"
+  ],
+  "other_retired_paths": [
+    "tools/maintenance/runtime_authority_contracts.py",
+    "tools/maintenance/runtime_run_receipt.py",
+    "python/rl/runtime/resolved_input_lock_binding.py",
+    "src/tests/test_cordis_runtime_conformance.cpp",
+    "tests/architecture/composition/test_cordis_runtime_vertical_slice.py"
+  ],
+  "maintained_successor_paths": [
+    "python/runtime_contracts/authority.py",
+    "python/runtime_contracts/run_receipt.py",
+    "python/experiment/resolved_input_lock.py",
+    "python/simulation/composition/producer.py",
+    "tools/maintenance/runtime_composition_artifacts.py",
+    "src/tests/test_runtime_composition_conformance.cpp",
+    "tests/architecture/composition/test_runtime_producer_vertical_slice.py",
+    "tests/composition/authority_oracle.test.mjs"
+  ],
+  "notes": "22 tracked package paths include production, docs, metadata and tests. Independent Node oracle is test-only. Exact wheel inventory and archive proof remain in original evidence archive; no new installation claim."
+}

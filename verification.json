@@ -1,0 +1,17 @@
+{
+  "verified_source_family_rows": 132,
+  "verified_question_pointers": 260,
+  "verified_retained_pointers": 56,
+  "verified_supplemental": true,
+  "verified_existing_evidence_reference_hashes": 37,
+  "verified_junit_document_hashes": 33,
+  "xml_case_records_nonunique": 4577,
+  "original_full_local_evidence_archive": {
+    "filename": "Echelon-Forge-K4-b6337d7-local-acceptance-evidence.zip",
+    "sha256": "9ed76aff5030a3bfe320d5e42b20b363adbac3500e68b2604437dd54706fcdd9"
+  },
+  "qualification": "local only; remote/platform qualification pending; draft reviews not merge authorization",
+  "exact_candidate": "b6337d7b89153a1572100169a8db563b11a3d7f5",
+  "exact_tree": "1b426b319829c503b32418fd54eda46619099665",
+  "reviewed_stack_tip": "f41bf4dea243ddb3f056b33461f0afd939645aaa"
+}
