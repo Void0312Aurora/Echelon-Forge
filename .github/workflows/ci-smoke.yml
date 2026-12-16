@@ -89,6 +89,42 @@ jobs:
           cmake --build "${{ runner.temp }}/kernel-consumer-build" --config Release --parallel 2
           ctest --test-dir "${{ runner.temp }}/kernel-consumer-build" -C Release --output-on-failure --no-tests=error
 
+      - name: Set up Python for common contract conformance
+        if: matrix.json == 'OFF'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install source-only contract test dependencies
+        if: matrix.json == 'OFF'
+        run: python -m pip install pytest -c requirements/constraints-smoke.txt
+
+      - name: Configure independent cross-language contract consumer
+        if: matrix.json == 'OFF'
+        run: >-
+          cmake -S tests/composition/native
+          -B "${{ runner.temp }}/composition-contract-consumer"
+          -DCMAKE_BUILD_TYPE=Release
+          -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
+
+      - name: Build independent cross-language contract consumer
+        if: matrix.json == 'OFF'
+        run: >-
+          cmake --build "${{ runner.temp }}/composition-contract-consumer"
+          --config Release --target ef_composition_contract_probe --parallel 2
+
+      - name: Run source-only and native common contract conformance
+        if: matrix.json == 'OFF'
+        shell: pwsh
+        run: |
+          $build = "${{ runner.temp }}/composition-contract-consumer"
+          $probe = if ($IsWindows) { "$build/Release/ef_composition_contract_probe.exe" } else { "$build/ef_composition_contract_probe" }
+          if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw "Explicit contract probe was not built: $probe" }
+          $env:EF_COMPOSITION_CONFORMANCE_PROBE = $probe
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   fast:
     name: fast / native labels and runner metadata
     if: >-

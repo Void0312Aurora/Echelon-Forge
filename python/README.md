@@ -43,9 +43,10 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 - `architecture/`
   - Architecture classification declarations (`information_layer.py`, `consumer_classification.py`) shared by architecture verification.
 - `composition/`
-  - Dependency-terminal, stdlib-only shared composition mechanics. `values.py`
-    owns JSON snapshots and the distinct Tasking opaque-metadata container profile;
-    it does not grant domain admission or canonical identity.
+  - Dependency-terminal, stdlib-only snapshots, declaration metadata/owner
+    ordinals, exact-reference binding and finite dependency ordering. Domain
+    admission, callable storage, canonical identities and execution stay with
+    their owners; existing mutable host registries share only private key mechanics.
 - `content/`
   - Platform blueprint, capability bundles, and unit loadout substrate helpers.
 - `mechanisms/`

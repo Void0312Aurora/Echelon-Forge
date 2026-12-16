@@ -43,7 +43,7 @@ ef_py + python/scenario/{compiler,runtime}
 - `architecture/`
   - 供架构验证复用的信息层与消费者分类声明（`information_layer.py`、`consumer_classification.py`）。
 - `composition/`
-  - 仅依赖标准库的共享组合机制。`values.py` 持有 JSON 快照与独立的 Tasking opaque-metadata 容器配置；不授予领域准入或规范身份。
+  - 仅依赖标准库的快照、声明元数据/owner 序号、精确引用绑定与有限依赖排序。领域准入、callable 存储、规范身份及执行仍归各 owner；现有可变 host 注册表只共用私有键机制。
 - `content/`
   - 平台蓝图、能力包与单元挂载底板辅助模块。
 - `mechanisms/`

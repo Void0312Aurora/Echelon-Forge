@@ -27,3 +27,57 @@ This is not deep immutability for arbitrary metadata leaves, a generic payload
 freezer, a configurable registry, or a native-extension dependency. Experiment,
 Content, Mechanism, Force/CSG and Tasking consumers import the named entries
 directly instead of keeping historical forwarding modules or incidental exports.
+
+## Declarations and exact references
+
+[`declarations.py`](declarations.py) stores immutable structural metadata and a
+nonnegative owner payload ordinal. The owner keeps JSON snapshots, callables or
+runtime DTOs separately. A key is `(namespace, local_id, exact_version)`; `None`
+is exactly unversioned, not a wildcard, and kind/owner/content pin are not key
+components. Equal duplicate registrations fail without replacing the first one.
+Python names retain their owner-admitted spelling, including Python-only source
+strings outside native's nonempty scalar UTF-8/no-NUL intersection.
+
+`DeclarationIndex.snapshot()` returns a read-only ordered view independent of
+later builder registration. This Python snapshot does not close the builder;
+native `freeze()` additionally closes native registration. There is no public
+replacement/unregister/discovery API or automatic payload freezer.
+
+[`references.py`](references.py) offers completed-index `bind_references` and
+the separate immediate `register_bound(index, declaration, references)` helper.
+Immediate binding checks duplicates first and only sees already registered
+targets, then appends on success. Batch issues remain in reference-source order,
+followed by required-slot order; any issue suppresses all usable bindings.
+Targets may repeat in distinct slots. Missing names, wrong kind, exact-version
+misses, absent content identity and mismatched profile/digest are distinct facts.
+
+The content family registry uses the index with owner callable ordinals. Existing
+backend, Policy and execution-mode registries instead share only the small private
+checked-key operations over their existing live dictionaries. Lazy loading,
+reserved names, owner filtering, factory dispatch and direct per-step calls stay
+with those owners. The reference binder is foundation for the subsequent Runtime,
+Experiment and Scenario migrations; this is not a claim those consumers already
+use it. Policy's bounded historical reader retirement is a separate support cutover.
+
+## Dependency ordering
+
+[`graph.py`](graph.py) implements prerequisite-first Kahn ordering with unsigned
+UTF-8 ready-node ties. Equal edges deduplicate; duplicate nodes and unknown
+endpoints are explicit issues. An invalid report's prefix is analysis only, never
+a complete executable order. Its residual includes cycles and downstream blocked
+nodes: it is neither an SCC decomposition nor a minimal cycle witness.
+
+Runtime's manifest validator maps these facts to its existing domain diagnostics
+after owner endpoint checks; valid manifest identities and order stay unchanged.
+Selected Mechanism/Force cycle analysis and independent source-audit SCC reporting
+remain distinct operations, not implicit uses of this dependency-order function.
+
+## Independent language conformance
+
+The source-consumer project under [`tests/composition/native`](../../tests/composition/native)
+links the standalone native Kernel without JSON or engine dependencies. Build it
+explicitly and set `EF_COMPOSITION_CONFORMANCE_PROBE` to its probe executable when
+running the native-conformance pytest file. Without that explicit artifact the
+native differential is skipped, not reported as a successful language comparison.
+Python-only strings and native-only ingress rejections are tested separately from
+the structural metadata/reference/graph intersection.
