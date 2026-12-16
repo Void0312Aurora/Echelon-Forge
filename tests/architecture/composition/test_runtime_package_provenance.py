@@ -203,3 +203,25 @@ def test_neutral_schema_files_are_fresh_and_detached():
     schemas = owner.provenance_schemas()
     schemas["runtime_package_provenance.v1.schema.json"]["properties"].clear()
     assert owner.runtime_package_provenance_schema()["properties"]
+
+
+@pytest.mark.parametrize("kind", ["provenance", "diagnostics", "metadata"])
+def test_emitted_receipt_root_fields_must_match_owner_declaration(receipt_inputs, monkeypatch, kind):
+    resolved, inputs = receipt_inputs
+    provenance = owner.build_runtime_package_provenance(resolved, **inputs)
+    schema_name, build, args = {
+        "provenance": ("runtime_package_provenance_schema", owner.build_runtime_package_provenance, (resolved,)),
+        "diagnostics": ("runtime_package_diagnostics_schema", owner.build_runtime_package_diagnostics, (resolved, provenance)),
+        "metadata": ("runtime_package_producer_metadata_schema", owner.build_producer_metadata, (resolved, provenance)),
+    }[kind]
+    schema = getattr(owner, schema_name)
+
+    def add_declared_field():
+        changed = schema()
+        changed["properties"]["new_field"] = {"type": "string"}
+        changed["required"].append("new_field")
+        return changed
+
+    monkeypatch.setattr(owner, schema_name, add_declared_field)
+    with pytest.raises(ValueError, match="emitted fields differ from its declaration"):
+        build(*args, **inputs)
