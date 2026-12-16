@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from python.composition.identity import encode_codepoint_finite_json_bytes
+
 from .clone import (
     _clone_runtime_context_scenario_data,
     _clone_runtime_scenario_data,
@@ -88,7 +90,7 @@ class CompiledScenario:
 
 def _scenario_semantic_digest(data: dict[str, Any]) -> str:
     return hashlib.sha256(
-        json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+        encode_codepoint_finite_json_bytes(data)
     ).hexdigest()
 
 

@@ -1,13 +1,30 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 
 from python.scenario.normalization import (
     normalized_text as _normalized_text,
     normalized_unique_texts as _normalized_unique_texts,
 )
+
+
+def missing_required_component_attributes(
+    required: Iterable[str], attributes: Mapping[str, Any],
+) -> list[str]:
+    """Preserve static v1 presence: missing, None and blank text are absent.
+
+    False, numeric zero and empty containers remain present. Provenance
+    admission has its own policy and must not use this predicate.
+    """
+    return sorted(
+        attr
+        for attr in required
+        if attr not in attributes or attributes.get(attr) is None
+        or (isinstance(attributes.get(attr), str) and not attributes[attr].strip())
+    )
+
 
 ENVIRONMENT_SUBSTRATE_CONTRACT_VERSION = "environment_substrate.g0_j.static_manifest.v1"
 

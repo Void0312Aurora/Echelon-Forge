@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from python.scenario.normalization import clone_scenario_value
+
+from ._resource_index import _ResourceIndex
 from .manifest import EnvironmentManifest
 from .projection import project_manifest_to_world_zone_projection
 
@@ -20,10 +22,6 @@ WORLD_ZONE_DEFINITION_SURFACE_CODES = (
     "SoftDirt",
     "Water",
 )
-
-
-def _clone(value: Any) -> Any:
-    return deepcopy(value)
 
 
 @dataclass(frozen=True)
@@ -43,9 +41,9 @@ class EnvironmentProjectionSetupPayload:
             "manifest_id": self.manifest_id,
             "profile_id": self.profile_id,
             "target": self.target,
-            "zones": [_clone(zone) for zone in self.zones],
-            "zone_evidence": [_clone(evidence) for evidence in self.zone_evidence],
-            "projection_evidence": _clone(self.projection_evidence),
+            "zones": [clone_scenario_value(zone) for zone in self.zones],
+            "zone_evidence": [clone_scenario_value(evidence) for evidence in self.zone_evidence],
+            "projection_evidence": clone_scenario_value(self.projection_evidence),
             "no_held_capability_release": bool(self.no_held_capability_release),
         }
 
@@ -109,7 +107,7 @@ def build_world_zone_projection_setup_payload(
             "projection setup payload accepts surface-only zones with no dropped rich attributes",
         )
 
-    object_map = {item.object_id: item for item in manifest.objects}
+    object_map = _ResourceIndex(manifest.objects, kind="object", id_field="object_id")
     projected_source_ids = tuple(zone.source_object_id for zone in projection.zones)
     if tuple(projection.evidence.source_object_ids) != projected_source_ids:
         return _failure(
@@ -157,7 +155,7 @@ def build_world_zone_projection_setup_payload(
                 "component_ids": [
                     component.component_id for component in source_object.components
                 ],
-                "object_provenance": _clone(source_object.provenance),
+                "object_provenance": clone_scenario_value(source_object.provenance),
                 "no_held_capability_release": True,
             }
         )

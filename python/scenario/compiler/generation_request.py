@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable
 
+from python.scenario.normalization import normalized_text as _normalized_text
+
 from .clone import _clone_scenario_value
 
 if TYPE_CHECKING:
@@ -34,10 +36,6 @@ SCENARIO_GENERATION_EVIDENCE_KINDS = (
     "replay_envelope",
     "review_note",
 )
-
-
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
 
 
 def _normalized_unique_texts(values: Iterable[Any]) -> tuple[str, ...]:

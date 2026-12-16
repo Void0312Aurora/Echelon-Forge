@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any
+
+from python.scenario.normalization import finite_float_or_none
+
+from ._resource_index import _ResourceIndex
 
 from .manifest import (
     EnvironmentManifest,
@@ -85,20 +88,6 @@ def _failure(reason: str, message: str) -> EnvironmentProjectionResult:
     )
 
 
-def _find_profile(
-    manifest: EnvironmentManifest,
-    profile_id: str,
-) -> EnvironmentProjectionProfile | None:
-    for profile in manifest.projection_profiles:
-        if profile.profile_id == profile_id:
-            return profile
-    return None
-
-
-def _component_map(item: EnvironmentObject) -> dict[str, Any]:
-    return {component.family: component for component in item.components}
-
-
 def _has_projectable_branch(
     item: EnvironmentObject,
     profile: EnvironmentProjectionProfile,
@@ -119,19 +108,11 @@ def _has_projectable_branch(
     return False
 
 
-def _finite_float(value: Any) -> float | None:
-    try:
-        coerced = float(value)
-    except Exception:
-        return None
-    if not math.isfinite(coerced):
-        return None
-    return coerced
-
 
 def _rect_zone_from_object(
     item: EnvironmentObject,
     profile: EnvironmentProjectionProfile,
+    components: _ResourceIndex,
 ) -> ProjectedWorldZone | EnvironmentProjectionResult:
     if item.geometry.geometry_type not in profile.allowed_geometry_types:
         return _failure(
@@ -142,7 +123,7 @@ def _rect_zone_from_object(
     required_rect_keys = ("x", "y", "width", "length")
     rect_values: dict[str, float] = {}
     for key in required_rect_keys:
-        value = _finite_float(coords.get(key))
+        value = finite_float_or_none(coords.get(key))
         if value is None:
             return _failure(
                 "environment_substrate_unsupported_geometry",
@@ -154,14 +135,13 @@ def _rect_zone_from_object(
             "environment_substrate_unsupported_geometry",
             f"object {item.object_id} width and length must be positive",
         )
-    heading = _finite_float(coords.get("heading", 0.0))
+    heading = finite_float_or_none(coords.get("heading", 0.0))
     if heading is None:
         return _failure(
             "environment_substrate_unsupported_geometry",
             f"object {item.object_id} heading must be finite",
         )
 
-    components = _component_map(item)
     missing = sorted(
         family for family in profile.required_components if family not in components
     )
@@ -229,7 +209,9 @@ def project_manifest_to_world_zone_projection(
             errors=validation.errors,
         )
 
-    profile = _find_profile(manifest, profile_id)
+    profile = _ResourceIndex(
+        manifest.projection_profiles, kind="projection_profile", id_field="profile_id", first=True,
+    ).get(profile_id)
     if profile is None:
         return _failure(
             "environment_substrate_unknown_projection_profile",
@@ -251,11 +233,11 @@ def project_manifest_to_world_zone_projection(
                 "environment_substrate_illegal_branch_combination",
                 f"object {item.object_id} is not projectable for {profile.profile_id}",
             )
-        projected = _rect_zone_from_object(item, profile)
+        components = _ResourceIndex(item.components, kind="component", id_field="family")
+        projected = _rect_zone_from_object(item, profile, components)
         if isinstance(projected, EnvironmentProjectionResult):
             return projected
         zones.append(projected)
-        components = _component_map(item)
         for family in components.keys():
             if family not in profile.required_components:
                 dropped_attributes.add(f"{item.object_id}:{family}")

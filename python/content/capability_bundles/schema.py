@@ -17,9 +17,11 @@ Standard library only; no ``ef_py`` import.
 from __future__ import annotations
 
 import hashlib
-import json
 from dataclasses import dataclass, field
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
+
+from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from python.composition.identity import encode_content_finite_json_bytes
 
 CONTENT_CAPABILITY_BUNDLE_SCHEMA_VERSION = "t11.content_capability_bundle.v1"
 
@@ -71,14 +73,35 @@ class PlatformCapabilityKeyVocabulary:
             raise ValueError("entries must not be empty")
         if any(not isinstance(entry, PlatformCapabilityKeyVocabularyEntry) for entry in entries):
             raise TypeError("entries must contain PlatformCapabilityKeyVocabularyEntry values")
-        keys = [entry.key for entry in entries]
-        if len(set(keys)) != len(keys):
-            raise ValueError("capability vocabulary keys must be unique")
         object.__setattr__(self, "entries", entries)
+        try:
+            self._entry_index()
+        except DeclarationError as error:
+            raise ValueError("capability vocabulary keys must be unique") from error
+
+    def _entry_index(self) -> DeclarationIndex:
+        index = DeclarationIndex()
+        for ordinal, entry in enumerate(self.entries):
+            key = DeclarationKey(self.vocabulary_id, entry.key, self.version)
+            index.register(Declaration(key, "capability_key", entry.owner_ref, ordinal))
+        return index
+
+    def _find_entry(self, key: str) -> Optional[PlatformCapabilityKeyVocabularyEntry]:
+        if not isinstance(key, str):
+            # Preserve ordinary dict lookup's unhashable-input error.
+            hash(key)
+            return None
+        record = self._entry_index().find(DeclarationKey(self.vocabulary_id, key, self.version))
+        return None if record is None else self.entries[record.payload_index]
 
     @property
     def key_map(self) -> Mapping[str, PlatformCapabilityKeyVocabularyEntry]:
-        return {entry.key: entry for entry in self.entries}
+        # Public snapshot retains its historical ordinary dict representation;
+        # actual lookup and uniqueness both use common declaration metadata.
+        return {
+            record.key.local_id: self.entries[record.payload_index]
+            for record in self._entry_index().records
+        }
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -96,9 +119,7 @@ class PlatformCapabilityKeyVocabulary:
 
     @property
     def identity_digest(self) -> str:
-        encoded = json.dumps(
-            self.as_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        encoded = encode_content_finite_json_bytes(self.as_dict())
         return hashlib.sha256(encoded).hexdigest()
 
 
@@ -317,17 +338,24 @@ def validate_capability_bundle_document(
             REJECTION_MISSING_CAPABILITIES,
             "capabilities cannot be empty",
         )
-    capability_ids = [
-        capability.get("capability_id")
-        for capability in capabilities
-        if isinstance(capability, Mapping) and not _is_blank(capability.get("capability_id"))
-    ]
-    if len(capability_ids) != len(set(capability_ids)):
-        return _reject(
-            diagnostics,
-            REJECTION_DUPLICATE_CAPABILITY_ID,
-            "capability identifiers must be unique within a bundle",
-        )
+    capability_index = DeclarationIndex()
+    for ordinal, capability in enumerate(capabilities):
+        # This preflight considers precisely the v1 nonblank string IDs before
+        # the subsequent per-entry admission, preserving its rejection order.
+        if not isinstance(capability, Mapping):
+            continue
+        capability_id = capability.get("capability_id")
+        if _is_blank(capability_id):
+            continue
+        key = DeclarationKey("content.capability_bundle", capability_id)
+        try:
+            capability_index.register(Declaration(key, "capability", f"capabilities[{ordinal}]", ordinal))
+        except DeclarationError:
+            return _reject(
+                diagnostics,
+                REJECTION_DUPLICATE_CAPABILITY_ID,
+                "capability identifiers must be unique within a bundle",
+            )
     if _is_blank(document.get("template_evidence_ref")):
         return _reject(
             diagnostics,

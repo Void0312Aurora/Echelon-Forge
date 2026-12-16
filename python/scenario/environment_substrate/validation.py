@@ -1,15 +1,18 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any
 
+from python.scenario.normalization import finite_float_or_none, normalized_text
+
+from ._resource_index import _ResourceIndex, _ids_are_unique
 from .components import (
     BRANCH_MEMBERSHIP_ROLES,
     DEFAULT_BRANCH_IDS,
     DROPPED_ATTRIBUTE_POLICIES,
     HELD_CAPABILITY_CLAIMS,
     PROJECTION_TARGETS,
+    missing_required_component_attributes,
 )
 from .manifest import EnvironmentManifest
 
@@ -43,10 +46,6 @@ class EnvironmentManifestValidationResult:
     errors: tuple[str, ...]
 
 
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
 def _first_failure(failures: list[tuple[str, str]]) -> EnvironmentManifestValidationResult:
     if not failures:
         return EnvironmentManifestValidationResult(
@@ -62,16 +61,6 @@ def _first_failure(failures: list[tuple[str, str]]) -> EnvironmentManifestValida
         errors=tuple(message for _, message in failures),
     )
 
-
-def _finite_number(value: Any) -> bool:
-    try:
-        return math.isfinite(float(value))
-    except Exception:
-        return False
-
-
-def _ids_are_unique(ids: list[str]) -> bool:
-    return len(ids) == len(set(ids))
 
 
 def validate_environment_manifest(
@@ -113,7 +102,7 @@ def validate_environment_manifest(
 
     extent = manifest.region_extent
     if not all(
-        _finite_number(value) for value in (extent.min_x, extent.min_y, extent.max_x, extent.max_y)
+        finite_float_or_none(value) is not None for value in (extent.min_x, extent.min_y, extent.max_x, extent.max_y)
     ):
         failures.append(
             (
@@ -185,10 +174,14 @@ def validate_environment_manifest(
             )
         )
 
-    branch_map = {branch.branch_id: branch for branch in manifest.branch_registry}
-    component_map = {component.family: component for component in manifest.component_registry}
-    layer_map = {layer.layer_id: layer for layer in manifest.layer_registry}
-    profile_map = {profile.profile_id: profile for profile in manifest.projection_profiles}
+    branch_map = _ResourceIndex(manifest.branch_registry, kind="branch", id_field="branch_id")
+    component_map = _ResourceIndex(
+        manifest.component_registry, kind="component_descriptor", id_field="family",
+    )
+    layer_map = _ResourceIndex(manifest.layer_registry, kind="layer", id_field="layer_id")
+    profile_map = _ResourceIndex(
+        manifest.projection_profiles, kind="projection_profile", id_field="profile_id",
+    )
 
     for branch in manifest.branch_registry:
         if not branch.branch_id:
@@ -430,15 +423,8 @@ def validate_environment_manifest(
                     )
                 )
                 break
-            missing_attrs = sorted(
-                attr
-                for attr in descriptor.required_attributes
-                if attr not in component.attributes
-                or component.attributes.get(attr) is None
-                or (
-                    isinstance(component.attributes.get(attr), str)
-                    and not component.attributes[attr].strip()
-                )
+            missing_attrs = missing_required_component_attributes(
+                descriptor.required_attributes, component.attributes,
             )
             if missing_attrs:
                 failures.append(

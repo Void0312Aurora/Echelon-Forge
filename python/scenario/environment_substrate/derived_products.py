@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any, Iterable
+
+from python.scenario.normalization import finite_float_or_none
+
+from ._resource_index import _ResourceIndex
 
 from .components import HELD_CAPABILITY_CLAIMS
 from .manifest import EnvironmentManifest, EnvironmentObject
@@ -36,15 +39,6 @@ HELD_DERIVED_PRODUCT_KINDS = (
 
 
 
-
-def _finite_float(value: Any) -> float | None:
-    try:
-        coerced = float(value)
-    except Exception:
-        return None
-    if not math.isfinite(coerced):
-        return None
-    return coerced
 
 
 @dataclass(frozen=True)
@@ -158,19 +152,15 @@ def _failure(reason: str, message: str) -> EnvironmentDerivedProductResult:
     )
 
 
-def _component_map(item: EnvironmentObject) -> dict[str, Any]:
-    return {component.family: component for component in item.components}
-
-
 def _rect_bounds_from_object(item: EnvironmentObject) -> dict[str, float] | None:
     if item.geometry.geometry_type != "rect":
         return None
     coords = item.geometry.coordinates
-    x = _finite_float(coords.get("x"))
-    y = _finite_float(coords.get("y"))
-    width = _finite_float(coords.get("width"))
-    length = _finite_float(coords.get("length"))
-    heading = _finite_float(coords.get("heading", 0.0))
+    x = finite_float_or_none(coords.get("x"))
+    y = finite_float_or_none(coords.get("y"))
+    width = finite_float_or_none(coords.get("width"))
+    length = finite_float_or_none(coords.get("length"))
+    heading = finite_float_or_none(coords.get("heading", 0.0))
     if x is None or y is None or width is None or length is None or heading is None:
         return None
     if width <= 0.0 or length <= 0.0:
@@ -195,8 +185,8 @@ def _polygon_bounds_from_object(item: EnvironmentObject) -> dict[str, float] | N
     for point in points:
         if not isinstance(point, (list, tuple)) or len(point) < 2:
             return None
-        x = _finite_float(point[0])
-        y = _finite_float(point[1])
+        x = finite_float_or_none(point[0])
+        y = finite_float_or_none(point[1])
         if x is None or y is None:
             return None
         xs.append(x)
@@ -272,7 +262,7 @@ def _occlusion_candidate_index(
 ) -> EnvironmentDerivedProduct:
     entries: list[dict[str, Any]] = []
     for item in manifest.objects:
-        components = _component_map(item)
+        components = _ResourceIndex(item.components, kind="component", id_field="family")
         candidate_component = None
         for family in ("occlusion", "structure", "vegetation"):
             if family in components:
@@ -288,8 +278,8 @@ def _occlusion_candidate_index(
         if bounds is None:
             continue
         attrs = candidate_component.attributes
-        height = _finite_float(attrs.get("height_m"))
-        opacity = _finite_float(attrs.get("opacity"))
+        height = finite_float_or_none(attrs.get("height_m"))
+        opacity = finite_float_or_none(attrs.get("opacity"))
         entry: dict[str, Any] = {
             "source_object_id": item.object_id,
             "catalog_ref": item.catalog_ref,

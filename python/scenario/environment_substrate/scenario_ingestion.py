@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import math
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
+
+from python.scenario.normalization import clone_scenario_value, finite_float_or_none, normalized_text
+from python.composition.identity import encode_ascii_finite_json_bytes
 
 from .projection_setup import (
     ENVIRONMENT_SUBSTRATE_PROJECTION_SETUP_CONTRACT_VERSION,
@@ -21,33 +21,8 @@ ENVIRONMENT_SUBSTRATE_PROJECTION_SETUP_PAYLOADS_KEY = "projection_setup_payloads
 ENVIRONMENT_SUBSTRATE_INGESTION_EVIDENCE_KEY = "projection_ingestion_evidence"
 
 
-def _clone(value: Any) -> Any:
-    return deepcopy(value)
-
-
 def _canonical_digest(value: Any) -> str:
-    payload = json.dumps(
-        value,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
-
-
-def _normalized_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-def _finite_float(value: Any) -> float | None:
-    try:
-        coerced = float(value)
-    except Exception:
-        return None
-    if not math.isfinite(coerced):
-        return None
-    return coerced
+    return hashlib.sha256(encode_ascii_finite_json_bytes(value)).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -120,7 +95,7 @@ def _validate_zone_payload(
             "environment_substrate_projection_ingestion_world_index_forbidden",
             "projection setup payload zones must remain world-index inert",
         )
-    name = _normalized_text(zone.get("name"))
+    name = normalized_text(zone.get("name"))
     if not name:
         return _failure(
             "environment_substrate_projection_ingestion_zone_invalid",
@@ -128,7 +103,7 @@ def _validate_zone_payload(
         )
     numbers: dict[str, float] = {}
     for key in ("x", "y", "width", "length", "heading"):
-        value = _finite_float(zone.get(key))
+        value = finite_float_or_none(zone.get(key))
         if value is None:
             return _failure(
                 "environment_substrate_projection_ingestion_zone_invalid",
@@ -140,7 +115,7 @@ def _validate_zone_payload(
             "environment_substrate_projection_ingestion_zone_invalid",
             f"payload {payload_index} zone {zone_index} requires positive dimensions",
         )
-    surface = _normalized_text(zone.get("surface"))
+    surface = normalized_text(zone.get("surface"))
     if surface not in WORLD_ZONE_DEFINITION_SURFACE_CODES:
         return _failure(
             "environment_substrate_projection_ingestion_surface_invalid",
@@ -248,8 +223,8 @@ def _validate_payload(
                 "environment_substrate_projection_ingestion_held_claim",
                 f"payload {payload_index} zone {zone_index} lacks no-held-capability evidence",
             )
-        source_object_id = _normalized_text(evidence.get("source_object_id"))
-        source_manifest_id = _normalized_text(evidence.get("source_manifest_id"))
+        source_object_id = normalized_text(evidence.get("source_object_id"))
+        source_manifest_id = normalized_text(evidence.get("source_manifest_id"))
         if not source_object_id or not source_manifest_id:
             return _failure(
                 "environment_substrate_projection_ingestion_evidence_required",
@@ -264,7 +239,7 @@ def _validate_payload(
             "environment_substrate_projection_ingestion_evidence_required",
             f"payload {payload_index} projection evidence source IDs do not match zones",
         )
-    payload_manifest_id = _normalized_text(payload.get("manifest_id"))
+    payload_manifest_id = normalized_text(payload.get("manifest_id"))
     if not payload_manifest_id or source_manifest_ids != {payload_manifest_id}:
         return _failure(
             "environment_substrate_projection_ingestion_evidence_required",
@@ -276,7 +251,7 @@ def _validate_payload(
         "payload_contract_version": payload.get("contract_version"),
         "payload_digest_sha256": _canonical_digest(payload),
         "manifest_id": payload_manifest_id,
-        "profile_id": _normalized_text(payload.get("profile_id")),
+        "profile_id": normalized_text(payload.get("profile_id")),
         "target": "world_zone_definition",
         "zone_count": len(normalized_zones),
         "source_object_ids": source_object_ids,
@@ -291,7 +266,7 @@ def ingest_projection_setup_payloads_into_scenario(
 ) -> EnvironmentProjectionScenarioIngestionResult:
     if not isinstance(scenario_data, dict):
         raise TypeError("scenario_data must be a dict")
-    merged = _clone(scenario_data)
+    merged = clone_scenario_value(scenario_data)
     env_cfg = merged.get("environment", {})
     if "environment" not in merged:
         return EnvironmentProjectionScenarioIngestionResult(
@@ -333,11 +308,11 @@ def ingest_projection_setup_payloads_into_scenario(
             "environment_substrate_projection_ingestion_existing_zones_invalid",
             "environment.zones must be a list before projection ingestion",
         )
-    normalized_existing = list(_clone(existing_zones)) if isinstance(existing_zones, list) else []
+    normalized_existing = list(clone_scenario_value(existing_zones)) if isinstance(existing_zones, list) else []
     used_names = {
-        _normalized_text(zone.get("name"))
+        normalized_text(zone.get("name"))
         for zone in normalized_existing
-        if isinstance(zone, dict) and _normalized_text(zone.get("name"))
+        if isinstance(zone, dict) and normalized_text(zone.get("name"))
     }
 
     ingested_zones: list[dict[str, Any]] = []
