@@ -1,0 +1,345 @@
+{
+  "run": {
+    "id": 49812817539,
+    "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539",
+    "head_sha": "c6827d44d48047adddd5c7de2e5900717c18aa5b",
+    "head_branch": "k4/stack/07-runtime-producer-cutover",
+    "event": "workflow_dispatch",
+    "status": "completed",
+    "conclusion": "success",
+    "created_at": "2026-12-16T13:53:45Z",
+    "updated_at": "2026-12-16T14:14:39Z"
+  },
+  "scope": "windows-qualification",
+  "jobs": [
+    {
+      "id": 153474104264,
+      "name": "qualification / Windows native and contracts",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474104264",
+      "started_at": "2026-12-16T13:53:50Z",
+      "completed_at": "2026-12-16T14:14:30Z",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:53:51Z",
+          "completed_at": "2026-12-16T13:53:52Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:53:52Z",
+          "completed_at": "2026-12-16T13:54:02Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up Python",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:54:02Z",
+          "completed_at": "2026-12-16T13:54:02Z"
+        },
+        {
+          "number": 4,
+          "name": "Install Windows qualification Python test dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:54:02Z",
+          "completed_at": "2026-12-16T13:54:20Z"
+        },
+        {
+          "number": 5,
+          "name": "Set up independent builtin authority oracle",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:54:20Z",
+          "completed_at": "2026-12-16T13:54:25Z"
+        },
+        {
+          "number": 6,
+          "name": "Check Runtime artifacts and independent authority identity",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:54:25Z",
+          "completed_at": "2026-12-16T13:54:27Z"
+        },
+        {
+          "number": 7,
+          "name": "Configure Windows native qualification",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:54:27Z",
+          "completed_at": "2026-12-16T13:56:15Z"
+        },
+        {
+          "number": 8,
+          "name": "Build native qualification targets",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:56:15Z",
+          "completed_at": "2026-12-16T14:13:24Z"
+        },
+        {
+          "number": 9,
+          "name": "Run native qualification gates",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:13:24Z",
+          "completed_at": "2026-12-16T14:13:52Z"
+        },
+        {
+          "number": 10,
+          "name": "Run current and historical Authority contract tests",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:13:52Z",
+          "completed_at": "2026-12-16T14:13:54Z"
+        },
+        {
+          "number": 11,
+          "name": "Run actual Runtime producer and native handoff gates",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:13:54Z",
+          "completed_at": "2026-12-16T14:14:00Z"
+        },
+        {
+          "number": 12,
+          "name": "Run native fault qualification gates",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:00Z",
+          "completed_at": "2026-12-16T14:14:25Z"
+        },
+        {
+          "number": 22,
+          "name": "Post Set up independent builtin authority oracle",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:25Z",
+          "completed_at": "2026-12-16T14:14:26Z"
+        },
+        {
+          "number": 23,
+          "name": "Post Set up Python",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:26Z",
+          "completed_at": "2026-12-16T14:14:26Z"
+        },
+        {
+          "number": 24,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:26Z",
+          "completed_at": "2026-12-16T14:14:28Z"
+        },
+        {
+          "number": 25,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:28Z",
+          "completed_at": "2026-12-16T14:14:28Z"
+        }
+      ],
+      "log_sha256": "69a12f0c1d0e5ebf0d89ced4fb2440f97aa49d2c53d801500b768e42bcdf1aec",
+      "annotations": [
+        {
+          "path": ".github",
+          "blob_href": "https://github.com/Void0312Aurora/Echelon-Forge/blob/c6827d44d48047adddd5c7de2e5900717c18aa5b/.github",
+          "start_line": 5,
+          "start_column": null,
+          "end_line": 5,
+          "end_column": null,
+          "annotation_level": "warning",
+          "title": "",
+          "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/",
+          "raw_details": ""
+        }
+      ],
+      "test_log_summaries": [
+        "100% tests passed out of 11",
+        "100% tests passed out of 2",
+        "30 passed in 5.20s",
+        "21 passed in 24.64s"
+      ]
+    },
+    {
+      "id": 153474105133,
+      "name": "qualification / Windows production wheel",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474105133",
+      "started_at": "2026-12-16T13:53:50Z",
+      "completed_at": "2026-12-16T14:09:54Z",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:53:51Z",
+          "completed_at": "2026-12-16T13:53:52Z"
+        },
+        {
+          "number": 2,
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:53:52Z",
+          "completed_at": "2026-12-16T13:54:03Z"
+        },
+        {
+          "number": 3,
+          "name": "Set up Python",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:54:03Z",
+          "completed_at": "2026-12-16T13:54:03Z"
+        },
+        {
+          "number": 4,
+          "name": "Build isolated Windows production wheel",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T13:54:03Z",
+          "completed_at": "2026-12-16T14:09:40Z"
+        },
+        {
+          "number": 5,
+          "name": "Verify direct Windows installed import and owned branches",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:09:40Z",
+          "completed_at": "2026-12-16T14:09:50Z"
+        },
+        {
+          "number": 9,
+          "name": "Post Set up Python",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:09:50Z",
+          "completed_at": "2026-12-16T14:09:50Z"
+        },
+        {
+          "number": 10,
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:09:50Z",
+          "completed_at": "2026-12-16T14:09:52Z"
+        },
+        {
+          "number": 11,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:09:52Z",
+          "completed_at": "2026-12-16T14:09:52Z"
+        }
+      ],
+      "log_sha256": "3b130e89f0ec1c4d00921afb13f508f09b10060be3d0c34ee579defa54ce5111",
+      "annotations": [
+        {
+          "path": ".github",
+          "blob_href": "https://github.com/Void0312Aurora/Echelon-Forge/blob/c6827d44d48047adddd5c7de2e5900717c18aa5b/.github",
+          "start_line": 5,
+          "start_column": null,
+          "end_line": 5,
+          "end_column": null,
+          "annotation_level": "warning",
+          "title": "",
+          "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/",
+          "raw_details": ""
+        }
+      ],
+      "test_log_summaries": [
+        "Created wheel for cmo: filename=cmo-0.2.0-cp312-cp312-win_amd64.whl size=5040978 sha256=32bcf8408645bd925a89349e6dd615151c234322aa1385a2d94f9ee9fa194a6a",
+        "Successfully built cmo",
+        "Successfully installed cmo-0.2.0",
+        "Runtime owner consumer validated packaged resources, seven owner products, evidence, receipt, InputLock readback and qualification isolation"
+      ]
+    },
+    {
+      "id": 153474107226,
+      "name": "release / Linux facade and wheel",
+      "status": "completed",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474107226",
+      "started_at": "2026-12-16T13:53:47Z",
+      "completed_at": "2026-12-16T13:53:47Z",
+      "steps": []
+    },
+    {
+      "id": 153474108166,
+      "name": "kernel / ${{ matrix.os }} / JSON ${{ matrix.json }}",
+      "status": "completed",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474108166",
+      "started_at": "2026-12-16T13:53:47Z",
+      "completed_at": "2026-12-16T13:53:47Z",
+      "steps": []
+    },
+    {
+      "id": 153474108286,
+      "name": "fast / native labels and runner metadata",
+      "status": "completed",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474108286",
+      "started_at": "2026-12-16T13:53:47Z",
+      "completed_at": "2026-12-16T13:53:47Z",
+      "steps": []
+    },
+    {
+      "id": 153488891576,
+      "name": "qualification / Windows native",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153488891576",
+      "started_at": "2026-12-16T14:14:33Z",
+      "completed_at": "2026-12-16T14:14:38Z",
+      "steps": [
+        {
+          "number": 1,
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:34Z",
+          "completed_at": "2026-12-16T14:14:34Z"
+        },
+        {
+          "number": 2,
+          "name": "Require both Windows qualification jobs to pass",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:34Z",
+          "completed_at": "2026-12-16T14:14:36Z"
+        },
+        {
+          "number": 3,
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-16T14:14:36Z",
+          "completed_at": "2026-12-16T14:14:36Z"
+        }
+      ],
+      "log_sha256": "8e6cd0c4d53a4d66d4bbd1ce480eb5011e4ab66af3c7605594c8741be5b10c5d",
+      "annotations": [],
+      "test_log_summaries": [
+        "Windows native and contracts: success",
+        "Windows production wheel: success"
+      ]
+    }
+  ],
+  "prior_full_run_id": 49801133832,
+  "meaning": "Targeted Windows result at the CI-only revision; Linux/kernel/fast jobs intentionally skipped here; previous full run remains distinct. No formal K4 acceptance, maintainer waiver, prerequisite approval or K5 start."
+}

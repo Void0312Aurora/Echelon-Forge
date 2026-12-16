@@ -22,7 +22,7 @@ The [prior OPEN review](prior-reopened-scope-review.md) names the exact family f
 | --- | --- |
 | Complete prerequisite review | Separate exact prerequisite review required; not approved or merged. |
 | Frozen local evidence record | Supplied for reviewer examination; local-only verdict, not formal acceptance. |
-| Hosted Linux/Windows | Six jobs passed in the original full run; Windows cancelled at the explicit 30-minute job timeout. [CI remediation and targeted Windows re-test](HOSTED-CI-RESULT.md), pending result. |
+| Hosted Linux/Windows | Six jobs passed in the original full run; Windows cancelled at the explicit 30-minute job timeout. [CI remediation and targeted Windows re-test](HOSTED-CI-RESULT.md) completed `success` on the CI-only follow-up. |
 | 14 optional pilot cases | Exact IDs and skip reasons in final reconciliation. No same baseline/current maintained native module target, frozen row 102 does not infer runnable pilot evidence, not counted as pass. No new backend authorized or exception inferred. |
 | nanobind lifetime diagnostic | Reduced forced repeated import reproduced bounded diagnostic; unchanged relevant sources, [Actual baseline/current binary comparison](SUPPLEMENTAL-QUALIFICATION.md) reproduces the same diagnostic. Neither globally repaired nor waived. |
 | Local dependency provision/toolchain | Fresh external optional network provisioning failed; record-verified isolated local distributions supported actual consumer checks. Local pip/scikit-build versions exceed CI bounds; not a fresh hosted dependency/toolchain replay. |

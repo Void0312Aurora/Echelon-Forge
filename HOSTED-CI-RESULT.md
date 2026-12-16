@@ -28,4 +28,32 @@ The authenticated job log was fetched and reviewed; SHA-256 `6cad468047269542d2f
 
 The follow-up [CI-only change](https://github.com/Void0312Aurora/Echelon-Forge/commit/c6827d44d48047adddd5c7de2e5900717c18aa5b) splits native qualification and clean production-wheel qualification into separate Windows jobs with independent 40-minute budgets. The original check name remains a fail-closed aggregate requiring both jobs to succeed. All original validation commands, Windows checkout/interpreter settings, other jobs, scope/event conditions, and product source are unchanged. Local structural comparison verified exact step retention and all 16 aggregate result combinations. The corresponding engineering guide is updated. The user authorized the change and targeted re-test after confirming the timeout cause.
 
-[Targeted Windows run 49812817539](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539) at exact head `c6827d44d48047adddd5c7de2e5900717c18aa5b`, dispatch scope `windows-qualification`, has been started. Qualification remains pending until the real results are recorded. The Linux and kernel results above are from the prior full-run revision, with unchanged product and Linux/kernel gates; they are not results of this targeted run.
+[Targeted Windows run 49812817539](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539) at exact head `c6827d44d48047adddd5c7de2e5900717c18aa5b`, dispatch scope `windows-qualification`, has been started. The targeted run reached the final outcome below. The Linux and kernel results above are from the prior full-run revision, with unchanged product and Linux/kernel gates; they are not results of this targeted run.
+
+## Targeted Windows qualification outcome
+
+[Run 49812817539](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539) on exact head `c6827d44d48047adddd5c7de2e5900717c18aa5b` completed **success**.
+
+| Job | Actual conclusion |
+| --- | --- |
+| [qualification / Windows native and contracts](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474104264) | success |
+| [qualification / Windows production wheel](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474105133) | success |
+| [release / Linux facade and wheel](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474107226) | skipped |
+| [kernel / ${{ matrix.os }} / JSON ${{ matrix.json }}](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474108166) | skipped |
+| [fast / native labels and runner metadata](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153474108286) | skipped |
+| [qualification / Windows native](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539/job/153488891576) | success |
+
+[Exact job/step results, failure annotations and log digests](optimized-hosted-ci-result.json). The raw authenticated job logs were obtained and reviewed; raw runner logs are not committed.
+
+- `100% tests passed out of 11`
+- `100% tests passed out of 2`
+- `30 passed in 5.20s`
+- `21 passed in 24.64s`
+- `Created wheel for cmo: filename=cmo-0.2.0-cp312-cp312-win_amd64.whl size=5040978 sha256=32bcf8408645bd925a89349e6dd615151c234322aa1385a2d94f9ee9fa194a6a`
+- `Successfully built cmo`
+- `Successfully installed cmo-0.2.0`
+- `Runtime owner consumer validated packaged resources, seven owner products, evidence, receipt, InputLock readback and qualification isolation`
+- `Windows native and contracts: success`
+- `Windows production wheel: success`
+
+The targeted revision differs from the original full run only in the Windows CI configuration and engineering guide. Linux/kernel/fast results are from the preceding full run; they were not rerun here. The original timeout remains an observed non-pass, never overwritten. The optional pilot and nanobind limitations remain pending explicit maintainer disposition, and prerequisite review is still required. No formal K4 closure or K5 start.
