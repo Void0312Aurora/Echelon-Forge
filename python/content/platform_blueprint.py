@@ -13,7 +13,7 @@ import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
-from python.json_value import freeze_json_mapping, freeze_json_value, thaw_json_value
+from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
 from python.mechanisms.ports import MechanismBindingReference, MechanismGraphError
 
 SCHEMA_VERSION = "echelon_forge.platform_assembly.v1"

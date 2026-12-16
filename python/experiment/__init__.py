@@ -9,8 +9,6 @@ pull runtime, gym, or training dependencies.
 
 from python.experiment.composition import (
     compose_config,
-    ensure_json_value,
-    freeze_json_mapping,
     normalize_trailing_keys,
 )
 from python.experiment.definition import (
@@ -41,8 +39,6 @@ __all__ = [
     "apply_report_envelope",
     "build_report_envelope",
     "compose_config",
-    "ensure_json_value",
-    "freeze_json_mapping",
     "git_revision",
     "normalize_trailing_keys",
 ]

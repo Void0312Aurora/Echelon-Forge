@@ -13,7 +13,7 @@ from dataclasses import dataclass, fields, replace
 from typing import Any, Mapping, Protocol, Sequence
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
-from python.json_value import freeze_json_mapping
+from python.composition.values import freeze_json_mapping
 from python.scenario.compiler import CompiledScenario
 
 from .force_package import (

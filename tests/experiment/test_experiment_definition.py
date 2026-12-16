@@ -11,10 +11,9 @@ from python.experiment.air_combat_matrix import (
 )
 from python.experiment.composition import (
   compose_config,
-  ensure_json_value,
-  freeze_json_mapping,
   normalize_trailing_keys,
 )
+from python.composition.values import ensure_json_value, freeze_json_mapping
 from python.experiment.definition import (
   ConfigComposition,
   EvaluationProtocol,

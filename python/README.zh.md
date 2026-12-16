@@ -42,6 +42,8 @@ ef_py + python/scenario/{compiler,runtime}
 
 - `architecture/`
   - 供架构验证复用的信息层与消费者分类声明（`information_layer.py`、`consumer_classification.py`）。
+- `composition/`
+  - 仅依赖标准库的共享组合机制。`values.py` 持有 JSON 快照与独立的 Tasking opaque-metadata 容器配置；不授予领域准入或规范身份。
 - `content/`
   - 平台蓝图、能力包与单元挂载底板辅助模块。
 - `mechanisms/`
@@ -88,8 +90,8 @@ ef_py + python/scenario/{compiler,runtime}
     - 无上层依赖的规范标量转换辅助。
   - [env_config.py](env_config.py)
     - 训练配置到 env 设置的解析入口与确定性无随机化覆盖辅助。
-  - [json_value.py](json_value.py)
-    - 无上层依赖的 JSON 值校验与冻结辅助。
+  - [composition/values.py](composition/values.py)
+    - 共享 JSON 校验/快照及 Tasking 元数据容器遍历；opaque 叶仍为 owner 值，不是任意载荷的深复制。
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)
     - mission observation 维度、字段索引、模式枚举。
   - [runtime_bootstrap.py](runtime_bootstrap.py)

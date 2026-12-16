@@ -22,12 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from python.json_value import (
-    ensure_json_value,
-    freeze_json_mapping,
-    freeze_json_value,
-    thaw_json_value,
-)
+from python.composition.values import thaw_json_value
 
 
 def compose_config(base: Mapping[str, Any], delta: Mapping[str, Any]) -> dict[str, Any]:

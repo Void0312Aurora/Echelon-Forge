@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from python.experiment.composition import compose_config
-from python.json_value import freeze_json_mapping, thaw_json_value
+from python.composition.values import freeze_json_mapping, thaw_json_value
 from python.experiment.definition import Experiment, ExperimentRegistry
 from python.rl.runtime.resolved_input_lock_binding import canonical_json_bytes
 from python.rl.runtime.resolved_input_lock_binding import load_resolved_input_lock_path as _load_runtime_input_lock_path

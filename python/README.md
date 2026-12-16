@@ -42,6 +42,10 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 
 - `architecture/`
   - Architecture classification declarations (`information_layer.py`, `consumer_classification.py`) shared by architecture verification.
+- `composition/`
+  - Dependency-terminal, stdlib-only shared composition mechanics. `values.py`
+    owns JSON snapshots and the distinct Tasking opaque-metadata container profile;
+    it does not grant domain admission or canonical identity.
 - `content/`
   - Platform blueprint, capability bundles, and unit loadout substrate helpers.
 - `mechanisms/`
@@ -88,8 +92,9 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     - Canonical dependency-free scalar coercion helpers.
   - [env_config.py](env_config.py)
     - Entry point for resolving training configs into environment settings and deterministic no-randomization overrides.
-  - [json_value.py](json_value.py)
-    - Shared dependency-free JSON value validation and freezing helpers.
+  - [composition/values.py](composition/values.py)
+    - Shared JSON validation/snapshots and Tasking metadata container traversal;
+      opaque leaves remain owner values, not universally deep-copied payloads.
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)
     - Mission observation dimensions, field indices, and mode enums.
   - [runtime_bootstrap.py](runtime_bootstrap.py)

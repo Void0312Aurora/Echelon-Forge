@@ -80,6 +80,7 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 
 ## 4. Python Layer Layout
 
+- `python/composition/` — stdlib-only shared container mechanics with separate JSON and Tasking metadata snapshot semantics; no domain admission or identity policy.
 - `python/scenario/` — scenario compilation, environment substrate/projection, force-package/CSG composition, runtime instantiation.
 - `python/simulation/` — backend selection (`facade_batch`), no-RL demos, replay/export helpers.
 - `python/tasking_contracts/` — neutral stdlib-first command/tasking/runtime protocol layer shared across domains.
