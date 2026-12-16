@@ -80,7 +80,7 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 
 ## 4. Python Layer Layout
 
-- `python/composition/` — stdlib-only JSON/Tasking snapshots, immutable declaration metadata with owner ordinals, exact-reference binding and finite dependency ordering. Mutable host registries share private keyed mechanics; domain admission, identity and execution policy stay with their owners.
+- `python/composition/` — stdlib-only JSON/Tasking snapshots, immutable declaration metadata with owner ordinals, exact-reference binding, finite dependency ordering, fixed JSON/Contract overlays and existing-only paths. Mutable host registries share private keyed mechanics; domain admission, identity, cloning and execution policy stay with their owners.
 - `python/scenario/` — scenario compilation, environment substrate/projection, force-package/CSG composition, runtime instantiation.
 - `python/simulation/` — backend selection (`facade_batch`), no-RL demos, replay/export helpers.
 - `python/tasking_contracts/` — neutral stdlib-first command/tasking/runtime protocol layer shared across domains.

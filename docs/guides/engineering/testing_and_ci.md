@@ -55,6 +55,11 @@ The additional `native-kernel` job in the smoke workflow checks the standalone
 with JSON both off and on, including a real outside-tree source consumer and
 reason-matched include/link negatives. It supplements the five application lanes;
 it is not Runtime production migration or full application qualification.
+The core rows also build the explicit shared declaration/graph contract probe
+and run the source-only composition tests. JSON rows build a separate read-only
+`JsonCursor` path probe and run its declared lookup intersection. Neither probe
+falls back to an application build artifact or establishes Python deepcopy or
+native mutable-path behavior.
 
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
 corrected branch with `scope=windows-qualification`. This runs the existing

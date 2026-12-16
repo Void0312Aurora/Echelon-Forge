@@ -11,7 +11,7 @@
 ## 当前结构
 
 - `composition/`
-  - 纯源码共同值、声明/引用及依赖图契约。`native/` 是独立的 standalone Kernel 源码消费者；native 差分测试显式指定已构建 probe，不回退到无关的仓库构建。Windows/Linux core Kernel CI 行构建 probe，并绕过原生扩展测试 bootstrap 执行完整纯源码目录。
+  - 纯源码共同值、声明/引用、依赖图、固定 overlay 与 existing-only 路径契约。`native/` 是独立的 standalone Kernel 源码消费者；native 差分测试显式指定已构建 probe，不回退到无关的仓库构建。Windows/Linux core Kernel CI 行构建 probe，并绕过原生扩展测试 bootstrap 执行完整纯源码目录；JSON 行另建显式只读 native JSON 路径消费者，不暗示 native 可变路径或 Python deepcopy 合同。
 - `runtime/`
   - 按能力域与共享 surface 分组的运行时契约测试，位于 `air_combat/`、`bindings/`、`core/`、`engagement/`、`execution/`、`facade/`、`ground/`、`link/`、`mission/`、`multi_agent/`、`naval/` 和 `navigation/` 下。
 - `architecture/`

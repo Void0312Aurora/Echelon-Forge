@@ -44,7 +44,8 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
   - Architecture classification declarations (`information_layer.py`, `consumer_classification.py`) shared by architecture verification.
 - `composition/`
   - Dependency-terminal, stdlib-only snapshots, declaration metadata/owner
-    ordinals, exact-reference binding and finite dependency ordering. Domain
+    ordinals, exact-reference binding, finite dependency ordering, two fixed
+    overlay copy profiles and existing-only paths. Domain
     admission, callable storage, canonical identities and execution stay with
     their owners; existing mutable host registries share only private key mechanics.
 - `content/`

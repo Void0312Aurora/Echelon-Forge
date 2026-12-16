@@ -13,6 +13,7 @@ import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
+from python.composition.paths import ExistingPathError, lookup_mapping_path, replace_mapping_path
 from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
 from python.mechanisms.ports import MechanismBindingReference, MechanismGraphError
 
@@ -765,23 +766,20 @@ def _project_legacy_unit_definition(
 
     def assign(path: str, value: Any) -> None:
         nonlocal serialization_differs
-        parts = path.split(".")
-        target = document
-        for part in parts[:-1]:
-            if not isinstance(target, Mapping) or part not in target:
-                raise PlatformAssemblyError(f"platform.native_field_unknown:{path}")
-            target = target[part]
-        if not isinstance(target, Mapping) or parts[-1] not in target:
-            raise PlatformAssemblyError(f"platform.native_field_unknown:{path}")
+        parts = tuple(path.split("."))
+        try:
+            if check_only:
+                existing = lookup_mapping_path(document, parts)
+            else:
+                replace_mapping_path(document, parts, value)
+        except ExistingPathError:
+            raise PlatformAssemblyError(f"platform.native_field_unknown:{path}") from None
         if check_only:
-            existing = target[parts[-1]]
             frozen_projected = freeze_json_value(value)
             if existing != frozen_projected or isinstance(existing, bool) != isinstance(frozen_projected, bool):
                 raise PlatformAssemblyError("platform.native_definition_projection_mismatch")
             if _json_digest(existing) != _json_digest(frozen_projected):
                 serialization_differs = True
-        else:
-            target[parts[-1]] = value
 
     for slot, ref in plan.modules:
         module = by_ref.get(ref)

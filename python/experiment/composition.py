@@ -1,6 +1,6 @@
 """Deterministic config composition for the Experiment face.
 
-Standard-library only. This module owns the base+delta merge semantics and
+Standard-library only. This module selects the base+delta merge semantics and
 the canonical trailing-key normalization that config matrices use when they
 serialize composed run configurations. It performs no IO and imports no
 runtime packages.
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from python.composition.overlay import merge_json_mapping
 from python.composition.values import thaw_json_value
 
 
@@ -34,13 +35,7 @@ def compose_config(base: Mapping[str, Any], delta: Mapping[str, Any]) -> dict[st
         raise TypeError(f"base must be a mapping, got {type(base).__name__}")
     if not isinstance(delta, Mapping):
         raise TypeError(f"delta must be a mapping, got {type(delta).__name__}")
-    result: dict[str, Any] = {key: thaw_json_value(value) for key, value in base.items()}
-    for key, value in delta.items():
-        if key in result and isinstance(result[key], dict) and isinstance(value, Mapping):
-            result[key] = compose_config(result[key], value)
-        else:
-            result[key] = thaw_json_value(value)
-    return result
+    return merge_json_mapping(base, delta)
 
 
 def normalize_trailing_keys(

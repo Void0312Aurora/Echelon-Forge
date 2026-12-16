@@ -89,15 +89,40 @@ jobs:
           cmake --build "${{ runner.temp }}/kernel-consumer-build" --config Release --parallel 2
           ctest --test-dir "${{ runner.temp }}/kernel-consumer-build" -C Release --output-on-failure --no-tests=error
 
+      - name: Configure optional independent JSON path consumer
+        if: matrix.json == 'ON'
+        run: >-
+          cmake -S tests/composition/native
+          -B "${{ runner.temp }}/composition-json-path-consumer"
+          -DCMAKE_BUILD_TYPE=Release
+          -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
+          -DEF_COMPOSITION_JSON_PATH_PROBE=ON
+
+      - name: Build optional independent JSON path consumer
+        if: matrix.json == 'ON'
+        run: >-
+          cmake --build "${{ runner.temp }}/composition-json-path-consumer"
+          --config Release --target ef_composition_json_path_probe --parallel 2
+
       - name: Set up Python for common contract conformance
-        if: matrix.json == 'OFF'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install source-only contract test dependencies
-        if: matrix.json == 'OFF'
         run: python -m pip install pytest -c requirements/constraints-smoke.txt
+
+      - name: Run optional native JSON path conformance
+        if: matrix.json == 'ON'
+        shell: pwsh
+        run: |
+          $build = "${{ runner.temp }}/composition-json-path-consumer"
+          $probe = if ($IsWindows) { "$build/Release/ef_composition_json_path_probe.exe" } else { "$build/ef_composition_json_path_probe" }
+          if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw "Explicit JSON path probe was not built: $probe" }
+          $env:EF_COMPOSITION_JSON_PATH_PROBE = $probe
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition/test_native_paths.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Configure independent cross-language contract consumer
         if: matrix.json == 'OFF'

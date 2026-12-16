@@ -28,6 +28,36 @@ freezer, a configurable registry, or a native-extension dependency. Experiment,
 Content, Mechanism, Force/CSG and Tasking consumers import the named entries
 directly instead of keeping historical forwarding modules or incidental exports.
 
+## Ordered overlays and existing paths
+
+[`overlay.py`](overlay.py) has one private merge walk and two fixed entries:
+
+- `merge_json_mapping` merges mappings in base-key order, appending new patch
+  keys in patch order; lists/null/scalars replace wholesale. Its unchecked JSON
+  copying adapts tuples to lists and keeps opaque leaves identical. Experiment's
+  meaningful `compose_config` adapter retains root Mapping checks; trailing-key
+  presentation stays with Experiment.
+- `merge_contract_spec` recurses only for dict/dict values. Initial base values
+  and replacements each get their own `deepcopy` call/memo. An overlapping key is
+  considered against the already copied value, including custom `__deepcopy__`
+  results. This deliberately preserves subclass hooks, alias separation and
+  deepcopy-compatible cyclic replacement leaves; it is not a JSON freezer.
+
+Contract extends/scenario/case patches import that entry directly; depth-four
+extends admission, filesystem selection, cycle detection and error text remain
+with the Contract runner. Scenario prefab append/clone and Runtime's scalar-only
+overlay are distinct owner operations, not extra switches on this merge walk.
+
+[`paths.py`](paths.py) shares existing-only lookup/replacement after owner grammar
+adaptation. Its dict/list profile serves Scenario setup generation; its Mapping
+profile serves PlatformBlueprint's mapping-only legacy paths. Neither entry
+creates containers, parses a path language or clones values. Replacement checks
+the final slot before writing without reading it. Owners translate only mechanical
+`ExistingPathError` misses; exceptions from container access remain observable.
+Scenario's create-container helper and PlatformBlueprint's frozen-value/digest
+comparison remain owner operations. These extractions do not count as the K5
+normal prefab-resource selection/binding migration.
+
 ## Declarations and exact references
 
 [`declarations.py`](declarations.py) stores immutable structural metadata and a
@@ -81,3 +111,12 @@ running the native-conformance pytest file. Without that explicit artifact the
 native differential is skipped, not reported as a successful language comparison.
 Python-only strings and native-only ingress rejections are tested separately from
 the structural metadata/reference/graph intersection.
+
+The optional `EF_COMPOSITION_JSON_PATH_PROBE=ON` build adds a separate consumer of
+the actual read-only native `JsonCursor::member/element` APIs; set
+`EF_COMPOSITION_JSON_PATH_PROBE` to that executable to run its pytest gate.
+Without the option the core probe still builds with JSON off. Native conformance
+is limited to representable existing lookup paths, with native diagnostics and
+Python owner errors checked independently. Native mutable paths, Python deepcopy
+hooks/aliases/cycles, Mapping snapshots and overlay merging are not implied by
+this read-only intersection test.

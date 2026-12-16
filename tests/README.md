@@ -11,12 +11,15 @@
 ## Current Structure
 
 - `composition/`
-  - Source-only common value, declaration/reference and dependency-graph contracts.
+  - Source-only common value, declaration/reference, dependency-graph, fixed
+    overlay and existing-path contracts.
     Its `native/` project is an independent standalone Kernel source consumer;
     native differential tests require an explicitly built probe rather than a
     fallback to an unrelated repository build. The Windows/Linux core Kernel CI
     rows build that probe and execute the complete source-only directory without
-    the native-extension test bootstrap.
+    the native-extension test bootstrap. The JSON rows separately build an
+    explicit read-only native JSON path consumer; they do not imply a native
+    mutable-path or Python deepcopy contract.
 - `runtime/`
   - Runtime-contract tests grouped by capability domain and shared surface
     under `air_combat/`, `bindings/`, `core/`, `engagement/`, `execution/`,
