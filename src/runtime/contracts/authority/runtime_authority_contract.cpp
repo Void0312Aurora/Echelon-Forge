@@ -1,4 +1,7 @@
 #include "runtime/contracts/authority/runtime_authority_contract.h"
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+#include "runtime/contracts/authority/runtime_authority_qualification.h"
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -13,6 +16,7 @@
 #include <utility>
 
 #include "runtime/contracts/composition/composition_json.h"
+#include "runtime/contracts/composition/composition_validation.h"
 #include "runtime/contracts/authority/authority_metadata.generated.h"
 #include "echelon_forge/kernel/hash.h"
 #include "echelon_forge/kernel/identity.h"
@@ -54,6 +58,32 @@ std::string sorted_json_dump(const Json &value) {
 
 ValidationResult invalid(std::string code, std::string detail) {
     return ValidationResult{false, std::move(code), std::move(detail)};
+}
+
+ValidationResult validate_resolved_manifest_value(const Json &resolved) {
+    if (!resolved.is_object()) {
+        return invalid("authority.payload_type", "resolved manifest is not an object");
+    }
+    const auto parsed = runtime::composition::parse_resolved_composition_json(resolved.dump());
+    if (!parsed) {
+        return invalid("authority.payload_type", "resolved manifest shape is invalid");
+    }
+    const auto report = runtime::composition::validate_resolved_composition_value(parsed.value());
+    if (!report.valid) {
+        const auto &issue = report.issues.front();
+        return invalid("authority.payload_binding", "resolved manifest owner validation failed: " +
+                                                        issue.code + "@" + issue.path);
+    }
+    // The independent Runtime value validator computes normalized semantic
+    // identities. The authority carries the actual v1 canonical artifact;
+    // do not allow a noncanonical representation to reuse the normalized pin.
+    auto body = resolved;
+    body.erase("resolved_manifest_sha256");
+    if (kernel::sha256_hex(sorted_json_dump(body)) !=
+        resolved.at("resolved_manifest_sha256").get<std::string>()) {
+        return invalid("authority.payload_binding", "resolved manifest artifact digest mismatch");
+    }
+    return ValidationResult{true, {}, {}};
 }
 
 bool exact_fields(const Json &value, std::initializer_list<const char *> fields) {
@@ -188,8 +218,13 @@ std::optional<std::string> canonical_authority_json(std::string_view json_bytes)
     return std::move(encoded).value();
 }
 
-ValidationResult validate_authority_envelope_json(std::string_view envelope_json,
-                                                  std::string_view canonical_payload_bytes) {
+static ValidationResult validate_authority_envelope_impl(std::string_view envelope_json,
+                                                         std::string_view canonical_payload_bytes
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+                                                         ,
+                                                         bool allow_legacy
+#endif
+) {
     if (envelope_json.starts_with("\xEF\xBB\xBF") ||
         canonical_payload_bytes.starts_with("\xEF\xBB\xBF") ||
         has_noncanonical_numeric_token(envelope_json) ||
@@ -265,6 +300,14 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         return invalid("authority.payload_type", "authority_kind must be a string");
     }
     const auto kind = payload.at("authority_kind").get<std::string>();
+    if (kind == "resolved_composition_plan"
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+        && !allow_legacy
+#endif
+    ) {
+        return invalid("authority.legacy_qualification_only",
+                       "legacy resolved_composition_plan is qualification-only");
+    }
     const auto *spec = metadata::find(kind);
     if (!spec || envelope.at("domain").get<std::string>() != spec->domain ||
         envelope.at("media_type").get<std::string>() != spec->media_type) {
@@ -282,11 +325,13 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
     }
     if (!kernel::exact_object(payload_document.value().root(), spec->required_fields).empty()) {
         const auto detail =
-            kind == "release_manifest"            ? "release payload fields are not exact"
-            : kind == "resolved_execution_plan"   ? "execution plan payload fields are not exact"
+            kind == "release_manifest"          ? "release payload fields are not exact"
+            : kind == "resolved_execution_plan" ? "execution plan payload fields are not exact"
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
             : kind == "resolved_composition_plan" ? "plan payload fields are not exact"
-            : kind == "rollout_decision"          ? "rollout payload fields are not exact"
-                                                  : "checkpoint payload fields are not exact";
+#endif
+            : kind == "rollout_decision" ? "rollout payload fields are not exact"
+                                         : "checkpoint payload fields are not exact";
         return invalid("authority.payload_fields", detail);
     }
     if (kind == "release_manifest") {
@@ -384,22 +429,50 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
             return invalid("authority.payload_type", "execution plan backend is not typed");
         }
         const auto &resolved = payload.at("resolved_manifest");
-        if (!resolved.is_object() ||
-            !runtime::composition::parse_resolved_composition_json(resolved.dump())) {
-            return invalid("authority.payload_type", "execution plan resolved manifest is invalid");
-        }
+        const auto resolution = validate_resolved_manifest_value(resolved);
+        if (!resolution.valid) return resolution;
+        const auto &manifest = resolved.at("manifest");
         if (payload.at("requested_manifest_sha256") != resolved.at("requested_manifest_sha256") ||
             payload.at("resolved_manifest_sha256") != resolved.at("resolved_manifest_sha256") ||
-            resolved.at("manifest").at("composition_id") != payload.at("composition_id") ||
-            resolved.at("manifest").at("requested_profile") != payload.at("requested_profile") ||
-            resolved.at("manifest").at("backend_request").at("provider_id") !=
-                backend.at("provider_id") ||
-            resolved.at("manifest").at("backend_request").at("backend_profile_id") !=
-                backend.at("profile_id")) {
+            manifest.at("composition_id") != payload.at("composition_id") ||
+            manifest.at("requested_profile") != payload.at("requested_profile") ||
+            manifest.at("backend_request").at("provider_id") != backend.at("provider_id") ||
+            manifest.at("backend_request").at("backend_profile_id") != backend.at("profile_id") ||
+            manifest.at("backend_request").at("required_capabilities") !=
+                backend.at("required_capabilities")) {
             return invalid("authority.payload_binding",
                            "execution plan does not bind its resolved manifest");
         }
+        const auto &provider_versions = payload.at("provider_versions");
+        const auto &providers = manifest.at("providers");
+        if (!provider_versions.is_array() || provider_versions.size() != providers.size()) {
+            return invalid("authority.payload_binding",
+                           "provider version projection is not bound to the resolved manifest");
+        }
+        bool found_backend = false;
+        for (std::size_t index = 0; index < providers.size(); ++index) {
+            const auto &provider = providers.at(index);
+            const auto &version = provider_versions.at(index);
+            if (!exact_fields(version, {"implementation_version", "provider_id"}) ||
+                version.at("provider_id") != provider.at("provider_id") ||
+                version.at("implementation_version") != provider.at("implementation_version")) {
+                return invalid("authority.payload_binding",
+                               "provider version projection is not bound to the resolved manifest");
+            }
+            if (provider.at("provider_id") == backend.at("provider_id")) {
+                found_backend = true;
+                if (provider.at("implementation_version") != backend.at("implementation_version")) {
+                    return invalid(
+                        "authority.payload_binding",
+                        "backend implementation version differs from resolved provider row");
+                }
+            }
+        }
+        if (!found_backend) {
+            return invalid("authority.payload_binding", "resolved backend provider is absent");
+        }
     }
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
     if (kind == "resolved_composition_plan") {
         const auto &resolved = payload.at("resolved_plan");
         if (!resolved.is_object() ||
@@ -427,10 +500,8 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
             !generation_window(payload, "reader_generation_min", "reader_generation_max")) {
             return invalid("authority.payload_type", "resolved plan nested schema is not admitted");
         }
-        if (!runtime::composition::parse_resolved_composition_json(resolved.dump())) {
-            return invalid("authority.payload_type",
-                           "native resolved-plan parser rejected legacy source");
-        }
+        const auto resolution = validate_resolved_manifest_value(resolved);
+        if (!resolution.valid) return resolution;
         if (payload.at("source_requested_manifest_sha256") !=
             resolved.at("requested_manifest_sha256")) {
             return invalid("authority.payload_binding",
@@ -454,6 +525,7 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
                            "resolved plan legacy digest does not match source bytes");
         }
     }
+#endif
     if (kind == "rollout_decision") {
         if (!identifier_string(payload.at("decision_id")) ||
             !identifier_string(payload.at("release_id")) ||
@@ -527,6 +599,25 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
     }
     return ValidationResult{true, {}, {}};
 }
+
+ValidationResult validate_authority_envelope_json(std::string_view envelope_json,
+                                                  std::string_view canonical_payload_bytes) {
+    return validate_authority_envelope_impl(envelope_json, canonical_payload_bytes
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+                                            ,
+                                            false
+#endif
+    );
+}
+
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+namespace qualification {
+ValidationResult validate_authority_envelope_json(std::string_view envelope_json,
+                                                  std::string_view canonical_payload_bytes) {
+    return validate_authority_envelope_impl(envelope_json, canonical_payload_bytes, true);
+}
+} // namespace qualification
+#endif
 
 ValidationResult validate_resolved_execution_plan_json(std::string_view plan_json) {
     if (plan_json.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(plan_json)) {
@@ -698,6 +789,10 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
     const auto authority_result = validate_authority_envelope_json(
         plan.at("authority_envelope_json").get<std::string>(), payload_bytes);
     if (!authority_result.valid) return authority_result;
+    if (envelope.at("payload").at("authority_kind") != "resolved_execution_plan") {
+        return invalid("plan.authority_kind",
+                       "closed plan must carry a current execution-plan authority");
+    }
     if (envelope.at("payload") != plan.at("authority_payload_bytes") ||
         envelope.at("payload").at("plan_id") != plan.at("plan_id") ||
         envelope.at("payload").at("writer_generation") != plan.at("writer_generation") ||
@@ -731,6 +826,7 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
             manifest.at("composition_id").get<std::string>() ||
         owner.at("requested_profile") != manifest.at("requested_profile") ||
         owner.at("resolver_contract_version") != resolved.at("resolver_contract_version") ||
+        owner.at("backend_implementation_version") != backend.at("implementation_version") ||
         owner.at("backend_provider_id").get<std::string>() !=
             manifest.at("backend_request").at("provider_id").get<std::string>() ||
         owner.at("backend_profile_id").get<std::string>() !=
@@ -793,44 +889,6 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
     }
     if (backend_entries != 1)
         return invalid("plan.owner_binding", "catalog lock backend cardinality is not one");
-    if (!manifest.contains("providers") || !manifest.at("providers").is_array()) {
-        return invalid("plan.owner_binding", "resolved provider rows are absent");
-    }
-    std::size_t backend_provider_rows = 0;
-    for (const auto &provider : manifest.at("providers")) {
-        if (!provider.is_object() || !provider.contains("provider_id") ||
-            provider.at("provider_id") != backend_input.at("provider_id")) {
-            continue;
-        }
-        ++backend_provider_rows;
-        if (!provider.contains("implementation_version") ||
-            provider.at("implementation_version") !=
-                backend_input.at("provider_implementation_version")) {
-            return invalid("plan.owner_binding",
-                           "backend implementation version differs from resolved provider row");
-        }
-    }
-    if (backend_provider_rows != 1) {
-        return invalid("plan.owner_binding",
-                       "resolved manifest backend provider cardinality is not one");
-    }
-    if (!authority_payload.contains("provider_versions") ||
-        !authority_payload.at("provider_versions").is_array() ||
-        authority_payload.at("provider_versions").size() != manifest.at("providers").size()) {
-        return invalid("plan.owner_binding",
-                       "provider version projection is not bound to the resolved manifest");
-    }
-    for (std::size_t index = 0; index < manifest.at("providers").size(); ++index) {
-        const auto &provider = manifest.at("providers").at(index);
-        const auto &version = authority_payload.at("provider_versions").at(index);
-        if (!exact_fields(version, {"implementation_version", "provider_id"}) ||
-            version.at("provider_id") != provider.at("provider_id") ||
-            version.at("implementation_version") != provider.at("implementation_version")) {
-            return invalid("plan.owner_binding",
-                           "provider version projection is not bound to the resolved manifest");
-        }
-    }
-
     Json canonical_payload = plan;
     canonical_payload.erase("canonical_json");
     canonical_payload.erase("plan_sha256");

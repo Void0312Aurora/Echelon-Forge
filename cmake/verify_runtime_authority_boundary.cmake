@@ -5,7 +5,7 @@ if (NOT DEFINED MANIFEST OR NOT EXISTS "${MANIFEST}")
 endif()
 file(READ "${MANIFEST}" manifest_text)
 string(REPLACE "\r\n" "\n" manifest_text "${manifest_text}")
-foreach(field IN ITEMS type links interface_links includes interface_includes sources
+foreach(field IN ITEMS type links interface_links includes interface_includes sources definitions
         composition_contract_type composition_contract_links
         composition_contract_interface_links composition_contract_sources)
     string(REGEX MATCH "(^|\n)${field}=([^\n]*)" field_match "${manifest_text}")
@@ -21,10 +21,13 @@ if (NOT composition_contract_type STREQUAL "STATIC_LIBRARY")
     message(FATAL_ERROR
         "read-only composition contract target is not static: ${composition_contract_type}")
 endif()
+if (definitions MATCHES "EF_RUNTIME_AUTHORITY_QUALIFICATION")
+    message(FATAL_ERROR "production authority target enables legacy qualification")
+endif()
 set(authority_graph
     "${links}|${interface_links}|${sources}|${composition_contract_links}|${composition_contract_interface_links}|${composition_contract_sources}")
 foreach(forbidden IN ITEMS ef_core ef_facade ef_composition
-        ef_runtime_composition_adapter flecs nanobind Cordis
+        ef_runtime_composition_adapter ef_runtime_authority_qualification_contracts flecs nanobind Cordis
         runtime_factory.cpp lifecycle_adapter.cpp provider_catalog.cpp composition_runtime.cpp)
     string(FIND "${authority_graph}" "${forbidden}" position)
     if (NOT position EQUAL -1)
