@@ -191,13 +191,13 @@ jobs:
       - name: Run fast native lane
         run: ctest --test-dir build-fast -L fast --output-on-failure --no-tests=error
 
-  windows-qualification:
-    name: qualification / Windows native
+  windows-native-qualification:
+    name: qualification / Windows native and contracts
     if: >-
       (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
@@ -289,6 +289,46 @@ jobs:
           python -m pytest -q --confcutdir=tests/architecture
           tests/architecture/composition/test_native_failure_qualification.py
 
+  windows-wheel-qualification:
+    name: qualification / Windows production wheel
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github
+            CMakeLists.txt
+            cmake
+            examples
+            game
+            gym_envs
+            include
+            native
+            pyproject.toml
+            python
+            requirements
+            scenarios
+            scripts
+            src
+            tests
+            tools
+            train.py
+            evaluate.py
+            world_model_train.py
+            _world_model_train_impl
+          sparse-checkout-cone-mode: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Build isolated Windows production wheel
         shell: pwsh
         env:
@@ -353,6 +393,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH
           exit $LASTEXITCODE
+
+  # Preserve the existing check name as the complete qualification gate: neither
+  # a failed nor a skipped child is sufficient when Windows qualification is selected.
+  windows-qualification:
+    name: qualification / Windows native
+    needs: [windows-native-qualification, windows-wheel-qualification]
+    if: >-
+      always() &&
+      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both Windows qualification jobs to pass
+        env:
+          NATIVE_RESULT: ${{ needs.windows-native-qualification.result }}
+          WHEEL_RESULT: ${{ needs.windows-wheel-qualification.result }}
+        run: |
+          echo "Windows native and contracts: $NATIVE_RESULT"
+          echo "Windows production wheel: $WHEEL_RESULT"
+          test "$NATIVE_RESULT" = success && test "$WHEEL_RESULT" = success
 
   build-and-test:
     name: release / Linux facade and wheel
