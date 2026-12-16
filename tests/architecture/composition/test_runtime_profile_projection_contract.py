@@ -6,7 +6,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from tools.maintenance import runtime_profile_projection_contract as profile
+from python.simulation.composition import manifest, profile
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -44,9 +44,11 @@ def test_default_profile_projection_fixture_is_owner_derived_and_fresh() -> None
   expected = profile.build_profile_projection(request, lock, requested, resolved)
   actual = _read("default_runtime_profile_projection.v1.json")
   assert actual == expected
+  assert (FIXTURES / "default_runtime_profile_projection.v1.json").read_bytes() == manifest.pretty_json_text(expected).encode("utf-8")
+  assert (FIXTURES / "invalid_profile_projection_matrix.v1.json").read_bytes() == manifest.pretty_json_text(profile.invalid_matrix()).encode("utf-8")
   assert profile.validate_profile_projection(actual, request, lock, requested, resolved) == []
   assert actual["required_capabilities"] == ["deterministic.step", "runtime.world_batch.cpu"]
-  assert SCHEMA.read_text(encoding="utf-8") == profile._pretty(profile.profile_schema())
+  assert SCHEMA.read_text(encoding="utf-8") == manifest.pretty_json_text(profile.profile_schema())
 
 
 def test_profile_projection_identity_is_catalog_permutation_stable() -> None:

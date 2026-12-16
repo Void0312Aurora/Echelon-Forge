@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "runtime/contracts/authority/runtime_authority_contract.h"
+#include "tests/runtime_authority_qualification.h"
 #include "runtime/contracts/composition/composition_identity.h"
 #include "runtime/contracts/composition/composition_json.h"
 
@@ -27,11 +28,13 @@ Json unicode_release_envelope() {
     return Json::parse(fixture.at("envelope_json").get<std::string>());
 }
 
-authority::ValidationResult validate_unicode_release(Json envelope) {
+authority::ValidationResult validate_unicode_release(Json envelope, bool qualification = false) {
     const auto payload_bytes = envelope.at("payload").dump();
     envelope["payload_sha256"] = authority::authority_digest_sha256_hex(
         envelope.at("domain").get<std::string>(), envelope.at("media_type").get<std::string>(),
         payload_bytes);
+    if (qualification)
+        return authority::qualification::validate_authority_envelope_json(envelope.dump(), payload_bytes);
     return authority::validate_authority_envelope_json(envelope.dump(), payload_bytes);
 }
 
@@ -196,15 +199,15 @@ TEST_SUITE("runtime_authority_unicode") {
                                 .at(vector.contains("envelope_json") ? "envelope_json"
                                                                      : "authority_envelope_json")
                                 .get<std::string>());
-            CHECK(validate_unicode_release(envelope).valid);
+            CHECK(validate_unicode_release(envelope, true).valid);
             auto missing = envelope;
             missing["payload"].erase(fixture.removed_field);
-            const auto missing_result = validate_unicode_release(missing);
+            const auto missing_result = validate_unicode_release(missing, true);
             CHECK(missing_result.code == "authority.payload_fields");
             CHECK(missing_result.detail == fixture.detail);
             auto extra = envelope;
             extra["payload"]["unknown_root_field"] = true;
-            const auto extra_result = validate_unicode_release(extra);
+            const auto extra_result = validate_unicode_release(extra, true);
             CHECK(extra_result.code == "authority.payload_fields");
             CHECK(extra_result.detail == fixture.detail);
         }

@@ -8,21 +8,39 @@ tests/scenario/fixtures/environment_substrate/**/*.u8 binary
 # Historical A2 governance dependencies are manifest-pinned exact bytes.
 docs/systems/effects/reviews/a2_high_fidelity_damage_model_20260602/retained_dependencies/** -text
 
-# Cordis package descriptors, overlays, profiles, bundles, and lockfiles are
-# raw-byte hash inputs for package resolution and provenance.
-packages/cordis-runtime/packages/*.json -text
-packages/cordis-runtime/overlays/*.json -text
-packages/cordis-runtime/profiles/*.json -text
-packages/cordis-runtime/profiles/*.mjs -text
-packages/cordis-runtime/package-lock.json -text
+# Runtime package descriptors, overlays, profiles, and bundles are raw-byte
+# hash inputs for package resolution and provenance.
+python/simulation/composition/packages/*.json -text
+python/simulation/composition/overlays/*.json -text
+python/simulation/composition/profiles/*.json -text
 
-# Cordis profile bundles hash these composition fixtures as raw bytes. Keep
+# Profile bundles hash these owner composition fixtures as raw bytes. Keep
 # their generated LF representation identical on Windows and Linux checkouts.
 tests/architecture/composition/fixtures/default_admitted_catalog_lock.v1.json -text
 tests/architecture/composition/fixtures/owner_authority_registry.v1.json -text
 tests/architecture/composition/fixtures/default_runtime_profile_projection.v1.json -text
 tests/architecture/composition/fixtures/default_compatibility_manifest.requested.json -text
 tests/architecture/composition/fixtures/default_compatibility_manifest.resolved.json -text
+tests/architecture/composition/fixtures/default_runtime_composition_request.v1.json -text
+tests/architecture/composition/fixtures/default_resolved_execution_plan.v1.json -text
+
+# The Runtime artifact graph compares exact generated LF bytes. Raw-pinned
+# resources and fixtures retain the separate -text rules above.
+python/simulation/composition/_native_registry_metadata_generated.py text eol=lf
+python/simulation/composition/contracts/*.json text eol=lf
+src/runtime/contracts/composition/*.schema.json text eol=lf
+src/runtime/contracts/composition/*.generated.h text eol=lf
+src/runtime/contracts/authority/*.schema.json text eol=lf
+src/runtime/contracts/authority/authority_metadata.generated.h text eol=lf
+src/runtime/contracts/ledger/run_receipt.v1.schema.json text eol=lf
+tests/architecture/composition/fixtures/invalid_projection_matrix.v1.json text eol=lf
+tests/architecture/composition/fixtures/invalid_profile_projection_matrix.v1.json text eol=lf
+tests/architecture/composition/fixtures/invalid_runtime_composition_evidence_matrix.v1.json text eol=lf
+tests/architecture/composition/fixtures/default_backend_provider_request.v1.json text eol=lf
+tests/architecture/composition/fixtures/default_runtime_composition_evidence.v1.json text eol=lf
+tests/fixtures/mechanisms/mechanism_reference_manifest.requested.json text eol=lf
+tests/fixtures/mechanisms/mechanism_reference_manifest.resolved.json text eol=lf
+tests/fixtures/mechanisms/mechanism_reference_execution_plan.v1.json text eol=lf
 
 # Authority and receipt vectors are byte-addressed cross-language fixtures.
 tests/architecture/composition/fixtures/authority_cross_language_vector.v1.json -text

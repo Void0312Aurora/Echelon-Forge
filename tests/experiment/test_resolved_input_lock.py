@@ -37,7 +37,7 @@ from python.tasking_contracts.failure_domains import (
     build_batch_outcome,
     project_unresolved_batch_fault,
 )
-from tools.maintenance.runtime_run_receipt import build_run_receipt
+from python.runtime_contracts.run_receipt_qualification import build_run_receipt
 
 
 def test_input_lock_rejects_mutated_compiler_snapshot_with_unchanged_source(tmp_path):

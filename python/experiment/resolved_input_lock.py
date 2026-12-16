@@ -18,8 +18,8 @@ from typing import Any, Mapping, Sequence
 from python.experiment.composition import compose_config
 from python.composition.values import freeze_json_mapping, thaw_json_value
 from python.experiment.definition import Experiment, ExperimentRegistry
-from python.rl.runtime.resolved_input_lock_binding import canonical_json_bytes
-from python.rl.runtime.resolved_input_lock_binding import load_resolved_input_lock_path as _load_runtime_input_lock_path
+from python.composition.identity import encode_codepoint_finite_json_bytes
+from python.runtime_contracts.run_receipt import validate_run_receipt
 from python.tasking_contracts.failure_domains import BatchOperationOutcome, BatchResult
 
 SCHEMA_VERSION = "echelon_forge.resolved_experiment.v1"
@@ -49,13 +49,28 @@ class InputLockError(ValueError):
     """Raised when a resolved input-lock cannot be constructed safely."""
 
 
+def _canonical(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        if any(not isinstance(key, str) or not key for key in value):
+            raise TypeError("input-lock keys must be non-empty strings")
+        return {key: _canonical(child) for key, child in sorted(value.items())}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(child) for child in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    raise TypeError(f"input-lock value is not JSON-compatible: {type(value).__name__}")
+
+
+def canonical_json_bytes(value: Any) -> bytes:
+    """Canonical InputLock/receipt-file profile (not v2 Authority payload bytes)."""
+    return encode_codepoint_finite_json_bytes(_canonical(value))
+
+
 def _digest(value: Any) -> str:
     return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
 
 def validate_run_receipt_document(receipt: Mapping[str, Any]) -> dict[str, Any]:
-    from tools.maintenance.runtime_run_receipt import validate_run_receipt
-
     return validate_run_receipt(thaw_json_value(receipt))
 
 
@@ -254,11 +269,41 @@ class ResolvedInputLock:
 
 def load_resolved_input_lock_path(path: str | Path) -> ResolvedInputLock:
     """Load one canonical lock projection without granting it runtime authority."""
+
     try:
-        binding = _load_runtime_input_lock_path(path)
+        source = Path(path)
+        try:
+            raw = source.read_bytes()
+            document = json.loads(raw.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise InputLockError(f"input_lock.document_unreadable:{source}") from exc
+        if not isinstance(document, Mapping):
+            raise InputLockError("input_lock.document_invalid")
+        if canonical_json_bytes(document) != raw:
+            raise InputLockError("input_lock.document_not_canonical")
+        required = {
+            "schema_version",
+            "status",
+            "experiment_ref",
+            "intent",
+            "input_lock",
+            "native_runtime",
+            "provenance",
+        }
+        if set(document) != required or document["schema_version"] != SCHEMA_VERSION:
+            raise InputLockError("input_lock.document_schema_invalid")
+        if document["status"] not in _LOCK_STATES:
+            raise InputLockError("input_lock.document_status_invalid")
+        if not isinstance(document["input_lock"], Mapping):
+            raise InputLockError("input_lock.document_payload_invalid")
+        digest = _digest(document["input_lock"])
+    except InputLockError:
+        raise
     except (OSError, TypeError, ValueError) as exc:
+        # Retain Experiment's error translation for reader-level path,
+        # canonicalization and malformed-value failures.
         raise InputLockError(str(exc)) from exc
-    return ResolvedInputLock(binding.document, binding.digest)
+    return ResolvedInputLock(document, digest)
 
 
 def build_resolved_input_lock(

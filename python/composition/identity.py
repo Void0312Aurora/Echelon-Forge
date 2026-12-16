@@ -144,6 +144,28 @@ def encode_float_free_v2_bytes(value: Any) -> bytes:
     return _encode(value, float_free=True).encode("utf-8")
 
 
+
+def encode_codepoint_finite_json_bytes(value: Any) -> bytes:
+    """Emit owner-admitted code-point ordered, finite Python JSON.
+
+    Owner validation/snapshots remain separate. This is not the Authority v2
+    safe-number/UTF-16 profile and does not decide any domain's key admission.
+    """
+    return json.dumps(
+        value, ensure_ascii=False, allow_nan=False, sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def encode_ascii_escaped_python_json_v1_bytes(value: Any) -> bytes:
+    """Preserve the legacy Force identity's exact Python JSON defaults.
+
+    ASCII escaping and Python number spelling are intentionally distinct from
+    v2 and the finite-only profile. This emits already-admitted owner values.
+    """
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
 def authority_digest_sha256(domain: str, media_type: str, payload_bytes: bytes) -> str:
     """Frame exact already selected payload bytes with the Authority separator."""
     if not isinstance(domain, str) or not domain or "\x00" in domain:

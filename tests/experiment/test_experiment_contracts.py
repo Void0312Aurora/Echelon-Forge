@@ -72,7 +72,7 @@ def test_contract_import_has_no_runtime_bootstrap_side_effects() -> None:
 
 
 def test_canonical_bytes_match_the_authority_canonical_json_profile() -> None:
-    from tools.maintenance.runtime_authority_contracts import canonical_json_bytes
+    from python.runtime_contracts.authority_identity import canonical_json_bytes
 
     for value in (
         _session().to_payload(),

@@ -9,9 +9,10 @@ Joint contracts.
 from __future__ import annotations
 
 import hashlib
-import json
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping
+
+from python.composition.identity import encode_ascii_escaped_python_json_v1_bytes
 
 SCHEMA_VERSION = "echelon_forge.force_package.v1"
 _SUPPORTED_FRAMES = frozenset({"local_enu", "geodetic"})
@@ -147,7 +148,7 @@ class CompiledForcePackage:
     def _calculate_identity_digest(self) -> str:
         # Preserve the v1 serialization, including JSON's default ASCII escaping.
         return hashlib.sha256(
-            json.dumps(self._identity_payload(), sort_keys=True, separators=(",", ":")).encode()
+            encode_ascii_escaped_python_json_v1_bytes(self._identity_payload())
         ).hexdigest()
 
     def is_fresh(self) -> bool:

@@ -12,7 +12,7 @@ import pytest
 from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
 from python.composition.diagnostics import Diagnostic
 from python.composition.graph import DagReport
-from tools.maintenance import simulation_composition_contract as contract
+from python.simulation.composition import manifest as contract
 
 
 SCHEMA = REPO_ROOT / (
@@ -95,7 +95,7 @@ def test_generated_schema_and_default_fixtures_are_fresh() -> None:
   assert RESOLVED.read_text(encoding="utf-8") == _pretty(resolved)
   assert GENERATED_RESOLVED_HEADER.read_text(
     encoding="utf-8"
-  ) == contract._default_resolved_header(resolved)
+  ) == contract.render_default_resolved_header(resolved)
 
 
 def test_manifest_schema_is_closed_host_neutral_and_integer_canonical() -> None:
@@ -520,3 +520,57 @@ def test_invalid_common_report_is_never_emitted_as_a_usable_runtime_order(monkey
   assert raised.value.issues == (contract.ValidationIssue(
     owner_code, "$.providers" if provider else "$.system_contributions", "graph.subject",
   ),)
+
+
+def test_raw_string_header_chunks_preserve_historical_framing() -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  assert cpp_raw_string_chunks("abcdefg", chunk_size=3, delimiter="EFJSON", trailing_comma=True) == (
+    '    R"EFJSON(abc)EFJSON",',
+    '    R"EFJSON(def)EFJSON",',
+    '    R"EFJSON(g)EFJSON",',
+  )
+  assert cpp_raw_string_chunks("", chunk_size=3, delimiter="EFPLAN") == (
+    '    R"EFPLAN()EFPLAN"',
+  )
+
+
+@pytest.mark.parametrize("delimiter", ["EFPLAN", "abcdefghijklmnop"])
+def test_raw_string_header_chunks_resolve_collisions_deterministically(delimiter: str) -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  fallback = delimiter[:14] + "_1"
+  second_fallback = delimiter[:14] + "_2"
+  payload = f'before ){delimiter}" ){fallback}" after'
+  expected = (f'    R"{second_fallback}({payload}){second_fallback}"',)
+  assert cpp_raw_string_chunks(payload, chunk_size=1000, delimiter=delimiter) == expected
+  assert cpp_raw_string_chunks(payload, chunk_size=1000, delimiter=delimiter) == expected
+
+
+def test_raw_string_header_chunks_compile_and_round_trip() -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  payload = 'some )EFPLAN" and )EFPLAN_1" and\nmore text )EFPLAN"'
+  chunks = cpp_raw_string_chunks(payload, chunk_size=33, delimiter="EFPLAN")
+  source = "#include <iostream>\n#include <string_view>\nint main() {\n"
+  source += "  constexpr std::string_view value =\n" + "\n".join(chunks)
+  source += ";\n  std::cout << value;\n}\n"
+  result = compile_cpp_snippet(source, binary_prefix="runtime_raw_string_header")
+  assert result.returncode == 0, result.stderr
+  assert result.stdout == payload
+
+
+@pytest.mark.parametrize("delimiter", ["", "é", "has space", "a)", "abcdefghijklmnopq"])
+def test_raw_string_header_chunks_reject_bad_delimiters(delimiter: str) -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  with pytest.raises(ValueError, match="delimiter"):
+    cpp_raw_string_chunks("content", chunk_size=8, delimiter=delimiter)
+
+
+@pytest.mark.parametrize("chunk_size", [0, -1, True])
+def test_raw_string_header_chunks_reject_bad_sizes(chunk_size: int) -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  with pytest.raises(ValueError, match="chunk_size"):
+    cpp_raw_string_chunks("content", chunk_size=chunk_size, delimiter="EFJSON")

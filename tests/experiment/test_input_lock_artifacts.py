@@ -22,9 +22,6 @@ from python.experiment.resolved_input_lock import (
     ResolvedInputLock,
     build_resolved_input_lock,
     canonical_json_bytes,
-)
-from python.rl.runtime.resolved_input_lock_binding import (
-    InputLockBindingError,
     load_resolved_input_lock_path,
 )
 
@@ -62,7 +59,7 @@ def test_exported_pair_reuses_projection_and_native_payload_identity(tmp_path):
     assert reloaded.as_dict() == original == candidate.as_dict()
     assert reloaded.digest == candidate.digest
     # The native file intentionally is not a full resolved-experiment document.
-    with pytest.raises(InputLockBindingError, match="document_schema_invalid"):
+    with pytest.raises(InputLockError, match="document_schema_invalid"):
         load_resolved_input_lock_path(payload)
 
 
@@ -148,3 +145,60 @@ def test_export_does_not_turn_joined_evidence_into_a_pre_run_projection(tmp_path
             joined_shape, projection_path=projection, native_input_lock_path=payload
         )
     assert not projection.exists() and not payload.exists()
+
+
+def test_codepoint_finite_profile_preserves_measured_pre_migration_file_facts(tmp_path):
+    registry = ExperimentRegistry()
+    registry.register_config_base("installed_readback", {
+        "n_envs": 1, "metadata": {
+            "unicode": "e\u0301", "number": -0.0, "nested": {"\U00010000": 1.0, "\ue000": 2},
+        },
+    })
+    registry.register_evaluation_protocol(EvaluationProtocol("smoke", "bounded smoke"))
+    experiment = Experiment(
+        "installed_readback", ScenarioRef("scenarios/test/test_free_fall.json"),
+        ConfigComposition("installed_readback"), SeedSpec((239,)), "smoke",
+    )
+    candidate = build_resolved_input_lock(experiment, registry, provenance={"note": "输入锁"})
+    projection = tmp_path / "projection.json"
+    payload = tmp_path / "input-lock.json"
+    write_resolved_input_lock_artifacts(candidate, projection_path=projection, native_input_lock_path=payload)
+    # Actual source-owner observations at baseline 4c671f1, not new digests
+    # derived from the replacement encoding implementation.
+    assert candidate.digest == "15ce646fd3c89b56b857cb32fefef6037e9166ab010b5cc144d04f0b471c0174"
+    assert len(payload.read_bytes()) == 313
+    assert hashlib.sha256(payload.read_bytes()).hexdigest() == candidate.digest
+    assert len(projection.read_bytes()) == 661
+    assert hashlib.sha256(projection.read_bytes()).hexdigest() == "044216d1f13bb6066c27a8f59d9aa60cd401212aa470d7c16835cd87c69d77bc"
+    assert load_resolved_input_lock_artifacts(
+        projection_path=projection, native_input_lock_path=payload,
+    ) == candidate
+
+
+def test_input_lock_profile_retains_distinct_owner_admission_and_number_spelling():
+    from python.composition.identity import canonical_v2_bytes
+
+    sample = {"\U00010000": 1.0, "\ue000": -0.0}
+    assert canonical_json_bytes(sample) == '{"\ue000":-0.0,"\U00010000":1.0}'.encode()
+    assert canonical_json_bytes(sample) != canonical_v2_bytes(sample)
+    for value in ({"": 1}, {1: 2}, {"set": {1}}):
+        with pytest.raises(TypeError):
+            canonical_json_bytes(value)
+    for nonfinite in (float("nan"), float("inf"), -float("inf")):
+        with pytest.raises(ValueError):
+            canonical_json_bytes({"number": nonfinite})
+
+
+@pytest.mark.parametrize("status", ["unadmitted", []])
+def test_unjoined_projection_reader_keeps_experiment_owner_error(tmp_path, status):
+    document = _candidate().as_dict()
+    document["status"] = status
+    path = tmp_path / "projection.json"
+    path.write_bytes(canonical_json_bytes(document))
+    with pytest.raises(InputLockError):
+        load_resolved_input_lock_path(path)
+
+
+def test_unjoined_projection_reader_keeps_experiment_path_error():
+    with pytest.raises(InputLockError):
+        load_resolved_input_lock_path("invalid\x00path")

@@ -5,8 +5,10 @@ import pytest
 from copy import deepcopy
 import json
 from pathlib import Path
+import subprocess
+import sys
 
-from tools.maintenance import runtime_composition_projection_contract as projection
+from python.simulation.composition import projection
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -18,6 +20,10 @@ REQUEST_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/runtime_composit
 LOCK_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/admitted_catalog_lock.v1.schema.json"
 AUTHORITY_SCHEMA = REPO_ROOT / "src/runtime/contracts/composition/owner_authority_registry.v1.schema.json"
 AUTHORITY = FIXTURES / "owner_authority_registry.v1.json"
+
+
+def _pretty(value: object) -> str:
+  return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
 
 
 def _read(path: Path) -> dict:
@@ -37,14 +43,17 @@ def _set_pointer(value: dict, pointer: str, replacement: object) -> None:
 
 @pytest.mark.static_check
 def test_generated_request_lock_schemas_and_fixtures_are_fresh() -> None:
-  request = projection._normalize_request(projection.default_request())
+  request = projection.normalize_request(projection.default_request())
   lock = projection.build_catalog_lock(request, projection.default_entries())
-  assert REQUEST_SCHEMA.read_text(encoding="utf-8") == projection._pretty(projection.request_schema())
-  assert LOCK_SCHEMA.read_text(encoding="utf-8") == projection._pretty(projection.lock_schema())
-  assert AUTHORITY_SCHEMA.read_text(encoding="utf-8") == projection._pretty(projection.authority_registry_schema())
-  assert REQUEST.read_text(encoding="utf-8") == projection._pretty(request)
-  assert LOCK.read_text(encoding="utf-8") == projection._pretty(lock)
-  assert AUTHORITY.read_text(encoding="utf-8") == projection._pretty(projection.default_authority_registry())
+  assert REQUEST_SCHEMA.read_text(encoding="utf-8") == _pretty(projection.request_schema())
+  assert LOCK_SCHEMA.read_text(encoding="utf-8") == _pretty(projection.lock_schema())
+  assert AUTHORITY_SCHEMA.read_text(encoding="utf-8") == _pretty(projection.authority_registry_schema())
+  assert REQUEST.read_text(encoding="utf-8") == _pretty(request)
+  assert LOCK.read_text(encoding="utf-8") == _pretty(lock)
+  assert AUTHORITY.read_text(encoding="utf-8") == _pretty(projection.default_authority_registry())
+  assert MATRIX.read_text(encoding="utf-8") == _pretty(
+    projection.projection_invalid_matrix(REQUEST.name, LOCK.name)
+  )
 
 
 def test_request_and_lock_identity_roundtrip() -> None:
@@ -204,3 +213,38 @@ def test_invalid_projection_matrix_fails_closed_with_stable_codes() -> None:
       else projection.validate_catalog_lock(candidate)
     )
     assert any(issue.code == case["code"] for issue in issues), (case, issues)
+
+
+@pytest.mark.parametrize("text", [
+  '{"request_id":"bad","request_id":"good"}',
+  r'{"request_id":"bad","request_\u0069d":"good"}',
+  r'{"configuration":[{"key":0,"\u006bey":1}]}',
+])
+def test_raw_request_parser_rejects_duplicate_decoded_members(text: str) -> None:
+  with pytest.raises(ValueError, match="duplicate decoded object key"):
+    projection.parse_request_json(text)
+
+
+def test_raw_request_parser_preserves_v1_admission_and_identity() -> None:
+  request = projection.parse_request_json(REQUEST.read_text(encoding="utf-8"))
+  assert request == _read(REQUEST)
+  assert projection.request_identity(request) == _read(LOCK)["request_sha256"]
+  request = projection.parse_request_json(json.dumps(request | {"configuration": {"value": 1.5}}))
+  assert any(
+    issue.code == "projection.noncanonical_configuration"
+    for issue in projection.validate_request(request)
+  )
+
+
+def test_request_cli_rejects_duplicate_decoded_members_before_lock_join(tmp_path: Path) -> None:
+  request_path = tmp_path / "request.json"
+  text = REQUEST.read_text(encoding="utf-8")
+  request_path.write_text(text.replace("{", '{"request_\\u0069d":"spoofed",', 1), encoding="utf-8")
+  result = subprocess.run(
+    [sys.executable, "-B", "-m", "tools.maintenance.runtime_composition_projection_contract",
+     "validate", "--request", str(request_path), "--lock", str(LOCK)],
+    cwd=REPO_ROOT, check=False, capture_output=True, text=True,
+  )
+  assert result.returncode == 2
+  assert "projection.input_error: duplicate decoded object key 'request_id'" in result.stdout
+  assert result.stderr == ""

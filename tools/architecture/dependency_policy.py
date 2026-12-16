@@ -35,6 +35,8 @@ _PREFIX_ROLES = (
   ("python.scenario", "substrate"),
   ("python.content", "substrate"),
   ("python.mechanisms", "substrate"),
+  # Runtime composition is a stdlib value-contract owner, not a facade/engine.
+  ("python.simulation.composition", "contracts"),
   ("python.simulation", "substrate"),
   ("python.rl.tasking.bridge", "compatibility"),
   ("python.rl.runtime", "runtime_adapter"),

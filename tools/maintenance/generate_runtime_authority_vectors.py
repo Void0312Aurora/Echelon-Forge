@@ -9,13 +9,15 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
-from tools.maintenance.runtime_authority_contracts import (
-  adapt_current_resolved_manifest,
+from python.runtime_contracts.authority import (
   build_release_manifest_shell,
   build_rollout_decision_shell,
   build_state_checkpoint_shell,
-  canonical_json_bytes,
-  validate_authority_chain,
+)
+from python.runtime_contracts.authority_identity import canonical_json_bytes
+from python.runtime_contracts.authority_qualification import (
+  adapt_current_resolved_manifest,
+  validate_qualification_chain,
 )
 
 
@@ -77,6 +79,7 @@ def inventory_payload(inventory: StoredArtifactInventory) -> dict[str, Any]:
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "architecture" / "composition" / "fixtures"
+VECTOR_INVENTORY_FIXTURE = ROOT / "tests" / "composition" / "fixtures" / "authority_vector_inventory.v1.json"
 
 
 def _read(name: str) -> dict[str, Any]:
@@ -249,7 +252,7 @@ def build_vectors() -> dict[str, dict[str, Any]]:
     "checkpoint_id": "",
     "irreversible_write_boundary": "none",
   })
-  validate_authority_chain(plan, release, rollout, checkpoint)
+  validate_qualification_chain(plan, release, rollout, checkpoint)
   return {
     "authority_resolved_composition_plan.v1.json": _vector(plan),
     "authority_resolved_composition_plan.generation2.v1.json": _vector(plan_generation_2),
@@ -259,18 +262,30 @@ def build_vectors() -> dict[str, dict[str, Any]]:
   }
 
 
+def build_vector_inventory(vectors: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+  """Expose the retained vector inventory without resealing historical inputs."""
+  return inventory_payload(build_inventory(*(
+    json.loads(vectors[name]["envelope_json"])
+    for name in ("authority_resolved_composition_plan.v1.json",
+                 "authority_resolved_composition_plan.generation2.v1.json",
+                 "authority_state_checkpoint.v1.json")
+  )))
+
+
 def main() -> int:
   parser = argparse.ArgumentParser()
   parser.add_argument("--write", action="store_true", help="rewrite checked-in vectors")
   args = parser.parse_args()
   stale: list[str] = []
-  for name, vector in build_vectors().items():
+  vectors = build_vectors()
+  artifacts = {FIXTURES / name: vector for name, vector in vectors.items()}
+  artifacts[VECTOR_INVENTORY_FIXTURE] = build_vector_inventory(vectors)
+  for path, vector in artifacts.items():
     rendered = json.dumps(vector, indent=2, ensure_ascii=False) + "\n"
-    path = FIXTURES / name
     if args.write:
       path.write_text(rendered, encoding="utf-8", newline="\n")
     elif not path.is_file() or path.read_text(encoding="utf-8") != rendered:
-      stale.append(name)
+      stale.append(str(path.relative_to(ROOT)))
   if stale:
     raise SystemExit(f"stale authority vectors: {', '.join(stale)}")
   return 0

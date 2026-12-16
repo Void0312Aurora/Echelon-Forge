@@ -1,4 +1,7 @@
 #include "runtime/contracts/authority/runtime_authority_contract.h"
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+#include "tests/runtime_authority_qualification.h"
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -188,8 +191,12 @@ std::optional<std::string> canonical_authority_json(std::string_view json_bytes)
     return std::move(encoded).value();
 }
 
-ValidationResult validate_authority_envelope_json(std::string_view envelope_json,
-                                                  std::string_view canonical_payload_bytes) {
+static ValidationResult validate_authority_envelope_impl(
+    std::string_view envelope_json, std::string_view canonical_payload_bytes
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+    , bool allow_legacy
+#endif
+) {
     if (envelope_json.starts_with("\xEF\xBB\xBF") ||
         canonical_payload_bytes.starts_with("\xEF\xBB\xBF") ||
         has_noncanonical_numeric_token(envelope_json) ||
@@ -265,6 +272,14 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         return invalid("authority.payload_type", "authority_kind must be a string");
     }
     const auto kind = payload.at("authority_kind").get<std::string>();
+    if (kind == "resolved_composition_plan"
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+        && !allow_legacy
+#endif
+    ) {
+        return invalid("authority.legacy_qualification_only",
+                       "legacy resolved_composition_plan is qualification-only");
+    }
     const auto *spec = metadata::find(kind);
     if (!spec || envelope.at("domain").get<std::string>() != spec->domain ||
         envelope.at("media_type").get<std::string>() != spec->media_type) {
@@ -284,7 +299,9 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
         const auto detail =
             kind == "release_manifest"            ? "release payload fields are not exact"
             : kind == "resolved_execution_plan"   ? "execution plan payload fields are not exact"
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
             : kind == "resolved_composition_plan" ? "plan payload fields are not exact"
+#endif
             : kind == "rollout_decision"          ? "rollout payload fields are not exact"
                                                   : "checkpoint payload fields are not exact";
         return invalid("authority.payload_fields", detail);
@@ -400,6 +417,7 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
                            "execution plan does not bind its resolved manifest");
         }
     }
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
     if (kind == "resolved_composition_plan") {
         const auto &resolved = payload.at("resolved_plan");
         if (!resolved.is_object() ||
@@ -454,6 +472,7 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
                            "resolved plan legacy digest does not match source bytes");
         }
     }
+#endif
     if (kind == "rollout_decision") {
         if (!identifier_string(payload.at("decision_id")) ||
             !identifier_string(payload.at("release_id")) ||
@@ -527,6 +546,24 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
     }
     return ValidationResult{true, {}, {}};
 }
+
+ValidationResult validate_authority_envelope_json(std::string_view envelope_json,
+                                                  std::string_view canonical_payload_bytes) {
+    return validate_authority_envelope_impl(envelope_json, canonical_payload_bytes
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+                                            , false
+#endif
+    );
+}
+
+#ifdef EF_RUNTIME_AUTHORITY_QUALIFICATION
+namespace qualification {
+ValidationResult validate_authority_envelope_json(std::string_view envelope_json,
+                                                  std::string_view canonical_payload_bytes) {
+    return validate_authority_envelope_impl(envelope_json, canonical_payload_bytes, true);
+}
+} // namespace qualification
+#endif
 
 ValidationResult validate_resolved_execution_plan_json(std::string_view plan_json) {
     if (plan_json.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(plan_json)) {
@@ -698,6 +735,9 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
     const auto authority_result = validate_authority_envelope_json(
         plan.at("authority_envelope_json").get<std::string>(), payload_bytes);
     if (!authority_result.valid) return authority_result;
+    if (envelope.at("payload").at("authority_kind") != "resolved_execution_plan") {
+        return invalid("plan.authority_kind", "closed plan must carry a current execution-plan authority");
+    }
     if (envelope.at("payload") != plan.at("authority_payload_bytes") ||
         envelope.at("payload").at("plan_id") != plan.at("plan_id") ||
         envelope.at("payload").at("writer_generation") != plan.at("writer_generation") ||

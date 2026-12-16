@@ -7,7 +7,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from tools.maintenance import runtime_resolved_plan_contract as plan
+from python.simulation.composition import manifest, plan
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -34,7 +34,10 @@ def test_closed_plan_fixture_is_owner_derived_and_schema_valid() -> None:
   value = _read("default_resolved_execution_plan.v1.json")
   expected = plan.build_closed_plan(*_inputs())
   assert value == expected
-  assert plan.SCHEMA_PATH.read_text(encoding="utf-8") == plan._pretty(plan.plan_schema())
+  schema_dir = ROOT / "src/runtime/contracts/composition"
+  assert (schema_dir / "resolved_execution_plan.v1.schema.json").read_bytes() == manifest.pretty_json_text(plan.plan_schema()).encode("utf-8")
+  assert (schema_dir / "runtime_backend_provider_request.v1.schema.json").read_bytes() == manifest.pretty_json_text(plan.backend_request_schema()).encode("utf-8")
+  assert (FIXTURES / "default_resolved_execution_plan.v1.json").read_bytes() == manifest.canonical_json_bytes(expected)
   jsonschema.Draft202012Validator(plan.plan_schema()).validate(value)
   plan.validate_closed_plan(value, *_inputs())
   assert value["authority_payload_bytes"]["authority_kind"] == "resolved_execution_plan"
@@ -42,7 +45,7 @@ def test_closed_plan_fixture_is_owner_derived_and_schema_valid() -> None:
     "request_sha256", "catalog_lock_sha256", "profile_projection_sha256",
     "backend_request_sha256", "requested_manifest_sha256", "resolved_manifest_sha256",
   }
-  assert plan.GENERATED_HEADER_PATH.read_text(encoding="utf-8") == plan.generated_header(value)
+  assert (schema_dir / "resolved_execution_plan.v1.generated.h").read_text(encoding="utf-8") == plan.generated_header(value)
 
 
 @pytest.mark.parametrize("path", [
@@ -81,4 +84,32 @@ def test_closed_plan_binds_backend_implementation_to_admitted_catalog_entry() ->
   backend = copy.deepcopy(_inputs()[3])
   backend["provider_implementation_version"] = "9.9.9"
   with pytest.raises(plan.ClosedPlanError, match="admitted catalog backend entry"):
+    plan.build_closed_plan(*_inputs()[:3], backend, *_inputs()[4:])
+
+@pytest.mark.parametrize(("key", "value"), [
+  ("schema_version", "bad"),
+  ("provider_id", ""),
+  ("provider_id", 2),
+  ("backend_profile_id", "non-ASCII-β"),
+  ("provider_implementation_version", "1"),
+  ("provider_implementation_version", None),
+  ("required_capabilities", []),
+  ("required_capabilities", [False]),
+  ("required_capabilities", ["x", "x"]),
+  ("required_capabilities", [""]),
+  ("required_capabilities", {"cap": 1}),
+  ("extra", "unsupported"),
+])
+def test_backend_stdlib_admission_rejects_schema_negatives(key, value) -> None:
+  backend = copy.deepcopy(_inputs()[3])
+  backend[key] = value
+  assert not jsonschema.Draft202012Validator(plan.backend_request_schema()).is_valid(backend)
+  with pytest.raises(plan.ClosedPlanError, match="backend request rejected"):
+    plan.build_closed_plan(*_inputs()[:3], backend, *_inputs()[4:])
+
+
+def test_backend_stdlib_admission_rejects_missing_field() -> None:
+  backend = copy.deepcopy(_inputs()[3])
+  del backend["provider_id"]
+  with pytest.raises(plan.ClosedPlanError, match="backend request rejected"):
     plan.build_closed_plan(*_inputs()[:3], backend, *_inputs()[4:])

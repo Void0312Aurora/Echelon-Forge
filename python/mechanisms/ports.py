@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
+from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
 
 SCHEMA_VERSION = "echelon_forge.mechanism_ports.v1"
@@ -538,9 +539,7 @@ def _identity_payload(
 
 
 def _digest(payload: Mapping[str, Any]) -> str:
-    encoded = json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-    ).encode("utf-8")
+    encoded = encode_codepoint_finite_json_bytes(payload)
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -597,10 +596,7 @@ class MechanismBindingReference:
             raise MechanismGraphError("mechanism.binding_parameter_json_invalid") from error
         if not isinstance(parameters, dict):
             raise MechanismGraphError("mechanism.binding_parameter_object_required")
-        canonical_parameters = json.dumps(
-            parameters, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-            allow_nan=False,
-        )
+        canonical_parameters = encode_codepoint_finite_json_bytes(parameters).decode("utf-8")
         if canonical_parameters != self.parameter_overrides_json:
             raise MechanismGraphError("mechanism.binding_parameter_json_noncanonical")
         parameter_digest = hashlib.sha256(canonical_parameters.encode("utf-8")).hexdigest()
@@ -649,10 +645,7 @@ class MechanismBindingReference:
                     raise MechanismGraphError(f"mechanism.binding_parameter_type_mismatch:{node_id}.{name}")
                 node_values[name] = thaw_json_value(freeze_json_value(value))
             normalized[node_id] = node_values
-        parameter_json = json.dumps(
-            normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-            allow_nan=False,
-        )
+        parameter_json = encode_codepoint_finite_json_bytes(normalized).decode("utf-8")
         parameter_digest = hashlib.sha256(parameter_json.encode("utf-8")).hexdigest()
         identity_payload = {
             "binding_id": binding_id,

@@ -31,6 +31,7 @@ inline constexpr std::string_view kEnvelopeVersion = "echelon_forge.authority_en
 
 // Native consumes canonical bytes produced by the shared schema/vector owner;
 // it never reserializes an admitted payload or creates a second authority.
+// Historical resolved_composition_plan envelopes are qualification-only.
 [[nodiscard]] ValidationResult
 validate_authority_envelope_json(std::string_view envelope_json,
                                  std::string_view canonical_payload_bytes);
