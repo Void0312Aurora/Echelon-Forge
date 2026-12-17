@@ -277,7 +277,10 @@ their closure from a K4 summary.
   the former imported-file and mtime accessors are projections, and InputLock
   reads that tuple directly. The 134 existing compiler/lock cases and seven
   existing dependency-freshness controls retain their outcomes; seven new
-  benign occurrence/phase/freshness cases pass. These are local tests using
+  benign occurrence/phase/freshness cases pass. A follow-up adds six
+  dependency-role invariant and existence-only readback controls, preventing
+  an incomplete observation from silently bypassing the timestamp projection.
+  These are local tests using
   the same provisioned K4 native artifact; full independent endpoint and
   cross-platform qualification are still open.
 - [ ] **Experiment adjacent structural mechanisms.**

@@ -1,6 +1,7 @@
 """Normal compiler's generic document and resource bookkeeping."""
 from __future__ import annotations
 
+from dataclasses import replace
 import io
 import json
 import os
@@ -135,3 +136,31 @@ def test_inline_compile_not_cached_semantic_mutation_detected(tmp_path):
     first.merged_scenario_data["environment"]["zones"][0]["name"] = "changed"
     assert not first.is_fresh()
     assert second.is_fresh()
+
+
+@pytest.mark.parametrize("role,stamp", [
+    ("source", None), ("import", None), ("import", True),
+    ("existence", 1), ("unknown", None),
+])
+def test_dependency_role_cannot_silently_omit_or_add_timestamp(role, stamp):
+    with pytest.raises(ValueError):
+        ScenarioDependency("fixture.json", role, stamp)
+
+
+def test_existence_observation_remains_distinct_from_semantic_input(tmp_path):
+    source = _write(tmp_path / "source.json", {"entities": []})
+    marker = tmp_path / "attribution.txt"
+    marker.write_text("original", encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(source))
+    compiled = replace(compiled, dependencies=(
+        *compiled.dependencies, ScenarioDependency(str(marker), "existence"),
+    ))
+    assert compiled.is_fresh()
+    projection = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert projection["attribution.txt"] == {"role": "existence_prerequisite", "exists": True}
+    assert projection["source.json"]["role"] == "semantic_input"
+    marker.write_text("changed", encoding="utf-8")
+    assert compiled.is_fresh()
+    assert project_compiled_scenario_dependencies(compiled, repo_root=tmp_path) == projection
+    marker.unlink()
+    assert not compiled.is_fresh()

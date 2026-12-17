@@ -205,6 +205,8 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   Source、import、existence observation 合为一个 owner dependency tuple；旧 imported-file／mtime
   访问器改为投影，InputLock 直接读取该 tuple。原有 134 项 compiler/lock 和七项
   dependency-freshness 控制结果保持，新增七项中性 occurrence／阶段／freshness 用例通过。
+  后续补充六项 dependency-role invariant 与 existence-only 读回控制，避免不完整 observation
+  静默绕过 timestamp projection。
   仅为使用同一 provisioned K4 native 产物的本地证据；完整独立端点与跨平台资格仍开放。
 - [ ] **Experiment 邻接结构机制。**
   完成 [Experiment](../../../python/experiment/) 剩余 branch/trace/projection/stage

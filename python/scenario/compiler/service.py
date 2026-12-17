@@ -53,6 +53,15 @@ class ScenarioDependency:
     role: Literal["source", "import", "existence"]
     mtime_ns: int | None = None
 
+    def __post_init__(self) -> None:
+        if self.role not in ("source", "import", "existence"):
+            raise ValueError("unknown scenario dependency role")
+        if self.role == "existence":
+            if self.mtime_ns is not None:
+                raise ValueError("existence prerequisites must not carry a timestamp")
+        elif isinstance(self.mtime_ns, bool) or not isinstance(self.mtime_ns, int):
+            raise ValueError("semantic dependency observations require an integer timestamp")
+
 
 @dataclass(frozen=True)
 class CompiledScenario:
