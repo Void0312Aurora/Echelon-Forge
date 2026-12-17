@@ -6,7 +6,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from python.composition.identity import encode_codepoint_finite_json_bytes
 
@@ -46,18 +46,41 @@ from ..environment_substrate.scenario_ingestion import (
 
 
 @dataclass(frozen=True)
+class ScenarioDependency:
+    """Owner observation of one source occurrence or existence prerequisite."""
+
+    path: str
+    role: Literal["source", "import", "existence"]
+    mtime_ns: int | None = None
+
+
+@dataclass(frozen=True)
 class CompiledScenario:
     source_path: str
     scenario_name: str
     merged_scenario_data: dict[str, Any]
     runtime_metadata: CompiledScenarioRuntimeMetadata
-    imported_files: tuple[str, ...]
-    dependency_mtimes_ns: tuple[tuple[str, int], ...]
+    dependencies: tuple[ScenarioDependency, ...]
     warnings: tuple[str, ...]
     zone_count: int
     entity_count: int
-    dependency_existence_paths: tuple[str, ...] = ()
     semantic_digest: str = ""
+
+    @property
+    def imported_files(self) -> tuple[str, ...]:
+        return tuple(row.path for row in self.dependencies if row.role == "import")
+
+    @property
+    def dependency_mtimes_ns(self) -> tuple[tuple[str, int], ...]:
+        return tuple(
+            (row.path, row.mtime_ns)
+            for row in self.dependencies
+            if row.mtime_ns is not None
+        )
+
+    @property
+    def dependency_existence_paths(self) -> tuple[str, ...]:
+        return tuple(row.path for row in self.dependencies if row.role == "existence")
 
     def instantiate(self) -> dict[str, Any]:
         return _clone_scenario_value(self.merged_scenario_data)
@@ -163,7 +186,7 @@ class ScenarioCompiler:
             raw_scenario_data,
             source_path=source_path,
         )
-        merged, imported_files, warnings = _compile_merged_scenario_data(
+        merged, imported_occurrences, warnings = _compile_merged_scenario_data(
             raw_scenario_data,
             project_root=REPO_ROOT,
         )
@@ -218,11 +241,18 @@ class ScenarioCompiler:
             layout_template=_compile_world_layout_template(merged),
         )
 
-        dependency_mtimes_ns: list[tuple[str, int]] = []
+        # Timestamp observation stays in the original post-compilation phase,
+        # independently for every occurrence, including repeated source paths.
+        dependencies: list[ScenarioDependency] = []
         if source_path != "<inline>":
-            dependency_mtimes_ns.append((source_path, _mtime_ns(source_path)))
-        for imported_path in imported_files:
-            dependency_mtimes_ns.append((imported_path, _mtime_ns(imported_path)))
+            dependencies.append(ScenarioDependency(source_path, "source", _mtime_ns(source_path)))
+        for occurrence in imported_occurrences:
+            path = occurrence.target.key.local_id
+            dependencies.append(ScenarioDependency(path, "import", _mtime_ns(path)))
+        dependencies.extend(
+            ScenarioDependency(path, "existence")
+            for path in dict.fromkeys(dependency_existence_paths)
+        )
 
         scenario_name = str(merged.get("scenario_name", os.path.basename(source_path))).strip() or os.path.basename(source_path)
         return CompiledScenario(
@@ -230,12 +260,10 @@ class ScenarioCompiler:
             scenario_name=scenario_name,
             merged_scenario_data=merged,
             runtime_metadata=runtime_metadata,
-            imported_files=imported_files,
-            dependency_mtimes_ns=tuple(dependency_mtimes_ns),
+            dependencies=tuple(dependencies),
             warnings=warnings,
             zone_count=len(zones),
             entity_count=len(entities),
-            dependency_existence_paths=tuple(dict.fromkeys(dependency_existence_paths)),
             semantic_digest=_scenario_semantic_digest(merged),
         )
 
@@ -254,5 +282,6 @@ __all__ = [
     "CompiledWorldLayoutTemplate",
     "CompiledScenarioRuntimeMetadata",
     "CompiledScenario",
+    "ScenarioDependency",
     "ScenarioCompiler",
 ]

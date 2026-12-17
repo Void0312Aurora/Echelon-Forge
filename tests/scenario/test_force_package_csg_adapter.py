@@ -25,7 +25,7 @@ from python.scenario.force_package_csg_adapter import (
     load_qualified_csg_scenario,
     qualify_force_package_against_csg,
 )
-from python.scenario.compiler import ScenarioCompiler
+from python.scenario.compiler import ScenarioCompiler, ScenarioDependency
 from python.scenario.runtime.csg_replay import _csg_replay_unit_frame, capture_csg_replay
 from python.simulation import create_scenario_runtime_adapter
 
@@ -838,13 +838,19 @@ def test_csg_freshness_dependency_checks_remain_required(phase, dependency) -> N
     qualification = _minimal_qualification(scenario)
     compiled = _minimal_compiled_package()
     if dependency == "mtime":
-        scenario = replace(scenario, dependency_mtimes_ns=((resolve_repo_path(
-            "scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json"
-        ), -1),))
+        scenario = replace(scenario, dependencies=(
+            ScenarioDependency(resolve_repo_path(
+                "scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json"
+            ), "source", -1),
+            *(row for row in scenario.dependencies if row.role == "existence"),
+        ))
     else:
-        scenario = replace(scenario, dependency_existence_paths=(resolve_repo_path(
-            "scenarios", "naval", "csg", "missing_oob_provenance.md"
-        ),))
+        scenario = replace(scenario, dependencies=(
+            *(row for row in scenario.dependencies if row.role != "existence"),
+            ScenarioDependency(resolve_repo_path(
+                "scenarios", "naval", "csg", "missing_oob_provenance.md"
+            ), "existence"),
+        ))
     loader = _RecordingLoader()
     with pytest.raises(ForcePackageError, match="csg_scenario_stale"):
         if phase == "qualification":
@@ -916,12 +922,12 @@ def test_issued_snapshot_rejects_real_disk_drift_before_publication(tmp_path, de
     tracked = tmp_path / "dependency.json"
     tracked.write_text("{}", encoding="utf-8")
     if dependency == "import":
-        scenario = replace(scenario, dependency_mtimes_ns=(
-            *scenario.dependency_mtimes_ns, (str(tracked), tracked.stat().st_mtime_ns),
+        scenario = replace(scenario, dependencies=(
+            *scenario.dependencies, ScenarioDependency(str(tracked), "import", tracked.stat().st_mtime_ns),
         ))
     elif dependency == "provenance":
-        scenario = replace(scenario, dependency_existence_paths=(
-            *scenario.dependency_existence_paths, str(tracked),
+        scenario = replace(scenario, dependencies=(
+            *scenario.dependencies, ScenarioDependency(str(tracked), "existence"),
         ))
     qualification = _minimal_qualification(scenario)
     compiled = _minimal_compiled_package()

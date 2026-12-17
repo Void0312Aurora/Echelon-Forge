@@ -394,10 +394,9 @@ def project_compiled_scenario_dependencies(
         raise InputLockError("input_lock.scenario_dependencies_stale")
     semantic_paths = {
         compiled.source_path,
-        *compiled.imported_files,
-        *(path for path, _ in compiled.dependency_mtimes_ns),
+        *(row.path for row in compiled.dependencies if row.role != "existence"),
     }
-    existence_paths = set(compiled.dependency_existence_paths)
+    existence_paths = {row.path for row in compiled.dependencies if row.role == "existence"}
     result: dict[str, Any] = {}
     for source in sorted(semantic_paths | existence_paths):
         path = Path(source).resolve()

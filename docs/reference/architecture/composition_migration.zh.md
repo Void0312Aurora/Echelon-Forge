@@ -197,6 +197,12 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   append 顺序、重复实例、空名字豁免、编译阶段与 freshness。验收真实 airport prefab→
   ScenarioCompiler→facade/setup，以及 missing/malformed/duplicate/repeated include、
   mtime/semantic freshness。
+  Resource-bookkeeping 候选现通过共用 declaration metadata 绑定每个 import occurrence，
+  每次读取后仍验证并 append，以共用 entity index 保留 owner 原有重复名称诊断。
+  Source、import、existence observation 合为一个 owner dependency tuple；旧 imported-file／mtime
+  访问器改为投影，InputLock 直接读取该 tuple。原有 134 项 compiler/lock 和七项
+  dependency-freshness 控制结果保持，新增七项中性 occurrence／阶段／freshness 用例通过。
+  仅为使用同一 provisioned K4 native 产物的本地证据；完整独立端点与跨平台资格仍开放。
 - [ ] **Experiment 邻接结构机制。**
   完成 [Experiment](../../../python/experiment/) 剩余 branch/trace/projection/stage
   结构、type-exact comparison 与匹配 Git revision 机制迁移。保留 lineage/state transition、

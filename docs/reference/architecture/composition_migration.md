@@ -266,6 +266,16 @@ their closure from a K4 summary.
   instances, blank-name exemption, compiler phases and freshness. Done requires
   the real airport prefab through ScenarioCompiler to facade/setup, plus missing,
   malformed, duplicate, repeated-include and mtime/semantic-freshness cases.
+  The resource-bookkeeping candidate now binds each import occurrence against
+  shared declaration metadata, validates every occurrence before append, and
+  uses the shared entity index for owner-formatted duplicate diagnostics.
+  Source, import and existence observations occupy one owner dependency tuple;
+  the former imported-file and mtime accessors are projections, and InputLock
+  reads that tuple directly. The 134 existing compiler/lock cases and seven
+  existing dependency-freshness controls retain their outcomes; seven new
+  benign occurrence/phase/freshness cases pass. These are local tests using
+  the same provisioned K4 native artifact; full independent endpoint and
+  cross-platform qualification are still open.
 - [ ] **Experiment adjacent structural mechanisms.**
   Close the remaining selected branch/trace/projection/stage structure and
   type-exact comparison duties under [Experiment](../../../python/experiment/),
