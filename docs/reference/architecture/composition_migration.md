@@ -341,6 +341,12 @@ their closure from a K4 summary.
   occurrence choice and generator v2 document/seed/projection identities remain
   unchanged. Evidence labels with no supplied declaration population retain
   owner-only metadata validation, not a fabricated evidence registry.
+  The native content loader no longer copies raw entries or computes discarded
+  warning/tally reports on normal loading; both meaningful explicit observability
+  helpers remain. Default-factory preflight projects station identity and owner
+  ordinals through the native common immutable index, retaining the existing
+  early validation and first-error phases and all owner constraints. These
+  native candidate changes require fresh build and regression qualification.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).

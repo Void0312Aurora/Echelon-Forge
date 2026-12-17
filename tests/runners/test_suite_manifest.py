@@ -85,3 +85,62 @@ def test_empty_suite_is_rejected(tmp_path: Path, loader, key: str) -> None:
     _write_manifest(manifest, {key: []})
     with pytest.raises(ValueError, match="no non-empty"):
         loader(manifest, tmp_path)
+
+
+def test_authoring_qualification_selects_maintained_owner_checks_on_both_platforms() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    suite_path = "tests/smoke/ci_authoring_qualification_suite.json"
+    manifest = load_pytest_suite_manifest(repo_root / suite_path, repo_root)
+    required = {
+        "tests/experiment/test_matrix_authoring.py",
+        "tests/scenario/test_prefab_source_bookkeeping.py",
+        "tests/scenario/test_environment_generator_identity_profile.py",
+        "tests/scenario/test_serialized_resource_ingestion.py",
+        "tests/content/test_module_reference_index.py",
+        "tests/tools/test_resource_byte_verification.py",
+        "tests/content/test_assembly_reference_binding.py",
+        "tests/content/test_authored_record_query.py",
+        "tests/scenario/test_shared_scenario_helpers.py",
+        "tests/scenario/test_force_package_csg_adapter.py::test_qualification_digest_values_preserve_pre_migration_owner_bytes",
+        "tests/scenario/test_force_package_csg_adapter.py::test_qualification_live_scenario_digest_matches_independent_canonical_bytes",
+    }
+    assert not manifest.missing_entries
+    entries = [entry.raw for entry in manifest.entries]
+    assert len(entries) == len(set(entries))
+    assert required <= set(entries)
+
+    workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+    # Each actual hosted lane owns an executable command, rather than a path
+    # mentioned only by an artifact name, comment, or a different workflow.
+    for job, next_job in (
+        ("windows-native-qualification", "windows-wheel-qualification"),
+        ("build-and-test", None),
+    ):
+        job_source = workflow.split(f"\n  {job}:\n", 1)[1]
+        if next_job is not None:
+            job_source = job_source.split(f"\n  {next_job}:\n", 1)[0]
+        step = job_source.split("      - name: Run maintained authoring qualification\n", 1)[1]
+        step = step.split("      - name:", 1)[0]
+        assert "tools/runners/run_pytest_suite.py" in step
+        assert f"--suite {suite_path}" in step
+        assert "--junitxml=verification-results/authoring-qualification.xml" in step
+
+
+def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+    for job, next_job in (
+        ("windows-wheel-qualification", "windows-qualification"),
+        ("build-and-test", None),
+    ):
+        job_source = workflow.split(f"\n  {job}:\n", 1)[1]
+        if next_job is not None:
+            job_source = job_source.split(f"\n  {next_job}:\n", 1)[0]
+        invoke = job_source.split("tests/architecture/composition/authoring_owner_consumer.py", 1)
+        assert len(invoke) == 2
+        assert "pip install --no-deps" in invoke[0]
+        assert "--manifest --matrix air_combat" in invoke[0]
+        assert "--manifest --matrix cooperative_flight" in invoke[0]
+        assert "--wheel" in invoke[1]
+        assert "installed-authoring-qualification.json" in invoke[1]
+        assert "actions/upload-artifact@v4" in invoke[1]

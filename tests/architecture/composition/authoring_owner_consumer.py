@@ -1,0 +1,184 @@
+"""Outside-checkout production-wheel consumer of maintained authoring owners.
+
+The source generator manifests are explicit data inputs, not imported code.
+The installed package owns registration/plan resolution and document compilation.
+No domain execution or generated-output population is introduced here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import zipfile
+
+
+def _sha256(path: Path) -> str:
+    from python.composition.byte_facts import raw_file_facts
+
+    return raw_file_facts(path)[0]
+
+
+def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
+    import python as installed_package
+    import ef_py
+    from python.composition.byte_facts import raw_file_facts
+    from python.content.platform_blueprint import (
+        HardpointContract, LoadoutSelection, ModuleRecord, ModuleSelection,
+        PlatformBlueprint, resolve_platform_assembly,
+    )
+    from python.content.unit_loadout import find_unit_record
+    from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies
+    from python.scenario.compiler import ScenarioCompiler, ScenarioDependency, service
+    from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
+    from python.tasking_contracts.common import decision_registry
+
+    package_root = Path(installed_package.__file__).resolve().parent.parent
+    assert sys.flags.isolated, "invoke with python -I"
+    assert package_root.is_relative_to(Path(sys.prefix).resolve()), package_root
+    assert not package_root.is_relative_to(repo)
+    assert not Path.cwd().resolve().is_relative_to(repo)
+    extension = Path(ef_py.__file__).resolve()
+    assert extension.is_relative_to(package_root), extension
+    assert importlib.util.find_spec("ef_py_diagnostics") is None
+    assert not hasattr(decision_registry, "LegacyPolicyAdapter")
+
+    results: dict[str, object] = {}
+    source_modules = (
+        "python.composition.byte_facts", "python.composition.values",
+        "python.content.platform_blueprint", "python.content.unit_loadout",
+        "python.experiment.resolved_input_lock", "python.scenario.compiler.service",
+        "python.scenario.compiler.merge", "python.scenario.resource_paths",
+        "python.tasking_contracts.common.decision_registry",
+        "python.experiment.air_combat_matrix", "python.experiment.cooperative_flight_matrix",
+    )
+    with zipfile.ZipFile(wheel) as archive:
+        assert archive.testzip() is None
+        assert archive.read(extension.relative_to(package_root).as_posix()) == extension.read_bytes()
+        names = archive.namelist()
+        assert len(names) == len(set(names))
+        assert not any(n.startswith(("tools/", "tests/", "sdk/", "ef_py_diagnostics")) for n in names)
+        observations = {}
+        for module_name in source_modules:
+            module = importlib.import_module(module_name)
+            path = Path(module.__file__).resolve()
+            assert path.is_relative_to(package_root), path
+            relative = path.relative_to(package_root).as_posix()
+            assert archive.read(relative) == path.read_bytes() == (repo / relative).read_bytes(), relative
+            observations[module_name] = {"path": relative, "sha256": _sha256(path)}
+        results["installed_source_and_wheel_bytes"] = observations
+        results["wheel_member_count"] = len(names)
+
+    matrix_counts = {}
+    for name in ("air_combat", "cooperative_flight"):
+        source = json.loads((manifests / f"matrix-{name}.json").read_text(encoding="utf-8-sig"))
+        owner_name = source["owner_module"].removesuffix(".py").replace("/", ".")
+        assert owner_name == f"python.experiment.{name}_matrix"
+        owner = importlib.import_module(owner_name)
+        actual = []
+        for entry in owner.MATRIX_ENTRIES:
+            plan = owner.resolve_entry(entry)
+            actual.append((
+                plan.experiment.experiment_id, entry.output_path,
+                plan.experiment.config.base_id, plan.protocol.name,
+            ))
+        expected = [
+            (item["experiment_id"], item["output"], item["config_base"], item["evaluation_protocol"])
+            for item in source["entries"]
+        ]
+        assert sorted(actual) == sorted(expected), name
+        matrix_counts[name] = len(actual)
+    results["installed_matrix_registration_identity"] = matrix_counts
+
+    with TemporaryDirectory() as temporary:
+        root = Path(temporary).resolve()
+        raw = root / "sample.bin"
+        data = b"sample\r\n\x00" * 200_000
+        raw.write_bytes(data)
+        assert raw_file_facts(raw) == (hashlib.sha256(data).hexdigest(), len(data))
+        assert str(portable_resource_path("data/item.json")) == "data/item.json"
+        for unsafe in ("../item.json", "a\\b.json", "/root"):
+            try:
+                portable_resource_path(unsafe)
+            except UnsafeResourcePath:
+                pass
+            else:
+                raise AssertionError(unsafe)
+        results["installed_raw_and_path_facts"] = "passed"
+
+        service.REPO_ROOT = str(root)
+        prefab = root / "prefab.json"
+        prefab.write_text(json.dumps({"entities": [{"name": ""}], "zones": [{"name": "garden"}]}),
+                          encoding="utf-8")
+        source = root / "source.json"
+        source.write_text(json.dumps({
+            "entities": [{"name": "display"}],
+            "environment": {"zones": [{"name": "base"}]},
+            "imports": [{"file": "sub/../prefab.json"}, {"file": ""}, {"file": "prefab.json"}],
+        }), encoding="utf-8")
+        compiled = ScenarioCompiler.compile_path(str(source))
+        assert compiled.imported_files == (str(prefab), str(prefab))
+        assert compiled.dependencies == (
+            ScenarioDependency(str(source), "source", source.stat().st_mtime_ns),
+            ScenarioDependency(str(prefab), "import", prefab.stat().st_mtime_ns),
+            ScenarioDependency(str(prefab), "import", prefab.stat().st_mtime_ns),
+        )
+        assert [item["name"] for item in compiled.instantiate()["entities"]] == ["display", "", ""]
+        assert list(project_compiled_scenario_dependencies(compiled, repo_root=root)) == [
+            "prefab.json", "source.json",
+        ]
+        ScenarioCompiler.clear_cache()
+        results["installed_prefab_occurrences_and_input_lock"] = "passed"
+
+        authored = root / "authored"
+        authored.mkdir()
+        doc = authored / "b.json"
+        body = {"name": "sample", "metadata": {"note": "doc"}}
+        doc.write_text(json.dumps({"units": [None, body]}), encoding="utf-8")
+        (authored / "a.json").write_bytes(b"{")
+        assert find_unit_record("sample", root=authored) == (doc, body)
+        results["installed_authored_record_query"] = "passed"
+
+    blueprint = PlatformBlueprint(
+        "document", "1", "display",
+        slots=(("secondary", "label"), ("primary", "label")),
+        hardpoints=(HardpointContract("support", "stand", allowed_kinds=frozenset({"card"})),),
+    )
+    records = {
+        "ref@opaque": ModuleRecord("label", "label", version="v@1", evidence_refs=("doc",)),
+        "wrong": ModuleRecord("card", "card", evidence_refs=("doc",), mount_classes=frozenset({"stand"})),
+    }
+    plan = resolve_platform_assembly(
+        assembly_id="test", blueprint=blueprint,
+        selections=(ModuleSelection("primary", "ref@opaque"), ModuleSelection("secondary", "ref@opaque")),
+        modules=records, loadout=(LoadoutSelection("support", "wrong"),),
+    )
+    assert plan.identity_digest == "712820518172419269b2f3916f52fd8f0e3cb711a7b108b6fcee58b0b346fd02"
+    assert plan._resolution_digest == "f1c1f4feb38599ef46a400d8cf5a42d276c896ad7c17d1918d20c9beff8fa4a1"
+    results["installed_neutral_assembly_identity"] = {
+        "identity_digest": plan.identity_digest, "resolution_digest": plan._resolution_digest,
+    }
+
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_text(json.dumps({
+        "wheel": wheel.name, "wheel_sha256": _sha256(wheel),
+        "python_prefix": sys.prefix, "native_extension": str(extension),
+        "results": results,
+    }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print("Installed authoring owner qualification passed:", receipt)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("repo", type=Path)
+    parser.add_argument("--wheel", required=True, type=Path)
+    parser.add_argument("--manifests", required=True, type=Path)
+    parser.add_argument("--receipt", required=True, type=Path)
+    args = parser.parse_args()
+    main(args.repo.resolve(strict=True), args.wheel.resolve(strict=True),
+         args.manifests.resolve(strict=True), args.receipt.resolve())

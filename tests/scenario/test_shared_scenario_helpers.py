@@ -41,3 +41,23 @@ def test_mission_config_accessors_share_loader_fallback_semantics() -> None:
     assert scenario_task_order_cfg(loader) == {"id": "task"}
     assert scenario_mission_cfg(loader)["post_waypoint_transition"] == {"mode": "recover"}
     assert post_transition_cfg(loader) == {"mode": "recover"}
+
+
+def test_scenario_owner_clone_policies_are_materially_distinct():
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    from python.scenario.compiler.clone import _clone_scenario_value
+    from python.composition.values import freeze_json_value, thaw_json_value
+
+    shared = ["sample"]
+    source = {"left": shared, "right": shared, "tuple": ("x", "y")}
+    deep = clone_scenario_value(source)
+    occurrences = _clone_scenario_value(source)
+    json_view = thaw_json_value(freeze_json_value(source))
+    assert deep["left"] is deep["right"]
+    assert occurrences["left"] is not occurrences["right"]
+    assert type(occurrences["tuple"]) is tuple
+    assert type(json_view["tuple"]) is list
+    occurrences["left"].append("isolated")
+    assert occurrences["right"] == shared == ["sample"]

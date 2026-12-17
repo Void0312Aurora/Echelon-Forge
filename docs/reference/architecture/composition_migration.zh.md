@@ -250,6 +250,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   已使用显式 request/manifest key 绑定实际资源 occurrence。可选空 inventory、排序后 unknown ID、
   effective occurrence 选择与 generator v2 document/seed/projection identity 保留。无供应声明
   population 的 evidence label 仍由 owner 校验 metadata，不构造虚假 evidence registry。
+  Native content loader 正常加载不再复制 raw entry 或计算后丢弃 warning/tally report；
+  两项有意义的 explicit observability helper 保留。Default factory preflight 将 station
+  identity 与 owner ordinal 投影到 native 共用 immutable index，保留既有 early validation、
+  first-error phase 与全部 owner constraint。这两项 native 候选修改仍需新构建及回归资格验证。
 - [ ] **Environment finite profile 与 generator 版本切换。**
   在 [generator](../../../python/scenario/environment_substrate/generator.py) 实装既定
   finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、

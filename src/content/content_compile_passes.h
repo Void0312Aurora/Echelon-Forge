@@ -1,18 +1,10 @@
 #pragma once
 
-// T11 slice 3 (I55): declared ContentCompile passes behind the unit loader API.
-//
-// The maintained entry point `load_unit_definitions_json` is a thin orchestrator
-// that runs the unit compile in the P0 ContentCompile stage order:
-//
-//     parse_pass  ->  validate_pass  ->  resolve_pass  ->  (materialize @ spawn)
-//
-// Only `parse` and (spawn-side) `materialize` are behaviour-bearing today. This
-// slice introduces a real `validate` pass (structural schema diagnostics) and an
-// explicit `resolve` pass boundary WITHOUT changing any load or spawn behaviour:
-// `validate_pass` never throws, rejects, or mutates and its output is discarded
-// on the maintained path; `resolve_pass` is a read-only pass-through that does
-// not move reference resolution earlier than the factory materialize step.
+// Maintained ContentCompile parse and explicit observability helpers.
+// Normal loading calls the behavior-bearing parser and commits only on success.
+// Structural diagnostics and the non-mutating deferred-reference tally remain
+// independently callable; they do not execute or emit output on the normal path.
+// Reference resolution timing remains at the existing materialization boundary.
 //
 // Vocabulary and scope follow:
 //   - docs/plan/archive/unified_architecture_program_completed_20260727/
@@ -34,7 +26,7 @@ namespace content_compile {
 
 // A single non-fatal diagnostic produced by the validate pass. The validate
 // pass never throws, never rejects, and never mutates data; it only produces
-// these records, which the maintained load path discards.
+// these records for explicit observation, separate from normal loading.
 struct ContentDiagnostic {
     enum class Severity { Info, Warning };
 
@@ -59,11 +51,8 @@ struct ContentDiagnostic {
 // std::filesystem::filesystem_error, and the same std::stoi / get<std::string>
 // throw paths left uncaught (the unified error surface is a later slice).
 //
-// When `out_raw_entries` is non-null it also receives each parsed unit's raw
-// top-level JSON object, purely so the validate pass can inspect it; capturing
-// changes no parsed UnitDefinition output.
 bool parse_pass(const std::string &path, std::vector<UnitDefinition> &out_definitions,
-                std::string *error, std::vector<nlohmann::json> *out_raw_entries = nullptr);
+                std::string *error);
 
 // -------------------------------------------------------------------------
 // Validate pass
@@ -82,8 +71,8 @@ bool is_recognized_top_level_key(const std::string &key);
 std::vector<ContentDiagnostic> validate_unit_json_entry(const nlohmann::json &entry,
                                                         const std::string &source = "");
 
-// Validate pass: batch form over the raw top-level entries captured by the parse
-// pass. Aggregates per-entry diagnostics; never throws, mutates, or rejects.
+// Explicit batch observation over caller-supplied raw top-level entries.
+// Aggregates per-entry diagnostics; never mutates or rejects input.
 std::vector<ContentDiagnostic> validate_pass(const std::vector<nlohmann::json> &entries,
                                              const std::string &source = "");
 

@@ -369,6 +369,7 @@ set(EF_CORE_SOURCES
     ${EF_CORE_GEOMETRY_SOURCES}
     ${EF_CORE_MISSION_SOURCES}
     ${EF_MODEL_DEFAULT_SOURCES}
+    src/models/core/default_unit_factory_preflight.cpp
 )
 
 # --- Public Runtime Contracts Foundation ---
@@ -521,6 +522,7 @@ target_include_directories(ef_core PUBLIC
 # load_unit_definitions_json), and content never calls back, so ef_content must
 # resolve after ef_core on a single-pass link line.  CMake derives that order
 # from this dependency edge automatically for every downstream consumer.
+target_link_libraries(ef_core PRIVATE EchelonForge::kernel)
 target_link_libraries(ef_core PUBLIC
     ef_runtime_composition_adapter
     ef_runtime_composition_contracts
