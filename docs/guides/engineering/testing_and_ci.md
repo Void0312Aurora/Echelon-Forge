@@ -211,7 +211,9 @@ ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-test
 # Combined registry consumers and diagnostic binding cold/reinitialization probes
 mkdir -p verification-results
 CMO_BUILD_DIR="$PWD/build-workshop" python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
+CMO_BUILD_DIR="$PWD/build-workshop" python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --normal-only
 CMO_BUILD_DIR="$PWD/build-workshop" python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
+CMO_BUILD_DIR="$PWD/build-workshop" python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --removal-only
 
 # Python smoke, contracts, architecture guards, and lint
 source tools/maintenance/cmo_env.sh
@@ -270,7 +272,9 @@ $env:PYTHONPATH = Join-Path $env:CMO_BUILD_DIR 'Release'
 # True cold import, combined registry consumers, and unsupported reinitialization.
 New-Item -ItemType Directory -Force verification-results | Out-Null
 & $python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
+& $python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --normal-only
 & $python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
+& $python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --removal-only
 & $python -m pytest -q tests/experiment/test_native_pilot.py tests/experiment/test_runtime_candidate.py tests/experiment/test_external_candidate_capability.py
 ```
 
@@ -287,7 +291,9 @@ engine/GPU bindings. Both hosted wheel lanes also require the standalone
 `binding_lifecycle_probe.py --installed` and `external_candidate_install_probe.py`
 with `python -I -B` from outside the checkout, before installing extra test dependencies.
 The lifecycle probes validate ordinary import identity and deterministic rejection of
-forced reinitialization, including subprocess exit and stderr; the combined source
+forced reinitialization, plus actual collectability after removing the module
+cache entry alone (`--removal-only`), including subprocess exit and stderr.
+The combined source
 selection preserves the original registry/owner consumer cases. Neither source
 artifacts nor mock-only checks replace the installed checks. The wheel build frontend selects an available generator and
 compiler automatically; no Visual Studio version or generator platform is forced

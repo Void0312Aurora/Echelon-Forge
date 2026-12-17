@@ -26,8 +26,11 @@ acceptance; a pushed branch or passing focused suite is not that acceptance.
 The four foundation slices and the selected K4 implementation are present in
 [the draft stack #565–#571](https://github.com/Void0312Aurora/Echelon-Forge/pull/571).
 The integrated K3 baseline is main `96a252556e6db67901a4f6d8064106a18ee96bef`;
-the exact five-commit prerequisite `4c671f1` (87 files) needs its own
-[formal integration review](https://github.com/Void0312Aurora/Echelon-Forge/pull/565#issuecomment-7771028179).
+the exact five-commit prerequisite `4c671f1` (87 files) was separated into
+[#572](https://github.com/Void0312Aurora/Echelon-Forge/pull/572).
+[The subsequent maintainer review](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7790141772)
+acknowledged that prerequisite, the ordered foundation stack and the earlier
+qualification evidence; integration and formal K4 acceptance remain open.
 The previously reopened findings were reconciled at `b6337d7` for **local K4
 scope only**, and the original stack implementation `f41bf4d` has that exact
 Git tree. [The final stack review](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7771017602)
@@ -40,7 +43,7 @@ that the observed implementation is absent or that the old findings necessarily
 remain unfixed. The frozen ledger and amended acceptance plan control; do not
 credit K5–K7 or proceed to K5 before formal K4 acceptance.
 
-## Prerequisite foundation (implementation present; integration review pending)
+## Prerequisite foundation (implementation and ordered integration review present; integration pending)
 
 - [ ] **Shared value snapshots and metadata traversal.** One private walk behind
   the existing JSON and Tasking container policies in
@@ -123,15 +126,39 @@ stack tree, not to the subsequent documentation-only review update.
   child-probe cases. Actual affected owner selections, independent native
   handoff/source comparisons, installed production wheel and extracted sdist
   source checks are in that record; overlapping counts are not additive.
-- Formal review still requires the prerequisite review, examination of the
-  frozen evidence and applicable final-tree cross-platform qualification.
-  The previously skipped draft workflows are not passes. At this checkpoint
-  no successful hosted Linux/Windows result is established for the final stack.
-- The 14 absent optional pilot-module cases are not passed, the bounded forced
-  reimport nanobind diagnostic remains recorded, and local RECORD-verified
-  dependency provisioning is not fresh hosted dependency resolution or the
-  pinned CI toolchain. Explicit maintainer disposition is required; no exception
-  is inferred. Full extracted-sdist build/install and the K5–K7 obligations
+- Prior hosted results: [Linux release and kernel matrix](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49801133832)
+  at `3314431`, and [Windows native and production-wheel qualification](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539)
+  at `c6827d44`, succeeded and were acknowledged by the maintainer. They retain
+  their original source provenance; skipped jobs are not passes, and these
+  results cannot qualify a new source revision.
+- [Two remaining P1 conditions](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7790138400)
+  require active correction, not deferral. The capability-ownership correction
+  `5341484` explicitly classifies `ef_runtime_candidate_py` as unsupported by
+  the maintained target/export surface. All 14 original external-native nodes
+  retain explicit-only specifications (not passes); 48 unchanged contract-only
+  nodes plus six new negative/selection nodes pass the focused source selection.
+  No new backend or alias is introduced.
+- The binding correction `62ad18c` isolates true cold imports and mock tests
+  and defines a main-interpreter, once-per-loaded-image initialization contract
+  at the native binding owner. The pinned nanobind 1.9.2 single-phase module
+  could be recreated from CPython’s cached dictionary without entering native
+  registration; the multi-phase execution slot rejects forced reinitialization
+  before another registration attempt. That correction alone did not remove
+  the actual shutdown diagnostic. Two independent examinations found the
+  retained bound-method default value’s untraversed heap-type reference.
+  `494e44c` adds GC traversal of that existing value type, preserving the
+  method signature, default, constructor and data members. The two actual
+  local native modules each pass isolated cold/ordinary, forced-rejection
+  and removal-only collectability probes (six child processes, exit 0 and
+  empty stderr). The 223 original combined case identities are retained,
+  with an additional negative regression. Applicable real source and wheel
+  gates include removal-only collection as well as forced rejection; see the
+  [fresh correction evidence](https://github.com/Void0312Aurora/Echelon-Forge/blob/k4/review-evidence/local-qualification-b6337d7/P1-CORRECTION.md)
+  for exact execution results. No general leak-free claim, diagnostic
+  suppression, cache restoration or new backend is made.
+- Fresh exact-revision hosted qualification and review of both corrections
+  remain open. A local toolchain and pinned source cache do not substitute for
+  hosted resolution. Full extracted-sdist build/install and K5–K7 obligations
   remain open. Keep #558 open.
 
 ### Prior K4 local delivery evidence (historical, superseded for current scope)
@@ -319,8 +346,8 @@ their closure from a K4 summary.
 
 The current implementation candidate includes **Runtime Python semantic-contract
 ownership**, the named InputLock/RunReceipt profiles and engine metadata, neutral
-producer cutover and Cordis production removal. Finish prerequisite review and
-formal K4 qualification before moving to the two normal consumers. Experiment
+producer cutover and Cordis production removal. Finish ordered prerequisite
+integration and formal K4 qualification before moving to the two normal consumers. Experiment
 and Scenario are separate normal-consumer units over the common layer.
 The World/Environment/reader units retain their own owner dependencies; they are
 not automatically postponed until every producer task finishes. K6 and K7 close

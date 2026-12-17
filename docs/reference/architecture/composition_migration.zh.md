@@ -21,7 +21,9 @@ Owner: `architecture/composition`
 **检查点：2026-12-16——实施候选进入正式审阅。** 四个基础实施切片和选定 K4 实装已存在于
 [Draft stack #565–#571](https://github.com/Void0312Aurora/Echelon-Forge/pull/571)。已集成 K3 基线为
 main `96a252556e6db67901a4f6d8064106a18ee96bef`；前置 `4c671f1` 的五个提交（87 个文件）
-仍需[独立正式集成审阅](https://github.com/Void0312Aurora/Echelon-Forge/pull/565#issuecomment-7771028179)。
+已拆为 [#572](https://github.com/Void0312Aurora/Echelon-Forge/pull/572)。
+[后续维护者审阅](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7790141772)
+认可前置层、有序基础 stack 及此前资格证据；实际集成与 K4 正式验收仍开放。
 此前重开问题已在 `b6337d7` 按 **K4 本地适用范围**完成证据对账，原 stack 实装 `f41bf4d`
 具有完全相同的 Git tree。[最终层审阅](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7771017602)
 仅接受实施候选进入资格验证，不代表 K4 正式闭合。
@@ -30,7 +32,7 @@ main `96a252556e6db67901a4f6d8064106a18ee96bef`；前置 `4c671f1` 的五个提�
 K4 未勾选表示正式集成／资格验证仍开放，不等于已观测的实装不存在或旧问题必然未修复。
 冻结账本及修订验收计划控制范围；不提前计入 K5–K7，正式 K4 验收前不进入 K5。
 
-## 前置基础实装（已存在；集成审阅待完成）
+## 前置基础实装（已有实施及有序集成审阅；待实际集成）
 
 - [ ] **共享值快照与元数据遍历。**
   [values.py](../../../python/composition/values.py) 用一个私有遍历承载原 JSON、Tasking
@@ -98,11 +100,24 @@ supplemental reader、实际测试身份及结果、重开问题修复、旧 pro
 - 本地 Linux：完整 configured native 309 项构建动作、14 项主 CTest 与四项独立 owner CTest 通过，
   聚合 doctest 543 项及独立 child probe 三项。实际受影响 owner 选集、独立 native handoff／源码对照、
   生产 wheel 安装与 extracted sdist 源码检查均有该记录；重叠选集不相加。
-- 正式审阅仍须完成前置层集成审阅、冻结证据审查和适用的最终树跨平台资格验证。此前 draft workflow
-  被跳过，不计作通过；本检查点尚无最终 stack 成功的托管 Linux／Windows 结果。
-- 14 项缺失可选 pilot 模块测试不计通过；有界强制重复导入的 nanobind 诊断保留；本地 RECORD 验证的
-  依赖准备不等于托管网络重新解析或 CI 固定工具链。须维护者明确处置，不推定例外。完整 extracted-sdist
-  编译安装、K5–K7 义务仍开放，#558 保持开放。
+- 此前托管结果：[Linux release 与 kernel matrix](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49801133832)
+  在 `3314431` 通过，[Windows native 与生产 wheel 资格验证](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49812817539)
+  在 `c6827d44` 通过，且均获维护者认可。原结果保留各自源码来源；跳过不计通过，旧版本的结果不验证新版本。
+- [两项剩余 P1 条件](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7790138400)
+  须主动整改而非延期。能力归属修正 `5341484` 明确 `ef_runtime_candidate_py` 不受现行构建／导出表面支持；
+  14 项原外部 native 节点完整保留为显式选择的独立测试规范（不计通过），48 项不变纯契约节点和新增六项
+  负向／选择节点的源码选集已通过。不增加 backend 或 alias。
+- 绑定修正 `62ad18c` 将真实冷导入和 mock 测试隔离，在 native 绑定 owner 明确主解释器内每个已装载库映像
+  仅初始化一次的合同。固定 nanobind 1.9.2 的单阶段模块可能由 CPython 缓存字典重建而不进入 native 注册；
+  多阶段 execution slot 在再次尝试注册前拒绝强制重复初始化。但此修正本身未消除真实退出诊断，两组独立
+  检查定位到既有绑定方法默认值未被遍历的 heap type 引用环。`494e44c` 为既有值类型增加 GC 遍历，保留
+  方法签名、默认值、构造及数据成员。两个真实本地 native 模块的冷／普通导入、强制重复初始化拒绝和
+  仅移除缓存后的实际回收探针均通过（六个独立子进程，退出 0、stderr 为空）。保留原 223 项组合测试身份
+  并新增负向回归；实际源码及 wheel 门禁同时验证强制拒绝与仅移除缓存的回收。
+  [本次整改证据](https://github.com/Void0312Aurora/Echelon-Forge/blob/k4/review-evidence/local-qualification-b6337d7/P1-CORRECTION.md)
+  提供精确执行结果。不主张普遍无泄漏，不屏蔽诊断、不恢复缓存、不新增 backend。
+- 修订版的精确源码托管资格验证与两项修正审阅仍开放。本地工具链及固定源码缓存不替代托管网络解析。
+  完整 extracted-sdist 编译安装、K5–K7 义务仍开放，#558 保持开放。
 
 ### 此前的 K4 本地交付证据（历史；当前范围以上述对账为准）
 
@@ -247,7 +262,7 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 ## 顺序与每片完成规则
 
 当前实施候选已包含 **Runtime Python 语义合同所有权**、命名 InputLock/RunReceipt profile 与
-engine metadata、中立 producer 切换和 Cordis 生产链退役。正式前置层审阅与 K4 资格验证后再进入
+engine metadata、中立 producer 切换和 Cordis 生产链退役。有序前置层实际集成与正式 K4 资格验证后再进入
 两个正常消费者；Experiment、Scenario 是共同层上的两个独立正常消费者。World/Environment/reader
 单元按各自 owner 依赖推进，不自动排到全部 producer 工作之后；K6、K7 收口已完成实施，
 不替代实施证据。
