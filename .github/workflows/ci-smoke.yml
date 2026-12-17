@@ -731,6 +731,10 @@ jobs:
           python -m venv "${wheel_venv}"
           "${wheel_venv}/bin/python" -m pip install --upgrade pip -c requirements/constraints-smoke.txt
           "${wheel_venv}/bin/python" -m pip install --no-deps "${wheel_path}"
+          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/architecture/build_system/source_only_sdist_probe.py" \
+            --installed-wheel "${wheel_path}" --receipt "${GITHUB_WORKSPACE}/verification-results/wheel-archive-integrity.json" \
+            > "${GITHUB_WORKSPACE}/verification-results/wheel-installed-common-composition.json")
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -c \
             'import ef_py; print(ef_py.__file__)')
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \

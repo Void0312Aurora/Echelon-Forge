@@ -255,7 +255,13 @@ RECORD (SHA-256 digest and size, duplicate and unsafe member rejection), all
 tracked common Python source bytes against the exact Git revision, and the
 same exact repository-only resource absence set. Existing facade-only
 membership checks and installed-consumer tests remain mandatory. This static
-receipt is not an installed-runtime or whole-wheel acceptance claim.
+receipt is not an installed-runtime or whole-wheel acceptance claim. After
+installing the wheel without dependencies in a clean venv, the same common
+contract probe runs with `-I -B` from outside the checkout, binds installed
+distribution direct-URL archive provenance to the verified wheel's SHA-256,
+checks every common installed source digest and records module origins.
+Existing native/domain consumer gates still execute separately; a common
+composition receipt is not a native/domain-runtime qualification.
 
 ## 3. Local Build & Verification Commands
 
