@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from python.tasking_contracts.common._metadata import freeze_metadata
+from python.composition.values import freeze_metadata, thaw_metadata
 from python.tasking_contracts.common.agency_registry import MERGE_POLICIES as _REGISTRY_MERGE_POLICIES
 
 
@@ -82,16 +82,6 @@ def _normalize_merge_policy(value: str) -> str:
     if normalized not in ALLOWED_MERGE_POLICIES:
         raise ValueError(f"unknown merge policy: {value!r}")
     return normalized
-
-
-def _thaw_value(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _thaw_value(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [_thaw_value(item) for item in value]
-    if isinstance(value, frozenset):
-        return [_thaw_value(item) for item in sorted(value, key=repr)]
-    return value
 
 
 def _copy_mapping(value: Mapping[str, Any] | None) -> Mapping[str, Any]:
@@ -251,16 +241,16 @@ class AgentRole:
                 "role_id": self.role_id,
                 "role_type": self.role_type,
             },
-            "authority_scope": _thaw_value(self.authority_scope),
+            "authority_scope": thaw_metadata(self.authority_scope),
             "information_state_source": self.information_state_source.as_dict(),
-            "policy_ref": _thaw_value(self.policy_ref),
+            "policy_ref": thaw_metadata(self.policy_ref),
             "action_interface": self.action_interface,
         }
 
     def as_dict(self) -> dict[str, Any]:
         out = self.five_elements()
         out["maintained_status"] = self.maintained_status
-        out["metadata"] = _thaw_value(self.metadata)
+        out["metadata"] = thaw_metadata(self.metadata)
         return out
 
     def as_contract(self) -> dict[str, Any]:
@@ -280,7 +270,7 @@ class AgentRole:
                 "command_family": str(authority_scope.get("command_family", "")),
             },
             "information_state_source": self.information_state_source.as_information_state_source(),
-            "policy_ref": _thaw_value(self.policy_ref),
+            "policy_ref": thaw_metadata(self.policy_ref),
             "action_interface": {
                 "kind": self.action_interface,
                 "payload_type": str(self.metadata.get("payload_type", "payload")),
@@ -502,7 +492,7 @@ class CoordinationIntent:
             "valid_until": self.valid_until,
             "update_clock": self.update_clock,
             "merge_policy": self.merge_policy,
-            "roster_scope": _thaw_value(self.roster_scope),
+            "roster_scope": thaw_metadata(self.roster_scope),
             "payload_fields": self.payload_fields(),
             "payload_kind": self.payload_kind,
             "maintained_status": self.maintained_status,

@@ -13,7 +13,7 @@ import math
 import string
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
-from python.tasking_contracts.common._metadata import freeze_metadata
+from python.composition.values import freeze_metadata
 
 @runtime_checkable
 class Policy(Protocol):

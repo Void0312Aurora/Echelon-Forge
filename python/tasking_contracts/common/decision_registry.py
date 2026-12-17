@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
+from python.composition.declarations import _insert_unique, _lookup
 from ..policy import (
     AgentBinding,
     Policy,
@@ -177,14 +178,13 @@ class PolicyRegistry:
     def register(self, registration: PolicyRegistration) -> None:
         if not isinstance(registration, PolicyRegistration):
             raise TypeError("registry entries must be PolicyRegistration")
-        if registration.policy_id in self._registrations:
+        if not _insert_unique(self._registrations, registration.policy_id, registration):
             raise ValueError(f"Policy already registered: {registration.policy_id}")
-        self._registrations[registration.policy_id] = registration
 
     def get(self, policy_id: str) -> PolicyRegistration:
         key = str(policy_id).strip()
         try:
-            return self._registrations[key]
+            return _lookup(self._registrations, key)
         except KeyError as exc:
             raise KeyError(f"unknown Policy: {key}") from exc
 

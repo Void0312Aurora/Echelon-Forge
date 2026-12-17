@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
+from python.composition.declarations import _insert_unique, _lookup
 
 @runtime_checkable
 class SimulationBatchBackend(Protocol):
@@ -115,9 +116,8 @@ def register_backend(registration: SimulationBackendRegistration) -> None:
         raise TypeError("simulation backend registration has an invalid type")
     if registration.backend_id in _RESERVED_BACKEND_IDS:
         raise ValueError(f"simulation backend id is reserved by the built-in provider: {registration.backend_id}")
-    if registration.backend_id in _REGISTRATIONS:
+    if not _insert_unique(_REGISTRATIONS, registration.backend_id, registration):
         raise ValueError(f"simulation backend already registered: {registration.backend_id}")
-    _REGISTRATIONS[registration.backend_id] = registration
 
 
 def _load_builtin_backend() -> SimulationBackendRegistration:
@@ -159,7 +159,10 @@ def _resolve_backend(backend_id: str) -> SimulationBackendRegistration:
     key = str(backend_id).strip().lower()
     if not key:
         raise ValueError("simulation backend_id must be non-empty")
-    registration = _REGISTRATIONS.get(key)
+    try:
+        registration = _lookup(_REGISTRATIONS, key)
+    except KeyError:
+        registration = None
     if registration is None and key == _BUILTIN_BACKEND_ID:
         registration = _load_builtin_backend()
     if registration is None and key == "facade_batch":

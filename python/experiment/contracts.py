@@ -34,11 +34,11 @@ Boundary rules:
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass, field, fields
 from typing import Any, Mapping
 
+from python.composition.identity import encode_float_free_v2_bytes
 from python.tasking_contracts.common.agent_contracts import (
     LAW14_MAINTAINED_READ_LABEL_ALLOWLIST,
 )
@@ -99,29 +99,11 @@ def _check_canonical_value(value: Any, path: str) -> None:
     raise ContractError(f"{path}: unsupported value {type(value).__name__}")
 
 
-def _encode(value: Any) -> str:
-    if isinstance(value, Mapping):
-        # RFC 8785 orders keys by UTF-16 code units. ``sort_keys`` orders by code
-        # point, which disagrees once a key mixes U+E000..U+FFFF with a
-        # supplementary-plane character.
-        keys = sorted(value, key=lambda key: key.encode("utf-16-be"))
-        return (
-            "{"
-            + ",".join(
-                json.dumps(key, ensure_ascii=False) + ":" + _encode(value[key]) for key in keys
-            )
-            + "}"
-        )
-    if isinstance(value, (list, tuple)):
-        return "[" + ",".join(_encode(item) for item in value) + "]"
-    return json.dumps(value, ensure_ascii=False, allow_nan=False)
-
-
 def canonical_bytes(value: Any) -> bytes:
     """Encode ``value`` with the float-free canonical JSON v2 subset."""
 
     _check_canonical_value(value, "$")
-    return _encode(value).encode("utf-8")
+    return encode_float_free_v2_bytes(value)
 
 
 def content_digest(domain: str, payload: Mapping[str, Any]) -> str:

@@ -8,11 +8,11 @@ from typing import Any
 
 from python.angles import bearing_between_deg
 from python.artifact_paths import resolve_artifact_path
+from python.composition.overlay import merge_contract_spec
 from python.runtime_bootstrap import resolve_repo_path
 
 from ..common import (
     ContractSkipped,
-    _deep_merge,
     _load_json_file,
     _materialize_scenario_path,
     _write_inline_scenario,
@@ -358,12 +358,12 @@ def _check_leader_policy_generalization(spec: dict[str, Any]) -> tuple[bool, str
             raise ValueError("leader_policy_generalization requires top-level scenario_base/scenario or per-case scenario")
         scenario_obj = copy.deepcopy(base_scenario)
         if isinstance(top_level_patch, dict) and top_level_patch:
-            scenario_obj = _deep_merge(scenario_obj, top_level_patch)
+            scenario_obj = merge_contract_spec(scenario_obj, top_level_patch)
         case_patch = case_spec.get("scenario_patch", None)
         if case_patch is not None:
             if not isinstance(case_patch, dict):
                 raise ValueError("leader_policy_generalization case scenario_patch must be a dict")
-            scenario_obj = _deep_merge(scenario_obj, case_patch)
+            scenario_obj = merge_contract_spec(scenario_obj, case_patch)
         return _write_inline_scenario(scenario_obj), True
 
     policy_cfg = dict(spec.get("leader_policy", {}) or {})

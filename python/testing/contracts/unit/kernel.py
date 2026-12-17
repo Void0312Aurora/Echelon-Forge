@@ -5,9 +5,10 @@ import math
 import os
 from typing import Any
 
+from python.composition.overlay import merge_contract_spec
 from python.runtime_bootstrap import resolve_repo_path
 
-from ..common import _check_optional_range, _deep_merge, _materialize_scenario_path, _wrap_deg
+from ..common import _check_optional_range, _materialize_scenario_path, _wrap_deg
 
 def _compare_kernel_summary_values(
     expected_value: Any,
@@ -764,7 +765,7 @@ def _check_kernel_flight_parameter_scan(spec: dict[str, Any]) -> tuple[bool, str
             case_overrides = {k: copy.deepcopy(v) for k, v in raw_case.items() if k != "name"}
         if not isinstance(case_overrides, dict):
             raise ValueError(f"kernel_flight_parameter_scan case {case_name!r} overrides must be a JSON object")
-        merged_case_spec = _deep_merge(base_case_spec, case_overrides)
+        merged_case_spec = merge_contract_spec(base_case_spec, case_overrides)
         merged_case_spec.pop("name", None)
         run_case_spec, cleanup_paths = _resolve_case_spec(merged_case_spec)
         try:

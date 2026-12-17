@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Callable, ClassVar, Mapping
 
+from python.composition.declarations import _insert_unique, _lookup
 from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
 
 
@@ -565,12 +566,11 @@ def register_execution_mode(
 
     Raises ``ValueError`` on duplicate registration (fail-fast, G5).
     """
-    if name in _execution_mode_registry:
+    if not _insert_unique(_execution_mode_registry, name, factory):
         raise ValueError(
             f"execution mode {name!r} is already registered; "
             f"registered modes: {sorted(_execution_mode_registry)}"
         )
-    _execution_mode_registry[name] = factory
 
 
 def resolve_execution_mode(name: str, **kwargs: Any) -> ExecutionModePlugin:
@@ -578,7 +578,10 @@ def resolve_execution_mode(name: str, **kwargs: Any) -> ExecutionModePlugin:
 
     Raises ``ValueError`` when *name* has not been registered (fail-fast).
     """
-    factory = _execution_mode_registry.get(name)
+    try:
+        factory = _lookup(_execution_mode_registry, name)
+    except KeyError:
+        factory = None
     if factory is None:
         raise ValueError(
             f"unknown execution mode {name!r}; "

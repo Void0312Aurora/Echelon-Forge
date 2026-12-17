@@ -42,6 +42,16 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 
 - `architecture/`
   - Architecture classification declarations (`information_layer.py`, `consumer_classification.py`) shared by architecture verification.
+- `composition/`
+  - Dependency-terminal, stdlib-only snapshots, declaration metadata/owner
+    ordinals, exact-reference binding, finite dependency ordering, two fixed
+    overlay copy profiles, existing-only paths and named canonical identity
+    byte mechanics. Domain admission, callable storage, profile selection and execution stay with
+    their owners; existing mutable host registries share only private key mechanics.
+- `runtime_contracts/`
+  - Stdlib Authority kind/domain/media/writer and immutable field declarations,
+    generating checked-in schemas and native metadata. This is declaration
+    ownership, not a claim that all semantic validators have moved out of tools.
 - `content/`
   - Platform blueprint, capability bundles, and unit loadout substrate helpers.
 - `mechanisms/`
@@ -88,8 +98,9 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     - Canonical dependency-free scalar coercion helpers.
   - [env_config.py](env_config.py)
     - Entry point for resolving training configs into environment settings and deterministic no-randomization overrides.
-  - [json_value.py](json_value.py)
-    - Shared dependency-free JSON value validation and freezing helpers.
+  - [composition/values.py](composition/values.py)
+    - Shared JSON validation/snapshots and Tasking metadata container traversal;
+      opaque leaves remain owner values, not universally deep-copied payloads.
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)
     - Mission observation dimensions, field indices, and mode enums.
   - [runtime_bootstrap.py](runtime_bootstrap.py)

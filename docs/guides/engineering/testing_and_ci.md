@@ -55,6 +55,20 @@ The additional `native-kernel` job in the smoke workflow checks the standalone
 with JSON both off and on, including a real outside-tree source consumer and
 reason-matched include/link negatives. It supplements the five application lanes;
 it is not Runtime production migration or full application qualification.
+The core rows also build the explicit shared declaration/graph contract probe
+and run the source-only composition tests. JSON rows build a separate read-only
+`JsonCursor` path/integer-identity probe and run their declared intersections. Neither probe
+falls back to an application build artifact or establishes Python deepcopy or
+native mutable-path behavior.
+
+Core rows require the independent builtin-only Node identity oracle (no npm
+install or production-JavaScript import). Outside CI, absent Node skips only the
+three oracle gates, not the literal Python cases; set
+`EF_REQUIRE_NODE_IDENTITY_ORACLE=1` for a required oracle. The native integer
+writer is the explicit safe-integer/UTF-16 subset, not a full floating renderer.
+Authority declaration outputs are refreshed with
+`python -B -m tools.maintenance.generate_runtime_authority_contracts` and checked
+with its `--check` option; native configure never invokes that generator.
 
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
 corrected branch with `scope=windows-qualification`. This runs the existing

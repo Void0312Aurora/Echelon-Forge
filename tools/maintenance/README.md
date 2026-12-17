@@ -10,6 +10,12 @@
 - **[isolate_repro_workspace.sh](isolate_repro_workspace.sh)** — Moves selected experiment/dataset directories aside for minimal repro runs.
 - **[dto_schema/](dto_schema/)** & **[experiment_matrix/](experiment_matrix/)** — C++ DTO schema parser/freshness helpers and experiment matrix generators.
 - `generate_runtime_authority_vectors.py`, `generate_launch_decision_fixtures.py`, `runtime_*_contract.py`, `simulation_composition_contract.py`, `runtime_run_receipt.py` — Maintained composition & authority contract helpers.
+- [generate_runtime_authority_contracts.py](generate_runtime_authority_contracts.py)
+  — Emit both Authority schemas and native owner/field metadata from the pure
+  [Runtime declarations](../../python/runtime_contracts/authority_specifications.py);
+  `--check` verifies exact checked-in output. Generic v2 encoding now lives in
+  [composition identity](../../python/composition/identity.py), while the existing
+  semantic Authority/RunReceipt helpers retain their independent owner checks.
 
 ## Quick Usage
 

@@ -21,8 +21,9 @@ converting it to ``ef_py`` DTOs is owned by ``bindings_adapter``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, List, Mapping, Optional, Tuple
 
+from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
 from python.content.capability_bundles.schema import (
     CapabilityBundleValidationDiagnostics,
     validate_capability_bundle_document,
@@ -125,22 +126,42 @@ class CapabilityBundleFamilyRegistry:
     """Fail-fast registration socket for platform-family bundle expanders."""
 
     def __init__(self) -> None:
-        self._expanders: Dict[str, FamilyExpander] = {}
+        self._declarations = DeclarationIndex()
+        self._factories: list[FamilyExpander] = []
 
     def register(self, platform_family: str, expander: FamilyExpander) -> None:
         if not isinstance(platform_family, str) or not platform_family.strip():
             raise ValueError("platform_family must be a non-empty string")
-        if platform_family in self._expanders:
+        record = Declaration(
+            DeclarationKey("content.capability_bundle_family", platform_family),
+            "capability_bundle_family", "python.content.capability_bundles", len(self._factories),
+        )
+        # Stage the owner array before publishing the ordinal. On a duplicate the
+        # common index stays unchanged and the existing callable remains installed.
+        self._factories.append(expander)
+        try:
+            self._declarations.register(record)
+        except DeclarationError as error:
+            self._factories.pop()
             raise ValueError(
                 f"{REJECTION_DUPLICATE_FAMILY_REGISTRATION}: {platform_family!r}"
-            )
-        self._expanders[platform_family] = expander
+            ) from error
+        except BaseException:
+            self._factories.pop()
+            raise
 
     def registered_families(self) -> Tuple[str, ...]:
-        return tuple(sorted(self._expanders))
+        return tuple(sorted(row.key.local_id for row in self._declarations.records))
 
     def find(self, platform_family: str) -> Optional[FamilyExpander]:
-        return self._expanders.get(platform_family)
+        if not isinstance(platform_family, str):
+            # The previous dict lookup returned a miss for hashable non-string
+            # names and raised TypeError for unhashable inputs. Keep that owner
+            # behavior without broadening common declaration key types.
+            hash(platform_family)
+            return None
+        record = self._declarations.find(DeclarationKey("content.capability_bundle_family", platform_family))
+        return None if record is None else self._factories[record.payload_index]
 
 
 _DEFAULT_REGISTRY = CapabilityBundleFamilyRegistry()

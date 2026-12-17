@@ -80,6 +80,8 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 
 ## 4. Python Layer Layout
 
+- `python/composition/` — stdlib-only JSON/Tasking snapshots, immutable declaration metadata with owner ordinals, exact-reference binding, finite dependency ordering, fixed JSON/Contract overlays, existing-only paths and named identity byte mechanics. Mutable host registries share private keyed mechanics; domain admission, profile selection, cloning and execution policy stay with their owners.
+- `python/runtime_contracts/` — five existing Authority kind/owner/field declarations emit both Authority schemas and the native exact-field/owner table. Semantic validators remain independent; completing their tool ownership migration is a separate responsibility.
 - `python/scenario/` — scenario compilation, environment substrate/projection, force-package/CSG composition, runtime instantiation.
 - `python/simulation/` — backend selection (`facade_batch`), no-RL demos, replay/export helpers.
 - `python/tasking_contracts/` — neutral stdlib-first command/tasking/runtime protocol layer shared across domains.
@@ -96,4 +98,5 @@ there is no architecture-wide registration manifest or implied full-tree CI gate
 - Domain maturity & roadmap: [docs/domains/status_and_roadmap.md](../domains/status_and_roadmap.md)
 - Build, testing & CI lanes: [Testing & CI Guide](../guides/engineering/testing_and_ci.md)
 - Task-to-owner lookup: [Code Navigation](../reference/architecture/code_navigation.md)
+- Composition migration: [completed branch work and remaining TODO](../reference/architecture/composition_migration.md) ([中文](../reference/architecture/composition_migration.zh.md)); implementation status is not whole-migration acceptance.
 - Detailed C++ directory boundaries: [src/README.md](../../src/README.md)

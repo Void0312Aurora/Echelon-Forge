@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Generate and validate the host-neutral simulation composition contract.
 
-This module is the composition executable specification.  It owns schema generation,
-normalization, stable diagnostics, deterministic dependency ordering, and the
-default pre-migration compatibility fixture.  It does not construct runtime
-providers or execute simulation stages.
+This module is the composition executable specification. It owns schema generation,
+normalization, stable diagnostics, domain dependency construction and the default
+pre-migration compatibility fixture. Shared graph analysis owns deterministic
+ordering. This module does not construct runtime providers or execute stages.
 """
 
 from __future__ import annotations
@@ -22,6 +22,12 @@ from typing import Any, Iterable
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if __package__ in (None, ""):
+  sys.path.insert(0, str(REPO_ROOT))
+
+from python.composition.graph import DagReport, DependencyEdge, order_dependencies
+
+
 SCHEMA_VERSION = "echelon_forge.simulation_composition_manifest.v1"
 RESOLVED_SCHEMA_VERSION = "echelon_forge.resolved_simulation_composition.v1"
 COMPOSITION_CONTRACT_VERSION = "1.0.0"
@@ -647,35 +653,30 @@ def _scope_can_supply(provider_scope: str, consumer_scope: str) -> bool:
   return SCOPE_ORDER.index(provider_scope) <= SCOPE_ORDER.index(consumer_scope)
 
 
-def _stable_topological_order(
-  node_ids: Iterable[str], edges: Iterable[tuple[str, str]]
-) -> tuple[list[str], list[str]]:
-  nodes = sorted(set(node_ids), key=lambda value: value.encode("utf-8"))
-  successors = {node: set() for node in nodes}
-  indegree = {node: 0 for node in nodes}
-  for source, target in sorted(set(edges)):
-    if source not in indegree or target not in indegree:
-      continue
-    if target not in successors[source]:
-      successors[source].add(target)
-      indegree[target] += 1
-
-  ready = sorted(
-    (node for node in nodes if indegree[node] == 0), key=lambda value: value.encode("utf-8")
-  )
-  order: list[str] = []
-  while ready:
-    node = ready.pop(0)
-    order.append(node)
-    for successor in sorted(successors[node], key=lambda value: value.encode("utf-8")):
-      indegree[successor] -= 1
-      if indegree[successor] == 0:
-        ready.append(successor)
-        ready.sort(key=lambda value: value.encode("utf-8"))
-  cycle = sorted(
-    (node for node in nodes if indegree[node] > 0), key=lambda value: value.encode("utf-8")
-  )
-  return order, cycle
+def _dependency_issues(report: DagReport, *, provider: bool) -> list[ValidationIssue]:
+  """Present common graph facts using the Runtime owner's diagnostic vocabulary."""
+  path = "$.providers" if provider else "$.system_contributions"
+  issues: list[ValidationIssue] = []
+  for issue in report.issues:
+    if issue.code == "kernel.graph.cycle":
+      code = (
+        "composition.provider_dependency_cycle"
+        if provider else "composition.system_dependency_cycle"
+      )
+      detail = ",".join(report.residual)
+    elif issue.code == "kernel.graph.duplicate_node":
+      code, detail = "composition.duplicate_id", issue.subject
+    elif issue.code == "kernel.graph.unknown_endpoint":
+      code = (
+        "composition.unknown_provider" if provider else "composition.unknown_system_dependency"
+      )
+      detail = issue.subject
+    elif issue.code == "kernel.graph.invalid_node":
+      code, detail = "composition.invalid_identifier", issue.subject
+    else:
+      raise RuntimeError(f"unexpected dependency graph issue: {issue.code}")
+    issues.append(ValidationIssue(code, path, detail))
+  return issues
 
 
 def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
@@ -877,7 +878,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
   provider_ids: list[str] = []
   provider_by_id: dict[str, dict[str, Any]] = {}
   offered_by_provider: dict[str, set[str]] = {}
-  provider_edges: list[tuple[str, str]] = []
+  provider_edges: list[DependencyEdge] = []
   for index, provider in enumerate(providers):
     path = f"$.providers[{index}]"
     if not _required_fields(issues, provider, path, provider_fields):
@@ -1032,7 +1033,7 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
           path,
           f"{provider_scope} provider cannot be retained by {consumer_scope} consumer",
         )
-      provider_edges.append((provider_id, consumer_id))
+      provider_edges.append(DependencyEdge(provider_id, consumer_id))
 
   for provider_id, provider in provider_by_id.items():
     for service in provider["required_services"]:
@@ -1066,9 +1067,9 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
           f"$.providers[{provider_id}].after_provider_ids",
           provider_id,
         )
-        provider_edges.append((dependency, provider_id))
+        provider_edges.append(DependencyEdge(dependency, provider_id))
       else:
-        provider_edges.append((dependency, provider_id))
+        provider_edges.append(DependencyEdge(dependency, provider_id))
     for conflict in provider["conflicts"]:
       if conflict in provider_set:
         _issue(
@@ -1096,16 +1097,16 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
           service,
         )
 
-  _, provider_cycle = _stable_topological_order(provider_set, provider_edges)
-  if provider_cycle:
+  provider_graph = order_dependencies(provider_set, provider_edges)
+  if provider_graph.residual:
     _issue(
       issues,
       "composition.provider_dependency_cycle",
       "$.providers",
-      ",".join(provider_cycle),
+      ",".join(provider_graph.residual),
     )
 
-  system_edges: list[tuple[str, str]] = []
+  system_edges: list[DependencyEdge] = []
   for system_id, system in system_by_id.items():
     for dependency in system["after"]:
       if dependency not in system_set:
@@ -1122,9 +1123,9 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
           f"$.system_contributions[{system_id}].after",
           system_id,
         )
-        system_edges.append((dependency, system_id))
+        system_edges.append(DependencyEdge(dependency, system_id))
       else:
-        system_edges.append((dependency, system_id))
+        system_edges.append(DependencyEdge(dependency, system_id))
     for successor in system["before"]:
       if successor not in system_set:
         _issue(
@@ -1140,9 +1141,9 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
           f"$.system_contributions[{system_id}].before",
           system_id,
         )
-        system_edges.append((system_id, successor))
+        system_edges.append(DependencyEdge(system_id, successor))
       else:
-        system_edges.append((system_id, successor))
+        system_edges.append(DependencyEdge(system_id, successor))
     for conflict in system["conflicts"]:
       if conflict in system_set:
         _issue(
@@ -1151,13 +1152,13 @@ def _validate_manifest_impl(manifest: Any) -> list[ValidationIssue]:
           f"$.system_contributions[{system_id}].conflicts",
           conflict,
         )
-  _, system_cycle = _stable_topological_order(system_set, system_edges)
-  if system_cycle:
+  system_graph = order_dependencies(system_set, system_edges)
+  if system_graph.residual:
     _issue(
       issues,
       "composition.system_dependency_cycle",
       "$.system_contributions",
-      ",".join(system_cycle),
+      ",".join(system_graph.residual),
     )
 
   backend_fields = {"backend_profile_id", "provider_id", "required_capabilities"}
@@ -1281,48 +1282,39 @@ def resolve_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     raise ContractError(issues)
   normalized = normalize_manifest(manifest)
   provider_ids = [row["provider_id"] for row in normalized["providers"]]
-  provider_edges: list[tuple[str, str]] = []
+  provider_edges: list[DependencyEdge] = []
   for binding in normalized["service_bindings"]:
     if binding["consumer_kind"] == "provider" and binding["provider_id"] != binding["consumer_id"]:
-      provider_edges.append((binding["provider_id"], binding["consumer_id"]))
+      provider_edges.append(DependencyEdge(binding["provider_id"], binding["consumer_id"]))
   for provider in normalized["providers"]:
     provider_edges.extend(
-      (dependency, provider["provider_id"]) for dependency in provider["after_provider_ids"]
+      DependencyEdge(dependency, provider["provider_id"])
+      for dependency in provider["after_provider_ids"]
     )
-  provider_order, provider_cycle = _stable_topological_order(provider_ids, provider_edges)
-  if provider_cycle:
-    raise ContractError(
-      [
-        ValidationIssue(
-          "composition.provider_dependency_cycle", "$.providers", ",".join(provider_cycle)
-        )
-      ]
-    )
+  provider_graph = order_dependencies(provider_ids, provider_edges)
+  if not provider_graph.valid:
+    raise ContractError(_dependency_issues(provider_graph, provider=True))
 
   system_ids = [row["contribution_id"] for row in normalized["system_contributions"]]
-  system_edges: list[tuple[str, str]] = []
+  system_edges: list[DependencyEdge] = []
   for system in normalized["system_contributions"]:
-    system_edges.extend((dependency, system["contribution_id"]) for dependency in system["after"])
-    system_edges.extend((system["contribution_id"], successor) for successor in system["before"])
-  system_order, system_cycle = _stable_topological_order(system_ids, system_edges)
-  if system_cycle:
-    raise ContractError(
-      [
-        ValidationIssue(
-          "composition.system_dependency_cycle",
-          "$.system_contributions",
-          ",".join(system_cycle),
-        )
-      ]
+    system_edges.extend(
+      DependencyEdge(dependency, system["contribution_id"]) for dependency in system["after"]
     )
+    system_edges.extend(
+      DependencyEdge(system["contribution_id"], successor) for successor in system["before"]
+    )
+  system_graph = order_dependencies(system_ids, system_edges)
+  if not system_graph.valid:
+    raise ContractError(_dependency_issues(system_graph, provider=False))
 
   requested_hash = canonical_sha256(normalized)
   resolved_payload = {
     "schema_version": RESOLVED_SCHEMA_VERSION,
     "resolver_contract_version": RESOLVER_CONTRACT_VERSION,
     "requested_manifest_sha256": requested_hash,
-    "provider_construction_order": provider_order,
-    "system_registration_order": system_order,
+    "provider_construction_order": list(provider_graph.order),
+    "system_registration_order": list(system_graph.order),
     "manifest": normalized,
   }
   return {

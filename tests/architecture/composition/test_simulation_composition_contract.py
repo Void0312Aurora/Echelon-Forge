@@ -10,6 +10,8 @@ import shutil
 import pytest
 
 from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
+from python.composition.diagnostics import Diagnostic
+from python.composition.graph import DagReport
 from tools.maintenance import simulation_composition_contract as contract
 
 
@@ -417,3 +419,104 @@ def test_backend_request_is_bound_to_the_semantic_backend_service() -> None:
   )
   assert contract.BACKEND_SERVICE_KEY in provider["offered_services"]
   assert "CudaResidentBackend" not in REQUESTED.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("dependency_kind", ["provider_after", "binding_provider", "system_after", "system_before"])
+def test_unknown_dependencies_keep_owner_errors_before_common_graph_analysis(monkeypatch, dependency_kind: str) -> None:
+  requested = _read_json(REQUESTED)
+  missing = "unknown.dependency"
+  if dependency_kind == "provider_after":
+    row = requested["providers"][0]
+    row["after_provider_ids"] = [missing]
+    expected = contract.ValidationIssue("composition.unknown_provider", f"$.providers[{row['provider_id']}].after_provider_ids", missing)
+  elif dependency_kind == "binding_provider":
+    requested["service_bindings"][0]["provider_id"] = missing
+    expected = contract.ValidationIssue("composition.unknown_provider", "$.service_bindings[0].provider_id", missing)
+  else:
+    row = requested["system_contributions"][0]
+    field = "after" if dependency_kind == "system_after" else "before"
+    row[field] = [missing]
+    expected = contract.ValidationIssue("composition.unknown_system_dependency", f"$.system_contributions[{row['contribution_id']}].{field}", missing)
+
+  analyze = contract.order_dependencies
+  calls = []
+
+  def only_declared_endpoints(nodes, edges):
+    nodes, edges = tuple(nodes), tuple(edges)
+    assert missing not in nodes
+    assert all(edge.prerequisite in nodes and edge.dependent in nodes for edge in edges)
+    calls.append(nodes)
+    return analyze(nodes, edges)
+
+  monkeypatch.setattr(contract, "order_dependencies", only_declared_endpoints)
+  issues = contract.validate_manifest(requested)
+  assert expected in issues
+  assert all(issue.code.startswith("composition.") for issue in issues)
+  assert len(calls) == 2
+  with pytest.raises(contract.ContractError) as raised:
+    contract.resolve_manifest(requested)
+  assert expected in raised.value.issues
+  # Invalid input reaches validation analysis only, never resolved-order emission.
+  assert len(calls) == 4
+
+
+def test_repeated_runtime_edges_from_distinct_owner_fields_keep_valid_orders() -> None:
+  requested = _read_json(REQUESTED)
+  expected = contract.resolve_manifest(requested)
+  binding = next(row for row in requested["service_bindings"] if row["consumer_kind"] == "provider")
+  provider = next(row for row in requested["providers"] if row["provider_id"] == binding["consumer_id"])
+  provider["after_provider_ids"] = sorted(set(provider["after_provider_ids"]) | {binding["provider_id"]})
+  system = next(row for row in requested["system_contributions"] if row["after"])
+  dependency = next(row for row in requested["system_contributions"] if row["contribution_id"] == system["after"][0])
+  dependency["before"] = sorted(set(dependency["before"]) | {system["contribution_id"]})
+  assert contract.validate_manifest(requested) == []
+  actual = contract.resolve_manifest(requested)
+  assert actual["provider_construction_order"] == expected["provider_construction_order"]
+  assert actual["system_registration_order"] == expected["system_registration_order"]
+
+
+def test_runtime_cycle_diagnostic_retains_downstream_blocked_nodes() -> None:
+  requested = _read_json(REQUESTED)
+  for row in requested["system_contributions"]:
+    row["after"], row["before"] = [], []
+  root, left, right, tail = requested["system_contributions"][:4]
+  left["after"] = [root["contribution_id"], right["contribution_id"]]
+  right["after"] = [left["contribution_id"]]
+  tail["after"] = [right["contribution_id"]]
+  residual = sorted(row["contribution_id"] for row in (left, right, tail))
+  expected = contract.ValidationIssue("composition.system_dependency_cycle", "$.system_contributions", ",".join(residual))
+  assert contract.validate_manifest(requested) == [expected]
+  with pytest.raises(contract.ContractError) as raised:
+    contract.resolve_manifest(requested)
+  assert raised.value.issues == (expected,)
+
+
+@pytest.mark.parametrize("provider", [True, False])
+@pytest.mark.parametrize(("common_code", "owner_code"), [
+  ("kernel.graph.duplicate_node", "composition.duplicate_id"),
+  ("kernel.graph.unknown_endpoint", None),
+  ("kernel.graph.invalid_node", "composition.invalid_identifier"),
+])
+def test_invalid_common_report_is_never_emitted_as_a_usable_runtime_order(monkeypatch, provider, common_code, owner_code) -> None:
+  requested = _read_json(REQUESTED)
+  target_ids = {row["provider_id"] for row in requested["providers"]} if provider else {
+    row["contribution_id"] for row in requested["system_contributions"]
+  }
+  analyze = contract.order_dependencies
+
+  def invalidate_resolved_analysis(nodes, edges):
+    report = analyze(nodes, edges)
+    if isinstance(nodes, list) and set(nodes) == target_ids:
+      assert report.valid and not report.residual
+      return DagReport(report.order, (), (Diagnostic(common_code, "$.nodes[0]", "graph.subject", "graph issue"),))
+    return report
+
+  monkeypatch.setattr(contract, "order_dependencies", invalidate_resolved_analysis)
+  assert contract.validate_manifest(requested) == []
+  with pytest.raises(contract.ContractError) as raised:
+    contract.resolve_manifest(requested)
+  if owner_code is None:
+    owner_code = "composition.unknown_provider" if provider else "composition.unknown_system_dependency"
+  assert raised.value.issues == (contract.ValidationIssue(
+    owner_code, "$.providers" if provider else "$.system_contributions", "graph.subject",
+  ),)

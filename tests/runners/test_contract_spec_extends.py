@@ -101,3 +101,34 @@ def test_load_spec_allows_four_extends_but_rejects_a_fifth(tmp_path: Path) -> No
 
   with pytest.raises(ValueError, match="maximum extends depth"):
     common._load_spec(str(tmp_path / "spec_5.json"))
+
+
+def test_materialize_scenario_patch_keeps_base_bytes_and_order(tmp_path: Path, monkeypatch) -> None:
+  base = tmp_path / "scenario.json"
+  _write_json(base, {"first": 1, "nested": {"x": True, "y": [1, 2]}, "tail": False})
+  original = base.read_bytes()
+  monkeypatch.setattr(common, "resolve_repo_path", lambda name: str(tmp_path / name))
+  written = []
+  monkeypatch.setattr(common, "_write_inline_scenario", lambda value: written.append(value) or "materialized.json")
+  assert common._materialize_scenario_path({"scenario_base": "scenario.json", "scenario_patch": {"nested": {"x": 1.0, "y": [9]}, "new": None}}) == ("materialized.json", True)
+  assert list(written[0]) == ["first", "nested", "tail", "new"]
+  assert written[0] == {"first": 1, "nested": {"x": 1.0, "y": [9]}, "tail": False, "new": None}
+  assert type(written[0]["nested"]["x"]) is float
+  assert base.read_bytes() == original
+
+
+def test_kernel_case_scan_uses_real_contract_overlay_before_dispatch(monkeypatch) -> None:
+  from python.testing.contracts.unit import kernel
+
+  dispatched = []
+  monkeypatch.setattr(kernel, "_run_kernel_flight_contract", lambda case: dispatched.append(case) or (True, "done", {}))
+  spec = {"check_kind": "kernel_flight_parameter_scan", "nested": {"keep": True, "replace": [1, 2]}, "tail": False,
+          "cases": [{"name": "first", "spec": {"nested": {"replace": [9]}, "new": 1.0}},
+                    {"name": "second", "overrides": {"nested": None}}]}
+  assert kernel._check_kernel_flight_parameter_scan(spec) == (True, "kernel flight parameter scan passed for 2 case(s)")
+  assert dispatched == [
+    {"check_kind": "kernel_flight_regression", "nested": {"keep": True, "replace": [9]}, "tail": False, "new": 1.0},
+    {"check_kind": "kernel_flight_regression", "nested": None, "tail": False},
+  ]
+  assert list(dispatched[0]) == ["check_kind", "nested", "tail", "new"]
+  assert spec["nested"]["replace"] == [1, 2]

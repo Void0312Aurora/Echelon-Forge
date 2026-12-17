@@ -1,0 +1,280 @@
+# Composition Migration Status and TODO
+
+Language: English canonical | [简体中文](composition_migration.zh.md)
+
+Document kind: `reference`
+Lifecycle: `maintained`
+Canonical: `docs/reference/architecture/composition_migration.md`
+Owner: `architecture/composition`
+
+## Purpose and authority
+
+This is the maintained handoff and actionable TODO for the composition migration
+in [#558](https://github.com/Void0312Aurora/Echelon-Forge/issues/558), not a new
+architecture decision, exception ledger, release checklist framework, or claim of
+completed migration. Update the checkboxes, owning code routes and verification
+boundary when a slice actually closes; Git history preserves earlier status.
+
+The [accepted scope freeze](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7704666608)
+and [K3 acceptance / K4 execution decision](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7737812420)
+remain controlling. All 132 responsibility families, 260 question resolutions,
+56 retained-mechanics dispositions and the supplemental persisted-reader duties
+remain in scope. K0–K3 are not reopened. Keep #558 open until its actual migration
+acceptance; a pushed branch or passing focused suite is not that acceptance.
+
+**Checkpoint: 2026-12-16.** The four completed implementation slices below are
+present on this branch above integrated main
+`96a252556e6db67901a4f6d8064106a18ee96bef`. They are not represented as merged
+mainline work or whole-K4 acceptance. The remaining **18 work units** are a
+reviewable planning split: **16 implementation/consumer units and two closure
+units**. They are not a mandated number of commits or PRs. Combine adjacent units
+when that keeps a caller/retirement cutover atomic; do not drop their obligations.
+
+## Completed on this branch
+
+- [x] **Shared value snapshots and metadata traversal.** One private walk behind
+  the existing JSON and Tasking container policies in
+  [values.py](../../../python/composition/values.py); actual Experiment, Content,
+  Mechanism, Force/CSG and Tasking callers migrated. The former JSON-value module,
+  duplicate Tasking traversal and incidental exports were retired. Opaque leaves,
+  key coercion/collision order, tuple adaptation and owner admission remain distinct.
+- [x] **Declaration/index/reference and dependency mechanics.**
+  [Declarations](../../../python/composition/declarations.py),
+  [references](../../../python/composition/references.py) and
+  [graphs](../../../python/composition/graph.py) have independently exercised
+  native/Python intersection tests. Content family registration, existing mutable
+  registry key operations and Runtime authoring ordering use the shared mechanics.
+  Landing a binder is not normal Experiment or Scenario consumer adoption.
+- [x] **Fixed overlays and existing-only paths.**
+  [Overlay](../../../python/composition/overlay.py) and
+  [path](../../../python/composition/paths.py) consumers migrated, including Contract
+  extends/case patches, Experiment composition, Scenario generation and platform
+  paths. JSON copies and dict/deepcopy copies retain separate policies. Scenario
+  prefab append/occurrence behavior is not replaced by recursive overlay merging.
+- [x] **Named v2 identity and Authority declaration/native admission.**
+  [Python identity](../../../python/composition/identity.py) serves real Authority
+  and Experiment callers without duplicate generic encoders.
+  [Authority declarations](../../../python/runtime_contracts/authority_specifications.py)
+  emit both schemas and the actual native owner/field table, including the existing
+  fifth execution-plan selector. The optional
+  [native integer writer](../../../native/kernel/src/identity.cpp) is used in
+  actual Authority byte comparison with UTF-16 key order, recursive safe integers
+  and pre-DOM decoded-duplicate screening. Core/optional-JSON include negatives,
+  standalone probes, mandatory independent Node CI selection and owner docs moved
+  together. This is not complete Python semantic-owner relocation or Cordis retirement.
+
+## Invariants that every remaining slice preserves
+
+- Keep domain admission, immutable metadata, opaque owner payloads and execution
+  authority separate. Do not add a generic service/event host or new domain behavior.
+- Full Python v2 is Unicode-scalar/no-NFC/UTF-16 with safe-number admission;
+  Experiment retains float-free validation and its own framing/errors. Native
+  Authority is an integer-token subset, not a full binary64 renderer.
+- InputLock and receipt-file code-point/finite-Python encoding, Force ASCII-escaped
+  encoding, direct Runtime v1 ASCII/int64/nofloat and outer closed-plan sorted-UTF8
+  identities remain distinct. Do not silently reseal persisted artifacts.
+- A meaningful independent admission check or test oracle is not a duplicate to
+  remove. Conversely, a retained domain wrapper does not justify a second generic
+  walker/index/encoder. Move callers, exports, generated artifacts, packaging, CI
+  and living documentation with each retirement.
+- No new authority, trust, plugin, reader population or normal Force/CSG execution
+  follows from structural compatibility or helper reuse. Concrete scope conflicts
+  return for a scoped maintainer decision, not an implicit exception.
+
+## Remaining implementation and consumer TODO — 16 units
+
+### Runtime contracts and producer
+
+- [ ] **Runtime Python semantic-contract ownership** — **next unit**.
+  Move the importable manifest/request/catalog-lock/profile/closed-plan/evidence/
+  Authority owners out of
+  [maintenance tools](../../../tools/maintenance/README.md) into the appropriate
+  Runtime Python contract owner; keep CLI I/O in tools. Consolidate matching field,
+  shape and diagnostic mechanics without merging independent semantic validators.
+  Done when real imports/callers, schemas/generation, native joins, package exports
+  and docs use the new owner, and superseded generic bodies are removed.
+- [ ] **InputLock, RunReceipt and remaining named encoding profiles.**
+  Preserve the [binding reader](../../../python/rl/runtime/resolved_input_lock_binding.py)'s
+  actual supported roles while separating Experiment document ownership from
+  Runtime receipt ownership. Consolidate matching code-point/finite encoders and
+  receipt field declarations; do not replace receipt-file serialization with v2
+  payload hashing. Done requires exact old file/digest facts, joined/unjoined lock,
+  artifact/completion/corruption/world-association negatives and installed readback.
+- [ ] **Engine-owned registration metadata.**
+  Extract the component/system declaration rows from the actual
+  [registrar](../../../src/core/engine/system_contribution_registry.cpp) into one
+  engine-owned declaration source usable by native registration and the producer.
+  Remove duplicate producer membership tables; preserve real functions, topology,
+  order and domain owner mapping. Done requires actual registry observation and
+  default/reference artifact equivalence, not only matching counts.
+- [ ] **Neutral stdlib Runtime producer and explicit CLI.**
+  Depends on the contract/metadata cutovers above. Transfer descriptor resolution,
+  raw pins, provenance, scalar overlays, lowering, six-input plan joins, generation
+  and filesystem/native handoff from the
+  [current producer](../../../packages/cordis-runtime/src/producer.mjs).
+  Preserve the first seven retained outputs byte/logically as selected; revise
+  the last three producer-specific contracts explicitly with real Python source/
+  interpreter provenance and `dependency_lock: null`, not invented npm facts.
+  Done includes real CLI execution, malformed-pin/overlay/join/cleanup negatives.
+- [ ] **Complete production Cordis retirement.**
+  Follows the replacement producer. Migrate root and glob-subpath SDK consumers,
+  CLI, npm dependency/lock, raw-pin graph, generated headers, native handoff,
+  CMake/CTest names, package rules, CI and EN/ZH docs, then remove the
+  [production package](../../../packages/cordis-runtime/README.md) and redundant
+  producer. Keep useful dependency-free JS verification in the test domain only.
+  Retire obsolete legacy-authority production adaptation after its real callers
+  move, while retaining meaningful qualification and negative fixtures.
+
+### Normal consumers and adjacent mechanics
+
+- [ ] **Experiment matrix normal consumer — first K5 endpoint.**
+  Both [Air](../../../python/experiment/air_combat_matrix.py) and
+  [cooperative](../../../python/experiment/cooperative_flight_matrix.py) generator
+  check/write/manifest actions must resolve shared-bound owner snapshots and use
+  the same declaration index, explicit binder and selected overlay. Retire the
+  [three private registry maps](../../../python/experiment/definition.py) and
+  duplicate binding bodies. Done requires all generated training bytes/types,
+  stale/negative controls, mutation/order/config checks and normal training readback.
+  The two matrices count as **one**, not two, normal endpoints.
+- [ ] **Scenario prefab normal consumer — second K5 endpoint.**
+  Migrate meaningful source/entity/reference/occurrence bookkeeping in the
+  [compiler](../../../python/scenario/compiler/merge.py), not just its hashes.
+  Preserve lexical paths, read/validation per occurrence, append order, repeated
+  instances, blank-name exemption, compiler phases and freshness. Done requires
+  the real airport prefab through ScenarioCompiler to facade/setup, plus missing,
+  malformed, duplicate, repeated-include and mtime/semantic-freshness cases.
+- [ ] **Experiment adjacent structural mechanisms.**
+  Close the remaining selected branch/trace/projection/stage structure and
+  type-exact comparison duties under [Experiment](../../../python/experiment/),
+  including matched Git revision mechanics. Keep lineage/state transitions,
+  kind-specific framing, owner error handling and meaningful independent checks.
+  Done requires actual callers and trace/session/report/replay/export regressions,
+  not an alias-to-alias equality test or a new execution registry.
+- [ ] **Mechanism / Force / CSG generic index, reference and cycle mechanics.**
+  Migrate matching mechanisms in [ports](../../../python/mechanisms/ports.py) and
+  [Force packages](../../../python/scenario/force_package.py). Shared selected-edge
+  DFS/cycle facts must preserve root-reachable logical analysis and scoped
+  occurrences; do not treat Kahn residuals as SCCs or deduplicate repeated children.
+  Keep typed port legality, independent native admission, weak issuing receipts,
+  seals and qualification-only boundaries. Done includes physical/native parity,
+  independent negatives and exact artifacts, without production activation.
+- [ ] **World/content metadata and native content preflight.**
+  Finish the selected Catalog, Manifest, reference/provenance/projection,
+  blueprint/capability/loadout and native hardpoint immutable-preflight mechanics
+  under [content](../../../python/content/) and
+  [Environment substrate](../../../python/scenario/environment_substrate/).
+  Preserve each owner's first/last/equal-coalescing rules, physical constraints,
+  false/zero/held values, rich attributes and seals. Two K5 demos do not close
+  these separate families. Done includes complete affected suites and actual
+  installed resource/database consumers.
+- [ ] **Environment finite profile and versioned generator transition.**
+  Apply the selected finite-only encoding and explicit version transition in the
+  [generator](../../../python/scenario/environment_substrate/generator.py).
+  Inventory persisted populations first. Compare full-request seed, six-decimal
+  geometry, manifest, provenance, projection and lock effects, even on finite
+  inputs. Retain historical v1 bytes/provenance; no unchanged-version reseal or
+  indefinite old producer. Done includes explicit old/new version and fixture facts.
+- [ ] **Policy v1 reader support termination.**
+  Resolve known consumers, adapter/alias exports and support documentation in the
+  [registry](../../../python/tasking_contracts/common/decision_registry.py) and
+  accepted [Policy decision](../../decisions/policy_observation_action_contract_adr.md)
+  with its Chinese companion. Remove the obsolete reader after that cutover;
+  preserve the current domain registry and runtime behavior. Unknown external
+  users are not a permanent compatibility obligation.
+
+### Arnis retirement and bounded persisted-reader cutovers
+
+- [ ] **Arnis production toolchain retirement.**
+  Remove [bootstrap/build/pins/patch/export/CLI and full importer duties](../../../tools/environment/arnis/README.md)
+  after real consumers move. Retain historical input bytes, source rights,
+  attribution and required evidence. No new Arnis inputs or broader integration.
+  Generator removal and the three owner-specific reader cutovers below are
+  separate obligations; they may share a commit only with both sets of proof.
+- [ ] **Native Environment frozen-resource reader.**
+  Move the exact named frozen population to an Environment-owned decoded-data or
+  fixed-resource entry, then retire the obsolete bundle-schema decoder. Preserve
+  native interpolation, terrain, LOS, vectors/overlay, failure candidate and atomic
+  state behavior. Done requires exact original bytes/hash/provenance plus actual
+  native parity and independent admission/lineage/checksum negatives.
+- [ ] **Ground frozen-resource reader and independent oracle.**
+  Move the exact supported fixture maps, native probe/env bounds, proxy and
+  curriculum readback to the Ground-owned frozen-data entry. Preserve the original
+  raster/overlay and independently authored expected values, quarantine and
+  diagnostic-only restrictions. Do not replace the oracle with production-helper
+  equality or imply a new maintained Ground runtime capability.
+- [ ] **Viz frozen-scene reader.**
+  Migrate the actual Chicago normal profile to its selected fixed scene snapshot,
+  removing runtime dependence on the retiring tools decoder. Done includes full
+  geometry/profile/transport parity, held/source bindings and atomic replacement;
+  retain display-only/no-release semantics. This does not approve a general World
+  format or move source truth into presentation.
+
+## Remaining closure TODO — 2 units
+
+- [ ] **Full-tree retirement, packaging and persisted support closure — K6.**
+  After the relevant implementation cutovers, reconcile every original family and
+  supplemental population against actual callers, dynamic/serialized references,
+  includes/imports, lazy exports/`__all__`, generated pins, CMake/install rules,
+  workflow/test selectors and EN/ZH docs. Remove obsolete transitional bodies.
+  Build and inspect actual wheel **and sdist**, consume them outside the checkout,
+  verify supported resources and absence of retired modules/dependencies/SDKs.
+  The existing full-sdist redistribution limitation stays open until resolved;
+  a successful wheel is not source-distribution closure. No numerical deletion quota.
+- [ ] **Integrated regression, costs and migration acceptance — K7.**
+  Review the final implementation revision, both static/shared native hosts,
+  fresh standalone core/JSON consumers, both normal K5 endpoints, independent
+  language/profile evidence, installed consumers and full affected regressions.
+  Compare equivalent outputs before timing; capture source/toolchain/flags,
+  cold/warm/cache/concurrency conditions, memory, native init/fork/teardown,
+  process/import, build time and binary size. Use explicit warmup and at least
+  five independent warm runs with median/range. Assess the disclosed 12–14%
+  initialization/fork cost increase rather than assuming acceptance. Report
+  failures, skips and unexecuted checks; obtain actual migration acceptance.
+
+## Execution order and per-unit done rule
+
+Start with **Runtime Python semantic-contract ownership**, then close the named
+InputLock/RunReceipt profiles and engine metadata needed by the neutral producer.
+Transfer all producer duties before Cordis production removal. Experiment and
+Scenario are separate normal-consumer units over the already landed common layer.
+The World/Environment/reader units retain their own owner dependencies; they are
+not automatically postponed until every producer task finishes. K6 and K7 close
+the completed implementation, not replace implementation evidence.
+
+For each checkbox, review the real consumer and retired body together, keep every
+applicable persisted contract or approved version transition explicit, and run the
+complete affected owner selection plus independent negatives. Compare complete
+before/after test node identities/outcomes and artifact bytes, not only pass counts.
+Update this document and its companion only with observed completion. These are
+execution criteria from the existing scope, not new architecture approval gates.
+
+## Verification checkpoint and open baseline debt
+
+The following are **recorded local results for the fourth-slice source**, not new
+CI results for the pushed documentation commit or proof of full K4 completion.
+Prior disposable builds/environments were cleaned after their evidence was retained.
+Rebuild the required artifacts for future native execution; use the
+[maintained testing guide](../../guides/engineering/testing_and_ci.md).
+
+| Recorded surface | Observed result / limitation |
+| --- | --- |
+| Windows/MSVC and WSL/GCC separate source probes plus mandatory builtin-only Node | 418 composition tests passed on each platform, no skips in those explicit selections. |
+| Independent binary64 oracle | 24,293 distinct bits: 12,763 admitted exact bytes, 11,525 finite unsafe-integral rejections, five nonfinite rejections, zero mismatch. Finite evidence, not all-binary64 proof. |
+| Five Authority kinds plus actual default/reference plan schemas | 69 passed; schema shape remains weaker than owner semantic/digest validation. |
+| Native Authority and standalone Kernel | Authority 25 cases / 713 assertions on Windows and GCC; GCC core 50 cases and JSON/identity 18 cases. Native encoding remains the integer subset. |
+| Actual artifacts and profiles | 57 retained/generated byte facts identical; archived-source public Authority and Experiment encoding comparisons each covered 1,526 inputs with zero observed difference. |
+| Wider owner selection | Before: 2,340 nodes, 2,291 passed / 25 skipped / 14 failed / 10 errors. After: 2,531 nodes, 2,481 passed / 26 skipped / 14 failed / 10 errors. All 2,340 original node identities/outcomes retained; no introduced failure. |
+| Missing prerequisites in that wider run | Six coverage failures and ten missing native fault-probe errors passed separate focused reruns after actual prerequisites were supplied: 16 passed before and 16 after. The original complete XML remains red; these are not rewritten full-suite totals. |
+| Remaining baseline failures | Eight unchanged nodes: two air launch-acceptance expectations, one approach/phase expectation and five old `air_adapter.ef_py` mock assumptions. Track separately from migration completion; no production workaround or weakened test was added. |
+| Build/governance | 153 passed, seven explicitly opt-in pinned-fmt-source qualifications skipped; include-direction gate 19 passed and dependency-policy findings empty. |
+| Packaging | Actual facade-only Windows wheel built and installed; outside-checkout isolated contract and native-facade consumption passed. This does not satisfy the still-open full-sdist obligation. |
+
+The native UTF-8-order helper testcase was deliberately replaced by the approved
+UTF-16 integer-profile expectation; this is not described as every old native
+expectation remaining unchanged. Original lexical BOM/fraction/exponent/negative-
+zero screening keeps its first-error precedence; structural-preflight diagnostic
+detail can differ while the owning error category is retained.
+
+Local raw logs, machine paths, recovery scripts and archive copies are not source
+deliverables. Keep exact execution evidence and its provenance with the existing
+issue/PR review process when it is submitted, separate from this living TODO.

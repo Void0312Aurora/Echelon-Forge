@@ -6,6 +6,12 @@ import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable
 
+from python.composition.paths import (
+    ExistingPathError,
+    lookup_dict_list_path,
+    replace_dict_list_path,
+)
+
 from .clone import _clone_scenario_value
 from .generation_request import (
     ScenarioGenerationRequest,
@@ -81,50 +87,6 @@ def _stable_rng_seed(*parts: Any) -> int:
             digest.update(str(part).encode("utf-8"))
         digest.update(b"\x00")
     return int.from_bytes(digest.digest()[:8], "big", signed=False)
-
-
-def _resolve_path_value(root: Any, path: tuple[str | int, ...]) -> Any:
-    current = root
-    for component in path:
-        if isinstance(component, int):
-            if not isinstance(current, list) or component < 0 or component >= len(current):
-                raise KeyError(f"path {_path_to_text(path)!r} does not exist")
-            current = current[component]
-            continue
-        if not isinstance(current, dict) or component not in current:
-            raise KeyError(f"path {_path_to_text(path)!r} does not exist")
-        current = current[component]
-    return current
-
-
-def _assign_existing_path_value(
-    root: Any,
-    path: tuple[str | int, ...],
-    value: Any,
-) -> None:
-    if not path:
-        raise ValueError("target_path must not be empty")
-
-    parent = root
-    for component in path[:-1]:
-        if isinstance(component, int):
-            if not isinstance(parent, list) or component < 0 or component >= len(parent):
-                raise KeyError(f"path {_path_to_text(path)!r} does not exist")
-            parent = parent[component]
-            continue
-        if not isinstance(parent, dict) or component not in parent:
-            raise KeyError(f"path {_path_to_text(path)!r} does not exist")
-        parent = parent[component]
-
-    final_component = path[-1]
-    if isinstance(final_component, int):
-        if not isinstance(parent, list) or final_component < 0 or final_component >= len(parent):
-            raise KeyError(f"path {_path_to_text(path)!r} does not exist")
-        parent[final_component] = value
-        return
-    if not isinstance(parent, dict) or final_component not in parent:
-        raise KeyError(f"path {_path_to_text(path)!r} does not exist")
-    parent[final_component] = value
 
 
 def _ensure_list_container(root: dict[str, Any], path: tuple[str, ...]) -> list[Any]:
@@ -721,19 +683,23 @@ def build_scenario_generation_runtime_artifact(
 
     applied_variations: list[ScenarioAppliedVariation] = []
     for spec in normalized_variations:
+        try:
+            existing_value = lookup_dict_list_path(generated_scenario_data, spec.target_path)
+        except ExistingPathError:
+            raise KeyError(f"path {spec.target_path_text!r} does not exist") from None
         baseline_value = _clone_scenario_value(
-            _resolve_path_value(generated_scenario_data, spec.target_path)
+            existing_value
         )
         applied_value = _resolve_generated_value(
             spec,
             request=request,
             baseline_digest_sha256=baseline_digest_sha256,
         )
-        _assign_existing_path_value(
-            generated_scenario_data,
-            spec.target_path,
-            _clone_scenario_value(applied_value),
-        )
+        replacement = _clone_scenario_value(applied_value)
+        try:
+            replace_dict_list_path(generated_scenario_data, spec.target_path, replacement)
+        except ExistingPathError:
+            raise KeyError(f"path {spec.target_path_text!r} does not exist") from None
         applied_variations.append(
             ScenarioAppliedVariation(
                 spec=spec,

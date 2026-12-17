@@ -2,8 +2,51 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <utility>
 
 namespace echelon_forge::kernel {
+namespace {
+
+[[nodiscard]] bool next_scalar(std::string_view value, std::size_t &index,
+                               std::uint32_t &scalar) noexcept {
+    const auto first = static_cast<unsigned char>(value[index++]);
+    if (first < 0x80) {
+        scalar = first;
+        return true;
+    }
+
+    std::size_t continuation_count = 0;
+    std::uint32_t minimum = 0;
+    if (first >= 0xc2 && first <= 0xdf) {
+        scalar = first & 0x1fU;
+        continuation_count = 1;
+        minimum = 0x80;
+    } else if (first >= 0xe0 && first <= 0xef) {
+        scalar = first & 0x0fU;
+        continuation_count = 2;
+        minimum = 0x800;
+    } else if (first >= 0xf0 && first <= 0xf4) {
+        scalar = first & 0x07U;
+        continuation_count = 3;
+        minimum = 0x10000;
+    } else {
+        return false;
+    }
+    if (value.size() - index < continuation_count) {
+        return false;
+    }
+    for (std::size_t offset = 0; offset < continuation_count; ++offset) {
+        const auto continuation = static_cast<unsigned char>(value[index++]);
+        if ((continuation & 0xc0U) != 0x80U) {
+            return false;
+        }
+        scalar = (scalar << 6U) | (continuation & 0x3fU);
+    }
+    return scalar >= minimum && scalar <= 0x10ffffU && !(scalar >= 0xd800U && scalar <= 0xdfffU);
+}
+
+} // namespace
 
 bool Utf8Less::operator()(std::string_view lhs, std::string_view rhs) const noexcept {
     return std::lexicographical_compare(
@@ -17,54 +60,32 @@ bool valid_utf8_name(std::string_view value) noexcept {
         return false;
     }
     for (std::size_t index = 0; index < value.size();) {
-        const auto first = static_cast<unsigned char>(value[index]);
-        if (first == 0) {
+        std::uint32_t scalar = 0;
+        if (!next_scalar(value, index, scalar) || scalar == 0) {
             return false;
         }
-        if (first < 0x80) {
-            ++index;
-            continue;
-        }
-
-        std::size_t continuation_count = 0;
-        unsigned char second_min = 0x80;
-        unsigned char second_max = 0xbf;
-        if (first >= 0xc2 && first <= 0xdf) {
-            continuation_count = 1;
-        } else if (first >= 0xe0 && first <= 0xef) {
-            continuation_count = 2;
-            if (first == 0xe0) {
-                second_min = 0xa0; // No overlong three-byte sequences.
-            } else if (first == 0xed) {
-                second_max = 0x9f; // No UTF-16 surrogate scalar values.
-            }
-        } else if (first >= 0xf0 && first <= 0xf4) {
-            continuation_count = 3;
-            if (first == 0xf0) {
-                second_min = 0x90; // No overlong four-byte sequences.
-            } else if (first == 0xf4) {
-                second_max = 0x8f; // At most U+10FFFF.
-            }
-        } else {
-            return false;
-        }
-
-        if (value.size() - index - 1 < continuation_count) {
-            return false;
-        }
-        const auto second = static_cast<unsigned char>(value[index + 1]);
-        if (second < second_min || second > second_max) {
-            return false;
-        }
-        for (std::size_t offset = 2; offset <= continuation_count; ++offset) {
-            const auto next = static_cast<unsigned char>(value[index + offset]);
-            if (next < 0x80 || next > 0xbf) {
-                return false;
-            }
-        }
-        index += continuation_count + 1;
     }
     return true;
+}
+
+Result<std::u16string> utf16_sort_key(std::string_view value) {
+    std::u16string result;
+    result.reserve(value.size());
+    for (std::size_t index = 0; index < value.size();) {
+        std::uint32_t scalar = 0;
+        if (!next_scalar(value, index, scalar)) {
+            return Result<std::u16string>::failure(
+                {"kernel.text.invalid_utf8", "$", {}, "invalid UTF-8 scalar sequence"});
+        }
+        if (scalar <= 0xffffU) {
+            result.push_back(static_cast<char16_t>(scalar));
+        } else {
+            scalar -= 0x10000U;
+            result.push_back(static_cast<char16_t>(0xd800U + (scalar >> 10U)));
+            result.push_back(static_cast<char16_t>(0xdc00U + (scalar & 0x3ffU)));
+        }
+    }
+    return Result<std::u16string>::success(std::move(result));
 }
 
 } // namespace echelon_forge::kernel

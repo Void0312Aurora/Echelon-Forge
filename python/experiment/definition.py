@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
-from python.experiment.composition import freeze_json_mapping
+from python.composition.values import freeze_json_mapping
 
 _IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_]*\Z")
 

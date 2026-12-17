@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 import math
 import os
@@ -8,6 +7,7 @@ import tempfile
 from typing import Any
 
 from python.angles import wrap_signed_deg
+from python.composition.overlay import merge_contract_spec
 from python.runtime_bootstrap import resolve_repo_path
 
 class ContractSkipped(RuntimeError):
@@ -57,7 +57,7 @@ def _load_spec_recursive(
         chain=(*chain, canonical_path),
         depth=depth + 1,
     )
-    return _deep_merge(base, data)
+    return merge_contract_spec(base, data)
 
 
 def _resolve_spec_extends_path(extends: str, spec_path: str) -> str:
@@ -85,20 +85,6 @@ def _write_inline_scenario(scenario: dict[str, Any]) -> str:
     return path
 
 
-def _deep_merge(base: Any, patch: Any) -> Any:
-    if isinstance(base, dict) and isinstance(patch, dict):
-        merged = {k: copy.deepcopy(v) for k, v in base.items()}
-        for key, value in patch.items():
-            if key in merged:
-                merged[key] = _deep_merge(merged[key], value)
-            else:
-                merged[key] = copy.deepcopy(value)
-        return merged
-    if isinstance(base, list) and isinstance(patch, list):
-        return copy.deepcopy(patch)
-    return copy.deepcopy(patch)
-
-
 def _load_json_file(path: str) -> dict[str, Any]:
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -116,7 +102,7 @@ def _materialize_scenario_path(spec: dict[str, Any]) -> tuple[str, bool]:
         if scenario_patch is not None:
             if not isinstance(scenario_patch, dict):
                 raise ValueError("'scenario_patch' must be a JSON object")
-            base_scenario = _deep_merge(base_scenario, scenario_patch)
+            base_scenario = merge_contract_spec(base_scenario, scenario_patch)
         return _write_inline_scenario(base_scenario), True
     if "scenario" in spec:
         return resolve_repo_path(str(spec["scenario"])), False

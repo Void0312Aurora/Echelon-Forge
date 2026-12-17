@@ -48,6 +48,16 @@ these read-only contracts. This is distinct from the public identity-only
 `ef_runtime_contracts` target above. Runtime factory/session adaptation belongs
 in `runtime/composition`, not this directory.
 
+Authority retains independent semantic admission in `authority/`. Its five-kind
+domain/media/writer/required-field table and both JSON Schemas are generated from
+[`python/runtime_contracts/authority_specifications.py`](../../../python/runtime_contracts/authority_specifications.py).
+The actual native validator consumes this table and the optional Kernel integer
+UTF-16 writer, rejecting decoded duplicate names and recursively unsafe integers
+before hashing Authority bytes. The existing native integer-token admission still
+rejects fractions, exponent tokens and negative zero. Outer closed plans and their
+owner inputs retain the separate sorted-UTF8 v1 identity and direct Runtime v1
+int64/ASCII rules; no implicit profile switch or new authority is selected.
+
 ## Allowed
 
 - Lightweight references such as `WorldEntityRef`.

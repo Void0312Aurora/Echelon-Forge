@@ -42,6 +42,10 @@ ef_py + python/scenario/{compiler,runtime}
 
 - `architecture/`
   - 供架构验证复用的信息层与消费者分类声明（`information_layer.py`、`consumer_classification.py`）。
+- `composition/`
+  - 仅依赖标准库的快照、声明元数据/owner 序号、精确引用绑定、有限依赖排序、两个固定复制域的 overlay、existing-only 路径和命名身份编码机制。领域准入、callable 存储、profile 选择及执行仍归各 owner；现有可变 host 注册表只共用私有键机制。
+- `runtime_contracts/`
+  - 纯标准库 Authority kind/domain/media/writer 与不可变字段声明，生成受版本控制的 schema 和 native 元数据；这是声明所有权，不宣称所有语义验证器已迁出 tools。
 - `content/`
   - 平台蓝图、能力包与单元挂载底板辅助模块。
 - `mechanisms/`
@@ -88,8 +92,8 @@ ef_py + python/scenario/{compiler,runtime}
     - 无上层依赖的规范标量转换辅助。
   - [env_config.py](env_config.py)
     - 训练配置到 env 设置的解析入口与确定性无随机化覆盖辅助。
-  - [json_value.py](json_value.py)
-    - 无上层依赖的 JSON 值校验与冻结辅助。
+  - [composition/values.py](composition/values.py)
+    - 共享 JSON 校验/快照及 Tasking 元数据容器遍历；opaque 叶仍为 owner 值，不是任意载荷的深复制。
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)
     - mission observation 维度、字段索引、模式枚举。
   - [runtime_bootstrap.py](runtime_bootstrap.py)

@@ -11,7 +11,7 @@ later migration or a record that the commands below have passed.
 | Target / alias | Responsibility and dependency boundary |
 | --- | --- |
 | `ef_kernel` / `EchelonForge::kernel` | Compiled declarations, exact reference binding, deterministic dependency ordering, raw-byte SHA-256, factory catalog, construction context, borrowed services, staged effects and finite linear-scope lifecycle. C++20 standard library only. |
-| `ef_kernel_json` / `EchelonForge::kernel_json` | Optional compiled immutable structural JSON document/cursor and typed-read facility. Links the core and a privately pinned nlohmann backend; public headers expose no nlohmann types. |
+| `ef_kernel_json` / `EchelonForge::kernel_json` | Optional compiled immutable structural JSON document/cursor, typed reads and integer/UTF-16 identity emission. Links the core and a privately pinned nlohmann backend; public headers expose no nlohmann types. |
 | `ef_kernel_test` | Focused core behavior tests, with this directory's own doctest [test main](<tests/test_main.cpp>). Registered as CTest `kernel_core` with fast/nightly labels. |
 | `ef_kernel_json_test` | Optional structural JSON behavior tests. Registered as CTest `kernel_json` with fast/nightly labels. |
 
@@ -58,8 +58,17 @@ The concrete public contracts are:
   numbers stay distinct; integer reads never coerce `1.0`, `1e0` or `-0.0`.
   Byte/depth limits are optional and unset by default. Exact-object diagnostics
   report extras before missing fields; an explicit missing-field order preserves
-  an owner's declared ordering when needed. No mutable writer, schema or domain
-  canonical profile is introduced.
+  an owner's declared ordering when needed. No mutable writer or schema is introduced.
+- [identity.h](<include/echelon_forge/kernel/identity.h>): optional integer-only
+  canonical JSON v2 value emission, Unicode scalars/no NFC, UTF-16 object-key
+  order and recursive integers in `[-9007199254740991, 9007199254740991]`.
+  It consumes the existing immutable cursor and does not narrow structural
+  parsing or direct Runtime v1 int64 admission. Owners retain BOM and lexical
+  fraction/exponent/negative-zero rejection: a parsed cursor does not preserve
+  every original token. This is not a native full-binary64 renderer.
+  [text.h](<include/echelon_forge/kernel/text.h>) additionally exposes scalar
+  UTF-8 to UTF-16 sort keys, allowing JSON empty/NUL text without changing the
+  separate structural-name restrictions.
 
 Lifecycle control serialization does not make concurrent service use safe. A
 `BorrowedService<T>` neither pins its instance/module nor leases active readers.
