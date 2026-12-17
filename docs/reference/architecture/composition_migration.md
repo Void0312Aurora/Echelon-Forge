@@ -323,6 +323,12 @@ their closure from a K4 summary.
   later equal typed-record selection and both owner error spellings remain.
   Five benign module-index and six existing source-only owner controls pass.
   Full assembly reference/slot cutover and installed proof remain open.
+  Existing Environment resource inventory, checksum and preview readers now
+  share the raw file byte facts and portable lexical path facts. Their strict
+  path resolution, regular-file policy, failure mapping and size admission
+  remain owner-specific. No new resource reader population or generator
+  support is introduced; the frozen-reader and generator retirement endpoints
+  remain separately tracked.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).

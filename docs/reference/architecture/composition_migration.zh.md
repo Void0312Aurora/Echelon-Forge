@@ -238,6 +238,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   owned union 的 owner projection，保留不透明 serialized ref、后出现的相等 typed record、
   两种 owner 错误文本。五项中性 module-index 与六项既有 source-only owner 控制通过；
   完整 assembly ref/slot 切换及安装证据仍开放。
+  既有 Environment resource inventory、checksum 与 preview reader 共用 raw file byte facts
+  及 portable lexical path facts。严格路径解析、regular-file policy、失败映射与长度准入仍由
+  各 owner 保留。不新增 reader population 或 generator 支持；历史 reader 与 generator 的
+  退役端点继续分别追踪。
 - [ ] **Environment finite profile 与 generator 版本切换。**
   在 [generator](../../../python/scenario/environment_substrate/generator.py) 实装既定
   finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、

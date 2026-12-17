@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
 import struct
 from dataclasses import dataclass, replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Iterable
+
+from python.composition.byte_facts import raw_file_facts, raw_sha256
+from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
 
 from ..catalog import (
     EnvironmentCatalogDescriptor,
@@ -102,15 +104,6 @@ def _failure(
         errors=(message,),
         bundle_digest_sha256=bundle_digest_sha256,
     )
-
-
-def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _sha256_file(path: Path) -> tuple[str, int]:
-    data = path.read_bytes()
-    return _sha256_bytes(data), len(data)
 
 
 def _load_json(path: Path, *, code: str) -> dict[str, Any]:
@@ -468,17 +461,14 @@ def _safe_artifact_path(bundle_root: Path, relative_path: Any) -> Path:
             "environment_substrate_arnis_artifact_path_invalid",
             "artifact path must be a non-empty string",
         )
-    if "\\" in relative_path:
+    try:
+        pure = portable_resource_path(relative_path)
+    except UnsafeResourcePath as exc:
+        message = "is not portable" if exc.nonportable else "escapes the bundle"
         raise _ImportFailure(
             "environment_substrate_arnis_artifact_path_invalid",
-            f"artifact path is not portable: {relative_path!r}",
-        )
-    pure = PurePosixPath(relative_path)
-    if pure.is_absolute() or ".." in pure.parts:
-        raise _ImportFailure(
-            "environment_substrate_arnis_artifact_path_invalid",
-            f"artifact path escapes the bundle: {relative_path!r}",
-        )
+            f"artifact path {message}: {relative_path!r}",
+        ) from None
     candidate = bundle_root.joinpath(*pure.parts)
     try:
         resolved = candidate.resolve(strict=True)
@@ -488,7 +478,7 @@ def _safe_artifact_path(bundle_root: Path, relative_path: Any) -> Path:
             f"artifact does not exist: {relative_path!r}",
         ) from exc
     root = bundle_root.resolve(strict=True)
-    if resolved != root and root not in resolved.parents:
+    if not resolved.is_relative_to(root):
         raise _ImportFailure(
             "environment_substrate_arnis_artifact_path_invalid",
             f"artifact resolves outside the bundle: {relative_path!r}",
@@ -561,7 +551,7 @@ def _artifact_inventory(
                 f"artifact {artifact_id} has an invalid SHA-256",
             )
         artifact_path = _safe_artifact_path(bundle_root, relative_path)
-        actual_sha, actual_size = _sha256_file(artifact_path)
+        actual_sha, actual_size = raw_file_facts(artifact_path)
         if actual_sha != expected_sha:
             raise _ImportFailure(
                 "environment_substrate_arnis_checksum_mismatch",
@@ -1679,7 +1669,7 @@ def import_arnis_environment_bundle(
                 "bundle root must contain bundle.json",
             )
         bundle_bytes = bundle_path.read_bytes()
-        bundle_digest = _sha256_bytes(bundle_bytes)
+        bundle_digest = raw_sha256(bundle_bytes)
         try:
             bundle = json.loads(bundle_bytes.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError) as exc:
