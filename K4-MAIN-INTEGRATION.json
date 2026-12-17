@@ -1,0 +1,3898 @@
+{
+  "integration": {
+    "start": "96a252556e6db67901a4f6d8064106a18ee96bef",
+    "reviewed_final": "369e729164063d108808f4d82f109618fb789bad",
+    "reviewed_tree": "d82160dc38819279eac746d4689fe9bebf144e5f",
+    "qualification_run": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470",
+    "qualification_jobs": [
+      {
+        "name": "qualification / Windows production wheel",
+        "conclusion": "success"
+      },
+      {
+        "name": "kernel / ubuntu-latest / JSON OFF",
+        "conclusion": "success"
+      },
+      {
+        "name": "fast / native labels and runner metadata",
+        "conclusion": "success"
+      },
+      {
+        "name": "kernel / windows-latest / JSON OFF",
+        "conclusion": "success"
+      },
+      {
+        "name": "kernel / windows-latest / JSON ON",
+        "conclusion": "success"
+      },
+      {
+        "name": "qualification / Windows native and contracts",
+        "conclusion": "success"
+      },
+      {
+        "name": "release / Linux facade and wheel",
+        "conclusion": "success"
+      },
+      {
+        "name": "kernel / ubuntu-latest / JSON ON",
+        "conclusion": "success"
+      },
+      {
+        "name": "qualification / Windows native",
+        "conclusion": "success"
+      }
+    ],
+    "preflight": [
+      {
+        "number": 572,
+        "title": "[K4 prerequisite 0/7] Review the exact unintegrated composition foundation",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "61ed8a65a55e28e8e4016767f2a9b1f73b573832",
+        "head": "4c671f13779b5edd8e204ddbe5d0d292d70f3038",
+        "head_ref": "k4/stack/00-foundation-prerequisite",
+        "base": "96a252556e6db67901a4f6d8064106a18ee96bef",
+        "base_ref": "main",
+        "tree": "f42cd7e85601da4bb9cddb110c3e6c582a89a5b1",
+        "commits": 5,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/96a252556e6db67901a4f6d8064106a18ee96bef...4c671f13779b5edd8e204ddbe5d0d292d70f3038"
+      },
+      {
+        "number": 565,
+        "title": "[K4 1/7] refactor(composition): extract shared declaration, graph, value and byte profiles",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "39487c58f64851d77f9a6d0769d341f8c7cb3a9f",
+        "head": "4bde966152c406e869b8cea3f39747ac7005728f",
+        "head_ref": "k4/stack/01-common-composition",
+        "base": "4c671f13779b5edd8e204ddbe5d0d292d70f3038",
+        "base_ref": "k4/stack/00-foundation-prerequisite",
+        "tree": "12b862314f5e73d76e679a8916a7b02d8030974e",
+        "commits": 1,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/4c671f13779b5edd8e204ddbe5d0d292d70f3038...4bde966152c406e869b8cea3f39747ac7005728f"
+      },
+      {
+        "number": 566,
+        "title": "[K4 2/7] refactor(scenario,content): migrate selected shared composition consumers",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "4a3660123e39b52d38c1d2a7ac0a4bbfa341175c",
+        "head": "2e05d50491e623258ccd6f2ed410e4747269a340",
+        "head_ref": "k4/stack/02-world-content-consumers",
+        "base": "4bde966152c406e869b8cea3f39747ac7005728f",
+        "base_ref": "k4/stack/01-common-composition",
+        "tree": "c9c0f7f35aa59b1f2382440c1e034e8a8f570e0b",
+        "commits": 1,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/4bde966152c406e869b8cea3f39747ac7005728f...2e05d50491e623258ccd6f2ed410e4747269a340"
+      },
+      {
+        "number": 567,
+        "title": "[K4 3/7] refactor(mechanisms): join graph identity, ports and vocabulary through shared facilities",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "4303d235dec13e0f11e4df5920572c913405f784",
+        "head": "c057d98b33403b18a6046a156a32e40ba8831374",
+        "head_ref": "k4/stack/03-mechanism-binding",
+        "base": "2e05d50491e623258ccd6f2ed410e4747269a340",
+        "base_ref": "k4/stack/02-world-content-consumers",
+        "tree": "87431afff5e100efe9b3a6e01faacd51b36d2995",
+        "commits": 1,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/2e05d50491e623258ccd6f2ed410e4747269a340...c057d98b33403b18a6046a156a32e40ba8831374"
+      },
+      {
+        "number": 568,
+        "title": "[K4 4/7] refactor(experiment): consolidate definition, session, trace and report mechanics",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "3a87d883a6fe51f6813ebb50b053fe32702b970c",
+        "head": "8cab65a232196a3727c087135627447d7201bf2b",
+        "head_ref": "k4/stack/04-experiment-contracts",
+        "base": "c057d98b33403b18a6046a156a32e40ba8831374",
+        "base_ref": "k4/stack/03-mechanism-binding",
+        "tree": "a12c47b889380218f747d5b9e2804059e4d0ad1c",
+        "commits": 1,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/c057d98b33403b18a6046a156a32e40ba8831374...8cab65a232196a3727c087135627447d7201bf2b"
+      },
+      {
+        "number": 569,
+        "title": "[K4 5/7] refactor(runtime): separate native Authority production and qualification",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "b4c024b77cab85b93ce552550a0a29e32a9a331a",
+        "head": "41e3620fb7560151660a558303c73182f7f7bf85",
+        "head_ref": "k4/stack/05-native-authority-boundary",
+        "base": "8cab65a232196a3727c087135627447d7201bf2b",
+        "base_ref": "k4/stack/04-experiment-contracts",
+        "tree": "601f3fb39a2653f7b6e9301c1ba32211bd5df258",
+        "commits": 1,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/8cab65a232196a3727c087135627447d7201bf2b...41e3620fb7560151660a558303c73182f7f7bf85"
+      },
+      {
+        "number": 570,
+        "title": "[K4 6/7] refactor(experiment,runtime): move receipt and InputLock admission to their owners",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "94a9dbb8399ec6ce09b84349e8f3e37410a47c9a",
+        "head": "11b8c2565e64eed13f08ff3a05e5bcacd3639652",
+        "head_ref": "k4/stack/06-receipt-input-lock",
+        "base": "41e3620fb7560151660a558303c73182f7f7bf85",
+        "base_ref": "k4/stack/05-native-authority-boundary",
+        "tree": "5068157aaedd17e4eadd62d55531ad351b332208",
+        "commits": 1,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/41e3620fb7560151660a558303c73182f7f7bf85...11b8c2565e64eed13f08ff3a05e5bcacd3639652"
+      },
+      {
+        "number": 571,
+        "title": "[K4 7/7] refactor(runtime): complete stdlib producer and Cordis retirement",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "d470302b73330b9b8f54a5ace133f07c47fe784a",
+        "head": "c6827d44d48047adddd5c7de2e5900717c18aa5b",
+        "head_ref": "k4/stack/07-runtime-producer-cutover",
+        "base": "11b8c2565e64eed13f08ff3a05e5bcacd3639652",
+        "base_ref": "k4/stack/06-receipt-input-lock",
+        "tree": "d8eb5bb05f364804fa29548462c56905bfbb16a1",
+        "commits": 3,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/11b8c2565e64eed13f08ff3a05e5bcacd3639652...c6827d44d48047adddd5c7de2e5900717c18aa5b"
+      },
+      {
+        "number": 573,
+        "title": "K4 P1-A: Reconcile unsupported optional native capability",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "88559edb363c01937f3558897bc327609835c196",
+        "head": "fd6490b5c9d774c42a07a861e1d2fd61ac0f52fd",
+        "head_ref": "k4/stack/08-optional-capability-governance",
+        "base": "c6827d44d48047adddd5c7de2e5900717c18aa5b",
+        "base_ref": "k4/stack/07-runtime-producer-cutover",
+        "tree": "23cef5b5401d504be81e318c7f91318cd08bf2c2",
+        "commits": 2,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/c6827d44d48047adddd5c7de2e5900717c18aa5b...fd6490b5c9d774c42a07a861e1d2fd61ac0f52fd"
+      },
+      {
+        "number": 574,
+        "title": "K4 P1-B: Correct binding lifecycle and GC ownership",
+        "state": "open",
+        "draft": true,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "merged": false,
+        "merge_commit_sha": "558dcb9dfd90b6acecdcc753b6d62b5954ca9899",
+        "head": "369e729164063d108808f4d82f109618fb789bad",
+        "head_ref": "k4/stack/09-binding-lifecycle",
+        "base": "fd6490b5c9d774c42a07a861e1d2fd61ac0f52fd",
+        "base_ref": "k4/stack/08-optional-capability-governance",
+        "tree": "d82160dc38819279eac746d4689fe9bebf144e5f",
+        "commits": 5,
+        "comparison": "https://github.com/Void0312Aurora/Echelon-Forge/compare/fd6490b5c9d774c42a07a861e1d2fd61ac0f52fd...369e729164063d108808f4d82f109618fb789bad"
+      }
+    ],
+    "merged": [
+      {
+        "number": 572,
+        "head": "4c671f13779b5edd8e204ddbe5d0d292d70f3038",
+        "previous_main": "96a252556e6db67901a4f6d8064106a18ee96bef",
+        "merge_commit": "89c1e07641eb6a11e810d9b984a435f50ef0fb5e",
+        "tree": "f42cd7e85601da4bb9cddb110c3e6c582a89a5b1",
+        "merged_at": "2026-12-17T01:49:26Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/572",
+        "mergeability_before": "unknown"
+      },
+      {
+        "number": 565,
+        "head": "4bde966152c406e869b8cea3f39747ac7005728f",
+        "previous_main": "89c1e07641eb6a11e810d9b984a435f50ef0fb5e",
+        "merge_commit": "fd5281eea97e54689cbd7b5f4194bf5d81535033",
+        "tree": "12b862314f5e73d76e679a8916a7b02d8030974e",
+        "merged_at": "2026-12-17T01:50:09Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/565",
+        "mergeability_before": "unknown"
+      },
+      {
+        "number": 566,
+        "head": "2e05d50491e623258ccd6f2ed410e4747269a340",
+        "previous_main": "fd5281eea97e54689cbd7b5f4194bf5d81535033",
+        "merge_commit": "4cd5644ca96cb074ddb82fb310578b24cc60ed72",
+        "tree": "c9c0f7f35aa59b1f2382440c1e034e8a8f570e0b",
+        "merged_at": "2026-12-17T01:50:42Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/566",
+        "mergeability_before": "unknown"
+      },
+      {
+        "number": 567,
+        "head": "c057d98b33403b18a6046a156a32e40ba8831374",
+        "previous_main": "4cd5644ca96cb074ddb82fb310578b24cc60ed72",
+        "merge_commit": "bb9f21eccf68f963323c591fe94305cbce17755a",
+        "tree": "87431afff5e100efe9b3a6e01faacd51b36d2995",
+        "merged_at": "2026-12-17T01:51:13Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/567",
+        "mergeability_before": "unknown"
+      },
+      {
+        "number": 568,
+        "head": "8cab65a232196a3727c087135627447d7201bf2b",
+        "previous_main": "bb9f21eccf68f963323c591fe94305cbce17755a",
+        "merge_commit": "bc17e26c2308dcb17ea10ad205139690c266d7d8",
+        "tree": "a12c47b889380218f747d5b9e2804059e4d0ad1c",
+        "merged_at": "2026-12-17T01:51:42Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/568",
+        "mergeability_before": "unknown"
+      },
+      {
+        "number": 569,
+        "head": "41e3620fb7560151660a558303c73182f7f7bf85",
+        "previous_main": "bc17e26c2308dcb17ea10ad205139690c266d7d8",
+        "merge_commit": "c0e83558bacec50ec68f062f2849e91c5b5c0a73",
+        "tree": "601f3fb39a2653f7b6e9301c1ba32211bd5df258",
+        "merged_at": "2026-12-17T01:52:12Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/569",
+        "mergeability_before": "unknown"
+      },
+      {
+        "number": 570,
+        "head": "11b8c2565e64eed13f08ff3a05e5bcacd3639652",
+        "previous_main": "c0e83558bacec50ec68f062f2849e91c5b5c0a73",
+        "merge_commit": "faccf8c6dde072ad8170a4a5e69b02dc0ee8ffeb",
+        "tree": "5068157aaedd17e4eadd62d55531ad351b332208",
+        "merged_at": "2026-12-17T01:52:46Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/570",
+        "mergeability_before": "unknown"
+      },
+      {
+        "number": 571,
+        "head": "c6827d44d48047adddd5c7de2e5900717c18aa5b",
+        "previous_main": "faccf8c6dde072ad8170a4a5e69b02dc0ee8ffeb",
+        "merge_commit": "455a9c591601021014782cc43b59e21220bcffe6",
+        "tree": "d8eb5bb05f364804fa29548462c56905bfbb16a1",
+        "merged_at": "2026-12-17T01:57:31Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/571",
+        "preview_method": "independent-local-git-merge-tree"
+      },
+      {
+        "number": 573,
+        "head": "fd6490b5c9d774c42a07a861e1d2fd61ac0f52fd",
+        "previous_main": "455a9c591601021014782cc43b59e21220bcffe6",
+        "merge_commit": "8264431bf195a1bdc41b0402a78dad4cee552d88",
+        "tree": "23cef5b5401d504be81e318c7f91318cd08bf2c2",
+        "merged_at": "2026-12-17T01:58:52Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/573",
+        "preview_method": "independent-local-git-merge-tree"
+      },
+      {
+        "number": 574,
+        "head": "369e729164063d108808f4d82f109618fb789bad",
+        "previous_main": "8264431bf195a1bdc41b0402a78dad4cee552d88",
+        "merge_commit": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+        "tree": "d82160dc38819279eac746d4689fe9bebf144e5f",
+        "merged_at": "2026-12-17T02:00:11Z",
+        "url": "https://github.com/Void0312Aurora/Echelon-Forge/pull/574",
+        "preview_method": "independent-local-git-merge-tree"
+      }
+    ],
+    "final_main": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+    "final_tree_verified": true,
+    "merged_prs_verified": [
+      [
+        572,
+        "2026-12-17T01:49:26Z"
+      ],
+      [
+        565,
+        "2026-12-17T01:50:09Z"
+      ],
+      [
+        566,
+        "2026-12-17T01:50:42Z"
+      ],
+      [
+        567,
+        "2026-12-17T01:51:13Z"
+      ],
+      [
+        568,
+        "2026-12-17T01:51:42Z"
+      ],
+      [
+        569,
+        "2026-12-17T01:52:12Z"
+      ],
+      [
+        570,
+        "2026-12-17T01:52:46Z"
+      ],
+      [
+        571,
+        "2026-12-17T01:57:31Z"
+      ],
+      [
+        573,
+        "2026-12-17T01:58:52Z"
+      ],
+      [
+        574,
+        "2026-12-17T02:00:11Z"
+      ]
+    ],
+    "original_branch_unchanged": true
+  },
+  "ci_status": {
+    "ci-smoke": {
+      "run": {
+        "id": 49955490420,
+        "name": "ci-smoke",
+        "head_sha": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420",
+        "event": "push",
+        "created_at": "2026-12-17T02:00:14Z",
+        "updated_at": "2026-12-17T02:23:03Z"
+      },
+      "jobs": [
+        {
+          "id": 153977657289,
+          "name": "fast / native labels and runner metadata",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657289",
+          "started_at": "2026-12-17T02:00:33Z",
+          "completed_at": "2026-12-17T02:02:26Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:33Z",
+              "completed_at": "2026-12-17T02:00:34Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:34Z",
+              "completed_at": "2026-12-17T02:00:36Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:36Z",
+              "completed_at": "2026-12-17T02:00:37Z"
+            },
+            {
+              "name": "Configure fast native lane",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:37Z",
+              "completed_at": "2026-12-17T02:01:28Z"
+            },
+            {
+              "name": "Build fast native targets",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:01:28Z",
+              "completed_at": "2026-12-17T02:02:23Z"
+            },
+            {
+              "name": "Run fast native lane",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:02:23Z",
+              "completed_at": "2026-12-17T02:02:24Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:02:24Z",
+              "completed_at": "2026-12-17T02:02:24Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 12,
+              "started_at": "2026-12-17T02:02:24Z",
+              "completed_at": "2026-12-17T02:02:24Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13,
+              "started_at": "2026-12-17T02:02:24Z",
+              "completed_at": "2026-12-17T02:02:24Z"
+            }
+          ]
+        },
+        {
+          "id": 153977657694,
+          "name": "kernel / windows-latest / JSON ON",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657694",
+          "started_at": "2026-12-17T02:00:34Z",
+          "completed_at": "2026-12-17T02:03:58Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:35Z",
+              "completed_at": "2026-12-17T02:00:36Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:36Z",
+              "completed_at": "2026-12-17T02:00:45Z"
+            },
+            {
+              "name": "Prove core configures without optional dependency discovery",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:45Z",
+              "completed_at": "2026-12-17T02:01:00Z"
+            },
+            {
+              "name": "Build dependency-free core",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:01:00Z",
+              "completed_at": "2026-12-17T02:01:12Z"
+            },
+            {
+              "name": "Configure independent behavioral tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:01:12Z",
+              "completed_at": "2026-12-17T02:01:38Z"
+            },
+            {
+              "name": "Build independent foundation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:01:38Z",
+              "completed_at": "2026-12-17T02:02:12Z"
+            },
+            {
+              "name": "Run kernel behaviors",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:02:12Z",
+              "completed_at": "2026-12-17T02:02:13Z"
+            },
+            {
+              "name": "Copy actual consumer outside the checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:02:13Z",
+              "completed_at": "2026-12-17T02:02:13Z"
+            },
+            {
+              "name": "Configure separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:02:13Z",
+              "completed_at": "2026-12-17T02:02:36Z"
+            },
+            {
+              "name": "Build and run separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:02:36Z",
+              "completed_at": "2026-12-17T02:03:03Z"
+            },
+            {
+              "name": "Configure optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:03:03Z",
+              "completed_at": "2026-12-17T02:03:25Z"
+            },
+            {
+              "name": "Build optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 12,
+              "started_at": "2026-12-17T02:03:25Z",
+              "completed_at": "2026-12-17T02:03:45Z"
+            },
+            {
+              "name": "Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13,
+              "started_at": "2026-12-17T02:03:45Z",
+              "completed_at": "2026-12-17T02:03:45Z"
+            },
+            {
+              "name": "Install source-only contract test dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14,
+              "started_at": "2026-12-17T02:03:45Z",
+              "completed_at": "2026-12-17T02:03:53Z"
+            },
+            {
+              "name": "Set up independent builtin identity oracle",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 15,
+              "started_at": "2026-12-17T02:03:53Z",
+              "completed_at": "2026-12-17T02:03:53Z"
+            },
+            {
+              "name": "Run optional native JSON path conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16,
+              "started_at": "2026-12-17T02:03:53Z",
+              "completed_at": "2026-12-17T02:03:54Z"
+            },
+            {
+              "name": "Configure independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 17,
+              "started_at": "2026-12-17T02:03:54Z",
+              "completed_at": "2026-12-17T02:03:54Z"
+            },
+            {
+              "name": "Build independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 18,
+              "started_at": "2026-12-17T02:03:54Z",
+              "completed_at": "2026-12-17T02:03:54Z"
+            },
+            {
+              "name": "Run independent builtin authority oracle",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 19,
+              "started_at": "2026-12-17T02:03:54Z",
+              "completed_at": "2026-12-17T02:03:54Z"
+            },
+            {
+              "name": "Run source-only and native common contract conformance",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 20,
+              "started_at": "2026-12-17T02:03:54Z",
+              "completed_at": "2026-12-17T02:03:54Z"
+            },
+            {
+              "name": "Post Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 39,
+              "started_at": "2026-12-17T02:03:54Z",
+              "completed_at": "2026-12-17T02:03:55Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 40,
+              "started_at": "2026-12-17T02:03:55Z",
+              "completed_at": "2026-12-17T02:03:56Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 41,
+              "started_at": "2026-12-17T02:03:56Z",
+              "completed_at": "2026-12-17T02:03:56Z"
+            }
+          ]
+        },
+        {
+          "id": 153977657716,
+          "name": "release / Linux facade and wheel",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657716",
+          "started_at": "2026-12-17T02:00:34Z",
+          "completed_at": "2026-12-17T02:19:24Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:35Z",
+              "completed_at": "2026-12-17T02:00:38Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:38Z",
+              "completed_at": "2026-12-17T02:00:46Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:46Z",
+              "completed_at": "2026-12-17T02:00:46Z"
+            },
+            {
+              "name": "Set up Node",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:46Z",
+              "completed_at": "2026-12-17T02:00:50Z"
+            },
+            {
+              "name": "Install system build tools",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:00:50Z",
+              "completed_at": "2026-12-17T02:01:18Z"
+            },
+            {
+              "name": "Create virtual environment",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:01:18Z",
+              "completed_at": "2026-12-17T02:01:31Z"
+            },
+            {
+              "name": "Run lint gates",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:01:31Z",
+              "completed_at": "2026-12-17T02:01:39Z"
+            },
+            {
+              "name": "Configure CMake",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:01:39Z",
+              "completed_at": "2026-12-17T02:02:42Z"
+            },
+            {
+              "name": "Check Runtime artifact graph without site dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:02:42Z",
+              "completed_at": "2026-12-17T02:02:43Z"
+            },
+            {
+              "name": "Run independent builtin authority oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:02:43Z",
+              "completed_at": "2026-12-17T02:02:43Z"
+            },
+            {
+              "name": "Run source-only static checks",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:02:43Z",
+              "completed_at": "2026-12-17T02:02:54Z"
+            },
+            {
+              "name": "Build ef_core, ef_py, and C++ tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 12,
+              "started_at": "2026-12-17T02:02:54Z",
+              "completed_at": "2026-12-17T02:10:43Z"
+            },
+            {
+              "name": "Run C++ smoke tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13,
+              "started_at": "2026-12-17T02:10:43Z",
+              "completed_at": "2026-12-17T02:11:42Z"
+            },
+            {
+              "name": "Run Runtime producer and composition architecture gates",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14,
+              "started_at": "2026-12-17T02:11:42Z",
+              "completed_at": "2026-12-17T02:12:02Z"
+            },
+            {
+              "name": "Verify binding lifecycle and combined registry consumers",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15,
+              "started_at": "2026-12-17T02:12:02Z",
+              "completed_at": "2026-12-17T02:12:08Z"
+            },
+            {
+              "name": "Validate repo environment",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16,
+              "started_at": "2026-12-17T02:12:08Z",
+              "completed_at": "2026-12-17T02:12:08Z"
+            },
+            {
+              "name": "Run smoke behavior tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17,
+              "started_at": "2026-12-17T02:12:08Z",
+              "completed_at": "2026-12-17T02:13:02Z"
+            },
+            {
+              "name": "Upload verification results",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18,
+              "started_at": "2026-12-17T02:13:02Z",
+              "completed_at": "2026-12-17T02:13:04Z"
+            },
+            {
+              "name": "Run JSON contract smoke tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19,
+              "started_at": "2026-12-17T02:13:04Z",
+              "completed_at": "2026-12-17T02:13:08Z"
+            },
+            {
+              "name": "Build and validate isolated wheel",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 20,
+              "started_at": "2026-12-17T02:13:08Z",
+              "completed_at": "2026-12-17T02:19:20Z"
+            },
+            {
+              "name": "Post Set up Node",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 38,
+              "started_at": "2026-12-17T02:19:20Z",
+              "completed_at": "2026-12-17T02:19:20Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 39,
+              "started_at": "2026-12-17T02:19:20Z",
+              "completed_at": "2026-12-17T02:19:21Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 40,
+              "started_at": "2026-12-17T02:19:21Z",
+              "completed_at": "2026-12-17T02:19:21Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 41,
+              "started_at": "2026-12-17T02:19:21Z",
+              "completed_at": "2026-12-17T02:19:21Z"
+            }
+          ]
+        },
+        {
+          "id": 153977657732,
+          "name": "kernel / ubuntu-latest / JSON ON",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657732",
+          "started_at": "2026-12-17T02:00:49Z",
+          "completed_at": "2026-12-17T02:03:12Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:50Z",
+              "completed_at": "2026-12-17T02:00:52Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:52Z",
+              "completed_at": "2026-12-17T02:00:58Z"
+            },
+            {
+              "name": "Prove core configures without optional dependency discovery",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:58Z",
+              "completed_at": "2026-12-17T02:01:01Z"
+            },
+            {
+              "name": "Build dependency-free core",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:01:01Z",
+              "completed_at": "2026-12-17T02:01:14Z"
+            },
+            {
+              "name": "Configure independent behavioral tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:01:14Z",
+              "completed_at": "2026-12-17T02:01:33Z"
+            },
+            {
+              "name": "Build independent foundation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:01:33Z",
+              "completed_at": "2026-12-17T02:01:57Z"
+            },
+            {
+              "name": "Run kernel behaviors",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:01:57Z",
+              "completed_at": "2026-12-17T02:01:58Z"
+            },
+            {
+              "name": "Copy actual consumer outside the checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:01:58Z",
+              "completed_at": "2026-12-17T02:02:02Z"
+            },
+            {
+              "name": "Configure separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:02:02Z",
+              "completed_at": "2026-12-17T02:02:23Z"
+            },
+            {
+              "name": "Build and run separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:02:23Z",
+              "completed_at": "2026-12-17T02:02:35Z"
+            },
+            {
+              "name": "Configure optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:02:35Z",
+              "completed_at": "2026-12-17T02:02:52Z"
+            },
+            {
+              "name": "Build optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 12,
+              "started_at": "2026-12-17T02:02:52Z",
+              "completed_at": "2026-12-17T02:03:03Z"
+            },
+            {
+              "name": "Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13,
+              "started_at": "2026-12-17T02:03:03Z",
+              "completed_at": "2026-12-17T02:03:04Z"
+            },
+            {
+              "name": "Install source-only contract test dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14,
+              "started_at": "2026-12-17T02:03:04Z",
+              "completed_at": "2026-12-17T02:03:08Z"
+            },
+            {
+              "name": "Set up independent builtin identity oracle",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 15,
+              "started_at": "2026-12-17T02:03:08Z",
+              "completed_at": "2026-12-17T02:03:08Z"
+            },
+            {
+              "name": "Run optional native JSON path conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 16,
+              "started_at": "2026-12-17T02:03:08Z",
+              "completed_at": "2026-12-17T02:03:09Z"
+            },
+            {
+              "name": "Configure independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 17,
+              "started_at": "2026-12-17T02:03:09Z",
+              "completed_at": "2026-12-17T02:03:09Z"
+            },
+            {
+              "name": "Build independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 18,
+              "started_at": "2026-12-17T02:03:09Z",
+              "completed_at": "2026-12-17T02:03:09Z"
+            },
+            {
+              "name": "Run independent builtin authority oracle",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 19,
+              "started_at": "2026-12-17T02:03:09Z",
+              "completed_at": "2026-12-17T02:03:09Z"
+            },
+            {
+              "name": "Run source-only and native common contract conformance",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 20,
+              "started_at": "2026-12-17T02:03:09Z",
+              "completed_at": "2026-12-17T02:03:09Z"
+            },
+            {
+              "name": "Post Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 39,
+              "started_at": "2026-12-17T02:03:09Z",
+              "completed_at": "2026-12-17T02:03:09Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 40,
+              "started_at": "2026-12-17T02:03:09Z",
+              "completed_at": "2026-12-17T02:03:09Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 41,
+              "started_at": "2026-12-17T02:03:09Z",
+              "completed_at": "2026-12-17T02:03:10Z"
+            }
+          ]
+        },
+        {
+          "id": 153977657788,
+          "name": "qualification / Windows native and contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657788",
+          "started_at": "2026-12-17T02:00:33Z",
+          "completed_at": "2026-12-17T02:22:57Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:34Z",
+              "completed_at": "2026-12-17T02:00:35Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:35Z",
+              "completed_at": "2026-12-17T02:00:44Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:44Z",
+              "completed_at": "2026-12-17T02:00:45Z"
+            },
+            {
+              "name": "Install Windows qualification Python test dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:45Z",
+              "completed_at": "2026-12-17T02:01:08Z"
+            },
+            {
+              "name": "Set up independent builtin authority oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:01:08Z",
+              "completed_at": "2026-12-17T02:01:14Z"
+            },
+            {
+              "name": "Check Runtime artifacts and independent authority identity",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:01:14Z",
+              "completed_at": "2026-12-17T02:01:16Z"
+            },
+            {
+              "name": "Configure Windows native qualification",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:01:16Z",
+              "completed_at": "2026-12-17T02:02:57Z"
+            },
+            {
+              "name": "Build native qualification targets",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:02:57Z",
+              "completed_at": "2026-12-17T02:21:32Z"
+            },
+            {
+              "name": "Run native qualification gates",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:21:32Z",
+              "completed_at": "2026-12-17T02:21:58Z"
+            },
+            {
+              "name": "Run current and historical Authority contract tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:21:58Z",
+              "completed_at": "2026-12-17T02:22:00Z"
+            },
+            {
+              "name": "Run actual Runtime producer and native handoff gates",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:22:00Z",
+              "completed_at": "2026-12-17T02:22:06Z"
+            },
+            {
+              "name": "Run native fault qualification gates",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 12,
+              "started_at": "2026-12-17T02:22:06Z",
+              "completed_at": "2026-12-17T02:22:31Z"
+            },
+            {
+              "name": "Verify binding lifecycle and combined registry consumers",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13,
+              "started_at": "2026-12-17T02:22:31Z",
+              "completed_at": "2026-12-17T02:22:50Z"
+            },
+            {
+              "name": "Verify unsupported external candidate and retained contracts",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14,
+              "started_at": "2026-12-17T02:22:50Z",
+              "completed_at": "2026-12-17T02:22:53Z"
+            },
+            {
+              "name": "Upload Windows qualification results",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15,
+              "started_at": "2026-12-17T02:22:53Z",
+              "completed_at": "2026-12-17T02:22:54Z"
+            },
+            {
+              "name": "Post Set up independent builtin authority oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 28,
+              "started_at": "2026-12-17T02:22:54Z",
+              "completed_at": "2026-12-17T02:22:54Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 29,
+              "started_at": "2026-12-17T02:22:54Z",
+              "completed_at": "2026-12-17T02:22:54Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 30,
+              "started_at": "2026-12-17T02:22:54Z",
+              "completed_at": "2026-12-17T02:22:56Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 31,
+              "started_at": "2026-12-17T02:22:56Z",
+              "completed_at": "2026-12-17T02:22:56Z"
+            }
+          ]
+        },
+        {
+          "id": 153977657838,
+          "name": "qualification / Windows production wheel",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657838",
+          "started_at": "2026-12-17T02:00:34Z",
+          "completed_at": "2026-12-17T02:15:27Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:35Z",
+              "completed_at": "2026-12-17T02:00:36Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:36Z",
+              "completed_at": "2026-12-17T02:00:45Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:45Z",
+              "completed_at": "2026-12-17T02:00:45Z"
+            },
+            {
+              "name": "Build isolated Windows production wheel",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:45Z",
+              "completed_at": "2026-12-17T02:15:11Z"
+            },
+            {
+              "name": "Verify direct Windows installed import and owned branches",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:15:11Z",
+              "completed_at": "2026-12-17T02:15:22Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:15:22Z",
+              "completed_at": "2026-12-17T02:15:22Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:15:22Z",
+              "completed_at": "2026-12-17T02:15:24Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:15:24Z",
+              "completed_at": "2026-12-17T02:15:24Z"
+            }
+          ]
+        },
+        {
+          "id": 153977657932,
+          "name": "kernel / ubuntu-latest / JSON OFF",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657932",
+          "started_at": "2026-12-17T02:00:39Z",
+          "completed_at": "2026-12-17T02:01:53Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:40Z",
+              "completed_at": "2026-12-17T02:00:41Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:41Z",
+              "completed_at": "2026-12-17T02:00:44Z"
+            },
+            {
+              "name": "Prove core configures without optional dependency discovery",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:44Z",
+              "completed_at": "2026-12-17T02:00:46Z"
+            },
+            {
+              "name": "Build dependency-free core",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:46Z",
+              "completed_at": "2026-12-17T02:00:51Z"
+            },
+            {
+              "name": "Configure independent behavioral tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:00:51Z",
+              "completed_at": "2026-12-17T02:00:53Z"
+            },
+            {
+              "name": "Build independent foundation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:00:53Z",
+              "completed_at": "2026-12-17T02:01:19Z"
+            },
+            {
+              "name": "Run kernel behaviors",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:01:19Z",
+              "completed_at": "2026-12-17T02:01:21Z"
+            },
+            {
+              "name": "Copy actual consumer outside the checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:01:21Z",
+              "completed_at": "2026-12-17T02:01:26Z"
+            },
+            {
+              "name": "Configure separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:01:26Z",
+              "completed_at": "2026-12-17T02:01:26Z"
+            },
+            {
+              "name": "Build and run separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:01:26Z",
+              "completed_at": "2026-12-17T02:01:35Z"
+            },
+            {
+              "name": "Configure optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 11,
+              "started_at": "2026-12-17T02:01:35Z",
+              "completed_at": "2026-12-17T02:01:35Z"
+            },
+            {
+              "name": "Build optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 12,
+              "started_at": "2026-12-17T02:01:35Z",
+              "completed_at": "2026-12-17T02:01:35Z"
+            },
+            {
+              "name": "Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13,
+              "started_at": "2026-12-17T02:01:35Z",
+              "completed_at": "2026-12-17T02:01:35Z"
+            },
+            {
+              "name": "Install source-only contract test dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14,
+              "started_at": "2026-12-17T02:01:35Z",
+              "completed_at": "2026-12-17T02:01:37Z"
+            },
+            {
+              "name": "Set up independent builtin identity oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15,
+              "started_at": "2026-12-17T02:01:37Z",
+              "completed_at": "2026-12-17T02:01:38Z"
+            },
+            {
+              "name": "Run optional native JSON path conformance",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 16,
+              "started_at": "2026-12-17T02:01:38Z",
+              "completed_at": "2026-12-17T02:01:38Z"
+            },
+            {
+              "name": "Configure independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17,
+              "started_at": "2026-12-17T02:01:38Z",
+              "completed_at": "2026-12-17T02:01:38Z"
+            },
+            {
+              "name": "Build independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18,
+              "started_at": "2026-12-17T02:01:38Z",
+              "completed_at": "2026-12-17T02:01:47Z"
+            },
+            {
+              "name": "Run independent builtin authority oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19,
+              "started_at": "2026-12-17T02:01:47Z",
+              "completed_at": "2026-12-17T02:01:47Z"
+            },
+            {
+              "name": "Run source-only and native common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 20,
+              "started_at": "2026-12-17T02:01:47Z",
+              "completed_at": "2026-12-17T02:01:50Z"
+            },
+            {
+              "name": "Post Set up independent builtin identity oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 38,
+              "started_at": "2026-12-17T02:01:50Z",
+              "completed_at": "2026-12-17T02:01:50Z"
+            },
+            {
+              "name": "Post Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 39,
+              "started_at": "2026-12-17T02:01:50Z",
+              "completed_at": "2026-12-17T02:01:50Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 40,
+              "started_at": "2026-12-17T02:01:50Z",
+              "completed_at": "2026-12-17T02:01:51Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 41,
+              "started_at": "2026-12-17T02:01:51Z",
+              "completed_at": "2026-12-17T02:01:51Z"
+            }
+          ]
+        },
+        {
+          "id": 153977658305,
+          "name": "kernel / windows-latest / JSON OFF",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977658305",
+          "started_at": "2026-12-17T02:00:33Z",
+          "completed_at": "2026-12-17T02:02:47Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:34Z",
+              "completed_at": "2026-12-17T02:00:34Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:34Z",
+              "completed_at": "2026-12-17T02:00:41Z"
+            },
+            {
+              "name": "Prove core configures without optional dependency discovery",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:41Z",
+              "completed_at": "2026-12-17T02:00:56Z"
+            },
+            {
+              "name": "Build dependency-free core",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:56Z",
+              "completed_at": "2026-12-17T02:01:07Z"
+            },
+            {
+              "name": "Configure independent behavioral tests",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:01:07Z",
+              "completed_at": "2026-12-17T02:01:12Z"
+            },
+            {
+              "name": "Build independent foundation",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:01:12Z",
+              "completed_at": "2026-12-17T02:01:38Z"
+            },
+            {
+              "name": "Run kernel behaviors",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:01:38Z",
+              "completed_at": "2026-12-17T02:01:40Z"
+            },
+            {
+              "name": "Copy actual consumer outside the checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:01:40Z",
+              "completed_at": "2026-12-17T02:01:40Z"
+            },
+            {
+              "name": "Configure separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:01:40Z",
+              "completed_at": "2026-12-17T02:01:42Z"
+            },
+            {
+              "name": "Build and run separate source consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:01:42Z",
+              "completed_at": "2026-12-17T02:02:06Z"
+            },
+            {
+              "name": "Configure optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 11,
+              "started_at": "2026-12-17T02:02:06Z",
+              "completed_at": "2026-12-17T02:02:06Z"
+            },
+            {
+              "name": "Build optional independent JSON path consumer",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 12,
+              "started_at": "2026-12-17T02:02:06Z",
+              "completed_at": "2026-12-17T02:02:06Z"
+            },
+            {
+              "name": "Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 13,
+              "started_at": "2026-12-17T02:02:06Z",
+              "completed_at": "2026-12-17T02:02:06Z"
+            },
+            {
+              "name": "Install source-only contract test dependencies",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 14,
+              "started_at": "2026-12-17T02:02:06Z",
+              "completed_at": "2026-12-17T02:02:19Z"
+            },
+            {
+              "name": "Set up independent builtin identity oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 15,
+              "started_at": "2026-12-17T02:02:19Z",
+              "completed_at": "2026-12-17T02:02:26Z"
+            },
+            {
+              "name": "Run optional native JSON path conformance",
+              "status": "completed",
+              "conclusion": "skipped",
+              "number": 16,
+              "started_at": "2026-12-17T02:02:26Z",
+              "completed_at": "2026-12-17T02:02:26Z"
+            },
+            {
+              "name": "Configure independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17,
+              "started_at": "2026-12-17T02:02:26Z",
+              "completed_at": "2026-12-17T02:02:28Z"
+            },
+            {
+              "name": "Build independent cross-language contract consumer",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18,
+              "started_at": "2026-12-17T02:02:28Z",
+              "completed_at": "2026-12-17T02:02:39Z"
+            },
+            {
+              "name": "Run independent builtin authority oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19,
+              "started_at": "2026-12-17T02:02:39Z",
+              "completed_at": "2026-12-17T02:02:40Z"
+            },
+            {
+              "name": "Run source-only and native common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 20,
+              "started_at": "2026-12-17T02:02:40Z",
+              "completed_at": "2026-12-17T02:02:44Z"
+            },
+            {
+              "name": "Post Set up independent builtin identity oracle",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 38,
+              "started_at": "2026-12-17T02:02:44Z",
+              "completed_at": "2026-12-17T02:02:44Z"
+            },
+            {
+              "name": "Post Set up Python for common contract conformance",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 39,
+              "started_at": "2026-12-17T02:02:44Z",
+              "completed_at": "2026-12-17T02:02:44Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 40,
+              "started_at": "2026-12-17T02:02:44Z",
+              "completed_at": "2026-12-17T02:02:46Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 41,
+              "started_at": "2026-12-17T02:02:46Z",
+              "completed_at": "2026-12-17T02:02:46Z"
+            }
+          ]
+        },
+        {
+          "id": 153988588141,
+          "name": "qualification / Windows native",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153988588141",
+          "started_at": "2026-12-17T02:23:00Z",
+          "completed_at": "2026-12-17T02:23:02Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:23:00Z",
+              "completed_at": "2026-12-17T02:23:01Z"
+            },
+            {
+              "name": "Require both Windows qualification jobs to pass",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:23:01Z",
+              "completed_at": "2026-12-17T02:23:01Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:23:01Z",
+              "completed_at": "2026-12-17T02:23:01Z"
+            }
+          ]
+        }
+      ]
+    },
+    "coverage-baseline": {
+      "run": {
+        "id": 49955490372,
+        "name": "coverage-baseline",
+        "head_sha": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490372",
+        "event": "push",
+        "created_at": "2026-12-17T02:00:14Z",
+        "updated_at": "2026-12-17T02:21:30Z"
+      },
+      "jobs": [
+        {
+          "id": 153977550850,
+          "name": "nightly / coverage baseline",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490372/job/153977550850",
+          "started_at": "2026-12-17T02:00:21Z",
+          "completed_at": "2026-12-17T02:21:29Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:22Z",
+              "completed_at": "2026-12-17T02:00:24Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:24Z",
+              "completed_at": "2026-12-17T02:00:31Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:31Z",
+              "completed_at": "2026-12-17T02:00:32Z"
+            },
+            {
+              "name": "Install system build tools",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:32Z",
+              "completed_at": "2026-12-17T02:00:56Z"
+            },
+            {
+              "name": "Create virtual environment",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:00:56Z",
+              "completed_at": "2026-12-17T02:01:11Z"
+            },
+            {
+              "name": "Configure coverage build",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:01:11Z",
+              "completed_at": "2026-12-17T02:02:14Z"
+            },
+            {
+              "name": "Build instrumented targets",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:02:14Z",
+              "completed_at": "2026-12-17T02:07:17Z"
+            },
+            {
+              "name": "Run C++ tests for gcov data",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:07:17Z",
+              "completed_at": "2026-12-17T02:15:12Z"
+            },
+            {
+              "name": "Generate retained coverage reports",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:15:12Z",
+              "completed_at": "2026-12-17T02:17:42Z"
+            },
+            {
+              "name": "Run Naval long-running scenario and policy regressions",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:17:42Z",
+              "completed_at": "2026-12-17T02:21:23Z"
+            },
+            {
+              "name": "Upload coverage reports",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:21:23Z",
+              "completed_at": "2026-12-17T02:21:26Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 21,
+              "started_at": "2026-12-17T02:21:26Z",
+              "completed_at": "2026-12-17T02:21:26Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 22,
+              "started_at": "2026-12-17T02:21:26Z",
+              "completed_at": "2026-12-17T02:21:26Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 23,
+              "started_at": "2026-12-17T02:21:26Z",
+              "completed_at": "2026-12-17T02:21:27Z"
+            }
+          ]
+        }
+      ]
+    },
+    "ci-cuda-compile": {
+      "run": {
+        "id": 49955710057,
+        "name": "ci-cuda-compile",
+        "head_sha": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955710057",
+        "event": "workflow_dispatch",
+        "created_at": "2026-12-17T02:01:38Z",
+        "updated_at": "2026-12-17T02:08:13Z"
+      },
+      "jobs": [
+        {
+          "id": 153978358824,
+          "name": "research / CUDA compile",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955710057/job/153978358824",
+          "started_at": "2026-12-17T02:01:58Z",
+          "completed_at": "2026-12-17T02:08:12Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:01:59Z",
+              "completed_at": "2026-12-17T02:02:01Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:02:01Z",
+              "completed_at": "2026-12-17T02:02:06Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:02:06Z",
+              "completed_at": "2026-12-17T02:02:07Z"
+            },
+            {
+              "name": "Install build tools and CUDA toolkit",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:02:07Z",
+              "completed_at": "2026-12-17T02:04:19Z"
+            },
+            {
+              "name": "Record toolchain identity",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:04:19Z",
+              "completed_at": "2026-12-17T02:04:20Z"
+            },
+            {
+              "name": "Configure with both CUDA surfaces enabled",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:04:20Z",
+              "completed_at": "2026-12-17T02:05:21Z"
+            },
+            {
+              "name": "Compile the device surfaces",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:05:21Z",
+              "completed_at": "2026-12-17T02:07:46Z"
+            },
+            {
+              "name": "Link the CUDA-only test targets",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:07:46Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "State the runtime boundary",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "smoke_audit": {
+    "run": {
+      "id": 49955490420,
+      "head_sha": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+      "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 153977657289,
+        "name": "fast / native labels and runner metadata",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657289",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:33Z",
+            "completed_at": "2026-12-17T02:00:34Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:34Z",
+            "completed_at": "2026-12-17T02:00:36Z"
+          },
+          {
+            "name": "Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:36Z",
+            "completed_at": "2026-12-17T02:00:37Z"
+          },
+          {
+            "name": "Configure fast native lane",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:00:37Z",
+            "completed_at": "2026-12-17T02:01:28Z"
+          },
+          {
+            "name": "Build fast native targets",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:01:28Z",
+            "completed_at": "2026-12-17T02:02:23Z"
+          },
+          {
+            "name": "Run fast native lane",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T02:02:23Z",
+            "completed_at": "2026-12-17T02:02:24Z"
+          },
+          {
+            "name": "Post Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-17T02:02:24Z",
+            "completed_at": "2026-12-17T02:02:24Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-17T02:02:24Z",
+            "completed_at": "2026-12-17T02:02:24Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T02:02:24Z",
+            "completed_at": "2026-12-17T02:02:24Z"
+          }
+        ]
+      },
+      {
+        "id": 153977657694,
+        "name": "kernel / windows-latest / JSON ON",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657694",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:35Z",
+            "completed_at": "2026-12-17T02:00:36Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:36Z",
+            "completed_at": "2026-12-17T02:00:45Z"
+          },
+          {
+            "name": "Prove core configures without optional dependency discovery",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:45Z",
+            "completed_at": "2026-12-17T02:01:00Z"
+          },
+          {
+            "name": "Build dependency-free core",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:01:00Z",
+            "completed_at": "2026-12-17T02:01:12Z"
+          },
+          {
+            "name": "Configure independent behavioral tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:01:12Z",
+            "completed_at": "2026-12-17T02:01:38Z"
+          },
+          {
+            "name": "Build independent foundation",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T02:01:38Z",
+            "completed_at": "2026-12-17T02:02:12Z"
+          },
+          {
+            "name": "Run kernel behaviors",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-17T02:02:12Z",
+            "completed_at": "2026-12-17T02:02:13Z"
+          },
+          {
+            "name": "Copy actual consumer outside the checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-17T02:02:13Z",
+            "completed_at": "2026-12-17T02:02:13Z"
+          },
+          {
+            "name": "Configure separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-17T02:02:13Z",
+            "completed_at": "2026-12-17T02:02:36Z"
+          },
+          {
+            "name": "Build and run separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-17T02:02:36Z",
+            "completed_at": "2026-12-17T02:03:03Z"
+          },
+          {
+            "name": "Configure optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-17T02:03:03Z",
+            "completed_at": "2026-12-17T02:03:25Z"
+          },
+          {
+            "name": "Build optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-17T02:03:25Z",
+            "completed_at": "2026-12-17T02:03:45Z"
+          },
+          {
+            "name": "Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T02:03:45Z",
+            "completed_at": "2026-12-17T02:03:45Z"
+          },
+          {
+            "name": "Install source-only contract test dependencies",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14,
+            "started_at": "2026-12-17T02:03:45Z",
+            "completed_at": "2026-12-17T02:03:53Z"
+          },
+          {
+            "name": "Set up independent builtin identity oracle",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 15,
+            "started_at": "2026-12-17T02:03:53Z",
+            "completed_at": "2026-12-17T02:03:53Z"
+          },
+          {
+            "name": "Run optional native JSON path conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16,
+            "started_at": "2026-12-17T02:03:53Z",
+            "completed_at": "2026-12-17T02:03:54Z"
+          },
+          {
+            "name": "Configure independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 17,
+            "started_at": "2026-12-17T02:03:54Z",
+            "completed_at": "2026-12-17T02:03:54Z"
+          },
+          {
+            "name": "Build independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 18,
+            "started_at": "2026-12-17T02:03:54Z",
+            "completed_at": "2026-12-17T02:03:54Z"
+          },
+          {
+            "name": "Run independent builtin authority oracle",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 19,
+            "started_at": "2026-12-17T02:03:54Z",
+            "completed_at": "2026-12-17T02:03:54Z"
+          },
+          {
+            "name": "Run source-only and native common contract conformance",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 20,
+            "started_at": "2026-12-17T02:03:54Z",
+            "completed_at": "2026-12-17T02:03:54Z"
+          },
+          {
+            "name": "Post Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 39,
+            "started_at": "2026-12-17T02:03:54Z",
+            "completed_at": "2026-12-17T02:03:55Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 40,
+            "started_at": "2026-12-17T02:03:55Z",
+            "completed_at": "2026-12-17T02:03:56Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 41,
+            "started_at": "2026-12-17T02:03:56Z",
+            "completed_at": "2026-12-17T02:03:56Z"
+          }
+        ]
+      },
+      {
+        "id": 153977657716,
+        "name": "release / Linux facade and wheel",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657716",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:35Z",
+            "completed_at": "2026-12-17T02:00:38Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:38Z",
+            "completed_at": "2026-12-17T02:00:46Z"
+          },
+          {
+            "name": "Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:46Z",
+            "completed_at": "2026-12-17T02:00:46Z"
+          },
+          {
+            "name": "Set up Node",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:00:46Z",
+            "completed_at": "2026-12-17T02:00:50Z"
+          },
+          {
+            "name": "Install system build tools",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:00:50Z",
+            "completed_at": "2026-12-17T02:01:18Z"
+          },
+          {
+            "name": "Create virtual environment",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T02:01:18Z",
+            "completed_at": "2026-12-17T02:01:31Z"
+          },
+          {
+            "name": "Run lint gates",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-17T02:01:31Z",
+            "completed_at": "2026-12-17T02:01:39Z"
+          },
+          {
+            "name": "Configure CMake",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-17T02:01:39Z",
+            "completed_at": "2026-12-17T02:02:42Z"
+          },
+          {
+            "name": "Check Runtime artifact graph without site dependencies",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-17T02:02:42Z",
+            "completed_at": "2026-12-17T02:02:43Z"
+          },
+          {
+            "name": "Run independent builtin authority oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-17T02:02:43Z",
+            "completed_at": "2026-12-17T02:02:43Z"
+          },
+          {
+            "name": "Run source-only static checks",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-17T02:02:43Z",
+            "completed_at": "2026-12-17T02:02:54Z"
+          },
+          {
+            "name": "Build ef_core, ef_py, and C++ tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-17T02:02:54Z",
+            "completed_at": "2026-12-17T02:10:43Z"
+          },
+          {
+            "name": "Run C++ smoke tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T02:10:43Z",
+            "completed_at": "2026-12-17T02:11:42Z"
+          },
+          {
+            "name": "Run Runtime producer and composition architecture gates",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14,
+            "started_at": "2026-12-17T02:11:42Z",
+            "completed_at": "2026-12-17T02:12:02Z"
+          },
+          {
+            "name": "Verify binding lifecycle and combined registry consumers",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15,
+            "started_at": "2026-12-17T02:12:02Z",
+            "completed_at": "2026-12-17T02:12:08Z"
+          },
+          {
+            "name": "Validate repo environment",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16,
+            "started_at": "2026-12-17T02:12:08Z",
+            "completed_at": "2026-12-17T02:12:08Z"
+          },
+          {
+            "name": "Run smoke behavior tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17,
+            "started_at": "2026-12-17T02:12:08Z",
+            "completed_at": "2026-12-17T02:13:02Z"
+          },
+          {
+            "name": "Upload verification results",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 18,
+            "started_at": "2026-12-17T02:13:02Z",
+            "completed_at": "2026-12-17T02:13:04Z"
+          },
+          {
+            "name": "Run JSON contract smoke tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 19,
+            "started_at": "2026-12-17T02:13:04Z",
+            "completed_at": "2026-12-17T02:13:08Z"
+          },
+          {
+            "name": "Build and validate isolated wheel",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 20,
+            "started_at": "2026-12-17T02:13:08Z",
+            "completed_at": "2026-12-17T02:19:20Z"
+          },
+          {
+            "name": "Post Set up Node",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 38,
+            "started_at": "2026-12-17T02:19:20Z",
+            "completed_at": "2026-12-17T02:19:20Z"
+          },
+          {
+            "name": "Post Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 39,
+            "started_at": "2026-12-17T02:19:20Z",
+            "completed_at": "2026-12-17T02:19:21Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 40,
+            "started_at": "2026-12-17T02:19:21Z",
+            "completed_at": "2026-12-17T02:19:21Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 41,
+            "started_at": "2026-12-17T02:19:21Z",
+            "completed_at": "2026-12-17T02:19:21Z"
+          }
+        ]
+      },
+      {
+        "id": 153977657732,
+        "name": "kernel / ubuntu-latest / JSON ON",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657732",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:50Z",
+            "completed_at": "2026-12-17T02:00:52Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:52Z",
+            "completed_at": "2026-12-17T02:00:58Z"
+          },
+          {
+            "name": "Prove core configures without optional dependency discovery",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:58Z",
+            "completed_at": "2026-12-17T02:01:01Z"
+          },
+          {
+            "name": "Build dependency-free core",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:01:01Z",
+            "completed_at": "2026-12-17T02:01:14Z"
+          },
+          {
+            "name": "Configure independent behavioral tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:01:14Z",
+            "completed_at": "2026-12-17T02:01:33Z"
+          },
+          {
+            "name": "Build independent foundation",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T02:01:33Z",
+            "completed_at": "2026-12-17T02:01:57Z"
+          },
+          {
+            "name": "Run kernel behaviors",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-17T02:01:57Z",
+            "completed_at": "2026-12-17T02:01:58Z"
+          },
+          {
+            "name": "Copy actual consumer outside the checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-17T02:01:58Z",
+            "completed_at": "2026-12-17T02:02:02Z"
+          },
+          {
+            "name": "Configure separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-17T02:02:02Z",
+            "completed_at": "2026-12-17T02:02:23Z"
+          },
+          {
+            "name": "Build and run separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-17T02:02:23Z",
+            "completed_at": "2026-12-17T02:02:35Z"
+          },
+          {
+            "name": "Configure optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-17T02:02:35Z",
+            "completed_at": "2026-12-17T02:02:52Z"
+          },
+          {
+            "name": "Build optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-17T02:02:52Z",
+            "completed_at": "2026-12-17T02:03:03Z"
+          },
+          {
+            "name": "Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T02:03:03Z",
+            "completed_at": "2026-12-17T02:03:04Z"
+          },
+          {
+            "name": "Install source-only contract test dependencies",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14,
+            "started_at": "2026-12-17T02:03:04Z",
+            "completed_at": "2026-12-17T02:03:08Z"
+          },
+          {
+            "name": "Set up independent builtin identity oracle",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 15,
+            "started_at": "2026-12-17T02:03:08Z",
+            "completed_at": "2026-12-17T02:03:08Z"
+          },
+          {
+            "name": "Run optional native JSON path conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16,
+            "started_at": "2026-12-17T02:03:08Z",
+            "completed_at": "2026-12-17T02:03:09Z"
+          },
+          {
+            "name": "Configure independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 17,
+            "started_at": "2026-12-17T02:03:09Z",
+            "completed_at": "2026-12-17T02:03:09Z"
+          },
+          {
+            "name": "Build independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 18,
+            "started_at": "2026-12-17T02:03:09Z",
+            "completed_at": "2026-12-17T02:03:09Z"
+          },
+          {
+            "name": "Run independent builtin authority oracle",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 19,
+            "started_at": "2026-12-17T02:03:09Z",
+            "completed_at": "2026-12-17T02:03:09Z"
+          },
+          {
+            "name": "Run source-only and native common contract conformance",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 20,
+            "started_at": "2026-12-17T02:03:09Z",
+            "completed_at": "2026-12-17T02:03:09Z"
+          },
+          {
+            "name": "Post Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 39,
+            "started_at": "2026-12-17T02:03:09Z",
+            "completed_at": "2026-12-17T02:03:09Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 40,
+            "started_at": "2026-12-17T02:03:09Z",
+            "completed_at": "2026-12-17T02:03:09Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 41,
+            "started_at": "2026-12-17T02:03:09Z",
+            "completed_at": "2026-12-17T02:03:10Z"
+          }
+        ]
+      },
+      {
+        "id": 153977657788,
+        "name": "qualification / Windows native and contracts",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657788",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:34Z",
+            "completed_at": "2026-12-17T02:00:35Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:35Z",
+            "completed_at": "2026-12-17T02:00:44Z"
+          },
+          {
+            "name": "Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:44Z",
+            "completed_at": "2026-12-17T02:00:45Z"
+          },
+          {
+            "name": "Install Windows qualification Python test dependencies",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:00:45Z",
+            "completed_at": "2026-12-17T02:01:08Z"
+          },
+          {
+            "name": "Set up independent builtin authority oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:01:08Z",
+            "completed_at": "2026-12-17T02:01:14Z"
+          },
+          {
+            "name": "Check Runtime artifacts and independent authority identity",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T02:01:14Z",
+            "completed_at": "2026-12-17T02:01:16Z"
+          },
+          {
+            "name": "Configure Windows native qualification",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-17T02:01:16Z",
+            "completed_at": "2026-12-17T02:02:57Z"
+          },
+          {
+            "name": "Build native qualification targets",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-17T02:02:57Z",
+            "completed_at": "2026-12-17T02:21:32Z"
+          },
+          {
+            "name": "Run native qualification gates",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-17T02:21:32Z",
+            "completed_at": "2026-12-17T02:21:58Z"
+          },
+          {
+            "name": "Run current and historical Authority contract tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-17T02:21:58Z",
+            "completed_at": "2026-12-17T02:22:00Z"
+          },
+          {
+            "name": "Run actual Runtime producer and native handoff gates",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-17T02:22:00Z",
+            "completed_at": "2026-12-17T02:22:06Z"
+          },
+          {
+            "name": "Run native fault qualification gates",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-17T02:22:06Z",
+            "completed_at": "2026-12-17T02:22:31Z"
+          },
+          {
+            "name": "Verify binding lifecycle and combined registry consumers",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T02:22:31Z",
+            "completed_at": "2026-12-17T02:22:50Z"
+          },
+          {
+            "name": "Verify unsupported external candidate and retained contracts",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14,
+            "started_at": "2026-12-17T02:22:50Z",
+            "completed_at": "2026-12-17T02:22:53Z"
+          },
+          {
+            "name": "Upload Windows qualification results",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15,
+            "started_at": "2026-12-17T02:22:53Z",
+            "completed_at": "2026-12-17T02:22:54Z"
+          },
+          {
+            "name": "Post Set up independent builtin authority oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 28,
+            "started_at": "2026-12-17T02:22:54Z",
+            "completed_at": "2026-12-17T02:22:54Z"
+          },
+          {
+            "name": "Post Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 29,
+            "started_at": "2026-12-17T02:22:54Z",
+            "completed_at": "2026-12-17T02:22:54Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 30,
+            "started_at": "2026-12-17T02:22:54Z",
+            "completed_at": "2026-12-17T02:22:56Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 31,
+            "started_at": "2026-12-17T02:22:56Z",
+            "completed_at": "2026-12-17T02:22:56Z"
+          }
+        ]
+      },
+      {
+        "id": 153977657838,
+        "name": "qualification / Windows production wheel",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657838",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:35Z",
+            "completed_at": "2026-12-17T02:00:36Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:36Z",
+            "completed_at": "2026-12-17T02:00:45Z"
+          },
+          {
+            "name": "Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:45Z",
+            "completed_at": "2026-12-17T02:00:45Z"
+          },
+          {
+            "name": "Build isolated Windows production wheel",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:00:45Z",
+            "completed_at": "2026-12-17T02:15:11Z"
+          },
+          {
+            "name": "Verify direct Windows installed import and owned branches",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:15:11Z",
+            "completed_at": "2026-12-17T02:15:22Z"
+          },
+          {
+            "name": "Post Set up Python",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-17T02:15:22Z",
+            "completed_at": "2026-12-17T02:15:22Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-17T02:15:22Z",
+            "completed_at": "2026-12-17T02:15:24Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-17T02:15:24Z",
+            "completed_at": "2026-12-17T02:15:24Z"
+          }
+        ]
+      },
+      {
+        "id": 153977657932,
+        "name": "kernel / ubuntu-latest / JSON OFF",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977657932",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:40Z",
+            "completed_at": "2026-12-17T02:00:41Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:41Z",
+            "completed_at": "2026-12-17T02:00:44Z"
+          },
+          {
+            "name": "Prove core configures without optional dependency discovery",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:44Z",
+            "completed_at": "2026-12-17T02:00:46Z"
+          },
+          {
+            "name": "Build dependency-free core",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:00:46Z",
+            "completed_at": "2026-12-17T02:00:51Z"
+          },
+          {
+            "name": "Configure independent behavioral tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:00:51Z",
+            "completed_at": "2026-12-17T02:00:53Z"
+          },
+          {
+            "name": "Build independent foundation",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T02:00:53Z",
+            "completed_at": "2026-12-17T02:01:19Z"
+          },
+          {
+            "name": "Run kernel behaviors",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-17T02:01:19Z",
+            "completed_at": "2026-12-17T02:01:21Z"
+          },
+          {
+            "name": "Copy actual consumer outside the checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-17T02:01:21Z",
+            "completed_at": "2026-12-17T02:01:26Z"
+          },
+          {
+            "name": "Configure separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-17T02:01:26Z",
+            "completed_at": "2026-12-17T02:01:26Z"
+          },
+          {
+            "name": "Build and run separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-17T02:01:26Z",
+            "completed_at": "2026-12-17T02:01:35Z"
+          },
+          {
+            "name": "Configure optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 11,
+            "started_at": "2026-12-17T02:01:35Z",
+            "completed_at": "2026-12-17T02:01:35Z"
+          },
+          {
+            "name": "Build optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 12,
+            "started_at": "2026-12-17T02:01:35Z",
+            "completed_at": "2026-12-17T02:01:35Z"
+          },
+          {
+            "name": "Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T02:01:35Z",
+            "completed_at": "2026-12-17T02:01:35Z"
+          },
+          {
+            "name": "Install source-only contract test dependencies",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14,
+            "started_at": "2026-12-17T02:01:35Z",
+            "completed_at": "2026-12-17T02:01:37Z"
+          },
+          {
+            "name": "Set up independent builtin identity oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15,
+            "started_at": "2026-12-17T02:01:37Z",
+            "completed_at": "2026-12-17T02:01:38Z"
+          },
+          {
+            "name": "Run optional native JSON path conformance",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 16,
+            "started_at": "2026-12-17T02:01:38Z",
+            "completed_at": "2026-12-17T02:01:38Z"
+          },
+          {
+            "name": "Configure independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17,
+            "started_at": "2026-12-17T02:01:38Z",
+            "completed_at": "2026-12-17T02:01:38Z"
+          },
+          {
+            "name": "Build independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 18,
+            "started_at": "2026-12-17T02:01:38Z",
+            "completed_at": "2026-12-17T02:01:47Z"
+          },
+          {
+            "name": "Run independent builtin authority oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 19,
+            "started_at": "2026-12-17T02:01:47Z",
+            "completed_at": "2026-12-17T02:01:47Z"
+          },
+          {
+            "name": "Run source-only and native common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 20,
+            "started_at": "2026-12-17T02:01:47Z",
+            "completed_at": "2026-12-17T02:01:50Z"
+          },
+          {
+            "name": "Post Set up independent builtin identity oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 38,
+            "started_at": "2026-12-17T02:01:50Z",
+            "completed_at": "2026-12-17T02:01:50Z"
+          },
+          {
+            "name": "Post Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 39,
+            "started_at": "2026-12-17T02:01:50Z",
+            "completed_at": "2026-12-17T02:01:50Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 40,
+            "started_at": "2026-12-17T02:01:50Z",
+            "completed_at": "2026-12-17T02:01:51Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 41,
+            "started_at": "2026-12-17T02:01:51Z",
+            "completed_at": "2026-12-17T02:01:51Z"
+          }
+        ]
+      },
+      {
+        "id": 153977658305,
+        "name": "kernel / windows-latest / JSON OFF",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153977658305",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:00:34Z",
+            "completed_at": "2026-12-17T02:00:34Z"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:00:34Z",
+            "completed_at": "2026-12-17T02:00:41Z"
+          },
+          {
+            "name": "Prove core configures without optional dependency discovery",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:00:41Z",
+            "completed_at": "2026-12-17T02:00:56Z"
+          },
+          {
+            "name": "Build dependency-free core",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T02:00:56Z",
+            "completed_at": "2026-12-17T02:01:07Z"
+          },
+          {
+            "name": "Configure independent behavioral tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T02:01:07Z",
+            "completed_at": "2026-12-17T02:01:12Z"
+          },
+          {
+            "name": "Build independent foundation",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T02:01:12Z",
+            "completed_at": "2026-12-17T02:01:38Z"
+          },
+          {
+            "name": "Run kernel behaviors",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-17T02:01:38Z",
+            "completed_at": "2026-12-17T02:01:40Z"
+          },
+          {
+            "name": "Copy actual consumer outside the checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-17T02:01:40Z",
+            "completed_at": "2026-12-17T02:01:40Z"
+          },
+          {
+            "name": "Configure separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-17T02:01:40Z",
+            "completed_at": "2026-12-17T02:01:42Z"
+          },
+          {
+            "name": "Build and run separate source consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-17T02:01:42Z",
+            "completed_at": "2026-12-17T02:02:06Z"
+          },
+          {
+            "name": "Configure optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 11,
+            "started_at": "2026-12-17T02:02:06Z",
+            "completed_at": "2026-12-17T02:02:06Z"
+          },
+          {
+            "name": "Build optional independent JSON path consumer",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 12,
+            "started_at": "2026-12-17T02:02:06Z",
+            "completed_at": "2026-12-17T02:02:06Z"
+          },
+          {
+            "name": "Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T02:02:06Z",
+            "completed_at": "2026-12-17T02:02:06Z"
+          },
+          {
+            "name": "Install source-only contract test dependencies",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 14,
+            "started_at": "2026-12-17T02:02:06Z",
+            "completed_at": "2026-12-17T02:02:19Z"
+          },
+          {
+            "name": "Set up independent builtin identity oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15,
+            "started_at": "2026-12-17T02:02:19Z",
+            "completed_at": "2026-12-17T02:02:26Z"
+          },
+          {
+            "name": "Run optional native JSON path conformance",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 16,
+            "started_at": "2026-12-17T02:02:26Z",
+            "completed_at": "2026-12-17T02:02:26Z"
+          },
+          {
+            "name": "Configure independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17,
+            "started_at": "2026-12-17T02:02:26Z",
+            "completed_at": "2026-12-17T02:02:28Z"
+          },
+          {
+            "name": "Build independent cross-language contract consumer",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 18,
+            "started_at": "2026-12-17T02:02:28Z",
+            "completed_at": "2026-12-17T02:02:39Z"
+          },
+          {
+            "name": "Run independent builtin authority oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 19,
+            "started_at": "2026-12-17T02:02:39Z",
+            "completed_at": "2026-12-17T02:02:40Z"
+          },
+          {
+            "name": "Run source-only and native common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 20,
+            "started_at": "2026-12-17T02:02:40Z",
+            "completed_at": "2026-12-17T02:02:44Z"
+          },
+          {
+            "name": "Post Set up independent builtin identity oracle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 38,
+            "started_at": "2026-12-17T02:02:44Z",
+            "completed_at": "2026-12-17T02:02:44Z"
+          },
+          {
+            "name": "Post Set up Python for common contract conformance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 39,
+            "started_at": "2026-12-17T02:02:44Z",
+            "completed_at": "2026-12-17T02:02:44Z"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 40,
+            "started_at": "2026-12-17T02:02:44Z",
+            "completed_at": "2026-12-17T02:02:46Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 41,
+            "started_at": "2026-12-17T02:02:46Z",
+            "completed_at": "2026-12-17T02:02:46Z"
+          }
+        ]
+      },
+      {
+        "id": 153988588141,
+        "name": "qualification / Windows native",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490420/job/153988588141",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T02:23:00Z",
+            "completed_at": "2026-12-17T02:23:01Z"
+          },
+          {
+            "name": "Require both Windows qualification jobs to pass",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T02:23:01Z",
+            "completed_at": "2026-12-17T02:23:01Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T02:23:01Z",
+            "completed_at": "2026-12-17T02:23:01Z"
+          }
+        ]
+      }
+    ],
+    "artifacts": {
+      "windows-qualification-results": {
+        "id": 17073625103,
+        "sha256": "bb706da1467897136c4d58249d127a3d6cd61124ef5cd384cb1060fad8d53954",
+        "xml": {
+          "external-candidate-contracts.xml": {
+            "sha256": "670d2849b20ee465d96988c1938ff8aed65c761b42218ea3fca1baeba9058d51",
+            "comparison": {
+              "expected_count": 55,
+              "actual_count": 55,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 55
+              }
+            }
+          },
+          "registry-lifecycle.xml": {
+            "sha256": "5040e9dbafe076764447c7887aa68df0d7e7d215de49da050e874cd13da3669f",
+            "comparison": {
+              "expected_count": 224,
+              "actual_count": 224,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 224
+              }
+            }
+          }
+        }
+      },
+      "release-verification-results": {
+        "id": 17072686185,
+        "sha256": "70b101ed9720289f8e875bacde089894f7834f55a6f693ecb19f4c47aefd8e4e",
+        "xml": {
+          "composition-behavior.xml": {
+            "sha256": "43735bba403803eb2fd4ef33c902535fae8f41c2d4264d3f29e5ee25bf4d88a6",
+            "comparison": {
+              "expected_count": 419,
+              "actual_count": 419,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 419
+              }
+            }
+          },
+          "registry-lifecycle.xml": {
+            "sha256": "aa2e477aa6c9d0e544476da68d18e4627657163fb6ddab3d357575bdd4d17d13",
+            "comparison": {
+              "expected_count": 224,
+              "actual_count": 224,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 224
+              }
+            }
+          },
+          "configured-static-checks.xml": {
+            "sha256": "2503e8c37fe07792d533d7a4174d89e9e1a7c315fa2858955782e1aefb804473",
+            "comparison": {
+              "expected_count": 2,
+              "actual_count": 2,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 2
+              }
+            }
+          },
+          "facade-evidence-behavior.xml": {
+            "sha256": "6d52c46d478933f77aac67fb040bea4950461b68789aa665a7bf09e110a76e9c",
+            "comparison": {
+              "expected_count": 5,
+              "actual_count": 5,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 5
+              }
+            }
+          },
+          "smoke-behavior.xml": {
+            "sha256": "588423f9f91ad055c965ee22c2c35a7d75f4fcb4c19a01a389d20a1e140b850f",
+            "comparison": {
+              "expected_count": 894,
+              "actual_count": 894,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 882,
+                "skipped": 12
+              }
+            }
+          },
+          "static-checks.xml": {
+            "sha256": "ecdb7a5e4a4516189688d1fce259ebc7df11a6bd45a06a73cf11c2eb41140da4",
+            "comparison": {
+              "expected_count": 140,
+              "actual_count": 140,
+              "missing": [],
+              "added": [],
+              "counts": {
+                "pass": 140
+              }
+            }
+          }
+        }
+      }
+    },
+    "logs": {
+      "release / Linux facade and wheel": {
+        "id": 153977657716,
+        "sha256": "2957cb8bb1f338d96cb54286cecf2f97314868d1db35f0b0e52bcc3ae62adae2",
+        "markers": {
+          "forced_rejected": 2,
+          "removal_collected": 2,
+          "optional_probe": 1,
+          "optional_cli_exit": 1,
+          "registry_pass": 1,
+          "nanobind_total": 0,
+          "owner_consumer": 1
+        },
+        "bytes": 165995
+      },
+      "qualification / Windows native and contracts": {
+        "id": 153977657788,
+        "sha256": "38be2a8531256035e8c600bf4e81778e3d90141f37ebac8d0a5d4553d2afa985",
+        "markers": {
+          "forced_rejected": 1,
+          "removal_collected": 1,
+          "optional_probe": 0,
+          "optional_cli_exit": 0,
+          "registry_pass": 1,
+          "nanobind_total": 0,
+          "owner_consumer": 0
+        },
+        "bytes": 95183
+      },
+      "qualification / Windows production wheel": {
+        "id": 153977657838,
+        "sha256": "32f41d66a51c7762f0c5741a4276e58e2520326c5376a67e9941fbb625fe5a8f",
+        "markers": {
+          "forced_rejected": 1,
+          "removal_collected": 1,
+          "optional_probe": 1,
+          "optional_cli_exit": 1,
+          "registry_pass": 0,
+          "nanobind_total": 0,
+          "owner_consumer": 1
+        },
+        "bytes": 170018
+      }
+    },
+    "checks": {
+      "jobs": true,
+      "exact_all_artifacts_case_outcomes": true,
+      "actual_logs_and_zero_nanobind": true,
+      "accepted_smoke": true
+    }
+  },
+  "other_audits": {
+    "coverage-baseline": {
+      "run": {
+        "id": 49955490372,
+        "name": "coverage-baseline",
+        "head_sha": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490372",
+        "event": "push",
+        "created_at": "2026-12-17T02:00:14Z",
+        "updated_at": "2026-12-17T02:21:30Z"
+      },
+      "jobs": [
+        {
+          "id": 153977550850,
+          "name": "nightly / coverage baseline",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955490372/job/153977550850",
+          "started_at": "2026-12-17T02:00:21Z",
+          "completed_at": "2026-12-17T02:21:29Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:00:22Z",
+              "completed_at": "2026-12-17T02:00:24Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:00:24Z",
+              "completed_at": "2026-12-17T02:00:31Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:00:31Z",
+              "completed_at": "2026-12-17T02:00:32Z"
+            },
+            {
+              "name": "Install system build tools",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:00:32Z",
+              "completed_at": "2026-12-17T02:00:56Z"
+            },
+            {
+              "name": "Create virtual environment",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:00:56Z",
+              "completed_at": "2026-12-17T02:01:11Z"
+            },
+            {
+              "name": "Configure coverage build",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:01:11Z",
+              "completed_at": "2026-12-17T02:02:14Z"
+            },
+            {
+              "name": "Build instrumented targets",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:02:14Z",
+              "completed_at": "2026-12-17T02:07:17Z"
+            },
+            {
+              "name": "Run C++ tests for gcov data",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:07:17Z",
+              "completed_at": "2026-12-17T02:15:12Z"
+            },
+            {
+              "name": "Generate retained coverage reports",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:15:12Z",
+              "completed_at": "2026-12-17T02:17:42Z"
+            },
+            {
+              "name": "Run Naval long-running scenario and policy regressions",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 10,
+              "started_at": "2026-12-17T02:17:42Z",
+              "completed_at": "2026-12-17T02:21:23Z"
+            },
+            {
+              "name": "Upload coverage reports",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 11,
+              "started_at": "2026-12-17T02:21:23Z",
+              "completed_at": "2026-12-17T02:21:26Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 21,
+              "started_at": "2026-12-17T02:21:26Z",
+              "completed_at": "2026-12-17T02:21:26Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 22,
+              "started_at": "2026-12-17T02:21:26Z",
+              "completed_at": "2026-12-17T02:21:26Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 23,
+              "started_at": "2026-12-17T02:21:26Z",
+              "completed_at": "2026-12-17T02:21:27Z"
+            }
+          ]
+        }
+      ],
+      "job_count": 1,
+      "all_jobs_passed": true,
+      "log": {
+        "id": 153977550850,
+        "sha256": "abb11a8dd61ff2cdb6712f969e7c3187810eba49176433589f27133bad5a30e2",
+        "bytes": 167732
+      },
+      "artifact": {
+        "id": 17071499197,
+        "sha256": "8c519df7f4603424f4da0282b58ea4694e122e60261cecfad870326c365178d6",
+        "bytes": 4081021,
+        "members": [
+          "coverage-run-metadata.json",
+          "cpp-gcovr-summary.txt",
+          "cpp-gcovr.json",
+          "cpp-gcovr.xml",
+          "python-coverage.json",
+          "python-coverage.txt",
+          "python-coverage.xml",
+          "python-pytest.xml"
+        ],
+        "members_sha256": {
+          "coverage-run-metadata.json": "487f395457f4b7f4b17a971431aaf29a5a9bd81fd27cf9c9319da4832cdd3e2c",
+          "python-coverage.json": "03a7300891626f09b4d19928a51dc0bf949c80bfe89f6b8bda47350a02384ecc",
+          "python-coverage.xml": "d1855810a9b920809ddaa2cdce5c484807031103931106805e47b78549fde062",
+          "cpp-gcovr.json": "8abf98848c7bb5916df9ee09ae676d60f2536c3dc3bb03f9220a104017d494c8",
+          "cpp-gcovr-summary.txt": "05250fa590c7e869b576994d5382b29fc8eac952b1aec03e5cd8ad1bf2e8ef90"
+        },
+        "coverage_commands": [
+          {
+            "name": "python-coverage-run",
+            "returncode": 0
+          },
+          {
+            "executed_tests": 493,
+            "name": "python-test-execution",
+            "report": "/home/runner/work/Echelon-Forge/Echelon-Forge/coverage-reports/python-pytest.xml",
+            "returncode": 0
+          },
+          {
+            "execution_errors": 0,
+            "name": "python-test-execution-errors",
+            "report": "/home/runner/work/Echelon-Forge/Echelon-Forge/coverage-reports/python-pytest.xml",
+            "returncode": 0
+          },
+          {
+            "name": "python-coverage-report",
+            "returncode": 0
+          },
+          {
+            "name": "python-coverage-xml",
+            "returncode": 0
+          },
+          {
+            "name": "python-coverage-json",
+            "returncode": 0
+          },
+          {
+            "name": "cpp-gcovr",
+            "returncode": 0
+          }
+        ],
+        "python_totals": {
+          "covered_lines": 8821,
+          "num_statements": 55517,
+          "percent_covered": 15.888826845831007,
+          "percent_covered_display": "16",
+          "missing_lines": 46696,
+          "excluded_lines": 295,
+          "percent_statements_covered": 15.888826845831007,
+          "percent_statements_covered_display": "16"
+        },
+        "cpp_report_file_count": 330,
+        "cpp_line_records": 48596,
+        "cpp_executed_line_records": 34796,
+        "cpp_summary": "lines: 71.6% (34796 out of 48596)\nfunctions: 79.2% (3177 out of 4009)\nbranches: 38.5% (34258 out of 88870)\n",
+        "python_pytest_xml": {
+          "sha256": "6a21bb8c0d47207509a8eb3bada0df9fbe3360aa85ac9105bcdfa5766fa130ea",
+          "counts": {
+            "pass": 493,
+            "skipped": 6
+          }
+        }
+      },
+      "passed": true
+    },
+    "ci-cuda-compile": {
+      "run": {
+        "id": 49955710057,
+        "name": "ci-cuda-compile",
+        "head_sha": "9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0",
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955710057",
+        "event": "workflow_dispatch",
+        "created_at": "2026-12-17T02:01:38Z",
+        "updated_at": "2026-12-17T02:08:13Z"
+      },
+      "jobs": [
+        {
+          "id": 153978358824,
+          "name": "research / CUDA compile",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49955710057/job/153978358824",
+          "started_at": "2026-12-17T02:01:58Z",
+          "completed_at": "2026-12-17T02:08:12Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 1,
+              "started_at": "2026-12-17T02:01:59Z",
+              "completed_at": "2026-12-17T02:02:01Z"
+            },
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 2,
+              "started_at": "2026-12-17T02:02:01Z",
+              "completed_at": "2026-12-17T02:02:06Z"
+            },
+            {
+              "name": "Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 3,
+              "started_at": "2026-12-17T02:02:06Z",
+              "completed_at": "2026-12-17T02:02:07Z"
+            },
+            {
+              "name": "Install build tools and CUDA toolkit",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 4,
+              "started_at": "2026-12-17T02:02:07Z",
+              "completed_at": "2026-12-17T02:04:19Z"
+            },
+            {
+              "name": "Record toolchain identity",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 5,
+              "started_at": "2026-12-17T02:04:19Z",
+              "completed_at": "2026-12-17T02:04:20Z"
+            },
+            {
+              "name": "Configure with both CUDA surfaces enabled",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 6,
+              "started_at": "2026-12-17T02:04:20Z",
+              "completed_at": "2026-12-17T02:05:21Z"
+            },
+            {
+              "name": "Compile the device surfaces",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 7,
+              "started_at": "2026-12-17T02:05:21Z",
+              "completed_at": "2026-12-17T02:07:46Z"
+            },
+            {
+              "name": "Link the CUDA-only test targets",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 8,
+              "started_at": "2026-12-17T02:07:46Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "State the runtime boundary",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 9,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "Post Set up Python",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 17,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "Post Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 18,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "number": 19,
+              "started_at": "2026-12-17T02:08:08Z",
+              "completed_at": "2026-12-17T02:08:08Z"
+            }
+          ]
+        }
+      ],
+      "job_count": 1,
+      "all_jobs_passed": true,
+      "log": {
+        "id": 153978358824,
+        "sha256": "e8f1d970a450ba23921f184b079222ebac2a74d15a642c7599d329f75375edc2",
+        "bytes": 108199,
+        "markers": {
+          "EF_ENABLE_CUDA_RESIDENT_BACKEND=ON": 1,
+          "EF_ENABLE_CUDA_EXPERIMENTS=ON": 1,
+          "Compile the device surfaces": 0,
+          "Link the CUDA-only test targets": 0,
+          "Compile and link only. No NVIDIA device": 3
+        },
+        "actual_command_markers": {
+          "EF_ENABLE_CUDA_RESIDENT_BACKEND=ON": 1,
+          "EF_ENABLE_CUDA_EXPERIMENTS=ON": 1,
+          "Building CUDA object": 11,
+          "Linking CXX static library libef_gpu_experiments.a": 1,
+          "Linking CXX executable ef_cuda_resident_lifecycle_test": 1,
+          "Linking CXX executable ef_cuda_resident_replay_test": 1,
+          "Linking CXX executable ef_cuda_resident_full_window_test": 1,
+          "Compile and link only. No NVIDIA device": 3
+        },
+        "step_validation": {
+          "Compile the device surfaces": "success",
+          "Configure with both CUDA surfaces enabled": "success",
+          "Link the CUDA-only test targets": "success",
+          "State the runtime boundary": "success"
+        }
+      },
+      "passed": true,
+      "audit_note": "Initial auxiliary marker checker expected human-readable workflow step titles in raw log text; the job API contains the titles and reports success, while the raw log contains actual configure/build commands, device compilation and successful links for all expected targets. Corrected independent evidence parser; no CI rerun or source change."
+    }
+  },
+  "verdict": {
+    "main_source_identity_verified": true,
+    "technical_mainline_qualification_passed": true,
+    "underlying_optional_14_native_specs_excluded_not_passed": true,
+    "no_gpu_execution_qualification": true,
+    "tracking_issue_remains_open": true,
+    "K5_not_authorized": true
+  }
+}
