@@ -234,9 +234,19 @@ source build controls must also remain present and the full inventory is
 recorded. It does not change the generic inventory command's nonzero exit
 for tracked omissions. A repository-only verification fixture retains its
 checkout verification obligation even when absent from both distributions.
-This step does not build the native wheel from the sdist or constitute
-complete source distribution acceptance; the clean extraction and
-installed-consumer qualification remain separate requirements.
+After the strict inventory passes, the same archive is extracted in a fresh
+temporary directory. From a separate working directory, an isolated Python
+interpreter (`-I -S -B`) imports every common composition module and exercises
+representative value, path, identity and byte contracts. The receipt records
+the actual module origins and rejects non-stdlib/non-composition imports.
+A copy of the maintained standalone CMake consumer builds against the
+extracted kernel with JSON, kernel tests and dependency fetching disabled;
+the positive executable and existing negative include/link CTest cases run
+without a source-checkout fallback. These archive checks supplement, rather
+than replace, the existing checkout-based kernel and conformance jobs.
+Neither builds a production wheel from the sdist or establishes complete
+source distribution acceptance; clean wheel build and installed-consumer
+qualification remain separate requirements.
 
 ## 3. Local Build & Verification Commands
 
