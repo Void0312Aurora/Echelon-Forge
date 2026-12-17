@@ -33,6 +33,24 @@ def inspect_field_keys(actual: Iterable[Any], required: Iterable[str]) -> FieldF
     return FieldFacts(expected - present, present - expected)
 
 
+def strict_json_equal(actual: Any, expected: Any) -> bool:
+    """Compare admitted JSON values without conflating bool, int and float.
+
+    Object key order is not equality; array order and exact scalar types are.
+    This operation does not admit or normalize payloads, nor change an owner's
+    numeric or typed-value equality policy.
+    """
+    if isinstance(actual, Mapping) and isinstance(expected, Mapping):
+        return actual.keys() == expected.keys() and all(
+            strict_json_equal(actual[key], expected[key]) for key in actual
+        )
+    if isinstance(actual, list) and isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            strict_json_equal(a, b) for a, b in zip(actual, expected)
+        )
+    return type(actual) is type(expected) and actual == expected
+
+
 def describe_path(path: tuple[str, ...]) -> str:
     return ".".join(path) if path else "<root>"
 

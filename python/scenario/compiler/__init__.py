@@ -82,7 +82,6 @@ from .layout_template import (
     _primary_runway_heading_deg,
     rotate_ils_beacon_templates,
 )
-from .merge import _compile_merged_scenario_data, _merge_prefab_data
 from .reward_metadata import (
     _build_approach_reward_config,
     _build_lnav_runtime_config,
@@ -97,7 +96,7 @@ from .reward_metadata import (
     SafetyRewardConfig,
     WaypointModeRewardConfig,
 )
-from .service import CompiledScenario, ScenarioCompiler
+from .service import CompiledScenario, ScenarioCompiler, ScenarioDependency
 from .waypoint_cache import (
     _compile_normalized_waypoint_templates,
     _compile_waypoint_template_route_ref_ids,
@@ -149,8 +148,6 @@ __all__ = [
     "SCENARIO_GENERATION_RUNTIME_CONTRACT_VERSION",
     "SCENARIO_GENERATION_VARIATION_OPERATIONS",
     "SCENARIO_GENERATION_INTERVENTION_MUTATION_BOUNDARY",
-    "_merge_prefab_data",
-    "_compile_merged_scenario_data",
     "_clone_runtime_environment",
     "_clone_runtime_entity",
     "_clone_runtime_entities",
@@ -204,5 +201,6 @@ __all__ = [
     "_build_safety_reward_config",
     "_build_lnav_runtime_config",
     "CompiledScenario",
+    "ScenarioDependency",
     "ScenarioCompiler",
 ]

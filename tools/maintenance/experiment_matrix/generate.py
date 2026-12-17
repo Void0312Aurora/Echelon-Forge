@@ -33,13 +33,16 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
+from python.composition.values import strict_json_equal  # noqa: E402
 from python.experiment import cooperative_flight_matrix  # noqa: E402
 from python.experiment.air_combat_matrix import (  # noqa: E402
   CONFIG_BASE_ID,
   MATRIX_DIR,
   MATRIX_ENTRIES,
   composed_config,
+  resolve_entry,
 )
+from python.experiment.definition import ResolvedExperiment  # noqa: E402
 from python.experiment.matrix_projection import MatrixEntryBase  # noqa: E402
 from tools.maintenance.generated_file_checks import (  # noqa: E402
   diff_summary,
@@ -58,6 +61,7 @@ class MatrixSpec:
   config_base_ids: tuple[str, ...]
   entries: Callable[[], Sequence[MatrixEntryBase]]
   composed_config: Callable[[MatrixEntryBase], dict[str, Any]]
+  resolve_entry: Callable[[MatrixEntryBase], ResolvedExperiment]
 
 
 # The air-combat callables read this module's globals at call time so the
@@ -71,6 +75,7 @@ MATRIX_SPECS: Mapping[str, MatrixSpec] = {
     config_base_ids=(CONFIG_BASE_ID,),
     entries=lambda: MATRIX_ENTRIES,
     composed_config=lambda entry: composed_config(entry),
+    resolve_entry=lambda entry: resolve_entry(entry),
   ),
   "cooperative_flight": MatrixSpec(
     name="cooperative_flight",
@@ -79,29 +84,11 @@ MATRIX_SPECS: Mapping[str, MatrixSpec] = {
     config_base_ids=tuple(cooperative_flight_matrix.CONFIG_BASES),
     entries=lambda: cooperative_flight_matrix.MATRIX_ENTRIES,
     composed_config=cooperative_flight_matrix.composed_config,
+    resolve_entry=cooperative_flight_matrix.resolve_entry,
   ),
 }
 
 DEFAULT_MATRIX = "air_combat"
-
-
-def _strict_json_equal(actual: Any, expected: Any) -> bool:
-  """Structural equality that treats bool/int/float as distinct types.
-
-  Plain ``==`` conflates ``True == 1`` and ``1 == 1.0``, so a literal override
-  of the wrong scalar type (e.g. a boolean literal overriding an int field)
-  could silently pass a bare ``!=`` comparison. Recurses through JSON
-  containers so nested literal overrides get the same guarantee.
-  """
-  if isinstance(actual, Mapping) and isinstance(expected, Mapping):
-    return actual.keys() == expected.keys() and all(
-      _strict_json_equal(actual[key], expected[key]) for key in actual
-    )
-  if isinstance(actual, list) and isinstance(expected, list):
-    return len(actual) == len(expected) and all(
-      _strict_json_equal(a, b) for a, b in zip(actual, expected)
-    )
-  return type(actual) is type(expected) and actual == expected
 
 
 def _render_value(
@@ -113,7 +100,7 @@ def _render_value(
   overrides = entry.render.literal_overrides
   if path in overrides:
     literal = overrides[path]
-    if not _strict_json_equal(json.loads(literal), value):
+    if not strict_json_equal(json.loads(literal), value):
       raise ValueError(
         f"literal override at {'.'.join(path)} does not equal the composed "
         f"value: {literal!r} vs {value!r}"
@@ -156,14 +143,16 @@ def manifest_payload(matrix: str = DEFAULT_MATRIX) -> dict[str, object]:
   spec = MATRIX_SPECS[matrix]
   entries = []
   for entry in sorted(spec.entries(), key=lambda item: item.experiment.experiment_id):
-    experiment = entry.experiment
+    # Manifest is an owner-bound projection, not a second raw-reference route.
+    plan = spec.resolve_entry(entry)
+    experiment = plan.experiment
     entries.append(
       {
         "experiment_id": experiment.experiment_id,
         "scenario": experiment.scenario.path,
         "config_base": experiment.config.base_id,
         "seeds": list(experiment.seeds.values),
-        "evaluation_protocol": experiment.evaluation_protocol,
+        "evaluation_protocol": plan.protocol.name,
         "output": entry.output_path,
         "scalar_array_layout": entry.render.scalar_array_layout,
         "literal_overrides": {

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
+
 from .common import (
     require_scenario_side_name,
     require_scenario_time_step,
@@ -61,21 +63,23 @@ def _require_unique_entity_names(
     context: str,
     source_path: str,
 ) -> None:
-    seen: dict[str, int] = {}
+    declarations = DeclarationIndex()
     for index, value in enumerate(entities):
         if not isinstance(value, dict):
             continue
         name = str(value.get("name", "") or "").strip()
         if not name:
             continue
-        previous_index = seen.get(name)
-        if previous_index is not None:
+        key = DeclarationKey("scenario.entity", name)
+        previous = declarations.find(key)
+        if previous is not None:
+            previous_index = previous.payload_index
             raise ValueError(
                 f"{context} contains duplicate entity name {name!r} at "
                 f"entities[{previous_index}] and entities[{index}]: "
                 f"{_format_source(source_path)}"
             )
-        seen[name] = index
+        declarations.register(Declaration(key, "entity", source_path, index))
 
 
 def validate_scenario_compiler_shape(

@@ -22,49 +22,47 @@ remain controlling. All 132 responsibility families, 260 question resolutions,
 remain in scope. K0–K3 are not reopened. Keep #558 open until its actual migration
 acceptance; a pushed branch or passing focused suite is not that acceptance.
 
-**Checkpoint: 2026-12-16 — implementation candidate under formal review.**
-The four foundation slices and the selected K4 implementation are present in
-[the draft stack #565–#571](https://github.com/Void0312Aurora/Echelon-Forge/pull/571).
-The integrated K3 baseline is main `96a252556e6db67901a4f6d8064106a18ee96bef`;
-the exact five-commit prerequisite `4c671f1` (87 files) was separated into
-[#572](https://github.com/Void0312Aurora/Echelon-Forge/pull/572).
-[The subsequent maintainer review](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7790141772)
-acknowledged that prerequisite, the ordered foundation stack and the earlier
-qualification evidence; integration and formal K4 acceptance remain open.
-The previously reopened findings were reconciled at `b6337d7` for **local K4
-scope only**, and the original stack implementation `f41bf4d` has that exact
-Git tree. [The final stack review](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7771017602)
-accepted the implementation candidate for qualification, not K4 closure.
+**Checkpoint: K4 accepted; K5 implementation authorized.**
+The [maintainer decision](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7793182113)
+accepts the ordered ten-layer integration at main
+`9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0`, tree
+`d82160dc38819279eac746d4689fe9bebf144e5f`.
+The [final integration and CI receipt](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7792807761)
+records exact-main smoke 9/9, coverage 1/1 and CUDA compile/link 1/1, with
+the [immutable evidence](https://github.com/Void0312Aurora/Echelon-Forge/blob/28dcfda186025acb1805b51b26ae60f09fef971f/K4-MAIN-INTEGRATION.json).
+The two P1 corrections are accepted; external-only specifications and unchanged
+skips are not execution passes. CUDA qualification was compile/link only.
 
-The **18 work units** below (16 implementation/consumer units and two closure
-units) are a planning split, not a mandated number of commits or PRs.
-Unchecked K4 boxes now mean formal integration/qualification remains open, not
-that the observed implementation is absent or that the old findings necessarily
-remain unfixed. The frozen ledger and amended acceptance plan control; do not
-credit K5–K7 or proceed to K5 before formal K4 acceptance.
+K5 proceeds over this accepted baseline without reopening K0–K4. Its scope is
+the two substantive normal consumers and all applicable adjacent frozen
+generic duties, not two examples or a new design phase. The 18 planning units
+remain a split, not a mandated PR count; K5 checkboxes stay open until actual
+consumer migration, retirement and qualification are independently reviewed.
+K6 full-tree/persisted/packaging closure and K7 integrated cost/acceptance are
+not pre-approved. Keep #558 open.
 
-## Prerequisite foundation (implementation and ordered integration review present; integration pending)
+## Prerequisite foundation (accepted and integrated)
 
-- [ ] **Shared value snapshots and metadata traversal.** One private walk behind
+- [x] **Shared value snapshots and metadata traversal.** One private walk behind
   the existing JSON and Tasking container policies in
   [values.py](../../../python/composition/values.py); actual Experiment, Content,
   Mechanism, Force/CSG and Tasking callers migrated. The former JSON-value module,
   duplicate Tasking traversal and incidental exports were retired. Opaque leaves,
   key coercion/collision order, tuple adaptation and owner admission remain distinct.
-- [ ] **Declaration/index/reference and dependency mechanics.**
+- [x] **Declaration/index/reference and dependency mechanics.**
   [Declarations](../../../python/composition/declarations.py),
   [references](../../../python/composition/references.py) and
   [graphs](../../../python/composition/graph.py) have independently exercised
   native/Python intersection tests. Content family registration, existing mutable
   registry key operations and Runtime authoring ordering use the shared mechanics.
   Landing a binder is not normal Experiment or Scenario consumer adoption.
-- [ ] **Fixed overlays and existing-only paths.**
+- [x] **Fixed overlays and existing-only paths.**
   [Overlay](../../../python/composition/overlay.py) and
   [path](../../../python/composition/paths.py) consumers migrated, including Contract
   extends/case patches, Experiment composition, Scenario generation and platform
   paths. JSON copies and dict/deepcopy copies retain separate policies. Scenario
   prefab append/occurrence behavior is not replaced by recursive overlay merging.
-- [ ] **Named v2 identity and Authority declaration/native admission.**
+- [x] **Named v2 identity and Authority declaration/native admission.**
   [Python identity](../../../python/composition/identity.py) serves real Authority
   and Experiment callers without duplicate generic encoders.
   [Authority declarations](../../../python/runtime_contracts/authority_specifications.py)
@@ -112,7 +110,7 @@ is test-only. The [native production Authority test](../../../src/tests/test_run
 and [separate qualification test](../../../src/tests/test_runtime_authority_contract.cpp)
 do not grant additional admission.
 
-### Current K4 local qualification (not formal closure)
+### Historical K4 local qualification before formal integration
 
 The [immutable separate review evidence record](https://github.com/Void0312Aurora/Echelon-Forge/tree/80e0be4c2141c8a4e333d9017ec1d89ae0c6e089) publishes the
 132 family, 260 question and 56 retained-mechanics dispositions, supplemental
@@ -160,9 +158,9 @@ stack tree, not to the subsequent documentation-only review update.
   for exact execution results. No general leak-free claim, diagnostic
   suppression, cache restoration or new backend is made.
 - Fresh exact-revision hosted qualification and review of both corrections
-  remain open. A local toolchain and pinned source cache do not substitute for
-  hosted resolution. Full extracted-sdist build/install and K5–K7 obligations
-  remain open. Keep #558 open.
+  were open at that checkpoint and were subsequently resolved by the accepted
+  exact-main qualification above. Full extracted-sdist build/install and K5–K7
+  obligations remain open. Keep #558 open.
 
 ### Prior K4 local delivery evidence (historical, superseded for current scope)
 
@@ -190,15 +188,15 @@ The K4 completion judgment is withdrawn; the old checkpoint remains evidence.
   evidence, receipt and original InputLock file/digest readback passed.
 
 That historical checkpoint was superseded by the local reconciliation above.
-The separate formal review and qualification gates remain open. Explicit
+The later K4 review and qualification gates are now accepted. Explicit
 K4–K6 overlap duties remain binding at their selected endpoints; do not infer
 their closure from a K4 summary.
 
 ## Implementation and consumer TODO — 16 planning units
 
-### Runtime contracts and producer — implementation candidate; formal K4 gate open
+### Runtime contracts and producer — accepted K4 implementation
 
-- [ ] **Runtime Python semantic-contract ownership**.
+- [x] **Runtime Python semantic-contract ownership**.
   Move the importable manifest/request/catalog-lock/profile/closed-plan/evidence/
   Authority owners out of
   [maintenance tools](../../../tools/maintenance/README.md) into the appropriate
@@ -206,21 +204,21 @@ their closure from a K4 summary.
   shape and diagnostic mechanics without merging independent semantic validators.
   Done when real imports/callers, schemas/generation, native joins, package exports
   and docs use the new owner, and superseded generic bodies are removed.
-- [ ] **InputLock, RunReceipt and remaining named encoding profiles.**
+- [x] **InputLock, RunReceipt and remaining named encoding profiles.**
   Preserve the former binding reader's (now in the [InputLock owner](../../../python/experiment/resolved_input_lock.py))
   actual supported roles while separating Experiment document ownership from
   Runtime receipt ownership. Consolidate matching code-point/finite encoders and
   receipt field declarations; do not replace receipt-file serialization with v2
   payload hashing. Done requires exact old file/digest facts, joined/unjoined lock,
   artifact/completion/corruption/world-association negatives and installed readback.
-- [ ] **Engine-owned registration metadata.**
+- [x] **Engine-owned registration metadata.**
   Extract the component/system declaration rows from the actual
   [registrar](../../../src/core/engine/system_contribution_registry.cpp) into one
   engine-owned declaration source usable by native registration and the producer.
   Remove duplicate producer membership tables; preserve real functions, topology,
   order and domain owner mapping. Done requires actual registry observation and
   default/reference artifact equivalence, not only matching counts.
-- [ ] **Neutral stdlib Runtime producer and explicit CLI.**
+- [x] **Neutral stdlib Runtime producer and explicit CLI.**
   Depends on the contract/metadata cutovers above. Transfer descriptor resolution,
   raw pins, provenance, scalar overlays, lowering, six-input plan joins, generation
   and filesystem/native handoff to the
@@ -229,7 +227,7 @@ their closure from a K4 summary.
   the last three producer-specific contracts explicitly with real Python source/
   interpreter provenance and `dependency_lock: null`, not invented npm facts.
   Done includes real CLI execution, malformed-pin/overlay/join/cleanup negatives.
-- [ ] **Complete production Cordis retirement.**
+- [x] **Complete production Cordis retirement.**
   Follows the replacement producer. Migrate root and glob-subpath SDK consumers,
   CLI, npm dependency/lock, raw-pin graph, generated headers, native handoff,
   CMake/CTest names, package rules, CI and EN/ZH docs, then remove the
@@ -250,6 +248,21 @@ their closure from a K4 summary.
   separate matrix binding bodies. Done requires all generated training bytes/types,
   stale/negative controls, mutation/order/config checks and normal training readback.
   The two matrices count as **one**, not two, normal endpoints.
+  In the initial K5 authoring candidate, both owner modules now resolve
+  the shared-bound plan for check/write, and the manifest consumes the same
+  plan rather than raw references. The existing 44 focused cases retain their
+  identities and outcomes, six benign binding/projection cases pass, and both
+  manifests plus all 36 generated files match the accepted baseline bytes in
+  isolated check/write comparisons. The existing 100 InputLock/training
+  readback cases also retain their identities and outcomes using the same
+  provisioned K4 native artifact (not a fresh K5 build). This is scoped local
+  evidence only: adjacent type-exact comparison/owned-union duties and complete
+  downstream qualification remain open; neither K5 consumer acceptance nor K5 closure
+  is claimed. The subsequent comparison layer moves the former generator-local
+  exact JSON comparison to the common values module, with additional nested
+  literal and explicit JSON owned-union controls. The actual typed vocabulary
+  union retains its distinct owner equality policy, so no claim is made that
+  a separate JSON union owner has been migrated.
 - [ ] **Scenario prefab normal consumer — second K5 endpoint.**
   Migrate meaningful source/entity/reference/occurrence bookkeeping in the
   [compiler](../../../python/scenario/compiler/merge.py), not just its hashes.
@@ -257,6 +270,19 @@ their closure from a K4 summary.
   instances, blank-name exemption, compiler phases and freshness. Done requires
   the real airport prefab through ScenarioCompiler to facade/setup, plus missing,
   malformed, duplicate, repeated-include and mtime/semantic-freshness cases.
+  The resource-bookkeeping candidate now binds each import occurrence against
+  shared declaration metadata, validates every occurrence before append, and
+  uses the shared entity index for owner-formatted duplicate diagnostics.
+  Source, import and existence observations occupy one owner dependency tuple;
+  the former imported-file and mtime accessors are projections, and InputLock
+  reads that tuple directly. The 134 existing compiler/lock cases and seven
+  existing dependency-freshness controls retain their outcomes; seven new
+  benign occurrence/phase/freshness cases pass. A follow-up adds six
+  dependency-role invariant and existence-only readback controls, preventing
+  an incomplete observation from silently bypassing the timestamp projection.
+  These are local tests using
+  the same provisioned K4 native artifact; full independent endpoint and
+  cross-platform qualification are still open.
 - [ ] **Experiment adjacent structural mechanisms.**
   Close the remaining selected branch/trace/projection/stage structure and
   type-exact comparison duties under [Experiment](../../../python/experiment/),
@@ -347,11 +373,10 @@ their closure from a K4 summary.
 
 ## Execution order and per-unit done rule
 
-The current implementation candidate includes **Runtime Python semantic-contract
+The accepted K4 implementation includes **Runtime Python semantic-contract
 ownership**, the named InputLock/RunReceipt profiles and engine metadata, neutral
-producer cutover and Cordis production removal. Finish ordered prerequisite
-integration and formal K4 qualification before moving to the two normal consumers. Experiment
-and Scenario are separate normal-consumer units over the common layer.
+producer cutover and Cordis production removal. K5 now proceeds with Experiment
+first and Scenario second as separate normal-consumer units over the common layer.
 The World/Environment/reader units retain their own owner dependencies; they are
 not automatically postponed until every producer task finishes. K6 and K7 close
 the completed implementation, not replace implementation evidence.

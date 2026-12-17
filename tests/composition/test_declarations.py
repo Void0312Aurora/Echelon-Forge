@@ -15,6 +15,7 @@ from python.composition.declarations import (
     union_owned_declarations,
 )
 from python.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
+from python.composition.values import strict_json_equal
 
 
 def key(name: str, version: str | None = None, namespace: str = "assets") -> DeclarationKey:
@@ -51,7 +52,7 @@ def test_owned_union_preserves_order_provenance_and_uses_owner_equivalence() -> 
 
     def equivalent(left: int, right: int) -> bool:
         calls.append((left, right))
-        return type(payloads[left]) is type(payloads[right]) and payloads[left] == payloads[right]
+        return strict_json_equal(payloads[left], payloads[right])
 
     groups = union_owned_declarations(sources, payloads_equivalent=equivalent)
     assert groups == ((b,), (a, c), (later,))
@@ -81,7 +82,7 @@ def test_owned_union_rejects_equal_key_but_incompatible_metadata_or_payload(diff
 
     def equivalent(left: int, right: int) -> bool:
         calls.append((left, right))
-        return type(payloads[left]) is type(payloads[right]) and payloads[left] == payloads[right]
+        return strict_json_equal(payloads[left], payloads[right])
 
     sources = (FrozenDeclarations((first,)), FrozenDeclarations((second,)))
     with pytest.raises(DeclarationUnionConflict) as raised:
@@ -245,3 +246,25 @@ def test_required_slots_cover_only_explicit_consumers_and_keep_first_contract() 
     assert [i.diagnostic.code for i in duplicate.issues] == [
         "kernel.binding.duplicate_slot", "kernel.binding.missing_slot", "kernel.binding.duplicate_slot", "kernel.binding.duplicate_required_slots",
     ]
+
+
+@pytest.mark.parametrize("right,coalesces", [
+    ({"items": [True, 1, 1.0], "label": "sample"}, True),
+    ({"label": "sample", "items": [1, 1, 1.0]}, False),
+    ({"label": "sample", "items": [True, 1.0, 1.0]}, False),
+    ({"label": "sample", "items": [True, 1.0, 1]}, False),
+    ({"label": "sample", "items": [True, 1, 1.0, None]}, False),
+])
+def test_owned_union_uses_exact_nested_json_comparison(right, coalesces) -> None:
+    first, second = record("sample", token=0), record("sample", token=1)
+    sources = (FrozenDeclarations((first,)), FrozenDeclarations((second,)))
+    payloads = ({"label": "sample", "items": [True, 1, 1.0]}, right)
+
+    def equivalent(left: int, right: int) -> bool:
+        return strict_json_equal(payloads[left], payloads[right])
+
+    if coalesces:
+        assert union_owned_declarations(sources, payloads_equivalent=equivalent) == ((first, second),)
+    else:
+        with pytest.raises(DeclarationUnionConflict):
+            union_owned_declarations(sources, payloads_equivalent=equivalent)

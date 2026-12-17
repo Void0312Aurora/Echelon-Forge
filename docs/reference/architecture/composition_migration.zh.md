@@ -18,39 +18,38 @@ Owner: `architecture/composition`
 继续有效。132 个责任族、260 项问题决议、56 项保留机制处置及 supplemental 持久化 reader
 责任仍全部适用；不重开 K0–K3。分支推送、局部测试通过不等于迁移验收，#558 继续开放。
 
-**检查点：2026-12-16——实施候选进入正式审阅。** 四个基础实施切片和选定 K4 实装已存在于
-[Draft stack #565–#571](https://github.com/Void0312Aurora/Echelon-Forge/pull/571)。已集成 K3 基线为
-main `96a252556e6db67901a4f6d8064106a18ee96bef`；前置 `4c671f1` 的五个提交（87 个文件）
-已拆为 [#572](https://github.com/Void0312Aurora/Echelon-Forge/pull/572)。
-[后续维护者审阅](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7790141772)
-认可前置层、有序基础 stack 及此前资格证据；实际集成与 K4 正式验收仍开放。
-此前重开问题已在 `b6337d7` 按 **K4 本地适用范围**完成证据对账，原 stack 实装 `f41bf4d`
-具有完全相同的 Git tree。[最终层审阅](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7771017602)
-仅接受实施候选进入资格验证，不代表 K4 正式闭合。
+**检查点：K4 已验收，K5 实施已授权。**
+[维护者裁决](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7793182113)
+接受十层有序集成，main 为 `9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0`，
+tree 为 `d82160dc38819279eac746d4689fe9bebf144e5f`。
+[最终集成与 CI 回执](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7792807761)
+记录精确 main 的 smoke 9/9、coverage 1/1、CUDA 编译与链接 1/1，
+[不可变证据](https://github.com/Void0312Aurora/Echelon-Forge/blob/28dcfda186025acb1805b51b26ae60f09fef971f/K4-MAIN-INTEGRATION.json)
+保留两项 P1 修正。外部专用规范及原有跳过项不计执行通过，CUDA 不代表 GPU 运行资格。
 
-下列 **18 个工作单元＝16 个实施／消费者单元＋2 个闭合单元** 是规划拆分，不是强制 commit／PR 数量。
-K4 未勾选表示正式集成／资格验证仍开放，不等于已观测的实装不存在或旧问题必然未修复。
-冻结账本及修订验收计划控制范围；不提前计入 K5–K7，正式 K4 验收前不进入 K5。
+K5 在已验收基线上推进，不重开 K0–K4。目标为两个实质正常消费者及适用于 K5 的冻结邻接通用职责，
+不是两项演示或新设计周期。18 个单元仍仅为规划拆分；实际调用、退役及独立资格证据获审阅后方可
+勾选 K5。K6 全树／持久化／包装闭合与 K7 集成成本／验收不提前计入，#558 保持开放。
 
-## 前置基础实装（已有实施及有序集成审阅；待实际集成）
+## 前置基础实装（已验收并集成）
 
-- [ ] **共享值快照与元数据遍历。**
+- [x] **共享值快照与元数据遍历。**
   [values.py](../../../python/composition/values.py) 用一个私有遍历承载原 JSON、Tasking
   两个固定策略域；Experiment、Content、Mechanism、Force/CSG、Tasking 实际调用者已迁入。
   旧 JSON-value 模块、Tasking 重复遍历与偶然导出已退役；opaque leaves、键转换／冲突顺序、
   tuple 适配与 owner 准入各自保留。
-- [ ] **声明／索引／引用与依赖机制。**
+- [x] **声明／索引／引用与依赖机制。**
   [声明](../../../python/composition/declarations.py)、
   [引用](../../../python/composition/references.py)、
   [图](../../../python/composition/graph.py) 具有独立 native/Python 交集验证。
   Content family 注册、现有可变注册表键操作和 Runtime authoring 排序已实际使用。
   binder 落地不等于 Experiment、Scenario 正常消费者已迁移。
-- [ ] **固定 overlay 与 existing-only 路径。**
+- [x] **固定 overlay 与 existing-only 路径。**
   [overlay](../../../python/composition/overlay.py) 和
   [路径](../../../python/composition/paths.py) 已迁移 Contract extends/case patch、
   Experiment composition、Scenario generation 与 platform 路径调用。JSON 与 dict/deepcopy
   拷贝策略仍分离；不以递归 overlay 替换 prefab 的 append／occurrence 语义。
-- [ ] **命名 v2 身份与 Authority 声明／native 准入。**
+- [x] **命名 v2 身份与 Authority 声明／native 准入。**
   [Python identity](../../../python/composition/identity.py) 服务真实 Authority、Experiment
   调用，重复 generic encoder 已退役。
   [Authority 声明](../../../python/runtime_contracts/authority_specifications.py) 生成两份
@@ -91,7 +90,7 @@ Experiment 的 [InputLock owner](../../../python/experiment/resolved_input_lock.
 与[独立 qualification 测试](../../../src/tests/test_runtime_authority_contract.cpp)
 不授予额外准入。
 
-### 当前 K4 本地资格证据（非正式闭合）
+### 历史 K4 本地资格证据（正式集成之前）
 
 [独立、不可变的审阅证据记录](https://github.com/Void0312Aurora/Echelon-Forge/tree/80e0be4c2141c8a4e333d9017ec1d89ae0c6e089) 提供 132 个责任族、260 项问题、56 项保留机制、
 supplemental reader、实际测试身份及结果、重开问题修复、旧 producer 退役及后续门禁的逐项对账。
@@ -118,7 +117,7 @@ supplemental reader、实际测试身份及结果、重开问题修复、旧 pro
   并新增负向回归；实际源码及 wheel 门禁同时验证强制拒绝与仅移除缓存的回收。
   [本次整改证据](https://github.com/Void0312Aurora/Echelon-Forge/blob/k4/review-evidence/local-qualification-b6337d7/P1-CORRECTION.md)
   提供精确执行结果。不主张普遍无泄漏，不屏蔽诊断、不恢复缓存、不新增 backend。
-- 修订版的精确源码托管资格验证与两项修正审阅仍开放。本地工具链及固定源码缓存不替代托管网络解析。
+- 该历史检查点的托管资格验证及两项修正审阅尚开放，后续已由上述精确 main 资格验证及裁决关闭。
   完整 extracted-sdist 编译安装、K5–K7 义务仍开放，#558 保持开放。
 
 ### 此前的 K4 本地交付证据（历史；当前范围以上述对账为准）
@@ -139,38 +138,38 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 - `ccbc7c7` 的真实 Linux CPython 3.12 生产 wheel：隔离直接原生导入、owned branch/checkpoint、
   安装后 Runtime owner 产物、evidence、receipt 与原 InputLock 文件/摘要读回通过。
 
-该历史检查点由上述本地对账取代；正式审阅及资格验证仍开放。K4–K6 重叠责任仍按既定端点约束，
+该历史检查点由上述本地对账取代；后续正式 K4 审阅及资格验证现已通过。K4–K6 重叠责任仍按既定端点约束，
 不因 K4 汇总判断而闭合。
 
 ## 实施与消费者 TODO——16 个规划单元
 
-### Runtime 合同与 producer——实施候选已存在；正式 K4 门禁开放
+### Runtime 合同与 producer——K4 实装已验收
 
-- [ ] **Runtime Python 语义合同所有权。**
+- [x] **Runtime Python 语义合同所有权。**
   将 manifest/request/catalog-lock/profile/closed-plan/evidence/Authority 的可导入 owner
   从 [maintenance tools](../../../tools/maintenance/README.md) 迁到对应 Runtime Python
   合同 owner；工具保留 CLI I/O。合并匹配的字段、shape、diagnostic 机制，保持独立语义验证。
   完成条件：实际 imports/callers、schema/generation、native joins、package exports 与文档
   全部切换，旧 generic 实现退役。
-- [ ] **InputLock、RunReceipt 与剩余命名编码 profile。**
+- [x] **InputLock、RunReceipt 与剩余命名编码 profile。**
   保留原 binding reader（现位于 [InputLock owner](../../../python/experiment/resolved_input_lock.py)）的实际
   支持职责，区分 Experiment 文档所有权与 Runtime receipt 所有权。收拢匹配的
   code-point／finite encoder 和 receipt 字段声明，不把文件序列化切成 v2 payload hash。
   完成条件：精确旧 file/digest 事实、joined/unjoined lock、artifact/completion/corruption/
   world-association 负向和安装后读取验证。
-- [ ] **Engine 注册元数据单一来源。**
+- [x] **Engine 注册元数据单一来源。**
   从实际 [registrar](../../../src/core/engine/system_contribution_registry.cpp) 抽出
   engine-owned component/system 声明，同时供 native 注册和 producer 使用；删除 producer
   重复成员表。保留真实函数、拓扑、顺序与领域 owner 映射；以实际 registry 观测和
   default/reference 产物等价验收，而非只比数量。
-- [ ] **中立 stdlib Runtime producer 与显式 CLI。**
+- [x] **中立 stdlib Runtime producer 与显式 CLI。**
   依赖前述合同／元数据切换，由
   [Runtime producer](../../../python/simulation/composition/producer.py) 接管 descriptor、raw pin、
   provenance、scalar overlay、lowering、六输入 join、generation、文件输出与 native handoff。
   按既定处置保持前七项产物 bytes／逻辑；后三项 producer-specific 合同明确变更，记录真实
   Python source/interpreter 与 `dependency_lock: null`，不伪造 npm 事实。验收含真实 CLI、
   malformed pin／overlay／join／cleanup 负向。
-- [ ] **生产 Cordis 完整退役。**
+- [x] **生产 Cordis 完整退役。**
   替代 producer 可用后，同步 root/glob-subpath SDK、CLI、npm dependency/lock、raw-pin
   graph、生成 header、native handoff、CMake/CTest 名称、包装、CI 与 EN/ZH 文档，再删除
   原生产 Cordis package 及重复 producer。
@@ -187,12 +186,28 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   删除剩余的独立 matrix binding 实现。
   验收全部生成训练 bytes/types、stale/negative controls、mutation/order/config 和正常训练
   readback；两套 matrix 合计只算 **一个** 正常端点。
+  K5 初始 authoring 候选已将两套 matrix 的 check/write 迁入共用 owner plan，manifest 同样绑定后投影，
+  不再直接反映未经绑定的引用。44 项原有局部测试身份与结果保持，新增六项中性配置绑定／投影测试通过，
+  两份 manifest 和全部 36 个生成文件在隔离 check/write 中与验收基线字节一致。使用同一 provisioned
+  K4 native 产物的既有 100 项 InputLock／训练配置读回用例身份与结果亦保持（非新 K5 构建）。
+  仅为本地有界证据；type-exact comparison／owned-union 邻接职责及完整下游资格仍开放，不代表 K5 消费者或 K5 正式验收。
+  后续 comparison 层将原 generator-local exact JSON comparison 迁入共用 values，补充嵌套 literal
+  与显式 JSON owned-union 控制。实际 typed vocabulary union 保留其不同的 owner equality 策略，
+  不声称已迁移额外 JSON union owner。
 - [ ] **Scenario prefab 正常消费者——K5 第二端点。**
   迁移 [compiler](../../../python/scenario/compiler/merge.py) 的实质 source/entity/
   reference/occurrence 机制，不仅迁 hash。保留 lexical path、每 occurrence 读与验证、
   append 顺序、重复实例、空名字豁免、编译阶段与 freshness。验收真实 airport prefab→
   ScenarioCompiler→facade/setup，以及 missing/malformed/duplicate/repeated include、
   mtime/semantic freshness。
+  Resource-bookkeeping 候选现通过共用 declaration metadata 绑定每个 import occurrence，
+  每次读取后仍验证并 append，以共用 entity index 保留 owner 原有重复名称诊断。
+  Source、import、existence observation 合为一个 owner dependency tuple；旧 imported-file／mtime
+  访问器改为投影，InputLock 直接读取该 tuple。原有 134 项 compiler/lock 和七项
+  dependency-freshness 控制结果保持，新增七项中性 occurrence／阶段／freshness 用例通过。
+  后续补充六项 dependency-role invariant 与 existence-only 读回控制，避免不完整 observation
+  静默绕过 timestamp projection。
+  仅为使用同一 provisioned K4 native 产物的本地证据；完整独立端点与跨平台资格仍开放。
 - [ ] **Experiment 邻接结构机制。**
   完成 [Experiment](../../../python/experiment/) 剩余 branch/trace/projection/stage
   结构、type-exact comparison 与匹配 Git revision 机制迁移。保留 lineage/state transition、
@@ -263,9 +278,9 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 
 ## 顺序与每片完成规则
 
-当前实施候选已包含 **Runtime Python 语义合同所有权**、命名 InputLock/RunReceipt profile 与
-engine metadata、中立 producer 切换和 Cordis 生产链退役。有序前置层实际集成与正式 K4 资格验证后再进入
-两个正常消费者；Experiment、Scenario 是共同层上的两个独立正常消费者。World/Environment/reader
+已验收 K4 实装包含 **Runtime Python 语义合同所有权**、命名 InputLock/RunReceipt profile 与
+engine metadata、中立 producer 切换和 Cordis 生产链退役。K5 现按 Experiment 先、Scenario 后的顺序推进，
+两者为共同层上的独立正常消费者。World/Environment/reader
 单元按各自 owner 依赖推进，不自动排到全部 producer 工作之后；K6、K7 收口已完成实施，
 不替代实施证据。
 
