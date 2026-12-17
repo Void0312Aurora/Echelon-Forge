@@ -16,7 +16,7 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from python.simulation import create_cooperative_backend  # noqa: E402
+from python.rl.runtime.simulation_provider import create_cooperative_backend  # noqa: E402
 from python.tasking_contracts.air.engagement.model import (  # noqa: E402
     AIR_COMBAT_C2_ROE_V2,
     AIR_COMBAT_HYBRID_ACTION_DIM,

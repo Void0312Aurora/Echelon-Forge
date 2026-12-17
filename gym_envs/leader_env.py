@@ -25,6 +25,7 @@ from gym_envs.leader_env_parts import (
     LeaderRuntimeFacadeMixin,
 )
 from python.env_config import VALID_EXECUTION_STEP_RUNTIME_MODES
+from python.simulation.backend import LeaderExecutionProvider
 from python.tasking_contracts.common.leader_decision_state import LeaderDecisionState
 
 if gym is None:
@@ -45,6 +46,7 @@ else:
         """
 
         metadata = {"render_modes": ["human"], "render_fps": 20}
+        _execution_provider: LeaderExecutionProvider | None = None
 
         def __init__(
             self,
@@ -77,9 +79,14 @@ else:
             execution_world_batch_runtime: bool = True,
             execution_world_batch_threads: int | None = None,
             execution_runtime: Any | None = None,
+            execution_provider: LeaderExecutionProvider | None = None,
             collect_step_timing: bool = False,
         ):
             super().__init__()
+            if execution_provider is not None:
+                self._execution_provider = execution_provider
+            if self._execution_provider is None:
+                raise ValueError("LeaderTrainingEnv requires an explicitly assembled execution provider")
             self.scenario_path = os.path.abspath(str(scenario_path))
             self.decision_interval_steps = max(1, int(decision_interval_steps))
             self.execution_backend = str(execution_backend).strip().lower() or "scripted"

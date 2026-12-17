@@ -160,7 +160,7 @@ binding/type/role 和 snapshot 篡改的既有拒绝门槛仍保留。
 | `python/scenario/compiler/group_composition.py` | 唯一 group 校验、展开、station、inventory、geodesy owner。 |
 | `python/scenario/compiler/service.py`、`validation.py` | compile_path/compile_data、单次展开、OOB 依赖、meta.csg 与 raw/merged/import shape 校验。 |
 | `python/scenario/force_package_csg_adapter.py` | 临时显式映射、资格证据及 sealed 发布；满足退出条件后移除映射专用层。 |
-| `python/scenario/runtime/csg_replay.py`、`csg_transit.py` | 特权 replay/库存投影与 S1 transit；保留领域行为。 |
+| `python/rl/runtime/csg_replay.py`、`csg_transit.py` | 特权 replay/库存投影与 S1 transit；保留领域行为。 |
 | `tests/scenario/test_csg_group_composition.py`、`test_csg_surface_transit.py`、`test_force_package_csg_adapter.py` | shorthand、原生坐标/库存、transit 与 bridge 回归。 |
 
 其余历史/特殊入口（均不构成第二套 group expander）：

@@ -16,7 +16,7 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from python.simulation import create_single_backend  # noqa: E402
+from python.rl.runtime.simulation_provider import create_single_backend  # noqa: E402
 from python.tasking_contracts.air.ew.model import (  # noqa: E402
     AIR_EW_HYBRID_ACTION_DIM,
     AIR_EW_HYBRID_V2_ACTION_DIM,

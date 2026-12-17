@@ -12,7 +12,7 @@
 - **`tools/runners/`** — 现行测试、JSON 契约、CSG 回放与覆盖率工具：
   - `run_pytest_suite.py` — 运行 `ci_smoke_suite.json` 等签入的 pytest 选择，支持目录、文件与 node ID 的 thin runner。
   - `run_scenario_contract.py` — 运行 JSON 契约与 `ci_contract_suite.json`。
-  - `run_csg_replay.py` — 通过 `python/scenario/runtime/csg_replay.py` 捕获并校验 CSG 回放产物。
+  - `run_csg_replay.py` — 通过 `python/rl/runtime/csg_replay.py` 捕获并校验 CSG 回放产物。
   - `run_csg_s2_acceptance.py` — 运行集成 CSG-S2 验收场景。
   - `measure_test_coverage.py` — 生成 Python 与 C++（`gcovr`）覆盖率报告。
 - **`tools/environment/arnis/`** — 保留的 Arnis 工件诊断；历史生成端已经退役。见 [environment/arnis/README.md](environment/arnis/README.md)。

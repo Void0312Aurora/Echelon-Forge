@@ -13,7 +13,7 @@ from python.runtime_bootstrap import resolve_repo_path
 from python.scenario.compiler import ScenarioCompiler
 from python.scenario.runtime import BatchWorldApplyBuffer, build_compiled_world_layout, load_compiled_scenario_for_setup_target
 from python.scenario.runtime.models import resolve_scenario_side
-from python.simulation import create_scenario_runtime_adapter
+from python.rl.runtime.simulation_provider import create_scenario_runtime_adapter
 
 
 def scene(side="Blue"):

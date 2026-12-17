@@ -18,7 +18,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 from python.env_config import resolve_env_settings
-from python.simulation import (
+from python.rl.runtime.simulation_provider import (
     create_cooperative_backend,
     load_execution_policy,
     resolve_execution_wrapper_spec,

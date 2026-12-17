@@ -142,7 +142,7 @@ def main():
     from stable_baselines3.common.env_util import make_vec_env
     from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
-    from gym_envs.leader_env import LeaderTrainingEnv
+    from python.rl.runtime.leader_env import LeaderTrainingEnv
     from python.rl.runtime.shared_memory_vec_env import SharedMemorySubprocVecEnv
 
     configure_sim_log_level(args.sim_log_level)

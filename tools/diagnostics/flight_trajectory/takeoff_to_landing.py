@@ -135,7 +135,7 @@ def _optional_finite_float(value: Any) -> float | None:
 
 
 def _load_policy(model_path: str, algo: str):
-    from python.simulation import load_execution_policy
+    from python.rl.runtime.simulation_provider import load_execution_policy
 
     return load_execution_policy(
         model_path,
@@ -159,7 +159,7 @@ def _make_env(
     zero_randomization: bool,
 ):
     from python.env_config import resolve_env_settings
-    from python.simulation import create_single_execution_runtime
+    from python.rl.runtime.simulation_provider import create_single_execution_runtime
 
     class _Args:
         include_visual = None
@@ -181,7 +181,7 @@ def _make_env(
         wrapper_class = None
         wrapper_kwargs = None
     else:
-        from python.simulation import resolve_execution_wrapper_spec
+        from python.rl.runtime.simulation_provider import resolve_execution_wrapper_spec
 
         wrapper_class, wrapper_kwargs = resolve_execution_wrapper_spec(train_config or {})
 

@@ -110,7 +110,7 @@ def test_selected_completion_policy(monkeypatch, capsys, outcomes, allow_skips, 
 
 
 def _write_minimal_csg_replay_artifact(tmp_path: Path) -> tuple[Path, dict]:
-  csg_replay = importlib.import_module("python.scenario.runtime.csg_replay")
+  csg_replay = importlib.import_module("python.rl.runtime.csg_replay")
   artifact = {
     "schema": csg_replay.CSG_REPLAY_SCHEMA,
     "scenario": "scenarios/test/minimal_csg.json",
@@ -133,7 +133,7 @@ def _write_minimal_csg_replay_artifact(tmp_path: Path) -> tuple[Path, dict]:
 def test_naval_csg_replay_omitted_seed_and_max_steps_use_artifact_defaults(
   monkeypatch, tmp_path: Path
 ) -> None:
-  csg_replay = importlib.import_module("python.scenario.runtime.csg_replay")
+  csg_replay = importlib.import_module("python.rl.runtime.csg_replay")
   comm = importlib.import_module("python.testing.contracts.unit.comm")
   replay_path, artifact = _write_minimal_csg_replay_artifact(tmp_path)
   calls: list[tuple[str, int, int]] = []
@@ -162,7 +162,7 @@ def test_naval_csg_replay_omitted_seed_and_max_steps_use_artifact_defaults(
 def test_naval_csg_replay_rejects_explicit_null_and_invalid_conversions_in_boundary(
   monkeypatch, tmp_path: Path, override: dict
 ) -> None:
-  csg_replay = importlib.import_module("python.scenario.runtime.csg_replay")
+  csg_replay = importlib.import_module("python.rl.runtime.csg_replay")
   comm = importlib.import_module("python.testing.contracts.unit.comm")
   replay_path, _artifact = _write_minimal_csg_replay_artifact(tmp_path)
   called = False

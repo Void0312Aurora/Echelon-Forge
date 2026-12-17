@@ -26,7 +26,7 @@ def _check_leader_training_env(spec: dict[str, Any]) -> tuple[bool, str]:
     except ModuleNotFoundError as exc:
         raise ContractSkipped("gymnasium not installed") from exc
     import numpy as np
-    from gym_envs.leader_env import LeaderTrainingEnv
+    from python.rl.runtime.leader_env import LeaderTrainingEnv
 
     scenario_path = resolve_repo_path(str(spec["scenario"]))
     leader_cfg = dict(spec.get("leader_env", {}) or {})
@@ -134,7 +134,7 @@ def _check_leader_policy_generalization(spec: dict[str, Any]) -> tuple[bool, str
     import concurrent.futures
     import numpy as np
     from stable_baselines3 import PPO
-    from gym_envs.leader_env import LeaderTrainingEnv
+    from python.rl.runtime.leader_env import LeaderTrainingEnv
     from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
 
     def _load_leader_policy(model_path: str, algo_name: str):

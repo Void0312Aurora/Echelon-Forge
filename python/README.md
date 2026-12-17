@@ -60,7 +60,7 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 - `tasking_contracts/`
   - Neutral stdlib-first command, tasking, decision-runtime, and failure-domain protocol definitions shared across domains.
 - `simulation/`
-  - Provider selection/protocols, `facade_batch`, Air/Joint scripted scenario lifecycle and replay, and an explicitly loaded RL `world_batch` provider.
+  - Neutral provider selection/protocols, `facade_batch`, Air/Joint scripted scenario lifecycle and replay. The RL owner `python.rl.runtime.simulation_provider` explicitly assembles `world_batch` and the RL-specific entry points.
   - [`simulation/composition/`](simulation/composition/) owns the pure stdlib Runtime
     manifest, request/catalog lock, profile, plan, evidence, package/provenance
     and producer; native code independently admits and executes the handoff.

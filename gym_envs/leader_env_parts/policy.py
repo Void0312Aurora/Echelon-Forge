@@ -5,13 +5,6 @@ from typing import Any
 import numpy as np
 import torch
 
-from python.simulation import load_execution_policy
-
-
-def load_policy(model_path: str, algo_name: str = "auto", device: str = "cpu"):
-    return load_execution_policy(model_path, algo_name=algo_name, device=device)
-
-
 class FrozenExecutionPolicyAdapter:
     """
     Thin inference wrapper around a frozen SB3 policy.

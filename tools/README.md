@@ -12,7 +12,7 @@
 - **`tools/runners/`** — Maintained test, contract, replay, and coverage runners:
   - `run_pytest_suite.py` — Thin runner for checked-in pytest selections such as `ci_smoke_suite.json`; supports directory, file, and node-ID entries.
   - `run_scenario_contract.py` — Runs JSON contract specs and `ci_contract_suite.json`.
-  - `run_csg_replay.py` — Captures and verifies CSG replay artifacts via `python/scenario/runtime/csg_replay.py`.
+  - `run_csg_replay.py` — Captures and verifies CSG replay artifacts via `python/rl/runtime/csg_replay.py`.
   - `run_csg_s2_acceptance.py` — Runs the integrated CSG-S2 acceptance scenario.
   - `measure_test_coverage.py` — Generates Python + C++ (`gcovr`) coverage reports.
 - **`tools/environment/arnis/`** — Retained Arnis fixture diagnostics; historical producer retired. See [environment/arnis/README.md](environment/arnis/README.md).

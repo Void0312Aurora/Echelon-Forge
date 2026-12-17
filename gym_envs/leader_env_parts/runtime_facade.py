@@ -9,7 +9,6 @@ import ef_py
 import numpy as np
 
 from python.tasking_contracts.common.timing_utils import coerce_timing_dict
-from python.simulation import create_leader_window_runtime
 from python.scenario.runtime.randomization import validate_randomization_overrides
 
 from .bridges import LeaderCommandBridge
@@ -61,7 +60,7 @@ class LeaderRuntimeFacadeMixin:
         return self._exec_runtime.unwrapped
 
     def _build_default_leader_window_runtime(self):
-        return create_leader_window_runtime(self)
+        return self._execution_provider.create_leader_window_runtime(self)
 
     def _ensure_leader_window_runtime(self):
         runtime = getattr(self, "_leader_window_runtime", None)

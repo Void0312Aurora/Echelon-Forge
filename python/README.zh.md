@@ -53,7 +53,7 @@ ef_py + python/scenario/{compiler,runtime}
 - `tasking_contracts/`
   - 跨领域共享的 stdlib-first 指令、任务下达、决策运行时与故障域协议层。
 - `simulation/`
-  - Provider 协议/选择、`facade_batch`、Air/Joint 脚本场景与重放，以及显式加载的 RL `world_batch` Provider。
+  - 中立的 Provider 协议/选择、`facade_batch`、Air/Joint 脚本场景与重放。RL 入口通过实际 owner `python.rl.runtime.simulation_provider` 显式装配 `world_batch`。
   - [`simulation/composition/`](simulation/composition/) 拥有纯标准库 Runtime manifest、request/catalog lock、profile、plan、evidence、package/provenance 及 producer。Native 独立准入并执行 handoff；[artifact graph CLI](../tools/maintenance/runtime_composition_artifacts.py) 负责仓库 I/O，而非领域准入。
 - `scenario/`
   - 打包后的场景编译与运行时主实现，按 `compiler/` 与 `runtime/` 子域维护（另含 `environment_substrate/` 与 `force_package*`）。
