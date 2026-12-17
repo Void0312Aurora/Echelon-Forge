@@ -235,7 +235,13 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、
   六位小数几何、manifest、provenance、projection 与 lock，finite 输入也在比较内。
   保留历史 v1 bytes/provenance，不同版本明示，不保留无限期旧 producer；验收明确的
-  old/new version 和 fixture 事实。
+  old/new version 和 fixture 事实。当前本地候选显式使用
+  `environment_substrate.generator_catalog.v2`，request shape/version 1 不变，共用 finite ASCII profile。
+  拒绝旧／未知 producer token 与嵌套非有限 request 值；完整标准化 request/evidence 仍参与 seed。
+  旧 v1 token 没有已发现的 tracked serialized production population。中性 fixture 前后对照记录
+  seed、geometry、provenance、identity 变化；既有 static projection 字节不变，无 projection
+  profile 的 generated fixture 仍拒绝。lock 对照将中性文档作为测试 metadata，不新增产品路径。
+  新增七项版本／字节／finite 控制通过，既有 Environment 用例保留；独立及安装资格仍开放。
 - [ ] **Policy v1 reader 结束支持。**
   同步处理 [registry](../../../python/tasking_contracts/common/decision_registry.py) 的
   已知消费者、adapter/alias exports、已接受 [Policy 裁决](../../decisions/policy_observation_action_contract_adr.md)

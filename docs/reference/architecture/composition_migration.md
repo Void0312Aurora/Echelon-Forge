@@ -319,6 +319,17 @@ their closure from a K4 summary.
   geometry, manifest, provenance, projection and lock effects, even on finite
   inputs. Retain historical v1 bytes/provenance; no unchanged-version reseal or
   indefinite old producer. Done includes explicit old/new version and fixture facts.
+  The local candidate explicitly emits `environment_substrate.generator_catalog.v2`
+  with unchanged request shape/version 1 and uses the common finite ASCII profile.
+  Old/unknown producer tokens and nested nonfinite request values fail closed;
+  full normalized request/evidence remains seed material. The tracked v1 token
+  had no serialized production population. A synthetic before/after comparison
+  records changed seed, geometry, provenance and identity; the existing static
+  projection stays byte-identical and the generated fixture's unsupported
+  projection remains rejected. The lock comparison carries the synthetic document
+  as test metadata, not as a new supported product path. Seven new version/byte/
+  finite controls pass, with existing Environment cases retained. Independent and
+  installed qualification remain open.
 - [ ] **Policy v1 reader support termination.**
   Resolve known consumers, adapter/alias exports and support documentation in the
   [registry](../../../python/tasking_contracts/common/decision_registry.py) and
