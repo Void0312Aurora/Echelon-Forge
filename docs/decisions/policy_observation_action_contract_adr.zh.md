@@ -76,7 +76,7 @@ authorizer 检查当前 mask、权限和 expiry，通过后才能投影。receip
 
 ## 历史 v1 兼容桥（临时；不是目标架构）（#295）
 
-本节及后续 consumer 清单记录 RFC 前的迁移状态，仅作为资格验证历史保留。2026-12-04 已批准的方向和当前源码优先：规范 Policy descriptor 不含 categories/kind；Registry 根据 Policy 身份和 owner 约束解析；AgentRuntime report 只记录 Policy 身份；AgentRole 使用不含实现类型的 `policy_ref.id`。当前唯一残留的 `model_kind` 字段位于临时 v1 读取适配器中，只作为不透明旧数据保留且不会被使用。
+本节及后续 consumer 清单记录 RFC 前的迁移状态，仅作为资格验证历史保留。2026-12-04 已批准的方向和当前源码优先：规范 Policy descriptor 不含 categories/kind；Registry 根据 Policy 身份和 owner 约束解析；AgentRuntime report 只记录 Policy 身份；AgentRole 使用不含实现类型的 `policy_ref.id`。K5 本地退役候选删除此前残留的 v1 reader 和 schema/status/adapter alias；未发现 tracked 序列化 v1 文档或调用该 reader 的维护中 runtime caller。原九项 reader 测试已对照当前 registry/descriptor 及旧格式表面缺失进行处置。这只是本地候选事实，并非跨领域、安装、开销或集成验收；以下历史说明不代表现行支持。
 
 `LegacyDecisionModelAdapter` 使用显式 `echelon_forge.legacy_decision_model.v1` 格式，字段为
 `schema_version`、`model_id`、`domain`、`role_id`、`model_kind`。缺失或未知版本、多余字段

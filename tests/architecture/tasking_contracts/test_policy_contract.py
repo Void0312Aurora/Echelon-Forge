@@ -26,7 +26,6 @@ from python.tasking_contracts import policy as policy_contract
 from python.tasking_contracts.common.decision_registry import (
     PolicyRegistration,
     PolicyRegistry,
-    LegacyPolicyAdapter,
 )
 from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
@@ -574,15 +573,14 @@ def test_serialized_admission_is_evidence_and_cannot_restore_a_receipt() -> None
 
 
 @pytest.mark.parametrize("kind", ["scripted", "learned", "human", "hybrid"])
-def test_versioned_legacy_adapter_preserves_existing_runtime_action_parity(kind) -> None:
-    policy = replace(_policy(), metadata={"author_labels": ["commander", "community.new"]})
-    registration = PolicyRegistration("air.legacy", "air", ("autopilot",), _BoundModel)
+def test_current_policy_path_preserves_existing_mock_runtime_action_parity(kind) -> None:
+    policy = replace(_policy(), metadata={"author_labels": [kind, "commander", "community.new"]})
+    registration = PolicyRegistration("air.fixture", "air", ("autopilot",), _BoundModel)
     registry = PolicyRegistry((registration,))
     spec = DecisionRuntimeAgentSpec("a", registration.policy_id, "air", "autopilot")
-    adapter = LegacyPolicyAdapter(registration.policy_id, "air", "autopilot", kind)
-    adapter = LegacyPolicyAdapter.from_dict(adapter.as_dict())
-    admission = adapter.admit_policy(
-        registry, policy, _binding(), field_catalogue=_catalogue(), observation_version=(1, 1),
+    assert registry.get(registration.policy_id) is registration
+    admission = admit_policy(
+        policy, _binding(), field_catalogue=_catalogue(), observation_version=(1, 1),
         action_versions={"PilotActionAssignment": (1, 0)},
         action_dimensions={"PilotActionAssignment": 4},
     )
@@ -590,8 +588,8 @@ def test_versioned_legacy_adapter_preserves_existing_runtime_action_parity(kind)
     runtimes = []
     for migrated in (False, True):
         model = registry.create_for(
-            domain=adapter.domain, role_id=adapter.role_id,
-            policy_id=adapter.model_id,
+            domain=registration.domain, role_id=registration.role_ids[0],
+            policy_id=registration.policy_id,
         )
         bound = PolicyRuntimeBinding(
             policy, admission, model, bounds=((-1, 1),) * 4, timing="window"
@@ -608,31 +606,33 @@ def test_versioned_legacy_adapter_preserves_existing_runtime_action_parity(kind)
 
 
 @pytest.mark.parametrize("case", ["role", "domain", "status"])
-def test_legacy_adapter_rejects_selection_mismatch_without_constructing_models(case) -> None:
+def test_current_registry_rejects_selection_mismatch_without_constructing_models(case) -> None:
     created = []
     registry = PolicyRegistry((PolicyRegistration(
         "legacy", "air", ("autopilot",), lambda: created.append(True) or _BoundModel(),
         status="demo" if case == "status" else "maintained",
     ),))
-    adapter = LegacyPolicyAdapter("legacy", "air", "autopilot", "scripted")
-    policy = _policy()
-    if case == "role":
-        adapter = replace(adapter, role_id="commander")
-    elif case == "domain":
-        adapter = replace(adapter, domain="naval")
-    with pytest.raises(ValueError, match="legacy_.*mismatch"):
-        adapter.admit_policy(registry, policy, _binding(), statuses=frozenset({"maintained"}))
+    domain = "naval" if case == "domain" else "air"
+    role = "commander" if case == "role" else "autopilot"
+    expected = {
+        "role": "does not declare role", "domain": "belongs to domain", "status": "status is not admitted",
+    }[case]
+    with pytest.raises(ValueError, match=expected):
+        registry.create_for(
+            policy_id="legacy", domain=domain, role_id=role,
+            statuses=frozenset({"maintained"}),
+        )
     assert created == []
 
 
-def test_legacy_adapter_does_not_translate_categories_or_kinds_into_rights() -> None:
+def test_current_policy_metadata_does_not_translate_labels_into_rights() -> None:
     registry = PolicyRegistry((PolicyRegistration(
         "legacy", "air", ("autopilot",), _BoundModel,
     ),))
-    adapter = LegacyPolicyAdapter("legacy", "air", "autopilot", "human")
+    assert registry.get("legacy").policy_id == "legacy"
     policy = replace(_policy(), metadata={"author_labels": ["human", "commander"]})
-    denied = adapter.admit_policy(
-        registry, policy, replace(_binding(), allowed_authority_scopes=frozenset()),
+    denied = admit_policy(
+        policy, replace(_binding(), allowed_authority_scopes=frozenset()),
         field_catalogue=_catalogue(), observation_version=(1, 1),
         action_versions={"PilotActionAssignment": (1, 0)},
         action_dimensions={"PilotActionAssignment": 4},
@@ -641,13 +641,26 @@ def test_legacy_adapter_does_not_translate_categories_or_kinds_into_rights() -> 
     assert any("authority_scope_unauthorized" in error for error in denied.diagnostics)
 
 
-def test_legacy_adapter_requires_a_supported_explicit_format_version() -> None:
-    document = LegacyPolicyAdapter("legacy", "air", "autopilot", "scripted").as_dict()
-    with pytest.raises(ValueError, match="schema version"):
-        LegacyPolicyAdapter.from_dict({**document, "schema_version": "v2"})
-    del document["schema_version"]
-    with pytest.raises(ValueError, match="format fields invalid"):
-        LegacyPolicyAdapter.from_dict(document)
+def test_current_registry_has_no_legacy_wire_reader_or_aliases() -> None:
+    from python.tasking_contracts.common import decision_registry
+
+    for retired in (
+        "LegacyPolicyAdapter", "LegacyDecisionModelAdapter",
+        "LEGACY_DECISION_MODEL_SCHEMA_VERSION", "DECISION_MODEL_STATUSES",
+    ):
+        assert not hasattr(decision_registry, retired)
+        assert retired not in decision_registry.__all__
+    # Historical wire documents are not current registration or descriptor
+    # values. Neither an explicit former token, unknown token nor missing
+    # version implicitly gains an admitted current object.
+    legacy = {"model_id": "fixture", "domain": "fixture", "role_id": "sample",
+              "model_kind": "opaque"}
+    for document in (legacy, {**legacy, "schema_version": "v2"},
+                     {**legacy, "schema_version": "echelon_forge.legacy_decision_model.v1"}):
+        with pytest.raises(TypeError, match="PolicyRegistration"):
+            PolicyRegistry().register(document)
+        with pytest.raises(TypeError):
+            PolicyDescriptor(**document)
 
 
 def test_unknown_metadata_does_not_grant_authority() -> None:

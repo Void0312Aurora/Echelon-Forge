@@ -336,7 +336,14 @@ their closure from a K4 summary.
   accepted [Policy decision](../../decisions/policy_observation_action_contract_adr.md)
   with its Chinese companion. Remove the obsolete reader after that cutover;
   preserve the current domain registry and runtime behavior. Unknown external
-  users are not a permanent compatibility obligation.
+  users are not a permanent compatibility obligation. The local retirement
+  candidate removes the four obsolete reader/alias exports, and maps all nine
+  formerly reader-specific cases to the current identity/owner paths and
+  explicit absence of the old wire format. The 101 registry/Policy contract
+  cases and nine generic runtime lifecycle cases pass before and after; the
+  current registry/admission/runtime implementations are not changed.
+  Full affected report/config, second-domain, installed, overhead and
+  independent qualification remain open.
 
 ### Arnis retirement and bounded persisted-reader cutovers
 

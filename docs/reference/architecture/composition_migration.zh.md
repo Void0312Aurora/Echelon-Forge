@@ -246,7 +246,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   同步处理 [registry](../../../python/tasking_contracts/common/decision_registry.py) 的
   已知消费者、adapter/alias exports、已接受 [Policy 裁决](../../decisions/policy_observation_action_contract_adr.md)
   及中文配套支持说明，完成后删旧 reader。正常领域 registry 和运行行为保留；未知外部
-  用户不是永久兼容义务。
+  用户不是永久兼容义务。本地退役候选移除四个旧 reader/alias export，将原九项 reader-specific
+  用例对应到当前 identity/owner 路径和旧 wire 格式表面缺失。101 项 registry/Policy contract
+  与九项通用 runtime lifecycle 测试前后通过，当前 registry/admission/runtime 实现未改变；
+  完整 report/config、第二领域、安装、开销与独立资格仍开放。
 
 ### Arnis 退役与有界持久化 reader 切换
 
