@@ -317,7 +317,12 @@ their closure from a K4 summary.
   and tracks existing/projected zone-name conflicts in the common index.
   Owner source-object ordering and first rejection are retained; nine independent
   benign serialized controls and the 40 existing Environment tests pass before
-  and after. No new projection entitlement is introduced.
+  and after. No new projection entitlement is introduced. The Content
+  native/legacy bridge's three module-reference coalescing bodies now use one
+  owner projection over the common owned union. Opaque serialized references,
+  later equal typed-record selection and both owner error spellings remain.
+  Five benign module-index and six existing source-only owner controls pass.
+  Full assembly reference/slot cutover and installed proof remain open.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).

@@ -13,6 +13,9 @@ import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
+from python.composition.declarations import (
+    Declaration, DeclarationKey, DeclarationUnionConflict, FrozenDeclarations, union_owned_declarations,
+)
 from python.composition.identity import encode_content_finite_json_bytes
 from python.composition.paths import ExistingPathError, lookup_mapping_path, replace_mapping_path
 from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
@@ -657,6 +660,36 @@ class NativePlatformDefinition:
         object.__setattr__(self, "definition", freeze_json_mapping(self.definition))
 
 
+def _index_modules_by_ref(
+    modules: Mapping[str, ModuleRecord], *, include_conflicting_ref: bool = False,
+) -> dict[str, ModuleRecord]:
+    """Coalesce explicitly equal owner declarations at the serialized reference.
+
+    The existing wire spelling is an opaque owner key, not parsed at '@'.
+    Preserve first-key order and the later equivalent typed record. The
+    common union retains metadata/ordinal facts only.
+    """
+    payloads = tuple(modules.values())
+    sources = []
+    for ordinal, module in enumerate(payloads):
+        ref = f"{module.module_id}@{module.version}"
+        sources.append(FrozenDeclarations((
+            Declaration(DeclarationKey("platform.module_ref", ref), "module", ref, ordinal),
+        )))
+    try:
+        groups = union_owned_declarations(
+            sources,
+            payloads_equivalent=lambda left, right: payloads[left] == payloads[right],
+        )
+    except DeclarationUnionConflict as error:
+        suffix = f":{error.attempted.key.local_id}" if include_conflicting_ref else ""
+        raise PlatformAssemblyError(f"platform.native_module_reference_ambiguous{suffix}") from None
+    return {
+        group[-1].key.local_id: payloads[group[-1].payload_index]
+        for group in groups
+    }
+
+
 def bind_native_platform_definition(
     *,
     plan: ResolvedPlatformSpawnPlan,
@@ -670,9 +703,7 @@ def bind_native_platform_definition(
     first. Equal int/float values with different JSON encodings use the exact
     lowered snapshot, preserving the compatibility converter's digest.
     """
-    indexed = {f"{module.module_id}@{module.version}": module for module in modules.values()}
-    if any(indexed[f"{module.module_id}@{module.version}"] != module for module in modules.values()):
-        raise PlatformAssemblyError("platform.native_module_reference_ambiguous")
+    indexed = _index_modules_by_ref(modules)
     seal = revalidate_resolved_platform_plan(plan, blueprint, indexed)
     digest = validate_legacy_unit_projection(plan, projection, modules=modules)
     snapshot = projection.definition
@@ -745,10 +776,7 @@ def _project_legacy_unit_definition(
     loadout_paths = dict(projection.loadout_paths)
     if set(slots) != {slot for slot, _ in plan.modules}:
         raise PlatformAssemblyError("platform.native_slot_projection_incomplete")
-    by_ref = {f"{m.module_id}@{m.version}": m for m in modules.values()}
-    for module in modules.values():
-        if by_ref[f"{module.module_id}@{module.version}"] != module:
-            raise PlatformAssemblyError("platform.native_module_reference_ambiguous")
+    by_ref = _index_modules_by_ref(modules)
     physical_by_slot = {entry[0]: entry[1:] for entry in plan.module_physical_parameters}
     if len(physical_by_slot) != len(plan.module_physical_parameters) or set(physical_by_slot) != set(slots):
         raise PlatformAssemblyError("platform.native_module_physical_projection_incomplete")

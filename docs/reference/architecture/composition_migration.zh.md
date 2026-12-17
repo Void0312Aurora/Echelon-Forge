@@ -234,6 +234,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   Serialized Environment ingestion 候选通过共用引用绑定每个 manifest evidence occurrence，
   以共用 index 记录已有与新增 zone 名称冲突；owner 的 source-object 顺序与首个拒绝保持。
   九项独立中性序列化控制及 40 项既有 Environment 测试在迁移前后均通过，不新增投影权限。
+  Content native/legacy bridge 三处 module-reference coalescing body 现采用一个基于共用
+  owned union 的 owner projection，保留不透明 serialized ref、后出现的相等 typed record、
+  两种 owner 错误文本。五项中性 module-index 与六项既有 source-only owner 控制通过；
+  完整 assembly ref/slot 切换及安装证据仍开放。
 - [ ] **Environment finite profile 与 generator 版本切换。**
   在 [generator](../../../python/scenario/environment_substrate/generator.py) 实装既定
   finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、
