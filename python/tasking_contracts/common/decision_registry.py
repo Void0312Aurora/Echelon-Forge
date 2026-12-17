@@ -5,9 +5,8 @@ role, and registration-status constraints. It does not classify algorithms or
 interpret implementation metadata. Factories remain behind this boundary;
 Agent runtimes consume only the structural Policy protocol.
 
-The historical DecisionModel v1 adapter below is temporary
-read-compatibility shims. They do not participate in target selection or
-runtime dispatch.
+The registry supports current Policy identities and owner metadata only.
+Historical DecisionModel v1 wire readers are not part of this target.
 """
 
 from __future__ import annotations
@@ -17,115 +16,11 @@ from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
 from python.composition.declarations import _insert_unique, _lookup
-from ..policy import (
-    AgentBinding,
-    Policy,
-    PolicyAdmission,
-    PolicyDescriptor,
-    PolicyRuntimeBinding,
-    admit_policy,
-)
+from ..policy import Policy
 
 POLICY_REGISTRATION_STATUSES: frozenset[str] = frozenset(
     {"maintained", "adapter", "demo", "diagnostics"}
 )
-# Historical import alias; status is lifecycle metadata, not an algorithm kind.
-DECISION_MODEL_STATUSES = POLICY_REGISTRATION_STATUSES
-LEGACY_DECISION_MODEL_SCHEMA_VERSION = "echelon_forge.legacy_decision_model.v1"
-
-
-@dataclass(frozen=True)
-class LegacyPolicyAdapter:
-    """Read-only compatibility adapter for serialized v1 model references.
-
-    The old kind value is retained as opaque legacy metadata only. It is never
-    validated against a closed vocabulary and never used for selection,
-    dispatch, admission, or authorization.
-    """
-
-    model_id: str
-    domain: str
-    role_id: str
-    model_kind: str | None = None
-    schema_version: str = LEGACY_DECISION_MODEL_SCHEMA_VERSION
-
-    def __post_init__(self) -> None:
-        if self.schema_version != LEGACY_DECISION_MODEL_SCHEMA_VERSION:
-            raise ValueError("unsupported legacy decision model schema version")
-        for name in ("model_id", "domain", "role_id"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"legacy decision model {name} must be non-empty")
-            object.__setattr__(self, name, value.strip().lower() if name == "domain" else value.strip())
-        if self.model_kind is not None:
-            object.__setattr__(self, "model_kind", str(self.model_kind).strip())
-
-    @classmethod
-    def from_dict(cls, document: Mapping[str, Any]) -> LegacyPolicyAdapter:
-        required = {"schema_version", "model_id", "domain", "role_id"}
-        allowed = required | {"model_kind"}
-        if not required.issubset(document) or not set(document).issubset(allowed):
-            raise ValueError("legacy decision model format fields invalid")
-        return cls(**document)
-
-    def as_dict(self) -> dict[str, str]:
-        result = {
-            "schema_version": self.schema_version,
-            "model_id": self.model_id,
-            "domain": self.domain,
-            "role_id": self.role_id,
-        }
-        if self.model_kind is not None:
-            result["model_kind"] = self.model_kind
-        return result
-
-    def select_registration(
-        self,
-        registry: PolicyRegistry,
-        *,
-        statuses: frozenset[str] | None = None,
-    ) -> PolicyRegistration:
-        """Validate v1 identity/owner constraints; ignore the legacy kind tag."""
-        registration = registry.get(self.model_id)
-        allowed_statuses = POLICY_REGISTRATION_STATUSES if statuses is None else frozenset(statuses)
-        unknown_statuses = allowed_statuses - POLICY_REGISTRATION_STATUSES
-        if unknown_statuses:
-            raise ValueError(f"unknown Policy registration statuses: {sorted(unknown_statuses)!r}")
-        mismatch = None
-        if registration.domain != self.domain:
-            mismatch = f"belongs to domain {registration.domain!r}, not {self.domain!r}"
-        elif self.role_id not in registration.role_ids:
-            mismatch = f"does not declare role {self.role_id!r}"
-        elif registration.status not in allowed_statuses:
-            mismatch = (
-                f"has status {registration.status!r}, not admitted by {sorted(allowed_statuses)!r}"
-            )
-        if mismatch is not None:
-            raise ValueError(
-                f"policy.legacy_registration_mismatch: Policy {self.model_id!r} {mismatch}"
-            )
-        return registration
-
-    def validate_runtime_model(self, model: Policy, *, authority_scope: str) -> None:
-        """Validate owner binding only; implementation labels are irrelevant."""
-        if isinstance(model, PolicyRuntimeBinding):
-            model.validate_agent_binding(role_id=self.role_id, authority_scope=authority_scope)
-
-    def admit_policy(
-        self,
-        registry: PolicyRegistry,
-        policy: PolicyDescriptor,
-        binding: AgentBinding,
-        *,
-        statuses: frozenset[str] | None = None,
-        **owner_evidence: Any,
-    ) -> PolicyAdmission:
-        self.select_registration(registry, statuses=statuses)
-        if binding.role_id != self.role_id:
-            raise ValueError("policy.legacy_registration_mismatch")
-        return admit_policy(policy, binding, **owner_evidence)
-
-
 PolicyFactory = Callable[..., Policy]
 @dataclass(frozen=True)
 class PolicyRegistration:
@@ -276,15 +171,8 @@ class PolicyRegistry:
         return MappingProxyType(self._registrations)
 
 
-# Temporary v1 wire-format reader alias. The parsed value is opaque metadata.
-LegacyDecisionModelAdapter = LegacyPolicyAdapter
-
 __all__ = [
     "POLICY_REGISTRATION_STATUSES",
-    "DECISION_MODEL_STATUSES",
-    "LEGACY_DECISION_MODEL_SCHEMA_VERSION",
-    "LegacyPolicyAdapter",
-    "LegacyDecisionModelAdapter",
     "Policy",
     "PolicyFactory",
     "PolicyRegistration",

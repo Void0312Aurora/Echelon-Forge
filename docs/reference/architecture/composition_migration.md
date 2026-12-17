@@ -289,7 +289,13 @@ their closure from a K4 summary.
   including matched Git revision mechanics. Keep lineage/state transitions,
   kind-specific framing, owner error handling and meaningful independent checks.
   Done requires actual callers and trace/session/report/replay/export regressions,
-  not an alias-to-alias equality test or a new execution registry.
+  not an alias-to-alias equality test or a new execution registry. Runtime
+  candidate publication and lookup now use the same private keyed mechanics
+  as the reference session; the owner state map remains the only mutable branch
+  storage and trace parents use shared binding. Capture/replay and preallocation
+  duplicate checks remain in the existing owner. All 138 source-only
+  branch/session/trace cases (including an independent duplicate preallocation
+  control) pass before and after. Integrated native/installed proof remains open.
 - [ ] **Mechanism / Force / CSG generic index, reference and cycle mechanics.**
   Migrate matching mechanisms in [ports](../../../python/mechanisms/ports.py) and
   [Force packages](../../../python/scenario/force_package.py). Shared selected-edge
@@ -336,7 +342,14 @@ their closure from a K4 summary.
   accepted [Policy decision](../../decisions/policy_observation_action_contract_adr.md)
   with its Chinese companion. Remove the obsolete reader after that cutover;
   preserve the current domain registry and runtime behavior. Unknown external
-  users are not a permanent compatibility obligation.
+  users are not a permanent compatibility obligation. The local retirement
+  candidate removes the four obsolete reader/alias exports, and maps all nine
+  formerly reader-specific cases to the current identity/owner paths and
+  explicit absence of the old wire format. The 101 registry/Policy contract
+  cases and nine generic runtime lifecycle cases pass before and after; the
+  current registry/admission/runtime implementations are not changed.
+  Full affected report/config, second-domain, installed, overhead and
+  independent qualification remain open.
 
 ### Arnis retirement and bounded persisted-reader cutovers
 

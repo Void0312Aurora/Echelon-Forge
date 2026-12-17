@@ -212,7 +212,11 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   完成 [Experiment](../../../python/experiment/) 剩余 branch/trace/projection/stage
   结构、type-exact comparison 与匹配 Git revision 机制迁移。保留 lineage/state transition、
   kind-specific framing、owner 错误处理与独立验证。验收实际 caller 和 trace/session/report/
-  replay/export 回归，不用 alias 对 alias 等式或新执行注册表代替。
+  replay/export 回归，不用 alias 对 alias 等式或新执行注册表代替。Runtime candidate 发布与
+  lookup 现与 reference session 共用 private keyed mechanics；owner state map 仍为唯一可变 branch
+  存储，trace parent 使用共用绑定，capture/replay 与 allocation 前 duplicate 检查保持。138 项
+  source-only branch/session/trace 用例（含独立 allocation 前重复控制）前后通过；
+  native/installed 集成证据仍开放。
 - [ ] **Mechanism／Force／CSG 通用索引、引用与 cycle 机制。**
   迁移 [ports](../../../python/mechanisms/ports.py) 和
   [Force package](../../../python/scenario/force_package.py) 中匹配机制。
@@ -246,7 +250,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   同步处理 [registry](../../../python/tasking_contracts/common/decision_registry.py) 的
   已知消费者、adapter/alias exports、已接受 [Policy 裁决](../../decisions/policy_observation_action_contract_adr.md)
   及中文配套支持说明，完成后删旧 reader。正常领域 registry 和运行行为保留；未知外部
-  用户不是永久兼容义务。
+  用户不是永久兼容义务。本地退役候选移除四个旧 reader/alias export，将原九项 reader-specific
+  用例对应到当前 identity/owner 路径和旧 wire 格式表面缺失。101 项 registry/Policy contract
+  与九项通用 runtime lifecycle 测试前后通过，当前 registry/admission/runtime 实现未改变；
+  完整 report/config、第二领域、安装、开销与独立资格仍开放。
 
 ### Arnis 退役与有界持久化 reader 切换
 

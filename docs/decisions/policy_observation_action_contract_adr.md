@@ -141,9 +141,14 @@ the pre-RFC migration state. It is retained as qualification history only. The
 2026-12-04 accepted direction and current source take precedence: the normative
 Policy descriptor has no categories/kind, the registry resolves by Policy
 identity and owner constraints, AgentRuntime reports Policy identity only, and
-AgentRole carries `policy_ref.id` without an implementation type. The only
-remaining `model_kind` field is inside the temporary v1 read adapter; it is
-opaque and ignored.
+AgentRole carries `policy_ref.id` without an implementation type. The K5
+local retirement candidate removes the previously remaining v1 reader and
+the schema/status/adapter aliases. No tracked serialized v1 document or
+maintained runtime caller of that reader was found. The nine former reader
+cases are dispositioned against the current registry/descriptor and absence
+of the legacy format surface. These are local candidate facts, not final
+cross-domain, installed, cost or integrated acceptance. The historical
+descriptions below do not advertise current support.
 
 `LegacyDecisionModelAdapter` consumes the explicit
 `echelon_forge.legacy_decision_model.v1` format: `schema_version`, `model_id`,
