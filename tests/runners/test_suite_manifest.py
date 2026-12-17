@@ -101,6 +101,8 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/content/test_assembly_reference_binding.py",
         "tests/content/test_authored_record_query.py",
         "tests/scenario/test_shared_scenario_helpers.py",
+        "tests/scenario/test_force_package_csg_adapter.py::test_qualification_digest_values_preserve_pre_migration_owner_bytes",
+        "tests/scenario/test_force_package_csg_adapter.py::test_qualification_live_scenario_digest_matches_independent_canonical_bytes",
     }
     assert not manifest.missing_entries
     entries = [entry.raw for entry in manifest.entries]
