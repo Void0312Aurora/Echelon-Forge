@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 
 from python.scenario.environment_substrate import import_arnis_environment_bundle
-from tools.environment.arnis.cli import _verify_bundle, _verify_request_expectations
+from tests.scenario.frozen_arnis_fixture_evidence import (
+    verify_retained_bundle,
+    verify_retained_request_expectations,
+)
 from tools.environment.arnis.field_acceptance import evaluate_field_map
 
 
@@ -27,8 +30,8 @@ def test_eastern_plain_fixture_imports_and_matches_request() -> None:
     assert result.fail_closed is False
     assert result.manifest is not None
 
-    verification = _verify_bundle(BUNDLE)
-    _verify_request_expectations(FIXTURE / "request.json", BUNDLE, verification)
+    verification = verify_retained_bundle(BUNDLE, result)
+    verify_retained_request_expectations(FIXTURE / "request.json", BUNDLE, verification)
     assert verification["bundle_digest_sha256"] == (
         "eea7c8bcb37baa31ede236276b390fb01657c3cb8b1564e30467ac83d51f51e2"
     )

@@ -1,0 +1,66 @@
+"""Preserve evidence obligations of the retired CLI for the two frozen fixtures."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from python.composition.byte_facts import raw_file_facts
+from python.scenario.environment_substrate import import_arnis_environment_bundle
+from tests.scenario.frozen_arnis_fixture_evidence import (
+    FrozenFixtureVerificationError,
+    verify_checksum_manifest,
+    verify_pinned_file,
+    verify_retained_bundle,
+    verify_retained_request_expectations,
+)
+
+
+_ROOT = Path(__file__).parent / "fixtures" / "environment_substrate" / "arnis_bundle_v1"
+_ENVELOPES = {
+    "chicago_river_phase1": "df106db5af972ee7ede787248b3a41430132e46beb5a972dc2f1350695267643",
+    "eastern_plain_infantry_phase1": "9c5291a4fa147063ef5ad9d36fb76e51f4831775680bac5383dd0820b38559d2",
+}
+
+
+@pytest.mark.parametrize("name", list(_ENVELOPES))
+def test_frozen_checksum_envelope_and_source_pin(name: str) -> None:
+    fixture = _ROOT / name
+    bundle = fixture / "expected"
+    assert raw_file_facts(bundle / "checksums.sha256")[0] == _ENVELOPES[name]
+    assert len(verify_checksum_manifest(bundle)) == 7
+    request = json.loads((fixture / "request.json").read_text(encoding="utf-8"))
+    source = request["source_input"]
+    verify_pinned_file(fixture / source["path"], source["sha256"], source["byte_length"])
+
+
+def test_verify_bundle_reports_retained_continuous_identity() -> None:
+    fixture = _ROOT / "chicago_river_phase1"
+    bundle = fixture / "expected"
+    result = import_arnis_environment_bundle(bundle)
+    verification = verify_retained_bundle(bundle, result)
+    verify_retained_request_expectations(fixture / "request.json", bundle, verification)
+    assert verification["valid"] is True
+    assert verification["object_count"] == 511
+    assert verification["bundle_digest_sha256"] == (
+        "524064a993f83bd1c25c6b5b039ba2ee5c11fd5fae3a9a3cb9a8d617a609571d"
+    )
+
+
+def test_pinned_file_rejects_changed_input(tmp_path: Path) -> None:
+    original = tmp_path / "original.bin"
+    original.write_bytes(b"original")
+    pin = raw_file_facts(original)
+    original.write_bytes(b"modified")
+    with pytest.raises(FrozenFixtureVerificationError, match="frozen source input"):
+        verify_pinned_file(original, *pin)
+
+
+def test_checksum_verifier_rejects_path_escape(tmp_path: Path) -> None:
+    (tmp_path / "checksums.sha256").write_text(
+        f"{'0' * 64}  ../escape\n", encoding="utf-8",
+    )
+    with pytest.raises(FrozenFixtureVerificationError, match="unsafe checksum path"):
+        verify_checksum_manifest(tmp_path)

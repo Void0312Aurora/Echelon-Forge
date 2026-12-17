@@ -9,7 +9,10 @@ from python.scenario.environment_substrate.importers.arnis_bundle import (
     _ImportFailure,
     _artifact_inventory,
 )
-from tools.environment.arnis.cli import ArnisCliError, _verify_checksums
+from tests.scenario.frozen_arnis_fixture_evidence import (
+    FrozenFixtureVerificationError,
+    verify_checksum_manifest,
+)
 from tools.environment.arnis.visualize import (
     ContinuousBundleVisualizationError,
     _verify_artifact,
@@ -40,7 +43,7 @@ def test_verifiers_observe_same_exact_bytes(byte_fixture):
     assert by_id == {"sample": record}
     assert paths == {"sample": path.resolve()}
     assert _verify_artifact(path.parent, record) == path.resolve()
-    assert _verify_checksums(path.parent) == {path.name: record["sha256"]}
+    assert verify_checksum_manifest(path.parent) == {path.name: record["sha256"]}
 
 
 def test_verifiers_keep_owner_error_vocabulary(byte_fixture):
@@ -51,8 +54,8 @@ def test_verifiers_keep_owner_error_vocabulary(byte_fixture):
     assert info.value.code == "environment_substrate_arnis_checksum_mismatch"
     with pytest.raises(ContinuousBundleVisualizationError, match="artifact SHA-256 mismatch"):
         _verify_artifact(path.parent, record)
-    with pytest.raises(ArnisCliError, match="checksum mismatch"):
-        _verify_checksums(path.parent)
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum mismatch"):
+        verify_checksum_manifest(path.parent)
 
 
 def test_verifiers_keep_distinct_owner_size_admission(byte_fixture):
@@ -72,7 +75,7 @@ def test_verifiers_see_zero_and_line_endings(tmp_path, data):
     (tmp_path / "checksums.sha256").write_text(f"{digest}  {p.name}\n", encoding="utf-8")
     assert _artifact_inventory(tmp_path, {"artifacts": [record]})[1]["doc"] == p.resolve()
     assert _verify_artifact(tmp_path, record) == p.resolve()
-    assert _verify_checksums(tmp_path)[p.name] == digest
+    assert verify_checksum_manifest(tmp_path)[p.name] == digest
 
 
 @pytest.mark.parametrize(
@@ -87,8 +90,8 @@ def test_lexical_path_diagnostics_remain_owner_specific(tmp_path, name, import_m
     assert info.value.code == "environment_substrate_arnis_artifact_path_invalid"
     with pytest.raises(ContinuousBundleVisualizationError, match="unsafe artifact path"):
         _verify_artifact(tmp_path, record)
-    with pytest.raises(ArnisCliError, match="unsafe checksum path"):
-        _verify_checksums(tmp_path)
+    with pytest.raises(FrozenFixtureVerificationError, match="unsafe checksum path"):
+        verify_checksum_manifest(tmp_path)
 
 
 def test_no_file_is_admitted_by_directory_confined_path(tmp_path):
@@ -102,4 +105,4 @@ def test_no_file_is_admitted_by_directory_confined_path(tmp_path):
     with pytest.raises(ContinuousBundleVisualizationError, match="is not a file"):
         _verify_artifact(tmp_path, record)
     with pytest.raises(OSError):
-        _verify_checksums(tmp_path)
+        verify_checksum_manifest(tmp_path)

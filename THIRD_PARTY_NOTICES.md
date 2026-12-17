@@ -132,8 +132,8 @@ licenses.
 
 ### Arnis
 
-The maintained adapter under `tools/environment/arnis/` pins Arnis `v3.0.0`
-at commit `af521c99124b5e07ecba018ea54f2ac47b6441d5` and applies the repository's
+The retired adapter historically used Arnis `v3.0.0`
+at commit `af521c99124b5e07ecba018ea54f2ac47b6441d5` and applied the repository's
 continuous CMO bundle-export patch, SHA-256
 `26536836d46aa7bc3e03da3449b4c52391f096527ab58f365d5dd4b96b9052ee`.
 Arnis is licensed under the Apache License, Version 2.0. The full upstream
