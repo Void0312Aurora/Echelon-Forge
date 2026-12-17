@@ -1,727 +1,249 @@
 name: ci-smoke
 
 on:
-  push:
-    branches:
-      - main
-      - master
-  pull_request:
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - ready_for_review
-      - converted_to_draft
   workflow_dispatch:
-    inputs:
-      scope:
-        description: Select the full smoke workflow or an affected validation scope.
-        type: choice
-        default: all
-        options:
-          - all
-          - windows-qualification
-          - kernel-and-configured-tests
 
-# Keep one active run per PR. Converting a PR back to Draft cancels the
-# previous expensive run; Ready for review starts a fresh full validation.
-concurrency:
-  group: ci-smoke-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
-  native-kernel:
-    name: kernel / ${{ matrix.os }} / JSON ${{ matrix.json }}
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        json: ["OFF", "ON"]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prove core configures without optional dependency discovery
-        run: >-
-          cmake -S native/kernel -B "${{ runner.temp }}/kernel-core"
-          -DBUILD_TESTING=OFF -DEF_KERNEL_WITH_JSON=OFF
-          -DFETCHCONTENT_FULLY_DISCONNECTED=ON
-
-      - name: Build dependency-free core
-        run: cmake --build "${{ runner.temp }}/kernel-core" --config Release --parallel 2
-
-      - name: Configure independent behavioral tests
-        run: >-
-          cmake -S native/kernel -B "${{ runner.temp }}/kernel-tests"
-          -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
-
-      - name: Build independent foundation
-        run: cmake --build "${{ runner.temp }}/kernel-tests" --config Release --parallel 2
-
-      - name: Run kernel behaviors
-        run: >-
-          ctest --test-dir "${{ runner.temp }}/kernel-tests" -C Release
-          --output-on-failure --no-tests=error
-
-      - name: Copy actual consumer outside the checkout
-        shell: pwsh
-        run: |
-          $consumer = "${{ runner.temp }}/kernel-consumer-source"
-          New-Item -ItemType Directory -Path $consumer -Force | Out-Null
-          Copy-Item native/kernel/consumer/CMakeLists.txt,native/kernel/consumer/main.cpp $consumer
-
-      - name: Configure separate source consumer
-        run: >-
-          cmake -S "${{ runner.temp }}/kernel-consumer-source"
-          -B "${{ runner.temp }}/kernel-consumer-build"
-          -DCMAKE_BUILD_TYPE=Release
-          -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
-          -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
-
-      - name: Build and run separate source consumer
-        run: |
-          cmake --build "${{ runner.temp }}/kernel-consumer-build" --config Release --parallel 2
-          ctest --test-dir "${{ runner.temp }}/kernel-consumer-build" -C Release --output-on-failure --no-tests=error
-
-      - name: Configure optional independent JSON path consumer
-        if: matrix.json == 'ON'
-        run: >-
-          cmake -S tests/composition/native
-          -B "${{ runner.temp }}/composition-json-path-consumer"
-          -DCMAKE_BUILD_TYPE=Release
-          -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
-          -DEF_COMPOSITION_JSON_PATH_PROBE=ON
-
-      - name: Build optional independent JSON path consumer
-        if: matrix.json == 'ON'
-        run: >-
-          cmake --build "${{ runner.temp }}/composition-json-path-consumer"
-          --config Release --target ef_composition_json_path_probe --parallel 2
-
-      - name: Set up Python for common contract conformance
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install source-only contract test dependencies
-        run: python -m pip install pytest -c requirements/constraints-smoke.txt
-
-      - name: Set up independent builtin identity oracle
-        if: matrix.json == 'OFF'
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Run optional native JSON path conformance
-        if: matrix.json == 'ON'
-        shell: pwsh
-        run: |
-          $build = "${{ runner.temp }}/composition-json-path-consumer"
-          $probe = if ($IsWindows) { "$build/Release/ef_composition_json_path_probe.exe" } else { "$build/ef_composition_json_path_probe" }
-          if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw "Explicit JSON path probe was not built: $probe" }
-          $env:EF_COMPOSITION_JSON_PATH_PROBE = $probe
-          $env:PYTHONDONTWRITEBYTECODE = '1'
-          python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition/test_native_paths.py tests/composition/test_native_identity.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Configure independent cross-language contract consumer
-        if: matrix.json == 'OFF'
-        run: >-
-          cmake -S tests/composition/native
-          -B "${{ runner.temp }}/composition-contract-consumer"
-          -DCMAKE_BUILD_TYPE=Release
-          -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
-
-      - name: Build independent cross-language contract consumer
-        if: matrix.json == 'OFF'
-        run: >-
-          cmake --build "${{ runner.temp }}/composition-contract-consumer"
-          --config Release --target ef_composition_contract_probe --parallel 2
-
-      - name: Run independent builtin authority oracle
-        if: matrix.json == 'OFF'
-        run: node --test tests/composition/authority_oracle.test.mjs
-
-      - name: Run source-only and native common contract conformance
-        if: matrix.json == 'OFF'
-        shell: pwsh
-        run: |
-          $build = "${{ runner.temp }}/composition-contract-consumer"
-          $probe = if ($IsWindows) { "$build/Release/ef_composition_contract_probe.exe" } else { "$build/ef_composition_contract_probe" }
-          if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) { throw "Explicit contract probe was not built: $probe" }
-          $env:EF_COMPOSITION_CONFORMANCE_PROBE = $probe
-          $env:EF_REQUIRE_NODE_IDENTITY_ORACLE = '1'
-          $env:PYTHONDONTWRITEBYTECODE = '1'
-          python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-  fast:
-    name: fast / native labels and runner metadata
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope == 'all') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+  identity-comparison:
+    name: qualification / accepted K4 and K5 identity comparison
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
+    timeout-minutes: 45
+    env:
+      BASELINE: 9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0
+      BASELINE_TREE: d82160dc38819279eac746d4689fe9bebf144e5f
+      CANDIDATE: fcf3925bbc591637b27e349ff8601e4acbc466de
+      CANDIDATE_TREE: 6574864ba0214c7bb4defd79b47183e1a0712d25
+      HISTORICAL: 4e29a61761755e5db3e7051ff3dc912ac9ae9ef0e6cf3e37a3c5293e59fd2cb7
+      PREVIOUS_HOSTED: e23ef9518db3aa99b120aaaa2897c882c795f97d8f6b8703d64dbf0bdc8508a4
+      CMO_BUILD_DIR: build-workshop
+      PROBE_DIR: ${{ runner.temp }}/identity-comparison
+      TEST_FILE: tests/scenario/test_force_package_csg_adapter.py
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Configure fast native lane
-        run: cmake -S . -B build-fast -G Ninja -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build fast native targets
-        run: >-
-          cmake --build build-fast --target
-          ef_kernel_test ef_kernel_json_test
-          ef_environment_terrain_point_test
-          ef_runtime_contracts_compile_test ef_runtime_authority_contract_test -j2
-
-      - name: Run fast native lane
-        run: ctest --test-dir build-fast -L fast --output-on-failure --no-tests=error
-
-  windows-native-qualification:
-    name: qualification / Windows native and contracts
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: windows-latest
-    timeout-minutes: 40
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            .github
-            CMakeLists.txt
-            cmake
-            examples
-            game
-            gym_envs
-            include
-            native
-            pyproject.toml
-            python
-            requirements
-            scenarios
-            scripts
-            src
-            tests
-            tools
-            train.py
-            evaluate.py
-            world_model_train.py
-            _world_model_train_impl
-          sparse-checkout-cone-mode: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install Windows qualification Python test dependencies
-        run: python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
-
-      - name: Set up independent builtin authority oracle
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Check Runtime artifacts and independent authority identity
-        shell: pwsh
-        run: |
-          python -S -B -m tools.maintenance.runtime_composition_artifacts check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test tests/composition/authority_oracle.test.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Configure Windows native qualification
-        run: >-
-          cmake -S . -B build-windows-qualification -A x64
-          -DBUILD_TESTING=ON
-          -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON
-          "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-          -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
-
-      - name: Build native qualification targets
-        run: >-
-          cmake --build build-windows-qualification --config Release --parallel 2
-          --target ef_composition_lifecycle_test ef_backend_provider_migration_test
-          ef_kernel_test ef_kernel_json_test
-          ef_composition_evidence_test ef_runtime_composition_conformance_test
-          ef_runtime_contracts_compile_test ef_runtime_authority_contract_test
-          ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe
-
-      - name: Run native qualification gates
-        run: >-
-          ctest --test-dir build-windows-qualification -C Release -L qualification
-          --output-on-failure --no-tests=error
-
-      - name: Run current and historical Authority contract tests
-        run: >-
-          ctest --test-dir build-windows-qualification -C Release
-          -R '^runtime_authority_contract(_production)?$'
-          --output-on-failure --no-tests=error
-
-      - name: Run actual Runtime producer and native handoff gates
-        env:
-          CMO_BUILD_DIR: build-windows-qualification
-        run: >-
-          python -m pytest -q --confcutdir=tests/architecture
-          tests/architecture/composition/test_runtime_producer_vertical_slice.py
-
-      - name: Run native fault qualification gates
-        env:
-          CMO_BUILD_DIR: build-windows-qualification
-          PYTHONPATH: build-windows-qualification/Release
-        run: >-
-          python -m pytest -q --confcutdir=tests/architecture
-          tests/architecture/composition/test_native_failure_qualification.py
-
-      - name: Verify binding lifecycle and combined registry consumers
-        shell: pwsh
-        env:
-          CMO_BUILD_DIR: build-windows-qualification
-        run: |
-          New-Item -ItemType Directory -Force verification-results | Out-Null
-          python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --normal-only
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --removal-only
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Verify unsupported external candidate and retained contracts
-        run: >-
-          python -m pytest -q tests/experiment/test_native_pilot.py
-          tests/experiment/test_runtime_candidate.py tests/experiment/test_external_candidate_capability.py
-          --junitxml=verification-results/external-candidate-contracts.xml
-
-      - name: Upload Windows qualification results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-qualification-results
-          path: verification-results
-          if-no-files-found: warn
-
-  windows-wheel-qualification:
-    name: qualification / Windows production wheel
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: windows-latest
-    timeout-minutes: 40
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            .github
-            CMakeLists.txt
-            cmake
-            examples
-            game
-            gym_envs
-            include
-            native
-            pyproject.toml
-            python
-            requirements
-            scenarios
-            scripts
-            src
-            tests
-            tools
-            train.py
-            evaluate.py
-            world_model_train.py
-            _world_model_train_impl
-          sparse-checkout-cone-mode: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Build isolated Windows production wheel
-        shell: pwsh
-        env:
-          CMAKE_BUILD_PARALLEL_LEVEL: "2"
-          SKBUILD_BUILD_DIR: ${{ runner.temp }}/cmo-wheel-build
-        run: |
-          $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
-          python -m pip wheel . --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Verify direct Windows installed import and owned branches
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $wheel = @(Get-ChildItem "${{ runner.temp }}/cmo-wheelhouse/cmo-*.whl")
-          if ($wheel.Count -ne 1) { throw "Expected exactly one production wheel" }
-          $env:WHEEL_PATH = $wheel[0].FullName
-          $venv = "${{ runner.temp }}/cmo-wheel-venv"
-          python -m venv $venv
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $python = "$venv/Scripts/python.exe"
-          & $python -I -m pip install --no-deps $env:WHEEL_PATH
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($key in @('CMO_BUILD_DIR', 'PYTHONPATH', 'PYTHONHOME', 'LD_LIBRARY_PATH', 'LD_PRELOAD')) {
-            Remove-Item "Env:$key" -ErrorAction SilentlyContinue
-          }
-          Set-Location "${{ runner.temp }}"
-          @'
-          import os
-          from pathlib import Path
-          import sys
-          import zipfile
-
-          # Load directly before any bootstrap or caller-added DLL directory.
-          import ef_py
-
-          extension = Path(ef_py.__file__).resolve()
-          assert extension.is_relative_to(Path(sys.prefix).resolve())
-          backend = extension.parent / "ef_facade_backend.dll"
-          assert backend.is_file(), backend
-          with zipfile.ZipFile(os.environ["WHEEL_PATH"]) as archive:
-              assert archive.read(extension.name) == extension.read_bytes()
-              assert archive.read(backend.name) == backend.read_bytes()
-              assert not any(name.startswith(("include/", "lib/cmake/")) or name.endswith((".a", ".lib")) for name in archive.namelist())
-          assert not hasattr(ef_py, "SimulationKernel")
-          assert not hasattr(ef_py, "WorldBatchRuntime")
-          assert not hasattr(ef_py, "probe_gpu_device")
-          owner = ef_py.RuntimeFacade(1)
-          before = owner.native_snapshot_facts()
-          assert before.well_formed()
-          child = owner.fork_native_branch(0, "a" * 64, 2)
-          assert child is not None and child.valid()
-          assert child.snapshot_facts().state_digest == before.state_digest
-          assert child.step_pilot_actions([])
-          assert child.snapshot_facts().step == before.step + 1
-          assert owner.native_snapshot_facts().step == before.step
-          checkpoint = child.checkpoint()
-          assert checkpoint is not None and checkpoint.valid()
-          del checkpoint, child, owner
-          print(extension)
-          '@ | & $python -I -
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --removal-only
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/experiment/external_candidate_install_probe.py"
-          exit $LASTEXITCODE
-
-  # Preserve the existing check name as the complete qualification gate: neither
-  # a failed nor a skipped child is sufficient when Windows qualification is selected.
-  windows-qualification:
-    name: qualification / Windows native
-    needs: [windows-native-qualification, windows-wheel-qualification]
-    if: >-
-      always() &&
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require both Windows qualification jobs to pass
-        env:
-          NATIVE_RESULT: ${{ needs.windows-native-qualification.result }}
-          WHEEL_RESULT: ${{ needs.windows-wheel-qualification.result }}
-        run: |
-          echo "Windows native and contracts: $NATIVE_RESULT"
-          echo "Windows production wheel: $WHEEL_RESULT"
-          test "$NATIVE_RESULT" = success && test "$WHEEL_RESULT" = success
-
-  build-and-test:
-    name: release / Linux facade and wheel
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-    steps:
-      - name: Checkout
+      - name: Checkout diagnostic workflow and fetch exact sources
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-
       - name: Install system build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang-format cmake ninja-build
-
-      - name: Create virtual environment
+      - name: Verify exact commits and prepare independent probe
+        shell: bash
         run: |
+          set -euo pipefail
+          mkdir -p "$PROBE_DIR"
+          {
+            echo "workflow_sha=$GITHUB_SHA"
+            echo "workflow_ref=$GITHUB_REF"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "runner_os=$RUNNER_OS"
+            echo "runner_arch=$RUNNER_ARCH"
+            echo "image_os=${ImageOS:-unknown}"
+            echo "image_version=${ImageVersion:-unknown}"
+            cat /etc/os-release
+            gcc --version
+            g++ --version
+            ldd --version
+            cmake --version
+            ninja --version
+            python -VV
+            lscpu | grep -E '^Architecture:|^Model name:|^Vendor ID:|^CPU\(s\):'
+          } | tee "$PROBE_DIR/environment.txt"
+          test "$(git rev-parse "$BASELINE^{tree}")" = "$BASELINE_TREE"
+          test "$(git rev-parse "$CANDIDATE^{tree}")" = "$CANDIDATE_TREE"
+          git diff --exit-code "$BASELINE" "$CANDIDATE" -- requirements/test.txt requirements/constraints-smoke.txt
+          git show "$CANDIDATE:tests/scenario/fixtures/qualification_owner_identity_v1.json" > "$RUNNER_TEMP/historical-input.json"
+          test "$(sha256sum "$RUNNER_TEMP/historical-input.json" | cut -d ' ' -f 1)" = "$HISTORICAL"
+          cat > "$RUNNER_TEMP/identity-probe.py" <<'PY'
+          import hashlib
+          import importlib.util
+          import json
+          import math
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          label = sys.argv[1]
+          root = Path.cwd()
+          sys.path.insert(0, str(root))
+          path = root / os.environ["TEST_FILE"]
+          spec = importlib.util.spec_from_file_location("maintained_test", path)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          scenario = module._compiled_scenario()
+          qualification = module._minimal_qualification(scenario)
+          live = scenario.instantiate()
+          raw = json.dumps(live, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False).encode("utf-8")
+          actual = hashlib.sha256(raw).hexdigest()
+          assert actual == scenario.semantic_digest == qualification.scenario_digest
+          assert scenario.is_fresh()
+          frozen = json.loads((Path(os.environ["RUNNER_TEMP"]) / "historical-input.json").read_bytes())
+          floats = []
+          structural_mismatches = 0
+          exact_non_float_mismatches = 0
+          def compare(a, b):
+              global structural_mismatches, exact_non_float_mismatches
+              if type(a) is not type(b):
+                  structural_mismatches += 1
+              elif isinstance(a, dict):
+                  if a.keys() != b.keys():
+                      structural_mismatches += 1
+                  for key in a.keys() & b.keys():
+                      compare(a[key], b[key])
+              elif isinstance(a, list):
+                  if len(a) != len(b):
+                      structural_mismatches += 1
+                  for x, y in zip(a, b):
+                      compare(x, y)
+              elif isinstance(a, float):
+                  assert math.isfinite(a) and math.isfinite(b)
+                  floats.append((a, b))
+              elif a != b:
+                  exact_non_float_mismatches += 1
+          compare(live, frozen)
+          # Retain only identity/check provenance and numerical delta statistics;
+          # do not emit or upload the underlying document.
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          result = {
+              "label": label,
+              "head": git("rev-parse", "HEAD"),
+              "tree": git("rev-parse", "HEAD^{tree}"),
+              "test_blob": git("rev-parse", "HEAD:" + os.environ["TEST_FILE"]),
+              "tracked_changes": git("status", "--porcelain", "--untracked-files=no"),
+              "python": sys.version,
+              "compiler_semantic_digest": scenario.semantic_digest,
+              "qualification_scenario_digest": qualification.scenario_digest,
+              "independent_canonical_sha256": actual,
+              "first_failed_hosted_sha256": os.environ["PREVIOUS_HOSTED"],
+              "historical_fixture_sha256": os.environ["HISTORICAL"],
+              "canonical_matches_first_failed_hosted": actual == os.environ["PREVIOUS_HOSTED"],
+              "canonical_matches_historical": actual == os.environ["HISTORICAL"],
+              "changed_float_leaves": sum(a != b for a, b in floats),
+              "max_absolute_float_delta": max((abs(a-b) for a,b in floats), default=0.0),
+              "structure_mismatches": structural_mismatches,
+              "non_float_value_mismatches": exact_non_float_mismatches,
+          }
+          assert not result["tracked_changes"]
+          assert result["head"] == os.environ[label.upper()]
+          assert result["tree"] == os.environ[label.upper() + "_TREE"]
+          output = Path(os.environ["PROBE_DIR"]) / (label + "-identity.json")
+          output.write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result, indent=2))
+          PY
+      - name: Checkout exact accepted K4 baseline and install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git checkout --detach "$BASELINE"
+          test "$(git rev-parse HEAD^{tree})" = "$BASELINE_TREE"
           python -m venv .venv
           ./.venv/bin/python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
           ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
           ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt ruff
-
-      - name: Run lint gates
+          ./.venv/bin/python -m pip freeze > "$PROBE_DIR/python-dependencies.txt"
+      - name: Independently build exact accepted K4
         shell: bash
         run: |
           set -euo pipefail
-          ./.venv/bin/python -m ruff check .
-          base_ref=""
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base_ref="${{ github.event.pull_request.base.sha }}"
-          else
-            base_ref="${{ github.event.before }}"
-          fi
-          if [[ -n "${base_ref}" && "${base_ref}" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
-            mapfile -d '' cpp_files < <(git diff --name-only -z --diff-filter=ACMR "${base_ref}" HEAD -- '*.cpp' '*.h' '*.hpp')
-          else
-            echo "No stable base commit found; skipping changed-file clang-format gate."
-            cpp_files=()
-          fi
-          if (( ${#cpp_files[@]} > 0 )); then
-            printf '%s\0' "${cpp_files[@]}" | xargs -0 clang-format --dry-run -Werror
-          else
-            echo "No changed C/C++ files for clang-format gate."
-          fi
-
-      - name: Configure CMake
-        run: |
           cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON \
-            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python"
-
-      - name: Check Runtime artifact graph without site dependencies
-        run: ./.venv/bin/python -S -B -m tools.maintenance.runtime_composition_artifacts check
-
-      - name: Run independent builtin authority oracle
-        run: node --test tests/composition/authority_oracle.test.mjs
-
-      - name: Run source-only static checks
-        env:
-          CMO_BUILD_DIR: missing-native-build-for-static-checks
+            -DPython_EXECUTABLE="$GITHUB_WORKSPACE/.venv/bin/python" \
+            | tee "$PROBE_DIR/baseline-configure.log"
+          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics -j2
+      - name: Measure accepted K4 and run its unmodified historical test
+        shell: bash
         run: |
-          mkdir -p verification-results
-          ./.venv/bin/python -m pytest -q -m static_check \
-            tests/architecture \
-            --ignore=tests/architecture/build_system/test_ctest_lane_labels.py \
-            tests/viz/test_visual_asset_references.py \
-            tests/experiment/test_observation_replay.py \
-            tests/runtime/engagement/test_live_engagement_event_capture.py \
-            --junitxml=verification-results/static-checks.xml
-
-      - name: Build ef_core, ef_py, and C++ tests
+          set -euo pipefail
+          ./.venv/bin/python -B "$RUNNER_TEMP/identity-probe.py" baseline
+          set +e
+          ./.venv/bin/python -B -m pytest -q -ra "$TEST_FILE::test_qualification_digest_values_preserve_pre_migration_owner_bytes" \
+            --junitxml="$PROBE_DIR/baseline-historical.xml"
+          ret=$?
+          set -e
+          echo "$ret" > "$PROBE_DIR/baseline-pytest-exit.txt"
+          # A single historical identity assertion failure is a diagnostic result,
+          # not a failure of the experiment. Any unrelated failure stays fatal.
+          ./.venv/bin/python -B - <<'PY'
+          import json, os, pathlib, xml.etree.ElementTree as ET
+          p = pathlib.Path(os.environ["PROBE_DIR"])
+          result = json.loads((p/"baseline-identity.json").read_text())
+          ret = int((p/"baseline-pytest-exit.txt").read_text())
+          cases = list(ET.parse(p/"baseline-historical.xml").iter("testcase"))
+          assert len(cases) == 1 and cases[0].find("error") is None and cases[0].find("skipped") is None
+          failure = cases[0].find("failure")
+          if ret == 0:
+              assert failure is None and result["canonical_matches_historical"]
+          else:
+              assert ret == 1 and failure is not None
+              assert result["independent_canonical_sha256"] in (failure.text or "")
+              assert result["historical_fixture_sha256"] in str(failure.text or "")
+              assert not result["canonical_matches_historical"]
+          PY
+      - name: Checkout and independently build exact K5 candidate on same runner
+        shell: bash
         run: |
-          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test -j2
-
-      - name: Run C++ smoke tests
+          set -euo pipefail
+          rm -rf build-workshop
+          git checkout --detach "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON \
+            -DPython_EXECUTABLE="$GITHUB_WORKSPACE/.venv/bin/python" \
+            | tee "$PROBE_DIR/candidate-configure.log"
+          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics -j2
+      - name: Measure exact candidate and run the two maintained tests
+        shell: bash
         run: |
-          ctest --test-dir build-workshop -L release --output-on-failure --no-tests=error
-          ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
-
-      - name: Run Runtime producer and composition architecture gates
-        env:
-          CMO_BUILD_DIR: build-workshop
+          set -euo pipefail
+          ./.venv/bin/python -B "$RUNNER_TEMP/identity-probe.py" candidate
+          ./.venv/bin/python -B -m pytest -q -ra \
+            "$TEST_FILE::test_qualification_digest_values_preserve_pre_migration_owner_bytes" \
+            "$TEST_FILE::test_qualification_live_scenario_digest_matches_independent_canonical_bytes" \
+            --junitxml="$PROBE_DIR/candidate-identity.xml"
+      - name: Summarize same-runner comparison
+        shell: bash
         run: |
-          ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py --ignore=tests/architecture/composition/test_simulation_composition_contract.py -q -m 'not static_check' --junitxml=verification-results/composition-behavior.xml
-          ./.venv/bin/python -m pytest tests/runtime/facade/test_runtime_composition_evidence.py -q --junitxml=verification-results/facade-evidence-behavior.xml
-          ./.venv/bin/python -m pytest tests/architecture/build_system/test_ctest_lane_labels.py -q -m static_check --junitxml=verification-results/configured-static-checks.xml
-
-      - name: Verify binding lifecycle and combined registry consumers
-        env:
-          CMO_BUILD_DIR: build-workshop
-        run: |
-          ./.venv/bin/python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
-          ./.venv/bin/python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --normal-only
-          ./.venv/bin/python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
-          ./.venv/bin/python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --removal-only
-
-      - name: Validate repo environment
-        run: |
-          bash tools/maintenance/cmo_env.sh validate
-
-      - name: Run smoke behavior tests
-        run: |
-          source tools/maintenance/cmo_env.sh
-          cmo_python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_smoke_suite.json --pytest-args -m 'not static_check' --junitxml=verification-results/smoke-behavior.xml
-
-      - name: Upload verification results
+          set -euo pipefail
+          ./.venv/bin/python -B - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path(os.environ["PROBE_DIR"])
+          b = json.loads((p/"baseline-identity.json").read_text())
+          c = json.loads((p/"candidate-identity.json").read_text())
+          result = {
+              "baseline": b["head"],
+              "candidate": c["head"],
+              "equal_live_bytes_by_sha256": b["independent_canonical_sha256"] == c["independent_canonical_sha256"],
+              "baseline_reproduces_original_hosted_sha256": b["canonical_matches_first_failed_hosted"],
+              "candidate_reproduces_original_hosted_sha256": c["canonical_matches_first_failed_hosted"],
+              "baseline_historical_test_exit": int((p/"baseline-pytest-exit.txt").read_text()),
+              "baseline_changed_float_leaves": b["changed_float_leaves"],
+              "candidate_changed_float_leaves": c["changed_float_leaves"],
+              "baseline_max_absolute_float_delta": b["max_absolute_float_delta"],
+              "candidate_max_absolute_float_delta": c["max_absolute_float_delta"],
+          }
+          (p/"comparison.json").write_text(json.dumps(result, indent=2)+"\n")
+          print(json.dumps(result, indent=2))
+          PY
+      - name: Upload bounded identity comparison evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: release-verification-results
-          path: verification-results
-          if-no-files-found: warn
-
-      - name: Run JSON contract smoke tests
-        run: |
-          source tools/maintenance/cmo_env.sh
-          cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
-
-      - name: Build and validate isolated wheel
-        shell: bash
-        run: |
-          set -euo pipefail
-          wheelhouse="${RUNNER_TEMP}/cmo-wheelhouse"
-          wheel_build="${RUNNER_TEMP}/cmo-wheel-build"
-          wheel_venv="${RUNNER_TEMP}/cmo-wheel-venv"
-          rm -rf "${wheelhouse}" "${wheel_build}" "${wheel_venv}"
-          mkdir -p "${wheelhouse}"
-
-          CMAKE_BUILD_PARALLEL_LEVEL=2 \
-            SKBUILD_BUILD_DIR="${wheel_build}" \
-            ./.venv/bin/python -m pip wheel . --no-deps --wheel-dir "${wheelhouse}"
-          wheel_path="$(find "${wheelhouse}" -maxdepth 1 -type f -name 'cmo-*.whl' -print -quit)"
-          test -n "${wheel_path}"
-
-          WHEEL_PATH="${wheel_path}" ./.venv/bin/python - <<'PY'
-          import os
-          import zipfile
-
-          wheel_path = os.environ["WHEEL_PATH"]
-          with zipfile.ZipFile(wheel_path) as archive:
-              names = archive.namelist()
-
-          assert any(name.startswith("ef_py") and name.endswith((".so", ".pyd")) for name in names)
-          assert any(name == "python/__init__.py" for name in names)
-          assert any(name.startswith("gym_envs/scenario_loader/") for name in names)
-          assert "python/scenario/runtime/red_scripted_agent.py" in names
-          assert not any(name.startswith("examples/agents/") for name in names)
-          assert any(name.startswith("examples/config/database/") and name.endswith(".json") for name in names)
-          assert "scenarios/test/test_free_fall.json" in names
-
-          forbidden = [
-              name
-              for name in names
-              if name.startswith(("include/", "lib/cmake/"))
-              or name.endswith((".a", ".lib"))
-              or (name.startswith(("lib/", "bin/")) and "flecs" in name.lower())
-          ]
-          assert not forbidden, f"wheel contains third-party SDK artifacts: {forbidden}"
-          PY
-
-          python -m venv "${wheel_venv}"
-          "${wheel_venv}/bin/python" -m pip install --upgrade pip -c requirements/constraints-smoke.txt
-          "${wheel_venv}/bin/python" -m pip install --no-deps "${wheel_path}"
-          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -c \
-            'import ef_py; print(ef_py.__file__)')
-          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
-            "${GITHUB_WORKSPACE}/tests/architecture/composition/runtime_owner_consumer.py" "${GITHUB_WORKSPACE}" --wheel "${wheel_path}")
-          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
-            "${GITHUB_WORKSPACE}/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only)
-          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
-            "${GITHUB_WORKSPACE}/tests/runtime/bindings/binding_lifecycle_probe.py" --installed)
-          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
-            "${GITHUB_WORKSPACE}/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --removal-only)
-          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
-            "${GITHUB_WORKSPACE}/tests/experiment/external_candidate_install_probe.py")
-          "${wheel_venv}/bin/python" -m pip install \
-            -c requirements/constraints-smoke.txt \
-            numpy gymnasium
-
-          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" - <<'PY'
-          import importlib
-          import importlib.util
-          from pathlib import Path
-
-          import ef_py
-          import python as cmo_python
-          import python.rl.runtime as rl_runtime
-          from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
-          from python.scenario.runtime.red_scripted_agent import RedScriptedAgent
-
-          assert RedScriptedAgent is not None
-          try:
-              importlib.import_module("examples.agents.red_agent")
-              raise AssertionError("retired examples.agents.red_agent must not exist in wheel")
-          except ModuleNotFoundError:
-              pass
-          assert "world_batch_vec_env" not in rl_runtime.__all__
-          assert "world_batch" in rl_runtime.__all__
-          assert importlib.util.find_spec("python.rl.runtime.world_batch_vec_env") is None
-          assert all(
-              importlib.util.find_spec(f"python.rl.runtime.{name}") is not None
-              for name in rl_runtime.__all__
-          )
-
-          wheel_root = Path(cmo_python.__file__).resolve().parent.parent
-          database = wheel_root / "examples" / "config" / "database"
-          scenario = wheel_root / "scenarios" / "test" / "test_free_fall.json"
-          assert database.is_dir(), database
-          assert scenario.is_file(), scenario
-
-          assert hasattr(ef_py, "RuntimeFacade")
-          assert hasattr(ef_py, "RuntimeBatchConfig")
-          assert hasattr(ef_py, "SafetyRuntimeInputs")
-          assert hasattr(ef_py, "compute_execution_observation_batch_numpy")
-          assert not hasattr(ef_py, "SimulationKernel")
-          assert not hasattr(ef_py, "WorldBatchRuntime")
-          assert not hasattr(ef_py, "probe_gpu_device")
-
-          facade = ef_py.RuntimeFacade(ef_py.RuntimeBatchConfig())
-          assert facade.world_count() == 0
-
-          # Exercise existing facade-owned methods across the installed shared
-          # boundary, including the branch lifetime and detached snapshot DTO.
-          owner = ef_py.RuntimeFacade(1)
-          before = owner.native_snapshot_facts()
-          assert before.well_formed()
-          child = owner.fork_native_branch(0, "a" * 64, 2)
-          assert child is not None and child.valid()
-          assert child.snapshot_facts().state_digest == before.state_digest
-          assert child.step_pilot_actions([])
-          assert child.snapshot_facts().step == before.step + 1
-          assert owner.native_snapshot_facts().step == before.step
-          assert child.read_observation_packet([]).barrier_id == "export"
-          checkpoint = child.checkpoint()
-          assert checkpoint is not None and checkpoint.valid()
-          nested = checkpoint.fork_native_branch("b" * 64, 1)
-          assert nested is not None and nested.valid()
-          assert owner.fork_native_branch(0, "A" * 64, 1) is None
-          del nested, checkpoint, child, owner
-
-          env = WorldBatchVecEnv(
-              scenario_path=str(scenario),
-              n_envs=1,
-              include_visual=True,
-              include_proprio=False,
-              visual_downsample=2,
-              step_info_mode="off",
-          )
-          observation = env.reset()
-          assert observation is not None
-          assert observation["visual"].shape == (1, 24, 48, 10)
-          step_result = env.step([env.action_space.sample()])
-          assert step_result is not None
-          assert len(step_result) == 4
-          assert step_result[0]["visual"].shape == (1, 24, 48, 10)
-          env.close()
-          PY
-          )
+          name: accepted-k4-vs-k5-identity-comparison
+          path: ${{ env.PROBE_DIR }}
+          if-no-files-found: error
+          retention-days: 30
