@@ -22,8 +22,10 @@ original reader and visualization have not yet moved
 to their final owners; this producer retirement does not change their contracts
 or imply that those separate migration gates are complete.
 
-The visualizer writes both the continuous-field diagnostic and an offline
-static-scene product:
+The preview command and production plotting implementation are retired; the
+unchanged synthetic rendering assertions are source-test-only evidence, while
+the existing reader and geometry obligations await migration.
+Its historical output contracts are:
 
 - `continuous_field_overlay.png` and `continuous_field_metrics.json`;
 - `static_scene_geometry.json`, contract `cmo.static_scene_geometry.v1`;

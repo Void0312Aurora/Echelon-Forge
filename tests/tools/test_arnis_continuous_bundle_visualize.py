@@ -11,9 +11,11 @@ from tools.environment.arnis.visualize import (
     ARNIS_CONTINUOUS_EXPORT_STAGE,
     ARNIS_CONTINUOUS_LINEAGE_CONTRACT,
     ARNIS_CONTINUOUS_REPRESENTATION,
+    ContinuousBundleVisualizationError,
+)
+from tests.tools.frozen_preview_evidence import (
     CONTINUOUS_PREVIEW_TITLE,
     STATIC_SCENE_PREVIEW_TITLE,
-    main,
     visualize_continuous_bundle,
 )
 
@@ -544,9 +546,8 @@ def test_boundary_road_corridor_is_clipped_without_changing_source_centerline(
             assert np.isfinite(z)
 
 
-def test_cli_fails_closed_without_root_lineage(
+def test_preview_fails_closed_without_root_lineage(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     bundle_root = _build_synthetic_bundle(tmp_path / "bundle")
     bundle_path = bundle_root / "bundle.json"
@@ -555,10 +556,8 @@ def test_cli_fails_closed_without_root_lineage(
     bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
     output_dir = tmp_path / "preview"
 
-    assert main(["--bundle", str(bundle_root), "--output-dir", str(output_dir)]) == 1
-
-    captured = capsys.readouterr()
-    assert "requires fail-closed lineage" in captured.err
+    with pytest.raises(ContinuousBundleVisualizationError, match="requires fail-closed lineage"):
+        visualize_continuous_bundle(bundle_root, output_dir)
     assert not (output_dir / "continuous_field_overlay.png").exists()
     assert not (output_dir / "continuous_field_metrics.json").exists()
     assert not (output_dir / "static_scene_geometry.json").exists()
@@ -566,9 +565,8 @@ def test_cli_fails_closed_without_root_lineage(
 
 
 @pytest.mark.parametrize("missing_attribute", ["vertical_anchor_source", "covered"])
-def test_cli_fails_closed_when_required_static_placement_metadata_is_missing(
+def test_preview_fails_closed_when_required_static_placement_metadata_is_missing(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
     missing_attribute: str,
 ) -> None:
     bundle_root = _build_synthetic_bundle(tmp_path / "bundle")
@@ -578,11 +576,9 @@ def test_cli_fails_closed_when_required_static_placement_metadata_is_missing(
     _rewrite_vector_artifact(bundle_root, "road", road)
     output_dir = tmp_path / "preview"
 
-    assert main(["--bundle", str(bundle_root), "--output-dir", str(output_dir)]) == 1
-
-    captured = capsys.readouterr()
-    assert "static scene derivation failed closed" in captured.err
-    assert missing_attribute in captured.err
+    with pytest.raises(ContinuousBundleVisualizationError, match="static scene derivation failed closed") as exc:
+        visualize_continuous_bundle(bundle_root, output_dir)
+    assert missing_attribute in str(exc.value)
     assert not output_dir.exists()
 
 
@@ -593,9 +589,8 @@ def test_cli_fails_closed_when_required_static_placement_metadata_is_missing(
         ("road", "layer", 0.5, "layer must be a finite integer"),
     ],
 )
-def test_cli_fails_closed_for_invalid_resolved_vertical_measurements(
+def test_preview_fails_closed_for_invalid_resolved_vertical_measurements(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
     feature_class: str,
     attribute: str,
     invalid_value: object,
@@ -608,9 +603,7 @@ def test_cli_fails_closed_for_invalid_resolved_vertical_measurements(
     _rewrite_vector_artifact(bundle_root, feature_class, document)
     output_dir = tmp_path / "preview"
 
-    assert main(["--bundle", str(bundle_root), "--output-dir", str(output_dir)]) == 1
-
-    captured = capsys.readouterr()
-    assert "static scene derivation failed closed" in captured.err
-    assert expected_error in captured.err
+    with pytest.raises(ContinuousBundleVisualizationError, match="static scene derivation failed closed") as exc:
+        visualize_continuous_bundle(bundle_root, output_dir)
+    assert expected_error in str(exc.value)
     assert not output_dir.exists()

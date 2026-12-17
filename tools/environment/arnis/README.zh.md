@@ -14,7 +14,8 @@
 下的源码测试承担。保留的 field-overlay 原始字节及仅元数据的断言仍接受独立验证。旧 field-acceptance 命令已退役，原有报告核对及拒绝断言由源码测试承担。原有 reader 与可视化尚未迁移到最终 owner；
 本次生成端退役不改变其契约，也不代表其余迁移门槛已经完成。
 
-可视化工具会同时写出连续场诊断与离线静态场景产物：
+预览命令及生产绘图实现已退役；原有合成样例绘图断言由源码测试承接，原有 reader 和几何验证义务尚待迁移。
+历史输出契约如下：
 
 - `continuous_field_overlay.png` 与 `continuous_field_metrics.json`；
 - 合同为 `cmo.static_scene_geometry.v1` 的 `static_scene_geometry.json`；
