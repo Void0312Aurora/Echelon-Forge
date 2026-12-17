@@ -30,6 +30,8 @@
     "tests/scenario/test_environment_substrate_arnis_bundle.py",
     "tests/scenario/test_frozen_arnis_fixture_evidence.py",
     "tests/tools/test_frozen_field_overlay.py",
+    "tests/tools/test_arnis_field_acceptance.py",
+    "tests/scenario/test_eastern_plain_infantry_fixture.py::test_eastern_plain_fixture_retains_metadata_overlay_and_acceptance_report",
     "tests/tools/test_arnis_continuous_bundle_visualize.py",
     "tests/architecture/governance/test_python_dependency_boundaries.py",
     "tests/architecture/governance/test_cpp_include_direction.py",

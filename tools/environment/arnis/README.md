@@ -16,7 +16,9 @@ The two retained seven-member checksum envelopes, original source pins and
 semantic assertions are verified by source tests under `tests/scenario/` and
 `tests/tools/`. The retained field-overlay bytes and their metadata-only assertions
 remain independently checked without invoking a producer.
-The original reader, field diagnostics and visualization have not yet moved
+The retired field-acceptance command has no production entry point; its existing
+report comparison and rejection assertions remain source-test evidence. The
+original reader and visualization have not yet moved
 to their final owners; this producer retirement does not change their contracts
 or imply that those separate migration gates are complete.
 

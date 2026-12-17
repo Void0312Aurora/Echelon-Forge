@@ -8,7 +8,7 @@ from tests.scenario.frozen_arnis_fixture_evidence import (
     verify_retained_bundle,
     verify_retained_request_expectations,
 )
-from tools.environment.arnis.field_acceptance import evaluate_field_map
+from tests.scenario.frozen_field_acceptance_evidence import evaluate_frozen_field_map
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +45,6 @@ def test_eastern_plain_fixture_retains_metadata_overlay_and_acceptance_report() 
 
     assert overlay["contract_version"] == "field_overlay.v1"
     assert overlay["evidence"]["metadata_only"] is True
-    assert report == evaluate_field_map(BUNDLE, FIXTURE / "field_overlay.json")
+    assert report == evaluate_frozen_field_map(BUNDLE, FIXTURE / "field_overlay.json")
     assert report["valid"] is True
     assert report["evidence"]["no_passability_release"] is True
