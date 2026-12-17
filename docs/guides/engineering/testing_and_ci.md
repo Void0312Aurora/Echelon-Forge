@@ -248,6 +248,15 @@ Neither builds a production wheel from the sdist or establishes complete
 source distribution acceptance; clean wheel build and installed-consumer
 qualification remain separate requirements.
 
+The separate production wheel lane uses
+`python -m tests.architecture.build_system.wheel_archive_probe <wheel> --revision <commit>`
+before installed qualification. It checks the wheel's complete regular-member
+RECORD (SHA-256 digest and size, duplicate and unsafe member rejection), all
+tracked common Python source bytes against the exact Git revision, and the
+same exact repository-only resource absence set. Existing facade-only
+membership checks and installed-consumer tests remain mandatory. This static
+receipt is not an installed-runtime or whole-wheel acceptance claim.
+
 ## 3. Local Build & Verification Commands
 
 ### Linux (including GPU build hosts such as HEI)
