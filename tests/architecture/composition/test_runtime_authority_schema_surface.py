@@ -8,8 +8,15 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, RefResolver
 
-from tools.maintenance.runtime_authority_contracts import AUTHORITY_SPECS
+from python.runtime_contracts.authority import validate_authority_envelope
+from python.runtime_contracts.authority_identity import (
+  AuthorityContractError,
+  authority_digest_sha256,
+  canonical_json_bytes,
+)
+from tests.support.authority_qualification import validate_qualification_envelope
 from python.runtime_contracts.authority_specifications import (
+  AUTHORITY_SPECS,
   authority_envelope_schema,
   authority_payloads_schema,
 )
@@ -63,23 +70,33 @@ def test_authority_field_declarations_are_immutable_and_schema_exports_detached(
   assert spec.payload_schema()["properties"]["field"]["items"]["type"] == "string"
 
 
-def test_all_checked_in_authority_vectors_are_exact_schema_and_digest_inputs() -> None:
-  from tools.maintenance.runtime_authority_contracts import authority_digest_sha256, canonical_json_bytes, validate_authority_envelope
+def _validate_fixture_envelope(name, envelope):
+  if name.startswith("authority_resolved_composition_plan."):
+    return validate_qualification_envelope(envelope)
+  return validate_authority_envelope(envelope)
 
+
+def test_all_checked_in_authority_vectors_are_exact_schema_and_digest_inputs() -> None:
   for name in VECTOR_NAMES:
     vector = json.loads((VECTOR.parent / name).read_text(encoding="utf-8"))
     payload_bytes = vector["canonical_payload_bytes"].encode("utf-8")
     assert canonical_json_bytes(json.loads(vector["canonical_payload_bytes"])) == payload_bytes
     assert authority_digest_sha256(vector["domain"], vector["media_type"], payload_bytes) == vector["payload_sha256"]
-    assert validate_authority_envelope(json.loads(vector["envelope_json"]))["payload_sha256"] == vector["payload_sha256"]
+    assert _validate_fixture_envelope(name, json.loads(vector["envelope_json"]))["payload_sha256"] == vector["payload_sha256"]
 
 
 @pytest.mark.static_check
 def test_authority_vectors_are_fresh_from_the_canonical_generator() -> None:
-  from tools.maintenance.generate_runtime_authority_vectors import build_vectors
+  from tools.maintenance.generate_runtime_authority_vectors import (
+    VECTOR_INVENTORY_FIXTURE,
+    build_vector_inventory,
+    build_vectors,
+  )
 
-  for name, expected in build_vectors().items():
+  vectors = build_vectors()
+  for name, expected in vectors.items():
     assert json.loads((VECTOR.parent / name).read_text(encoding="utf-8")) == expected
+  assert json.loads(VECTOR_INVENTORY_FIXTURE.read_text(encoding="utf-8")) == build_vector_inventory(vectors)
 
 
 def test_envelope_schema_executes_against_vector_and_rejects_unknown_payload() -> None:
@@ -134,11 +151,9 @@ ALL_ENVELOPES = (
 
 @pytest.mark.parametrize("name", ALL_ENVELOPES)
 def test_every_retained_kind_and_actual_execution_plan_passes_the_schema_and_owner(name, validator) -> None:
-  from tools.maintenance.runtime_authority_contracts import canonical_json_bytes, validate_authority_envelope
-
   envelope = _envelope(name)
   validator.validate(envelope)
-  normalized = validate_authority_envelope(envelope)
+  normalized = _validate_fixture_envelope(name, envelope)
   assert normalized == envelope
   value = json.loads(_envelope_path(name).read_text(encoding="utf-8"))
   if "canonical_payload_bytes" in value:
@@ -152,8 +167,6 @@ def test_every_retained_kind_and_actual_execution_plan_passes_the_schema_and_own
 @pytest.mark.parametrize("name", ALL_ENVELOPES)
 @pytest.mark.parametrize("mutation", ["domain", "media", "unknown-kind", "writer", "missing", "extra", "version"])
 def test_all_kinds_fail_closed_for_cross_owner_and_field_mutations(name, mutation, validator) -> None:
-  from tools.maintenance.runtime_authority_contracts import AuthorityContractError, validate_authority_envelope
-
   envelope = copy.deepcopy(_envelope(name))
   if mutation == "domain":
     envelope["domain"] = "unknown.owner"
@@ -171,20 +184,18 @@ def test_all_kinds_fail_closed_for_cross_owner_and_field_mutations(name, mutatio
     envelope["payload"]["schema_version"] = "echelon_forge.unknown.v9"
   assert list(validator.iter_errors(envelope))
   with pytest.raises(AuthorityContractError):
-    validate_authority_envelope(envelope)
+    _validate_fixture_envelope(name, envelope)
 
 
 @pytest.mark.parametrize("name", ALL_ENVELOPES)
 def test_hash_and_nested_values_require_owner_validation_not_merely_schema_shape(name, validator) -> None:
-  from tools.maintenance.runtime_authority_contracts import AuthorityContractError, validate_authority_envelope
-
   envelope = copy.deepcopy(_envelope(name))
   envelope["payload_sha256"] = "0" * 64
   validator.validate(envelope)  # Shape cannot prove digest binding.
   with pytest.raises(AuthorityContractError, match="detached authority digest mismatch"):
-    validate_authority_envelope(envelope)
+    _validate_fixture_envelope(name, envelope)
   envelope = copy.deepcopy(_envelope(name))
   envelope["signatures"] = [{"algorithm": "x", "key_id": "x", "signature": "x", "signer_context": "x", "extra": True}]
   assert list(validator.iter_errors(envelope))
   with pytest.raises(AuthorityContractError):
-    validate_authority_envelope(envelope)
+    _validate_fixture_envelope(name, envelope)

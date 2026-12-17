@@ -49,9 +49,10 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     byte mechanics. Domain admission, callable storage, profile selection and execution stay with
     their owners; existing mutable host registries share only private key mechanics.
 - `runtime_contracts/`
-  - Stdlib Authority kind/domain/media/writer and immutable field declarations,
-    generating checked-in schemas and native metadata. This is declaration
-    ownership, not a claim that all semantic validators have moved out of tools.
+  - Stdlib Authority and RunReceipt semantic validation, named identity/framing,
+    kind/domain/media/writer and immutable field declarations, generating checked-in
+    schemas and native metadata. Explicit qualification adapters are separate from
+    production admission; Experiment owns input-lock documents.
 - `content/`
   - Platform blueprint, capability bundles, and unit loadout substrate helpers.
 - `mechanisms/`
@@ -60,6 +61,11 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
   - Neutral stdlib-first command, tasking, decision-runtime, and failure-domain protocol definitions shared across domains.
 - `simulation/`
   - Provider selection/protocols, `facade_batch`, Air/Joint scripted scenario lifecycle and replay, and an explicitly loaded RL `world_batch` provider.
+  - [`simulation/composition/`](simulation/composition/) owns the pure stdlib Runtime
+    manifest, request/catalog lock, profile, plan, evidence, package/provenance
+    and producer; native code independently admits and executes the handoff.
+    The [artifact graph CLI](../tools/maintenance/runtime_composition_artifacts.py)
+    performs repository I/O, not domain admission.
 - `scenario/`
   - Main implementation for packaged scenario compilation and runtime, maintained in the `compiler/` and `runtime/` subdomains (plus `environment_substrate/` and `force_package*`). The scenario runtime owns the diagnostic scripted-opponent fixture at `runtime/red_scripted_agent.py`; it is not a playable-policy admission.
 - `rl/`

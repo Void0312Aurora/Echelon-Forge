@@ -45,7 +45,7 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 | Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
 | --- | --- | --- | --- | --- | --- |
 | `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
-| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-qualification` | `qualification / Windows native` | `windows-latest` | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, independent `test_native_failure_qualification.py`, and an isolated production-wheel install/direct-import and owned-branch check. |
+| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-native-qualification`, `windows-wheel-qualification`, `windows-qualification` | `qualification / Windows native and contracts`, `qualification / Windows production wheel`, `qualification / Windows native` (aggregate) | Two `windows-latest` workers; `ubuntu-latest` aggregate | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, Authority/producer/fault tests, and an independent production-wheel install/direct-import and owned-branch check. Both workers must succeed for the existing aggregate check to pass. |
 | `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
 | `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-L nightly` plus the aggregate/core/JSON selection below | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
@@ -66,14 +66,22 @@ install or production-JavaScript import). Outside CI, absent Node skips only the
 three oracle gates, not the literal Python cases; set
 `EF_REQUIRE_NODE_IDENTITY_ORACLE=1` for a required oracle. The native integer
 writer is the explicit safe-integer/UTF-16 subset, not a full floating renderer.
-Authority declaration outputs are refreshed with
-`python -B -m tools.maintenance.generate_runtime_authority_contracts` and checked
-with its `--check` option; native configure never invokes that generator.
+Authority declaration outputs, native Engine structural metadata, composition
+schemas/fixtures/headers, receipt schema and package raw pins are refreshed by
+`python -S -B -m tools.maintenance.runtime_composition_artifacts generate` and
+verified using the same CLI with `check`. It validates the actual ten-file
+producer handoff without site dependencies. Native configure never invokes the
+generator. The independent test-only Node Authority oracle is
+`node --test tests/composition/authority_oracle.test.mjs`; no npm production
+package or install is needed.
 
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
-corrected branch with `scope=windows-qualification`. This runs the existing
-Windows job, including the independent production wheel and installed consumer,
-while skipping the kernel matrix, fast and Linux release jobs. Use
+corrected branch with `scope=windows-qualification`. This runs the native and
+production-wheel Windows jobs independently, in parallel when runners are
+available, followed by the aggregate check. Both jobs have separate 40-minute
+budgets; the aggregate reports success only if both jobs succeed. The wheel
+keeps its clean build and installed consumer; it does not reuse native build
+artifacts. The kernel matrix, fast and Linux release jobs are skipped. Use
 `scope=kernel-and-configured-tests` for changes to the kernel consumer or configured
 CTest validation: it runs the four kernel matrix jobs and the existing Linux
 release job that owns the configured inventory and regression tests, while
@@ -112,6 +120,13 @@ Do not use
 before marker filtering. Mixed modules need function markers; directories do not
 confer a test category or CI status. Manual audits remain separate review work.
 
+The Runtime conformance CTest is `runtime_composition_conformance` (target
+`ef_runtime_composition_conformance_test`). The independent production-only
+Authority case, `runtime_authority_contract_production` (target
+`ef_runtime_authority_production_test`), is built by the Authority test target.
+`runtime_authority_contract` retains explicit qualification coverage; it is not
+the production authority adapter or an alternate admission path.
+
 Actual configured CTest labels are checked by
 `tests/architecture/build_system/test_ctest_lane_labels.py`. Engineering audits
 review the actual workflow, configured inventory, and execution evidence; report
@@ -133,7 +148,11 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-workshop --target ef_core ef_py ef_test \
   ef_kernel_test ef_kernel_json_test \
   ef_environment_terrain_point_test ef_runtime_contracts_compile_test \
-  ef_runtime_authority_contract_test --parallel 2
+  ef_runtime_authority_contract_test ef_runtime_composition_conformance_test --parallel 2
+
+# Source-only artifact graph and independent JS qualification oracle
+python -S -B -m tools.maintenance.runtime_composition_artifacts check
+node --test tests/composition/authority_oracle.test.mjs
 
 # Native C++ tests
 ctest --test-dir build-workshop -L fast --output-on-failure --no-tests=error
@@ -157,7 +176,7 @@ version. This is the multi-config Visual Studio path, not Ninja: build and CTest
 both select `Release`.
 Use a fresh build directory when verifying the target closure, so old executable
 files cannot conceal an omitted target. The target list and separate fault gate
-below follow the `windows-qualification` job in `.github/workflows/ci-smoke.yml`.
+below follow the `windows-native-qualification` job in `.github/workflows/ci-smoke.yml`.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -170,13 +189,22 @@ cmake -S . -B build-windows-qualification -A x64 `
 cmake --build build-windows-qualification --config Release --parallel 2 `
   --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
   ef_kernel_test ef_kernel_json_test `
-  ef_composition_evidence_test ef_cordis_runtime_conformance_test `
+  ef_composition_evidence_test ef_runtime_composition_conformance_test `
   ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
   ef_py ef_test ef_native_system_fault_probe
+
+# Check the actual Runtime artifact graph and independent oracle.
+& $python -S -B -m tools.maintenance.runtime_composition_artifacts check
+node --test tests/composition/authority_oracle.test.mjs
 
 # Inspect the configured selection, then actually execute it.
 ctest --test-dir build-windows-qualification -C Release -L qualification --show-only=json-v1
 ctest --test-dir build-windows-qualification -C Release -L qualification --output-on-failure --no-tests=error
+
+# Actual stdlib producer → native conformance (not inferred from fixtures).
+$env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path
+& $python -m pytest -q --confcutdir=tests/architecture `
+  tests/architecture/composition/test_runtime_producer_vertical_slice.py
 
 # Independent native-fault qualification, not implied by CTest success.
 $env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path
@@ -190,9 +218,9 @@ avoid repeated updates of unchanged pins. On older supported CMake versions omit
 that option. Source/diagnostic bindings are used for these native tests; the
 production facade-only wheel is a distinct build mode, not a substitute.
 
-The Windows workflow also builds that production wheel separately, installs it in
-a fresh external venv, and runs `python -I` with direct `import ef_py` before any
-repository bootstrap. It checks the adjacent private backend DLL against the
+The parallel `windows-wheel-qualification` job builds that production wheel
+separately, installs it in a fresh external venv, and runs `python -I` with
+direct `import ef_py` before any repository bootstrap. It checks the adjacent private backend DLL against the
 wheel bytes and exercises facade-owned snapshot/branch operations without raw
 engine/GPU bindings. The wheel build frontend selects an available generator and
 compiler automatically; no Visual Studio version or generator platform is forced

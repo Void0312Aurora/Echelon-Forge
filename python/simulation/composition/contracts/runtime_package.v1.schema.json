@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "ascii": {
+      "minLength": 1,
+      "pattern": "^[\\u0000-\\u007F]*$",
+      "type": "string"
+    },
+    "dependency": {
+      "additionalProperties": false,
+      "properties": {
+        "dependency_id": {
+          "$ref": "#/$defs/ascii"
+        },
+        "kind": {
+          "const": "repository_artifact"
+        },
+        "path": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "requires": {
+          "items": {
+            "$ref": "#/$defs/ascii"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "dependency_id",
+        "kind",
+        "path",
+        "sha256",
+        "requires"
+      ],
+      "type": "object"
+    },
+    "relative_path": {
+      "minLength": 1,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[0-9A-Za-z._-]+(?:/[0-9A-Za-z._-]+)*(?![\\s\\S])",
+      "type": "string"
+    },
+    "semver": {
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?(?![\\s\\S])",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+      "type": "string"
+    }
+  },
+  "$id": "echelon_forge.runtime_package.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "dependencies": {
+      "items": {
+        "$ref": "#/$defs/dependency"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "diagnostics_policy": {
+      "additionalProperties": false,
+      "properties": {
+        "redact_absolute_paths": {
+          "const": true
+        },
+        "schema_version": {
+          "const": "echelon_forge.runtime_package_diagnostics.v1"
+        }
+      },
+      "required": [
+        "schema_version",
+        "redact_absolute_paths"
+      ],
+      "type": "object"
+    },
+    "overlays": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "overlay_id": {
+            "$ref": "#/$defs/ascii"
+          },
+          "path": {
+            "$ref": "#/$defs/relative_path"
+          },
+          "required": {
+            "const": true
+          },
+          "requires": {
+            "items": {
+              "$ref": "#/$defs/ascii"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          }
+        },
+        "required": [
+          "overlay_id",
+          "path",
+          "sha256",
+          "required",
+          "requires"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "package_id": {
+      "$ref": "#/$defs/ascii"
+    },
+    "package_version": {
+      "$ref": "#/$defs/semver"
+    },
+    "profile": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle_dependency_id": {
+          "$ref": "#/$defs/ascii"
+        },
+        "definition_dependency_id": {
+          "$ref": "#/$defs/ascii"
+        },
+        "profile_id": {
+          "$ref": "#/$defs/ascii"
+        },
+        "profile_version": {
+          "$ref": "#/$defs/semver"
+        }
+      },
+      "required": [
+        "profile_id",
+        "profile_version",
+        "definition_dependency_id",
+        "bundle_dependency_id"
+      ],
+      "type": "object"
+    },
+    "provenance_policy": {
+      "additionalProperties": false,
+      "properties": {
+        "require_artifact_hashes": {
+          "const": true
+        }
+      },
+      "required": [
+        "require_artifact_hashes"
+      ],
+      "type": "object"
+    },
+    "schema_version": {
+      "const": "echelon_forge.runtime_package.v1"
+    }
+  },
+  "required": [
+    "schema_version",
+    "package_id",
+    "package_version",
+    "profile",
+    "dependencies",
+    "overlays",
+    "provenance_policy",
+    "diagnostics_policy"
+  ],
+  "type": "object"
+}

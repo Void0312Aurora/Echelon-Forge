@@ -12,6 +12,7 @@ Echelon Forge is a multi-domain C++ ECS simulation platform (`flecs`) with a typ
   - **Air / Execution & Air Combat:** Deepest end-to-end runtime and training line (takeoff, cruise, landing, cooperative flight, BVR/WVR air combat, EW terminal acceptance, selectable checkpoint consumer).
   - **Naval / CSG:** Carrier Strike Group S0/S1 composition (Ford CVN-78 / Fujian Type-003, escorts, Virginia/093B SSNs, embarked air tokens), N4 pre-fire screen/ROE/contact-report gate, deterministic CSG replay contracts, Naval Policy parity proof.
   - **Ground:** Native infantry movement, Arnis metric terrain export & sampling, tracked-hostile rifle fire & progressive damage contracts, static ground tasking.
+- **Runtime composition values:** [Stdlib Runtime producer and contract owners](python/simulation/composition/README.md), with a [single artifact graph CLI](tools/maintenance/README.md) and independent native admission.
 - **Verification & Tooling (`tests/`, `tools/`):** Five CI lanes (`fast`, `qualification`, `release`, `nightly`, `research`), JSON contract runners, focused structural architecture guards, benchmarks, and web replay visualization (`examples/viz/`).
 
 For honest domain-by-domain maturity and next engineering milestones, see **[docs/domains/status_and_roadmap.md](docs/domains/status_and_roadmap.md)**.

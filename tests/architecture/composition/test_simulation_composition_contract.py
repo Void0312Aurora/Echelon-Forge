@@ -12,7 +12,7 @@ import pytest
 from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
 from python.composition.diagnostics import Diagnostic
 from python.composition.graph import DagReport
-from tools.maintenance import simulation_composition_contract as contract
+from python.simulation.composition import manifest as contract
 
 
 SCHEMA = REPO_ROOT / (
@@ -95,7 +95,7 @@ def test_generated_schema_and_default_fixtures_are_fresh() -> None:
   assert RESOLVED.read_text(encoding="utf-8") == _pretty(resolved)
   assert GENERATED_RESOLVED_HEADER.read_text(
     encoding="utf-8"
-  ) == contract._default_resolved_header(resolved)
+  ) == contract.render_default_resolved_header(resolved)
 
 
 def test_manifest_schema_is_closed_host_neutral_and_integer_canonical() -> None:
@@ -506,17 +506,282 @@ def test_invalid_common_report_is_never_emitted_as_a_usable_runtime_order(monkey
 
   def invalidate_resolved_analysis(nodes, edges):
     report = analyze(nodes, edges)
-    if isinstance(nodes, list) and set(nodes) == target_ids:
+    if set(nodes) == target_ids:
       assert report.valid and not report.residual
       return DagReport(report.order, (), (Diagnostic(common_code, "$.nodes[0]", "graph.subject", "graph issue"),))
     return report
 
   monkeypatch.setattr(contract, "order_dependencies", invalidate_resolved_analysis)
-  assert contract.validate_manifest(requested) == []
-  with pytest.raises(contract.ContractError) as raised:
-    contract.resolve_manifest(requested)
   if owner_code is None:
     owner_code = "composition.unknown_provider" if provider else "composition.unknown_system_dependency"
-  assert raised.value.issues == (contract.ValidationIssue(
+  expected = contract.ValidationIssue(
     owner_code, "$.providers" if provider else "$.system_contributions", "graph.subject",
-  ),)
+  )
+  # Validation and resolution use the same analyzed owner graph; neither can
+  # treat a partial or invalid common report as an admitted execution order.
+  assert contract.validate_manifest(requested) == [expected]
+  with pytest.raises(contract.ContractError) as raised:
+    contract.resolve_manifest(requested)
+  assert raised.value.issues == (expected,)
+
+
+def test_service_slot_binding_has_no_first_match_or_cross_kind_fallback() -> None:
+  requested = _read_json(REQUESTED)
+  binding = next(row for row in requested["service_bindings"] if row["consumer_kind"] == "provider")
+  consumer_id, service = binding["consumer_id"], binding["service_key"]
+  first = next(row for row in requested["providers"] if row["provider_id"] == binding["provider_id"])
+  alternative = deepcopy(first)
+  alternative["provider_id"] = "builtin.alternate"
+  requested["providers"].append(alternative)
+  duplicate = {**binding, "provider_id": alternative["provider_id"]}
+  requested["service_bindings"].append(duplicate)
+
+  case = deepcopy(requested)
+  expected = contract.ValidationIssue(
+    "composition.ambiguous_service_binding", f"$.providers[{consumer_id}].required_services", service,
+  )
+  assert expected in contract.validate_manifest(case)
+  with pytest.raises(contract.ContractError):
+    contract.resolve_manifest(case)
+
+  # A valid existing plugin identity is not a provider identity. A removed
+  # consumer reference also cannot satisfy the original consumer's slot.
+  candidate = deepcopy(requested)
+  candidate["service_bindings"].pop()
+  modified = next(row for row in candidate["service_bindings"] if row == binding)
+  ordinal = candidate["service_bindings"].index(modified)
+  plugin_id = candidate["plugins"][0]["plugin_id"]
+  modified["provider_id"] = plugin_id
+  modified["consumer_id"] = plugin_id
+  issues = contract.validate_manifest(candidate)
+  assert contract.ValidationIssue(
+    "composition.unknown_provider", f"$.service_bindings[{ordinal}].provider_id", plugin_id,
+  ) in issues
+  assert contract.ValidationIssue(
+    "composition.unknown_consumer", f"$.service_bindings[{ordinal}].consumer_id", plugin_id,
+  ) in issues
+  assert contract.ValidationIssue(
+    "composition.missing_service_binding", f"$.providers[{consumer_id}].required_services", service,
+  ) in issues
+  with pytest.raises(contract.ContractError):
+    contract.resolve_manifest(candidate)
+
+
+def test_owner_namespaces_distinguish_same_logical_id_and_do_not_bind_opaque_payload() -> None:
+  requested = _read_json(REQUESTED)
+  plugin_id = requested["plugins"][0]["plugin_id"]
+  replacement = requested["providers"][0]["provider_id"]
+  assert replacement != plugin_id
+  requested["plugins"][0]["plugin_id"] = replacement
+  for field in ("providers", "component_contributions", "system_contributions"):
+    for row in requested[field]:
+      if row["plugin_id"] == plugin_id:
+        row["plugin_id"] = replacement
+  # A configuration string may look like a declaration key but is opaque
+  # owner data, not a registration or an implicit cross-kind reference.
+  requested["plugins"][0]["configuration"] = {"provider_id": "nonexistent.provider"}
+  assert contract.validate_manifest(requested) == []
+  resolved = contract.resolve_manifest(requested)
+  assert resolved["manifest"]["plugins"][0]["configuration"] == {"provider_id": "nonexistent.provider"}
+  assert replacement in resolved["provider_construction_order"]
+
+
+def test_shared_structural_location_and_duplicates_preserve_owner_boundaries() -> None:
+  from python.simulation.composition.contract_shapes import duplicate_ordinals, iter_value_locations
+
+  value = {"outer": [{"é": "value"}, "text"]}
+  locations = list(iter_value_locations(value, "$", max_depth=2))
+  assert [(row.path, row.is_key, row.depth, row.depth_exceeded) for row in locations] == [
+    ("$", False, 0, False),
+    ("$.outer", True, 0, False),
+    ("$.outer", False, 1, False),
+    ("$.outer[0]", False, 2, False),
+    ("$.outer[0].é", True, 2, False),
+    ("$.outer[0].é", False, 3, True),
+    ("$.outer[1]", False, 2, False),
+  ]
+  assert duplicate_ordinals(["é", "e\u0301", "x", "x"]) == (3,)
+  assert duplicate_ordinals(["é", "e\u0301", "x", "x"], key=contract.normalize_nfc) == (1, 3)
+
+
+def test_raw_string_header_chunks_preserve_historical_framing() -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  assert cpp_raw_string_chunks("abcdefg", chunk_size=3, delimiter="EFJSON", trailing_comma=True) == (
+    '    R"EFJSON(abc)EFJSON",',
+    '    R"EFJSON(def)EFJSON",',
+    '    R"EFJSON(g)EFJSON",',
+  )
+  assert cpp_raw_string_chunks("", chunk_size=3, delimiter="EFPLAN") == (
+    '    R"EFPLAN()EFPLAN"',
+  )
+
+
+@pytest.mark.parametrize("delimiter", ["EFPLAN", "abcdefghijklmnop"])
+def test_raw_string_header_chunks_resolve_collisions_deterministically(delimiter: str) -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  fallback = delimiter[:14] + "_1"
+  second_fallback = delimiter[:14] + "_2"
+  payload = f'before ){delimiter}" ){fallback}" after'
+  expected = (f'    R"{second_fallback}({payload}){second_fallback}"',)
+  assert cpp_raw_string_chunks(payload, chunk_size=1000, delimiter=delimiter) == expected
+  assert cpp_raw_string_chunks(payload, chunk_size=1000, delimiter=delimiter) == expected
+
+
+def test_raw_string_header_chunks_compile_and_round_trip() -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  payload = 'some )EFPLAN" and )EFPLAN_1" and\nmore text )EFPLAN"'
+  chunks = cpp_raw_string_chunks(payload, chunk_size=33, delimiter="EFPLAN")
+  source = "#include <iostream>\n#include <string_view>\nint main() {\n"
+  source += "  constexpr std::string_view value =\n" + "\n".join(chunks)
+  source += ";\n  std::cout << value;\n}\n"
+  result = compile_cpp_snippet(source, binary_prefix="runtime_raw_string_header")
+  assert result.returncode == 0, result.stderr
+  assert result.stdout == payload
+
+
+@pytest.mark.parametrize("delimiter", ["", "é", "has space", "a)", "abcdefghijklmnopq"])
+def test_raw_string_header_chunks_reject_bad_delimiters(delimiter: str) -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  with pytest.raises(ValueError, match="delimiter"):
+    cpp_raw_string_chunks("content", chunk_size=8, delimiter=delimiter)
+
+
+@pytest.mark.parametrize("chunk_size", [0, -1, True])
+def test_raw_string_header_chunks_reject_bad_sizes(chunk_size: int) -> None:
+  from python.simulation.composition._header_emission import cpp_raw_string_chunks
+
+  with pytest.raises(ValueError, match="chunk_size"):
+    cpp_raw_string_chunks("content", chunk_size=chunk_size, delimiter="EFJSON")
+
+
+@pytest.mark.parametrize("flag", [
+  "include_provider_versions", "include_graph_hash", "include_scope_generations",
+])
+def test_manifest_evidence_boolean_fields_do_not_accept_integers(flag):
+  value = _read_json(REQUESTED)
+  value["evidence_policy"][flag] = 1
+  assert any(row.code == "composition.invalid_evidence_policy" for row in contract.validate_manifest(value))
+
+
+@pytest.mark.parametrize(("collection", "id_field", "field", "legacy_code"), [
+  ("providers", "provider_id", "required_services", "composition.missing_service_binding"),
+  ("providers", "provider_id", "after_provider_ids", "composition.unknown_provider"),
+  ("system_contributions", "contribution_id", "required_services", "composition.missing_service_binding"),
+  ("system_contributions", "contribution_id", "after", "composition.unknown_system_dependency"),
+  ("system_contributions", "contribution_id", "before", "composition.unknown_system_dependency"),
+])
+def test_malformed_scalar_reference_preserves_v1_issue_aggregation(collection, id_field, field, legacy_code) -> None:
+  candidate = _read_json(REQUESTED)
+  owner_id = candidate[collection][0][id_field]
+  candidate[collection][0][field] = "xyx"
+  expected = [contract.ValidationIssue("composition.invalid_json_type", f"$.{collection}[0].{field}", "expected array")]
+  expected += [contract.ValidationIssue(legacy_code, f"$.{collection}[{owner_id}].{field}", ch) for ch in ("x", "y")]
+  if collection == "providers" and field == "required_services":
+    expected.append(contract.ValidationIssue("composition.unknown_service", "$.service_bindings[0].service_key", "consumer does not require service"))
+  # Historical v1 rejects the scalar shape but reports its iterable occurrence
+  # facts as well. The shared binding graph must never admit the scalar input.
+  assert contract.validate_manifest(candidate) == sorted(expected)
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == tuple(sorted(expected))
+
+
+@pytest.mark.parametrize(("pointer", "value"), [
+  ("/providers/0/plugin_id", []),
+  ("/component_contributions/0/plugin_id", {}),
+  ("/providers/0/required_services", None),
+  ("/providers/0/after_provider_ids", 7),
+  ("/system_contributions/0/after", [None, 7, {}]),
+  ("/system_contributions/0/before", False),
+  ("/service_bindings/0/consumer_kind", []),
+])
+def test_unhashable_or_noniterable_reference_preserves_v1_malformed_aggregate(pointer, value) -> None:
+  candidate = _read_json(REQUESTED)
+  candidate["composition_id"] = ""  # compound invalid input: prior aggregate owns visibility
+  parent, field = _pointer_parent(candidate, pointer)
+  parent[field] = value
+  expected = contract.ValidationIssue("composition.invalid_json_type", "$", "malformed manifest shape or value")
+  assert contract.validate_manifest(candidate) == [expected]
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == (expected,)
+
+
+def test_non_ascii_nested_object_key_preserves_containing_owner_path() -> None:
+  candidate = _read_json(REQUESTED)
+  candidate["plugins"][0]["configuration"] = {"nested": {"with.dot.é": 1}}
+  assert contract.validate_manifest(candidate) == [contract.ValidationIssue(
+    "composition.invalid_json_type", "$.plugins[0].configuration.nested",
+    "v1 native admission accepts ASCII object keys only",
+  )]
+
+
+@pytest.mark.parametrize(("collection", "id_field", "missing_field"), [
+  ("plugins", "plugin_id", "artifact"),
+  ("providers", "provider_id", "configuration"),
+  ("component_contributions", "component_id", "registration_id"),
+  ("system_contributions", "contribution_id", "registration_factory_id"),
+])
+def test_declaration_duplicate_diagnostic_uses_filtered_owner_ordinal(collection, id_field, missing_field) -> None:
+  candidate = _read_json(REQUESTED)
+  original = deepcopy(candidate[collection][0])
+  previous_count = len(candidate[collection])
+  incomplete = deepcopy(original)
+  del incomplete[missing_field]
+  candidate[collection].insert(0, incomplete)
+  candidate[collection].append(original)
+  assert contract.validate_manifest(candidate) == [
+    contract.ValidationIssue("composition.duplicate_id", f"$.{collection}[{previous_count}]", f"duplicate value {original[id_field]!r} after Unicode NFC normalization"),
+    contract.ValidationIssue("composition.missing_field", f"$.{collection}[0].{missing_field}", "field is required"),
+  ]
+
+
+def test_invalid_duplicate_provider_keeps_offered_service_diagnostic_without_authorizing_it() -> None:
+  candidate = _read_json(REQUESTED)
+  original = deepcopy(candidate["providers"][0])
+  original["offered_services"] = []
+  ordinal = len(candidate["providers"])
+  candidate["providers"].append(original)
+  expected = [
+    contract.ValidationIssue("composition.duplicate_id", f"$.providers[{ordinal}]", f"duplicate value {original['provider_id']!r} after Unicode NFC normalization"),
+    contract.ValidationIssue("composition.invalid_json_type", f"$.providers[{ordinal}].offered_services", "expected at least 1 entries"),
+    contract.ValidationIssue("composition.service_not_offered", "$.service_bindings[21].provider_id", "simulation.acoustic.model"),
+  ]
+  assert contract.validate_manifest(candidate) == expected
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == tuple(expected)
+
+
+@pytest.mark.parametrize("value", [None, False, 0, "", "\x00"])
+def test_backend_join_preserves_existing_unknown_provider_diagnostic(value) -> None:
+  candidate = _read_json(REQUESTED)
+  candidate["backend_request"]["provider_id"] = value
+  expected = contract.ValidationIssue("composition.unknown_provider", "$.backend_request.provider_id", str(value))
+  assert contract.validate_manifest(candidate) == [expected]
+  with pytest.raises(contract.ContractError) as rejected:
+    contract.resolve_manifest(candidate)
+  assert rejected.value.issues == (expected,)
+
+
+@pytest.mark.parametrize(("field", "mutation", "message"), [
+  ("provider_construction_order", "reverse", "does not match the owner-derived order"),
+  ("system_registration_order", "unknown", "does not match the owner-derived order"),
+  ("provider_construction_order", "duplicate", "must be duplicate-free"),
+])
+def test_resolved_artifact_validator_belongs_to_manifest_owner(field, mutation, message) -> None:
+  resolved = _read_json(RESOLVED)
+  contract.validate_resolved_manifest(resolved)
+  if mutation == "reverse":
+    resolved[field].reverse()
+  elif mutation == "unknown":
+    resolved[field][0] = "unknown.contribution"
+  else:
+    resolved[field].append(resolved[field][0])
+  resolved["resolved_manifest_sha256"] = contract.canonical_sha256({key: value for key, value in resolved.items() if key != "resolved_manifest_sha256"})
+  with pytest.raises(contract.ResolvedManifestError, match=message):
+    contract.validate_resolved_manifest(resolved)

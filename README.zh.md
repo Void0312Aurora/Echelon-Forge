@@ -12,6 +12,7 @@ Echelon Forge 是一个基于 C++ ECS（`flecs`）的多域仿真平台，提供
   - **空中 / 飞行执行与空战：** 当前端到端覆盖最深的主线（起飞、巡航、着陆、协同编队、BVR/WVR 空战、电子战终端验收、可选空战策略检查点消费端）。
   - **海军 / 航母打击群（CSG）：** 航母打击群 S0/S1 兵力编成（福特级 CVN-78 / 福建舰 003 型、驱护编队、弗吉尼亚/093B 攻击核潜艇、舰载机令牌）、N4 开火前护卫阵位/ROE/接触上报门禁、CSG 确定性回放契约、海军策略一致性验证。
   - **地面 / 陆战：** 原生步兵运动模型、Arnis 连续米制地形导出与采样、目标追踪步枪射击与渐进毁伤契约、静态地面任务结构。
+- **Runtime 组合值：** [纯标准库 Runtime producer 与合同 owner](python/simulation/composition/README.zh.md)，由[统一产物图 CLI](tools/maintenance/README.zh.md)维护，原生独立准入。
 - **验证与工具链（`tests/`、`tools/`）：** 5 条 CI 通道（`fast`、`qualification`、`release`、`nightly`、`research`）、JSON 契约运行器、精简核心架构门禁、性能基准工具与 Web 可视化回放（`examples/viz/`）。
 
 各任务域的真实成熟度与后续开发路线图见 **[docs/domains/status_and_roadmap.md](docs/domains/status_and_roadmap.md)**。

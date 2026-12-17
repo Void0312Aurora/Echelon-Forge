@@ -22,36 +22,46 @@ remain controlling. All 132 responsibility families, 260 question resolutions,
 remain in scope. K0–K3 are not reopened. Keep #558 open until its actual migration
 acceptance; a pushed branch or passing focused suite is not that acceptance.
 
-**Checkpoint: 2026-12-16.** The four completed implementation slices below are
-present on this branch above integrated main
-`96a252556e6db67901a4f6d8064106a18ee96bef`. They are not represented as merged
-mainline work or whole-K4 acceptance. The remaining **18 work units** are a
-reviewable planning split: **16 implementation/consumer units and two closure
-units**. They are not a mandated number of commits or PRs. Combine adjacent units
-when that keeps a caller/retirement cutover atomic; do not drop their obligations.
+**Checkpoint: 2026-12-16 — implementation candidate under formal review.**
+The four foundation slices and the selected K4 implementation are present in
+[the draft stack #565–#571](https://github.com/Void0312Aurora/Echelon-Forge/pull/571).
+The integrated K3 baseline is main `96a252556e6db67901a4f6d8064106a18ee96bef`;
+the exact five-commit prerequisite `4c671f1` (87 files) needs its own
+[formal integration review](https://github.com/Void0312Aurora/Echelon-Forge/pull/565#issuecomment-7771028179).
+The previously reopened findings were reconciled at `b6337d7` for **local K4
+scope only**, and the original stack implementation `f41bf4d` has that exact
+Git tree. [The final stack review](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7771017602)
+accepted the implementation candidate for qualification, not K4 closure.
 
-## Completed on this branch
+The **18 work units** below (16 implementation/consumer units and two closure
+units) are a planning split, not a mandated number of commits or PRs.
+Unchecked K4 boxes now mean formal integration/qualification remains open, not
+that the observed implementation is absent or that the old findings necessarily
+remain unfixed. The frozen ledger and amended acceptance plan control; do not
+credit K5–K7 or proceed to K5 before formal K4 acceptance.
 
-- [x] **Shared value snapshots and metadata traversal.** One private walk behind
+## Prerequisite foundation (implementation present; integration review pending)
+
+- [ ] **Shared value snapshots and metadata traversal.** One private walk behind
   the existing JSON and Tasking container policies in
   [values.py](../../../python/composition/values.py); actual Experiment, Content,
   Mechanism, Force/CSG and Tasking callers migrated. The former JSON-value module,
   duplicate Tasking traversal and incidental exports were retired. Opaque leaves,
   key coercion/collision order, tuple adaptation and owner admission remain distinct.
-- [x] **Declaration/index/reference and dependency mechanics.**
+- [ ] **Declaration/index/reference and dependency mechanics.**
   [Declarations](../../../python/composition/declarations.py),
   [references](../../../python/composition/references.py) and
   [graphs](../../../python/composition/graph.py) have independently exercised
   native/Python intersection tests. Content family registration, existing mutable
   registry key operations and Runtime authoring ordering use the shared mechanics.
   Landing a binder is not normal Experiment or Scenario consumer adoption.
-- [x] **Fixed overlays and existing-only paths.**
+- [ ] **Fixed overlays and existing-only paths.**
   [Overlay](../../../python/composition/overlay.py) and
   [path](../../../python/composition/paths.py) consumers migrated, including Contract
   extends/case patches, Experiment composition, Scenario generation and platform
   paths. JSON copies and dict/deepcopy copies retain separate policies. Scenario
   prefab append/occurrence behavior is not replaced by recursive overlay merging.
-- [x] **Named v2 identity and Authority declaration/native admission.**
+- [ ] **Named v2 identity and Authority declaration/native admission.**
   [Python identity](../../../python/composition/identity.py) serves real Authority
   and Experiment callers without duplicate generic encoders.
   [Authority declarations](../../../python/runtime_contracts/authority_specifications.py)
@@ -81,11 +91,84 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
   follows from structural compatibility or helper reuse. Concrete scope conflicts
   return for a scoped maintainer decision, not an implicit exception.
 
-## Remaining implementation and consumer TODO — 16 units
+## Runtime cutover implementation entry points
 
-### Runtime contracts and producer
+The current Runtime implementation places semantic owners in
+[`python/simulation/composition/`](../../../python/simulation/composition/) and
+[`python/runtime_contracts/`](../../../python/runtime_contracts/).
+Experiment's [InputLock owner](../../../python/experiment/resolved_input_lock.py)
+retains the binding-reader roles, and native registration expands the same
+[Engine declaration rows](../../../src/core/engine/system_contribution_registry_rows.inc)
+that generate Python structural metadata.
+The single [artifact graph CLI](../../../tools/maintenance/runtime_composition_artifacts.py)
+provides `generate`, `check`, and explicitly addressed `produce` commands. The
+[producer](../../../python/simulation/composition/producer.py) performs the
+stdlib-only handoff to independent native admission. The production
+Cordis package is retired; the [independent JS oracle](../../../tests/composition/authority_oracle.test.mjs)
+is test-only. The [native production Authority test](../../../src/tests/test_runtime_authority_production.cpp)
+and [separate qualification test](../../../src/tests/test_runtime_authority_contract.cpp)
+do not grant additional admission.
 
-- [ ] **Runtime Python semantic-contract ownership** — **next unit**.
+### Current K4 local qualification (not formal closure)
+
+The [immutable separate review evidence record](https://github.com/Void0312Aurora/Echelon-Forge/tree/80e0be4c2141c8a4e333d9017ec1d89ae0c6e089) publishes the
+132 family, 260 question and 56 retained-mechanics dispositions, supplemental
+reader obligation, exact test identity/outcome inventory, reopened finding
+remediation, old producer retirement and explicit later gate crosswalk. It
+anchors the actual local executions and artifacts to `b6337d7` and its original
+stack tree, not to the subsequent documentation-only review update.
+
+- Local Linux: full configured native 309 build actions, 14 main and four
+  distinct owner CTest passes, 543 aggregate doctest cases and three separate
+  child-probe cases. Actual affected owner selections, independent native
+  handoff/source comparisons, installed production wheel and extracted sdist
+  source checks are in that record; overlapping counts are not additive.
+- Formal review still requires the prerequisite review, examination of the
+  frozen evidence and applicable final-tree cross-platform qualification.
+  The previously skipped draft workflows are not passes. At this checkpoint
+  no successful hosted Linux/Windows result is established for the final stack.
+- The 14 absent optional pilot-module cases are not passed, the bounded forced
+  reimport nanobind diagnostic remains recorded, and local RECORD-verified
+  dependency provisioning is not fresh hosted dependency resolution or the
+  pinned CI toolchain. Explicit maintainer disposition is required; no exception
+  is inferred. Full extracted-sdist build/install and the K5–K7 obligations
+  remain open. Keep #558 open.
+
+### Prior K4 local delivery evidence (historical, superseded for current scope)
+
+The reconstructed source at `ccbc7c7` was verified locally against actual
+branch baseline `4c671f1`. The following evidence records that revision's selected checks, not current
+K4 closure. Independent review found unfinished shared Runtime binding/index
+mechanics, re-sealed invalid order/owner inputs accepted by Python consumers,
+and qualification-only compatibility code shipped in the prior production wheel.
+The native admission boundary independently rejected the malformed execution plan.
+The K4 completion judgment is withdrawn; the old checkpoint remains evidence.
+
+- Real old Cordis and replacement stdlib CLI: ten files, seven retained
+  artifacts byte-identical and three deliberate producer-specific changes; the
+  shared graph checks 43 maintained products.
+- Selected Python integration at `bf85e17`: 1,323 passed, no failures/skips;
+  1,111 former passing nodes retained (including 17 explicit replacements).
+  Two CTest inventory checks requiring the unbuilt aggregate `ef_test_all`
+  were explicitly deselected in the final selection; they did not pass.
+- Actual native selection: baseline 11/11, reconstructed 12/12;
+  `ccbc7c7` corrected a static include-direction edge and independently
+  rebuilt/ran Authority production, qualification and boundary (3/3).
+  Full CI static selection: 139 passed with no failures/skips.
+- Actual Linux CPython 3.12 production wheel at `ccbc7c7`: isolated direct
+  native import, owned branch/checkpoint, installed Runtime owner products,
+  evidence, receipt and original InputLock file/digest readback passed.
+
+That historical checkpoint was superseded by the local reconciliation above.
+The separate formal review and qualification gates remain open. Explicit
+K4–K6 overlap duties remain binding at their selected endpoints; do not infer
+their closure from a K4 summary.
+
+## Implementation and consumer TODO — 16 planning units
+
+### Runtime contracts and producer — implementation candidate; formal K4 gate open
+
+- [ ] **Runtime Python semantic-contract ownership**.
   Move the importable manifest/request/catalog-lock/profile/closed-plan/evidence/
   Authority owners out of
   [maintenance tools](../../../tools/maintenance/README.md) into the appropriate
@@ -94,7 +177,7 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
   Done when real imports/callers, schemas/generation, native joins, package exports
   and docs use the new owner, and superseded generic bodies are removed.
 - [ ] **InputLock, RunReceipt and remaining named encoding profiles.**
-  Preserve the [binding reader](../../../python/experiment/resolved_input_lock.py)'s
+  Preserve the former binding reader's (now in the [InputLock owner](../../../python/experiment/resolved_input_lock.py))
   actual supported roles while separating Experiment document ownership from
   Runtime receipt ownership. Consolidate matching code-point/finite encoders and
   receipt field declarations; do not replace receipt-file serialization with v2
@@ -110,8 +193,8 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
 - [ ] **Neutral stdlib Runtime producer and explicit CLI.**
   Depends on the contract/metadata cutovers above. Transfer descriptor resolution,
   raw pins, provenance, scalar overlays, lowering, six-input plan joins, generation
-  and filesystem/native handoff from the
-  [current producer](../../../packages/cordis-runtime/src/producer.mjs).
+  and filesystem/native handoff to the
+  [Runtime producer](../../../python/simulation/composition/producer.py).
   Preserve the first seven retained outputs byte/logically as selected; revise
   the last three producer-specific contracts explicitly with real Python source/
   interpreter provenance and `dependency_lock: null`, not invented npm facts.
@@ -120,20 +203,21 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
   Follows the replacement producer. Migrate root and glob-subpath SDK consumers,
   CLI, npm dependency/lock, raw-pin graph, generated headers, native handoff,
   CMake/CTest names, package rules, CI and EN/ZH docs, then remove the
-  [production package](../../../packages/cordis-runtime/README.md) and redundant
+  former production Cordis package and redundant
   producer. Keep useful dependency-free JS verification in the test domain only.
   Retire obsolete legacy-authority production adaptation after its real callers
   move, while retaining meaningful qualification and negative fixtures.
 
 ### Normal consumers and adjacent mechanics
 
-- [ ] **Experiment matrix normal consumer — first K5 endpoint.**
+- [ ] **Experiment matrix normal consumer — first K5 endpoint (after K4).**
   Both [Air](../../../python/experiment/air_combat_matrix.py) and
   [cooperative](../../../python/experiment/cooperative_flight_matrix.py) generator
   check/write/manifest actions must resolve shared-bound owner snapshots and use
-  the same declaration index, explicit binder and selected overlay. Retire the
-  [three private registry maps](../../../python/experiment/definition.py) and
-  duplicate binding bodies. Done requires all generated training bytes/types,
+  the same declaration index, explicit binder and selected overlay. Reuse the
+  [shared-bound Experiment owner plan](../../../python/experiment/definition.py)
+  already introduced for the qualification InputLock builder; retire any remaining
+  separate matrix binding bodies. Done requires all generated training bytes/types,
   stale/negative controls, mutation/order/config checks and normal training readback.
   The two matrices count as **one**, not two, normal endpoints.
 - [ ] **Scenario prefab normal consumer — second K5 endpoint.**
@@ -233,10 +317,11 @@ when that keeps a caller/retirement cutover atomic; do not drop their obligation
 
 ## Execution order and per-unit done rule
 
-Start with **Runtime Python semantic-contract ownership**, then close the named
-InputLock/RunReceipt profiles and engine metadata needed by the neutral producer.
-Transfer all producer duties before Cordis production removal. Experiment and
-Scenario are separate normal-consumer units over the already landed common layer.
+The current implementation candidate includes **Runtime Python semantic-contract
+ownership**, the named InputLock/RunReceipt profiles and engine metadata, neutral
+producer cutover and Cordis production removal. Finish prerequisite review and
+formal K4 qualification before moving to the two normal consumers. Experiment
+and Scenario are separate normal-consumer units over the common layer.
 The World/Environment/reader units retain their own owner dependencies; they are
 not automatically postponed until every producer task finishes. K6 and K7 close
 the completed implementation, not replace implementation evidence.
@@ -248,7 +333,7 @@ before/after test node identities/outcomes and artifact bytes, not only pass cou
 Update this document and its companion only with observed completion. These are
 execution criteria from the existing scope, not new architecture approval gates.
 
-## Verification checkpoint and open baseline debt
+## Historical fourth-slice verification and open baseline debt
 
 The following are **recorded local results for the fourth-slice source**, not new
 CI results for the pushed documentation commit or proof of full K4 completion.

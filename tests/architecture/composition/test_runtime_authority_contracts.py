@@ -5,19 +5,25 @@ from pathlib import Path
 
 import pytest
 
-from tools.maintenance.runtime_authority_contracts import (
-  AUTHORITY_ENVELOPE_FIELDS,
-  AUTHORITY_SPECS,
-  AuthorityContractError,
-  adapt_current_resolved_manifest,
+from python.runtime_contracts.authority import (
   build_release_manifest_shell,
   build_rollout_decision_shell,
   build_state_checkpoint_shell,
-  canonical_json_bytes,
-  parse_canonical_json_bytes,
   validate_authority_chain,
   validate_authority_envelope,
+  validate_authority_payload,
 )
+from python.runtime_contracts.authority_identity import (
+  AuthorityContractError,
+  canonical_json_bytes,
+  parse_canonical_json_bytes,
+)
+from tests.support.authority_qualification import (
+  adapt_current_resolved_manifest,
+  validate_qualification_chain,
+  validate_qualification_envelope,
+)
+from python.runtime_contracts.authority_specifications import AUTHORITY_ENVELOPE_FIELDS, AUTHORITY_SPECS
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -138,7 +144,34 @@ def test_canonical_authority_encoding_matches_rfc_number_profile_and_rejects_amb
     parse_canonical_json_bytes(b"\xef\xbb\xbf{}")
 
 
-def test_all_four_authorities_have_distinct_domains_and_typed_envelopes() -> None:
+def test_canonical_decimal_generations_do_not_depend_on_host_integer_conversion_limit() -> None:
+  from python.runtime_contracts.authority import validate_rollout_transition
+
+  # Generation values are canonical decimal *strings*. A valid value need
+  # not fit JS Number, native uint64, or Python's int string conversion limit.
+  previous_sequence = "9" * 5000
+  next_sequence = "1" + "0" * 5000
+  release_payload = _release_payload()
+  release_payload["reader_generation_min"] = previous_sequence
+  release_payload["reader_generation_max"] = next_sequence
+  release = build_release_manifest_shell(release_payload)
+  assert validate_authority_envelope(release) == release
+  with pytest.raises(AuthorityContractError, match="inverted"):
+    build_release_manifest_shell({
+      **release_payload, "reader_generation_min": next_sequence, "reader_generation_max": previous_sequence,
+    })
+  previous = _rollout_payload(release["payload_sha256"])
+  previous["decision_sequence"] = previous_sequence
+  current = {**previous, "decision_id": "decision-2", "predecessor_decision_id": previous["decision_id"], "decision_sequence": next_sequence}
+  old, new = [build_rollout_decision_shell(payload) for payload in (previous, current)]
+  validate_rollout_transition(old, new)
+  with pytest.raises(AuthorityContractError, match="monotonic"):
+    validate_rollout_transition(old, build_rollout_decision_shell({
+      **current, "decision_sequence": previous_sequence,
+    }))
+
+
+def test_historical_four_authorities_have_distinct_domains_and_typed_envelopes() -> None:
   plan = _plan()
   release = build_release_manifest_shell(_release_payload())
   rollout = build_rollout_decision_shell(_rollout_payload(release["payload_sha256"], plan["payload_sha256"]))
@@ -149,8 +182,13 @@ def test_all_four_authorities_have_distinct_domains_and_typed_envelopes() -> Non
   assert set(AUTHORITY_SPECS) == {"resolved_execution_plan", "resolved_composition_plan", "release_manifest", "rollout_decision", "state_checkpoint"}
   for envelope in envelopes:
     assert set(envelope) == AUTHORITY_ENVELOPE_FIELDS
-    assert validate_authority_envelope(envelope) == envelope
-  validate_authority_chain(plan, release, rollout, checkpoint)
+    if envelope == plan:
+      assert validate_qualification_envelope(envelope) == envelope
+    else:
+      assert validate_authority_envelope(envelope) == envelope
+  validate_qualification_chain(plan, release, rollout, checkpoint)
+  with pytest.raises(AuthorityContractError, match="qualification-only"):
+    validate_authority_chain(plan, release, rollout, checkpoint)
 
 
 def test_authority_chain_rejects_rollout_bound_to_a_different_plan() -> None:
@@ -159,7 +197,7 @@ def test_authority_chain_rejects_rollout_bound_to_a_different_plan() -> None:
   rollout = build_rollout_decision_shell(_rollout_payload(release["payload_sha256"], "0" * 64))
   checkpoint = build_state_checkpoint_shell(_checkpoint_payload(plan["payload_sha256"]))
   with pytest.raises(AuthorityContractError, match="rollout plan digest"):
-    validate_authority_chain(plan, release, rollout, checkpoint)
+    validate_qualification_chain(plan, release, rollout, checkpoint)
 
 
 def test_current_adapter_binds_source_request_and_does_not_rewrite_legacy_artifact() -> None:
@@ -221,3 +259,75 @@ def test_envelope_rejects_wrong_owner_domain_signature_context_and_digest() -> N
   wrong["payload_sha256"] = "0" * 64
   with pytest.raises(AuthorityContractError, match="digest"):
     validate_authority_envelope(wrong)
+
+
+
+@pytest.mark.parametrize("name", [
+  "authority_resolved_composition_plan.v1.json",
+  "authority_resolved_composition_plan.generation2.v1.json",
+])
+def test_legacy_authority_vectors_are_qualification_only(name: str) -> None:
+  envelope = json.loads(_fixture(name)["envelope_json"])
+  assert validate_qualification_envelope(envelope) == envelope
+  with pytest.raises(AuthorityContractError, match="qualification-only"):
+    validate_authority_envelope(envelope)
+  with pytest.raises(AuthorityContractError, match="qualification-only"):
+    validate_authority_payload("resolved_composition_plan", envelope["payload"])
+
+
+@pytest.mark.parametrize("field,invalid", [
+  ("requested_profile", None),
+  ("requested_profile", {"profile_id": "missing-version"}),
+  ("backend", True),
+  ("provider_versions", [None]),
+])
+def test_current_nested_plan_shape_rejects_wrong_types_before_join(field, invalid) -> None:
+  envelope = json.loads(_fixture("default_resolved_execution_plan.v1.json")["authority_envelope_json"])
+  envelope["payload"][field] = invalid
+  with pytest.raises(AuthorityContractError, match="fields are not exact"):
+    validate_authority_envelope(envelope)
+
+
+def test_manifest_owner_rejections_preserve_production_and_qualification_error_boundaries() -> None:
+  from python.runtime_contracts import authority
+
+  assert not hasattr(authority, "validate_resolved_manifest")
+  current = json.loads(_fixture("default_resolved_execution_plan.v1.json")["authority_envelope_json"])
+  legacy = json.loads(_fixture("authority_resolved_composition_plan.v1.json")["envelope_json"])
+  expected = "resolved_plan has unknown or missing fields"
+  del current["payload"]["resolved_manifest"]["provider_construction_order"]
+  del legacy["payload"]["resolved_plan"]["provider_construction_order"]
+  with pytest.raises(AuthorityContractError) as production_rejection:
+    validate_authority_envelope(current)
+  assert str(production_rejection.value) == f"resolved_manifest rejected: {expected}"
+  with pytest.raises(AuthorityContractError) as legacy_rejection:
+    validate_qualification_envelope(legacy)
+  assert str(legacy_rejection.value) == expected
+  with pytest.raises(AuthorityContractError) as adapter_rejection:
+    adapt_current_resolved_manifest(
+      legacy["payload"]["resolved_plan"],
+      source_request=_source_request(),
+      source_requested_manifest=_legacy_resolved()["manifest"],
+      plan_id="plan-1",
+    )
+  assert str(adapter_rejection.value) == expected
+
+
+def test_illegal_envelope_and_payload_kind_types_fail_closed() -> None:
+  with pytest.raises(AuthorityContractError, match="envelope must be an object"):
+    validate_authority_envelope(None)
+  envelope = build_release_manifest_shell(_release_payload())
+  envelope["payload"]["authority_kind"] = []
+  with pytest.raises(AuthorityContractError, match="unknown kind"):
+    validate_authority_envelope(envelope)
+
+
+
+def test_current_closed_plan_uses_production_chain_and_rejects_owner_swaps() -> None:
+  plan = json.loads(_fixture("default_resolved_execution_plan.v1.json")["authority_envelope_json"])
+  release = build_release_manifest_shell(_release_payload())
+  rollout = build_rollout_decision_shell(_rollout_payload(release["payload_sha256"], plan["payload_sha256"]))
+  checkpoint = build_state_checkpoint_shell(_checkpoint_payload(plan["payload_sha256"]))
+  validate_authority_chain(plan, release, rollout, checkpoint)
+  with pytest.raises(AuthorityContractError, match="owner kind mismatch"):
+    validate_authority_chain(plan, rollout, release, checkpoint)

@@ -31,10 +31,12 @@ runtime contract is maintained yet.
 host-neutral composition value contract. They name versions, scopes, services,
 provider/system contributions, backend requests, evidence policy, and stable
 validation errors. They do not construct providers, own scope resources, parse
-Cordis objects, or register Flecs systems. The executable schema source and
+host producer objects, or register Flecs systems. The executable schema source and
 canonical fixtures live in
-`tools/maintenance/simulation_composition_contract.py` and
-`tests/architecture/composition/fixtures/`.
+[`python/simulation/composition/manifest.py`](../../../python/simulation/composition/manifest.py) and
+`tests/architecture/composition/fixtures/`. The Runtime artifact graph CLI
+[`runtime_composition_artifacts.py`](../../../tools/maintenance/runtime_composition_artifacts.py)
+coordinates generation and exact-byte freshness checks.
 
 Read-only native composition implementations live under `composition/` in the
 `ef_runtime_composition_contracts` target: closed DTO ingestion, factory-independent
@@ -57,6 +59,9 @@ before hashing Authority bytes. The existing native integer-token admission stil
 rejects fractions, exponent tokens and negative zero. Outer closed plans and their
 owner inputs retain the separate sorted-UTF8 v1 identity and direct Runtime v1
 int64/ASCII rules; no implicit profile switch or new authority is selected.
+Production Authority validation is separate from explicit test qualification.
+Its Python semantic owner is [authority.py](../../../python/runtime_contracts/authority.py);
+qualification adaptations cannot be called by production admission.
 
 ## Allowed
 

@@ -66,7 +66,7 @@ open-water kinematic behavior.
 initial test slice attaches it through the native world lease; content loading
 and Agent observations do not enable or expose it. Its addition changes the
 sealed composition identity and is carried through the compatibility manifest,
-resolved plan, Cordis provenance, and host/batch evidence. The policy and its
+resolved plan, Runtime package provenance, and host/batch evidence. The policy and its
 last status/source survive native state transfer. The default environment
 returns `Unavailable`; no atlas or ocean-depth data is fabricated.
 

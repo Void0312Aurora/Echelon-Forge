@@ -1,12 +1,10 @@
 """Render checked-in Authority schemas/native metadata from the Runtime declarations.
 
-Native configure and runtime never execute Python. Run this maintainer command
-after a declaration edit; --check is a freshness gate, not authority validation.
+Native configure and runtime never execute Python. The unified Runtime artifact graph invokes this renderer.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 
@@ -15,7 +13,7 @@ from python.runtime_contracts.authority_specifications import (
     authority_envelope_schema,
     authority_payloads_schema,
 )
-from tools.maintenance.generated_file_checks import diff_summary, encode_generated_text
+from tools.maintenance.generated_file_checks import encode_generated_text
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,26 +57,7 @@ def generated_artifacts() -> dict[Path, bytes]:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="compare output bytes without writing")
-    args = parser.parse_args(argv)
-    stale = []
-    for relative, expected in generated_artifacts().items():
-        path = ROOT / relative
-        if args.check:
-            if not path.is_file() or path.read_bytes() != expected:
-                stale.append(relative.as_posix())
-                if path.is_file():
-                    print(diff_summary(relative.as_posix(), path.read_bytes(), expected))
-        else:
-            path.write_bytes(expected)
-    if stale:
-        print("Stale Authority generated output: " + ", ".join(stale))
-        return 1
-    print("Authority declarations: five exact kinds; generated outputs " + ("fresh" if args.check else "written"))
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(
+        "Standalone renderer retired. Use python -m tools.maintenance.runtime_composition_artifacts generate or check."
+    )
