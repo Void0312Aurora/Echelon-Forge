@@ -2,8 +2,10 @@
 """Reproducible source dependency inventory for the maintained code tree.
 
 The inventory records source-level imports/includes and syntactic project
-CMake links. It does not resolve nonliteral dynamic Python imports,
-preprocessor branches, or conditional CMake configuration.
+CMake links. It also reports unresolved absolute literal dynamic internal
+imports separately (including deliberately failing test probes). It does not
+resolve nonliteral or relative dynamic Python imports, preprocessor branches,
+or conditional CMake configuration.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ class Inventory:
   cpp_edges: tuple[DependencyEdge, ...]
   cmake_edges: tuple[cmake_target_graph.CMakeTargetEdge, ...]
   unresolved_python_imports: tuple[dict[str, object], ...]
+  unresolved_dynamic_python_imports: tuple[dict[str, object], ...] = ()
 
 
 def _python_files(root: Path) -> list[Path]:
@@ -80,10 +83,22 @@ class _ImportVisitor(ast.NodeVisitor):
     self.scope = "module"
     self.edges: list[DependencyEdge] = []
     self.unresolved: list[dict[str, object]] = []
+    self.unresolved_dynamic: list[dict[str, object]] = []
 
   def _record(self, spelling: str, line: int, *, dynamic: bool = False, strict: bool = True) -> None:
     target = spelling if spelling in self.modules else None
     if target is None:
+      if dynamic:
+        # Namespace packages can be importable without an __init__.py.
+        # Do not mistake a missing module file for a missing namespace.
+        if (
+          spelling.split(".")[0] in PYTHON_ROOTS
+          and not any(module.startswith(spelling + ".") for module in self.modules)
+        ):
+          self.unresolved_dynamic.append({
+            "path": self.path, "line": line, "import": spelling, "scope": self.scope,
+          })
+        return
       if strict and (spelling.startswith(("python.", "gym_envs.")) or spelling in {"python", "gym_envs"}):
         self.unresolved.append({"path": self.path, "line": line, "import": spelling})
       return
@@ -106,8 +121,9 @@ class _ImportVisitor(ast.NodeVisitor):
 
   def visit_Call(self, node: ast.Call) -> None:
     func = node.func
+    builtin_import = isinstance(func, ast.Name) and func.id == "__import__"
     is_import = (
-      isinstance(func, ast.Name) and func.id == "__import__"
+      builtin_import
     ) or (
       isinstance(func, ast.Attribute)
       and isinstance(func.value, ast.Name)
@@ -115,7 +131,16 @@ class _ImportVisitor(ast.NodeVisitor):
       and func.attr == "import_module"
     )
     if is_import and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-      self._record(node.args[0].value, node.lineno, dynamic=True, strict=False)
+      absolute = not node.args[0].value.startswith(".")
+      if builtin_import:
+        level = node.args[4] if len(node.args) > 4 else next(
+          (keyword.value for keyword in node.keywords if keyword.arg == "level"), None,
+        )
+        absolute = absolute and (
+          level is None or isinstance(level, ast.Constant) and level.value == 0
+        )
+      if absolute:
+        self._record(node.args[0].value, node.lineno, dynamic=True, strict=False)
     self.generic_visit(node)
 
   def _visit_deferred(self, node: ast.AST) -> None:
@@ -143,22 +168,35 @@ class _ImportVisitor(ast.NodeVisitor):
       self.visit(item)
 
 
-def python_inventory(root: Path) -> tuple[dict[str, str], tuple[DependencyEdge, ...], tuple[dict[str, object], ...]]:
+def python_inventory(
+  root: Path,
+) -> tuple[
+  dict[str, str], tuple[DependencyEdge, ...],
+  tuple[dict[str, object], ...], tuple[dict[str, object], ...],
+]:
   files = _python_files(root)
   modules = {_module_name(path, root): path.relative_to(root).as_posix() for path in files}
   edges: list[DependencyEdge] = []
   unresolved: list[dict[str, object]] = []
+  unresolved_dynamic: list[dict[str, object]] = []
   for path in files:
     source = _module_name(path, root)
     visitor = _ImportVisitor(source, modules[source], path.name == "__init__.py", modules)
     visitor.visit(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
     edges.extend(visitor.edges)
     unresolved.extend(visitor.unresolved)
-  return modules, tuple(sorted(set(edges))), tuple(sorted(unresolved, key=lambda row: (str(row["path"]), int(row["line"]), str(row["import"]))))
+    unresolved_dynamic.extend(visitor.unresolved_dynamic)
+  def location(row: dict[str, object]) -> tuple[str, int, str]:
+    return str(row["path"]), int(row["line"]), str(row["import"])
+  return (
+    modules, tuple(sorted(set(edges))),
+    tuple(sorted(unresolved, key=location)),
+    tuple(sorted(unresolved_dynamic, key=location)),
+  )
 
 
 def build_inventory(root: Path = REPO_ROOT) -> Inventory:
-  modules, python_edges, unresolved = python_inventory(root)
+  modules, python_edges, unresolved, unresolved_dynamic = python_inventory(root)
   cpp_root = root / "src"
   files = cpp_include_graph.iter_project_files(cpp_root, root)
   includes = cpp_include_graph.build_edges(files, src_root=cpp_root, repo_root=root)
@@ -174,6 +212,7 @@ def build_inventory(root: Path = REPO_ROOT) -> Inventory:
     cpp_edges=cpp_edges,
     cmake_edges=cmake_edges,
     unresolved_python_imports=unresolved,
+    unresolved_dynamic_python_imports=unresolved_dynamic,
   )
 
 
@@ -185,11 +224,11 @@ def summary(inventory: Inventory) -> dict[str, object]:
     "scope": {
       "python_roots": list(PYTHON_ROOTS),
       "python_entrypoints": list(PYTHON_ENTRYPOINTS),
-      "cpp_roots": ["src", "native/kernel"],
+      "cpp_roots": ["src", "include", "native/kernel"],
       "python_edges": "statically resolved AST import sites plus literal importlib.import_module/__import__ calls",
-      "cpp_edges": "includes resolved relative to the source file, src or kernel public include root",
+      "cpp_edges": "includes resolved relative to the source file, src, include or kernel public include root",
       "cmake_edges": "project target_link_libraries calls; syntactic union of conditional branches",
-      "excluded": "nonliteral dynamic imports, preprocessor expansion, third-party imports/includes, CMake generator expression evaluation",
+      "excluded": "nonliteral or relative dynamic imports, preprocessor expansion, third-party imports/includes, CMake generator expression evaluation",
     },
     "python_modules": len(inventory.python_modules),
     "python_import_sites": len(inventory.python_edges),
@@ -204,6 +243,7 @@ def summary(inventory: Inventory) -> dict[str, object]:
     "cmake_target_edges": len({(edge.source, edge.target) for edge in inventory.cmake_edges}),
     "cmake_target_multi_target_scc": _strongly_connected_components(inventory.cmake_edges),
     "unresolved_internal_python_imports": list(inventory.unresolved_python_imports),
+    "unresolved_dynamic_internal_python_imports": list(inventory.unresolved_dynamic_python_imports),
   }
 
 

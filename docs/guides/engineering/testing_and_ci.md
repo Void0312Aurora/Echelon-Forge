@@ -184,6 +184,16 @@ Actual configured CTest labels are checked by
 review the actual workflow, configured inventory, and execution evidence; report
 those findings separately from behavioral tests and static checks.
 
+The source dependency inventory covers the private `src/` tree, independent
+public headers and generated field lists under `include/`, and the standalone
+kernel. The public Runtime contract target remains a separate owner from
+private DTOs; the source checker rejects a reverse include into private code.
+Absolute literal dynamic internal imports that do not resolve to a module or
+namespace are reported separately from static imports; deliberately failing
+test probes remain visible and are not treated as maintained consumers.
+Conditional compiler search paths and nonliteral or relative dynamic imports
+are outside this syntactic comparison.
+
 ### Source-distribution inventory
 
 For migration or release distribution review, inventory the actual backend-built

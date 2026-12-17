@@ -106,6 +106,55 @@ def test_python_dependency_inventory_has_no_unresolved_internal_imports_or_cycle
   assert strongly_connected_components(inventory.python_edges) == []
 
 
+@pytest.mark.static_check
+def test_unresolved_dynamic_internal_imports_have_no_maintained_source_callers(
+  inventory: Inventory,
+) -> None:
+  # Negative test probes deliberately attempt now-absent imports. Preserve
+  # them in the inventory, rather than misclassifying them as real consumers
+  # or silently omitting all unresolved literal calls.
+  assert not [
+    finding for finding in inventory.unresolved_dynamic_python_imports
+    if not str(finding["path"]).startswith("tests/")
+  ]
+
+
+def test_literal_dynamic_dependencies_report_missing_internal_targets(tmp_path: Path) -> None:
+  from tools.architecture.dependency_inventory import python_inventory
+
+  sources = {
+    "python/consumer.py": (
+      'import importlib\n'
+      'importlib.import_module("python.existing")\n'
+      'importlib.import_module("python.removed")\n'
+      '__import__("tools.removed")\n'
+      'importlib.import_module("python.namespace")\n'
+      'importlib.import_module("optional_external")\n'
+      'importlib.import_module(".relative", "python")\n'
+      '__import__("python.relative", level=1)\n'
+    ),
+    "python/existing.py": "",
+    "python/namespace/sample.py": "",
+    "tests/test_consumer.py": (
+      'import importlib\n'
+      'def test_missing():\n'
+      '    importlib.import_module("python.removed")\n'
+    ),
+  }
+  for relative, source in sources.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+  _, edges, unresolved, dynamic = python_inventory(tmp_path)
+  assert [edge.target for edge in edges] == ["python.existing"]
+  assert unresolved == ()
+  assert [(r["path"], r["import"], r["scope"]) for r in dynamic] == [
+    ("python/consumer.py", "python.removed", "module"),
+    ("python/consumer.py", "tools.removed", "module"),
+    ("tests/test_consumer.py", "python.removed", "deferred"),
+  ]
+
+
 def test_scripted_opponent_has_a_scenario_owner_and_retired_examples_shim_is_absent(
   inventory: Inventory,
 ) -> None:
