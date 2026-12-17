@@ -134,21 +134,22 @@ Validation has three distinct responsibilities:
    caches dynamic authorization. Held-output validity stays with the existing
    action-hold/endpoint owner.
 
-## Historical v1 compatibility bridge (temporary; not target architecture) (#295)
+## Historical v1 compatibility bridge (retired implementation; qualification history) (#295)
 
 The material in this section and the consumer inventory that follows records
 the pre-RFC migration state. It is retained as qualification history only. The
 2026-12-04 accepted direction and current source take precedence: the normative
 Policy descriptor has no categories/kind, the registry resolves by Policy
 identity and owner constraints, AgentRuntime reports Policy identity only, and
-AgentRole carries `policy_ref.id` without an implementation type. The K5
-local retirement candidate removes the previously remaining v1 reader and
-the schema/status/adapter aliases. No tracked serialized v1 document or
-maintained runtime caller of that reader was found. The nine former reader
-cases are dispositioned against the current registry/descriptor and absence
-of the legacy format surface. These are local candidate facts, not final
-cross-domain, installed, cost or integrated acceptance. The historical
-descriptions below do not advertise current support.
+AgentRole carries `policy_ref.id` without an implementation type. The
+[accepted integrated K5 implementation](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7805247566)
+removed the previously remaining v1 reader and schema/status/adapter aliases.
+The K5 review found no tracked serialized v1 document or maintained runtime
+caller of that reader. The nine former reader cases were dispositioned against
+the current registry/descriptor and absence of the legacy format surface.
+This records the accepted implementation scope, not completion of the distinct
+final-main or K6 retained-support/distribution verification, nor K7 cost
+acceptance. The historical descriptions below do not advertise current support.
 
 `LegacyDecisionModelAdapter` consumes the explicit
 `echelon_forge.legacy_decision_model.v1` format: `schema_version`, `model_id`,
