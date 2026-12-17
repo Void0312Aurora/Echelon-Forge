@@ -1,0 +1,145 @@
+[
+  {
+    "stage": "baseline",
+    "log": "baseline-ef_py-forced.stderr",
+    "bytes": 17345,
+    "sha256": "428105e9793cb96101f80ccb6c8c0bf167499550978c620e8ecc1377912032b0",
+    "bounded_diagnostic_excerpt": [
+      "nanobind: leaked 244 instances!",
+      "nanobind: leaked 256 types!",
+      "nanobind: leaked 5673 functions!"
+    ]
+  },
+  {
+    "stage": "baseline",
+    "log": "baseline-ef_py_diagnostics-forced.stderr",
+    "bytes": 20397,
+    "sha256": "79cced0771f56b1779c079277b0dc68988f6e40fb9e05f1a397be89a8085d512",
+    "bounded_diagnostic_excerpt": [
+      "nanobind: leaked 244 instances!",
+      "nanobind: leaked 256 types!",
+      "nanobind: leaked 5673 functions!"
+    ]
+  },
+  {
+    "stage": "baseline",
+    "log": "baseline-registry.stderr",
+    "bytes": 17368,
+    "sha256": "89562f319ea72ff3d7de24d1866361bbcca8449ae70f717a23cbc6ba014feeed",
+    "bounded_diagnostic_excerpt": [
+      "nanobind: leaked 244 instances!",
+      "nanobind: leaked 256 types!",
+      "nanobind: leaked 5673 functions!"
+    ]
+  },
+  {
+    "stage": "entrypoint-only",
+    "log": "corrected-native-forced.stderr",
+    "bytes": 18143,
+    "sha256": "7463205b4d9638b76c0d370155c711e34a01a0763392a24dece2b72f33dd2502",
+    "bounded_diagnostic_excerpt": [
+      "nanobind: leaked 244 instances!",
+      "nanobind: leaked 256 types!",
+      "nanobind: leaked 5673 functions!"
+    ]
+  },
+  {
+    "stage": "entrypoint-only",
+    "log": "corrected-diag-forced.stderr",
+    "bytes": 21219,
+    "sha256": "407382029d11d0997260c63092e32ef70435ccbf0bb5d0d8f3ab5aa07030eca0",
+    "bounded_diagnostic_excerpt": [
+      "nanobind: leaked 244 instances!",
+      "nanobind: leaked 256 types!",
+      "nanobind: leaked 5673 functions!"
+    ]
+  },
+  {
+    "stage": "entrypoint-only",
+    "log": "corrected-registry.stdout",
+    "bytes": 19753,
+    "sha256": "05409ecfc969faaeb5caf83410ea83a6053748b234da4aedeee1861e28baf2a4",
+    "bounded_diagnostic_excerpt": [
+      "nanobind: leaked 244 instances!",
+      "nanobind: leaked 256 types!",
+      "nanobind: leaked 5673 functions!"
+    ]
+  },
+  {
+    "stage": "fixed",
+    "log": "final-ef_py-normal.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "final-ef_py-forced.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "final-ef_py-removal.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "final-ef_py_diagnostics-normal.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "final-ef_py_diagnostics-forced.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "final-ef_py_diagnostics-removal.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "repaired-registry.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "repaired-wheel-normal.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "repaired-wheel-forced.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "repaired-wheel-removal.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  },
+  {
+    "stage": "fixed",
+    "log": "repaired-wheel-optional.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bounded_diagnostic_excerpt": []
+  }
+]
