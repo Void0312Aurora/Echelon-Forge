@@ -12,6 +12,15 @@ Last verified: `2026-12-03`
 
 **Status:** active Python `ResolvedExperiment` input-lock contract (`python/training/input_lock.py`); the opt-in native `EF_ENABLE_TRAINING_RUN_RECORDER` / file-ledger shell described below was retired in PR `#356` (2026-12), while pure world/scenario state serialization was retained in `src/core/engine/native_world_state_codec.cpp`.
 
+The maintained qualification builder obtains the registered config base and
+evaluation protocol through Experiment's
+[`resolve_experiment`](../../../python/experiment/definition.py) plan. Its
+common declaration/reference binding returns exact owner ordinals; the owner
+composes the config from its frozen snapshots. An unregistered qualification
+candidate can be resolved without registering a definition. This is only a
+static input projection; it does not create a receipt or establish normal
+matrix execution.
+
 ## Decision
 
 Add an opt-in `ResolvedExperiment` projection that references, rather than
@@ -304,6 +313,18 @@ projections, without relaxing any #251 fail-closed unknown-state gate.
 | Comparison axes (`scenario`, `config`, `policy`, `effective_seed_set`, `dependencies`, `native_runtime`, `completion_evidence`) | `compare_resolved_input_locks` | **Independently derived comparison decision** | Compares pre-run inputs and post-run owner evidence directly against read-only `lock.document` without deep-thawing; intentional axes (`policy`, `mechanisms`, `seeds`) can never override failed status, host mode, or unexecuted lock semantics. |
 
 #### 2. Trust-boundary check placement
+
+The maintained Experiment reader `load_resolved_input_lock_path` accepts the
+canonical unjoined v1 projection with exactly seven fields (`schema_version`,
+`status`, `experiment_ref`, `intent`, `input_lock`, `native_runtime` and
+`provenance`). Historical joined values remain readable through the
+`ResolvedInputLock` domain constructor with the supplied input digest; the
+unjoined file reader does not accept the additional `completion_evidence` field,
+and deserialization never restores process-local receipt validation. The
+InputLock and RunReceipt file transport uses compact UTF-8, code-point key
+ordering, finite Python number spellings and exact unnormalized text; the
+separate Runtime receipt validator verifies the Authority-v2 framed payload
+identity. Neither profile may be substituted for the other.
 
 - **File / host trust boundary (`_load_canonical_receipt`, `join_run_receipt_path`, `assert_run_receipt_input_lock_path`)**: single shared canonical-byte loader rejects unreadable, non-UTF8, non-mapping, and non-canonical JSON before invoking `validate_run_receipt`; verifies referenced topology and world-scope artifact bytes, size, media type, retention, and SHA-256 against the receipt's `output_artifacts`.
 - **Join boundary (`join_run_receipt`)**: verifies detached receipt payload digest and schema through `validate_run_receipt`, binds `inputs.artifacts.resolved_input_lock` to `candidate.identity_digest`, validates optional legacy `native_runtime` receipt/world copies against the receipt, checks world index coverage and host boot/incarnation/world-epoch alignment, strips duplicate receipt fields from `native_runtime`, and stamps process-local `_validated_receipt_sha256`.

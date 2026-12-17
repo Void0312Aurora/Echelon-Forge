@@ -8,18 +8,17 @@ inspectable before a run is claimed comparable.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from python.experiment.composition import compose_config
-from python.composition.values import freeze_json_mapping, thaw_json_value
-from python.experiment.definition import Experiment, ExperimentRegistry
-from python.rl.runtime.resolved_input_lock_binding import canonical_json_bytes
-from python.rl.runtime.resolved_input_lock_binding import load_resolved_input_lock_path as _load_runtime_input_lock_path
+from python.composition.values import freeze_json_mapping, inspect_field_keys, thaw_json_value
+from python.experiment.definition import Experiment, ExperimentRegistry, resolve_experiment
+from python.composition.identity import encode_codepoint_finite_json_bytes
+from python.composition.byte_facts import matches_raw_bytes, raw_sha256
+from python.runtime_contracts.run_receipt import validate_run_receipt
 from python.tasking_contracts.failure_domains import BatchOperationOutcome, BatchResult
 
 SCHEMA_VERSION = "echelon_forge.resolved_experiment.v1"
@@ -49,17 +48,29 @@ class InputLockError(ValueError):
     """Raised when a resolved input-lock cannot be constructed safely."""
 
 
+def _canonical(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        if any(not isinstance(key, str) or not key for key in value):
+            raise TypeError("input-lock keys must be non-empty strings")
+        return {key: _canonical(child) for key, child in sorted(value.items())}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(child) for child in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    raise TypeError(f"input-lock value is not JSON-compatible: {type(value).__name__}")
+
+
+def canonical_json_bytes(value: Any) -> bytes:
+    """Canonical InputLock/receipt-file profile (not v2 Authority payload bytes)."""
+    return encode_codepoint_finite_json_bytes(_canonical(value))
+
+
 def _digest(value: Any) -> str:
-    return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+    return raw_sha256(canonical_json_bytes(value))
 
 
 def validate_run_receipt_document(receipt: Mapping[str, Any]) -> dict[str, Any]:
-    from tools.maintenance.runtime_run_receipt import validate_run_receipt
-
     return validate_run_receipt(thaw_json_value(receipt))
-
-
-_validate_run_receipt_document = validate_run_receipt_document
 
 
 def _completion_evidence_is_structurally_complete(value: Any) -> bool:
@@ -71,7 +82,7 @@ def _completion_evidence_is_structurally_complete(value: Any) -> bool:
     supplied by a caller as completed evidence.
     """
 
-    if not isinstance(value, Mapping) or set(value) != _COMPLETION_EVIDENCE_FIELDS:
+    if not isinstance(value, Mapping) or not inspect_field_keys(value, _COMPLETION_EVIDENCE_FIELDS).exact:
         return False
     if not isinstance(value["receipt_id"], str) or not value["receipt_id"].strip():
         return False
@@ -85,7 +96,7 @@ def _completion_evidence_is_structurally_complete(value: Any) -> bool:
     if not isinstance(outcome, Mapping) or outcome.get("result") != "completed":
         return False
     binding = value["receipt_binding"]
-    if not isinstance(binding, Mapping) or set(binding) != set(_RECEIPT_BINDING_FIELDS):
+    if not isinstance(binding, Mapping) or not inspect_field_keys(binding, _RECEIPT_BINDING_FIELDS).exact:
         return False
     if binding.get("durable_ack") is not True:
         return False
@@ -106,9 +117,9 @@ def _completion_evidence_is_structurally_complete(value: Any) -> bool:
         ) is None:
             return False
     scope = value["world_scope"]
-    if not isinstance(scope, Mapping) or set(scope) != {
+    if not isinstance(scope, Mapping) or not inspect_field_keys(scope, {
         "host_boot_id", "incarnation_epoch", "world_epoch", "world_ids", "bindings"
-    } or scope["host_boot_id"] != binding["host_boot_id"]:
+    }).exact or scope["host_boot_id"] != binding["host_boot_id"]:
         return False
     try:
         _validate_world_bindings(scope["bindings"], scope, outcome["expected_world_indices"])
@@ -134,7 +145,7 @@ def _validate_native_receipt_projection(
     if supplied is not None:
         if not isinstance(supplied, Mapping):
             raise InputLockError("input_lock.receipt_binding_invalid")
-        if set(supplied) != set(_RECEIPT_BINDING_FIELDS):
+        if not inspect_field_keys(supplied, _RECEIPT_BINDING_FIELDS).exact:
             raise InputLockError("input_lock.receipt_binding_fields_invalid")
         if supplied != binding:
             raise InputLockError("input_lock.receipt_binding_mismatch")
@@ -171,9 +182,9 @@ def _validate_world_bindings(
         raise InputLockError("input_lock.receipt_world_index_invalid")
     indexes, identities = [], []
     for item in bindings:
-        if not isinstance(item, Mapping) or set(item) != {
+        if not isinstance(item, Mapping) or not inspect_field_keys(item, {
             "world_index", "world_id", "host_boot_id", "incarnation_epoch", "world_epoch"
-        }:
+        }).exact:
             raise InputLockError("input_lock.receipt_world_binding_invalid")
         if type(item["world_index"]) is not int or item["world_index"] < 0:
             raise InputLockError("input_lock.receipt_world_index_invalid")
@@ -254,11 +265,41 @@ class ResolvedInputLock:
 
 def load_resolved_input_lock_path(path: str | Path) -> ResolvedInputLock:
     """Load one canonical lock projection without granting it runtime authority."""
+
     try:
-        binding = _load_runtime_input_lock_path(path)
+        source = Path(path)
+        try:
+            raw = source.read_bytes()
+            document = json.loads(raw.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise InputLockError(f"input_lock.document_unreadable:{source}") from exc
+        if not isinstance(document, Mapping):
+            raise InputLockError("input_lock.document_invalid")
+        if canonical_json_bytes(document) != raw:
+            raise InputLockError("input_lock.document_not_canonical")
+        required = {
+            "schema_version",
+            "status",
+            "experiment_ref",
+            "intent",
+            "input_lock",
+            "native_runtime",
+            "provenance",
+        }
+        if not inspect_field_keys(document, required).exact or document["schema_version"] != SCHEMA_VERSION:
+            raise InputLockError("input_lock.document_schema_invalid")
+        if document["status"] not in _LOCK_STATES:
+            raise InputLockError("input_lock.document_status_invalid")
+        if not isinstance(document["input_lock"], Mapping):
+            raise InputLockError("input_lock.document_payload_invalid")
+        digest = _digest(document["input_lock"])
+    except InputLockError:
+        raise
     except (OSError, TypeError, ValueError) as exc:
+        # Retain Experiment's error translation for reader-level path,
+        # canonicalization and malformed-value failures.
         raise InputLockError(str(exc)) from exc
-    return ResolvedInputLock(binding.document, binding.digest)
+    return ResolvedInputLock(document, digest)
 
 
 def build_resolved_input_lock(
@@ -291,8 +332,7 @@ def build_resolved_input_lock(
     if status not in _LOCK_STATES:
         raise InputLockError(f"unsupported input-lock status: {status!r}")
     try:
-        base = registry.config_base(experiment.config.base_id)
-        protocol = registry.evaluation_protocol(experiment.evaluation_protocol)
+        resolved = resolve_experiment(experiment, registry)
     except KeyError as exc:
         raise InputLockError(str(exc)) from exc
 
@@ -307,7 +347,8 @@ def build_resolved_input_lock(
         raise InputLockError("effective seeds must be sorted and unique")
 
     scenario = _scenario_projection(experiment, repo_root)
-    config = compose_config(base, experiment.config.delta)
+    config = resolved.config
+    protocol = resolved.protocol
     input_lock = {
         "scenario": scenario,
         "config": config,
@@ -373,7 +414,7 @@ def project_compiled_scenario_dependencies(
         digest = (
             _digest(json.loads(contents))
             if path.suffix == ".json"
-            else hashlib.sha256(contents).hexdigest()
+            else raw_sha256(contents)
         )
         result[logical_id] = {"role": "semantic_input", "content_digest": digest}
     if not compiled.is_fresh():
@@ -395,7 +436,7 @@ def join_run_receipt(
     A completed outcome also needs explicit native-owner world associations;
     equal world counts alone leave the joined status unknown.
     """
-    validated = _validate_run_receipt_document(receipt)
+    validated = validate_run_receipt_document(receipt)
     payload = validated["payload"]
     if payload["inputs"]["artifacts"].get("resolved_input_lock") != candidate.digest:
         raise InputLockError("input_lock.receipt_input_binding_mismatch")
@@ -492,7 +533,7 @@ def assert_run_receipt_input_lock_binding(
     """Require an existing native-owned receipt to name the candidate digest."""
 
     try:
-        payload = _validate_run_receipt_document(receipt)["payload"]
+        payload = validate_run_receipt_document(receipt)["payload"]
     except (KeyError, TypeError, ValueError) as exc:
         raise InputLockError("input_lock.receipt_invalid") from exc
     if payload["inputs"]["artifacts"].get("resolved_input_lock") != candidate.digest:
@@ -583,7 +624,7 @@ def _read_receipt_evidence_artifact(
         raw = source.read_bytes()
     except OSError as exc:
         raise InputLockError(f"{error_prefix}_unreadable") from exc
-    if len(raw) != reference["size"] or hashlib.sha256(raw).hexdigest() != reference["digest"]:
+    if not matches_raw_bytes(raw, sha256=reference["digest"], size=reference["size"]):
         raise InputLockError(f"{error_prefix}_artifact_mismatch")
     return raw
 

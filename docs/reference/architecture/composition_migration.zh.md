@@ -77,7 +77,7 @@ Owner: `architecture/composition`
   完成条件：实际 imports/callers、schema/generation、native joins、package exports 与文档
   全部切换，旧 generic 实现退役。
 - [ ] **InputLock、RunReceipt 与剩余命名编码 profile。**
-  保留 [binding reader](../../../python/rl/runtime/resolved_input_lock_binding.py) 的实际
+  保留 [binding reader](../../../python/experiment/resolved_input_lock.py) 的实际
   支持职责，区分 Experiment 文档所有权与 Runtime receipt 所有权。收拢匹配的
   code-point／finite encoder 和 receipt 字段声明，不把文件序列化切成 v2 payload hash。
   完成条件：精确旧 file/digest 事实、joined/unjoined lock、artifact/completion/corruption/

@@ -8,9 +8,9 @@ receipt, completion evidence, or additional manifest is created here.
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 
+from python.composition.byte_facts import matches_raw_bytes
 from python.experiment.resolved_input_lock import (
     InputLockError,
     ResolvedInputLock,
@@ -56,7 +56,7 @@ def write_resolved_input_lock_artifacts(
     if "completion_evidence" in document:
         raise InputLockError("input_lock.unjoined_projection_required")
     payload_bytes = canonical_json_bytes(document["input_lock"])
-    if hashlib.sha256(payload_bytes).hexdigest() != candidate.digest:
+    if not matches_raw_bytes(payload_bytes, sha256=candidate.digest):
         raise InputLockError("input_lock.identity_mismatch")
     projection_bytes = canonical_json_bytes(document)
     native_input_lock.write_bytes(payload_bytes)
@@ -80,6 +80,6 @@ def load_resolved_input_lock_artifacts(
         raw = native_input_lock.read_bytes()
     except OSError as exc:
         raise InputLockError(f"input_lock.native_artifact_unreadable:{native_input_lock}") from exc
-    if hashlib.sha256(raw).hexdigest() != candidate.digest:
+    if not matches_raw_bytes(raw, sha256=candidate.digest):
         raise InputLockError("input_lock.native_artifact_digest_mismatch")
     return candidate

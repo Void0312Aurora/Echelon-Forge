@@ -17,7 +17,10 @@ Both schemas and the native table are checked in; native builds/runtime need no
 Python or Node. Declarations reuse shared JSON snapshots, schema exports are
 fresh mutable copies, and encoding bytes come from
 [`composition/identity.py`](../composition/identity.py). Native semantic joins
-remain independently validated. This directory currently owns declaration
-metadata, not all Authority/RunReceipt/closed-plan semantic validators; their
-remaining migration out of tools and production Cordis retirement are separate
-obligations, not completed by this extraction.
+remain independently validated. This directory also owns [RunReceipt](run_receipt.py) validation and
+[receipt declarations](run_receipt_specifications.py); the
+[Experiment InputLock reader](../experiment/resolved_input_lock.py) owns the
+lock document. Refresh or check the receipt schema with
+`python -B -m tools.maintenance.generate_run_receipt_contract` (add `--check`
+to verify bytes). Authority and closed-plan semantic validator migration and
+production Cordis retirement remain separate obligations.
