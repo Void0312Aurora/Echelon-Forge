@@ -38,14 +38,16 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from python.experiment.composition import compose_config, normalize_trailing_keys
+from python.experiment.composition import normalize_trailing_keys
 from python.experiment.definition import (
     ConfigComposition,
     EvaluationProtocol,
     Experiment,
     ExperimentRegistry,
+    ResolvedExperiment,
     ScenarioRef,
     SeedSpec,
+    resolve_experiment,
 )
 from python.experiment.matrix_projection import (
     SCALAR_ARRAY_LAYOUTS,
@@ -64,6 +66,7 @@ __all__ = [
     "SCALAR_ARRAY_LAYOUTS",
     "build_registry",
     "composed_config",
+    "resolve_entry",
     "translated_launch_decision_config",
 ]
 
@@ -840,13 +843,14 @@ MATRIX_ENTRIES: tuple[MatrixEntry, ...] = tuple(
 )
 
 
+def resolve_entry(entry: MatrixEntry) -> ResolvedExperiment:
+    """Resolve the entry's declared input roles through its owner registry."""
+    return resolve_experiment(entry.experiment, REGISTRY)
+
+
 def composed_config(entry: MatrixEntry) -> dict[str, Any]:
-    """Expand one matrix entry into its canonical run-config mapping."""
-    merged = compose_config(
-        REGISTRY.config_base(entry.experiment.config.base_id),
-        entry.experiment.config.delta,
-    )
-    return normalize_trailing_keys(merged, CANONICAL_TRAILING_KEYS)
+    """Export the bound owner plan in the matrix's canonical key layout."""
+    return normalize_trailing_keys(resolve_entry(entry).config, CANONICAL_TRAILING_KEYS)
 
 
 def translated_launch_decision_config(

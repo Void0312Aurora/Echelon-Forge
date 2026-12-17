@@ -39,7 +39,9 @@ from python.experiment.air_combat_matrix import (  # noqa: E402
   MATRIX_DIR,
   MATRIX_ENTRIES,
   composed_config,
+  resolve_entry,
 )
+from python.experiment.definition import ResolvedExperiment  # noqa: E402
 from python.experiment.matrix_projection import MatrixEntryBase  # noqa: E402
 from tools.maintenance.generated_file_checks import (  # noqa: E402
   diff_summary,
@@ -58,6 +60,7 @@ class MatrixSpec:
   config_base_ids: tuple[str, ...]
   entries: Callable[[], Sequence[MatrixEntryBase]]
   composed_config: Callable[[MatrixEntryBase], dict[str, Any]]
+  resolve_entry: Callable[[MatrixEntryBase], ResolvedExperiment]
 
 
 # The air-combat callables read this module's globals at call time so the
@@ -71,6 +74,7 @@ MATRIX_SPECS: Mapping[str, MatrixSpec] = {
     config_base_ids=(CONFIG_BASE_ID,),
     entries=lambda: MATRIX_ENTRIES,
     composed_config=lambda entry: composed_config(entry),
+    resolve_entry=lambda entry: resolve_entry(entry),
   ),
   "cooperative_flight": MatrixSpec(
     name="cooperative_flight",
@@ -79,6 +83,7 @@ MATRIX_SPECS: Mapping[str, MatrixSpec] = {
     config_base_ids=tuple(cooperative_flight_matrix.CONFIG_BASES),
     entries=lambda: cooperative_flight_matrix.MATRIX_ENTRIES,
     composed_config=cooperative_flight_matrix.composed_config,
+    resolve_entry=cooperative_flight_matrix.resolve_entry,
   ),
 }
 
@@ -156,14 +161,16 @@ def manifest_payload(matrix: str = DEFAULT_MATRIX) -> dict[str, object]:
   spec = MATRIX_SPECS[matrix]
   entries = []
   for entry in sorted(spec.entries(), key=lambda item: item.experiment.experiment_id):
-    experiment = entry.experiment
+    # Manifest is an owner-bound projection, not a second raw-reference route.
+    plan = spec.resolve_entry(entry)
+    experiment = plan.experiment
     entries.append(
       {
         "experiment_id": experiment.experiment_id,
         "scenario": experiment.scenario.path,
         "config_base": experiment.config.base_id,
         "seeds": list(experiment.seeds.values),
-        "evaluation_protocol": experiment.evaluation_protocol,
+        "evaluation_protocol": plan.protocol.name,
         "output": entry.output_path,
         "scalar_array_layout": entry.render.scalar_array_layout,
         "literal_overrides": {
