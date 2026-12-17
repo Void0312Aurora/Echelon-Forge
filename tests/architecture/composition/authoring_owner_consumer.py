@@ -63,6 +63,16 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
         names = archive.namelist()
         assert len(names) == len(set(names))
         assert not any(n.startswith(("tools/", "tests/", "sdk/", "ef_py_diagnostics")) for n in names)
+        # The source-only research files retain their original references; neither
+        # the configurations nor the historical record are installed resources.
+        repository_only = (
+            "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json",
+            "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json",
+            "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613.json",
+        )
+        assert not set(repository_only).intersection(names)
+        assert all(not (package_root / path).exists() for path in repository_only)
+        results["repository_only_resources_absent"] = list(repository_only)
         observations = {}
         for module_name in source_modules:
             module = importlib.import_module(module_name)
