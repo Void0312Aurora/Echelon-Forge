@@ -547,6 +547,20 @@ jobs:
           ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
           ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt ruff
 
+      - name: Check repository-only scope in actual source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt scikit-build-core
+          sdist_dir="$(mktemp -d "${RUNNER_TEMP}/cmo-sdist-XXXXXX")"
+          trap 'rm -rf -- "${sdist_dir}"' EXIT
+          ./.venv/bin/python -c 'import sys; from scikit_build_core.build import build_sdist; print(build_sdist(sys.argv[1]))' "${sdist_dir}"
+          shopt -s nullglob
+          sdists=("${sdist_dir}"/*.tar.gz)
+          test "${#sdists[@]}" -eq 1
+          mkdir -p verification-results
+          ./.venv/bin/python -m tests.architecture.build_system.repository_only_sdist_probe "${sdists[0]}" --revision HEAD > verification-results/repository-only-sdist-scope.json
+
       - name: Run lint gates
         shell: bash
         run: |

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.build_system.repository_only_sdist_probe import verify_scope
 from tools.architecture.source_distribution_inventory import compare_source_distribution, main
 
 
@@ -126,3 +127,57 @@ def test_nonregular_member_is_not_treated_as_bytes(checkout: Path, tmp_path: Pat
         source.addfile(info)
     with pytest.raises(ValueError, match="unsupported archive member"):
         compare_source_distribution(checkout, archive)
+
+
+
+def test_repository_only_scope_requires_a_tracked_omission(
+    checkout: Path, tmp_path: Path,
+) -> None:
+    archive = _archive(
+        tmp_path / "sample.tar.gz",
+        [("sample-1/README.md", b"unit example\n", 0o644)],
+    )
+    report = compare_source_distribution(checkout, archive)
+    verify_scope(report, ("sample.txt",), ("README.md",))
+    with pytest.raises(ValueError, match="repository-only paths must be tracked and absent"):
+        verify_scope(report, ("unknown.txt",))
+    with pytest.raises(ValueError, match="repository-only paths must be tracked and absent"):
+        verify_scope(report, ("README.md",))
+    assert report["missing_tracked"] == ["sample.txt"]
+
+
+def test_repository_only_scope_does_not_excuse_lost_positive_control(
+    checkout: Path, tmp_path: Path,
+) -> None:
+    archive = _archive(
+        tmp_path / "sample.tar.gz",
+        [("sample-1/extra.txt", b"untracked sample\n", 0o644)],
+    )
+    report = compare_source_distribution(checkout, archive)
+    with pytest.raises(ValueError, match="required source controls are absent or altered"):
+        verify_scope(report, ("sample.txt",), ("README.md",))
+
+
+def test_repository_only_scope_does_not_excuse_changed_positive_control(
+    checkout: Path, tmp_path: Path,
+) -> None:
+    archive = _archive(
+        tmp_path / "sample.tar.gz",
+        [("sample-1/README.md", b"changed\n", 0o644)],
+    )
+    report = compare_source_distribution(checkout, archive)
+    with pytest.raises(ValueError, match="required source controls are absent or altered"):
+        verify_scope(report, ("sample.txt",), ("README.md",))
+
+
+
+def test_repository_only_scope_rejects_unadjudicated_omission(
+    checkout: Path, tmp_path: Path,
+) -> None:
+    archive = _archive(
+        tmp_path / "sample.tar.gz",
+        [("sample-1/PKG-INFO", b"metadata\n", 0o644)],
+    )
+    report = compare_source_distribution(checkout, archive)
+    with pytest.raises(ValueError, match="unadjudicated tracked archive omissions"):
+        verify_scope(report, ("sample.txt",))

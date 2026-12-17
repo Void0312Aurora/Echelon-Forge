@@ -214,8 +214,25 @@ The command's success is not release or distribution qualification: review
 additional files and supported data obligations, then build from a fresh
 extraction, install the resulting production wheel in a clean environment and
 verify the applicable installed-package contracts from outside the checkout.
-The smoke suite exercises the inventory itself using small synthetic archives;
-it does not imply that a production sdist has been built and installed.
+The smoke suite exercises the inventory itself using small synthetic archives.
+The Linux full-checkout packaging lane also builds a real source archive and
+runs the narrowly scoped repository-only absence probe:
+
+```bash
+python -m tests.architecture.build_system.repository_only_sdist_probe /path/to/source.tar.gz --revision <commit>
+```
+
+This checks that tracked omissions are exactly the individually adjudicated
+repository-only paths shared with the installed wheel qualification. It
+rejects an unadjudicated omission, included tracked-byte or executable-mode
+drift, and unexpected additions beyond backend-generated `PKG-INFO`; positive
+source build controls must also remain present and the full inventory is
+recorded. It does not change the generic inventory command's nonzero exit
+for tracked omissions. A repository-only verification fixture retains its
+checkout verification obligation even when absent from both distributions.
+This step does not build the native wheel from the sdist or constitute
+complete source distribution acceptance; the clean extraction and
+installed-consumer qualification remain separate requirements.
 
 ## 3. Local Build & Verification Commands
 

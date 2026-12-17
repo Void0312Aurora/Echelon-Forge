@@ -440,9 +440,25 @@ their closure from a K4 summary.
   reference; the historical record remains in the repository and outside both
   distributions. Source-level authoring and freshness checks still apply.
   Matrix registration metadata is not a promise that every generated output
-  is an installed resource. No other supported resource is excluded, and the
-  31 documentation omissions remain separately inventoried, not accepted by
-  this disposition. Actual wheel and sdist inventories must verify this scope.
+  is an installed resource. No other supported resource is excluded. Of the
+  31 baseline documentation omissions, 30 review-packet JSON files (including
+  the named historical record above) have individually adjudicated
+  repository-only historical-record status. Their original Git identities,
+  historical references, and source research obligations remain; same-named
+  maintained database resources retain their existing distribution scope.
+  Current owner and release documentation, archive membership and source path
+  evidence support this distinction; basename matches alone are not a
+  dependency or redistribution determination. The separately ignored
+  [preserved verification fixture](../../domains/air/README.md#preserved-test-fixture)
+  is required in the repository by the maintainer's and release owner's joint
+  disposition, not an installed resource or ordinary disposable archive. Its
+  source provenance verification and existing source CI remain unchanged;
+  a shallow checkout is not sufficient evidence of a Git-ancestry failure.
+  The two research configurations, 30 historical records and one verification
+  fixture form 33 exact approved omissions, verified by the archive probes
+  without broad pattern-based waivers. The generic inventory still reports
+  omissions; this resolves the specific missing-resource disposition only,
+  not full source-distribution or integrated acceptance.
   No numerical deletion quota.
 - [ ] **Integrated regression, costs and migration acceptance — K7.**
   Review the final implementation revision, both static/shared native hosts,
