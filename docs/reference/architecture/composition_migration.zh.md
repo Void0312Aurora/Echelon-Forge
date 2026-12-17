@@ -191,6 +191,9 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   两份 manifest 和全部 36 个生成文件在隔离 check/write 中与验收基线字节一致。使用同一 provisioned
   K4 native 产物的既有 100 项 InputLock／训练配置读回用例身份与结果亦保持（非新 K5 构建）。
   仅为本地有界证据；type-exact comparison／owned-union 邻接职责及完整下游资格仍开放，不代表 K5 消费者或 K5 正式验收。
+  后续 comparison 层将原 generator-local exact JSON comparison 迁入共用 values，补充嵌套 literal
+  与显式 JSON owned-union 控制。实际 typed vocabulary union 保留其不同的 owner equality 策略，
+  不声称已迁移额外 JSON union owner。
 - [ ] **Scenario prefab 正常消费者——K5 第二端点。**
   迁移 [compiler](../../../python/scenario/compiler/merge.py) 的实质 source/entity/
   reference/occurrence 机制，不仅迁 hash。保留 lexical path、每 occurrence 读与验证、

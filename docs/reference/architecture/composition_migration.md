@@ -258,7 +258,11 @@ their closure from a K4 summary.
   provisioned K4 native artifact (not a fresh K5 build). This is scoped local
   evidence only: adjacent type-exact comparison/owned-union duties and complete
   downstream qualification remain open; neither K5 consumer acceptance nor K5 closure
-  is claimed.
+  is claimed. The subsequent comparison layer moves the former generator-local
+  exact JSON comparison to the common values module, with additional nested
+  literal and explicit JSON owned-union controls. The actual typed vocabulary
+  union retains its distinct owner equality policy, so no claim is made that
+  a separate JSON union owner has been migrated.
 - [ ] **Scenario prefab normal consumer — second K5 endpoint.**
   Migrate meaningful source/entity/reference/occurrence bookkeeping in the
   [compiler](../../../python/scenario/compiler/merge.py), not just its hashes.

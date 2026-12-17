@@ -118,3 +118,21 @@ def test_all_actions_reject_dangling_input_before_entry_write(
         generate.write_outputs(tmp_path, name)
     assert not (tmp_path / invalid_entry.output_path).exists()
     assert registry.experiments == before
+
+
+@pytest.mark.parametrize("path,literal", [
+    (("display",), '{"label":"sample","enabled":1}'),
+    (("items",), "[3.0]"),
+    (("count",), "1.0"),
+    (("ratio",), "1"),
+])
+def test_matrix_literal_rejects_nested_or_scalar_type_drift(authoring_matrix, tmp_path, monkeypatch, path, literal):
+    name, _, _, entry = authoring_matrix
+    entry = replace(entry, render=RenderStyle(literal_overrides={path: literal}))
+    spec = replace(generate.MATRIX_SPECS[name], entries=lambda: (entry,))
+    monkeypatch.setitem(generate.MATRIX_SPECS, name, spec)
+    with pytest.raises(ValueError, match="literal override"):
+        generate.check_outputs(tmp_path, name)
+    with pytest.raises(ValueError, match="literal override"):
+        generate.write_outputs(tmp_path, name)
+    assert not (tmp_path / entry.output_path).exists()

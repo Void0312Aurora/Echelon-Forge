@@ -33,6 +33,13 @@ already selected object shape. Owners choose admission, required/optional
 fields, diagnostic order and error text; it neither validates values nor
 coerces names.
 
+`strict_json_equal` compares admitted JSON mapping/list structure and exact
+scalar types without encoding, admission or number coercion. Matrix literal
+overrides use it directly. Explicit owned unions may supply it for owner-held
+JSON payloads through the existing equality callback (including nested
+type-conflict controls); typed vocabulary owners continue supplying their own
+typed equivalence. This is not the JavaScript-number comparison contract.
+
 ## Ordered overlays and existing paths
 
 [`overlay.py`](overlay.py) has one private merge walk and two fixed entries:

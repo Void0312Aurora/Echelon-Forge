@@ -33,6 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
+from python.composition.values import strict_json_equal  # noqa: E402
 from python.experiment import cooperative_flight_matrix  # noqa: E402
 from python.experiment.air_combat_matrix import (  # noqa: E402
   CONFIG_BASE_ID,
@@ -90,25 +91,6 @@ MATRIX_SPECS: Mapping[str, MatrixSpec] = {
 DEFAULT_MATRIX = "air_combat"
 
 
-def _strict_json_equal(actual: Any, expected: Any) -> bool:
-  """Structural equality that treats bool/int/float as distinct types.
-
-  Plain ``==`` conflates ``True == 1`` and ``1 == 1.0``, so a literal override
-  of the wrong scalar type (e.g. a boolean literal overriding an int field)
-  could silently pass a bare ``!=`` comparison. Recurses through JSON
-  containers so nested literal overrides get the same guarantee.
-  """
-  if isinstance(actual, Mapping) and isinstance(expected, Mapping):
-    return actual.keys() == expected.keys() and all(
-      _strict_json_equal(actual[key], expected[key]) for key in actual
-    )
-  if isinstance(actual, list) and isinstance(expected, list):
-    return len(actual) == len(expected) and all(
-      _strict_json_equal(a, b) for a, b in zip(actual, expected)
-    )
-  return type(actual) is type(expected) and actual == expected
-
-
 def _render_value(
   value: Any,
   indent: int,
@@ -118,7 +100,7 @@ def _render_value(
   overrides = entry.render.literal_overrides
   if path in overrides:
     literal = overrides[path]
-    if not _strict_json_equal(json.loads(literal), value):
+    if not strict_json_equal(json.loads(literal), value):
       raise ValueError(
         f"literal override at {'.'.join(path)} does not equal the composed "
         f"value: {literal!r} vs {value!r}"
