@@ -237,7 +237,11 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   Content native/legacy bridge 三处 module-reference coalescing body 现采用一个基于共用
   owned union 的 owner projection，保留不透明 serialized ref、后出现的相等 typed record、
   两种 owner 错误文本。五项中性 module-index 与六项既有 source-only owner 控制通过；
-  完整 assembly ref/slot 切换及安装证据仍开放。
+  Assembly resolver 已将 slot/hardpoint metadata 投影至共用 immutable index；实际 module
+  mapping occurrence 使用共用 exact-reference 与 kind binding。成功 occurrence 的 coverage
+  与 constraint 顺序仍由 owner 持有，missing/wrong-kind 不占用 slot。Content identity 调用方
+  共用 raw-byte hash。中性 owner 用例保留 public identity 与 private seal；完整 native/安装
+  资格与退役审查仍开放。
   既有 Environment resource inventory、checksum 与 preview reader 共用 raw file byte facts
   及 portable lexical path facts。严格路径解析、regular-file policy、失败映射与长度准入仍由
   各 owner 保留。不新增 reader population 或 generator 支持；历史 reader 与 generator 的

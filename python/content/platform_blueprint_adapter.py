@@ -9,9 +9,9 @@ and the existing ``DefaultUnitFactory`` remain authoritative.
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any, Mapping
 
+from python.composition.byte_facts import raw_sha256
 from python.content.capability_bundles.registry import (
     ExpandedCapability,
     ExpandedCapabilityBundle,
@@ -261,11 +261,11 @@ def to_expanded_typed_platform_request(
 
     if projection is not None:
         definition_digest = validate_legacy_unit_projection(plan, projection, modules=modules)
-    request_digest = hashlib.sha256(
+    request_digest = raw_sha256(
         f"{plan.identity_digest}:{definition_digest}:{capability_vocabulary.identity_digest}".encode(
             "utf-8"
         )
-    ).hexdigest()
+    )
     capabilities_tuple = tuple(capabilities)
     bundle_id = f"platform.bundle.{request_digest}"
     plan_id = f"platform.spawn.{request_digest}"
