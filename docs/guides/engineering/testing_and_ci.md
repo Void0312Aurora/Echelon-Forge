@@ -188,11 +188,15 @@ The source dependency inventory covers the private `src/` tree, independent
 public headers and generated field lists under `include/`, and the standalone
 kernel. The public Runtime contract target remains a separate owner from
 private DTOs; the source checker rejects a reverse include into private code.
-Absolute literal dynamic internal imports that do not resolve to a module or
+Literal dynamic internal imports that do not resolve to a module or
 namespace are reported separately from static imports; deliberately failing
 test probes remain visible and are not treated as maintained consumers.
-Conditional compiler search paths and nonliteral or relative dynamic imports
-are outside this syntactic comparison.
+The scanner recognizes direct and unambiguously imported aliases of
+`importlib.import_module`, including relative imports with a statically known
+package. Conditional compiler search paths, computed names/packages, ambiguous
+rebindings, reflective calls and relative `__import__` calls with explicit
+globals remain outside this syntactic comparison. This is not a substitute
+for runtime import validation.
 
 ### Source-distribution inventory
 

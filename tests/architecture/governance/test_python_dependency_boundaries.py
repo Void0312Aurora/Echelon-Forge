@@ -151,7 +151,70 @@ def test_literal_dynamic_dependencies_report_missing_internal_targets(tmp_path: 
   assert [(r["path"], r["import"], r["scope"]) for r in dynamic] == [
     ("python/consumer.py", "python.removed", "module"),
     ("python/consumer.py", "tools.removed", "module"),
+    ("python/consumer.py", "python.relative", "module"),
     ("tests/test_consumer.py", "python.removed", "deferred"),
+  ]
+
+
+def test_literal_dynamic_aliases_and_known_relative_packages(tmp_path: Path) -> None:
+  from tools.architecture.dependency_inventory import python_inventory
+
+  sources = {
+    "python/consumer.py": (
+      'from importlib import import_module as load\n'
+      'import importlib as loader\n'
+      'import importlib.resources\n'
+      'load("python.existing")\n'
+      'if importlib.import_module("python.existing"):\n'
+      '    pass\n'
+      'loader.import_module(name=".child", package="python.nested")\n'
+      'load("python.missing")\n'
+      'def local():\n'
+      '    from importlib import import_module\n'
+      '    import_module(".existing", __package__)\n'
+      'def shadow(load):\n'
+      '    load("python.false_edge")\n'
+      'def shadow_module(loader):\n'
+      '    loader.import_module("python.false_edge")\n'
+      'def rebind():\n'
+      '    from importlib import import_module as only\n'
+      '    only = object()\n'
+      '    only("python.false_edge")\n'
+      'class Example:\n'
+      '    load = object()\n'
+      '    load("python.false_edge")\n'
+      '    def method(self):\n'
+      '        load("python.existing")\n'
+      '(lambda load: load("python.false_edge"))(None)\n'
+      '[load("python.false_edge") for load in []]\n'
+      'load("python.existing")\n'
+      'load(".unknown", computed_package)\n'
+      'loader.import_module("..invalid", "python")\n'
+    ),
+    "python/nested/__init__.py": (
+      'from importlib import import_module\n'
+      'import_module(".child", __name__)\n'
+      'import_module(".missing", __name__)\n'
+    ),
+    "python/nested/child.py": "",
+    "python/existing.py": "",
+  }
+  for relative, source in sources.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+  _, edges, unresolved, dynamic = python_inventory(tmp_path)
+  actual = [(edge.source, edge.target, edge.scope) for edge in edges if edge.kind == "python_dynamic"]
+  assert actual.count(("python.consumer", "python.existing", "module")) == 3
+  assert actual.count(("python.consumer", "python.existing", "deferred")) == 2
+  assert actual.count(("python.consumer", "python.nested.child", "module")) == 1
+  assert actual.count(("python.nested", "python.nested.child", "module")) == 1
+  assert len(actual) == 7
+  assert unresolved == ()
+  assert [(r["path"], r["import"]) for r in dynamic] == [
+    ("python/consumer.py", "python.missing"),
+    ("python/consumer.py", "python:..invalid"),
+    ("python/nested/__init__.py", "python.nested.missing"),
   ]
 
 

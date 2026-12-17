@@ -2,10 +2,12 @@
 """Reproducible source dependency inventory for the maintained code tree.
 
 The inventory records source-level imports/includes and syntactic project
-CMake links. It also reports unresolved absolute literal dynamic internal
-imports separately (including deliberately failing test probes). It does not
-resolve nonliteral or relative dynamic Python imports, preprocessor branches,
-or conditional CMake configuration.
+CMake links. It also reports unresolved literal dynamic internal imports
+separately (including deliberately failing test probes). Direct importlib
+aliases and relative names with a statically known package are recognized.
+This is not Python data-flow analysis: computed names/packages, ambiguous
+alias rebindings, reflective calls, explicit relative __import__ globals,
+preprocessor branches and evaluated CMake configuration remain outside it.
 """
 
 from __future__ import annotations
@@ -74,6 +76,109 @@ def _absolute_from_base(source: str, source_is_package: bool, level: int, module
   return ".".join([*prefix, *([module] if module else [])])
 
 
+class _ImportBindings(ast.NodeVisitor):
+  """Collect unambiguous syntactic import bindings in one lexical scope.
+
+  Nested scopes own their bindings. Rebinding a name within this scope is
+  deliberately not resolved via speculative execution order.
+  """
+
+  def __init__(self, parameters: ast.arguments | None = None):
+    self.names: dict[str, set[str]] = {}
+    if parameters is not None:
+      for arg in (*parameters.posonlyargs, *parameters.args, *parameters.kwonlyargs,
+                  parameters.vararg, parameters.kwarg):
+        if arg is not None:
+          self._bind(arg.arg, "other")
+
+  def _bind(self, name: str, kind: str) -> None:
+    self.names.setdefault(name, set()).add(kind)
+
+  def visit_Import(self, node: ast.Import) -> None:
+    for alias in node.names:
+      root = alias.name.split(".")[0]
+      imports_root = alias.name == "importlib" or (alias.asname is None and root == "importlib")
+      self._bind(alias.asname or root, "importlib" if imports_root else "other")
+
+  def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+    for alias in node.names:
+      self._bind(alias.asname or alias.name,
+                 "import_module" if node.level == 0 and node.module == "importlib"
+                 and alias.name == "import_module" else "other")
+
+  def visit_Name(self, node: ast.Name) -> None:
+    if isinstance(node.ctx, (ast.Store, ast.Del)):
+      self._bind(node.id, "other")
+
+  def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    self._bind(node.name, "other")
+    body = set(node.body)
+    for child in ast.iter_child_nodes(node):
+      if child not in body:
+        self.visit(child)
+
+  visit_AsyncFunctionDef = visit_FunctionDef
+
+  def visit_ClassDef(self, node: ast.ClassDef) -> None:
+    self._bind(node.name, "other")
+    body = set(node.body)
+    for child in ast.iter_child_nodes(node):
+      if child not in body:
+        self.visit(child)
+
+  def visit_Lambda(self, node: ast.Lambda) -> None:
+    self.visit(node.args)
+
+  def visit_ListComp(self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp) -> None:
+    # Comprehension loop variables have their own scope. Assignment
+    # expressions, on the other hand, may bind in the containing scope.
+    for item in ast.walk(node):
+      if isinstance(item, ast.NamedExpr):
+        self.visit(item.target)
+
+  visit_SetComp = visit_ListComp
+  visit_DictComp = visit_ListComp
+  visit_GeneratorExp = visit_ListComp
+
+  def visit_Global(self, node: ast.Global | ast.Nonlocal) -> None:
+    for name in node.names:
+      self._bind(name, "other")
+
+  visit_Nonlocal = visit_Global
+
+  def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+    if node.name:
+      self._bind(node.name, "other")
+    self.generic_visit(node)
+
+  def visit_MatchAs(self, node: ast.MatchAs | ast.MatchStar) -> None:
+    if node.name:
+      self._bind(node.name, "other")
+    self.generic_visit(node)
+
+  visit_MatchStar = visit_MatchAs
+
+  def visit_MatchMapping(self, node: ast.MatchMapping) -> None:
+    if node.rest:
+      self._bind(node.rest, "other")
+    self.generic_visit(node)
+
+
+def _scope_bindings(
+  body: list[ast.stmt], parameters: ast.arguments | None = None,
+) -> dict[str, set[str]]:
+  collector = _ImportBindings(parameters)
+  for statement in body:
+    collector.visit(statement)
+  return collector.names
+
+
+def _call_argument(node: ast.Call, index: int, keyword: str) -> ast.AST | None:
+  if index < len(node.args):
+    return node.args[index]
+  return next((item.value for item in node.keywords if item.arg == keyword), None)
+
+
 class _ImportVisitor(ast.NodeVisitor):
   def __init__(self, source: str, path: str, is_package: bool, modules: dict[str, str]):
     self.source = source
@@ -84,6 +189,24 @@ class _ImportVisitor(ast.NodeVisitor):
     self.edges: list[DependencyEdge] = []
     self.unresolved: list[dict[str, object]] = []
     self.unresolved_dynamic: list[dict[str, object]] = []
+    self.bindings: list[tuple[str, dict[str, set[str]]]] = []
+
+  def _binding(self, name: str) -> str | None:
+    for index in range(len(self.bindings) - 1, -1, -1):
+      kind, bindings = self.bindings[index]
+      # Methods and nested classes do not close over enclosing class locals.
+      if kind == "class" and index != len(self.bindings) - 1:
+        continue
+      if name in bindings:
+        kinds = bindings[name]
+        return next(iter(kinds)) if len(kinds) == 1 else "other"
+    return None
+
+  def visit_Module(self, node: ast.Module) -> None:
+    self.bindings.append(("module", _scope_bindings(node.body)))
+    for statement in node.body:
+      self.visit(statement)
+    self.bindings.pop()
 
   def _record(self, spelling: str, line: int, *, dynamic: bool = False, strict: bool = True) -> None:
     target = spelling if spelling in self.modules else None
@@ -119,38 +242,114 @@ class _ImportVisitor(ast.NodeVisitor):
       child = f"{base}.{alias.name}"
       self._record(child if child in self.modules else base, node.lineno, strict=base.startswith(("python", "gym_envs")))
 
+  def _package_argument(self, node: ast.Call) -> str | None:
+    package = _call_argument(node, 1, "package")
+    if isinstance(package, ast.Constant) and isinstance(package.value, str):
+      return package.value
+    if isinstance(package, ast.Name) and self._binding(package.id) is None:
+      if package.id == "__package__":
+        return self.source if self.is_package else self.source.rpartition(".")[0]
+      if package.id == "__name__" and self.is_package:
+        return self.source
+    return None
+
   def visit_Call(self, node: ast.Call) -> None:
     func = node.func
-    builtin_import = isinstance(func, ast.Name) and func.id == "__import__"
-    is_import = (
-      builtin_import
+    builtin_import = (
+      isinstance(func, ast.Name) and func.id == "__import__"
+      and self._binding(func.id) is None
+    )
+    import_module = (
+      isinstance(func, ast.Name) and self._binding(func.id) == "import_module"
     ) or (
       isinstance(func, ast.Attribute)
       and isinstance(func.value, ast.Name)
-      and func.value.id == "importlib"
       and func.attr == "import_module"
+      and (
+        self._binding(func.value.id) == "importlib"
+        or (func.value.id == "importlib" and self._binding(func.value.id) is None)
+      )
     )
-    if is_import and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-      absolute = not node.args[0].value.startswith(".")
+    first = _call_argument(node, 0, "name")
+    if (builtin_import or import_module) and isinstance(first, ast.Constant) and isinstance(first.value, str):
+      spelling = first.value
       if builtin_import:
-        level = node.args[4] if len(node.args) > 4 else next(
-          (keyword.value for keyword in node.keywords if keyword.arg == "level"), None,
-        )
-        absolute = absolute and (
+        level = _call_argument(node, 4, "level")
+        if not spelling.startswith(".") and (
           level is None or isinstance(level, ast.Constant) and level.value == 0
-        )
-      if absolute:
-        self._record(node.args[0].value, node.lineno, dynamic=True, strict=False)
+        ):
+          self._record(spelling, node.lineno, dynamic=True, strict=False)
+      elif spelling.startswith("."):
+        package = self._package_argument(node)
+        if package:
+          level = len(spelling) - len(spelling.lstrip("."))
+          resolved = _absolute_from_base(package, True, level, spelling[level:])
+          if resolved:
+            self._record(resolved, node.lineno, dynamic=True, strict=False)
+          elif package.split(".")[0] in PYTHON_ROOTS:
+            self.unresolved_dynamic.append({
+              "path": self.path, "line": node.lineno,
+              "import": f"{package}:{spelling}", "scope": self.scope,
+            })
+      else:
+        self._record(spelling, node.lineno, dynamic=True, strict=False)
     self.generic_visit(node)
 
-  def _visit_deferred(self, node: ast.AST) -> None:
+  def _visit_deferred(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
     previous = self.scope
     self.scope = "deferred" if previous == "module" else previous
-    self.generic_visit(node)
+    # Defaults, annotations and decorators use enclosing bindings.
+    body = set(node.body)
+    for child in ast.iter_child_nodes(node):
+      if child not in body:
+        self.visit(child)
+    self.bindings.append(("function", _scope_bindings(node.body, node.args)))
+    for statement in node.body:
+      self.visit(statement)
+    self.bindings.pop()
     self.scope = previous
 
   visit_FunctionDef = _visit_deferred
   visit_AsyncFunctionDef = _visit_deferred
+
+  def visit_ClassDef(self, node: ast.ClassDef) -> None:
+    body = set(node.body)
+    for child in ast.iter_child_nodes(node):
+      if child not in body:
+        self.visit(child)
+    self.bindings.append(("class", _scope_bindings(node.body)))
+    for statement in node.body:
+      self.visit(statement)
+    self.bindings.pop()
+
+  def visit_Lambda(self, node: ast.Lambda) -> None:
+    self.visit(node.args)
+    self.bindings.append(("function", _scope_bindings([], node.args)))
+    self.visit(node.body)
+    self.bindings.pop()
+
+  def visit_ListComp(self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp) -> None:
+    collector = _ImportBindings()
+    for generator in node.generators:
+      collector.visit(generator.target)
+    # Only the outermost iterable is evaluated in the enclosing scope.
+    self.visit(node.generators[0].iter)
+    self.bindings.append(("function", collector.names))
+    for index, generator in enumerate(node.generators):
+      if index:
+        self.visit(generator.iter)
+      for condition in generator.ifs:
+        self.visit(condition)
+    if isinstance(node, ast.DictComp):
+      self.visit(node.key)
+      self.visit(node.value)
+    else:
+      self.visit(node.elt)
+    self.bindings.pop()
+
+  visit_SetComp = visit_ListComp
+  visit_DictComp = visit_ListComp
+  visit_GeneratorExp = visit_ListComp
 
   def visit_If(self, node: ast.If) -> None:
     is_type_checking = (
@@ -158,6 +357,7 @@ class _ImportVisitor(ast.NodeVisitor):
     ) or (
       isinstance(node.test, ast.Attribute) and node.test.attr == "TYPE_CHECKING"
     )
+    self.visit(node.test)
     previous = self.scope
     if is_type_checking:
       self.scope = "type_checking"
@@ -225,10 +425,10 @@ def summary(inventory: Inventory) -> dict[str, object]:
       "python_roots": list(PYTHON_ROOTS),
       "python_entrypoints": list(PYTHON_ENTRYPOINTS),
       "cpp_roots": ["src", "include", "native/kernel"],
-      "python_edges": "statically resolved AST import sites plus literal importlib.import_module/__import__ calls",
+      "python_edges": "statically resolved AST imports plus direct and unambiguous aliased literal dynamic calls with known package context",
       "cpp_edges": "includes resolved relative to the source file, src, include or kernel public include root",
       "cmake_edges": "project target_link_libraries calls; syntactic union of conditional branches",
-      "excluded": "nonliteral or relative dynamic imports, preprocessor expansion, third-party imports/includes, CMake generator expression evaluation",
+      "excluded": "computed names/packages, ambiguous aliases, reflective calls, relative __import__ globals, preprocessor expansion, third-party imports/includes, CMake generator expression evaluation",
     },
     "python_modules": len(inventory.python_modules),
     "python_import_sites": len(inventory.python_edges),
