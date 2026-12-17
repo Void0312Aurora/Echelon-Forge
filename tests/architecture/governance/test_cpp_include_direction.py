@@ -310,3 +310,24 @@ def test_native_byte_hash_consumers_do_not_gain_lifecycle_or_json_edges(
     "echelon_forge/kernel/lifecycle.h", "echelon_forge/kernel/json.h",
     "echelon_forge/kernel/identity.h",
   }
+
+
+
+def test_native_content_preflight_has_only_the_selected_private_metadata_edge(tmp_path: Path) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  paths = ("src/models/core/default_unit_factory_preflight.cpp", "src/models/core/unrelated.cpp")
+  headers = ("declarations", "lifecycle", "json")
+  for relative in paths:
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(''.join(f'#include "echelon_forge/kernel/{name}.h"\n' for name in headers), encoding="utf-8")
+  for name in headers:
+    path = tmp_path / f"native/kernel/include/echelon_forge/kernel/{name}.h"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#pragma once\n", encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == len(paths) * len(headers)
+  assert {(edge.from_path, edge.included_spelling) for edge in edges if not is_violation(edge)} == {
+    (paths[0], "echelon_forge/kernel/declarations.h"),
+  }

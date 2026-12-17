@@ -424,6 +424,12 @@ def is_violation(edge: IncludeEdge) -> bool:
   # model/engine code. See their boundary READMEs and the native migration scope.
   if edge.from_group in {"core_engine", "models"} and edge.to_path == "native/kernel/include/echelon_forge/kernel/hash.h":
     return False
+  # The frozen content preflight cutover selects immutable station metadata
+  # only. Keep the declaration dependency private to that implementation TU;
+  # arbitrary model code still cannot acquire the declaration/lifecycle API.
+  if (edge.from_path == "src/models/core/default_unit_factory_preflight.cpp"
+      and edge.to_path == "native/kernel/include/echelon_forge/kernel/declarations.h"):
+    return False
   if edge.to_group in NO_INCOMING_MAINTAINED_EDGES and edge.from_group not in NO_INCOMING_MAINTAINED_EDGES:
     return True
   allowed = FINE_GROUP_ALLOWED_TARGETS.get(edge.from_group)
