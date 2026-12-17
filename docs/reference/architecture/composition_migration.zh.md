@@ -246,6 +246,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   及 portable lexical path facts。严格路径解析、regular-file policy、失败映射与长度准入仍由
   各 owner 保留。不新增 reader population 或 generator 支持；历史 reader 与 generator 的
   退役端点继续分别追踪。
+  Generator request catalogue admission、realization 与 manifest/object catalogue admission
+  已使用显式 request/manifest key 绑定实际资源 occurrence。可选空 inventory、排序后 unknown ID、
+  effective occurrence 选择与 generator v2 document/seed/projection identity 保留。无供应声明
+  population 的 evidence label 仍由 owner 校验 metadata，不构造虚假 evidence registry。
 - [ ] **Environment finite profile 与 generator 版本切换。**
   在 [generator](../../../python/scenario/environment_substrate/generator.py) 实装既定
   finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、

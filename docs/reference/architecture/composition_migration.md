@@ -335,6 +335,12 @@ their closure from a K4 summary.
   remain owner-specific. No new resource reader population or generator
   support is introduced; the frozen-reader and generator retirement endpoints
   remain separately tracked.
+  Generator request catalog admission, realization and manifest/object catalog
+  admission now consume actual common-bound resource occurrences with explicit
+  request/manifest keys. Empty optional inventory, sorted unknown IDs, effective
+  occurrence choice and generator v2 document/seed/projection identities remain
+  unchanged. Evidence labels with no supplied declaration population retain
+  owner-only metadata validation, not a fabricated evidence registry.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).

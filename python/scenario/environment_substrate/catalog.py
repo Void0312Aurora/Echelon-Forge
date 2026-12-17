@@ -23,6 +23,7 @@ from .manifest import (
 )
 
 
+from python.composition.declarations import DeclarationKey
 from python.scenario.normalization import (
     normalized_text as _normalized_text,
     normalized_unique_texts as _normalized_unique_texts,
@@ -454,11 +455,14 @@ def validate_environment_catalog_admission(
     if not catalog_validation.valid:
         return catalog_validation
 
-    catalog_map = _ResourceIndex(catalog_tuple, kind="catalog", id_field="catalog_id")
+    catalog_map = _ResourceIndex(
+        catalog_tuple, kind="catalog", id_field="catalog_id",
+        consumer=DeclarationKey("environment.manifest", manifest.manifest_id, manifest.schema_version),
+    )
     failures: list[tuple[str, str]] = []
 
-    for catalog_ref in manifest.catalogs:
-        if catalog_ref not in catalog_map:
+    for ordinal, catalog_ref in enumerate(manifest.catalogs):
+        if catalog_map.bind(catalog_ref, slot=f"catalogs[{ordinal}]") is None:
             failures.append(
                 (
                     "environment_substrate_catalog_ref_unknown",
@@ -469,8 +473,8 @@ def validate_environment_catalog_admission(
     if failures:
         return _first_failure(failures)
 
-    for item in manifest.objects:
-        catalog = catalog_map.get(item.catalog_ref)
+    for ordinal, item in enumerate(manifest.objects):
+        catalog = catalog_map.bind(item.catalog_ref, slot=f"objects[{ordinal}].catalog_ref")
         if catalog is None:
             failures.append(
                 (
