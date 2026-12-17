@@ -18,13 +18,13 @@ semantic assertions are verified by source tests under `tests/scenario/` and
 remain independently checked without invoking a producer.
 The retired field-acceptance command has no production entry point; its existing
 report comparison and rejection assertions remain source-test evidence. The
-original reader and visualization have not yet moved
-to their final owners; this producer retirement does not change their contracts
-or imply that those separate migration gates are complete.
+normal Viz profile now selects its existing fixed display snapshot under
+`examples/viz/assets/scene_geometry/`. Other original resource readers remain
+in migration; this is not a claim of the joint reader cutover.
 
 The preview command and production plotting implementation are retired; the
 unchanged synthetic rendering assertions are source-test-only evidence, while
-the existing reader and geometry obligations await migration.
+the historical geometry assertions are retained independently in source tests.
 Its historical output contracts are:
 
 - `continuous_field_overlay.png` and `continuous_field_metrics.json`;

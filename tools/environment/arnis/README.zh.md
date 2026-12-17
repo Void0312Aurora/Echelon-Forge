@@ -11,10 +11,9 @@
 旧锁和补丁仍可从 Git 历史追溯。
 
 两份保留的七项校验清单、原始输入校验与语义断言由 `tests/scenario/` 与 `tests/tools/`
-下的源码测试承担。保留的 field-overlay 原始字节及仅元数据的断言仍接受独立验证。旧 field-acceptance 命令已退役，原有报告核对及拒绝断言由源码测试承担。原有 reader 与可视化尚未迁移到最终 owner；
-本次生成端退役不改变其契约，也不代表其余迁移门槛已经完成。
+下的源码测试承担。保留的 field-overlay 原始字节及仅元数据的断言仍接受独立验证。旧 field-acceptance 命令已退役，原有报告核对及拒绝断言由源码测试承担。正常 Viz 已使用 `examples/viz/assets/scene_geometry/` 下的固定展示快照。其他原有资源 reader 尚待迁移，不代表联合迁移门槛已经完成。
 
-预览命令及生产绘图实现已退役；原有合成样例绘图断言由源码测试承接，原有 reader 和几何验证义务尚待迁移。
+预览命令及生产绘图实现已退役；原有合成样例绘图断言由源码测试承接，原有几何验证义务由独立源码测试保留。
 历史输出契约如下：
 
 - `continuous_field_overlay.png` 与 `continuous_field_metrics.json`；

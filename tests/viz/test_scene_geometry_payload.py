@@ -27,7 +27,7 @@ CHICAGO_BUNDLE = (
 
 @pytest.fixture(scope="module")
 def payload() -> dict:
-  return load_scene_geometry_payload(str(CHICAGO_BUNDLE))
+  return load_scene_geometry_payload("chicago_river")
 
 
 def test_scene_geometry_payload_contract_and_evidence(payload: dict) -> None:
@@ -160,7 +160,7 @@ def test_terrain_resampling_is_per_axis_and_alignment_safe() -> None:
   # cover must resample onto exactly the same target grid as the heights.
   import numpy as np
 
-  from examples.viz.runtime.scene_geometry import _terrain_payload
+  from tests.viz.frozen_scene_geometry_evidence import _terrain_payload
 
   rows, cols = 400, 10
   elevation = np.arange(rows * cols, dtype=np.float64).reshape(rows, cols)
@@ -192,7 +192,7 @@ def test_terrain_resampling_is_per_axis_and_alignment_safe() -> None:
 def test_building_rings_carry_polygon_grouping() -> None:
   # MultiPolygon buildings: each hole belongs to its own outer ring, so the
   # payload must keep the polygon index for renderer grouping.
-  from examples.viz.runtime.scene_geometry import _building_entry
+  from tests.viz.frozen_scene_geometry_evidence import _building_entry
 
   item = {
     "object_id": "b:multi",
@@ -222,10 +222,32 @@ def test_building_rings_carry_polygon_grouping() -> None:
   assert roles == [(0, "outer"), (0, "hole"), (1, "outer")]
 
 
-def test_scene_geometry_rejects_missing_bundle(tmp_path: Path) -> None:
-  with pytest.raises(SceneGeometryError):
+def test_scene_geometry_matches_independent_frozen_reference(payload: dict) -> None:
+  from tests.viz.frozen_scene_geometry_evidence import load_historical_chicago_reference
+
+  assert payload == load_historical_chicago_reference()
+
+
+def test_scene_geometry_returns_detached_snapshots() -> None:
+  a = load_scene_geometry_payload("chicago_river")
+  a["evidence"]["display_only"] = False
+  b = load_scene_geometry_payload("chicago_river")
+  assert b["evidence"]["display_only"] is True
+
+
+def test_scene_geometry_rejects_missing_or_changed_snapshot(tmp_path: Path, monkeypatch) -> None:
+  from examples.viz.runtime import scene_geometry
+
+  with pytest.raises(SceneGeometryError, match="unknown scene geometry snapshot"):
     load_scene_geometry_payload(str(tmp_path / "missing"))
-  empty = tmp_path / "empty"
-  empty.mkdir()
-  with pytest.raises(SceneGeometryError):
-    load_scene_geometry_payload(str(empty))
+  with pytest.raises(SceneGeometryError, match="unknown scene geometry snapshot"):
+    load_scene_geometry_payload(str(CHICAGO_BUNDLE))
+
+  original = scene_geometry._CHICAGO_SNAPSHOT_PATH.read_bytes()
+  missing = tmp_path / "missing"
+  monkeypatch.setattr(scene_geometry, "_CHICAGO_SNAPSHOT_PATH", missing)
+  with pytest.raises(SceneGeometryError, match="snapshot unavailable"):
+    load_scene_geometry_payload("chicago_river")
+  missing.write_bytes(original + b" ")
+  with pytest.raises(SceneGeometryError, match="byte identity mismatch"):
+    load_scene_geometry_payload("chicago_river")
