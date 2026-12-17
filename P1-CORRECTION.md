@@ -44,3 +44,40 @@ Exact current source: 55 contract/selection tests plus 9 manifest checks (64/64)
 The repaired production wheel `cmo-0.2.0-cp312-cp312-linux_x86_64.whl`, SHA256 `1eefac51e9bac1f623c3b0c3374a6497def3c1f8936257960079870c7ba0e592`, was built through the actual scikit-build-core packaging path in the previously configured production build directory (215 rebuild actions; pinned cached sources, no claim of fresh hosted resolution). The root verification in a fresh no-index/no-deps external venv installed the exact wheel, no NumPy present. Direct import, existing Runtime owner consumer, normal/forced/removal lifecycle and strict external capability probe all exit 0, all complete stderr empty. Separate independent reviewers repeated their respective lifecycle and external capability gates in their own fresh isolated venvs; both passed. The external CLI itself exits the required 2, returns the explicit missing-capability message, emits no traceback/no output artifact, and never loads a fallback. Actual archived CLI matches committed source bytes; extension included, external candidate absent. See `p1-corrected-wheel-local.json`. The first hosted run did terminate **cancelled**, no stale job is credited.
 
 Full corrected source smoke: 882 pass, 12 unchanged skips, 59 deselected. Exact prior 838 selected test identities and outcomes preserved; 56 new passing nodes. See `p1-repaired-smoke-case-crosswalk.json`. Repaired 224 registry/owner selection, 64 focused contract/manifest cases, Ruff, dependency policy and 43 artifact freshness checks also pass. All local execution claims are bounded to actual tested selectors and platform; remote final-head Linux/Windows checks and maintainer acceptance remain open. No merges, no K5.
+
+## Final hosted qualification — exact source `369e729`
+
+[Full `scope=all` Actions run 49944216470](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470), conclusion **success**; tested `369e729164063d108808f4d82f109618fb789bad`. 9 actual jobs, {'success': 9}. The previously cancelled first revision remains separate.
+
+| Job | Actual conclusion |
+| --- | --- |
+| [qualification / Windows production wheel](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714557) | success |
+| [kernel / ubuntu-latest / JSON OFF](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714884) | success |
+| [fast / native labels and runner metadata](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714913) | success |
+| [kernel / windows-latest / JSON OFF](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714968) | success |
+| [kernel / windows-latest / JSON ON](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714971) | success |
+| [qualification / Windows native and contracts](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714973) | success |
+| [release / Linux facade and wheel](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939715027) | success |
+| [kernel / ubuntu-latest / JSON ON](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939715052) | success |
+| [qualification / Windows native](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153948065744) | success |
+
+### Actual hosted JUnit artifacts and logs
+
+- `windows-qualification-results` [artifact 17067945666](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/artifacts/17067945666), archive SHA256 `7d1205c7482835d9df914c4fb85de8f1fba2fe99a37c49c01e5d603ef5bf9a01`:
+  - `external-candidate-contracts.xml`: {'pass': 55}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+  - `registry-lifecycle.xml`: {'pass': 224}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+- `release-verification-results` [artifact 17066928535](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/artifacts/17066928535), archive SHA256 `da1ad24ca5d46a9d7e0c2abca285ce57a9c78babbc7961a42f97dab9b8ae8058`:
+  - `composition-behavior.xml`: {'pass': 419}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+  - `configured-static-checks.xml`: {'pass': 2}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+  - `facade-evidence-behavior.xml`: {'pass': 5}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+  - `registry-lifecycle.xml`: {'pass': 224}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+  - `smoke-behavior.xml`: {'pass': 882, 'skipped': 12}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+  - `static-checks.xml`: {'pass': 140}; complete testcase identities and outcome inventory in `p1-hosted-final-qualification.json`.
+
+- [qualification / Windows production wheel actual job](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714557): downloaded log SHA256 `0695752dc3bce118e4d1a9902c388017dc9ef9c76fb35d8e3fcf53a9ed08dfc4`, markers `{'forced_rejected': 1, 'removal_collected': 1, 'optional_probe': 1, 'optional_cli_exit': 1, 'registry_pass': 0, 'leak_diagnostic': 0, 'owner_consumer': 1}`. Probe drivers assert normal child exit and empty actual stderr; no diagnostic suppression.
+- [qualification / Windows native and contracts actual job](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939714973): downloaded log SHA256 `ede10a2555cca98aeaaf127bf8be854d5c0eecddd850353e8681825fce8d3889`, markers `{'forced_rejected': 1, 'removal_collected': 1, 'optional_probe': 0, 'optional_cli_exit': 0, 'registry_pass': 1, 'leak_diagnostic': 0, 'owner_consumer': 0}`. Probe drivers assert normal child exit and empty actual stderr; no diagnostic suppression.
+- [release / Linux facade and wheel actual job](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/49944216470/job/153939715027): downloaded log SHA256 `3f8be72f70aa48fab6094d5c66edddfc614ce48b0a2a4c882f451b7d55883d19`, markers `{'forced_rejected': 2, 'removal_collected': 2, 'optional_probe': 1, 'optional_cli_exit': 1, 'registry_pass': 1, 'leak_diagnostic': 0, 'owner_consumer': 1}`. Probe drivers assert normal child exit and empty actual stderr; no diagnostic suppression.
+
+Exact required case comparisons match: **True**; actual positive/negative/removal and optional absence log markers, no leak diagnostics: **True**. The additional 12 previously skipped smoke cases remain the same and are not credited; the 14 external-native spec identities remain explicit-only unsupported and are not passing native cases.
+
+The repaired delivery meets the tested source and hosted P1 conditions and is submitted for independent maintainer review. No formal K4 acceptance, merge or K5 authorization is inferred.
