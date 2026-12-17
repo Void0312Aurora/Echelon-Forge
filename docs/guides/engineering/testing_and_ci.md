@@ -45,8 +45,8 @@ manifest is maintained. Existing GitHub check display names remain compatible:
 | Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
 | --- | --- | --- | --- | --- | --- |
 | `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
-| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-native-qualification`, `windows-wheel-qualification`, `windows-qualification` | `qualification / Windows native and contracts`, `qualification / Windows production wheel`, `qualification / Windows native` (aggregate) | Two `windows-latest` workers; `ubuntu-latest` aggregate | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, Authority/producer/fault tests, and an independent production-wheel install/direct-import and owned-branch check. Both workers must succeed for the existing aggregate check to pass. |
-| `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, and facade wheel packaging. |
+| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-native-qualification`, `windows-wheel-qualification`, `windows-qualification` | `qualification / Windows native and contracts`, `qualification / Windows production wheel`, `qualification / Windows native` (aggregate) | Two `windows-latest` workers; `ubuntu-latest` aggregate | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, Authority/producer/fault tests, combined binding lifecycle and registry checks, and an independent production-wheel install/direct-import, owned-branch and capability/lifecycle check. Both workers must succeed for the existing aggregate check to pass. |
+| `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, combined binding lifecycle and registry checks, and facade wheel packaging with installed capability/lifecycle probes. |
 | `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-L nightly` plus the aggregate/core/JSON selection below | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
 
@@ -194,8 +194,8 @@ source .venv/bin/activate
 cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -U 'Python*' \
   -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
-  -DPython_FIND_VIRTUALENV=ONLY
-cmake --build build-workshop --target ef_core ef_py ef_test \
+  -DPython_FIND_VIRTUALENV=ONLY -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON
+cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_test \
   ef_kernel_test ef_kernel_json_test \
   ef_environment_terrain_point_test ef_runtime_contracts_compile_test \
   ef_runtime_authority_contract_test ef_runtime_composition_conformance_test --parallel 2
@@ -207,6 +207,11 @@ node --test tests/composition/authority_oracle.test.mjs
 # Native C++ tests
 ctest --test-dir build-workshop -L fast --output-on-failure --no-tests=error
 ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
+
+# Combined registry consumers and diagnostic binding cold/reinitialization probes
+mkdir -p verification-results
+CMO_BUILD_DIR="$PWD/build-workshop" python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
+CMO_BUILD_DIR="$PWD/build-workshop" python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
 
 # Python smoke, contracts, architecture guards, and lint
 source tools/maintenance/cmo_env.sh
@@ -234,14 +239,14 @@ $python = (Resolve-Path .venv\Scripts\python.exe).Path
 & $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
 cmake -S . -B build-windows-qualification -A x64 `
-  -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
+  -DBUILD_TESTING=ON -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 cmake --build build-windows-qualification --config Release --parallel 2 `
   --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
   ef_kernel_test ef_kernel_json_test `
   ef_composition_evidence_test ef_runtime_composition_conformance_test `
   ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
-  ef_py ef_test ef_native_system_fault_probe
+  ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe
 
 # Check the actual Runtime artifact graph and independent oracle.
 & $python -S -B -m tools.maintenance.runtime_composition_artifacts check
@@ -261,6 +266,12 @@ $env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path
 $env:PYTHONPATH = Join-Path $env:CMO_BUILD_DIR 'Release'
 & $python -m pytest -q --confcutdir=tests/architecture `
   tests/architecture/composition/test_native_failure_qualification.py
+
+# True cold import, combined registry consumers, and unsupported reinitialization.
+New-Item -ItemType Directory -Force verification-results | Out-Null
+& $python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
+& $python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
+& $python -m pytest -q tests/experiment/test_native_pilot.py tests/experiment/test_runtime_candidate.py tests/experiment/test_external_candidate_capability.py
 ```
 
 `EF_FETCHCONTENT_REVALIDATE_PINS=OFF` requires CMake 3.27 or newer; CI uses it to
@@ -272,7 +283,13 @@ The parallel `windows-wheel-qualification` job builds that production wheel
 separately, installs it in a fresh external venv, and runs `python -I` with
 direct `import ef_py` before any repository bootstrap. It checks the adjacent private backend DLL against the
 wheel bytes and exercises facade-owned snapshot/branch operations without raw
-engine/GPU bindings. The wheel build frontend selects an available generator and
+engine/GPU bindings. Both hosted wheel lanes also require the standalone
+`binding_lifecycle_probe.py --installed` and `external_candidate_install_probe.py`
+with `python -I -B` from outside the checkout, before installing extra test dependencies.
+The lifecycle probes validate ordinary import identity and deterministic rejection of
+forced reinitialization, including subprocess exit and stderr; the combined source
+selection preserves the original registry/owner consumer cases. Neither source
+artifacts nor mock-only checks replace the installed checks. The wheel build frontend selects an available generator and
 compiler automatically; no Visual Studio version or generator platform is forced
 onto the evolving hosted image. Windows packages the DLL beside the extension;
 Linux retains `lib/` with `$ORIGIN/lib` RPATH. Build-directory overrides,

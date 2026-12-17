@@ -251,6 +251,7 @@ jobs:
         run: >-
           cmake -S . -B build-windows-qualification -A x64
           -DBUILD_TESTING=ON
+          -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON
           "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
           -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 
@@ -261,7 +262,7 @@ jobs:
           ef_kernel_test ef_kernel_json_test
           ef_composition_evidence_test ef_runtime_composition_conformance_test
           ef_runtime_contracts_compile_test ef_runtime_authority_contract_test
-          ef_py ef_test ef_native_system_fault_probe
+          ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe
 
       - name: Run native qualification gates
         run: >-
@@ -288,6 +289,31 @@ jobs:
         run: >-
           python -m pytest -q --confcutdir=tests/architecture
           tests/architecture/composition/test_native_failure_qualification.py
+
+      - name: Verify binding lifecycle and combined registry consumers
+        shell: pwsh
+        env:
+          CMO_BUILD_DIR: build-windows-qualification
+        run: |
+          New-Item -ItemType Directory -Force verification-results | Out-Null
+          python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify unsupported external candidate and retained contracts
+        run: >-
+          python -m pytest -q tests/experiment/test_native_pilot.py
+          tests/experiment/test_runtime_candidate.py tests/experiment/test_external_candidate_capability.py
+          --junitxml=verification-results/external-candidate-contracts.xml
+
+      - name: Upload Windows qualification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-qualification-results
+          path: verification-results
+          if-no-files-found: warn
 
   windows-wheel-qualification:
     name: qualification / Windows production wheel
@@ -392,6 +418,10 @@ jobs:
           '@ | & $python -I -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/experiment/external_candidate_install_probe.py"
           exit $LASTEXITCODE
 
   # Preserve the existing check name as the complete qualification gate: neither
@@ -477,6 +507,7 @@ jobs:
       - name: Configure CMake
         run: |
           cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON \
             -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python"
 
       - name: Check Runtime artifact graph without site dependencies
@@ -500,7 +531,7 @@ jobs:
 
       - name: Build ef_core, ef_py, and C++ tests
         run: |
-          cmake --build build-workshop --target ef_core ef_py ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test -j2
+          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test -j2
 
       - name: Run C++ smoke tests
         run: |
@@ -514,6 +545,13 @@ jobs:
           ./.venv/bin/python -m pytest tests/architecture/composition --ignore=tests/architecture/composition/test_native_failure_qualification.py --ignore=tests/architecture/composition/test_simulation_composition_contract.py -q -m 'not static_check' --junitxml=verification-results/composition-behavior.xml
           ./.venv/bin/python -m pytest tests/runtime/facade/test_runtime_composition_evidence.py -q --junitxml=verification-results/facade-evidence-behavior.xml
           ./.venv/bin/python -m pytest tests/architecture/build_system/test_ctest_lane_labels.py -q -m static_check --junitxml=verification-results/configured-static-checks.xml
+
+      - name: Verify binding lifecycle and combined registry consumers
+        env:
+          CMO_BUILD_DIR: build-workshop
+        run: |
+          ./.venv/bin/python -I -B tests/runtime/bindings/registry_lifecycle_qualification.py --junit verification-results/registry-lifecycle.xml
+          ./.venv/bin/python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
 
       - name: Validate repo environment
         run: |
@@ -586,6 +624,10 @@ jobs:
             'import ef_py; print(ef_py.__file__)')
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
             "${GITHUB_WORKSPACE}/tests/architecture/composition/runtime_owner_consumer.py" "${GITHUB_WORKSPACE}" --wheel "${wheel_path}")
+          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/runtime/bindings/binding_lifecycle_probe.py" --installed)
+          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/experiment/external_candidate_install_probe.py")
           "${wheel_venv}/bin/python" -m pip install \
             -c requirements/constraints-smoke.txt \
             numpy gymnasium
