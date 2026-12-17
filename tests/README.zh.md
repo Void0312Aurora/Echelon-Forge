@@ -145,6 +145,13 @@ Pytest suite manifest 可以列目录、文件，或
 CI smoke 应优先列显式文件或 node ID，而不是目录条目，避免新增测试被意外提升进 CI。
 纯静态检查使用 workflow 的独立选择，不在 smoke 重复登记；混合模块仍保留其行为用例。
 
+维护中的 authoring owner 资格验证使用独立的受影响行为选择
+`tests/smoke/ci_authoring_qualification_suite.json`，在 Linux release 与 Windows native
+qualification 两个平台通过同一个 runner 执行。构建原生扩展后使用
+`--pytest-args -ra -m 'not static_check' --junitxml=authoring-qualification.xml`
+保存逐项结果；两个生产 wheel 作业在 checkout 之外独立验证安装后的 authoring owner，
+源端生成器 manifest 仅作为数据输入。它补充而不替代现有 smoke 及独立 common Kernel 资格作业。
+
 如果某个 smoke 路径在重构中被移动，更新 `tests/smoke/ci_smoke_suite.json`。
 CI smoke 与顶层 smoke 命令应引用这条 suite runner，而不是重复书写其中的单个
 测试文件路径。局部本地检查直接选择 pytest 路径，不另建登记表。

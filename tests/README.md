@@ -170,6 +170,15 @@ after isolated unit execution, to expose process-global state leaks:
 cmo_python tools/runners/run_scenario_contract.py --isolation same-process --spec tests/contracts/unit/comm/task_order_common_core_defaults.json tests/contracts/unit/comm/scenario_loader_common_core_semantics.json tests/contracts/unit/comm/task_order_and_mission_link.json tests/contracts/unit/comm/scenario_loader_mission_semantics.json
 ```
 
+The maintained authoring-owner qualification suite is a separate affected
+behavior selection on both Linux release and Windows native qualification.
+Use the same runner and explicit manifest
+`tests/smoke/ci_authoring_qualification_suite.json` with
+`--pytest-args -ra -m 'not static_check' --junitxml=authoring-qualification.xml`
+after building the native extension. Production-wheel jobs independently
+exercise the installed authoring owners with source manifests as data.
+This supplements the ordinary smoke and standalone common Kernel lanes.
+
 Run the maintained repository smoke suite:
 
 ```bash
