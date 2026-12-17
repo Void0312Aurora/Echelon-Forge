@@ -10,9 +10,30 @@
 
 构建选择由 [CMakeLists.txt](../../../CMakeLists.txt) 和 [pyproject.toml](../../../pyproject.toml) 负责；runtime 注册顺序由共享的 [runtime 注册骨架](bindings_runtime_detail.h) 负责，参见[绑定注册契约](../../../docs/specifications/python/binding_registration_order.md)。
 
+## 模块生命周期
+
+所选 Native 模块（源码或 production 的 `ef_py`，或显式构建的
+`ef_py_diagnostics`）支持在主 CPython 解释器中首次导入，以及正常重复导入同一个缓存模块。
+其 C++ 与 nanobind 状态不支持重复初始化隔离。将模块从 `sys.modules` 移除后强制重新导入不受支持：
+CPython 多阶段初始化的执行 slot 在再次初始化 nanobind 或注册绑定之前，以 `ImportError` 拒绝该操作。
+首次注册失败后也不能在该进程内重试；新的初始化必须使用新的进程。
+
+该约束按已加载的扩展二进制生效，不是跨多个复制库的全进程 registry。子解释器、解释器终止后重新初始化、
+切换构建产物、同一进程同时加载不同绑定变体均不属于受支持的生命周期操作。请在第一次导入前确定构建模式。
+该生命周期契约不覆盖 free-threaded CPython。入口保持固定 nanobind 1.9.2 实现的注册行为和错误映射；更改该版本 pin 时必须重新审查此处。
+
+源码回归测试
+[`test_lazy_binding_resolution.py`](../../../tests/runtime/bindings/test_lazy_binding_resolution.py)
+使用全新的子进程解释器。独立
+[`binding_lifecycle_probe.py`](../../../tests/runtime/bindings/binding_lifecycle_probe.py)
+还验证直接导入已安装 wheel（`--installed`）与显式构建的诊断模块
+（`--repo-build --module ef_py_diagnostics`）。两者均检查真实子进程退出状态及退出期间完整未过滤的 stderr。
+[组合 registry 资格检查](../../../tests/runtime/bindings/registry_lifecycle_qualification.py)
+保留 registry 测试的单进程执行顺序；即使 pytest 成功退出，也将 nanobind 退出诊断视为失败。
+
 ## 允许
 
-- `NB_MODULE` 聚合和 binding 函数。
+- Native 模块初始化、binding 聚合和注册函数。
 - C++ enum、struct、class 的 Python 暴露。
 - Python 参数到 C++ request/result 的轻量转换。
 - DLPack 等绑定层视图适配。
@@ -26,7 +47,7 @@
 
 ## 当前结构
 
-`python_module.cpp` 只保留 `NB_MODULE`、`set_log_level` 和分区 binding 注册调用。各绑定单元按职责维护：
+`python_module.cpp` 管理 CPython 模块入口、`set_log_level` 和分区 binding 注册调用。各绑定单元按职责维护：
 
 - `bindings_core.cpp`
   低层兼容类型、`SimulationKernel` 和历史诊断入口。

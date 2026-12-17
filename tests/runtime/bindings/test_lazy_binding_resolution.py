@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-
-from python.runtime_bootstrap import build_dir, ensure_repo_imports
-
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -24,40 +23,59 @@ class LazyBindingResolutionTests(unittest.TestCase):
     spec.loader.exec_module(module)
     return module
 
+  def _run_binding_probe(self, *options: str) -> None:
+    from python.runtime_bootstrap import build_dir
+
+    env = os.environ.copy()
+    env["CMO_BUILD_DIR"] = build_dir()
+    proc = subprocess.run(
+      [
+        sys.executable, "-I", "-B",
+        str(Path(__file__).with_name("binding_lifecycle_probe.py").resolve()),
+        "--repo-build", *options,
+      ],
+      cwd=REPO_ROOT,
+      env=env,
+      capture_output=True,
+      text=True,
+      timeout=90,
+      check=False,
+    )
+    self.assertEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
+    self.assertEqual(proc.stderr, "", (proc.stdout, proc.stderr))
+
   def test_common_import_prefers_repo_build_ef_py(self) -> None:
-    ensure_repo_imports()
+    self._run_binding_probe("--common", "--normal-only")
 
-    sys.modules.pop("ef_py", None)
-    sys.modules.pop("tools.diagnostics.common", None)
+  def test_forced_native_reimport_is_rejected(self) -> None:
+    self._run_binding_probe()
 
-    common = importlib.import_module("tools.diagnostics.common")
-    ef_py = importlib.import_module("ef_py")
-
-    expected_root = Path(build_dir()).resolve()
-    module_path = Path(str(getattr(ef_py, "__file__", ""))).resolve()
-
-    # NOTE(I57): tools.diagnostics.common resolves ef_py lazily through the
-    # private `_ef_py()` helper in this lineage (no eager module-level `ef_py`
-    # attribute; no production consumer references `common.ef_py`). Assert the
-    # resolution API this lineage actually exposes -- `_ef_py()` must return the
-    # same repo-build ef_py module object -- which preserves the original intent
-    # ("common prefers the repo-build ef_py") without weakening it.
-    self.assertIs(common._ef_py(), ef_py)
-    self.assertTrue(str(module_path).startswith(str(expected_root)))
-    self.assertTrue(hasattr(ef_py, "ConditionalObjectiveProperty"))
-    self.assertTrue(hasattr(ef_py, "WorldBatchRuntime"))
+  def _run_mock_probe(self, name: str) -> None:
+    # Never expose the real extension or a stub to the shared pytest process.
+    # The child has its own complete module and package-attribute cache.
+    before = sys.modules.copy()
+    proc = subprocess.run(
+      [sys.executable, "-I", "-B", str(Path(__file__).resolve()), name],
+      cwd=REPO_ROOT,
+      capture_output=True,
+      text=True,
+      timeout=60,
+      check=False,
+    )
+    self.assertEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
+    self.assertEqual(proc.stderr, "", (proc.stdout, proc.stderr))
+    for module_name in (
+      "ef_py", "gym_envs.scenario_loader.common", "python.scenario.compiler.common",
+      "python.scenario.compiler.reward_metadata", "python.rl.runtime.world_batch.command_chain_cache",
+    ):
+      self.assertIs(sys.modules.get(module_name), before.get(module_name))
 
   def test_objective_common_modules_delay_enum_resolution_until_runtime_use(self) -> None:
+    self._run_mock_probe("_check_objective_common")
+
+  def _check_objective_common(self) -> None:
     class _StubEfPy:
       pass
-
-    ensure_repo_imports()
-
-    for name in (
-      "gym_envs.scenario_loader.common",
-      "python.scenario.compiler.common",
-    ):
-      sys.modules.pop(name, None)
 
     with mock.patch.dict(sys.modules, {"ef_py": _StubEfPy()}):
       loader_common = self._load_module_from_path(
@@ -75,11 +93,11 @@ class LazyBindingResolutionTests(unittest.TestCase):
         compiler_common._OBJECTIVE_PROPERTY_MAP["altitude"]
 
   def test_world_batch_command_chain_cache_delays_binding_resolution_until_snapshot_use(self) -> None:
+    self._run_mock_probe("_check_command_chain")
+
+  def _check_command_chain(self) -> None:
     class _StubEfPy:
       MissionCommand = staticmethod(lambda: SimpleNamespace(command_code=0))
-
-    ensure_repo_imports()
-    sys.modules.pop("python.rl.runtime.world_batch.command_chain_cache", None)
 
     with mock.patch.dict(sys.modules, {"ef_py": _StubEfPy()}):
       command_chain_cache = self._load_module_from_path(
@@ -97,6 +115,9 @@ class LazyBindingResolutionTests(unittest.TestCase):
         command_chain_cache.pilot_report_snapshot(SimpleNamespace(report_type=1))
 
   def test_reward_metadata_delays_objective_shaping_binding_until_conditional_objectives_exist(self) -> None:
+    self._run_mock_probe("_check_reward_metadata")
+
+  def _check_reward_metadata(self) -> None:
     class _StubEfPy:
       class ConditionalObjectiveProperty:
         Unknown = object()
@@ -121,14 +142,6 @@ class LazyBindingResolutionTests(unittest.TestCase):
           target_value=0.0,
         )
 
-    ensure_repo_imports()
-
-    for name in (
-      "python.scenario.compiler.common",
-      "python.scenario.compiler.reward_metadata",
-    ):
-      sys.modules.pop(name, None)
-
     with mock.patch.dict(sys.modules, {"ef_py": _StubEfPy()}):
       reward_metadata = importlib.import_module("python.scenario.compiler.reward_metadata")
 
@@ -142,4 +155,12 @@ class LazyBindingResolutionTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-  unittest.main()
+  sys.path.insert(0, str(REPO_ROOT))
+  if len(sys.argv) == 1:
+    unittest.main()
+  assert "ef_py" not in sys.modules
+  assert len(sys.argv) == 2 and sys.argv[1] in {
+    "_check_objective_common", "_check_command_chain", "_check_reward_metadata",
+  }
+  getattr(LazyBindingResolutionTests(), sys.argv[1])()
+  assert "ef_py" not in sys.modules
