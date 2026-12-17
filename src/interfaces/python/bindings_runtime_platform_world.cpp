@@ -7,6 +7,25 @@
 
 #include "runtime/facade/runtime_facade.h"
 
+namespace {
+
+// Pinned nanobind 1.9.2 does not GC-track an ordinary native value instance.
+// This value is also held as a Python default argument by a bound method.
+// Expose the instance's owned heap-type reference to CPython GC so that
+// removing the module cannot strand the default -> type -> module cycle.
+// The scalar native value owns no Python references other than its type.
+int traverse_value_type(PyObject *self, visitproc visit, void *arg) {
+    Py_VISIT(Py_TYPE(self));
+    return 0;
+}
+
+PyType_Slot value_type_slots[] = {
+    {Py_tp_traverse, reinterpret_cast<void *>(traverse_value_type)},
+    {0, nullptr},
+};
+
+} // namespace
+
 void bind_runtime_platform_world(nb::module_ &m) {
     nb::class_<WorldTerrainAssignment> world_terrain_assignment_class(m, "WorldTerrainAssignment");
     world_terrain_assignment_class.def(nb::init<>());
@@ -26,7 +45,8 @@ void bind_runtime_platform_world(nb::module_ &m) {
         .def_rw("azimuth_deg", &WorldSunAssignment::azimuth_deg)
         .def_rw("elevation_deg", &WorldSunAssignment::elevation_deg);
 
-    nb::class_<WorldGeodeticAnchorAssignment>(m, "WorldGeodeticAnchorAssignment")
+    nb::class_<WorldGeodeticAnchorAssignment>(m, "WorldGeodeticAnchorAssignment",
+                                              nb::type_slots(value_type_slots))
         .def(nb::init<>())
         .def_rw("world_index", &WorldGeodeticAnchorAssignment::world_index)
         .def_rw("latitude_deg", &WorldGeodeticAnchorAssignment::latitude_deg)
