@@ -22,9 +22,9 @@ normal Viz profile now selects its existing fixed display snapshot under
 `examples/viz/assets/scene_geometry/`. Other original resource readers remain
 in migration; this is not a claim of the joint reader cutover.
 
-The preview command and production plotting implementation are retired; the
-unchanged synthetic rendering assertions are source-test-only evidence, while
-the historical geometry assertions are retained independently in source tests.
+The old tools-side preview command, plotting implementation, reader and geometry
+derivation modules have no production entry point. Their unchanged synthetic
+and historical assertions are retained only in source-test evidence.
 Its historical output contracts are:
 
 - `continuous_field_overlay.png` and `continuous_field_metrics.json`;

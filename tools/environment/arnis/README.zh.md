@@ -13,7 +13,7 @@
 两份保留的七项校验清单、原始输入校验与语义断言由 `tests/scenario/` 与 `tests/tools/`
 下的源码测试承担。保留的 field-overlay 原始字节及仅元数据的断言仍接受独立验证。旧 field-acceptance 命令已退役，原有报告核对及拒绝断言由源码测试承担。正常 Viz 已使用 `examples/viz/assets/scene_geometry/` 下的固定展示快照。其他原有资源 reader 尚待迁移，不代表联合迁移门槛已经完成。
 
-预览命令及生产绘图实现已退役；原有合成样例绘图断言由源码测试承接，原有几何验证义务由独立源码测试保留。
+旧 tools 侧预览命令、绘图、reader 和几何推导模块已无生产入口；原有合成样例和历史几何断言仅由独立源码测试保留。
 历史输出契约如下：
 
 - `continuous_field_overlay.png` 与 `continuous_field_metrics.json`；

@@ -135,7 +135,7 @@ def test_scene_geometry_terrain_preserves_endpoints(payload: dict) -> None:
   # east/south samples.
   import numpy as np
 
-  from tools.environment.arnis.visualize import (
+  from tests.tools.frozen_arnis_reader_evidence import (
     _artifact_list,
     _load_json,
     _one_artifact,

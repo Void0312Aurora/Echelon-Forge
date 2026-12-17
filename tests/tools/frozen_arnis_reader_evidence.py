@@ -1,3 +1,5 @@
+"""Independent source-test-only reader assertions for retained fixtures and synthetic negatives."""
+
 from __future__ import annotations
 
 import json

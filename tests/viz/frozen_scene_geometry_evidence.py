@@ -12,8 +12,8 @@ from typing import Any
 
 import numpy as np
 
-from tools.environment.arnis.static_scene import derive_static_scene_geometry
-from tools.environment.arnis.visualize import (
+from tests.tools.frozen_static_geometry_evidence import derive_static_scene_geometry
+from tests.tools.frozen_arnis_reader_evidence import (
     ContinuousBundleVisualizationError,
     _artifact_list,
     _load_json,

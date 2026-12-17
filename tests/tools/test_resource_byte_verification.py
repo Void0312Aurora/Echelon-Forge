@@ -13,7 +13,7 @@ from tests.scenario.frozen_arnis_fixture_evidence import (
     FrozenFixtureVerificationError,
     verify_checksum_manifest,
 )
-from tools.environment.arnis.visualize import (
+from tests.tools.frozen_arnis_reader_evidence import (
     ContinuousBundleVisualizationError,
     _verify_artifact,
 )

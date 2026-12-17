@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tools.environment.arnis.visualize import (
+from tests.tools.frozen_arnis_reader_evidence import (
     ARNIS_CONTINUOUS_EXPORT_STAGE,
     ARNIS_CONTINUOUS_LINEAGE_CONTRACT,
     ARNIS_CONTINUOUS_REPRESENTATION,

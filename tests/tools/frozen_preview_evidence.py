@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from tools.environment.arnis.visualize import (
+from tests.tools.frozen_arnis_reader_evidence import (
     ContinuousBundleVisualizationError,
     _artifact_list,
     _load_json,
@@ -23,7 +23,7 @@ from tools.environment.arnis.visualize import (
     _read_vector_file,
     _validate_lineage,
 )
-from tools.environment.arnis.static_scene import (
+from tests.tools.frozen_static_geometry_evidence import (
     STATIC_SCENE_CONTRACT,
     STATIC_SCENE_RELEASE_STATE,
     StaticSceneDerivationError,
