@@ -1,7 +1,7 @@
 # Retained Arnis fixture diagnostics
 
 The historical Arnis source preparation, live exporter, build lock, patch and
-prepare/export/verify CLI have been retired. The original tracked fixtures and
+prepare/export/verify CLI, and field-overlay source producer have been retired. The original tracked fixtures and
 their independent source-test verification obligations remain unchanged; the
 retired producer is not a supported distribution or regeneration workflow.
 No external source checkout, build directory, cache or installation is removed.
@@ -13,7 +13,9 @@ Historical provenance: Arnis `v3.0.0`, upstream commit
 The former lock and patch remain recoverable from repository history.
 
 The two retained seven-member checksum envelopes, original source pins and
-semantic assertions are verified by source tests under `tests/scenario/`.
+semantic assertions are verified by source tests under `tests/scenario/` and
+`tests/tools/`. The retained field-overlay bytes and their metadata-only assertions
+remain independently checked without invoking a producer.
 The original reader, field diagnostics and visualization have not yet moved
 to their final owners; this producer retirement does not change their contracts
 or imply that those separate migration gates are complete.
