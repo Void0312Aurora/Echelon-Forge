@@ -243,11 +243,33 @@ def test_scene_geometry_rejects_missing_or_changed_snapshot(tmp_path: Path, monk
   with pytest.raises(SceneGeometryError, match="unknown scene geometry snapshot"):
     load_scene_geometry_payload(str(CHICAGO_BUNDLE))
 
-  original = scene_geometry._CHICAGO_SNAPSHOT_PATH.read_bytes()
-  missing = tmp_path / "missing"
-  monkeypatch.setattr(scene_geometry, "_CHICAGO_SNAPSHOT_PATH", missing)
+  relative_path = scene_geometry._CHICAGO_SNAPSHOT_RELATIVE_PATH
+  original = (scene_geometry._SNAPSHOT_OWNER_ROOT / relative_path).read_bytes()
+  missing = tmp_path / relative_path
+  missing.parent.mkdir(parents=True)
+  monkeypatch.setattr(scene_geometry, "_SNAPSHOT_OWNER_ROOT", tmp_path)
   with pytest.raises(SceneGeometryError, match="snapshot unavailable"):
     load_scene_geometry_payload("chicago_river")
   missing.write_bytes(original + b" ")
   with pytest.raises(SceneGeometryError, match="byte identity mismatch"):
+    load_scene_geometry_payload("chicago_river")
+
+
+def test_scene_geometry_rejects_same_byte_snapshot_outside_owner(tmp_path: Path, monkeypatch) -> None:
+  from examples.viz.runtime import scene_geometry
+
+  relative_path = scene_geometry._CHICAGO_SNAPSHOT_RELATIVE_PATH
+  original = (scene_geometry._SNAPSHOT_OWNER_ROOT / relative_path).read_bytes()
+  owner_root = tmp_path / "owner"
+  snapshot = owner_root / relative_path
+  snapshot.parent.mkdir(parents=True)
+  outside = tmp_path / "outside.json"
+  outside.write_bytes(original)
+  try:
+    snapshot.symlink_to(outside)
+  except (OSError, NotImplementedError) as exc:
+    pytest.skip(f"file symlinks unavailable: {exc}")
+
+  monkeypatch.setattr(scene_geometry, "_SNAPSHOT_OWNER_ROOT", owner_root)
+  with pytest.raises(SceneGeometryError, match="snapshot escapes owner root"):
     load_scene_geometry_payload("chicago_river")
