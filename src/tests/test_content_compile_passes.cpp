@@ -1,10 +1,9 @@
 // Focused tests for the T11 slice-3 ContentCompile passes (I55).
 //
-// These pin the declared parse -> validate -> resolve pass boundaries added
-// behind load_unit_definitions_json: the validate pass's unknown-top-level-key
-// diagnostics, the resolve pass's non-mutating pass-through contract, and the
-// orchestrator's byte/behaviour parity (a file with an unrecognized top-level
-// key loads to the same UnitDefinition as one without it).
+// These pin explicit unknown-top-level-key diagnostics and the non-mutating
+// deferred-reference tally independently of normal loading. They also preserve
+// the parser's byte/behavior parity (a file with an unrecognized top-level key
+// loads to the same UnitDefinition as one without it).
 
 #include "components/domains/air/platform/flight_dynamics_tuning.h"
 #include "content/content_compile_passes.h"
