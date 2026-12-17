@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from python.composition.identity import encode_ascii_escaped_python_json_v1_bytes
+from python.composition.identity import encode_ascii_finite_json_bytes
 from python.scenario.normalization import finite_float_or_none
 
 from ._resource_index import _ResourceIndex
@@ -34,7 +34,7 @@ from python.scenario.normalization import (
 )
 
 ENVIRONMENT_SUBSTRATE_GENERATOR_CONTRACT_VERSION = (
-    "environment_substrate.g0_k.generator_catalog.v1"
+    "environment_substrate.generator_catalog.v2"
 )
 
 ENVIRONMENT_GENERATION_KINDS = ("environment_manifest",)
@@ -43,8 +43,8 @@ ENVIRONMENT_GENERATION_KINDS = ("environment_manifest",)
 
 
 def canonical_environment_bytes(value: Any) -> bytes:
-    # Current v1 compatibility; finite v2 is a separate versioned cutover.
-    return encode_ascii_escaped_python_json_v1_bytes(value)
+    """Encode the finite Environment generator v2 profile without coercion."""
+    return encode_ascii_finite_json_bytes(value)
 
 
 @dataclass(frozen=True)
@@ -314,6 +314,13 @@ def validate_environment_generator_request(
                 "contract_version is required",
             )
         )
+    elif request.contract_version != ENVIRONMENT_SUBSTRATE_GENERATOR_CONTRACT_VERSION:
+        failures.append(
+            (
+                "environment_substrate_generator_contract_version_unsupported",
+                "contract_version must select the current finite generator profile",
+            )
+        )
     if request.generation_kind not in ENVIRONMENT_GENERATION_KINDS:
         failures.append(
             (
@@ -486,6 +493,16 @@ def validate_environment_generator_request(
             )
         )
 
+    # Validate all of the normalized seed document, including nested constraints
+    # and the complete evidence projection. Keep preceding owner diagnostics.
+    try:
+        canonical_environment_bytes(request.to_metadata())
+    except (TypeError, ValueError):
+        failures.append((
+            "environment_substrate_generator_nonfinite_request",
+            "generator request must be finite JSON",
+        ))
+
     return _first_failure(failures)
 
 
@@ -497,6 +514,8 @@ def derive_environment_seed(
     catalog_ref: str,
     local_key: str,
 ) -> int:
+    if request.contract_version != ENVIRONMENT_SUBSTRATE_GENERATOR_CONTRACT_VERSION:
+        raise ValueError("environment_substrate_generator_contract_version_unsupported")
     seed_material = {
         "request": request.to_metadata(),
         "stage_id": _normalized_text(stage_id),

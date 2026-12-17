@@ -306,7 +306,12 @@ their closure from a K4 summary.
   Preserve each owner's first/last/equal-coalescing rules, physical constraints,
   false/zero/held values, rich attributes and seals. Two K5 demos do not close
   these separate families. Done includes complete affected suites and actual
-  installed resource/database consumers.
+  installed resource/database consumers. The serialized Environment ingestion
+  candidate binds each manifest-evidence occurrence through common references
+  and tracks existing/projected zone-name conflicts in the common index.
+  Owner source-object ordering and first rejection are retained; nine independent
+  benign serialized controls and the 40 existing Environment tests pass before
+  and after. No new projection entitlement is introduced.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).
@@ -314,6 +319,17 @@ their closure from a K4 summary.
   geometry, manifest, provenance, projection and lock effects, even on finite
   inputs. Retain historical v1 bytes/provenance; no unchanged-version reseal or
   indefinite old producer. Done includes explicit old/new version and fixture facts.
+  The local candidate explicitly emits `environment_substrate.generator_catalog.v2`
+  with unchanged request shape/version 1 and uses the common finite ASCII profile.
+  Old/unknown producer tokens and nested nonfinite request values fail closed;
+  full normalized request/evidence remains seed material. The tracked v1 token
+  had no serialized production population. A synthetic before/after comparison
+  records changed seed, geometry, provenance and identity; the existing static
+  projection stays byte-identical and the generated fixture's unsupported
+  projection remains rejected. The lock comparison carries the synthetic document
+  as test metadata, not as a new supported product path. Seven new version/byte/
+  finite controls pass, with existing Environment cases retained. Independent and
+  installed qualification remain open.
 - [ ] **Policy v1 reader support termination.**
   Resolve known consumers, adapter/alias exports and support documentation in the
   [registry](../../../python/tasking_contracts/common/decision_registry.py) and

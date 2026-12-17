@@ -85,7 +85,10 @@ Resolved InputLock and receipt-file transport remain code-point/finite-Python-JS
 Force's ASCII-escaped profile and direct Runtime v1 ASCII/int64 profile also remain
 distinct. Existing artifact bytes are not re-encoded under v2 by this extraction.
 The finite ASCII profile preserves existing Scenario/Environment escaping and
-rejects nonfinite values; the historical ASCII Python-JSON profile retains its
+rejects nonfinite values. The Environment generator selects that same fixed
+spelling as `environment-json-ascii-finite.v2` through its explicit
+`environment_substrate.generator_catalog.v2` producer version; it does not
+reinterpret v1 request tokens. The historical ASCII Python-JSON profile retains its
 previous number spelling and admission. Content's existing finite code-point
 profile alone adapts Mapping and sorted set containers. `byte_facts.py` provides
 exact raw SHA-256 and optional byte-size comparison without resolving paths,
