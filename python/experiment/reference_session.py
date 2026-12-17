@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Hashable, Mapping, Protocol
 
+from python.composition.declarations import _insert_unique, _lookup
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import SessionSpec
 from python.experiment.contracts import SnapshotRef
@@ -207,11 +208,11 @@ class ReferenceSession:
             raise SessionError("cannot fork from a terminal snapshot")
         pairs = self._action_pairs(intervention, require_all=False)
         child = BranchRef.child(parent, snapshot, intervention=pairs, label=label)
-        if child.digest in self._branches:
+        if not _insert_unique(
+            self._branches, child.digest,
+            _BranchRecord(child, snapshot, {snapshot.digest: node}, [], pairs),
+        ):
             raise SessionError("an identical branch already exists")
-        self._branches[child.digest] = _BranchRecord(
-            child, snapshot, {snapshot.digest: node}, [], pairs
-        )
         return child
 
     def step(
@@ -257,10 +258,12 @@ class ReferenceSession:
         )
 
     def _record(self, branch: BranchRef) -> _BranchRecord:
-        record = self._branches.get(branch.digest) if isinstance(branch, BranchRef) else None
-        if record is None:
+        if not isinstance(branch, BranchRef):
             raise SessionError("unknown branch for this session")
-        return record
+        try:
+            return _lookup(self._branches, branch.digest)
+        except KeyError:
+            raise SessionError("unknown branch for this session") from None
 
     def _action_pairs(
         self, actions: Mapping[str, str], *, require_all: bool

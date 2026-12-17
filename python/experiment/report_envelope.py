@@ -48,6 +48,18 @@ ENVELOPE_SCHEMA_VERSION = "1"
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _git_head(repo_root: str | Path, *, timeout: float | None) -> subprocess.CompletedProcess[str]:
+    """Run the sole best-effort HEAD command; callers own all result policy."""
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def git_revision(repo_root: str | Path | None = None, *, timeout: float = 5.0) -> str | None:
     """Best-effort current git ``HEAD`` hash; ``None`` when unavailable.
 
@@ -58,14 +70,8 @@ def git_revision(repo_root: str | Path | None = None, *, timeout: float = 5.0) -
     """
 
     try:
-        result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=str(repo_root) if repo_root is not None else str(_REPO_ROOT),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        result = _git_head(str(repo_root) if repo_root is not None else str(_REPO_ROOT),
+                           timeout=timeout)
     except Exception:
         return None
     if result.returncode != 0:
