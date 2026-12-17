@@ -289,7 +289,13 @@ their closure from a K4 summary.
   including matched Git revision mechanics. Keep lineage/state transitions,
   kind-specific framing, owner error handling and meaningful independent checks.
   Done requires actual callers and trace/session/report/replay/export regressions,
-  not an alias-to-alias equality test or a new execution registry.
+  not an alias-to-alias equality test or a new execution registry. Runtime
+  candidate publication and lookup now use the same private keyed mechanics
+  as the reference session; the owner state map remains the only mutable branch
+  storage and trace parents use shared binding. Capture/replay and preallocation
+  duplicate checks remain in the existing owner. All 138 source-only
+  branch/session/trace cases (including an independent duplicate preallocation
+  control) pass before and after. Integrated native/installed proof remains open.
 - [ ] **Mechanism / Force / CSG generic index, reference and cycle mechanics.**
   Migrate matching mechanisms in [ports](../../../python/mechanisms/ports.py) and
   [Force packages](../../../python/scenario/force_package.py). Shared selected-edge

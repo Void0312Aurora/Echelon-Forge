@@ -23,6 +23,7 @@ from importlib.util import find_spec
 from types import ModuleType
 from typing import Mapping, Protocol, Sequence
 
+from python.composition.declarations import _insert_unique, _lookup
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import POLICY_INPUT_PROVENANCE_LABELS
 from python.experiment.contracts import SessionSpec
@@ -436,7 +437,7 @@ class RuntimeCandidateSession:
         self._agent_observation_packets: dict[str, dict[str, list[object]]] = {}
         self._agent_observation_digests: dict[str, dict[str, list[str]]] = {}
         if self._agent_observation_ref_backend is not None:
-            self._capture_agent_observation_refs(self._branches[self._baseline.digest])
+            self._capture_agent_observation_refs(_lookup(self._branches, self._baseline.digest))
 
     @property
     def spec(self) -> SessionSpec:
@@ -843,7 +844,7 @@ class RuntimeCandidateSession:
             # with the same label has the same digest and would append to them.
             self._discard_observations(replay.ref.digest)
             raise
-        self._branches[replay.ref.digest] = replay
+        self._register_branch(replay)
         return replay.ref
 
     def _verify_replay_observations(
@@ -893,7 +894,12 @@ class RuntimeCandidateSession:
         except BaseException:
             self._discard_observations(record.ref.digest)
             raise
-        self._branches[record.ref.digest] = record
+        self._register_branch(record)
+
+    def _register_branch(self, record: _BranchState) -> None:
+        """Keep branch state owner-local; publish through shared keyed insertion."""
+        if not _insert_unique(self._branches, record.ref.digest, record):
+            raise RuntimeCandidateError("native backend returned a duplicate branch identity")
 
     def _discard_observations(self, branch_digest: str) -> None:
         self._agent_observation_refs.pop(branch_digest, None)
@@ -1025,8 +1031,11 @@ class RuntimeCandidateSession:
     def _record(self, branch: BranchRef) -> _BranchState:
         if not isinstance(branch, BranchRef):
             raise RuntimeCandidateError("branch must be a RuntimeCandidate branch reference")
-        record = self._branches.get(branch.digest)
-        if record is None or record.ref != branch:
+        try:
+            record = _lookup(self._branches, branch.digest)
+        except KeyError:
+            raise RuntimeCandidateError("unknown branch for this runtime candidate session") from None
+        if record.ref != branch:
             raise RuntimeCandidateError("unknown branch for this runtime candidate session")
         return record
 

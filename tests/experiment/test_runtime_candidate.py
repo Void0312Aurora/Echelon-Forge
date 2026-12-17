@@ -746,3 +746,21 @@ def test_invalid_poststep_packet_does_not_append_partial_evidence() -> None:
 def test_state_only_backend_does_not_claim_observation_replay() -> None:
     assert not _session(CheckpointBackend()).capabilities.can_verify_observation_replay
     assert not _session(AgentRefBranchBackend()).capabilities.can_verify_observation_replay
+
+
+def test_duplicate_branch_owner_key_rejected_before_backend_allocation() -> None:
+    backend = NativeBranchBackend()
+    session = _session(backend)
+    origin = session.head()
+    child = session.fork(
+        session.baseline, origin, intervention={"agent_0": "sample"}, label="duplicate_example", horizon=2,
+    )
+    recorded = session.manifest().to_payload()
+    allocation = dict(backend.branch_cursor)
+    with pytest.raises(RuntimeCandidateError, match="duplicate branch identity"):
+        session.fork(
+            session.baseline, origin, intervention={"agent_0": "sample"}, label="duplicate_example", horizon=2,
+        )
+    assert dict(backend.branch_cursor) == allocation
+    assert session.manifest().to_payload() == recorded
+    assert session.head(child) == origin
