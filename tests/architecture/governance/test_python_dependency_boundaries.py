@@ -368,6 +368,48 @@ def test_dependency_cycle_detection_accepts_python_and_cmake_edges() -> None:
     )) == want
 
 
+def test_dependency_cycle_detection_handles_deep_source_graph() -> None:
+  names = [f"node{ordinal:05}" for ordinal in range(2000)]
+  edges = tuple(
+    DependencyEdge("python", source, target, "example.py", 1)
+    for source, target in zip(names, names[1:])
+  )
+  assert strongly_connected_components(edges) == []
+  # Also require a real long cycle to be reported, rather than treating deep
+  # graphs as unsupported or silently dropping their edges.
+  back = DependencyEdge("python", names[-1], names[0], "example.py", 2)
+  assert strongly_connected_components((*edges, back)) == [names]
+
+
+def test_dependency_cycle_detection_matches_independent_mutual_reachability() -> None:
+  import random
+
+  rng = random.Random(124)
+  nodes = [f"module{i}" for i in range(9)]
+  for _ in range(80):
+    pairs = [(a, b) for a in nodes for b in nodes if rng.random() < 0.18]
+    reach = {node: {node} for node in nodes}
+    for a, b in pairs:
+      reach[a].add(b)
+    # The small independent transitive-closure oracle uses no DFS or SCC
+    # machinery. Mutual reachability is the defining equivalence relation.
+    for k in nodes:
+      for a in nodes:
+        if k in reach[a]:
+          reach[a].update(reach[k])
+    remaining = set(nodes)
+    expected = []
+    while remaining:
+      a = min(remaining)
+      group = {b for b in remaining if b in reach[a] and a in reach[b]}
+      remaining -= group
+      if len(group) > 1:
+        expected.append(sorted(group))
+    edges = [DependencyEdge("python", a, b, "example.py", 1) for a, b in pairs]
+    rng.shuffle(edges)
+    assert strongly_connected_components(edges) == sorted(expected)
+
+
 def test_cmake_target_graph_rejects_a_synthetic_back_edge(tmp_path: Path) -> None:
   cmake = tmp_path / "CMakeLists.txt"
   cmake.write_text(

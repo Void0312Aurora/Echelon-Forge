@@ -197,6 +197,9 @@ package. Conditional compiler search paths, computed names/packages, ambiguous
 rebindings, reflective calls and relative `__import__` calls with explicit
 globals remain outside this syntactic comparison. This is not a substitute
 for runtime import validation.
+Multi-module/file/target SCC detection uses an iterative graph traversal so
+long source-dependency chains are not limited by Python's recursion depth.
+The existing multi-node cycle and deterministic ordering semantics are unchanged.
 
 ### Source-distribution inventory
 
