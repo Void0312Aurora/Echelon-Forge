@@ -1,0 +1,422 @@
+{
+  "frozen_original_count": 14,
+  "manual_crosswalk": [
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_named_spawn_rejects_duplicate_before_world_mutation",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_named_spawn_rejects_duplicate_before_world_mutation",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_native_candidate_and_sibling_export_agent_observation_packets",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_native_candidate_and_sibling_export_agent_observation_packets",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_native_invalid_batch_does_not_apply_earlier_valid_action_or_advance",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_native_invalid_batch_does_not_apply_earlier_valid_action_or_advance",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_native_pilot_can_persist_selected_numeric_exports",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_native_pilot_can_persist_selected_numeric_exports",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_native_pilot_observation_refs_require_explicit_facade_provider",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_native_pilot_observation_refs_require_explicit_facade_provider",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_protocol_binds_actions_entities_evaluator_and_provenance",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_protocol_binds_actions_entities_evaluator_and_provenance",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_real_controls_change_motion_and_scores_with_isolated_verified_replays[191]",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_real_controls_change_motion_and_scores_with_isolated_verified_replays[191]",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_real_controls_change_motion_and_scores_with_isolated_verified_replays[19]",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_real_controls_change_motion_and_scores_with_isolated_verified_replays[19]",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_real_controls_change_motion_and_scores_with_isolated_verified_replays[83]",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_real_controls_change_motion_and_scores_with_isolated_verified_replays[83]",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_native_pilot.py::test_restore_resolves_logical_entity_and_applies_controls_to_imported_aircraft",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/native_pilot_spec.py::test_restore_resolves_logical_entity_and_applies_controls_to_imported_aircraft",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_runtime_candidate.py::test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[191]",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/runtime_candidate_native_spec.py::test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[191]",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_runtime_candidate.py::test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[19]",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/runtime_candidate_native_spec.py::test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[19]",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_runtime_candidate.py::test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[83]",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/runtime_candidate_native_spec.py::test_real_aircraft_session_checkpoint_restore_nested_fork_and_verified_replay[83]",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    },
+    {
+      "prior": "tests/experiment/test_runtime_candidate.py::test_runtime_session_consumes_real_native_kernel_sibling",
+      "prior_outcome": "skipped: module absent",
+      "current_explicit_node": "tests/experiment/runtime_candidate_native_spec.py::test_runtime_session_consumes_real_native_kernel_sibling",
+      "current_outcome": "explicit-only unsupported; prior independent explicit-negative run setup error, not pass",
+      "required_lane_selected": false
+    }
+  ],
+  "required_with_manifest_case_records": [
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values0]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values1]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values2]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values3]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_is_immutable_and_evaluator_is_explicit",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[None]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[True]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[-1]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[18446744073709551616]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[20]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_accepts_an_exact_owner_seed_including_zero[0]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_accepts_an_exact_owner_seed_including_zero[19]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_poisoned_if_owner_reports_different_seed_after_native_step",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_session_records_authoritative_identity_and_manifest",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_identical_backend_inputs_produce_identical_manifest_identity",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_invalid_provenance_before_backend_step",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_incomplete_actions_and_rewards",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_backend_step_identity_drift",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_fails_closed_for_fork_and_restore",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_uses_native_sibling_branch_and_preserves_parent_head",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_records_agent_observation_refs_per_branch_without_inference",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_partial_or_identity_drifting_native_branch_backends",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_terminal_result_rejects_following_step",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_config_digest_rejects_float_profile_values",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_saved_checkpoint_restores_after_parent_termination_and_replays_without_rewriting",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_historical_and_descendant_forks_use_their_own_native_handles",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_restore_rejects_unsaved_foreign_and_wrong_branch_snapshots_without_allocating",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_checkpoint_identity_drift_does_not_publish_a_restore_source",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_divergent_replay_is_discarded_and_saved_checkpoint_remains_usable",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_partial_checkpoint_seam_remains_disabled",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_native_wrapper_reports_only_capabilities_exposed_by_the_native_producer",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[state_digest]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[rng_digest]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[event_cursor]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[terminated]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[1]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[2]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_step_rejects_native_state_changed_outside_the_session",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_failed_observation_capture_poisons_the_branch_instead_of_retrying",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[False]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[True]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_backend_rejection_with_unchanged_native_facts_remains_retryable",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[True]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[False]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_uses_relative_endpoints_for_nonzero_branch_origin",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_packet_mutation_does_not_rewrite_captured_replay_evidence",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_invalid_poststep_packet_does_not_append_partial_evidence",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_state_only_backend_does_not_claim_observation_replay",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_maintained_environment_has_no_external_candidate_and_no_fallback",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_discoverable_but_broken_import_is_not_absence[loader-error]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_discoverable_but_broken_import_is_not_absence[nested-missing-dependency]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_discoverable_but_broken_import_is_not_absence[same-name-initializer-error]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_absent_cli_exits_without_binding_or_output",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_external_specs_are_collected_only_by_explicit_file_selection",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_preserves_nodeid_and_tracks_missing_entries",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_entry_rejects_empty_nodeid_suffix",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_rejects_non_string_entries[None]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_rejects_non_string_entries[7]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_rejects_non_string_entries[invalid_entry2]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_contract_manifest_resolves_repo_relative_entries[specs]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_contract_manifest_resolves_repo_relative_entries[paths]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_empty_suite_is_rejected[load_pytest_suite_manifest-paths]",
+      "outcome": "passed"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_empty_suite_is_rejected[load_contract_suite_manifest-specs]",
+      "outcome": "passed"
+    }
+  ],
+  "required_source_contract_cases": 54,
+  "manifest_cases": 9
+}

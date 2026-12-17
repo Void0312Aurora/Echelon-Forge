@@ -1,0 +1,202 @@
+{
+  "baseline_revision": "c6827d44d48047adddd5c7de2e5900717c18aa5b",
+  "entrypoint_only_revision": "6bde43f03553f7c5a6e13f7fc5662e8b087ff8fb",
+  "repaired_product_revision": "494e44c6d9aeaa050100a5131577174ab00c615e",
+  "submission_revision": "a6a2b6e2d2bd6e39149cbbf24055ffa7454e5908",
+  "baseline": [
+    {
+      "module": "ef_py",
+      "forced": false,
+      "returncode": 0,
+      "stdout": "normal identity: [build-dir]/ef_py.cpython-312-x86_64-linux-gnu.so\n",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "diagnostic_counts": []
+    },
+    {
+      "module": "ef_py",
+      "forced": true,
+      "returncode": 0,
+      "stdout": "normal identity: [build-dir]/ef_py.cpython-312-x86_64-linux-gnu.so\nforced module same: False type same: True\n",
+      "stderr_sha256": "428105e9793cb96101f80ccb6c8c0bf167499550978c620e8ecc1377912032b0",
+      "stderr_bytes": 17345,
+      "diagnostic_counts": [
+        "nanobind: leaked 244 instances!",
+        "nanobind: leaked 256 types!",
+        "nanobind: leaked 5673 functions!"
+      ]
+    },
+    {
+      "module": "ef_py_diagnostics",
+      "forced": false,
+      "returncode": 0,
+      "stdout": "normal identity: [build-dir]/ef_py_diagnostics.cpython-312-x86_64-linux-gnu.so\n",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "diagnostic_counts": []
+    },
+    {
+      "module": "ef_py_diagnostics",
+      "forced": true,
+      "returncode": 0,
+      "stdout": "normal identity: [build-dir]/ef_py_diagnostics.cpython-312-x86_64-linux-gnu.so\nforced module same: False type same: True\n",
+      "stderr_sha256": "79cced0771f56b1779c079277b0dc68988f6e40fb9e05f1a397be89a8085d512",
+      "stderr_bytes": 20397,
+      "diagnostic_counts": [
+        "nanobind: leaked 244 instances!",
+        "nanobind: leaked 256 types!",
+        "nanobind: leaked 5673 functions!"
+      ]
+    },
+    {
+      "combined": true,
+      "returncode": 0,
+      "stderr_sha256": "89562f319ea72ff3d7de24d1866361bbcca8449ae70f717a23cbc6ba014feeed",
+      "diagnostic_counts": [
+        "nanobind: leaked 244 instances!",
+        "nanobind: leaked 256 types!",
+        "nanobind: leaked 5673 functions!"
+      ]
+    }
+  ],
+  "first_revision_failed": [
+    {
+      "gate": "corrected-native-forced",
+      "exit": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "7463205b4d9638b76c0d370155c711e34a01a0763392a24dece2b72f33dd2502",
+      "stderr_bytes": 18143,
+      "diagnostic_counts": [
+        "nanobind: leaked 244 instances!",
+        "nanobind: leaked 256 types!",
+        "nanobind: leaked 5673 functions!"
+      ]
+    },
+    {
+      "gate": "corrected-diag-forced",
+      "exit": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "407382029d11d0997260c63092e32ef70435ccbf0bb5d0d8f3ab5aa07030eca0",
+      "stderr_bytes": 21219,
+      "diagnostic_counts": [
+        "nanobind: leaked 244 instances!",
+        "nanobind: leaked 256 types!",
+        "nanobind: leaked 5673 functions!"
+      ]
+    },
+    {
+      "gate": "corrected-registry",
+      "exit": 1,
+      "stdout_sha256": "05409ecfc969faaeb5caf83410ea83a6053748b234da4aedeee1861e28baf2a4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "diagnostic_counts": [
+        "nanobind: leaked 244 instances!",
+        "nanobind: leaked 256 types!",
+        "nanobind: leaked 5673 functions!"
+      ]
+    }
+  ],
+  "repaired": [
+    {
+      "gate": "final-ef_py-normal",
+      "returncode": 0,
+      "stdout_sha256": "c2fd6d515e4fc474304aa0ac3e52ee92257fea317dad6dbe6c608b2b7db9440f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ef_py-forced",
+      "returncode": 0,
+      "stdout_sha256": "5fd7cf4047917d275c69a38798eeebbcc4bcc6caa1ca27f9797dffcd2887f7e3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ef_py-removal",
+      "returncode": 0,
+      "stdout_sha256": "9ded46381b6fc4893e7c3f10fbe2122f6091449335f9598be409f51101581cf9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ef_py_diagnostics-normal",
+      "returncode": 0,
+      "stdout_sha256": "49268e5b9f4c48836940d9d67546a76add72b29316380e7ed4a515071ff7b06d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ef_py_diagnostics-forced",
+      "returncode": 0,
+      "stdout_sha256": "1ae57de20bb37e4dafccb45b07a757a8466bc4718b10372215e3f343fd4bacac",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ef_py_diagnostics-removal",
+      "returncode": 0,
+      "stdout_sha256": "a262ffd8f72dde5446d2736aca4707fee1d45a82afe9fa04e4eb0b9f19f69343",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-registry",
+      "returncode": 0,
+      "stdout_sha256": "24341ebd05731c81c7fbf6e3e6c67376debfbe011012e3c49db10d4a001a941c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-required-source",
+      "returncode": 0,
+      "stdout_sha256": "dba11f317c84113c20dc1d737c0417e8b393a33e2cfdd68d4bc864084253441d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-adjacent",
+      "returncode": 0,
+      "stdout_sha256": "45b6084d5beac1ea89e733aa80da8dbb2c26b2f62e89aceecc3987f982c6fc44",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-owner-collect",
+      "returncode": 0,
+      "stdout_sha256": "cb0b5e75e0629ab98c88a64fc89d4b54263883ec74b7c3cf67d657e3eeaba4a7",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-optional-collect",
+      "returncode": 0,
+      "stdout_sha256": "19402b4ce5077c5bfa707e1b7e15b6d3bd464788586db35129a62f0207179385",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "contains_nanobind_diagnostic": false
+    }
+  ],
+  "baseline_artifacts": [
+    "e2432ca3563400a7c8cf70ff38be3995741da79b481a3c0c96c9ef556cf92dc0  k4-repair-evidence/baseline-native-artifacts/ef_py.cpython-312-x86_64-linux-gnu.so",
+    "39a8a6675018baab64cd8d6aeb1b9c30f5d9a73ec10f11e8a2b6330f4fd6f01b  k4-repair-evidence/baseline-native-artifacts/ef_py_diagnostics.cpython-312-x86_64-linux-gnu.so"
+  ],
+  "entrypoint_only_artifacts": [
+    "be5a9cbcc461141d13e07f0446e90aa332ca051f16306489cd726ea35af0b08b  k4-build-baseline/ef_py.cpython-312-x86_64-linux-gnu.so",
+    "67f726c09c7779a8812b952c0015ab2ecd509113dc042769b02ecfaa645abb61  k4-build-baseline/ef_py_diagnostics.cpython-312-x86_64-linux-gnu.so"
+  ],
+  "gc_repaired_artifacts": [
+    "3f217e08fd8babd87569750edf8bcad4db4faf95aa539ddbf3023385336f18dc  k4-build-baseline/ef_py.cpython-312-x86_64-linux-gnu.so",
+    "8801347193547bfe079f8a611ab4a2235feb677f3e038febb6928b3170e980e1  k4-build-baseline/ef_py_diagnostics.cpython-312-x86_64-linux-gnu.so"
+  ]
+}
