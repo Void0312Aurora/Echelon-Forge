@@ -115,9 +115,19 @@ The content family registry uses the index with owner callable ordinals. Existin
 backend, Policy and execution-mode registries instead share only the small private
 checked-key operations over their existing live dictionaries. Lazy loading,
 reserved names, owner filtering, factory dispatch and direct per-step calls stay
-with those owners. The reference binder is foundation for the subsequent Runtime,
-Experiment and Scenario migrations; this is not a claim those consumers already
-use it. Policy's bounded historical reader retirement is a separate support cutover.
+with those owners. Mechanism graph qualification uses a structural node/port
+index, consumer slot bindings, explicit composite boundary references and
+owner-selected native stage references. Schema and freshness vocabularies use
+common strict snapshot uniqueness in distinct semantic namespaces. The explicit
+`union_owned_declarations` operation groups internally unique source declarations
+by key, preserving source/ordinal provenance; a group coalesces only after exact
+kind, owner, pin and synchronous owner-payload equivalence checks. The owner
+keeps and compares its own payloads and selects the historically equivalent
+entry from each group. No payload, callback or persisted shadow catalog is
+retained by the common mechanism, and ordinary strict registration still
+rejects duplicates. These are qualification-only authoring paths, not either of the
+normal Experiment/Scenario adoption endpoints. Policy's historical reader is
+a separate support cutover.
 
 ## Dependency ordering
 
@@ -129,8 +139,14 @@ nodes: it is neither an SCC decomposition nor a minimal cycle witness.
 
 Runtime's manifest validator maps these facts to its existing domain diagnostics
 after owner endpoint checks; valid manifest identities and order stay unchanged.
-Selected Mechanism/Force cycle analysis and independent source-audit SCC reporting
-remain distinct operations, not implicit uses of this dependency-order function.
+Mechanism's instantaneous-edge validator uses the selected-edge
+`cycle_witnesses` operation after endpoint binding; each repeated active node
+produces a complete path witness in owner traversal order. The related
+`rooted_cycle_witnesses` operation examines every root-reachable occurrence
+path but stops at a repeated active node. Force's expansion, instances and
+scoped diagnostics remain domain-owned. Neither witness entry is an
+execution order or an SCC decomposition; independent source-audit SCC
+reporting remains its own operation.
 
 ## Independent language conformance
 
