@@ -306,7 +306,12 @@ their closure from a K4 summary.
   Preserve each owner's first/last/equal-coalescing rules, physical constraints,
   false/zero/held values, rich attributes and seals. Two K5 demos do not close
   these separate families. Done includes complete affected suites and actual
-  installed resource/database consumers.
+  installed resource/database consumers. The serialized Environment ingestion
+  candidate binds each manifest-evidence occurrence through common references
+  and tracks existing/projected zone-name conflicts in the common index.
+  Owner source-object ordering and first rejection are retained; nine independent
+  benign serialized controls and the 40 existing Environment tests pass before
+  and after. No new projection entitlement is introduced.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).

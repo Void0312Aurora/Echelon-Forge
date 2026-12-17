@@ -227,6 +227,9 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   immutable preflight 机制。保留各 owner 的 first/last/equal-coalescing、物理约束、
   false/zero/held、rich attributes 与 seal。K5 两示例不替代这些责任族；验收完整受影响
   suite 及实际安装后 resource/database 消费。
+  Serialized Environment ingestion 候选通过共用引用绑定每个 manifest evidence occurrence，
+  以共用 index 记录已有与新增 zone 名称冲突；owner 的 source-object 顺序与首个拒绝保持。
+  九项独立中性序列化控制及 40 项既有 Environment 测试在迁移前后均通过，不新增投影权限。
 - [ ] **Environment finite profile 与 generator 版本切换。**
   在 [generator](../../../python/scenario/environment_substrate/generator.py) 实装既定
   finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、

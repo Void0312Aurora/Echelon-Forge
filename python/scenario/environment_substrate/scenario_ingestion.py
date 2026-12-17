@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from python.scenario.normalization import clone_scenario_value, finite_float_or_none, normalized_text
+from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
 from python.composition.identity import encode_ascii_finite_json_bytes
+from python.composition.references import ExplicitReference, bind_references
 
 from .projection_setup import (
     ENVIRONMENT_SUBSTRATE_PROJECTION_SETUP_CONTRACT_VERSION,
@@ -188,7 +190,7 @@ def _validate_payload(
 
     normalized_zones: list[dict[str, Any]] = []
     source_object_ids: list[str] = []
-    source_manifest_ids: set[str] = set()
+    source_manifest_refs: list[str] = []
     for zone_index, zone in enumerate(zones):
         if not isinstance(zone, dict):
             return _failure(
@@ -231,7 +233,7 @@ def _validate_payload(
                 f"payload {payload_index} zone {zone_index} requires source provenance",
             )
         source_object_ids.append(source_object_id)
-        source_manifest_ids.add(source_manifest_id)
+        source_manifest_refs.append(source_manifest_id)
         normalized_zones.append(normalized)
 
     if tuple(projection_evidence.get("source_object_ids", ())) != tuple(source_object_ids):
@@ -240,17 +242,34 @@ def _validate_payload(
             f"payload {payload_index} projection evidence source IDs do not match zones",
         )
     payload_manifest_id = normalized_text(payload.get("manifest_id"))
-    if not payload_manifest_id or source_manifest_ids != {payload_manifest_id}:
+    # The serialized payload names exactly one manifest. Bind every evidence
+    # occurrence against that declaration only, after the owner's ordered
+    # source-object check and before publishing any merged data.
+    declarations = DeclarationIndex()
+    manifest_key = DeclarationKey("environment.projection_manifest", payload_manifest_id)
+    payload_key = DeclarationKey("environment.projection_payload", str(payload_index))
+    if payload_manifest_id:
+        declarations.register(Declaration(manifest_key, "manifest", payload_manifest_id))
+    declarations.register(Declaration(payload_key, "payload", str(payload_index)))
+    report = bind_references(declarations.snapshot(), (
+        ExplicitReference(
+            payload_key, f"zones[{ordinal}].source_manifest",
+            DeclarationKey(manifest_key.namespace, source_id), "manifest",
+        )
+        for ordinal, source_id in enumerate(source_manifest_refs)
+    ))
+    if not report.valid:
         return _failure(
             "environment_substrate_projection_ingestion_evidence_required",
             f"payload {payload_index} source manifest evidence mismatch",
         )
+    bound_manifest_id = report.bindings.references[0].target.key.local_id
 
     ingestion_evidence = {
         "contract_version": ENVIRONMENT_SUBSTRATE_SCENARIO_INGESTION_CONTRACT_VERSION,
         "payload_contract_version": payload.get("contract_version"),
         "payload_digest_sha256": _canonical_digest(payload),
-        "manifest_id": payload_manifest_id,
+        "manifest_id": bound_manifest_id,
         "profile_id": normalized_text(payload.get("profile_id")),
         "target": "world_zone_definition",
         "zone_count": len(normalized_zones),
@@ -309,11 +328,15 @@ def ingest_projection_setup_payloads_into_scenario(
             "environment.zones must be a list before projection ingestion",
         )
     normalized_existing = list(clone_scenario_value(existing_zones)) if isinstance(existing_zones, list) else []
-    used_names = {
-        normalized_text(zone.get("name"))
-        for zone in normalized_existing
-        if isinstance(zone, dict) and normalized_text(zone.get("name"))
-    }
+    zone_index = DeclarationIndex()
+    for ordinal, zone in enumerate(normalized_existing):
+        if not isinstance(zone, dict) or not normalized_text(zone.get("name")):
+            continue
+        name = normalized_text(zone.get("name"))
+        key = DeclarationKey("environment.ingestion_zone", name)
+        # Existing zone names were coalesced, not independently rejected.
+        if zone_index.find(key) is None:
+            zone_index.register(Declaration(key, "zone", "existing", ordinal))
 
     ingested_zones: list[dict[str, Any]] = []
     ingestion_evidence: list[dict[str, Any]] = []
@@ -322,13 +345,17 @@ def ingest_projection_setup_payloads_into_scenario(
         if isinstance(payload_result, EnvironmentProjectionScenarioIngestionResult):
             return payload_result
         zones, evidence = payload_result
-        for zone in zones:
-            if zone["name"] in used_names:
+        for ordinal, zone in enumerate(zones):
+            try:
+                zone_index.register(Declaration(
+                    DeclarationKey("environment.ingestion_zone", zone["name"]),
+                    "zone", f"payload[{payload_index}]", ordinal,
+                ))
+            except DeclarationError:
                 return _failure(
                     "environment_substrate_projection_ingestion_zone_name_conflict",
                     f"projection zone {zone['name']!r} conflicts with an existing zone",
                 )
-            used_names.add(zone["name"])
         ingested_zones.extend(zones)
         ingestion_evidence.append(evidence)
 
