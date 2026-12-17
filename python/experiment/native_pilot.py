@@ -3,6 +3,9 @@
 No binding imports live here. The caller supplies the existing PilotAction and
 WorldPilotActionAssignment constructors. Action symbols, entity bindings, and
 the evaluator are immutable and committed by the session config digest.
+These source-level contracts do not provide a native-candidate implementation:
+the external ``ef_runtime_candidate_py`` binding is not a maintained build or
+wheel capability.
 """
 
 from __future__ import annotations

@@ -53,6 +53,11 @@ realized scheduler identity 和 RunReceipt/status。experiment 层不重算或�
 
 输入身份已深冻结，并与后续 native 证据分开；场景依赖复用 ScenarioCompiler，并在文件依赖时间戳之外校验已编译语义快照。已实现 topology 与声明 graph 身份分开。evidence join 会保留 host receipt identity、backend system-graph digest、native validator evidence digest 和 durable acknowledgement；native adapter 提供同一绑定时，冲突会 fail closed。新增的 file-bound helper 会先读取 host 发布的 canonical RunReceipt，拒绝非 canonical bytes 后再调用现有 validator，不会合成 receipt。可比性要求绑定的已校验 RunReceipt 和完整 outcome；合成 receipt 契约夹具仍保留；下面的 native receipt-reference 检查点只证明本地发布及重新读取，完整实验执行与生产 wiring 仍待验收。
 
+> **当前支持边界：** 以下检查点记录的是 dark host 搭建层退役前的历史执行，参见
+> [架构概览](../overview.md)。当前受维护的 CMake 构建图及生产 wheel 均不提供
+> `ef_runtime_candidate_py`，不能将其视为当前可运行的 receipt-reference 或训练入口。
+> 保留历史证据及 Receipt / association 契约要求，不得由旧扩展名称推断当前 native 执行支持。
+
 native provenance source 新增可选的 `resolved_input_lock_path`，按 experiment owner
 提供的 JSON 原始字节计算 digest，不重定义其 canonicalization，也不据此准入 scenario。
 文件 ledger 在 admission、finalization 和 receipt 读取时验证可选锁 blob；缺失时拒绝
@@ -79,7 +84,7 @@ HEI checkout 有 RTX 3090 和声明配置所需的 PyTorch CUDA runtime。2026-1
 `air_combat_1v1_f16c_scripted_red_world_batch_smoke_v1` 512-step smoke 配置。这是实际
 Air 训练执行证据，但该运行尚未在现有 native RunReceipt 边界绑定 resolved input-lock
 digest，也尚未重新打开该训练运行的 durable RunReceipt。因此它只能证明执行链可运行，
-不能满足 #239 可比性门槛。dark candidate 仍是独立的 receipt-reference 探针，不能替代
+不能满足 #239 可比性门槛。历史 dark candidate 是独立的 receipt-reference 探针，不能替代
 维护中的训练路径。
 
 同一 HEI 环境也补充了 #239 要求的首轮 repeat/A-B 证据：使用 seed `239` 再次执行同一

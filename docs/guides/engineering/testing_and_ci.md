@@ -127,6 +127,56 @@ Authority case, `runtime_authority_contract_production` (target
 `runtime_authority_contract` retains explicit qualification coverage; it is not
 the production authority adapter or an alternate admission path.
 
+### External native-candidate specifications
+
+The maintained CMake graph and production wheel do not build or supply the
+historical `ef_runtime_candidate_py` extension. Experiment owns the pure
+session/adapter contracts, not an implementation of that native candidate.
+The existing `python.experiment.native_pilot_comparison` CLI is retained as an
+explicitly unsupported external-artifact diagnostic: when the dependency is
+absent it exits nonzero before importing the maintained facade or writing any
+output; an existing dependency that fails to import is not treated as absence.
+A discoverable third-party module is not an approved maintained artifact.
+There is no supported installation command, replacement backend, or implicit
+fallback to `ef_py` for this capability.
+
+The ordinary `test_*.py` owner tests retain their applicable source-level
+contracts. `tests/smoke/ci_smoke_suite.json` selects the retained pure contracts
+(`test_native_pilot.py`, `test_runtime_candidate.py`) and the required
+import/absence, CLI error-path and discovery checks
+(`test_external_candidate_capability.py`). The independent installed-wheel
+consumer is `tests/experiment/external_candidate_install_probe.py`; run it
+from outside this checkout using a clean wheel-installed environment and
+`<wheel-venv-python> -I -B <absolute-path-to-probe>`. It checks package origins,
+true module absence and the CLI error path without loading the native facade.
+No native execution assertion is implied by these source-only passes.
+The independent native specifications retain their original assertions and
+parameterizations in two explicit-only files. They are deliberately *not* named
+`test_*.py`, so default and directory pytest discovery do not select them, and
+no maintained CI suite selects them. The prior paths and new paths are:
+
+| Prior native-dependent nodes | Explicit-only specification |
+| --- | --- |
+| `tests/experiment/test_native_pilot.py` (10) | `tests/experiment/native_pilot_spec.py` |
+| `tests/experiment/test_runtime_candidate.py` (4) | `tests/experiment/runtime_candidate_native_spec.py` |
+
+Each moved node keeps its function name and parameter ID; other nodes remain
+in the original files. Verify collection without supplying a candidate:
+
+```bash
+cmo_python -m pytest --collect-only -q tests/experiment/native_pilot_spec.py tests/experiment/runtime_candidate_native_spec.py
+```
+
+Only if the maintainer separately approves the provenance/scope of an external
+artifact, supply it explicitly on the interpreter's import path together with
+an appropriate selected `ef_py` build, then select those exact files (omit
+`--collect-only`). An explicitly selected missing dependency fails during
+fixture setup; an import error from a discoverable artifact propagates, and
+neither outcome is a native pass. An execution of those specifications belongs
+to that separately reviewed artifact and does not establish maintained
+production support or a new execution backend. Do not use these files as
+required-lane tests or count their non-execution as native qualification.
+
 Actual configured CTest labels are checked by
 `tests/architecture/build_system/test_ctest_lane_labels.py`. Engineering audits
 review the actual workflow, configured inventory, and execution evidence; report

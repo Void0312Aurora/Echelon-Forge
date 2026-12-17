@@ -74,6 +74,12 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
   - Support for the main `train.py` entry point, including CLI, bootstrap, experiment directories, input lock, curriculum, and runtime orchestration.
 - `experiment/`
   - Experiment definition contracts, matrices, resolved input lock, and report envelopes.
+  - Runtime-candidate session/adapter contracts retain explicit owner seams;
+    they do not supply a native execution backend. The historical
+    `ef_runtime_candidate_py` extension is not a maintained build or wheel
+    capability. `native_pilot_comparison` is an explicitly unsupported,
+    external-artifact-only diagnostic, not a maintained runtime entry point.
+    See the [test-selection policy](../docs/guides/engineering/testing_and_ci.md#external-native-candidate-specifications).
 - `testing/`
   - Testing runtime support (`suite_manifest.py`, `naval/csg_s2_acceptance.py`), plus the main contract runner implementation under `contracts/`.
 - `world_model/`
