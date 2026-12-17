@@ -67,11 +67,12 @@ def test_discoverable_but_broken_import_is_not_absence(
     assert MODULE not in sys.modules
 
 
-def test_absent_cli_exits_without_binding_or_output(tmp_path) -> None:
+def _assert_absent_cli(tmp_path, *interpreter_flags: str) -> None:
     output = tmp_path / "not-created" / "report.json"
     result = subprocess.run(
         [
-            sys.executable, "-E", "-s", "-m", "python.experiment.native_pilot_comparison",
+            sys.executable, "-E", "-s", *interpreter_flags,
+            "-m", "python.experiment.native_pilot_comparison",
             "--output", str(output),
         ],
         cwd=REPO_ROOT,
@@ -85,6 +86,30 @@ def test_absent_cli_exits_without_binding_or_output(tmp_path) -> None:
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
     assert not output.parent.exists()
+
+
+def test_absent_cli_exits_without_binding_or_output(tmp_path) -> None:
+    _assert_absent_cli(tmp_path)
+
+
+def test_absent_cli_reports_capability_before_optional_numeric_dependencies(tmp_path) -> None:
+    # Match the dependency-free wheel consumer: -S disables site packages,
+    # and -E/-s prevent caller environment/user-site leakage. The real source
+    # package remains importable via cwd; no candidate or numeric stub is used.
+    environment_check = subprocess.run(
+        [
+            sys.executable, "-E", "-s", "-S", "-c",
+            "from importlib.util import find_spec; "
+            "assert find_spec('numpy') is None; "
+            f"assert find_spec({MODULE!r}) is None",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert environment_check.returncode == 0, environment_check.stderr
+    _assert_absent_cli(tmp_path, "-S")
 
 
 def test_external_specs_are_collected_only_by_explicit_file_selection() -> None:

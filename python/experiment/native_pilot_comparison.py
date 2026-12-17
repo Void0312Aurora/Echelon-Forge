@@ -28,11 +28,6 @@ from python.experiment.runtime_candidate import (
     require_external_native_candidate,
 )
 from python.experiment.runtime_facade_observation import RuntimeFacadeAgentObservationProvider
-from python.experiment.numeric_observation_adapter import (
-    build_numeric_exports,
-    collect_agent_observation_sources_from_packets,
-    write_episode_store,
-)
 from python.experiment.report_envelope import add_report_envelope_arg, apply_report_envelope
 from python.experiment.trace import manifest_from_payload
 from python.experiment.trace_projection import CONSUMERS, SeedSplit, project_manifests
@@ -54,6 +49,15 @@ def compare_seed(
 ) -> dict:
     if type(horizon) is not int or not 1 <= horizon <= 100:
         raise ValueError("comparison horizon must be between 1 and 100")
+    # Numeric exports require optional NumPy. Import only when executing the
+    # explicit diagnostic, after CLI admission; unsupported-capability errors
+    # must remain usable with the base, dependency-free production wheel.
+    from python.experiment.numeric_observation_adapter import (
+        build_numeric_exports,
+        collect_agent_observation_sources_from_packets,
+        write_episode_store,
+    )
+
     native = candidate_py.RuntimeKernelCandidate(0x5254422D50494C54, seed, True, seed)
     if not native.start():
         raise RuntimeCandidateError("native pilot comparison failed to start")
