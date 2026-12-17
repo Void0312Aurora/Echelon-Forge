@@ -1,3 +1,9 @@
+"""Historical source-test oracle for existing frozen and synthetic Arnis assertions.
+
+This is not part of the maintained distribution or a replacement resource API.
+Owner-side native/Ground verification remains a separate migration obligation.
+"""
+
 from __future__ import annotations
 
 import json
@@ -11,24 +17,24 @@ from typing import Any, Iterable
 from python.composition.byte_facts import raw_file_facts, raw_sha256
 from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
 
-from ..catalog import (
+from python.scenario.environment_substrate.catalog import (
     EnvironmentCatalogDescriptor,
     validate_environment_catalog_admission,
     validate_environment_catalog_descriptors,
 )
-from ..components import (
+from python.scenario.environment_substrate.components import (
     EnvironmentComponentDescriptor,
     default_branch_registry,
     default_component_registry,
     default_layer_registry,
 )
-from ..generator import (
+from python.scenario.environment_substrate.generator import (
     EnvironmentGeneratorEvidenceRef,
     EnvironmentGeneratorRequest,
     EnvironmentTileScheme,
     validate_environment_generator_request,
 )
-from ..manifest import (
+from python.scenario.environment_substrate.manifest import (
     EnvironmentBranchMembership,
     EnvironmentComponent,
     EnvironmentGenerationMetadata,
@@ -37,7 +43,7 @@ from ..manifest import (
     EnvironmentObject,
     EnvironmentRegionExtent,
 )
-from ..validation import validate_environment_manifest
+from python.scenario.environment_substrate.validation import validate_environment_manifest
 
 
 ARNIS_CMO_BUNDLE_CONTRACT_VERSION = "arnis_cmo_bundle.v1"

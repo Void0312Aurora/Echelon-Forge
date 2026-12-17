@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from python.scenario.environment_substrate.importers.arnis_bundle import (
+from tests.scenario.frozen_arnis_import_evidence import (
     _ImportFailure,
     _artifact_inventory,
 )

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from python.composition.byte_facts import raw_file_facts
-from python.scenario.environment_substrate import import_arnis_environment_bundle
+from tests.scenario.frozen_arnis_import_evidence import import_arnis_environment_bundle
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FrozenFixtureVerificationError,
     verify_checksum_manifest,
@@ -64,3 +64,16 @@ def test_checksum_verifier_rejects_path_escape(tmp_path: Path) -> None:
     )
     with pytest.raises(FrozenFixtureVerificationError, match="unsafe checksum path"):
         verify_checksum_manifest(tmp_path)
+
+
+def test_historical_importer_is_not_a_production_admission_api() -> None:
+    import importlib
+
+    from python.scenario import environment_substrate
+
+    assert "import_arnis_environment_bundle" not in environment_substrate.__all__
+    assert not hasattr(environment_substrate, "import_arnis_environment_bundle")
+    # An old local __pycache__ directory can appear as an empty namespace.
+    # The retired actual module must not be importable in either a checkout or archive.
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("python.scenario.environment_substrate.importers.arnis_bundle")

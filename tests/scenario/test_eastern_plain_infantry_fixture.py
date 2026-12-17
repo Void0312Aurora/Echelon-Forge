@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from python.scenario.environment_substrate import import_arnis_environment_bundle
+from tests.scenario.frozen_arnis_import_evidence import import_arnis_environment_bundle
 from tests.scenario.frozen_arnis_fixture_evidence import (
     verify_retained_bundle,
     verify_retained_request_expectations,

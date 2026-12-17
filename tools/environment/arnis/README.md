@@ -19,8 +19,9 @@ remain independently checked without invoking a producer.
 The retired field-acceptance command has no production entry point; its existing
 report comparison and rejection assertions remain source-test evidence. The
 normal Viz profile now selects its existing fixed display snapshot under
-`examples/viz/assets/scene_geometry/`. Other original resource readers remain
-in migration; this is not a claim of the joint reader cutover.
+`examples/viz/assets/scene_geometry/`. The historical Python importer is no longer exported or shipped as a production
+reader; its independent source assertions remain. Native/Ground owner
+resource readers remain in migration; this is not a claim of joint reader cutover.
 
 The old tools-side preview command, plotting implementation, reader and geometry
 derivation modules have no production entry point. Their unchanged synthetic
