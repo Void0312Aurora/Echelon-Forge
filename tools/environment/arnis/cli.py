@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import subprocess
 import sys
 from collections import Counter
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Sequence
 
 
@@ -20,6 +19,9 @@ if __package__ in (None, ""):
 else:
     from .bootstrap import ArnisBootstrapError, prepare_arnis
 
+from python.composition.byte_facts import raw_file_facts
+from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
+
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _LOCK_PATH = Path(__file__).resolve().parent / "upstream.lock.json"
@@ -27,11 +29,6 @@ _LOCK_PATH = Path(__file__).resolve().parent / "upstream.lock.json"
 
 class ArnisCliError(RuntimeError):
     pass
-
-
-def _sha256(path: Path) -> tuple[str, int]:
-    data = path.read_bytes()
-    return hashlib.sha256(data).hexdigest(), len(data)
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -79,7 +76,7 @@ def _frozen_request_export_command(
             "request requires source_input, bbox_wgs84, options, and required_actual_sources"
         )
     source_path = _resolve_from_request(request_path, source["path"])
-    actual_sha, actual_size = _sha256(source_path)
+    actual_sha, actual_size = raw_file_facts(source_path)
     if actual_sha != source.get("sha256") or actual_size != source.get("byte_length"):
         raise ArnisCliError("frozen OSM input does not match request checksum or byte length")
     expected_options = {
@@ -121,12 +118,13 @@ def _frozen_request_export_command(
 
 
 def _safe_checksum_path(root: Path, relative_path: str) -> Path:
-    pure = PurePosixPath(relative_path)
-    if pure.is_absolute() or ".." in pure.parts or "\\" in relative_path:
-        raise ArnisCliError(f"unsafe checksum path: {relative_path!r}")
+    try:
+        pure = portable_resource_path(relative_path)
+    except UnsafeResourcePath:
+        raise ArnisCliError(f"unsafe checksum path: {relative_path!r}") from None
     resolved = root.joinpath(*pure.parts).resolve(strict=True)
     root_resolved = root.resolve(strict=True)
-    if resolved != root_resolved and root_resolved not in resolved.parents:
+    if not resolved.is_relative_to(root_resolved):
         raise ArnisCliError(f"checksum path escapes bundle: {relative_path!r}")
     return resolved
 
@@ -145,7 +143,7 @@ def _verify_checksums(bundle_root: Path) -> dict[str, str]:
         if not separator or not _HEX64.fullmatch(digest) or not relative_path:
             raise ArnisCliError(f"invalid checksum line: {line!r}")
         path = _safe_checksum_path(bundle_root, relative_path)
-        actual, _ = _sha256(path)
+        actual, _ = raw_file_facts(path)
         if actual != digest:
             raise ArnisCliError(f"checksum mismatch: {relative_path}")
         if relative_path in verified:

@@ -582,3 +582,16 @@ def test_surface_zone_index_requires_projection_profile() -> None:
     assert result.fail_closed
     assert result.bundle is None
     assert result.rejection_reason == "environment_substrate_derived_projection_profile_required"
+
+
+def test_generator_catalog_reference_keeps_optional_catalog_population_and_sorted_errors() -> None:
+    request = replace(
+        _request(), catalog_refs=("catalog:z-unknown", "catalog:a-unknown"),
+    )
+    # An omitted catalogue inventory has long been an owner metadata-only check.
+    assert validate_environment_generator_request(request).valid
+    result = validate_environment_generator_request(request, default_environment_catalog_descriptors())
+    assert result.rejection_reason == "environment_substrate_catalog_ref_unknown"
+    assert result.errors == (
+        "request references unknown catalogs ['catalog:a-unknown', 'catalog:z-unknown']",
+    )

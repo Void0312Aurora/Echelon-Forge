@@ -93,6 +93,9 @@ previous number spelling and admission. Content's existing finite code-point
 profile alone adapts Mapping and sorted set containers. `byte_facts.py` provides
 exact raw SHA-256 and optional byte-size comparison without resolving paths,
 repairing newlines, inferring profile membership or granting authority.
+The raw file fact operation hashes and counts the same bounded byte stream,
+leaving path confinement, owner diagnostic mapping and pin admission to the
+actual resource readers.
 The independent builtin-only Node oracle reconstructs exact binary64 bits and uses
 `JSON.stringify`; it imports no production JavaScript. Set
 `EF_REQUIRE_NODE_IDENTITY_ORACLE=1` to require that test dependency rather than

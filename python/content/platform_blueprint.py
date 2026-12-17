@@ -7,14 +7,18 @@ UnitDefinition, or admit a new production content path.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
+from python.composition.byte_facts import raw_sha256
+from python.composition.declarations import (
+    Declaration, DeclarationKey, DeclarationUnionConflict, FrozenDeclarations, union_owned_declarations,
+)
 from python.composition.identity import encode_content_finite_json_bytes
 from python.composition.paths import ExistingPathError, lookup_mapping_path, replace_mapping_path
+from python.composition.references import ExplicitReference, bind_references
 from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
 from python.mechanisms.ports import MechanismBindingReference, MechanismGraphError
 
@@ -27,7 +31,7 @@ class PlatformAssemblyError(ValueError):
 
 
 def _json_digest(value: Any) -> str:
-    return hashlib.sha256(encode_content_finite_json_bytes(value)).hexdigest()
+    return raw_sha256(encode_content_finite_json_bytes(value))
 
 
 def _optional_nonnegative_number(value: Any, label: str) -> float | None:
@@ -274,6 +278,51 @@ def _check_override(value: Any, expected: str) -> bool:
     return False
 
 
+def _bind_assembly_module(
+    modules: Mapping[str, ModuleRecord],
+    module_ref: str,
+    consumer: Declaration,
+    *,
+    expected_kind: str | None = None,
+) -> tuple[ModuleRecord | None, str]:
+    """Bind one actual owner mapping occurrence, retaining the owner's phase order.
+
+    The mapping retains its supplied keys and reads only the requested payload.
+    The common binder decides exact target presence and (for blueprint slots)
+    the declared kind. Multi-kind loadout admission remains an owner constraint.
+    """
+    module = modules.get(module_ref)
+    if not isinstance(module_ref, str):
+        # The historical caller did not type-check ModuleSelection fields.
+        # Preserve its owner mapping semantics for malformed, non-wire keys;
+        # never coerce them into common logical string identities.
+        if module is None:
+            return None, "unknown"
+        return module, "kind" if expected_kind is not None and module.kind != expected_kind else ""
+
+    key = DeclarationKey("platform.assembly_module", module_ref)
+    declarations = [consumer]
+    if module is not None:
+        declarations.append(Declaration(
+            key, module.kind if expected_kind is not None else "module", module_ref, 0,
+        ))
+    binding = bind_references(
+        FrozenDeclarations(tuple(declarations)),
+        (ExplicitReference(consumer.key, "module_ref", key, expected_kind or "module"),),
+    )
+    if not binding.valid:
+        code = binding.issues[0].diagnostic.code
+        if code == "kernel.binding.kind_mismatch":
+            return module, "kind"
+        if code == "kernel.binding.missing_reference":
+            return None, "unknown"
+        raise RuntimeError(f"unexpected assembly binding diagnostic: {code}")
+    # Owner storage holds only one actual occurrence, indexed by its returned
+    # common token. No unresolved or partial reference is consumed.
+    assert module is not None and binding.bindings is not None
+    return (module,)[binding.bindings.references[0].target.payload_index], ""
+
+
 def resolve_platform_assembly(
     *,
     assembly_id: str,
@@ -288,7 +337,15 @@ def resolve_platform_assembly(
 
     if not assembly_id.strip():
         raise PlatformAssemblyError("assembly_id is required")
-    expected_slots = dict(blueprint.slots)
+    slot_namespace = "platform.assembly_slot"
+    hardpoint_namespace = "platform.assembly_hardpoint"
+    metadata = FrozenDeclarations((
+        *(Declaration(DeclarationKey(slot_namespace, slot), kind, f"slots[{i}]", i)
+          for i, (slot, kind) in enumerate(blueprint.slots)),
+        *(Declaration(DeclarationKey(hardpoint_namespace, item.hardpoint_id), "hardpoint",
+                      f"hardpoints[{i}]", i)
+          for i, item in enumerate(blueprint.hardpoints)),
+    ))
     selected: dict[str, ModuleRecord] = {}
     errors: list[str] = []
     for index, selection in enumerate(selections):
@@ -296,25 +353,34 @@ def resolve_platform_assembly(
         if selection.slot in selected:
             errors.append(f"platform.duplicate_slot:{path}.slot:{selection.slot}")
             continue
-        expected_kind = expected_slots.get(selection.slot)
-        if expected_kind is None:
+        slot = (metadata.find(DeclarationKey(slot_namespace, selection.slot))
+                if isinstance(selection.slot, str) else None)
+        if slot is None:
             errors.append(f"platform.unknown_slot:{path}.slot:{selection.slot}")
             continue
-        module = modules.get(selection.module_ref)
-        if module is None:
+        expected_kind = slot.kind
+        module, failure = _bind_assembly_module(
+            modules, selection.module_ref, slot, expected_kind=expected_kind,
+        )
+        if failure == "unknown":
             errors.append(f"platform.module_unknown:{path}.module_ref:{selection.module_ref}")
             continue
-        if module.kind != expected_kind:
+        assert module is not None
+        if failure == "kind":
             errors.append(
                 f"platform.module_kind_mismatch:{path}.module_ref:{selection.module_ref}:{module.kind}!={expected_kind}"
             )
             continue
         selected[selection.slot] = module
-    missing_slots = sorted(set(expected_slots) - set(selected))
+    # Required slots count only successfully bound occurrences, unlike a raw
+    # reference list (an invalid first attempt must not claim a slot).
+    missing_slots = sorted(
+        record.key.local_id for record in metadata.records
+        if record.key.namespace == slot_namespace and record.key.local_id not in selected
+    )
     errors.extend(f"platform.required_slot_missing:modules.{slot}" for slot in missing_slots)
-    hardpoints = {item.hardpoint_id: item for item in blueprint.hardpoints}
     selected_loadout: dict[str, tuple[ModuleRecord, int]] = {}
-    if loadout and not hardpoints:
+    if loadout and not blueprint.hardpoints:
         errors.append("platform.loadout_hardpoints_undeclared")
     for index, selection in enumerate(loadout):
         path = f"loadout[{index}]"
@@ -323,18 +389,20 @@ def resolve_platform_assembly(
                 f"platform.duplicate_hardpoint:{path}.hardpoint_id:{selection.hardpoint_id}"
             )
             continue
-        hardpoint = hardpoints.get(selection.hardpoint_id)
-        if hardpoint is None:
+        hardpoint_record = metadata.find(DeclarationKey(hardpoint_namespace, selection.hardpoint_id))
+        if hardpoint_record is None:
             errors.append(
                 f"platform.unknown_hardpoint:{path}.hardpoint_id:{selection.hardpoint_id}"
             )
             continue
-        module = modules.get(selection.module_ref)
-        if module is None:
+        hardpoint = blueprint.hardpoints[hardpoint_record.payload_index]
+        module, failure = _bind_assembly_module(modules, selection.module_ref, hardpoint_record)
+        if failure == "unknown":
             errors.append(
                 f"platform.loadout_module_unknown:{path}.module_ref:{selection.module_ref}"
             )
             continue
+        assert module is not None
         if hardpoint.allowed_kinds and module.kind not in hardpoint.allowed_kinds:
             errors.append(
                 f"platform.loadout_kind_mismatch:{path}.module_ref:{selection.module_ref}:{module.kind}"
@@ -657,6 +725,36 @@ class NativePlatformDefinition:
         object.__setattr__(self, "definition", freeze_json_mapping(self.definition))
 
 
+def _index_modules_by_ref(
+    modules: Mapping[str, ModuleRecord], *, include_conflicting_ref: bool = False,
+) -> dict[str, ModuleRecord]:
+    """Coalesce explicitly equal owner declarations at the serialized reference.
+
+    The existing wire spelling is an opaque owner key, not parsed at '@'.
+    Preserve first-key order and the later equivalent typed record. The
+    common union retains metadata/ordinal facts only.
+    """
+    payloads = tuple(modules.values())
+    sources = []
+    for ordinal, module in enumerate(payloads):
+        ref = f"{module.module_id}@{module.version}"
+        sources.append(FrozenDeclarations((
+            Declaration(DeclarationKey("platform.module_ref", ref), "module", ref, ordinal),
+        )))
+    try:
+        groups = union_owned_declarations(
+            sources,
+            payloads_equivalent=lambda left, right: payloads[left] == payloads[right],
+        )
+    except DeclarationUnionConflict as error:
+        suffix = f":{error.attempted.key.local_id}" if include_conflicting_ref else ""
+        raise PlatformAssemblyError(f"platform.native_module_reference_ambiguous{suffix}") from None
+    return {
+        group[-1].key.local_id: payloads[group[-1].payload_index]
+        for group in groups
+    }
+
+
 def bind_native_platform_definition(
     *,
     plan: ResolvedPlatformSpawnPlan,
@@ -670,9 +768,7 @@ def bind_native_platform_definition(
     first. Equal int/float values with different JSON encodings use the exact
     lowered snapshot, preserving the compatibility converter's digest.
     """
-    indexed = {f"{module.module_id}@{module.version}": module for module in modules.values()}
-    if any(indexed[f"{module.module_id}@{module.version}"] != module for module in modules.values()):
-        raise PlatformAssemblyError("platform.native_module_reference_ambiguous")
+    indexed = _index_modules_by_ref(modules)
     seal = revalidate_resolved_platform_plan(plan, blueprint, indexed)
     digest = validate_legacy_unit_projection(plan, projection, modules=modules)
     snapshot = projection.definition
@@ -745,10 +841,7 @@ def _project_legacy_unit_definition(
     loadout_paths = dict(projection.loadout_paths)
     if set(slots) != {slot for slot, _ in plan.modules}:
         raise PlatformAssemblyError("platform.native_slot_projection_incomplete")
-    by_ref = {f"{m.module_id}@{m.version}": m for m in modules.values()}
-    for module in modules.values():
-        if by_ref[f"{module.module_id}@{module.version}"] != module:
-            raise PlatformAssemblyError("platform.native_module_reference_ambiguous")
+    by_ref = _index_modules_by_ref(modules)
     physical_by_slot = {entry[0]: entry[1:] for entry in plan.module_physical_parameters}
     if len(physical_by_slot) != len(plan.module_physical_parameters) or set(physical_by_slot) != set(slots):
         raise PlatformAssemblyError("platform.native_module_physical_projection_incomplete")

@@ -135,3 +135,32 @@ def test_environment_projection_keeps_actual_first_profile_and_last_component() 
     duplicate_id = replace(original, components=(*original.components, component))
     rejected = validate_environment_manifest(replace(manifest, objects=(duplicate_id, *manifest.objects[1:])))
     assert rejected.rejection_reason == "environment_substrate_duplicate_component"
+
+
+def test_environment_binding_reads_actual_effective_occurrence_and_hides_consumer():
+    from dataclasses import dataclass
+
+    from python.composition.declarations import DeclarationKey
+    from python.scenario.environment_substrate._resource_index import _ResourceIndex
+
+    @dataclass(frozen=True)
+    class Record:
+        id: str
+        label: str
+
+    before = Record("same", "first")
+    after = Record("same", "last")
+    consumer = DeclarationKey("environment.test_document", "doc", "1")
+    for first, expected in ((True, before), (False, after)):
+        index = _ResourceIndex(
+            (before, after), kind="test", id_field="id", first=first, consumer=consumer,
+        )
+        assert tuple(index) == ("same",)
+        assert len(index) == 1
+        assert index.bind("same", slot="refs[0]") is expected
+        assert index.bind("missing", slot="refs[1]") is None
+        assert index.bind("same", slot="refs[2]") is expected
+        assert index.get("doc") is None
+    empty = _ResourceIndex((), kind="test", id_field="id", consumer=consumer)
+    assert not empty
+    assert empty.bind("same", slot="refs[0]") is None

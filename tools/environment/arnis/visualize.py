@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 import numpy as np
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from python.composition.byte_facts import raw_file_facts
+from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
 
 try:
     from .static_scene import (
@@ -66,9 +71,10 @@ def _load_json(path: Path) -> dict[str, Any]:
 def _safe_artifact_path(root: Path, relative_path: Any) -> Path:
     if not isinstance(relative_path, str) or not relative_path.strip():
         raise ContinuousBundleVisualizationError("artifact path must be a non-empty string")
-    pure = PurePosixPath(relative_path)
-    if pure.is_absolute() or ".." in pure.parts or "\\" in relative_path:
-        raise ContinuousBundleVisualizationError(f"unsafe artifact path: {relative_path!r}")
+    try:
+        pure = portable_resource_path(relative_path)
+    except UnsafeResourcePath:
+        raise ContinuousBundleVisualizationError(f"unsafe artifact path: {relative_path!r}") from None
     try:
         resolved = root.joinpath(*pure.parts).resolve(strict=True)
         root_resolved = root.resolve(strict=True)
@@ -76,24 +82,11 @@ def _safe_artifact_path(root: Path, relative_path: Any) -> Path:
         raise ContinuousBundleVisualizationError(
             f"failed to resolve artifact {relative_path!r}: {exc}"
         ) from exc
-    if resolved != root_resolved and root_resolved not in resolved.parents:
+    if not resolved.is_relative_to(root_resolved):
         raise ContinuousBundleVisualizationError(f"artifact path escapes bundle: {relative_path!r}")
     if not resolved.is_file():
         raise ContinuousBundleVisualizationError(f"artifact is not a file: {relative_path!r}")
     return resolved
-
-
-def _sha256(path: Path) -> tuple[str, int]:
-    digest = hashlib.sha256()
-    byte_length = 0
-    try:
-        with path.open("rb") as stream:
-            while chunk := stream.read(1024 * 1024):
-                digest.update(chunk)
-                byte_length += len(chunk)
-    except OSError as exc:
-        raise ContinuousBundleVisualizationError(f"failed to hash {path}: {exc}") from exc
-    return digest.hexdigest(), byte_length
 
 
 def _artifact_list(bundle: dict[str, Any]) -> list[dict[str, Any]]:
@@ -127,7 +120,10 @@ def _one_artifact(
 
 def _verify_artifact(root: Path, artifact: dict[str, Any]) -> Path:
     path = _safe_artifact_path(root, artifact.get("path"))
-    actual_sha, actual_size = _sha256(path)
+    try:
+        actual_sha, actual_size = raw_file_facts(path)
+    except OSError as exc:
+        raise ContinuousBundleVisualizationError(f"failed to hash {path}: {exc}") from exc
     expected_sha = artifact.get("sha256")
     expected_size = artifact.get("byte_length")
     if actual_sha != expected_sha:

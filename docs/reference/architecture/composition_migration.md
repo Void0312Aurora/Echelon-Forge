@@ -317,7 +317,30 @@ their closure from a K4 summary.
   and tracks existing/projected zone-name conflicts in the common index.
   Owner source-object ordering and first rejection are retained; nine independent
   benign serialized controls and the 40 existing Environment tests pass before
-  and after. No new projection entitlement is introduced.
+  and after. No new projection entitlement is introduced. The Content
+  native/legacy bridge's three module-reference coalescing bodies now use one
+  owner projection over the common owned union. Opaque serialized references,
+  later equal typed-record selection and both owner error spellings remain.
+  Five benign module-index and six existing source-only owner controls pass.
+  The assembly resolver now projects slot/hardpoint metadata into the common
+  immutable index, and binds actual module mapping occurrences with the common
+  exact-reference and kind checks. Its owner-specific successful-occurrence
+  coverage and constraint order remain; missing or wrong-kind attempts do not
+  claim slots. The content identity callers share exact raw byte hashing.
+  Neutral owner tests retain both the public identity and private seal, with
+  the complete native/installed qualification and retirement review still open.
+  Existing Environment resource inventory, checksum and preview readers now
+  share the raw file byte facts and portable lexical path facts. Their strict
+  path resolution, regular-file policy, failure mapping and size admission
+  remain owner-specific. No new resource reader population or generator
+  support is introduced; the frozen-reader and generator retirement endpoints
+  remain separately tracked.
+  Generator request catalog admission, realization and manifest/object catalog
+  admission now consume actual common-bound resource occurrences with explicit
+  request/manifest keys. Empty optional inventory, sorted unknown IDs, effective
+  occurrence choice and generator v2 document/seed/projection identities remain
+  unchanged. Evidence labels with no supplied declaration population retain
+  owner-only metadata validation, not a fabricated evidence registry.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).

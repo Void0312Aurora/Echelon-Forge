@@ -16,10 +16,10 @@ Standard library only; no ``ef_py`` import.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
+from python.composition.byte_facts import raw_sha256
 from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
 from python.composition.identity import encode_content_finite_json_bytes
 
@@ -120,7 +120,7 @@ class PlatformCapabilityKeyVocabulary:
     @property
     def identity_digest(self) -> str:
         encoded = encode_content_finite_json_bytes(self.as_dict())
-        return hashlib.sha256(encoded).hexdigest()
+        return raw_sha256(encoded)
 
 
 PLATFORM_CAPABILITY_KEY_VOCABULARY = PlatformCapabilityKeyVocabulary(

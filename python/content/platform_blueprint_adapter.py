@@ -9,9 +9,9 @@ and the existing ``DefaultUnitFactory`` remain authoritative.
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any, Mapping
 
+from python.composition.byte_facts import raw_sha256
 from python.content.capability_bundles.registry import (
     ExpandedCapability,
     ExpandedCapabilityBundle,
@@ -20,6 +20,7 @@ from python.content.capability_bundles.registry import (
     SpawnPlacement,
 )
 from python.content.platform_blueprint import (
+    _index_modules_by_ref,
     LegacyUnitProjection,
     NativePlatformDefinition,
     ModuleRecord,
@@ -97,16 +98,6 @@ def validate_factory_resolved_capability_plan(
     actual_capabilities = tuple(sorted(_capability_identity(capability) for capability in factory_capabilities))
     if actual_capabilities != expected_capabilities:
         raise PlatformAssemblyError("platform.factory_plan_capability_semantics_mismatch")
-
-
-def _module_index(modules: Mapping[str, ModuleRecord]) -> dict[str, ModuleRecord]:
-    indexed: dict[str, ModuleRecord] = {}
-    for module in modules.values():
-        ref = f"{module.module_id}@{module.version}"
-        if ref in indexed and indexed[ref] != module:
-            raise PlatformAssemblyError(f"platform.native_module_reference_ambiguous:{ref}")
-        indexed[ref] = module
-    return indexed
 
 
 def _evidence_refs(
@@ -189,7 +180,7 @@ def to_expanded_typed_platform_request(
     selected_slots = dict(plan.modules)
     if set(selected_slots) != set(expected_slots):
         raise PlatformAssemblyError("platform.native_slot_cardinality_mismatch")
-    indexed_modules = _module_index(modules)
+    indexed_modules = _index_modules_by_ref(modules, include_conflicting_ref=True)
     # Quantity is a native bridge limit until #236, independent of resolver
     # validity. A mutated boolean must not compare equal to integer one.
     for hardpoint, _, quantity in plan.loadout:
@@ -270,11 +261,11 @@ def to_expanded_typed_platform_request(
 
     if projection is not None:
         definition_digest = validate_legacy_unit_projection(plan, projection, modules=modules)
-    request_digest = hashlib.sha256(
+    request_digest = raw_sha256(
         f"{plan.identity_digest}:{definition_digest}:{capability_vocabulary.identity_digest}".encode(
             "utf-8"
         )
-    ).hexdigest()
+    )
     capabilities_tuple = tuple(capabilities)
     bundle_id = f"platform.bundle.{request_digest}"
     plan_id = f"platform.spawn.{request_digest}"

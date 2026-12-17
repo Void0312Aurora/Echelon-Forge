@@ -16,6 +16,7 @@ from python.composition.declarations import (
     DeclarationIndex,
     DeclarationKey,
 )
+from python.composition.references import ExplicitReference, bind_references
 
 _T = TypeVar("_T")
 
@@ -30,9 +31,14 @@ class _ResourceIndex(Mapping[str, _T]):
         kind: str,
         id_field: str,
         first: bool = False,
+        consumer: DeclarationKey | None = None,
     ) -> None:
         self._payloads = tuple(resources)
         self._namespace = f"environment.{kind}"
+        self._kind = kind
+        self._consumer = consumer
+        if consumer is not None and consumer.namespace == self._namespace:
+            raise ValueError("resource consumer and target namespaces must be distinct")
         # This temporary projection selects actual owner ordinals. Replacing
         # an ordinal retains first key insertion order (v1 dict ordering).
         effective: dict[str, int] = {}
@@ -46,6 +52,9 @@ class _ResourceIndex(Mapping[str, _T]):
         for resource_id, ordinal in effective.items():
             key = DeclarationKey(self._namespace, resource_id)
             index.register(Declaration(key, kind, f"{kind}[{ordinal}]", ordinal))
+        self._size = len(effective)
+        if consumer is not None:
+            index.register(Declaration(consumer, "resource_consumer", consumer.local_id))
         self._metadata = index.snapshot()
 
     def __getitem__(self, resource_id: str) -> _T:
@@ -56,11 +65,28 @@ class _ResourceIndex(Mapping[str, _T]):
             raise KeyError(resource_id)
         return self._payloads[record.payload_index]
 
+    def bind(self, resource_id: str, *, slot: str) -> _T | None:
+        """Bind one owner-requested occurrence without exposing partial batches."""
+        if self._consumer is None:
+            raise RuntimeError("resource binding requires an explicit consumer key")
+        report = bind_references(self._metadata, (
+            ExplicitReference(
+                self._consumer, slot, DeclarationKey(self._namespace, resource_id), self._kind,
+            ),
+        ))
+        if not report.valid:
+            if report.issues[0].diagnostic.code == "kernel.binding.missing_reference":
+                return None
+            raise RuntimeError(f"unexpected resource binding diagnostic: {report.issues[0].diagnostic.code}")
+        assert report.bindings is not None
+        return self._payloads[report.bindings.references[0].target.payload_index]
+
     def __iter__(self) -> Iterator[str]:
-        return (row.key.local_id for row in self._metadata.records)
+        return (row.key.local_id for row in self._metadata.records
+                if row.key.namespace == self._namespace)
 
     def __len__(self) -> int:
-        return len(self._metadata.records)
+        return self._size
 
 
 def _ids_are_unique(ids: Iterable[str]) -> bool:

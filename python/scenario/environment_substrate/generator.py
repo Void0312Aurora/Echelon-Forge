@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
+from python.composition.declarations import DeclarationKey
 from python.composition.identity import encode_ascii_finite_json_bytes
 from python.scenario.normalization import finite_float_or_none
 
@@ -397,9 +398,16 @@ def validate_environment_generator_request(
                 "branch_scope must not be empty",
             )
         )
-    catalog_map = _ResourceIndex(catalogs, kind="catalog", id_field="catalog_id")
+    catalog_map = _ResourceIndex(
+        catalogs, kind="catalog", id_field="catalog_id",
+        consumer=DeclarationKey("environment.generator_request", request.request_id, request.request_version),
+    )
     if catalog_map:
-        unknown_catalogs = sorted(set(request.catalog_refs) - set(catalog_map))
+        bound_catalogs = [
+            (catalog_ref, catalog_map.bind(catalog_ref, slot=f"catalog_refs[{ordinal}]"))
+            for ordinal, catalog_ref in enumerate(request.catalog_refs)
+        ]
+        unknown_catalogs = sorted({catalog_ref for catalog_ref, catalog in bound_catalogs if catalog is None})
         if unknown_catalogs:
             failures.append(
                 (
@@ -407,11 +415,7 @@ def validate_environment_generator_request(
                     f"request references unknown catalogs {unknown_catalogs}",
                 )
             )
-        requested_catalogs = [
-            catalog_map[catalog_ref]
-            for catalog_ref in request.catalog_refs
-            if catalog_ref in catalog_map
-        ]
+        requested_catalogs = [catalog for _, catalog in bound_catalogs if catalog is not None]
         out_of_scope = sorted(
             {
                 membership.branch_id
@@ -594,11 +598,16 @@ def build_deterministic_generated_environment_manifest(
     if not request_validation.valid:
         raise ValueError(request_validation.rejection_reason)
 
-    catalog_map = _ResourceIndex(catalog_tuple, kind="catalog", id_field="catalog_id")
+    catalog_map = _ResourceIndex(
+        catalog_tuple, kind="catalog", id_field="catalog_id",
+        consumer=DeclarationKey("environment.generator_request", request.request_id, request.request_version),
+    )
     tile_ids = request.tile_scheme.tile_ids()
     objects: list[EnvironmentObject] = []
     for index, catalog_ref in enumerate(request.catalog_refs):
-        catalog = catalog_map[catalog_ref]
+        catalog = catalog_map.bind(catalog_ref, slot=f"catalog_refs[{index}]")
+        if catalog is None:
+            raise KeyError(catalog_ref)
         tile_id = tile_ids[index % len(tile_ids)]
         local_seed = derive_environment_seed(
             request,
