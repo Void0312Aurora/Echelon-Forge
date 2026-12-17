@@ -40,6 +40,17 @@
     there is no separate architecture registration manifest.
   - See the [Testing & CI Guide](../docs/guides/engineering/testing_and_ci.md)
     for CI lane routing and local test commands.
+- `experiment/`
+  - Experiment owner contracts, explicit adapter seams, and maintained runtime
+    facade tests. The pure contract tests do not depend on the missing optional
+    `ef_runtime_candidate_py` binding, and required source checks and the
+    installed-wheel consumer verify its explicit unsupported absence. Its
+    preserved native specifications in
+    `native_pilot_spec.py` and `runtime_candidate_native_spec.py` are excluded
+    from ordinary pytest discovery and maintained CI; select their exact files
+    only for an independently reviewed external artifact. A selected missing
+    dependency fails explicitly; no skipped specification is credited as a
+    required-lane pass. See the [test-selection policy](../docs/guides/engineering/testing_and_ci.md#external-native-candidate-specifications).
 - `eval/`
   - Maintained evaluation CLI contracts for policy-loading, runtime-entry, and
     domain baseline probes.

@@ -92,6 +92,15 @@ Input identity is deeply immutable and independent of subsequent native evidence
 
 ### Native receipt-reference checkpoint
 
+> **Current support boundary:** The checkpoint below and the old
+> candidate-specific execution in “World identity association” describe historical
+> execution before retirement of the dark host scaffolding (see the
+> [architecture overview](../overview.md)). The maintained CMake graph and
+> production wheel do not supply `ef_runtime_candidate_py`. It is not a
+> runnable maintained receipt-reference or training entry point today. Retain
+> this historical evidence and the receipt/association contract requirements;
+> infer no present native execution from the old extension name.
+
 The native provenance source now accepts an optional `resolved_input_lock_path`.
 It hashes the exact JSON bytes supplied by the experiment owner and does not
 redefine that owner's canonicalization or admit the described scenario. The
@@ -153,7 +162,7 @@ for its full 512-step smoke budget through the existing Python
 but it did not yet bind a resolved input-lock digest at the existing native
 RunReceipt boundary or reopen a durable RunReceipt for that training run.
 Consequently it is execution evidence only; it does not satisfy the #239
-comparability gate. The dark candidate remains a separate receipt-reference
+comparability gate. The historical dark candidate was a separate receipt-reference
 probe and cannot be substituted for the maintained training path.
 
 The same HEI setup also supplied the first repeat/A-B evidence requested by

@@ -1,7 +1,11 @@
-"""Fixed native CPU comparison and replay probe; run with ``python -m``.
+"""Unsupported external native-candidate comparison diagnostic.
 
+The maintained build and wheel do not provide its optional
+``ef_runtime_candidate_py`` dependency. This entry point is retained only for
+explicit diagnostics with a separately supplied and reviewed artifact; import
+success alone confers no supported execution capability or native qualification.
 The script imports bindings only at execution. Outputs retain the existing
-TraceManifest schema and clearly label this as a candidate diagnostic.
+TraceManifest schema and label this as a candidate diagnostic.
 """
 
 from __future__ import annotations
@@ -16,13 +20,14 @@ from python.experiment.native_pilot import (
     RuntimePilotActionBackend,
     SpeedChangeEvaluator,
 )
-from python.experiment.runtime_candidate import RuntimeCandidateError, RuntimeCandidateSession
-from python.experiment.runtime_facade_observation import RuntimeFacadeAgentObservationProvider
-from python.experiment.numeric_observation_adapter import (
-    build_numeric_exports,
-    collect_agent_observation_sources_from_packets,
-    write_episode_store,
+from python.experiment.runtime_candidate import (
+    RuntimeCandidateError,
+    RuntimeCandidateSession,
+    RuntimeCandidateUnavailableError,
+    load_external_native_candidate,
+    require_external_native_candidate,
 )
+from python.experiment.runtime_facade_observation import RuntimeFacadeAgentObservationProvider
 from python.experiment.report_envelope import add_report_envelope_arg, apply_report_envelope
 from python.experiment.trace import manifest_from_payload
 from python.experiment.trace_projection import CONSUMERS, SeedSplit, project_manifests
@@ -44,6 +49,15 @@ def compare_seed(
 ) -> dict:
     if type(horizon) is not int or not 1 <= horizon <= 100:
         raise ValueError("comparison horizon must be between 1 and 100")
+    # Numeric exports require optional NumPy. Import only when executing the
+    # explicit diagnostic, after CLI admission; unsupported-capability errors
+    # must remain usable with the base, dependency-free production wheel.
+    from python.experiment.numeric_observation_adapter import (
+        build_numeric_exports,
+        collect_agent_observation_sources_from_packets,
+        write_episode_store,
+    )
+
     native = candidate_py.RuntimeKernelCandidate(0x5254422D50494C54, seed, True, seed)
     if not native.start():
         raise RuntimeCandidateError("native pilot comparison failed to start")
@@ -269,8 +283,15 @@ def main() -> int:
     )
     add_report_envelope_arg(parser)
     args = parser.parse_args()
+    # Report the unsupported capability before touching even the supported
+    # facade or the requested output. Broken imports are not absence.
+    try:
+        require_external_native_candidate()
+    except RuntimeCandidateUnavailableError as exc:
+        parser.error(str(exc))
     import ef_py
-    import ef_runtime_candidate_py
+
+    candidate_py = load_external_native_candidate()
 
     protocol = {
         "seeds": list(SEEDS),
@@ -286,7 +307,7 @@ def main() -> int:
     runs = [
         compare_seed(
             ef_py,
-            ef_runtime_candidate_py,
+            candidate_py,
             seed,
             numeric_export_root=args.numeric_export_root,
         )

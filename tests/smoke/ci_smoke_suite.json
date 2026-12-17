@@ -2,6 +2,9 @@
   "name": "ci_smoke",
   "paths": [
     "tests/architecture/composition/test_simulation_composition_contract.py",
+    "tests/experiment/test_external_candidate_capability.py",
+    "tests/experiment/test_native_pilot.py",
+    "tests/experiment/test_runtime_candidate.py",
     "tests/smoke/test_rfc_static_admission.py",
     "tests/architecture/governance/test_dto_schema_freshness.py",
     "tests/architecture/governance/test_experiment_matrix_freshness.py",

@@ -1,7 +1,7 @@
 """Runtime-candidate session adapter with an explicit native branch seam.
 
 This module is the bounded native runtime adapter. It owns no runtime state and
-imports no runtime, gym, or binding package. A backend owns
+imports no runtime, gym, or binding package at module import. A backend owns
 the authoritative world and supplies identity facts before and after each
 step; this adapter only validates those facts and projects them into the
 experiment-layer contracts.
@@ -18,6 +18,9 @@ The route is deliberately narrower than :class:`ReferenceSession`:
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from importlib import import_module
+from importlib.util import find_spec
+from types import ModuleType
 from typing import Mapping, Protocol, Sequence
 
 from python.experiment.contracts import BranchRef
@@ -38,6 +41,35 @@ _CapturedAgentObservations = tuple[
 
 class RuntimeCandidateError(RuntimeError):
     """Raised when a candidate operation or backend result is inadmissible."""
+
+
+class RuntimeCandidateUnavailableError(RuntimeCandidateError):
+    """The unsupported external native-candidate module is not discoverable."""
+
+
+_EXTERNAL_NATIVE_CANDIDATE_MODULE = "ef_runtime_candidate_py"
+
+
+def require_external_native_candidate() -> None:
+    """Preflight explicit diagnostic/specification use, not supported admission.
+
+    The maintained build and wheel do not provide this optional module. Its
+    presence on a caller's import path does not establish provenance, support,
+    or native qualification. Distinguish a missing module from import failures
+    of an existing module; the latter must propagate from the actual import.
+    """
+    if find_spec(_EXTERNAL_NATIVE_CANDIDATE_MODULE) is None:
+        raise RuntimeCandidateUnavailableError(
+            f"{_EXTERNAL_NATIVE_CANDIDATE_MODULE} is unavailable: "
+            "the maintained build and wheel do not provide this unsupported "
+            "external native-candidate capability"
+        )
+
+
+def load_external_native_candidate() -> ModuleType:
+    """Explicitly import an external diagnostic dependency; never substitute ef_py."""
+    require_external_native_candidate()
+    return import_module(_EXTERNAL_NATIVE_CANDIDATE_MODULE)
 
 
 @dataclass(frozen=True)
@@ -137,13 +169,14 @@ class RuntimeAgentObservationPacketBackend(Protocol):
 
 
 class RuntimeKernelCandidateBackend:
-    """Maintained Python adapter for the bound native kernel candidate.
+    """Contract adapter for an explicitly supplied candidate-shaped backend.
 
-    The object passed to this adapter is the
-    ``ef_runtime_candidate_py.RuntimeKernelCandidate``
-    binding. State identity, RNG position, event ordering, and sibling storage
-    all remain native; this class only hashes action envelopes and projects the
-    returned native facts into the experiment contracts.
+    State identity, RNG position, event ordering, and sibling storage remain
+    with the supplied owner. This class only hashes action envelopes and
+    projects returned facts into the experiment contracts. The historical
+    ``ef_runtime_candidate_py.RuntimeKernelCandidate`` binding is not built or
+    shipped by this checkout. Source-level contract tests of this adapter do
+    not qualify that unsupported external native capability.
     """
 
     def __init__(self, native_candidate: object, agent_ids: tuple[str, ...]) -> None:
@@ -1026,6 +1059,7 @@ __all__ = [
     "RuntimeKernelCandidateBackend",
     "RuntimeCandidateCapabilities",
     "RuntimeCandidateError",
+    "RuntimeCandidateUnavailableError",
     "RuntimeNativeBranchAdmission",
     "RuntimeNativeBranchBackend",
     "RuntimeNativeCheckpointBackend",
@@ -1033,5 +1067,7 @@ __all__ = [
     "RuntimeCandidateSession",
     "RuntimeSnapshotFacts",
     "RuntimeStepResult",
+    "load_external_native_candidate",
+    "require_external_native_candidate",
     "runtime_config_digest",
 ]
