@@ -431,10 +431,19 @@ their closure from a K4 summary.
   a successful wheel is not source-distribution closure. A baseline inventory
   found 31 tracked documentation records absent from the source archive; two
   packaged research configurations contain an exact reference to one absent
-  historical record. The maintainer directed that this remain an open
-  distribution disposition until the resource owner clarifies the support and
-  redistribution contract. No records or configuration have been removed or
-  newly admitted on the basis of this observation. No numerical deletion quota.
+  historical record. The maintained release policy, resource installation rules,
+  documentation, and source versus installed qualification were checked; no
+  explicit installed-use commitment was identified for these two files. The
+  maintainer's disposition is therefore repository-only research configuration:
+  the exact two paths excluded by both CMake install and `sdist.exclude` are
+  retained unchanged in the source repository, including their historical
+  reference; the historical record remains in the repository and outside both
+  distributions. Source-level authoring and freshness checks still apply.
+  Matrix registration metadata is not a promise that every generated output
+  is an installed resource. No other supported resource is excluded, and the
+  31 documentation omissions remain separately inventoried, not accepted by
+  this disposition. Actual wheel and sdist inventories must verify this scope.
+  No numerical deletion quota.
 - [ ] **Integrated regression, costs and migration acceptance — K7.**
   Review the final implementation revision, both static/shared native hosts,
   fresh standalone core/JSON consumers, both normal K5 endpoints, independent
