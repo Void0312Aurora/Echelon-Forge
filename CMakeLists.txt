@@ -438,6 +438,7 @@ interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFAC
 includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INCLUDE_DIRECTORIES>,|>
 interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFACE_INCLUDE_DIRECTORIES>,|>
 sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,SOURCES>,|>
+definitions=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,COMPILE_DEFINITIONS>,|>
 composition_contract_type=$<TARGET_PROPERTY:ef_runtime_composition_contracts,TYPE>
 composition_contract_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,LINK_LIBRARIES>,|>
 composition_contract_interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,INTERFACE_LINK_LIBRARIES>,|>
@@ -925,6 +926,41 @@ add_executable(ef_runtime_contracts_compile_test
     src/tests/test_runtime_identity_contracts.cpp
 )
 
+# Retained historical plan vectors use a separately compiled qualification
+# archive. The compile definition is private, and no production target links it.
+add_library(ef_runtime_authority_qualification_contracts STATIC
+    src/runtime/contracts/authority/runtime_authority_contract.cpp
+)
+target_include_directories(ef_runtime_authority_qualification_contracts PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_compile_features(ef_runtime_authority_qualification_contracts PUBLIC cxx_std_20)
+target_compile_definitions(ef_runtime_authority_qualification_contracts PRIVATE
+    EF_RUNTIME_AUTHORITY_QUALIFICATION
+)
+target_link_libraries(ef_runtime_authority_qualification_contracts PRIVATE
+    EchelonForge::kernel
+    EchelonForge::kernel_json
+    ef_runtime_composition_contracts
+    nlohmann_json::nlohmann_json
+)
+
+add_executable(ef_runtime_authority_production_test
+    src/tests/test_main.cpp
+    src/tests/test_runtime_authority_production.cpp
+)
+target_link_libraries(ef_runtime_authority_production_test PRIVATE
+    ef_runtime_authority_contracts
+    doctest::doctest
+    nlohmann_json::nlohmann_json
+)
+target_include_directories(ef_runtime_authority_production_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_compile_definitions(ef_runtime_authority_production_test PRIVATE
+    EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
 add_executable(ef_runtime_authority_contract_test
     src/tests/test_main.cpp
     src/tests/test_runtime_authority_contract.cpp
@@ -932,7 +968,7 @@ add_executable(ef_runtime_authority_contract_test
     src/tests/test_runtime_composition_validation.cpp
 )
 target_link_libraries(ef_runtime_authority_contract_test PRIVATE
-    ef_runtime_authority_contracts
+    ef_runtime_authority_qualification_contracts
     EchelonForge::kernel
     doctest::doctest
     nlohmann_json::nlohmann_json
@@ -943,6 +979,7 @@ target_include_directories(ef_runtime_authority_contract_test PRIVATE
 target_compile_definitions(ef_runtime_authority_contract_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
+add_dependencies(ef_runtime_authority_contract_test ef_runtime_authority_production_test)
 
 target_link_libraries(ef_runtime_contracts_compile_test PRIVATE
     ef_runtime_contracts
@@ -1277,6 +1314,7 @@ add_test(NAME backend_provider_migration COMMAND ef_backend_provider_migration_t
 add_test(NAME composition_evidence COMMAND ef_composition_evidence_test)
 add_test(NAME runtime_contracts_compile COMMAND ef_runtime_contracts_compile_test)
 add_test(NAME runtime_authority_contract COMMAND ef_runtime_authority_contract_test)
+add_test(NAME runtime_authority_contract_production COMMAND ef_runtime_authority_production_test)
 add_test(
     NAME runtime_authority_boundary
     COMMAND ${CMAKE_COMMAND}
@@ -1328,6 +1366,7 @@ set_tests_properties(
 set_tests_properties(
     runtime_contracts_compile
     runtime_authority_contract
+    runtime_authority_contract_production
     PROPERTIES LABELS "fast;native"
 )
 set_tests_properties(
@@ -1383,6 +1422,8 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_environment_terrain_point_test
     ef_runtime_contracts_compile_test
     ef_runtime_authority_contract_test
+    ef_runtime_authority_production_test
+    ef_runtime_authority_qualification_contracts
     ef_composition_lifecycle_test
     ef_backend_provider_migration_test
     ef_composition_evidence_test
