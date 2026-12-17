@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from tools.architecture.source_distribution_inventory import compare_source_distribution, main
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "core.autocrlf", "false"], check=True)
+    (root / "README.md").write_bytes(b"unit example\n")
+    (root / "sample.txt").write_bytes(b"archived sample\n")
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "sample",
+        ],
+        check=True,
+    )
+    return root
+
+
+def _archive(path: Path, members: list[tuple[str, bytes, int]]) -> Path:
+    with tarfile.open(path, "w:gz") as source:
+        for name, content, mode in members:
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.mode = mode
+            source.addfile(info, io.BytesIO(content))
+    return path
+
+
+def test_matches_git_objects_not_working_tree(checkout: Path, tmp_path: Path) -> None:
+    archive = _archive(
+        tmp_path / "sample.tar.gz",
+        [
+            ("sample-1/README.md", b"unit example\n", 0o644),
+            ("sample-1/sample.txt", b"archived sample\n", 0o644),
+            ("sample-1/PKG-INFO", b"metadata\n", 0o644),
+        ],
+    )
+    # Source identity is pinned even if the caller has unrelated local edits.
+    (checkout / "README.md").write_bytes(b"changed local worktree\n")
+    report = compare_source_distribution(checkout, archive)
+    assert report["included_tracked_count"] == 2
+    assert report["missing_tracked"] == []
+    assert report["additional_archive_files"] == ["PKG-INFO"]
+    assert report["changed_tracked_bytes"] == []
+    assert report["changed_executable_mode"] == []
+    assert report["archive_sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+def test_omission_change_and_mode_are_distinct(checkout: Path, tmp_path: Path) -> None:
+    archive = _archive(
+        tmp_path / "sample.tar.gz",
+        [("sample-1/README.md", b"different\n", 0o755), ("sample-1/extra.txt", b"extra\n", 0o644)],
+    )
+    report = compare_source_distribution(checkout, archive)
+    assert report["missing_tracked"] == ["sample.txt"]
+    assert report["additional_archive_files"] == ["extra.txt"]
+    assert report["changed_tracked_bytes"] == ["README.md"]
+    assert report["changed_executable_mode"] == ["README.md"]
+
+
+def test_omission_not_reported_as_complete(
+    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    archive = _archive(
+        tmp_path / "sample.tar.gz",
+        [("sample-1/README.md", b"unit example\n", 0o644)],
+    )
+    monkeypatch.setattr(sys, "argv", ["inventory", str(archive), "--root", str(checkout)])
+    assert main() == 1
+    assert json.loads(capsys.readouterr().out)["missing_tracked"] == ["sample.txt"]
+
+
+@pytest.mark.parametrize(
+    ("names", "reason"),
+    [
+        (["sample-1/../outside"], "invalid archive path"),
+        (["/sample-1/file"], "invalid archive path"),
+        (["sample-1/file", "sample-1/file"], "duplicate archive member"),
+        (["sample-1/file", "sample-2/file"], "multiple top-level directories"),
+        (["sample-1/file", "sample-1/file/nested"], "file used as directory"),
+        (["sample-1/file/nested", "sample-1/file"], "file used as directory"),
+        (["sample-1"], "unsupported archive member"),
+        ([], "contains no regular files"),
+    ],
+)
+def test_invalid_archive_is_not_an_inventory(
+    checkout: Path, tmp_path: Path, names: list[str], reason: str
+) -> None:
+    archive = _archive(tmp_path / "sample.tar.gz", [(name, b"sample", 0o644) for name in names])
+    with pytest.raises(ValueError, match=reason):
+        compare_source_distribution(checkout, archive)
+
+
+def test_nonregular_member_is_not_treated_as_bytes(checkout: Path, tmp_path: Path) -> None:
+    archive = tmp_path / "sample.tar.gz"
+    with tarfile.open(archive, "w:gz") as source:
+        info = tarfile.TarInfo("sample-1/link")
+        info.type = tarfile.SYMTYPE
+        info.linkname = "README.md"
+        source.addfile(info)
+    with pytest.raises(ValueError, match="unsupported archive member"):
+        compare_source_distribution(checkout, archive)
