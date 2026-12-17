@@ -1,0 +1,1598 @@
+{
+  "first_submission": "a6a2b6e2d2bd6e39149cbbf24055ffa7454e5908",
+  "correction": "fd6490b5c9d774c42a07a861e1d2fd61ac0f52fd",
+  "revised_submission": "369e729164063d108808f4d82f109618fb789bad",
+  "first_wheel_sha256": "8ab8a4185bdc63d36847b9006464f245a60fa42d9e9f4d41f3ed3c2d4e7b6879",
+  "first_wheel_failure_reason": "CLI eagerly imports numpy-dependent optional numeric adapter before classifying missing module; NumPy intentionally absent from clean install",
+  "cancel_requested_run": 49942704065,
+  "gates": [
+    {
+      "gate": "final-wheel-direct",
+      "exit": 0,
+      "stdout_sha256": "d0236266c573730bf2597e8c82bffdba94ef21ec4f8502bfb15182ed8fc938ed",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-wheel-owner",
+      "exit": 0,
+      "stdout_sha256": "15d4baa3354665862c10d065fac2e67bf0ee8ccadc6b97074709384c8bdfce64",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-wheel-normal",
+      "exit": 0,
+      "stdout_sha256": "d129c60a4b98d7691eb3733727cb8d6cece3d4d40912a63dbd5ee174827b8eab",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-wheel-forced",
+      "exit": 0,
+      "stdout_sha256": "ca92736b53f1abbff137bdee1503fd6d469ad838f1be9acc45f2292bfbc19586",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-wheel-removal",
+      "exit": 0,
+      "stdout_sha256": "a62b2f783cc8d77d29d9d5b19028beda9af917409bc8660e53466cfdf855b8da",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-wheel-optional",
+      "exit": 1,
+      "stdout_sha256": "cbe151b1199bef63fe333bd0294a2ee34b9ad3acf84453abf57e6709cab809c8",
+      "stderr_sha256": "d454c0f0516379d861d165e0b80438051549d56962d3ad0435bb0911d96e1cca",
+      "stderr_bytes": 1037,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-native-handoff",
+      "exit": 0,
+      "stdout_sha256": "4870e2d3c9ed0dd512874c16fc180510c377d4fc50c9c691e9a20dfe2aaa7b6d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ctest-qualification",
+      "exit": 0,
+      "stdout_sha256": "ee714aefab9691e4a8918989587e84129f9744eab3a42a9fbdde7e8447678754",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ctest-release",
+      "exit": 0,
+      "stdout_sha256": "d2ef48ef132586830cd77118eea7c997193f83dac68f114fddff2bf1c7785a05",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ctest-aggregate",
+      "exit": 0,
+      "stdout_sha256": "3ecde1ee980571a714473aedb4ff3af3805a047a80252b5c0ae8c653ca4d663e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-ctest-authority",
+      "exit": 0,
+      "stdout_sha256": "a2e4c8b9868194e249ca695d7293b80eb1723f2a7309300a578d9d806517ecbb",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-composition-architecture",
+      "exit": 0,
+      "stdout_sha256": "ec032ee85494dc9845a1aa52f08f115b56fe5cf954e62cbe07800eb453cb7a9e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-facade-evidence",
+      "exit": 0,
+      "stdout_sha256": "fbb7371554dfcc56f4ca12546d6416652249348a99b42f430d4c97d0e2117269",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-configured-static",
+      "exit": 0,
+      "stdout_sha256": "d0e14f786404c340f3b1af633446883a050d8e9f376291e5431f8581243baff3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-smoke-behavior",
+      "exit": 0,
+      "stdout_sha256": "81f9c65a368320b86ae1d4cac7b1c05f4c0ca038ed6b6109ccfc2ee19ca6f2e3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "final-contract-smoke",
+      "exit": 0,
+      "stdout_sha256": "745179576ccedf8a3427e77de3a992d45ac7038f8ba5972940377a66bd18642b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "repaired-source-required",
+      "exit": 0,
+      "stdout_sha256": "17b0cc98c9324ac8ce2f9c13ebcde985df2aded321cbb30a70b76850282c854c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    },
+    {
+      "gate": "repaired-registry",
+      "exit": 0,
+      "stdout_sha256": "d2ab5ac85a949cf36d1b154bf5eb7a6eac8f8b84ddef6f1ad6af60c710b43ec2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "nanobind_diagnostic": false
+    }
+  ],
+  "new_required_and_manifest_cases": [
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values0]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values1]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values2]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_rejects_noncanonical_or_out_of_range_controls[values3]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_native_pilot",
+      "name": "test_flight_catalog_is_immutable_and_evaluator_is_explicit",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[None]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[True]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[-1]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[18446744073709551616]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_rejects_missing_invalid_or_mismatched_owner_seed[20]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_accepts_an_exact_owner_seed_including_zero[0]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_accepts_an_exact_owner_seed_including_zero[19]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_poisoned_if_owner_reports_different_seed_after_native_step",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_session_records_authoritative_identity_and_manifest",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_identical_backend_inputs_produce_identical_manifest_identity",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_invalid_provenance_before_backend_step",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_incomplete_actions_and_rewards",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_backend_step_identity_drift",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_fails_closed_for_fork_and_restore",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_uses_native_sibling_branch_and_preserves_parent_head",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_records_agent_observation_refs_per_branch_without_inference",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_candidate_rejects_partial_or_identity_drifting_native_branch_backends",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_terminal_result_rejects_following_step",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_config_digest_rejects_float_profile_values",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_saved_checkpoint_restores_after_parent_termination_and_replays_without_rewriting",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_historical_and_descendant_forks_use_their_own_native_handles",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_restore_rejects_unsaved_foreign_and_wrong_branch_snapshots_without_allocating",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_checkpoint_identity_drift_does_not_publish_a_restore_source",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_divergent_replay_is_discarded_and_saved_checkpoint_remains_usable",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_partial_checkpoint_seam_remains_disabled",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_native_wrapper_reports_only_capabilities_exposed_by_the_native_producer",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[state_digest]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[rng_digest]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[event_cursor]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_drift_in_every_native_snapshot_component[terminated]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[1]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_session_enforces_horizon_before_calling_an_unbounded_backend[2]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_step_rejects_native_state_changed_outside_the_session",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_failed_observation_capture_poisons_the_branch_instead_of_retrying",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[False]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_backend_failure_after_step_blocks_retry_checkpoint_and_fork[True]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_backend_rejection_with_unchanged_native_facts_remains_retryable",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[True]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_rejects_observation_only_drift_and_can_retry_same_label[False]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_replay_uses_relative_endpoints_for_nonzero_branch_origin",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_packet_mutation_does_not_rewrite_captured_replay_evidence",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_invalid_poststep_packet_does_not_append_partial_evidence",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_runtime_candidate",
+      "name": "test_state_only_backend_does_not_claim_observation_replay",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_maintained_environment_has_no_external_candidate_and_no_fallback",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_discoverable_but_broken_import_is_not_absence[loader-error]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_discoverable_but_broken_import_is_not_absence[nested-missing-dependency]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_discoverable_but_broken_import_is_not_absence[same-name-initializer-error]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_absent_cli_exits_without_binding_or_output",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_absent_cli_reports_capability_before_optional_numeric_dependencies",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.experiment.test_external_candidate_capability",
+      "name": "test_external_specs_are_collected_only_by_explicit_file_selection",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_preserves_nodeid_and_tracks_missing_entries",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_entry_rejects_empty_nodeid_suffix",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_rejects_non_string_entries[None]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_rejects_non_string_entries[7]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_pytest_manifest_rejects_non_string_entries[invalid_entry2]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_contract_manifest_resolves_repo_relative_entries[specs]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_contract_manifest_resolves_repo_relative_entries[paths]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_empty_suite_is_rejected[load_pytest_suite_manifest-paths]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runners.test_suite_manifest",
+      "name": "test_empty_suite_is_rejected[load_contract_suite_manifest-specs]",
+      "outcome": "pass"
+    }
+  ],
+  "new_registry_cases": [
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_ordinals_are_insertion_order_but_public_families_are_sorted",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_keeps_exact_python_family_spelling_without_callable_admission[ x ]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_keeps_exact_python_family_spelling_without_callable_admission[X]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_keeps_exact_python_family_spelling_without_callable_admission[\\xe9]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_keeps_exact_python_family_spelling_without_callable_admission[e\\u0301]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_keeps_exact_python_family_spelling_without_callable_admission[a\\x00b]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_keeps_exact_python_family_spelling_without_callable_admission[\\ud800]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_invalid_family_fails_before_registering[]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_invalid_family_fails_before_registering[   ]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_invalid_family_fails_before_registering[None]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_invalid_family_fails_before_registering[1]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_hashable_nonstring_lookup_remains_a_miss[None]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_hashable_nonstring_lookup_remains_a_miss[1]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_hashable_nonstring_lookup_remains_a_miss[False]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_hashable_nonstring_lookup_remains_a_miss[name3]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_unhashable_lookup_keeps_dictionary_type_error[name0]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_content_unhashable_lookup_keeps_dictionary_type_error[name1]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_policy_live_mapping_and_key_error_cause_survive_shared_keyed_operations",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_backend_reserved_duplicate_missing_and_factory_dispatch_are_unchanged",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_backend_none_entry_still_triggers_lazy_loader_and_existing_cache_wins",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.composition.test_registry_adapters",
+      "name": "test_shared_registration_imports_do_not_load_native_training_or_opt_in_families",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_decision_registry",
+      "name": "test_registry_resolves_by_identity_domain_role_and_preserves_order",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_decision_registry",
+      "name": "test_registry_creates_any_structural_policy_without_algorithm_tags",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_decision_registry",
+      "name": "test_registry_rejects_duplicate_ids_and_unknown_statuses",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_decision_registry",
+      "name": "test_registration_requires_stable_identity_version_and_factory",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_decision_registry",
+      "name": "test_registry_rejects_a_factory_that_does_not_implement_the_lifecycle",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_decision_registry",
+      "name": "test_registry_create_for_resolves_one_role_and_validates_explicit_identity",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_decision_registry",
+      "name": "test_registry_create_for_fails_closed_on_missing_or_ambiguous_identity",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_preflight_rejection_has_no_world_publication_and_is_retryable_after_fix",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_completed_batch_requires_all_worlds_committed",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_partial_failure_fences_retry_when_one_world_completed",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_unknown_after_fault_cannot_claim_committed_or_automatic_retry",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_cycle_and_duplicate_indexes_fail_closed",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_outcome_rejects_inconsistent_completed_record",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_omitted_expected_world_cannot_be_reported_as_completed",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_direct_completed_constructor_default_scope_is_rejected",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_direct_failed_constructor_requires_expected_world_scope",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_direct_completed_constructor_requires_exact_expected_world_scope[expected0]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_completed_and_skipped_worlds_form_partial_failure",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_aggregate_fault_does_not_infer_unchanged_worlds_or_rollback",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_native_fault_projection_uses_maintained_batch_failure_status_snapshot",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_native_fault_projection_preserves_legacy_raw_world_batch_compatibility",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_host_fault_projection_terminates_generation_without_inventing_commit_state",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_failure_domains",
+      "name": "test_host_fault_projection_requires_external_process_observation",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_ground_capability_labels_are_exactly_the_admitted_and_held_sets",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_ground_domain_label_is_never_playable_while_a_gate_capability_is_held",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_ground_manifest_routes_the_model_but_does_not_claim_playable",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[effects_damage_consequence]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[general_passability]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[ground_sensing_track_export]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[indirect_fire]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[line_of_sight_cover_concealment]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[logistics]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[multi_unit_formation]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[observation_export]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[route_planning]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_requesting_a_held_ground_capability_fails_closed[suppression]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_admitted_and_unknown_capability_requests",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_capability_labels",
+      "name": "test_admitted_capability_requires_a_named_owner",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_model_is_registered_as_a_scoped_scripted_adapter",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_registry_fails_closed_on_wrong_domain_role_or_unregistered_role",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_held_ground_manifest_cannot_route_to_the_registered_model",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_model_applies_task_and_situation_pace_before_native_constraints",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_task_rejects_unknown_pace_policy_labels",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_model_moves_to_objective_then_latches_the_static_hold",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_fire_request_requires_assigned_target_and_commander_authorization",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_task_and_observation_fail_closed_on_unrepresentable_values",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_model_runs_through_the_common_runtime_roster_with_hold_and_report",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_ground_scripted_registry",
+      "name": "test_ground_contract_package_is_dependency_terminal",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_policy_metadata_is_opaque_to_contract_admission",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_selected_maintained_observation_view_is_admitted_and_recorded",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_selected_observation_view_provenance_reaches_existing_model_context",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_selected_observation_view_mismatch_fails_before_policy_admission",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_invalid_selected_observation_view_is_rejected_before_field_consumption",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_external_checkpoint_requires_owner_identity_and_contract_match",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_external_checkpoint_provenance_reaches_existing_model_context",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_bytes_are_verified_before_owner_loading",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_owner_loader_must_return_existing_model_protocol",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_artifact_binding_factory_keeps_owner_loader_in_the_existing_binding",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[forged-ValueError-admission_not_owner_validated]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[rejected-ValueError-runtime_binding_not_admitted]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[checkpoint-ValueError-runtime_binding_checkpoint_mismatch]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[timing-ValueError-action_timing_mismatch]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[dimension-ValueError-action_dimension_mismatch]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[authorizer-TypeError-action_authorizer must be callable]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[projector-TypeError-action_projector must be callable]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[false_projector-TypeError-action_projector must be callable]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[observation_projector-TypeError-observation_projector must be callable]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[action_values-TypeError-action_values must be callable]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[schema-ValueError-admission_not_owner_validated]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[identity-ValueError-runtime_binding_not_admitted]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[view_receipt-ValueError-admission_not_owner_validated]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[resealed-ValueError-admission_not_owner_validated]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[stale_policy-ValueError-runtime_binding_policy_mismatch]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[stale_owner-ValueError-runtime_binding_checkpoint_mismatch]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[nonfinite_bounds-ValueError-bounds must be finite and ordered]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[reversed_bounds-ValueError-bounds must be finite and ordered]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_rejects_invalid_contract_before_owner_loader[malformed_bounds-ValueError-bounds must be finite and ordered]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_binding_freezes_owner_inputs_before_loading",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_checkpoint_construction_checks_binding_once_before_loading",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_policy_runtime_ignores_implementation_labels[None]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_policy_runtime_ignores_implementation_labels[community.new_implementation]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_policy_runtime_ignores_implementation_labels[learned]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_direct_policy_runtime_uses_owner_receipt_for_legacy_metadata[learned]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_direct_policy_runtime_uses_owner_receipt_for_legacy_metadata[novel.owner.category]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_admission_cannot_be_reused_for_a_changed_descriptor[version]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_admission_cannot_be_reused_for_a_changed_descriptor[observation]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_admission_cannot_be_reused_for_a_changed_descriptor[action]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_admission_requires_fresh_validation_for_changed_owner_binding",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_runtime_rejects_policy_admission_under_another_owner[commander-platform_control-owner_role_mismatch]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_runtime_rejects_policy_admission_under_another_owner[autopilot-mission_command-owner_authority_mismatch]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_serialized_admission_is_evidence_and_cannot_restore_a_receipt",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_versioned_legacy_adapter_preserves_existing_runtime_action_parity[scripted]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_versioned_legacy_adapter_preserves_existing_runtime_action_parity[learned]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_versioned_legacy_adapter_preserves_existing_runtime_action_parity[human]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_versioned_legacy_adapter_preserves_existing_runtime_action_parity[hybrid]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_legacy_adapter_rejects_selection_mismatch_without_constructing_models[role]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_legacy_adapter_rejects_selection_mismatch_without_constructing_models[domain]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_legacy_adapter_rejects_selection_mismatch_without_constructing_models[status]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_legacy_adapter_does_not_translate_categories_or_kinds_into_rights",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_legacy_adapter_requires_a_supported_explicit_format_version",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_unknown_metadata_does_not_grant_authority",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_missing_field_shape_and_action_dimension_fail_closed",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_present_optional_field_uses_the_same_typed_checks",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_registered_action_interface_without_dimension_evidence_is_rejected",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_major_version_and_unauthorized_truth_source_are_rejected",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_unknown_action_interface_is_rejected_independent_of_metadata",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_source_provenance_and_action_timing_are_semantics",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_action_rejects_out_of_bounds_or_non_finite_value[2.0]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_action_rejects_out_of_bounds_or_non_finite_value[nan]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_action_rejects_out_of_bounds_or_non_finite_value[inf]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_explicit_policy_selection_and_legacy_bridge_fail_closed",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_optional_minor_projection_has_explicit_default_and_stable_order",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_admitted_policy_binds_existing_model_lifecycle_and_action_owner",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_runtime_binding_rejects_caller_constructed_admission",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_runtime_binding_rejects_resealed_owner_admission",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_policy_runtime_binding_rejects_owner_action_before_projection",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_policy_runtime_binding_can_delegate_action_projection_to_owner_endpoint",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_existing_runtime_path_runs_owner_action_authorization_before_projection",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_policy_descriptor_snapshots_opaque_metadata",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_agent_binding_snapshots_mutable_grant_inputs",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_policy_contract",
+      "name": "test_field_and_observation_contract_snapshot_mutable_sequences",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_scenario_loader_runtime_contract",
+      "name": "test_protocol_members_match_required_method_set",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_scenario_loader_runtime_contract",
+      "name": "test_scenario_loader_runtime_proxy_defines_every_protocol_method_directly",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_scenario_loader_runtime_contract",
+      "name": "test_scenario_loader_runtime_proxy_signatures_match_protocol_exactly",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_scenario_loader_runtime_contract",
+      "name": "test_scenario_loader_runtime_proxy_satisfies_runtime_checkable_protocol",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_scenario_loader_runtime_contract",
+      "name": "test_scenario_loader_runtime_proxy_deliberately_omits_optional_methods",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_scenario_loader_runtime_contract",
+      "name": "test_maintained_paths_construct_scenario_loader_only_through_the_facade_proxy",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_scenario_loader_runtime_contract",
+      "name": "test_runtime_contract_module_imports_stdlib_typing_only",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_tasking_contracts_package_never_imports_python_rl_or_gym_envs",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gym_envs_python_rl_imports_are_limited_to_the_documented_residual_allowlist",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_detects_relative_import_of_python_rl",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_detects_from_python_import_rl",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_detects_importlib_import_module_string",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_detects_concatenated_import_module_string",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_detects_aliased_import_module_calls",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_default_argument_import_module_is_module_level",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_text_fallback_detects_cross_line_getattr_dynamic",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_text_fallback_detects_variable_concatenation",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.architecture.tasking_contracts.test_tasking_contracts_boundary",
+      "name": "test_gate_classifies_module_level_vs_deferred",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.simulation.test_facade_batch_backend",
+      "name": "test_facade_batch_runs_two_agents_and_roundtrips_scripted_c2_order",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.simulation.test_facade_batch_backend",
+      "name": "test_facade_batch_requires_reset_and_rejects_invalid_roster",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.simulation.test_facade_batch_backend",
+      "name": "test_facade_batch_seed_derives_one_seed_per_world",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.simulation.test_facade_batch_backend",
+      "name": "test_facade_scenario_backend_compiles_and_materializes_without_setup_factory",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.simulation.test_facade_batch_backend",
+      "name": "test_facade_batch_multiworld_terminal_requires_world_qualified_ids",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.bindings.test_lazy_binding_resolution.LazyBindingResolutionTests",
+      "name": "test_common_import_prefers_repo_build_ef_py",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.bindings.test_lazy_binding_resolution.LazyBindingResolutionTests",
+      "name": "test_forced_native_reimport_is_rejected",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.bindings.test_lazy_binding_resolution.LazyBindingResolutionTests",
+      "name": "test_objective_common_modules_delay_enum_resolution_until_runtime_use",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.bindings.test_lazy_binding_resolution.LazyBindingResolutionTests",
+      "name": "test_reward_metadata_delays_objective_shaping_binding_until_conditional_objectives_exist",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.runtime.bindings.test_lazy_binding_resolution.LazyBindingResolutionTests",
+      "name": "test_world_batch_command_chain_cache_delays_binding_resolution_until_snapshot_use",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExtensionPointValidation",
+      "name": "test_module_level_validation_passes",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExtensionPointValidation",
+      "name": "test_stage_bindings_cover_every_declared_extension_point",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExtensionPointValidation",
+      "name": "test_validation_rejects_unbound_extension_point",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExtensionPointValidation",
+      "name": "test_validation_rejects_binding_to_undeclared_stage",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExtensionPointValidation",
+      "name": "test_validation_rejects_missing_hook",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModeRegistry",
+      "name": "test_all_three_modes_registered",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModeRegistry",
+      "name": "test_resolve_execution_mode",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModeRegistry",
+      "name": "test_resolve_cooperative_plugin",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModeRegistry",
+      "name": "test_resolve_leader_plugin",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModeRegistry",
+      "name": "test_unknown_mode_raises",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModeRegistry",
+      "name": "test_duplicate_registration_raises",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModeRegistry",
+      "name": "test_registered_modes_sorted",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestStandardExecutionPlugin",
+      "name": "test_default_skip_post_behavior_sync_is_false",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestStandardExecutionPlugin",
+      "name": "test_update_post_step_standard_calls_update_behaviors",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestStandardExecutionPlugin",
+      "name": "test_hybrid_requires_injected_finalizer",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestStandardExecutionPlugin",
+      "name": "test_hybrid_finalizer_called_when_truth_before_is_none",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestStandardExecutionPlugin",
+      "name": "test_hybrid_finalizer_called_with_truth_before",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestStandardExecutionPlugin",
+      "name": "test_non_hybrid_finalizer_not_called",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestStandardExecutionPlugin",
+      "name": "test_plugin_resolved_via_registry_with_kwargs",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModePluginBase",
+      "name": "test_default_skip_post_behavior_is_false",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModePluginBase",
+      "name": "test_default_update_post_step_calls_update_behaviors",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestExecutionModePluginBase",
+      "name": "test_default_finalize_post_step_truth_is_noop",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_mode_name",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_skip_post_behavior_sync_is_false",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_finalize_post_step_truth_is_noop",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_hybrid_requires_an_injected_finalizer[missing]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_hybrid_requires_an_injected_finalizer[not-callable]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_hybrid_finalizer_receives_the_selected_slot_truth[None]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_hybrid_finalizer_receives_the_selected_slot_truth[truth_before]",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_non_hybrid_does_not_call_injected_finalizer",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePlugin",
+      "name": "test_resolved_via_registry",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestLeaderPlugin",
+      "name": "test_mode_name",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestLeaderPlugin",
+      "name": "test_skip_post_behavior_sync_is_false",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestLeaderPlugin",
+      "name": "test_finalize_post_step_truth_is_noop",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestLeaderPlugin",
+      "name": "test_resolved_via_registry",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestCooperativePluginBehaviorEquivalence",
+      "name": "test_cooperative_plugin_hook_semantic_equivalence",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_core.TestLeaderPluginBehaviorEquivalence",
+      "name": "test_leader_plugin_hook_semantic_equivalence",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_apply_world_setup_batch_defaults_missing_terrain_assignment_to_flat",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_apply_world_setup_batch_preserves_type_name_and_spawn_overrides",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_apply_world_setup_batch_rejects_unknown_terrain_type",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_spawn_units_batch_preserves_type_name_and_spawn_overrides",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_command_chain_maintained_contracts_compile_and_preserve_slices",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_applies_launch_request_as_single_shot_without_pilot_action",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_applies_world_setup_batch",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_command_chain_roundtrip",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_controls_multiple_entities_within_same_world",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_ground_mission_command_roundtrip_preserves_static_task_slice",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_mission_command_maintained_batch_roundtrip_preserves_n4_target_provenance",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_mission_command_roundtrip_preserves_formation_offsets",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_mission_command_roundtrip_preserves_naval_extension_fields",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_rejects_unsupported_launch_selectors",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_steps_and_reads_observations",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_task_order_maintained_batch_roundtrip",
+      "outcome": "pass"
+    },
+    {
+      "classname": "tests.world_batch.test_world_batch_runtime_surface.WorldBatchRuntimeTests",
+      "name": "test_world_batch_runtime_worker_thread_controls",
+      "outcome": "pass"
+    }
+  ]
+}
