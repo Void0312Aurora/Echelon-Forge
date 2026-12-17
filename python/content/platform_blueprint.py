@@ -13,6 +13,7 @@ import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
+from python.composition.identity import encode_content_finite_json_bytes
 from python.composition.paths import ExistingPathError, lookup_mapping_path, replace_mapping_path
 from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
 from python.mechanisms.ports import MechanismBindingReference, MechanismGraphError
@@ -26,17 +27,7 @@ class PlatformAssemblyError(ValueError):
 
 
 def _json_digest(value: Any) -> str:
-    def encode(item: Any) -> Any:
-        if isinstance(item, Mapping):
-            return dict(item)
-        if isinstance(item, (set, frozenset)):
-            return sorted(item)
-        raise TypeError(f"unsupported identity value: {type(item).__name__}")
-
-    return hashlib.sha256(json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        allow_nan=False, default=encode,
-    ).encode("utf-8")).hexdigest()
+    return hashlib.sha256(encode_content_finite_json_bytes(value)).hexdigest()
 
 
 def _optional_nonnegative_number(value: Any, label: str) -> float | None:

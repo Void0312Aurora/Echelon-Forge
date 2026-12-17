@@ -1244,3 +1244,70 @@ def test_force_package_negative_controls_reject_before_publication(case, diagnos
     assert diagnostic in str(rejected.value).split("; ")
     assert loader.calls == []
     assert scenario.is_fresh()
+
+
+def test_qualification_digest_values_preserve_pre_migration_owner_bytes() -> None:
+    qualification = _minimal_qualification(_compiled_scenario())
+    # Actual 928e315 output, independently captured before common index/binder
+    # adoption. All six owner identities remain separately pinned.
+    assert qualification.package_identity_digest == "ed2a00125eca191c631ce0e3c909aad0a9c7ded0a0638b29a07cb25e27b8003d"
+    assert qualification.entity_bindings_digest == "3ca8c8f9873f0b61500318dff45c527676c7e22e15430c95bcb38520d707f50d"
+    assert qualification.scenario_digest == "4e29a61761755e5db3e7051ff3dc912ac9ae9ef0e6cf3e37a3c5293e59fd2cb7"
+    assert qualification.geometry_digest == "c503165616ea6bf2de058cee1bdea0b0669f3468a075b0023001e12f080fdaf6"
+    assert qualification.embarked_inventory_digest == "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    assert qualification.compiled_relationships_digest == "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+
+
+def test_csg_binding_coverage_preserves_phase_order_and_injective_policy() -> None:
+    scenario = ScenarioCompiler.compile_path(resolve_repo_path(
+        "scenarios", "naval", "csg", "csg_s0_ford_vs_fujian_named_v1.json",
+    ))
+    group = next(row for row in scenario.merged_scenario_data["meta"]["csg"]["groups"] if len(row["ships"]) > 1)
+    package, assemblies, roles, bindings, types = _full_package(group)
+    first, second = tuple(bindings)[:2]
+    cases = (
+        ({**bindings, "extra_slot": "unknown"}, "force.csg_binding_scope_mismatch:entity_bindings"),
+        ({**bindings, second: bindings[first]}, "force.csg_binding_duplicate:entity_bindings"),
+        ({**bindings, first: "unknown"}, "force.csg_entity_set_mismatch:entity_bindings"),
+        ({**bindings, first: "unknown", second: "unknown"}, "force.csg_binding_duplicate:entity_bindings"),
+        ({**bindings, first: 1, second: 1}, "force.csg_binding_duplicate:entity_bindings"),
+    )
+    for invalid, expected in cases:
+        with pytest.raises(ForcePackageError) as exc:
+            qualify_force_package_against_csg(
+                package=package, packages={}, assemblies=assemblies, role_capabilities=roles,
+                scenario=scenario, group_id=group["group_id"], entity_bindings=invalid, assembly_type_names=types,
+            )
+        assert str(exc.value) == expected
+
+
+def test_csg_duplicate_names_and_groups_preserve_owner_error_before_publication() -> None:
+    for duplicate, expected in (
+        ("entity", "force.csg_entity_name_duplicate"),
+        ("group", "force.csg_group_unknown_or_duplicate:groups"),
+    ):
+        scenario = _compiled_scenario()
+        data = scenario.merged_scenario_data
+        if duplicate == "entity":
+            data["entities"].append(deepcopy(data["entities"][0]))
+        else:
+            data["meta"]["csg"]["groups"].append(deepcopy(data["meta"]["csg"]["groups"][0]))
+            scenario.runtime_metadata.meta_config["csg"] = deepcopy(data["meta"]["csg"])
+        scenario = replace(scenario, semantic_digest="")
+        with pytest.raises(ForcePackageError) as exc:
+            _minimal_qualification(scenario)
+        assert str(exc.value) == expected
+
+
+def test_csg_compiled_package_coverage_rejects_wrong_or_extra_refs_without_mutating_loader() -> None:
+    scenario = _compiled_scenario()
+    qualification = _minimal_qualification(scenario)
+    compiled = _minimal_compiled_package()
+    loader = _RecordingLoader()
+    for packages in ({"wrong@1": compiled}, {compiled.package_ref: compiled, "extra@1": compiled}):
+        with pytest.raises(ForcePackageError) as exc:
+            load_qualified_csg_scenario(
+                loader, scenario=scenario, qualifications=[qualification], compiled_packages=packages,
+            )
+        assert str(exc.value) == "force.csg_compiled_package_scope_mismatch"
+        assert loader.calls == []

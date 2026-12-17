@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable
 
+from python.composition.identity import encode_ascii_finite_json_bytes
 from python.composition.paths import (
     ExistingPathError,
     lookup_dict_list_path,
@@ -66,16 +66,6 @@ def _path_to_text(path: Iterable[str | int]) -> str:
         else:
             pieces.append(str(component))
     return ".".join(pieces)
-
-
-def _canonical_json_bytes(payload: dict[str, Any]) -> bytes:
-    return json.dumps(
-        payload,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
 
 
 def _stable_rng_seed(*parts: Any) -> int:
@@ -310,7 +300,7 @@ class ScenarioGenerationRuntimeArtifact:
         }
 
     def to_canonical_bytes(self) -> bytes:
-        return _canonical_json_bytes(self.to_metadata())
+        return encode_ascii_finite_json_bytes(self.to_metadata())
 
     def to_canonical_json(self) -> str:
         return self.to_canonical_bytes().decode("utf-8")
@@ -677,7 +667,7 @@ def build_scenario_generation_runtime_artifact(
 
     baseline_clone = _clone_scenario_value(baseline_data)
     baseline_digest_sha256 = hashlib.sha256(
-        _canonical_json_bytes(baseline_clone)
+        encode_ascii_finite_json_bytes(baseline_clone)
     ).hexdigest()
     generated_scenario_data = _clone_scenario_value(baseline_clone)
 

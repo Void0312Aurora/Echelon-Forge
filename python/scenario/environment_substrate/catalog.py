@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
+from ._resource_index import _ResourceIndex, _ids_are_unique
 from .components import (
     BRANCH_MEMBERSHIP_ROLES,
     DROPPED_ATTRIBUTE_POLICIES,
@@ -13,6 +14,7 @@ from .components import (
     default_branch_registry,
     default_component_registry,
     default_layer_registry,
+    missing_required_component_attributes,
 )
 from .manifest import (
     EnvironmentBranchMembership,
@@ -38,10 +40,6 @@ DEFAULT_CATALOG_PROVENANCE_REQUIREMENTS = (
 )
 
 
-
-
-def _ids_are_unique(ids: list[str]) -> bool:
-    return len(ids) == len(set(ids))
 
 
 def _provenance_value_present(value: Any) -> bool:
@@ -212,17 +210,17 @@ def _descriptor_maps(
     component_registry: Iterable[EnvironmentComponentDescriptor] | None,
     layer_registry: Iterable[EnvironmentLayerDescriptor] | None,
 ) -> tuple[
-    dict[str, EnvironmentBranchDescriptor],
-    dict[str, EnvironmentComponentDescriptor],
-    dict[str, EnvironmentLayerDescriptor],
+    Mapping[str, EnvironmentBranchDescriptor],
+    Mapping[str, EnvironmentComponentDescriptor],
+    Mapping[str, EnvironmentLayerDescriptor],
 ]:
     branches = tuple(branch_registry or default_branch_registry())
     components = tuple(component_registry or default_component_registry())
     layers = tuple(layer_registry or default_layer_registry())
     return (
-        {branch.branch_id: branch for branch in branches},
-        {component.family: component for component in components},
-        {layer.layer_id: layer for layer in layers},
+        _ResourceIndex(branches, kind="branch", id_field="branch_id"),
+        _ResourceIndex(components, kind="component_descriptor", id_field="family"),
+        _ResourceIndex(layers, kind="layer", id_field="layer_id"),
     )
 
 
@@ -410,15 +408,8 @@ def validate_environment_catalog_descriptors(
                     )
                 )
                 break
-            missing_attrs = sorted(
-                attr
-                for attr in descriptor.required_attributes
-                if attr not in component.attributes
-                or component.attributes.get(attr) is None
-                or (
-                    isinstance(component.attributes.get(attr), str)
-                    and not component.attributes[attr].strip()
-                )
+            missing_attrs = missing_required_component_attributes(
+                descriptor.required_attributes, component.attributes,
             )
             if missing_attrs:
                 failures.append(
@@ -463,7 +454,7 @@ def validate_environment_catalog_admission(
     if not catalog_validation.valid:
         return catalog_validation
 
-    catalog_map = {catalog.catalog_id: catalog for catalog in catalog_tuple}
+    catalog_map = _ResourceIndex(catalog_tuple, kind="catalog", id_field="catalog_id")
     failures: list[tuple[str, str]] = []
 
     for catalog_ref in manifest.catalogs:
