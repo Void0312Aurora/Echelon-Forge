@@ -19,7 +19,6 @@ jobs:
       HISTORICAL: 4e29a61761755e5db3e7051ff3dc912ac9ae9ef0e6cf3e37a3c5293e59fd2cb7
       PREVIOUS_HOSTED: e23ef9518db3aa99b120aaaa2897c882c795f97d8f6b8703d64dbf0bdc8508a4
       CMO_BUILD_DIR: build-workshop
-      PROBE_DIR: ${{ runner.temp }}/identity-comparison
       TEST_FILE: tests/scenario/test_force_package_csg_adapter.py
     steps:
       - name: Checkout diagnostic workflow and fetch exact sources
@@ -39,6 +38,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang-format cmake ninja-build
+      - name: Set diagnostic report path
+        shell: bash
+        run: echo "PROBE_DIR=$RUNNER_TEMP/identity-comparison" >> "$GITHUB_ENV"
       - name: Verify exact commits and prepare independent probe
         shell: bash
         run: |
