@@ -22,12 +22,17 @@ CPython 多阶段初始化的执行 slot 在再次初始化 nanobind 或注册�
 切换构建产物、同一进程同时加载不同绑定变体均不属于受支持的生命周期操作。请在第一次导入前确定构建模式。
 该生命周期契约不覆盖 free-threaded CPython。入口保持固定 nanobind 1.9.2 实现的注册行为和错误映射；更改该版本 pin 时必须重新审查此处。
 
+作为 Python 默认参数被持有的 native 值可能参与 module/type 引用环。固定库版本中的普通实例不会向 Python GC
+报告其持有的 heap type 引用。受影响的标量值绑定通过专用 type traversal slot 让 GC 能够看到这条引用边。
+默认参数、binding 签名与 C++ 值均不变；不添加特殊的退出回调，也不恢复已删除的模块缓存条目。
+
 源码回归测试
 [`test_lazy_binding_resolution.py`](../../../tests/runtime/bindings/test_lazy_binding_resolution.py)
 使用全新的子进程解释器。独立
 [`binding_lifecycle_probe.py`](../../../tests/runtime/bindings/binding_lifecycle_probe.py)
 还验证直接导入已安装 wheel（`--installed`）与显式构建的诊断模块
-（`--repo-build --module ef_py_diagnostics`）。两者均检查真实子进程退出状态及退出期间完整未过滤的 stderr。
+（`--repo-build --module ef_py_diagnostics`）。独立的 `--removal-only` 对照验证了仅删除模块缓存条目不会遗留
+原模块；强制重新导入对照验证拒绝操作及自然退出，不手动清理引用。两者均检查真实子进程退出状态及退出期间完整未过滤的 stderr。
 [组合 registry 资格检查](../../../tests/runtime/bindings/registry_lifecycle_qualification.py)
 保留 registry 测试的单进程执行顺序；即使 pytest 成功退出，也将 nanobind 退出诊断视为失败。
 

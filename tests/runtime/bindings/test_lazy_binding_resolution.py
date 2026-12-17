@@ -49,6 +49,7 @@ class LazyBindingResolutionTests(unittest.TestCase):
 
   def test_forced_native_reimport_is_rejected(self) -> None:
     self._run_binding_probe()
+    self._run_binding_probe("--removal-only")
 
   def _run_mock_probe(self, name: str) -> None:
     # Never expose the real extension or a stub to the shared pytest process.

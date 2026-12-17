@@ -7,6 +7,7 @@ unfiltered stderr, including diagnostics emitted only during shutdown.
 from __future__ import annotations
 
 import argparse
+import gc
 import importlib
 from importlib.machinery import EXTENSION_SUFFIXES, ExtensionFileLoader
 import os
@@ -14,12 +15,31 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import weakref
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def _probe(*, installed: bool, module_name: str, common: bool, forced: bool) -> None:
+def _check_default_tracking(module: object) -> None:
+    # A native value retained by a binding default previously had an
+    # invisible heap-type edge. Check the concrete default, not just an
+    # independently allocated instance, without changing its value or API.
+    value_type = module.WorldGeodeticAnchorAssignment
+    value = value_type()
+    assert gc.is_tracked(value)
+    assert any(ref is value_type for ref in gc.get_referents(value))
+    if hasattr(module, "WorldBatchRuntime"):
+        method = module.WorldBatchRuntime.apply_world_layout
+        defaults = [ref for ref in gc.get_referents(method) if type(ref) is value_type]
+        assert len(defaults) == 1, "expected the retained native default object"
+        assert gc.is_tracked(defaults[0])
+        assert any(ref is value_type for ref in gc.get_referents(defaults[0]))
+
+
+def _probe(
+    *, installed: bool, module_name: str, common: bool, forced: bool, removal_only: bool
+) -> weakref.ReferenceType | None:
     assert module_name not in sys.modules, "probe must start before native import"
     if installed:
         expected_root = Path(sys.prefix).resolve()
@@ -50,6 +70,7 @@ def _probe(*, installed: bool, module_name: str, common: bool, forced: bool) -> 
     bound_type = original.RuntimeFacade
     assert importlib.import_module(module_name) is original
     assert importlib.import_module(module_name).RuntimeFacade is bound_type
+    _check_default_tracking(original)
 
     if forced:
         # Reproduce the original problematic operation, retaining the previous
@@ -68,6 +89,14 @@ def _probe(*, installed: bool, module_name: str, common: bool, forced: bool) -> 
             assert callable(original.set_log_level)
         print("Forced native reimport rejected without replacing the original bindings")
     print(f"{module_name}: {path}")
+    if removal_only:
+        # Deletion alone used to strand an otherwise unreachable module.
+        # Unlike the forced-reimport control, this case separately checks
+        # collectability after dropping the local module and type references.
+        del sys.modules[module_name]
+        assert original.RuntimeFacade is bound_type
+        return weakref.ref(original)
+    return None
 
 
 def _run(args: argparse.Namespace, options: list[str]) -> None:
@@ -101,18 +130,29 @@ def main() -> None:
     mode.add_argument("--repo-build", action="store_true")
     parser.add_argument("--module", choices=("ef_py", "ef_py_diagnostics"), default="ef_py")
     parser.add_argument("--common", action="store_true", help="also test lazy source diagnostics resolution")
-    parser.add_argument("--normal-only", action="store_true", help="test cold and ordinary repeated import only")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--normal-only", action="store_true", help="test cold and ordinary repeated import only")
+    operation.add_argument("--removal-only", action="store_true", help="test collectability after cache deletion alone")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.common and (args.installed or args.module != "ef_py"):
         parser.error("--common requires --repo-build with ef_py")
+    if args.removal_only and args.common:
+        parser.error("--removal-only requires a direct import without the lazy helper")
     if args.child:
-        _probe(
+        removed_module = _probe(
             installed=args.installed,
             module_name=args.module,
             common=args.common,
-            forced=not args.normal_only,
+            forced=not (args.normal_only or args.removal_only),
+            removal_only=args.removal_only,
         )
+        if args.removal_only:
+            gc.collect()
+            assert removed_module is not None and removed_module() is None, (
+                "cache deletion left an unreachable native module alive"
+            )
+            print("Removed native module collected without restoring its cache entry")
     else:
         _run(args, sys.argv[1:])
 

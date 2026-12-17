@@ -30,12 +30,22 @@ contract. The entry point retains the registration and error
 mapping of the pinned nanobind 1.9.2 implementation; re-review it when changing
 that pin.
 
+A bound native value retained as a Python default argument can participate in
+a module/type cycle. Ordinary instances in the pinned library do not expose
+their owned heap-type reference to Python GC. The affected scalar value
+binding registers a type traversal slot so the collector can see that edge.
+The default argument, binding signatures, and C++ value are unchanged; there
+is no special shutdown callback or restoration of the deleted module entry.
+
 The source regression in
 [`test_lazy_binding_resolution.py`](../../../tests/runtime/bindings/test_lazy_binding_resolution.py)
 uses a fresh child interpreter. The standalone
 [`binding_lifecycle_probe.py`](../../../tests/runtime/bindings/binding_lifecycle_probe.py)
 also verifies direct wheel imports (`--installed`) and an explicitly built
-diagnostics module (`--repo-build --module ef_py_diagnostics`). Both inspect
+diagnostics module (`--repo-build --module ef_py_diagnostics`). The separate
+`--removal-only` control verifies that dropping the cache entry alone does not
+strand the original module; the forced-reimport control checks rejection and
+natural shutdown without clearing references manually. Both inspect
 the actual child exit status and unfiltered stderr through shutdown. The
 [combined registry qualification](../../../tests/runtime/bindings/registry_lifecycle_qualification.py)
 runs the retained registry sequence in a single process and treats nanobind
