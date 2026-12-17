@@ -17,9 +17,10 @@ Boundary rules:
    ``echelon_forge.canonical_json.v2`` profile, domain-separated per contract
    kind. For integers, strings, booleans, null, lists, and objects that profile
    reduces to compact UTF-8 JSON with object keys sorted by UTF-16 code units
-   (RFC 8785), not by code point; a test pins byte equality with the authority
-   implementation, including keys outside the Basic Multilingual Plane. Floats
-   are rejected rather than re-implementing the profile's number rules.
+   (RFC 8785), not by code point; fixed byte/digest fixtures include keys outside
+   the Basic Multilingual Plane. The common encoder has independent native/Node
+   vectors. Floats are rejected rather than re-implementing the profile's
+   number rules.
 3. Fail closed: every contract validates at construction, and
    :func:`from_payload` rejects unknown, missing, or mistyped fields and any
    other schema version.
@@ -39,6 +40,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Mapping
 
 from python.composition.identity import encode_float_free_v2_bytes
+from python.composition.values import inspect_field_keys
 from python.tasking_contracts.common.agent_contracts import (
     LAW14_MAINTAINED_READ_LABEL_ALLOWLIST,
 )
@@ -209,9 +211,9 @@ class _Contract:
     @classmethod
     def _from_fields(cls, payload: Mapping[str, Any]) -> "_Contract":
         expected = {item.name for item in fields(cls)}  # type: ignore[arg-type]
-        present = set(payload) - {"kind", "schema_version"}
-        unknown = sorted(present - expected)
-        missing = sorted(expected - present)
+        facts = inspect_field_keys(payload, expected | {"kind", "schema_version"})
+        unknown = sorted(facts.unexpected)
+        missing = sorted(facts.missing)
         if unknown:
             raise ContractError(f"{cls.KIND}: unknown fields {unknown}")
         if missing:

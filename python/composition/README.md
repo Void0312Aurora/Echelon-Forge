@@ -28,6 +28,11 @@ freezer, a configurable registry, or a native-extension dependency. Experiment,
 Content, Mechanism, Force/CSG and Tasking consumers import the named entries
 directly instead of keeping historical forwarding modules or incidental exports.
 
+`inspect_field_keys` reports only exact missing/unexpected key facts for an
+already selected object shape. Owners choose admission, required/optional
+fields, diagnostic order and error text; it neither validates values nor
+coerces names.
+
 ## Ordered overlays and existing paths
 
 [`overlay.py`](overlay.py) has one private merge walk and two fixed entries:
@@ -72,6 +77,12 @@ as ECMAScript conformance. Neither entry performs NFC or gains Runtime's depth c
 Resolved InputLock and receipt-file transport remain code-point/finite-Python-JSON;
 Force's ASCII-escaped profile and direct Runtime v1 ASCII/int64 profile also remain
 distinct. Existing artifact bytes are not re-encoded under v2 by this extraction.
+The finite ASCII profile preserves existing Scenario/Environment escaping and
+rejects nonfinite values; the historical ASCII Python-JSON profile retains its
+previous number spelling and admission. Content's existing finite code-point
+profile alone adapts Mapping and sorted set containers. `byte_facts.py` provides
+exact raw SHA-256 and optional byte-size comparison without resolving paths,
+repairing newlines, inferring profile membership or granting authority.
 The independent builtin-only Node oracle reconstructs exact binary64 bits and uses
 `JSON.stringify`; it imports no production JavaScript. Set
 `EF_REQUIRE_NODE_IDENTITY_ORACLE=1` to require that test dependency rather than

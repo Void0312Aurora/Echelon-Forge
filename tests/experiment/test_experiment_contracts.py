@@ -71,17 +71,27 @@ def test_contract_import_has_no_runtime_bootstrap_side_effects() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_canonical_bytes_match_the_authority_canonical_json_profile() -> None:
-    from tools.maintenance.runtime_authority_contracts import canonical_json_bytes
-
-    for value in (
-        _session().to_payload(),
-        _snapshot().to_payload(),
+@pytest.mark.parametrize("value,expected,digest", [
+    (
         {"z": [3, {"é": None, "a": True}], "中": "x", "A": -9007199254740991},
+        '{"A":-9007199254740991,"z":[3,{"a":true,"é":null}],"中":"x"}',
+        "881382dba136dd71e2d8693451e86b92b64b5cd67058afc8927c5a9f960ce397",
+    ),
+    (
         # Code-point and UTF-16 order disagree for this pair.
         {"\uffff": 1, "\U00010000": 2, "\ue000": [{"\U0001f600": 0, "\uffef": None}]},
-    ):
-        assert canonical_bytes(value) == canonical_json_bytes(value)
+        '{"\U00010000":2,"\ue000":[{"\U0001f600":0,"\uffef":null}],"\uffff":1}',
+        "08750ff4f770b5ef353abc7371d99808b9ff2fa31521ee90dcf0ecb15a4c18e8",
+    ),
+])
+def test_canonical_bytes_and_experiment_framing_match_fixed_vectors(value, expected, digest) -> None:
+    assert canonical_bytes(value) == expected.encode("utf-8")
+    assert content_digest("experiment.golden-test", value) == digest
+
+
+def test_existing_session_and_snapshot_digest_fixtures() -> None:
+    assert _session().digest == "5d205395242e77bf3f83b8f9e216f8551b9bdd3743cad23b340b5dd39d58ef48"
+    assert _snapshot().digest == "dafccad95ceb4fb337ff5e800c38d4e601de75700457d6637d1daf0fb7e8c8b7"
 
 
 @pytest.mark.parametrize(
@@ -144,6 +154,14 @@ def test_from_payload_rejects_unknown_missing_and_mistyped_fields() -> None:
     payload = _snapshot().to_payload()
     with pytest.raises(ContractError, match="unknown"):
         from_payload({**payload, "extra": 1})
+    # Owner policy: a Mapping payload is allowed for decoding, but canonical
+    # identity output still requires plain dictionaries and exact field names.
+    assert from_payload(MappingProxyType(payload)) == _snapshot()
+    mixed = {**payload, "extra": 1}
+    del mixed["step"]
+    with pytest.raises(ContractError, match=r"unknown fields \['extra'\]"):
+        from_payload(mixed)
+
     without_step = dict(payload)
     del without_step["step"]
     with pytest.raises(ContractError, match="missing"):

@@ -107,3 +107,69 @@ def order_dependencies(nodes: Iterable[str], edges: Iterable[DependencyEdge]) ->
             "the residual includes downstream blocked nodes",
         ))
     return DagReport(tuple(order), residual, tuple(issues))
+
+
+def cycle_witnesses(
+    nodes: Iterable[str], edges: Iterable[DependencyEdge],
+) -> tuple[tuple[str, ...], ...]:
+    """Find deterministic back-edge witnesses in selected, already-bound edges.
+
+    Nodes and outgoing edges are traversed in caller order, including repeated
+    edges. A witness is the full active path followed by the repeated node,
+    not a minimal cycle, SCC, execution order or set of all possible cycles.
+    Endpoints must belong to the supplied nodes; callers bind them first and
+    select edge eligibility. Python-only node spellings are preserved.
+    """
+    return _cycle_witnesses(nodes, edges, root=None)
+
+
+def rooted_cycle_witnesses(
+    nodes: Iterable[str], edges: Iterable[DependencyEdge], root: str,
+) -> tuple[tuple[str, ...], ...]:
+    """Report repeated logical nodes on each path reachable from one root.
+
+    Unlike the graph-wide back-edge operation, completed nodes may be entered
+    again from another path. This bounded operation models the cycle facts
+    needed by per-occurrence Force expansion; it does not expand entities or
+    supply a domain visitor. Only paths reachable from root are examined and
+    the active path is never extended through a repeated node.
+    """
+    return _cycle_witnesses(nodes, edges, root=root)
+
+
+def _cycle_witnesses(
+    nodes: Iterable[str], edges: Iterable[DependencyEdge], *, root: str | None,
+) -> tuple[tuple[str, ...], ...]:
+    adjacency: dict[str, list[str]] = {node: [] for node in nodes}
+    for edge in edges:
+        if edge.dependent not in adjacency:
+            raise KeyError(edge.dependent)
+        adjacency[edge.prerequisite].append(edge.dependent)
+    visited: set[str] = set()
+    active: set[str] = set()
+    path: list[str] = []
+    result: list[tuple[str, ...]] = []
+    roots = adjacency if root is None else (root,)
+    for node in roots:
+        if node in visited:
+            continue
+        path.append(node)
+        active.add(node)
+        stack = [iter(adjacency[node])]
+        while stack:
+            try:
+                child = next(stack[-1])
+            except StopIteration:
+                finished = path.pop()
+                active.remove(finished)
+                if root is None:
+                    visited.add(finished)
+                stack.pop()
+                continue
+            if child in active:
+                result.append((*path, child))
+            elif child not in visited:
+                path.append(child)
+                active.add(child)
+                stack.append(iter(adjacency[child]))
+    return tuple(result)

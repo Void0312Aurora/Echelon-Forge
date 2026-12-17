@@ -1,6 +1,7 @@
 // Test-only oracle. No production imports, package installation, or npm runner.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 class OracleError extends Error {
   constructor(code) {
@@ -142,7 +143,7 @@ function digest(request) {
   return { status: 'ok', digest: createHash('sha256').update(material).digest('hex') };
 }
 
-function evaluate(request) {
+export function evaluate(request) {
   try {
     if (request.op === 'canonical') {
       return { status: 'ok', hex: Buffer.from(canonical(request.value), 'utf8').toString('hex') };
@@ -161,6 +162,9 @@ function evaluate(request) {
   }
 }
 
-for (const line of readFileSync(0, 'utf8').split('\n')) {
-  if (line.trim().length !== 0) process.stdout.write(`${JSON.stringify(evaluate(JSON.parse(line)))}\n`);
+// Importable by independent fixture tests; CLI protocol unchanged.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  for (const line of readFileSync(0, 'utf8').split('\n')) {
+    if (line.trim().length !== 0) process.stdout.write(`${JSON.stringify(evaluate(JSON.parse(line)))}\n`);
+  }
 }

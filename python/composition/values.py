@@ -8,8 +8,29 @@ Tasking metadata retains its broader key, set and opaque-leaf behavior.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
+
+
+@dataclass(frozen=True)
+class FieldFacts:
+    """Exact required/unknown key differences; no owner admission policy."""
+
+    missing: frozenset[str]
+    unexpected: frozenset[Any]
+
+    @property
+    def exact(self) -> bool:
+        return not self.missing and not self.unexpected
+
+
+def inspect_field_keys(actual: Iterable[Any], required: Iterable[str]) -> FieldFacts:
+    """Inspect admitted keys only; callers choose object types and diagnostics."""
+
+    present = frozenset(actual)
+    expected = frozenset(required)
+    return FieldFacts(expected - present, present - expected)
 
 
 def describe_path(path: tuple[str, ...]) -> str:

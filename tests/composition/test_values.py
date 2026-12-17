@@ -15,9 +15,19 @@ from python.composition.values import (
     freeze_json_mapping,
     freeze_json_value,
     freeze_metadata,
+    inspect_field_keys,
     thaw_json_value,
     thaw_metadata,
 )
+
+
+def test_field_key_facts_do_not_coerce_or_admit_object_types() -> None:
+    supplied = UserDict({"kept": True, "extra": 1, 3: "key"})
+    facts = inspect_field_keys(supplied, ("required", "kept"))
+    assert facts.missing == frozenset({"required"})
+    assert facts.unexpected == frozenset({"extra", 3})
+    assert not facts.exact
+    assert inspect_field_keys(MappingProxyType({"kept": None}), {"kept"}).exact
 
 
 def test_json_snapshot_preserves_scalar_types_strings_and_order() -> None:
