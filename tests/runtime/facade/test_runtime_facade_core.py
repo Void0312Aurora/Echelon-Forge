@@ -9,6 +9,7 @@ from python.runtime_bootstrap import resolve_repo_path
 ensure_repo_imports()
 
 import ef_py # noqa: E402
+from python.rl.runtime.simulation_provider import create_scenario_runtime_adapter # noqa: E402
 from python.rl.runtime.world_batch import RuntimeFacadeAdapter # noqa: E402
 from python.scenario.compiler import ScenarioCompiler # noqa: E402
 from python.scenario.runtime import active_roster_world_entity_refs # noqa: E402
@@ -384,6 +385,40 @@ class RuntimeFacadeCoreTests(unittest.TestCase):
     self.assertFalse(bool(capabilities.supports_resident_state))
     self.assertFalse(bool(capabilities.supports_exact_gpu_backend))
     self.assertFalse(bool(capabilities.supports_shadow_compare))
+
+  def test_explicit_scenario_provider_runs_empty_native_batch_lifecycle(self) -> None:
+    # The real owner adapter must work without a domain fixture or learner.
+    adapter = create_scenario_runtime_adapter(2)
+    self.assertIsInstance(adapter, RuntimeFacadeAdapter)
+    self.assertEqual(adapter.world_count(), 2)
+    self.assertEqual(adapter.capabilities.missing_required, ())
+
+    def snapshot():
+      return [
+        (int(facts.episode_seed), int(facts.step), facts.state_digest, facts.rng_digest)
+        for index in range(adapter.world_count())
+        for facts in [adapter.facade.native_snapshot_facts(index)]
+      ]
+
+    seeds = [71, 83]
+    adapter.set_worker_threads(2)
+    adapter.reset_batch(seeds)
+    initial = snapshot()
+    self.assertEqual([item[:2] for item in initial], [(71, 0), (83, 0)])
+    self.assertTrue(all(len(item[2]) == len(item[3]) == 64 for item in initial))
+    generation = int(adapter.batch_failure_status().generation)
+
+    adapter.step_batch()
+    adapter.step_batch()
+    self.assertEqual([item[:2] for item in snapshot()], [(71, 2), (83, 2)])
+    self.assertTrue(adapter.batch_failure_status().healthy)
+
+    adapter.reset_batch(seeds)
+    self.assertEqual(snapshot(), initial)
+    status = adapter.batch_failure_status()
+    self.assertGreater(int(status.generation), generation)
+    self.assertTrue(status.healthy)
+    self.assertFalse(status.requires_host_recreate)
 
 
 if __name__ == "__main__":
