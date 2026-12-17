@@ -105,8 +105,10 @@ supplemental reader、实际测试身份及结果、重开问题修复、旧 pro
   在 `c6827d44` 通过，且均获维护者认可。原结果保留各自源码来源；跳过不计通过，旧版本的结果不验证新版本。
 - [两项剩余 P1 条件](https://github.com/Void0312Aurora/Echelon-Forge/pull/571#issuecomment-7790138400)
   须主动整改而非延期。能力归属修正 `5341484` 明确 `ef_runtime_candidate_py` 不受现行构建／导出表面支持；
-  14 项原外部 native 节点完整保留为显式选择的独立测试规范（不计通过），48 项不变纯契约节点和新增六项
-  负向／选择节点的源码选集已通过。不增加 backend 或 alias。
+  14 项原外部 native 节点完整保留为显式选择的独立测试规范（不计通过），48 项不变纯契约节点和新增七项
+  负向／选择节点的源码选集已通过。首次纯净 wheel 发现提前导入 numeric adapter 会因未安装 NumPy 而掩盖
+  真实缺失；`fd6490b` 将该导入延后到显式执行，新增不加载 site-packages 的回归并保留严格安装探针。
+  不增加 backend、alias 或依赖。
 - 绑定修正 `62ad18c` 将真实冷导入和 mock 测试隔离，在 native 绑定 owner 明确主解释器内每个已装载库映像
   仅初始化一次的合同。固定 nanobind 1.9.2 的单阶段模块可能由 CPython 缓存字典重建而不进入 native 注册；
   多阶段 execution slot 在再次尝试注册前拒绝强制重复初始化。但此修正本身未消除真实退出诊断，两组独立

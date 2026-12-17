@@ -136,8 +136,11 @@ stack tree, not to the subsequent documentation-only review update.
   `5341484` explicitly classifies `ef_runtime_candidate_py` as unsupported by
   the maintained target/export surface. All 14 original external-native nodes
   retain explicit-only specifications (not passes); 48 unchanged contract-only
-  nodes plus six new negative/selection nodes pass the focused source selection.
-  No new backend or alias is introduced.
+  nodes plus seven new negative/selection nodes pass the focused source selection.
+  The first clean wheel showed an eager numeric adapter import could mask
+  genuine absence without NumPy installed; `fd6490b` defers that adapter until
+  explicit execution, adds a no-site-packages regression and retains the strict
+  installed probe. No new backend, alias or dependency is introduced.
 - The binding correction `62ad18c` isolates true cold imports and mock tests
   and defines a main-interpreter, once-per-loaded-image initialization contract
   at the native binding owner. The pinned nanobind 1.9.2 single-phase module
