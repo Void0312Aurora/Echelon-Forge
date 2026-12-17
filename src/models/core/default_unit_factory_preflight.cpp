@@ -12,7 +12,8 @@ std::string DefaultUnitFactory::validate_default_loadout(const UnitDefinition &d
 
     namespace kernel = echelon_forge::kernel;
     const auto station_key = [](int station) {
-        return kernel::DeclarationKey{"content.native_hardpoint", std::to_string(station), std::nullopt};
+        return kernel::DeclarationKey{"content.native_hardpoint", std::to_string(station),
+                                      std::nullopt};
     };
     kernel::DeclarationIndex metadata;
     for (std::size_t i = 0; i < def.hardpoints.size(); ++i) {
@@ -21,11 +22,16 @@ std::string DefaultUnitFactory::validate_default_loadout(const UnitDefinition &d
             return "platform.native_hardpoint_invalid_station";
         }
         const auto result = metadata.register_raw({
-            station_key(hardpoint.station_id), "hardpoint", "native_definition", std::nullopt, i,
+            station_key(hardpoint.station_id),
+            "hardpoint",
+            "native_definition",
+            std::nullopt,
+            i,
         });
         if (!result) {
             if (result.error().code == "kernel.declaration.duplicate") {
-                return "platform.native_hardpoint_duplicate:" + std::to_string(hardpoint.station_id);
+                return "platform.native_hardpoint_duplicate:" +
+                       std::to_string(hardpoint.station_id);
             }
             throw std::logic_error(result.error().detail);
         }
@@ -61,8 +67,8 @@ std::string DefaultUnitFactory::validate_default_loadout(const UnitDefinition &d
         for (const auto &module_name : module_names) {
             const auto module_it = definitions_.find(module_name);
             if (module_name.empty() || module_it == definitions_.end()) {
-                return "platform.native_loadout_module_missing:" + std::to_string(station) +
-                       ":" + module_name;
+                return "platform.native_loadout_module_missing:" + std::to_string(station) + ":" +
+                       module_name;
             }
             // Every materialized store is a Missile and resolves through
             // the maintained launch service's Missile contract.
@@ -72,8 +78,8 @@ std::string DefaultUnitFactory::validate_default_loadout(const UnitDefinition &d
             }
             const double store_mass_kg = module_it->second.mass_kg;
             if (!std::isfinite(store_mass_kg) || store_mass_kg <= 0.0) {
-                return "platform.native_loadout_module_mass_invalid:" +
-                       std::to_string(station) + ":" + module_name;
+                return "platform.native_loadout_module_mass_invalid:" + std::to_string(station) +
+                       ":" + module_name;
             }
             station_load_kg += store_mass_kg;
         }
