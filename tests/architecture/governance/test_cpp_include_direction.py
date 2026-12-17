@@ -218,19 +218,111 @@ def test_strict_boundaries_cannot_be_bypassed_by_allowlisting(tmp_path: Path, so
 
 @pytest.mark.static_check
 def test_direction_policy_groups_stay_in_sync_with_the_maintained_src_tree() -> None:
-  """Every file under src/** must resolve to a known fine-grained group so
-  the census/gate cannot silently ignore a newly-added top-level directory."""
-  from tools.architecture.cpp_include_graph import classify_project_file, iter_project_files
+  """All maintained include roots must have a known fine-grained owner."""
+  from tools.architecture.cpp_include_graph import (
+    SOURCE_SUFFIXES, classify_project_file, iter_project_files,
+  )
 
+  files = set(iter_project_files())
+  public_files = {
+    path for path in (REPO_ROOT / "include").rglob("*")
+    if path.is_file() and path.suffix in SOURCE_SUFFIXES
+  }
+  assert public_files
+  assert public_files <= files, "public include root omitted from source inventory"
   unclassified = [
     path
-    for path in iter_project_files()
+    for path in files
     if classify_project_file(path, REPO_ROOT / "src", REPO_ROOT) == "unclassified"
   ]
   assert unclassified == [], (
     "add a src/**/README.md-backed group + policy entry in "
     f"tools/architecture/cpp_include_graph.py for: {unclassified}"
   )
+
+
+@pytest.mark.parametrize("spelling", [
+  '"echelon_forge/runtime_contracts/example.h"',
+  '<echelon_forge/runtime_contracts/example.h>',
+])
+def test_public_contract_owner_is_scanned_without_private_dependency(
+  tmp_path: Path, spelling: str,
+) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  files = {
+    "include/echelon_forge/runtime_contracts/example.h":
+      '#include <echelon_forge/runtime_contracts/detail/fields.inc>\n',
+    "include/echelon_forge/runtime_contracts/detail/fields.inc": "",
+    "src/runtime/contracts/public/example.cpp": f"#include {spelling}\n",
+    "src/tests/sample.cpp": f"#include {spelling}\n",
+  }
+  for relative, text in files.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == 3
+  assert all(edge.to_group == "runtime_contracts_public" for edge in edges)
+  assert sum(edge.from_group == "runtime_contracts_public" for edge in edges) == 2
+  assert not any(is_violation(edge) for edge in edges)
+
+
+@pytest.mark.parametrize("source,spelling", [
+  ("include/echelon_forge/runtime_contracts/example.h", '"runtime/contracts/private.h"'),
+  ("include/echelon_forge/runtime_contracts/example.h", '<runtime/contracts/private.h>'),
+  ("src/runtime/contracts/public/example.cpp", '"../private.h"'),
+])
+def test_public_contract_private_back_edge_is_rejected(
+  tmp_path: Path, source: str, spelling: str,
+) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  for relative, text in (
+    (source, f"#include {spelling}\n"),
+    ("src/runtime/contracts/private.h", "#pragma once\n"),
+  ):
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == 1
+  assert edges[0].from_group == "runtime_contracts_public"
+  assert edges[0].to_group == "runtime_contracts"
+  assert is_violation(edges[0])
+
+
+def test_unowned_public_header_does_not_bypass_direction_gate(tmp_path: Path) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  for relative, text in (
+    ("include/unknown/a.h", '#include "b.h"\n'),
+    ("include/unknown/b.h", "#pragma once\n"),
+  ):
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == 1
+  assert edges[0].from_group == edges[0].to_group == "unclassified"
+  assert is_violation(edges[0])
+
+
+def test_private_contract_does_not_acquire_public_target_dependency(tmp_path: Path) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  for relative, text in (
+    ("src/runtime/contracts/private.h", '#include <echelon_forge/runtime_contracts/example.h>\n'),
+    ("include/echelon_forge/runtime_contracts/example.h", "#pragma once\n"),
+  ):
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == 1
+  assert edges[0].from_group == "runtime_contracts"
+  assert edges[0].to_group == "runtime_contracts_public"
+  assert is_violation(edges[0])
 
 
 @pytest.mark.parametrize("spelling", ['"echelon_forge/kernel/hash.h"', '<echelon_forge/kernel/hash.h>'])

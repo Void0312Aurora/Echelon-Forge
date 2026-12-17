@@ -184,6 +184,39 @@ Actual configured CTest labels are checked by
 review the actual workflow, configured inventory, and execution evidence; report
 those findings separately from behavioral tests and static checks.
 
+The source dependency inventory covers the private `src/` tree, independent
+public headers and generated field lists under `include/`, and the standalone
+kernel. The public Runtime contract target remains a separate owner from
+private DTOs; the source checker rejects a reverse include into private code.
+Absolute literal dynamic internal imports that do not resolve to a module or
+namespace are reported separately from static imports; deliberately failing
+test probes remain visible and are not treated as maintained consumers.
+Conditional compiler search paths and nonliteral or relative dynamic imports
+are outside this syntactic comparison.
+
+### Source-distribution inventory
+
+For migration or release distribution review, inventory the actual backend-built
+source archive against its exact source revision:
+
+```bash
+python -m tools.architecture.source_distribution_inventory /path/to/source.tar.gz --revision <commit>
+python -m pytest tests/architecture/build_system/test_source_distribution_inventory.py
+```
+
+The inventory reads archive members without extraction and compares regular-file
+bytes and executable modes with Git objects, not the current working tree.
+It reports missing tracked paths, additional archive files (including generated
+package metadata), and changed included files separately. A missing or changed
+tracked file produces a nonzero exit; even intentional omissions need a
+distribution disposition rather than being inferred safe from ignore rules.
+The command's success is not release or distribution qualification: review
+additional files and supported data obligations, then build from a fresh
+extraction, install the resulting production wheel in a clean environment and
+verify the applicable installed-package contracts from outside the checkout.
+The smoke suite exercises the inventory itself using small synthetic archives;
+it does not imply that a production sdist has been built and installed.
+
 ## 3. Local Build & Verification Commands
 
 ### Linux (including GPU build hosts such as HEI)
