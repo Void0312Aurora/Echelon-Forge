@@ -62,7 +62,8 @@ def _safe_checksum_path(root: Path, relative_path: str) -> Path:
 def verify_checksum_manifest(bundle_root: Path) -> dict[str, str]:
     checksum_path = bundle_root / "checksums.sha256"
     try:
-        lines = checksum_path.read_text(encoding="utf-8").splitlines()
+        confined_checksum_path = _safe_checksum_path(bundle_root, checksum_path.name)
+        lines = confined_checksum_path.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
         raise FrozenFixtureVerificationError(f"failed to read {checksum_path}: {exc}") from exc
     if not lines:

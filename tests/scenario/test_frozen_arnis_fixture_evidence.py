@@ -66,6 +66,22 @@ def test_checksum_verifier_rejects_path_escape(tmp_path: Path) -> None:
         verify_checksum_manifest(tmp_path)
 
 
+def test_checksum_verifier_rejects_manifest_outside_owner_root(tmp_path: Path) -> None:
+    root = tmp_path / "owner"
+    root.mkdir()
+    payload = root / "sample.bin"
+    payload.write_bytes(b"sample")
+    digest, _ = raw_file_facts(payload)
+    external_manifest = tmp_path / "checksums.sha256"
+    external_manifest.write_text(f"{digest}  {payload.name}\n", encoding="utf-8")
+    try:
+        (root / "checksums.sha256").symlink_to(external_manifest)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum path escapes bundle"):
+        verify_checksum_manifest(root)
+
+
 def test_historical_importer_is_not_a_production_admission_api() -> None:
     import importlib
 
