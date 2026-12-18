@@ -2,7 +2,8 @@
 
 本目录同时包含可执行契约测试和必要的仓库检查。静态约束使用 `static_check`；
 向真实 checker 注入非法输入的负例仍是行为测试。人工审计单独报告，整个目录
-不自动等于 smoke 选集。
+不自动等于 smoke 选集。依赖扫描依据已接受的 owner 图观测源码边；扫描无
+违规不能替代实际配置的目标、编译器/include 与 link 闭合证据。
 
 目录以职责命名：`build_system`、`causal_runtime`、`composition`、`governance`
 （生成资产与依赖规则）、`information_state`、`mechanisms`、`policy_execution`、

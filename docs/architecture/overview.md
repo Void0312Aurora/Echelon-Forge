@@ -66,7 +66,10 @@ Key native units in `CMakeLists.txt`:
 The repository checks engineering invariants in the owning semantic directories
 under `tests/architecture/`, alongside native behavioral tests. Select a focused
 owner directly (for example, `cmo_python -m pytest tests/architecture/information_state -q`);
-there is no architecture-wide registration manifest or implied full-tree CI gate:
+there is no architecture-wide registration manifest or implied full-tree CI gate.
+Source dependency gates observe the source graph against the normative owner
+policy; configured targets, compiler/include and link closure are independent
+validation evidence:
 
 | Invariant | What it prevents | Enforcement |
 | --- | --- | --- |

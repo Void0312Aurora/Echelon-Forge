@@ -196,7 +196,11 @@ The scanner recognizes direct and unambiguously imported aliases of
 package. Conditional compiler search paths, computed names/packages, ambiguous
 rebindings, reflective calls and relative `__import__` calls with explicit
 globals remain outside this syntactic comparison. This is not a substitute
-for runtime import validation.
+for runtime import validation. Source CMake and include scanners observe
+syntactic dependencies against the accepted architecture; use actual configured
+target properties, compiler-observed include dependencies, and link/install
+closure as independent build evidence rather than inferring those from a clean
+source scan.
 Multi-module/file/target SCC detection uses an iterative graph traversal so
 long source-dependency chains are not limited by Python's recursion depth.
 The existing multi-node cycle and deterministic ordering semantics are unchanged.

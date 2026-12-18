@@ -5,7 +5,7 @@
 ## 目录布局
 
 - **`tools/cli_args.py`** 与 **`tools/io_utils.py`** — 无上层依赖的共享 CLI 参数/模式分发辅助与 JSON/CSV 产物读写模块，供 `evaluate.py`、`tools/eval/` 与 `tools/diagnostics/` 复用。
-- **`tools/architecture/`** — 仅读源码的 Python、C++ `#include` 方向与 CMake 目标依赖扫描器及分层策略（`python -m tools.architecture.dependency_policy`）。
+- **`tools/architecture/`** — 仅读源码的 Python、C++ `#include` 方向与 CMake 目标依赖扫描器及分层策略（`python -m tools.architecture.dependency_policy`）。这些仅依赖标准库的扫描器依据已接受的 owner 策略观测源码图；实际配置的 CMake、编译器/include 与 link 证据另行验收。
 - **`tools/eval/`** — 策略与脚本评估入口（`eval_task.py`、`policy_execution_eval.py`、`naval_station_policy_eval.py`）；仅依赖共享模块与维护中运行时，不反向依赖 `tools/diagnostics/`。
 - **`tools/diagnostics/`** — 统一基准 CLI（`benchmark.py`）、空战/电子战脚本演示、轨迹诊断、开火时机与信用头定位探针、Arma 桥接桩；不反向依赖 `tools/eval/`。见 [diagnostics/README.zh.md](diagnostics/README.zh.md)。
 - **`tools/benchmarks/`** — 受限参考物理配置（reference-physics）的独立 Facade 构造/步进开销基准（`benchmark_reference_physics.py`）。
