@@ -20,7 +20,7 @@ scenario JSON + unit database + training/experiment config
              -> gym_envs/observation_view & python/rl -> train.py / tools/eval
 ```
 
-- **Simulation independence:** `facade_batch` runs without Gymnasium, Stable-Baselines3, or PyTorch.
+- **Simulation independence:** `facade_batch` runs without Gymnasium, Stable-Baselines3, or PyTorch. `world_batch` provider assembly belongs to `python.rl.runtime.simulation_provider`; the neutral simulation registry does not import RL to discover it. The diagram shows runtime routes, not reverse import permissions.
 - **Canonical truth:** The fixed-step CPU ECS runtime (`SimulationKernel` / `WorldBatchRuntime` on `flecs`) is the sole owner of world state, physics, sensing, engagement, damage, and episode termination.
 - **Opt-in GPU helpers (`src/gpu/`):** Provide experimental/research CUDA kernels and packet helpers gated behind `EF_ENABLE_CUDA_EXPERIMENTS=ON`; they never silently replace canonical CPU stepping.
 

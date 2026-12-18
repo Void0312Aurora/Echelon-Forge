@@ -238,10 +238,16 @@ def test_scripted_opponent_has_a_scenario_owner_and_retired_examples_shim_is_abs
   )
 
 
-def test_new_reverse_dependency_is_rejected(inventory: Inventory) -> None:
-  injected = DependencyEdge(
-    "python_import", "gym_envs.synthetic", "examples.agents", "gym_envs/synthetic.py", 1
-  )
+@pytest.mark.parametrize(
+  ("source", "target", "path"),
+  [
+    ("gym_envs.synthetic", "examples.agents", "gym_envs/synthetic.py"),
+    ("python.simulation.backend", "python.rl.runtime.simulation_provider", "python/simulation/backend.py"),
+    ("gym_envs.leader_env", "python.rl.runtime.simulation_provider", "gym_envs/leader_env.py"),
+  ],
+)
+def test_new_reverse_dependency_is_rejected(inventory: Inventory, source: str, target: str, path: str) -> None:
+  injected = DependencyEdge("python_import", source, target, path, 1)
   changed = Inventory(
     inventory.python_modules,
     (*inventory.python_edges, injected),
@@ -252,7 +258,7 @@ def test_new_reverse_dependency_is_rejected(inventory: Inventory) -> None:
   )
 
   assert any(
-    finding.code == "new_forbidden_edge" and finding.source == "gym_envs.synthetic"
+    finding.code == "new_forbidden_edge" and finding.source == source and finding.target == target
     for finding in check_python_policy(changed, load_transitions())
   )
 
@@ -350,6 +356,40 @@ def test_transition_growth_is_rejected(inventory: Inventory) -> None:
     finding.code == "transition_growth" and finding.source == injected.source
     for finding in check_python_policy(changed, transitions)
   )
+
+
+@pytest.mark.parametrize(
+  ("target", "edge_present", "expected_code"),
+  [
+    ("python.rl.runtime.simulation_provider", False, "stale_transition"),
+    ("python.composition.declarations", True, "unnecessary_transition"),
+  ],
+)
+def test_transition_entry_must_retire_when_no_longer_needed(target: str, edge_present: bool, expected_code: str) -> None:
+  source = "python.simulation.backend"
+  path = "python/simulation/backend.py"
+  edge = DependencyEdge("python_import", source, target, path, 1)
+  inventory = Inventory(
+    {source: path, target: target.replace(".", "/") + ".py"},
+    (edge,) if edge_present else (),
+    (), (), (), (),
+  )
+  transitions = {
+    edge.identity(): {
+      "kind": edge.kind,
+      "source": source,
+      "target": target,
+      "owner": "test",
+      "reason": "test transition",
+      "exit_condition": "original edge removed or allowed",
+      "max_sites": 1,
+    }
+  }
+  findings = check_python_policy(inventory, transitions)
+  assert [(finding.code, finding.source, finding.target, finding.sites) for finding in findings] == [
+    (expected_code, source, target, int(edge_present)),
+  ]
+  assert check_python_policy(inventory, {}) == []
 
 
 def test_dependency_cycle_detection_accepts_python_and_cmake_edges() -> None:

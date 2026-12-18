@@ -2,15 +2,14 @@
 
 `python/` is not a miscellaneous scripts directory. It is the Python support layer above the C++ runtime. It owns scenario compilation and realization, training callbacks, RL runtime adaptation, world model support, and testing runtime helpers.
 
-The maintained runtime/consumer relationships are schematic, not a complete import graph:
+The maintained dependency relationships are schematic, with arrows pointing from consumers to dependencies:
 
 ```text
-ef_py + python/scenario/{compiler,runtime}
-  -> python/simulation (backend protocol and provider selection)
-       -> facade_batch and Air scripted scenario/replay (no RL required)
-       -> explicit lazy world_batch provider (RL training/evaluation)
-  -> gym_envs (Gym wrappers and compatibility)
-       -> python/rl (training and policy consumers)
+python/rl/runtime (explicit world_batch provider assembly)
+  -> python/simulation (neutral provider registry)
+  -> gym_envs (base Gym wrappers and helpers)
+python/simulation/facade_batch (no RL required)
+  -> ef_py + python/scenario/{compiler,runtime}
 ```
 
 The native runtime remains authoritative. Training/evaluation chooses `backend_id="world_batch"` explicitly; the no-RL scenario provider defaults to `facade_batch`.

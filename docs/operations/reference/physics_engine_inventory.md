@@ -175,7 +175,7 @@ The current maintained entry points have converged to a universal env and batch 
 `f16_*_env.py` file:
 
 - `gym_envs/universal_env_parts/`: shared execution-layer observation, action, space, and step-info helpers consumed by the maintained batch runtime (the retired `gym_envs/universal_env.py` compatibility shell has been removed).
-- `gym_envs/leader_env.py`: leader/high-level decision environment entry, drives lower-level flight through an execution backend.
+- `gym_envs/leader_env.py`: base leader environment with an explicitly supplied execution provider. The maintained RL entry point is `python.rl.runtime.leader_env.LeaderTrainingEnv`.
 - `python/rl/runtime/world_batch/vec_env.py`: maintained execution-layer batch rollout entry (`WorldBatchVecEnv`).
 - `python/rl/runtime/cooperative_world_batch_vec_env.py`: multi-aircraft cooperative execution rollout entry.
 
@@ -186,7 +186,8 @@ points in the current repository; if old reports mention them, interpret them as
 
 Entry:
 - `gym_envs/universal_env_parts/`
-- `gym_envs/leader_env.py`
+- `gym_envs/leader_env.py` (base environment)
+- `python/rl/runtime/leader_env.py` (RL provider assembly)
 - `python/rl/runtime/world_batch/vec_env.py`
 - `python/rl/runtime/cooperative_world_batch_vec_env.py`
 

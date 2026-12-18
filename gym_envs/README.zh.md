@@ -2,15 +2,14 @@
 
 `gym_envs/` 是训练环境封装层。它把 `ef_py` 暴露的 kernel/runtime、`python/scenario/compiler/` 与 `python/scenario/runtime/` 的场景运行时数据，以及训练侧 observation/action/reward 组织成 Gymnasium 风格接口。
 
-主线关系大致为：
+主要依赖流大致为（箭头从消费者指向依赖）：
 
 ```text
-ef_py + python/scenario/compiler + python/scenario/runtime
+python/rl/runtime（显式 Provider 装配与 batch adapter）
+  -> gym_envs/leader_env.py（注入 Provider 契约）
+  -> gym_envs/universal_env_parts（共享辅助）
   -> gym_envs/scenario_loader
-    -> gym_envs/universal_env_parts (shared helpers)
-    -> python/rl/runtime/world_batch/vec_env.py
-    -> gym_envs/leader_env.py
-      -> python/rl/runtime + tools/eval + tests
+       -> ef_py + python/scenario/compiler + python/scenario/runtime
 ```
 
 ## 允许
@@ -40,7 +39,7 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 - [universal_env_parts/](universal_env_parts)
   - 维护批量环境复用的 action、observation、space、step-info 共享辅助逻辑。
 - [leader_env.py](leader_env.py)
-  - 长机决策层环境，通过 execution backend 驱动底层执行路径。
+  - 长机决策层的基础环境，通过显式传入的 execution backend 驱动底层执行路径。RL 入口为 `python.rl.runtime.leader_env.LeaderTrainingEnv`，由该入口提供 Provider。
 - `scenario_loader/`
   - 场景加载、mission state、route/reward/shaping/transition glue。
 - `leader_env_parts/`
@@ -139,5 +138,5 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 - `gym_envs/` 应使用 `python/scenario/compiler/` 与 `python/scenario/runtime/` 下的打包场景入口。
 - 旧 `python/scenario/diagnostics/` setup wrapper 已移除；环境 setup 应直接使用 `python/scenario/runtime/` 的 maintained helper。
 - 旧 `universal_env.py` 兼容壳已移除；共享辅助由 `gym_envs/universal_env_parts/` 直接拥有，maintained training、eval、diagnostics 与 regression tests 保持在 runtime-facade / world-batch adapter 上。
-- `leader_env.py` 仍保留为稳定入口，但实现应继续向 `leader_env_parts/` 下沉。
+- `leader_env.py` 仍是基础环境 owner；RL 调用方使用 `python.rl.runtime.leader_env.LeaderTrainingEnv`。基础环境实现应继续向 `leader_env_parts/` 下沉。
 - 如果未来只保留包入口而不再保留根级单文件 env，需要先保证 `tools/`、`tests/`、训练入口的导入路径同步切换。
