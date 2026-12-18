@@ -77,7 +77,7 @@ def leader_vec_env():
     from python.runtime_bootstrap import ensure_repo_imports
 
     ensure_repo_imports()
-    from gym_envs.leader_env import LeaderTrainingEnv
+    from python.rl.runtime.leader_env import LeaderTrainingEnv
     from stable_baselines3.common.env_util import make_vec_env
     from stable_baselines3.common.vec_env import DummyVecEnv
     from tests.support._leader_env_runtime_test_support import FakeExecutionRuntime

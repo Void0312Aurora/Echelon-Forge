@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Protocol
 
 
@@ -16,40 +16,54 @@ class DirectedEdge(Protocol):
 
 
 def strongly_connected_components(edges: Iterable[DirectedEdge]) -> list[list[str]]:
+  """Report deterministic multi-node SCCs without recursive DFS.
+
+  Keep the existing audit semantics: duplicate edges and singleton self
+  edges do not constitute a multi-module/file/target cycle.
+  """
   graph: dict[str, set[str]] = defaultdict(set)
+  reverse: dict[str, set[str]] = defaultdict(set)
   for edge in edges:
     graph[edge.source].add(edge.target)
-  indices: dict[str, int] = {}
-  lowlinks: dict[str, int] = {}
-  stack: list[str] = []
-  active: set[str] = set()
+    reverse[edge.target].add(edge.source)
+
+  # Iteratively compute DFS finish order on the original graph. Using
+  # successor iterators keeps stack space proportional to traversal depth and
+  # avoids the Python recursion limit on long but otherwise ordinary chains.
+  visited: set[str] = set()
+  finished: list[str] = []
+  for start in sorted(graph.keys() | reverse.keys()):
+    if start in visited:
+      continue
+    visited.add(start)
+    frames: list[tuple[str, Iterator[str]]] = [(start, iter(sorted(graph.get(start, ()))))]
+    while frames:
+      node, successors = frames[-1]
+      target = next(successors, None)
+      if target is None:
+        finished.append(node)
+        frames.pop()
+      elif target not in visited:
+        visited.add(target)
+        frames.append((target, iter(sorted(graph.get(target, ())))))
+
+  # Each reverse traversal in decreasing finish order yields exactly one SCC.
+  # Sort members and components as before, independent of input edge order.
+  assigned: set[str] = set()
   components: list[list[str]] = []
-  index = 0
-
-  def visit(node: str) -> None:
-    nonlocal index
-    indices[node] = lowlinks[node] = index
-    index += 1
-    stack.append(node)
-    active.add(node)
-    for target in sorted(graph[node]):
-      if target not in indices:
-        visit(target)
-        lowlinks[node] = min(lowlinks[node], lowlinks[target])
-      elif target in active:
-        lowlinks[node] = min(lowlinks[node], indices[target])
-    if lowlinks[node] == indices[node]:
-      component: list[str] = []
-      while True:
-        member = stack.pop()
-        active.remove(member)
-        component.append(member)
-        if member == node:
-          break
-      if len(component) > 1:
-        components.append(sorted(component))
-
-  for node in sorted(graph):
-    if node not in indices:
-      visit(node)
+  for start in reversed(finished):
+    if start in assigned:
+      continue
+    assigned.add(start)
+    pending = [start]
+    component: list[str] = []
+    while pending:
+      node = pending.pop()
+      component.append(node)
+      for predecessor in reverse.get(node, ()):
+        if predecessor not in assigned:
+          assigned.add(predecessor)
+          pending.append(predecessor)
+    if len(component) > 1:
+      components.append(sorted(component))
   return sorted(components)

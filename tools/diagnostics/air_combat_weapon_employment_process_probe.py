@@ -19,7 +19,7 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from python.simulation import create_single_backend, resolve_execution_wrapper_spec
+from python.rl.runtime.simulation_provider import create_single_backend, resolve_execution_wrapper_spec
 from python.rl.policy_checkpoint import load_sb3_policy
 from tools.cli_args import (
     add_json_out_arg,

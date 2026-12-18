@@ -24,7 +24,7 @@ def main() -> int:
     from python.runtime_bootstrap import ensure_repo_imports
 
     ensure_repo_imports()
-    from python.scenario.runtime.csg_replay import (
+    from python.rl.runtime.csg_replay import (
         verify_csg_replay_artifact,
         write_csg_replay_artifact,
     )

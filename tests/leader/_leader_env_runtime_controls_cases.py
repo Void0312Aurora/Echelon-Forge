@@ -7,7 +7,7 @@ from unittest import mock
 
 import numpy as np
 
-from gym_envs.leader_env import LeaderTrainingEnv
+from python.rl.runtime.leader_env import LeaderTrainingEnv
 from tests.support._leader_env_runtime_test_support import (
   CountingWindowRuntime,
   DirectPredictModel,
@@ -74,7 +74,7 @@ class LeaderEnvRuntimeControlTests(unittest.TestCase):
     env.execution_torch_interop_threads = None
 
     with mock.patch(
-      "gym_envs.leader_env_parts.execution_runtime.policy_runtime.load_policy",
+      "python.rl.runtime.simulation_provider.load_execution_policy",
       return_value=model,
     ) as load_policy:
       env._exec_policy = LeaderTrainingEnv._build_execution_policy(env)

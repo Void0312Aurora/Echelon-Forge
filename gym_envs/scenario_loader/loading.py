@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 
 from python.scenario.runtime.randomization import validate_randomization_overrides
@@ -15,18 +17,32 @@ from python.scenario.compiler import (
     materialize_runtime_waypoint_cache,
     rotate_ils_beacon_templates,
 )
+from python.scenario import runtime as scenario_runtime
 from python.scenario.runtime import (
     active_roster_world_entity_refs,
     find_active_roster_member,
     prepare_scenario_world_layout,
 )
 from python.tasking_contracts.common.bridge_views import (
-    apply_loader_owned_world_layout_to_kernel,
     get_policy_agent_observation,
     get_policy_instrument_state,
+    loader_owned_runtime_view,
     mission_command_dict,
     mission_command_view,
 )
+
+
+def apply_loader_owned_world_layout_to_kernel(loader: Any, layout: Any) -> Any:
+    """Compatibility-only quarantine around loader-owned world-layout kernel apply."""
+
+    sim = loader_owned_runtime_view(loader).require_sim("loader-owned world-layout kernel-apply seam")
+    maintained_apply = getattr(sim, "apply_world_layout", None)
+    if callable(maintained_apply):
+        return maintained_apply(layout)
+    apply_world_layout = getattr(scenario_runtime, "apply_world_layout_to_kernel", None)
+    if not callable(apply_world_layout):
+        raise RuntimeError("python.scenario.runtime.apply_world_layout_to_kernel is not available")
+    return apply_world_layout(sim, layout)
 
 
 def get_active_roster_member(loader, *, entity_id=None, entity_name=None, role_code=None, formation_role_id=None):

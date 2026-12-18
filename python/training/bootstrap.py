@@ -343,7 +343,7 @@ def resolve_declared_runtime_database_path(
 def _load_leader_runtime_classes(agent_layer: str) -> tuple[type[Any] | None, type[Any] | None]:
     if agent_layer != "leader":
         return None, None
-    from gym_envs.leader_env import LeaderTrainingEnv
+    from python.rl.runtime.leader_env import LeaderTrainingEnv
     from python.rl.runtime.leader_batched_vec_env import LeaderBatchedVecEnv
 
     return LeaderTrainingEnv, LeaderBatchedVecEnv

@@ -54,7 +54,7 @@ Last verified: `2026-10-09`
 
 | 路径 | 入口表面 | 场景与 command owner | step product 与 episode owner | 证据与状态 |
 | --- | --- | --- | --- | --- |
-| RL/Gym/WorldBatch | `create_single_backend(backend_id="world_batch")`、`WorldBatchVecEnv` 与 cooperative WorldBatch adapter | `ScenarioLoader` 与 Python RL runtime 组装 batch request 和 command chain | Python environment adapter 回写 C++ mission/runtime product、reward、termination 与 autoreset | `tests/world_batch/` 与 `tests/architecture/simulation/test_backend_boundary.py`；维护中的 RL 路径 |
+| RL/Gym/WorldBatch | `python.rl.runtime.simulation_provider.create_single_backend(backend_id="world_batch")`、`WorldBatchVecEnv` 与 cooperative WorldBatch adapter | `ScenarioLoader` 与 Python RL runtime 组装 batch request 和 command chain | Python environment adapter 回写 C++ mission/runtime product、reward、termination 与 autoreset | `tests/world_batch/` 与 `tests/composition/test_registry_adapters.py`；维护中的 RL 路径 |
 | 直接 facade / simulation-owned scenario | `create_scenario_backend()`（默认 `facade_batch`）与 `FacadeBatchBackend` | `ScenarioCompiler` 和 `load_compiled_scenario_for_setup_target` 物化 setup；`python/simulation/air/scenario_runtime.py` 负责脚本化 Air command/action/step/replay 顺序 | `RuntimeFacade` 与选定的 scenario runner 暴露 snapshot 和 step result；与 RL 路径的 reward/termination 等价性尚未建立 | `python/README.md`、`python/simulation/` 与 facade/scenario 重点测试；维护中的 no-RL 路径，但等价性仍保持 held |
 
 两条路径在 native runtime truth boundary 汇合：C++ facade/engine 在选定 adapter

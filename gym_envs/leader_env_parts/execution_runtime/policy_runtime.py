@@ -9,9 +9,8 @@ import torch
 
 from gym_envs.scenario_loader import normalize_execution_step_runtime_mode
 from python.env_config import resolve_env_settings
-from python.simulation import create_single_execution_runtime, resolve_execution_wrapper_spec
 
-from ..policy import FrozenExecutionPolicyAdapter, load_policy
+from ..policy import FrozenExecutionPolicyAdapter
 from ..scripted_exec import ScriptedExecutiveController
 
 
@@ -34,7 +33,7 @@ def build_execution_runtime(env: Any):
             "Leader execution requires execution_world_batch_runtime=True; "
             "raw UniversalEnv fallback has been removed"
         )
-    return create_single_execution_runtime(
+    return env._execution_provider.create_single_execution_runtime(
         backend_id="world_batch",
         scenario_path=env.scenario_path,
         env_settings=env_settings,
@@ -52,7 +51,7 @@ def resolve_execution_env_spec(env: Any):
             env.execution_step_runtime_mode
         )
     env_settings["collect_step_timing"] = bool(env.collect_step_timing)
-    wrapper_class, wrapper_kwargs = resolve_execution_wrapper_spec(exec_cfg)
+    wrapper_class, wrapper_kwargs = env._execution_provider.resolve_execution_wrapper_spec(exec_cfg)
     env._execution_env_settings = dict(env_settings)
     env._execution_wrapper_class = wrapper_class
     env._execution_wrapper_kwargs = None if wrapper_kwargs is None else dict(wrapper_kwargs)
@@ -69,7 +68,7 @@ def build_execution_policy(env: Any):
     if env.execution_backend == "frozen_model":
         if not env.execution_model_path:
             raise ValueError("LeaderTrainingEnv execution_backend='frozen_model' requires execution_model_path")
-        model = load_policy(
+        model = env._execution_provider.load_execution_policy(
             env.execution_model_path,
             algo_name=env.execution_algo,
             device=env.execution_device,

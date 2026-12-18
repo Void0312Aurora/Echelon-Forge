@@ -22,7 +22,7 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from python.simulation import create_cooperative_backend  # noqa: E402
+from python.rl.runtime.simulation_provider import create_cooperative_backend  # noqa: E402
 from python.tasking_contracts.air.ew.model import AIR_SCRIPTED_EW_ACTION_MODEL_ID  # noqa: E402
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY  # noqa: E402
 from python.tasking_contracts.common.decision_runtime import (  # noqa: E402

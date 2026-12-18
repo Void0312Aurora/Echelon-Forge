@@ -31,7 +31,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 BASE_DIR = ensure_repo_imports()
 
 from python.tasking_contracts.air.execution.takeoff import ScriptedTakeoffController, scripted_takeoff_action
-from python.simulation import create_single_execution_runtime
+from python.rl.runtime.simulation_provider import create_single_execution_runtime
 
 
 def _parse_seeds(spec: str) -> list[int]:

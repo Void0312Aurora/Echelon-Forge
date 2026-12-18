@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from stable_baselines3.common.vec_env import DummyVecEnv
 
-from gym_envs.leader_env_parts import load_policy
+from python.rl.runtime.simulation_provider import load_execution_policy
 from python.rl.runtime.execution_runtime import unwrap_nested_env
 from .leader_world_batch_runtime import LeaderWorldBatchExecutionRuntimeGroup
 
@@ -30,7 +30,7 @@ class ExecutionBatchPredictor:
     ) -> None:
         self.device = str(device or "cuda")
         self.use_autocast = bool(use_autocast)
-        self.model = load_policy(model_path, algo_name=algo_name, device=self.device)
+        self.model = load_execution_policy(model_path, algo_name=algo_name, device=self.device)
         self.policy = self.model.policy
         self.policy.set_training_mode(False)
 

@@ -2,15 +2,14 @@
 
 `gym_envs/` is the training environment wrapper layer. It turns the kernel/runtime exposed by `ef_py`, the scenario runtime data from `python/scenario/compiler/` and `python/scenario/runtime/`, and training-side observation/action/reward logic into Gymnasium-style interfaces.
 
-The main dependency flow is roughly:
+The main dependency flow is roughly (arrows point from consumers to dependencies):
 
 ```text
-ef_py + python/scenario/compiler + python/scenario/runtime
+python/rl/runtime (explicit provider assembly and batch adapters)
+  -> gym_envs/leader_env.py (injected provider contract)
+  -> gym_envs/universal_env_parts (shared helpers)
   -> gym_envs/scenario_loader
-    -> gym_envs/universal_env_parts (shared helpers)
-    -> python/rl/runtime/world_batch/vec_env.py
-    -> gym_envs/leader_env.py
-      -> python/rl/runtime + tools/eval + tests
+       -> ef_py + python/scenario/compiler + python/scenario/runtime
 ```
 
 ## Allowed
@@ -40,7 +39,7 @@ ef_py + python/scenario/compiler + python/scenario/runtime
 - [universal_env_parts/](universal_env_parts)
   - Shared action, observation, space, and step-info helpers consumed by the maintained batch environment.
 - [leader_env.py](leader_env.py)
-  - Environment for the leader decision layer, driving the underlying execution backend.
+  - Base environment for the leader decision layer, driving an explicitly supplied execution backend. The RL entry point is `python.rl.runtime.leader_env.LeaderTrainingEnv`, which supplies its provider.
 - `scenario_loader/`
   - Scenario loading plus mission-state, route, reward, shaping, and transition glue.
 - `leader_env_parts/`
@@ -139,5 +138,5 @@ If you are looking into:
 - `gym_envs/` should use the packaged scenario entry points under `python/scenario/compiler/` and `python/scenario/runtime/`.
 - The former `python/scenario/diagnostics/` setup wrapper has been removed; environment setup should use `python/scenario/runtime/` maintained helpers directly.
 - The former `universal_env.py` compatibility shell has been removed; shared helpers are owned directly by `gym_envs/universal_env_parts/`, and maintained training, eval, diagnostics, and regression tests stay on runtime-facade/world-batch adapters.
-- `leader_env.py` remains the stable entry point, but its implementation should continue to move down into `leader_env_parts/`.
+- `leader_env.py` remains the base environment owner; RL callers use `python.rl.runtime.leader_env.LeaderTrainingEnv`. The base implementation should continue to move down into `leader_env_parts/`.
 - If the future design keeps only package entry points instead of root-level single-file env modules, make sure the import paths in `tools/`, `tests/`, and training entry points are migrated together first.

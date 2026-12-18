@@ -15,7 +15,6 @@ air/ground/naval profile modules.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from importlib import import_module
 import math
 from typing import Any
 
@@ -228,19 +227,6 @@ def loader_owned_scripted_opponent_kernel_view(loader: Any) -> LoaderOwnedScript
     return LoaderOwnedScriptedOpponentKernelView(loader)
 
 
-def apply_loader_owned_world_layout_to_kernel(loader: Any, layout: Any) -> Any:
-    """Compatibility-only quarantine around loader-owned world-layout kernel apply."""
-
-    sim = loader_owned_runtime_view(loader).require_sim("loader-owned world-layout kernel-apply seam")
-    maintained_apply = getattr(sim, "apply_world_layout", None)
-    if callable(maintained_apply):
-        return maintained_apply(layout)
-    apply_world_layout = getattr(import_module("python.scenario.runtime"), "apply_world_layout_to_kernel", None)
-    if not callable(apply_world_layout):
-        raise RuntimeError("python.scenario.runtime.apply_world_layout_to_kernel is not available")
-    return apply_world_layout(sim, layout)
-
-
 def mission_command_dict(loader: Any) -> dict[str, Any]:
     mission_cmd = getattr(loader, "mission_cmd", None)
     return mission_cmd if isinstance(mission_cmd, dict) else {}
@@ -390,7 +376,6 @@ __all__ = [
     "LoaderOwnedRuntimeView",
     "LoaderOwnedScriptedOpponentKernelView",
     "MissionCommandView",
-    "apply_loader_owned_world_layout_to_kernel",
     "get_policy_agent_observation",
     "get_policy_instrument_state",
     "has_mission_command_dict",

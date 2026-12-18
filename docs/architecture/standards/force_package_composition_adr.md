@@ -287,7 +287,7 @@ There is no second historical group expander in these directories.
 | `python/scenario/compiler/service.py` | `compile_path`, `compile_data`, `_expand_scenario_groups`; consumes shorthand once, records OOB existence dependencies, publishes `meta.csg`. Retain compiler entry points. |
 | `python/scenario/compiler/validation.py` | Raw/merged/import shape gate, including `groups`. Retain. |
 | `python/scenario/force_package_csg_adapter.py` | Temporary explicit bindings, qualification and sealed publication. Retire mapping-only ownership under the criteria below. |
-| `python/scenario/runtime/csg_replay.py`, `csg_transit.py` | Existing privileged replay/inventory projection and S1 transit consumers of `meta.csg`; no organization authority. Retain domain behavior. |
+| `python/rl/runtime/csg_replay.py`, `csg_transit.py` | Existing privileged replay/inventory projection and S1 transit consumers of `meta.csg`; no organization authority. Retain domain behavior. |
 | `tests/scenario/test_csg_group_composition.py`, `test_csg_surface_transit.py`, `test_force_package_csg_adapter.py` | Historical shorthand/schema, native geodesy/inventory, transit and bridge regression coverage. Retain parity assertions through migration. |
 
 Other historical/special entry surfaces in the same tracked scope are:

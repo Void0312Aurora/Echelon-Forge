@@ -29,8 +29,8 @@ from python.scenario.force_package_csg_adapter import (
     qualify_force_package_against_csg,
 )
 from python.scenario.compiler import ScenarioCompiler, ScenarioDependency
-from python.scenario.runtime.csg_replay import _csg_replay_unit_frame, capture_csg_replay
-from python.simulation import create_scenario_runtime_adapter
+from python.rl.runtime.csg_replay import _csg_replay_unit_frame, capture_csg_replay
+from python.rl.runtime.simulation_provider import create_scenario_runtime_adapter
 
 
 OOB_REF = "docs/domains/naval/reviews/csg_order_of_battle_20260928/csg_order_of_battle_ford_20260928.md"

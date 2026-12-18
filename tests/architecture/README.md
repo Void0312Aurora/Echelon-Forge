@@ -3,7 +3,10 @@
 This tree contains both executable contract tests and necessary repository
 checks. Static constraints use `static_check`; tests that inject malformed
 inputs into a maintained checker remain behavior tests. Manual audits are
-reported separately. The full tree is not a smoke selection.
+reported separately. The full tree is not a smoke selection. In particular,
+dependency scans observe source edges against the accepted owner graph; a clean
+scan does not replace actual configured target, compiler/include, or link
+closure evidence.
 
 Directories describe the owner: `build_system`, `causal_runtime`, `composition`,
 `governance` (generated artifacts and dependency rules), `information_state`,

@@ -146,7 +146,7 @@ def _run_leader(
     steps: int,
     seed: int,
 ) -> BenchmarkResult:
-    from gym_envs.leader_env import LeaderTrainingEnv
+    from python.rl.runtime.leader_env import LeaderTrainingEnv
 
     leader_cfg = train_config.get("leader_env", {}) if isinstance(train_config, dict) else {}
     if not isinstance(leader_cfg, dict):

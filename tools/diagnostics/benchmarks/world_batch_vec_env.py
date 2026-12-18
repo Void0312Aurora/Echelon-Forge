@@ -27,7 +27,7 @@ from python.runtime_bootstrap import configure_sim_log_level, ensure_repo_import
 REPO_ROOT = ensure_repo_imports()
 os.chdir(REPO_ROOT)
 
-from python.simulation import create_single_backend  # noqa: E402
+from python.rl.runtime.simulation_provider import create_single_backend  # noqa: E402
 import ef_py  # noqa: E402
 from tools.diagnostics.common import (  # noqa: E402
     average_timing_sums,

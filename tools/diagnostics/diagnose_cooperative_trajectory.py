@@ -485,7 +485,7 @@ def main() -> int:
     if bool(args.scripted) == bool(args.model):
         raise ValueError("choose exactly one of --model or --scripted")
 
-    from python.simulation import create_cooperative_backend
+    from python.rl.runtime.simulation_provider import create_cooperative_backend
     from tools.diagnostics.cooperative_trajectory_base import (
         apply_curriculum_stage,
         cooperative_action_wrapper_kwargs,

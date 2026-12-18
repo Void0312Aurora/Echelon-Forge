@@ -1057,7 +1057,7 @@ def _check_naval_csg_s2_aaw(spec: dict[str, Any]) -> tuple[bool, str]:
 
 
 def _check_naval_csg_replay(spec: dict[str, Any]) -> tuple[bool, str]:
-    from python.scenario.runtime.csg_replay import verify_csg_replay_artifact
+    from python.rl.runtime.csg_replay import verify_csg_replay_artifact
 
     kwargs: dict[str, Any] = {"scenario_ref": spec.get("scenario")}
     if "seed" in spec:

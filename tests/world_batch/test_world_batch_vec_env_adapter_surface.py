@@ -4,6 +4,7 @@ import json
 import tempfile
 from typing import Any
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -32,7 +33,9 @@ import python.rl.runtime.world_batch.vec_env as vec_env_module # noqa: E402
 from python.rl.policy_algo.device_dict_rollout_buffer import DeviceDictRolloutBuffer # noqa: E402
 from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO # noqa: E402
 from python.rl.runtime.shared_memory_vec_env import SharedMemorySubprocVecEnv # noqa: E402
+from python.rl.runtime import simulation_provider # noqa: E402
 from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv # noqa: E402
+from python.simulation import backend # noqa: E402
 from python.mission_obs_taxonomy import ( # noqa: E402
   mission_observation_dim,
   mission_observation_field_index,
@@ -47,6 +50,55 @@ from tests.support._world_batch_vec_env_test_support import ( # noqa: E402
 
 
 class WorldBatchVecEnvAdapterSurfaceTests(unittest.TestCase):
+  def test_explicit_provider_runs_synthetic_vec_env_lifecycle(self) -> None:
+    # Exercise the real SB3/native dispatch seam with one generic, inert
+    # fixture per world and no domain-specific scenario or learned policy.
+    scenario = {
+      "scenario_name": "synthetic_provider_lifecycle",
+      "meta": {"max_steps": 2},
+      "environment": {"time_step": 0.05, "terrain_type": "flat"},
+      "entities": [{
+        "name": "Synthetic",
+        "type": "Aircraft",
+        "side": "Blue",
+        "is_agent": True,
+        "pos": [0, 0, 100],
+        "vel": [0, 0, 0],
+        "heading": 0,
+      }],
+      "objectives": [],
+    }
+    with patch.dict(backend._REGISTRATIONS, clear=True), tempfile.TemporaryDirectory() as tmpdir:
+      with self.assertRaises(KeyError):
+        backend.get_backend_registration("world_batch")
+      scenario_path = f"{tmpdir}/scenario.json"
+      with open(scenario_path, "w", encoding="utf-8") as fixture:
+        json.dump(scenario, fixture)
+      env = simulation_provider.create_single_backend(
+        backend_id="world_batch",
+        scenario_path=scenario_path,
+        n_envs=2,
+        include_visual=False,
+        include_proprio=False,
+      )
+      try:
+        registration = backend.get_backend_registration("world_batch")
+        self.assertEqual(registration.implementation_owner, "python.rl.runtime")
+        self.assertIs(registration.single_factory, WorldBatchVecEnv)
+        self.assertIsInstance(env, WorldBatchVecEnv)
+        env.seed(19)
+        obs = env.reset()
+        self.assertTrue(obs)
+        self.assertTrue(all(value.shape[0] == 2 for value in obs.values()))
+        actions = np.zeros((2, *env.action_space.shape), dtype=env.action_space.dtype)
+        next_obs, rewards, dones, infos = env.step(actions)
+        self.assertEqual(set(next_obs), set(obs))
+        self.assertEqual(rewards.shape, (2,))
+        self.assertEqual(dones.shape, (2,))
+        self.assertEqual(len(infos), 2)
+      finally:
+        env.close()
+
   def test_world_batch_adapter_task_order_reverse_projection_is_removed(self) -> None:
     adapter = vec_env_module._RuntimeFacadeAdapter(1)
 
