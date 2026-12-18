@@ -64,9 +64,57 @@ The [bounded K6 implementation/qualification progress record](https://github.com
 preserves the exact original-tree extraction, unchanged frozen inputs and the
 seven remaining concrete endpoint cutovers. Source coverage is not whole-family
 acceptance. It records Linux native, authoring and clean installed-wheel evidence
-at their actual revisions, the earlier failed attempts, and the still-open
-Windows and ordered-review/integration checks. No K6 checkbox closes on that
-progress record alone.
+at their actual revisions and the earlier failed attempts. Its then-open Windows
+work is superseded only by the local observations below; ordered review and
+integration remain separate. No K6 checkbox closes on a progress record alone.
+
+**Local K6 implementation checkpoint (2026-12-18).** The implementation at
+`8c5f308878adaa74df652eb82fc3752ab565812b`, tree
+`c33adde7479801cc948788fd00c3276edcdd0398`, covers all seven formerly unresolved
+concrete endpoints. The frozen reconciliation remains **90 accepted-prior +
+42 implemented-unqualified** families, not 132 newly accepted K6 families.
+All 132 family records, 260 questions and 56 retained dispositions are unchanged;
+the supplement remains one obligation and two populations, with all 31 original
+file identities, 12 artifact pins and 14 checksum-envelope members intact.
+
+One Linux-produced backend sdist, SHA-256
+`65c8b69435ad2d09b811f31a4fa6a8d6992c3a2f180b9c6e6f64b76d9f8121dd`,
+has now passed strict handoff on both Linux and Windows. Both hosts built fresh
+production wheels from separate verified extractions and passed outside-checkout
+common, native, Runtime, lifecycle and authoring consumers. All installed
+source/resource bytes and the native pair were checked; the exact 33 approved
+repository-only omissions remain explicit. Authoring compares the wheel and
+installed bytes with the canonical extraction, never an OS-converted checkout.
+Both installed facade branch/checkpoint and WorldBatch reset/step/close routes
+also passed without Torch or SB3 installed. The installed content bundle and
+reference database agree field-for-field, with identical native observations at
+setup and after three steps through the existing typed and reference spawn paths.
+No startup-hook exemption, executable mode rewrite or broader resource exclusion
+was introduced.
+
+Linux source smoke and the 55 existing frozen-owner files passed at this revision
+using the explicitly identified fresh `a3ad0a599` native build with unchanged
+production sources and the same Python ABI; that build is not relabelled as a
+fresh `8c5f3088` build. Windows has a new exact-revision MSVC source build, with
+release 9/9, aggregate 1/1 and Environment/Kernel 3/3 passing. Both hosts' source
+smoke passes 968 cases with 12 explicit skips; the 55-file frozen-owner selection
+passes 1,103 with four skips. The complete authoring selection passes 1,384 with
+six skips on each host, at the stated Linux base/Windows current revisions.
+Independently rebuilt standalone core/JSON tests pass 1/1 and 2/2 on each host;
+separate-source consumers pass 5/5 and 6/6, including real negative include/link
+builds. Both cross-language common selections pass all 444 cases. A separate
+optional-renderer environment passes all 20 retained preview checks, including
+PNG output; the original minimal-environment skip records remain intact.
+Source static checks pass 143 cases and configured-boundary/startup controls pass
+95. Overlapping selections are not summed as distinct coverage. Opt-in cost,
+Torch/SB3 and host-specific skips retain their exact identities and reasons.
+These maintained selections, rather than two K5 demonstrations alone, provide
+the local verification boundary. See the
+[testing guide](../../guides/engineering/testing_and_ci.md) for those maintained
+commands. Raw local receipts stay outside source control; older failed runs and
+the immutable qualification index retain their original revision and status.
+This is implementation and local execution status, not independent approval,
+hosted qualification, final-main integration, K7 cost acceptance or RFC closure.
 
 ## Prerequisite foundation (accepted and integrated)
 
@@ -321,7 +369,8 @@ their closure from a K4 summary.
   storage and trace parents use shared binding. Capture/replay and preallocation
   duplicate checks remain in the existing owner. All 138 source-only
   branch/session/trace cases (including an independent duplicate preallocation
-  control) pass before and after. Integrated native/installed proof remains open.
+  control) pass before and after. Local native/installed consumers are now recorded
+  above; independent review and final integrated qualification remain open.
 - [ ] **Mechanism / Force / CSG generic index, reference and cycle mechanics.**
   Migrate matching mechanisms in [ports](../../../python/mechanisms/ports.py) and
   [Force packages](../../../python/scenario/force_package.py). Shared selected-edge
@@ -356,8 +405,9 @@ their closure from a K4 summary.
   exact-reference and kind checks. Its owner-specific successful-occurrence
   coverage and constraint order remain; missing or wrong-kind attempts do not
   claim slots. The content identity callers share exact raw byte hashing.
-  Neutral owner tests retain both the public identity and private seal, with
-  the complete native/installed qualification and retirement review still open.
+  Neutral owner tests retain both the public identity and private seal. The local
+  native/installed checkpoint above supplies execution evidence; retirement review
+  and final integrated qualification remain open.
   Existing Environment resource inventory, checksum and preview readers now
   share the raw file byte facts and portable lexical path facts. Their strict
   path resolution, regular-file policy, failure mapping and size admission
@@ -374,8 +424,9 @@ their closure from a K4 summary.
   warning/tally reports on normal loading; both meaningful explicit observability
   helpers remain. Default-factory preflight projects station identity and owner
   ordinals through the native common immutable index, retaining the existing
-  early validation and first-error phases and all owner constraints. These
-  native candidate changes require fresh build and regression qualification.
+  early validation and first-error phases and all owner constraints. Fresh native
+  build/regression evidence is recorded at its actual revisions above; it does
+  not replace independent review or final integration.
 - [ ] **Environment finite profile and versioned generator transition.**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).
@@ -392,8 +443,9 @@ their closure from a K4 summary.
   projection stays byte-identical and the generated fixture's unsupported
   projection remains rejected. The lock comparison carries the synthetic document
   as test metadata, not as a new supported product path. Seven new version/byte/
-  finite controls pass, with existing Environment cases retained. Independent and
-  installed qualification remain open.
+  finite controls pass, with existing Environment cases retained. The installed
+  checkpoint above now exercises the current owner modules; independent approval
+  and final integrated qualification remain open.
 - [ ] **Policy v1 reader support termination.**
   Resolve known consumers, adapter/alias exports and support documentation in the
   [registry](../../../python/tasking_contracts/common/decision_registry.py) and
@@ -406,8 +458,9 @@ their closure from a K4 summary.
   explicit absence of the old wire format. The 101 registry/Policy contract
   cases and nine generic runtime lifecycle cases pass before and after; the
   current registry/admission/runtime implementations are not changed.
-  Full affected report/config, second-domain, installed, overhead and
-  independent qualification remain open.
+  Local full-owner and installed evidence supplements the historical focused
+  result above. Independent/final integrated qualification remains open; overhead
+  assessment belongs to K7, not an unfinished reader implementation.
 
 ### Arnis retirement and bounded persisted-reader cutovers
 
@@ -424,7 +477,9 @@ their closure from a K4 summary.
   and fixed original provenance assertions remain. Digest-only checks stay
   streaming. Portable component checks reject Windows-only
   stream, device and normalized-name aliases before resolution on either OS.
-  This is not production reader admission or retirement.
+  Those checks preserve source evidence, not a general production reader API.
+  The separate fixed owner endpoints and distribution checks are described below
+  and in the local implementation checkpoint above.
 - [ ] **Native Environment frozen-resource reader.**
   Move the exact named frozen population to an Environment-owned decoded-data or
   fixed-resource entry, then retire the obsolete bundle-schema decoder. Preserve
@@ -437,9 +492,9 @@ their closure from a K4 summary.
   overlay commit separately and failed candidates preserve active state.
   The general bundle/vector decoder is retired. A compiled test-only table probe,
   typed candidate negatives and source-test-only synthetic cells are present.
-  The linked progress record includes fresh Linux native/table checks and clean
-  production-wheel exclusion/lifecycle evidence; final cross-platform and exact
-  integration qualification remain due.
+  Local native/table and clean production-wheel exclusion/lifecycle evidence is
+  recorded above at its actual Linux/Windows revisions. Independent approval and
+  exact final integration qualification remain due.
 - [ ] **Ground frozen-resource reader and independent oracle.**
   Move the exact supported fixture maps, native probe/env bounds, proxy and
   curriculum readback to the Ground-owned frozen-data entry. Preserve the original
@@ -455,14 +510,19 @@ their closure from a K4 summary.
   Missing fixed bounds raise the owning probe error, not arbitrary wide bounds.
   The linked Linux authoring receipt exercises native reset/step, acceptance
   matrix, curriculum and replay using the explicitly identified fresh native
-  build. Final cross-platform and integration evidence remain required before
-  this checkbox closes.
+  build. The local checkpoint above adds Windows native and installed-distribution
+  evidence; final independent/integrated evidence remains required before this
+  checkbox closes.
 - [ ] **Viz frozen-scene reader.**
   Migrate the actual Chicago normal profile to its selected fixed scene snapshot,
   removing runtime dependence on the retiring tools decoder. Done includes full
   geometry/profile/transport parity, held/source bindings and atomic replacement;
   retain display-only/no-release semantics. This does not approve a general World
   format or move source truth into presentation.
+  The fixed Chicago snapshot and actual normal-profile/session callers are now
+  implemented. Existing independent full-payload, detached-read and failed
+  replacement controls remain in the maintained authoring selection. Their local
+  results do not turn this unchecked acceptance item into a new format approval.
 
 ## Remaining closure TODO — 2 units
 
@@ -481,9 +541,10 @@ their closure from a K4 summary.
   checks its Git revision/tree and archive SHA-256, builds from a fresh
   extraction and checks every installed
   source/resource byte plus the native pair before outside-checkout runtime
-  consumers. Linux real-artifact execution is recorded in the linked progress
-  receipt; Windows and final integrated qualification remain open. No executable
-  mode is rewritten or waived to accommodate a Windows checkout. A baseline inventory
+  consumers. Both Linux and Windows real-artifact execution are now recorded in
+  the local implementation checkpoint above; independent/final integrated
+  qualification remains open. No executable mode is rewritten or waived to
+  accommodate a Windows checkout. A baseline inventory
   found 31 tracked documentation records absent from the source archive; two
   packaged research configurations contain an exact reference to one absent
   historical record. The maintained release policy, resource installation rules,
