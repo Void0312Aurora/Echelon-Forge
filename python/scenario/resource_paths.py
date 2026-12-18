@@ -4,7 +4,7 @@ The owner chooses the root, strictly resolves the candidate, maps IO/syntax
 failures, and determines file-kind admission. These facts do not admit a
 resource or add a reader population.
 """
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 
 class UnsafeResourcePath(ValueError):
@@ -19,6 +19,10 @@ def portable_resource_path(value: str) -> PurePosixPath:
     path = PurePosixPath(value)
     if path.is_absolute() or ".." in path.parts:
         raise UnsafeResourcePath(nonportable=False)
+    # A drive-qualified spelling is not a portable relative path. PurePosixPath
+    # alone accepts it, while Windows joinpath can reinterpret the drive.
+    if any(PureWindowsPath(part).drive for part in path.parts):
+        raise UnsafeResourcePath(nonportable=True)
     return path
 
 

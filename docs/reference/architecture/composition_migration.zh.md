@@ -297,6 +297,8 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   见 [保留的工件证据](../../systems/environment/frozen_arnis_fixture_evidence.zh.md)。
   保留历史输入、来源权利、attribution 与必要证据，不新增 Arnis 输入或宽化集成。
   generator 退役与下列三个 owner reader 是独立义务；整体闭合仍需分别提供独立证据。
+  仅供源码验证的保留证据 reader 将独立锁定的 checksum envelope 与解析的 descriptor
+  分别绑定到同一份已验证字节快照；仅摘要校验仍采用流式读取。这不等同于生产 reader 准入或退役。
 - [ ] **Native Environment 冻结资源 reader。**
   将精确命名的冻结 population 迁至 Environment-owned decoded-data／fixed-resource
   入口，再删旧 bundle-schema decoder。保留 native interpolation、terrain、LOS、vector/

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from tests.scenario.frozen_arnis_import_evidence import import_arnis_environment_bundle
 from tests.scenario.frozen_arnis_fixture_evidence import (
+    FROZEN_CHECKSUM_ENVELOPE_SHA256,
     verify_retained_bundle,
 )
 from tests.scenario.frozen_field_acceptance_evidence import evaluate_frozen_field_map
@@ -29,7 +30,10 @@ def test_eastern_plain_fixture_imports_and_matches_request() -> None:
     assert result.fail_closed is False
     assert result.manifest is not None
 
-    verification = verify_retained_bundle(BUNDLE, result, request_path=FIXTURE / "request.json")
+    verification = verify_retained_bundle(
+        BUNDLE, result, request_path=FIXTURE / "request.json",
+        manifest_sha256=FROZEN_CHECKSUM_ENVELOPE_SHA256[FIXTURE.name],
+    )
     assert verification["bundle_digest_sha256"] == (
         "eea7c8bcb37baa31ede236276b390fb01657c3cb8b1564e30467ac83d51f51e2"
     )

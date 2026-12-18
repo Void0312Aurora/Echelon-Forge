@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from python.composition.byte_facts import raw_file_facts, raw_sha256
+from python.composition.byte_facts import RawFileSnapshot, raw_file_facts, read_raw_file_snapshot
 from python.scenario.resource_paths import (
     UnsafeResourcePath,
     confine_resolved_resource_path,
@@ -30,13 +30,26 @@ _FROZEN_ENVELOPE_MEMBERS = {
     "vectors/hydrology.cmo.json",
     "vectors/roads.cmo.json",
 }
+# Independent expected checksums.sha256 pins, retained from the source tests.
+FROZEN_CHECKSUM_ENVELOPE_SHA256 = {
+    "chicago_river_phase1": "df106db5af972ee7ede787248b3a41430132e46beb5a972dc2f1350695267643",
+    "eastern_plain_infantry_phase1": "9c5291a4fa147063ef5ad9d36fb76e51f4831775680bac5383dd0820b38559d2",
+}
 
 
 class FrozenFixtureVerificationError(RuntimeError):
     pass
 
 
-def verify_pinned_file(path: Path, sha256: str, byte_length: int) -> None:
+def verify_pinned_file(root: Path, relative_path: str, sha256: str, byte_length: int) -> None:
+    """Verify an existing source input within its selected fixture root."""
+    try:
+        pure = portable_resource_path(relative_path)
+        path = confine_resolved_resource_path(
+            root, root.joinpath(*pure.parts).resolve(strict=True),
+        )
+    except UnsafeResourcePath:
+        raise FrozenFixtureVerificationError("frozen source input path escapes fixture root") from None
     if raw_file_facts(path) != (sha256, byte_length):
         raise FrozenFixtureVerificationError("frozen source input checksum or byte length mismatch")
 
@@ -64,13 +77,16 @@ def _safe_checksum_path(root: Path, relative_path: str) -> Path:
 
 
 def _verify_checksum_manifest(
-    bundle_root: Path, *, retain: str | None = None,
-) -> tuple[dict[str, str], bytes | None]:
+    bundle_root: Path, *, retain: str | None = None, manifest_sha256: str | None = None,
+) -> tuple[dict[str, str], RawFileSnapshot | None]:
     """Stream digest-only members; retain exact bytes for a member the caller decodes."""
     checksum_path = bundle_root / "checksums.sha256"
     try:
         confined_checksum_path = _safe_checksum_path(bundle_root, checksum_path.name)
-        lines = confined_checksum_path.read_text(encoding="utf-8").splitlines()
+        manifest_snapshot = read_raw_file_snapshot(confined_checksum_path)
+        if manifest_sha256 is not None and manifest_snapshot.sha256 != manifest_sha256:
+            raise FrozenFixtureVerificationError("frozen checksum envelope digest mismatch")
+        lines = manifest_snapshot.data.decode("utf-8").splitlines()
     except FrozenFixtureVerificationError:
         raise
     # Path.resolve raises RuntimeError for symbolic-link loops on Python 3.12.
@@ -88,8 +104,8 @@ def _verify_checksum_manifest(
             raise FrozenFixtureVerificationError(f"invalid checksum line: {line!r}")
         path = _safe_checksum_path(bundle_root, relative_path)
         if relative_path == retain:
-            retained = path.read_bytes()
-            actual = raw_sha256(retained)
+            retained = read_raw_file_snapshot(path)
+            actual = retained.sha256
         else:
             actual, _ = raw_file_facts(path)
         if actual != digest:
@@ -101,18 +117,28 @@ def _verify_checksum_manifest(
     return verified, retained
 
 
-def verify_checksum_manifest(bundle_root: Path) -> dict[str, str]:
-    checksums, _ = _verify_checksum_manifest(bundle_root)
+def verify_checksum_manifest(bundle_root: Path, *, manifest_sha256: str | None = None) -> dict[str, str]:
+    checksums, _ = _verify_checksum_manifest(bundle_root, manifest_sha256=manifest_sha256)
     return checksums
 
 
-def verify_retained_bundle(
-    bundle_root: Path, result: Any, *, request_path: Path,
-) -> dict[str, Any]:
-    checksums, descriptor_bytes = _verify_checksum_manifest(bundle_root, retain="bundle.json")
-    if set(checksums) != _FROZEN_ENVELOPE_MEMBERS or descriptor_bytes is None:
+def verify_frozen_descriptor(
+    bundle_root: Path, *, manifest_sha256: str,
+) -> tuple[dict[str, str], RawFileSnapshot]:
+    """Independent pinned envelope and the exact descriptor bytes it authenticates."""
+    checksums, descriptor = _verify_checksum_manifest(
+        bundle_root, retain="bundle.json", manifest_sha256=manifest_sha256,
+    )
+    if set(checksums) != _FROZEN_ENVELOPE_MEMBERS or descriptor is None:
         raise FrozenFixtureVerificationError("retained checksum envelope membership mismatch")
-    bundle = _load_json(bundle_root / "bundle.json", raw=descriptor_bytes)
+    return checksums, descriptor
+
+
+def verify_retained_bundle(
+    bundle_root: Path, result: Any, *, request_path: Path, manifest_sha256: str,
+) -> dict[str, Any]:
+    checksums, descriptor = verify_frozen_descriptor(bundle_root, manifest_sha256=manifest_sha256)
+    bundle = _load_json(descriptor.path, raw=descriptor.data)
     lineage = bundle.get("lineage")
     if not isinstance(lineage, dict) or lineage.get("contract") != "arnis_continuous_metric.v1":
         raise FrozenFixtureVerificationError("CMO bundle is missing required continuous metric lineage")

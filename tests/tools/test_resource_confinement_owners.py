@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FrozenFixtureVerificationError,
     _safe_checksum_path,
@@ -16,6 +17,19 @@ from tests.tools.frozen_arnis_reader_evidence import (
     ContinuousBundleVisualizationError,
     _safe_artifact_path as preview_path,
 )
+
+
+@pytest.mark.parametrize("label", ["C:/external.bin", "D:relative.bin", "nested/C:/external.bin", "./D:relative.bin"])
+def test_resource_owner_rejects_drive_qualified_path_portably(tmp_path: Path, label: str) -> None:
+    # PurePosixPath alone treats these as relative; Windows interprets a drive.
+    with pytest.raises(UnsafeResourcePath, match="not portable"):
+        portable_resource_path(label)
+    with pytest.raises(_ImportFailure, match="not portable"):
+        importer_path(tmp_path, label)
+    with pytest.raises(ContinuousBundleVisualizationError, match="unsafe artifact path"):
+        preview_path(tmp_path, label)
+    with pytest.raises(FrozenFixtureVerificationError, match="unsafe checksum path"):
+        _safe_checksum_path(tmp_path, label)
 
 
 def test_resource_owner_path_accepts_strictly_resolved_child(tmp_path: Path) -> None:

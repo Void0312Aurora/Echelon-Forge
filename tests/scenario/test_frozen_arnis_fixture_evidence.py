@@ -13,36 +13,34 @@ from python.composition.byte_facts import raw_file_facts
 from tests.scenario import frozen_arnis_fixture_evidence as frozen_evidence
 from tests.scenario.frozen_arnis_import_evidence import import_arnis_environment_bundle
 from tests.scenario.frozen_arnis_fixture_evidence import (
+    FROZEN_CHECKSUM_ENVELOPE_SHA256,
     FrozenFixtureVerificationError,
     verify_checksum_manifest,
+    verify_frozen_descriptor,
     verify_pinned_file,
     verify_retained_bundle,
 )
 
 
 _ROOT = Path(__file__).parent / "fixtures" / "environment_substrate" / "arnis_bundle_v1"
-_ENVELOPES = {
-    "chicago_river_phase1": "df106db5af972ee7ede787248b3a41430132e46beb5a972dc2f1350695267643",
-    "eastern_plain_infantry_phase1": "9c5291a4fa147063ef5ad9d36fb76e51f4831775680bac5383dd0820b38559d2",
-}
-
-
-@pytest.mark.parametrize("name", list(_ENVELOPES))
+@pytest.mark.parametrize("name", list(FROZEN_CHECKSUM_ENVELOPE_SHA256))
 def test_frozen_checksum_envelope_and_source_pin(name: str) -> None:
     fixture = _ROOT / name
     bundle = fixture / "expected"
-    assert raw_file_facts(bundle / "checksums.sha256")[0] == _ENVELOPES[name]
-    assert len(verify_checksum_manifest(bundle)) == 7
+    assert len(verify_checksum_manifest(bundle, manifest_sha256=FROZEN_CHECKSUM_ENVELOPE_SHA256[name])) == 7
     request = json.loads((fixture / "request.json").read_text(encoding="utf-8"))
     source = request["source_input"]
-    verify_pinned_file(fixture / source["path"], source["sha256"], source["byte_length"])
+    verify_pinned_file(fixture, source["path"], source["sha256"], source["byte_length"])
 
 
 def test_verify_bundle_reports_retained_continuous_identity() -> None:
     fixture = _ROOT / "chicago_river_phase1"
     bundle = fixture / "expected"
     result = import_arnis_environment_bundle(bundle)
-    verification = verify_retained_bundle(bundle, result, request_path=fixture / "request.json")
+    verification = verify_retained_bundle(
+        bundle, result, request_path=fixture / "request.json",
+        manifest_sha256=FROZEN_CHECKSUM_ENVELOPE_SHA256[fixture.name],
+    )
     assert verification["valid"] is True
     assert verification["object_count"] == 511
     assert verification["bundle_digest_sha256"] == (
@@ -70,10 +68,8 @@ def retained_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     payload.write_bytes(payload_bytes)
     descriptor_digest = hashlib.sha256(descriptor_bytes).hexdigest()
     payload_digest = hashlib.sha256(payload_bytes).hexdigest()
-    (tmp_path / "checksums.sha256").write_text(
-        f"{descriptor_digest}  {descriptor.name}\n{payload_digest}  {payload.name}\n",
-        encoding="utf-8",
-    )
+    envelope = f"{descriptor_digest}  {descriptor.name}\n{payload_digest}  {payload.name}\n".encode("utf-8")
+    (tmp_path / "checksums.sha256").write_bytes(envelope)
     request.write_text(json.dumps({"generator": {"id": generator["id"]}}), encoding="utf-8")
     monkeypatch.setattr(frozen_evidence, "_FROZEN_ENVELOPE_MEMBERS", {descriptor.name, payload.name})
     result = SimpleNamespace(
@@ -81,13 +77,13 @@ def retained_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         bundle_digest_sha256=descriptor_digest,
         manifest=SimpleNamespace(objects=[], manifest_id="sample"),
     )
-    return descriptor, payload, request, result
+    return descriptor, payload, request, result, hashlib.sha256(envelope).hexdigest()
 
 
 def test_retained_descriptor_uses_verified_bytes_after_path_change(
     retained_document, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    descriptor, payload, request, result = retained_document
+    descriptor, payload, request, result, pin = retained_document
 
     def mutate_after_payload_hash(path: Path) -> tuple[str, int]:
         # The JSON descriptor alone is retained; ordinary payloads are streamed.
@@ -97,33 +93,42 @@ def test_retained_descriptor_uses_verified_bytes_after_path_change(
         return facts
 
     monkeypatch.setattr(frozen_evidence, "raw_file_facts", mutate_after_payload_hash)
-    verification = verify_retained_bundle(descriptor.parent, result, request_path=request)
+    verification = verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
     assert verification["valid"] is True
     assert verification["bundle_digest_sha256"] == result.bundle_digest_sha256
     assert descriptor.read_bytes() == b'{"changed": true}'
 
 
 def test_retained_descriptor_rejects_unbound_result_digest(retained_document) -> None:
-    descriptor, _, request, result = retained_document
+    descriptor, _, request, result, pin = retained_document
     # The request itself has no digest assertion; the envelope must independently
     # require the reported result to bind the same checked descriptor.
     result.bundle_digest_sha256 = "0" * 64
     with pytest.raises(FrozenFixtureVerificationError, match="result digest differs"):
-        verify_retained_bundle(descriptor.parent, result, request_path=request)
+        verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
+
+
+def test_pinned_descriptor_handoff_owns_the_authenticated_bytes(retained_document) -> None:
+    descriptor, _, _, result, pin = retained_document
+    expected = descriptor.read_bytes()
+    checksums, snapshot = verify_frozen_descriptor(descriptor.parent, manifest_sha256=pin)
+    descriptor.write_bytes(b'{"replacement": true}')
+    assert snapshot.data == expected
+    assert snapshot.sha256 == checksums[descriptor.name] == result.bundle_digest_sha256
 
 
 def test_retained_descriptor_rejects_tampered_snapshot(retained_document) -> None:
-    descriptor, _, request, result = retained_document
+    descriptor, _, request, result, pin = retained_document
     descriptor.write_bytes(b"not the pinned descriptor")
     with pytest.raises(FrozenFixtureVerificationError, match="checksum mismatch"):
-        verify_retained_bundle(descriptor.parent, result, request_path=request)
+        verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
 
 
 def test_retained_descriptor_request_checks_still_use_authenticated_metadata(retained_document) -> None:
-    descriptor, _, request, result = retained_document
+    descriptor, _, request, result, pin = retained_document
     request.write_text('{"generator": {"id": "different-source"}}', encoding="utf-8")
     with pytest.raises(FrozenFixtureVerificationError, match="generator mismatch for id"):
-        verify_retained_bundle(descriptor.parent, result, request_path=request)
+        verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
 
 
 def test_pinned_file_rejects_changed_input(tmp_path: Path) -> None:
@@ -132,7 +137,64 @@ def test_pinned_file_rejects_changed_input(tmp_path: Path) -> None:
     pin = raw_file_facts(original)
     original.write_bytes(b"modified")
     with pytest.raises(FrozenFixtureVerificationError, match="frozen source input"):
-        verify_pinned_file(original, *pin)
+        verify_pinned_file(tmp_path, original.name, *pin)
+
+
+@pytest.mark.parametrize("reference", ["absolute", "relative", "symlink"])
+def test_pinned_source_rejects_matching_bytes_outside_fixture(tmp_path: Path, reference: str) -> None:
+    root = tmp_path / "fixture"
+    root.mkdir()
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"neutral source")
+    if reference == "absolute":
+        label = outside.as_posix()
+    elif reference == "relative":
+        label = "../outside.bin"
+    else:
+        label = "link.bin"
+        try:
+            (root / label).symlink_to(outside)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"file symlinks unavailable: {exc}")
+    with pytest.raises(FrozenFixtureVerificationError, match="frozen source input path escapes fixture root"):
+        verify_pinned_file(root, label, *raw_file_facts(outside))
+
+
+def test_pinned_checksum_envelope_rejects_self_consistent_replacement(tmp_path: Path) -> None:
+    member = tmp_path / "member.bin"
+    member.write_bytes(b"original")
+    envelope = tmp_path / "checksums.sha256"
+    envelope.write_text(f"{raw_file_facts(member)[0]}  {member.name}\n", encoding="utf-8")
+    pin, _ = raw_file_facts(envelope)
+    member.write_bytes(b"replacement")
+    envelope.write_text(f"{raw_file_facts(member)[0]}  {member.name}\n", encoding="utf-8")
+    with pytest.raises(FrozenFixtureVerificationError, match="frozen checksum envelope digest mismatch"):
+        verify_checksum_manifest(tmp_path, manifest_sha256=pin)
+
+
+def test_pinned_checksum_envelope_decodes_the_same_verified_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    member = tmp_path / "member.bin"
+    member.write_bytes(b"original\r\n\x00")
+    digest, _ = raw_file_facts(member)
+    envelope = tmp_path / "checksums.sha256"
+    envelope.write_bytes(f"{digest}  {member.name}\r\n".encode("utf-8"))
+    pin, _ = raw_file_facts(envelope)
+    read_bytes = Path.read_bytes
+    reads = 0
+
+    def replace_after_read(path: Path) -> bytes:
+        nonlocal reads
+        data = read_bytes(path)
+        if path == envelope.resolve():
+            reads += 1
+            envelope.write_bytes(b"replacement")
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", replace_after_read)
+    assert verify_checksum_manifest(tmp_path, manifest_sha256=pin) == {member.name: digest}
+    assert reads == 1
 
 
 def test_checksum_verifier_rejects_path_escape(tmp_path: Path) -> None:

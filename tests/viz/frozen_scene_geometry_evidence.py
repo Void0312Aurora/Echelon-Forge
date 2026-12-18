@@ -301,19 +301,19 @@ def _water_entry(
 
 def load_historical_chicago_reference() -> dict[str, Any]:
     """Compare only the exact original frozen source population."""
-    from tests.scenario.frozen_arnis_fixture_evidence import verify_checksum_manifest
-    from python.composition.byte_facts import raw_file_facts
+    from tests.scenario.frozen_arnis_fixture_evidence import (
+        FROZEN_CHECKSUM_ENVELOPE_SHA256,
+        verify_frozen_descriptor,
+    )
 
     repo = Path(__file__).resolve().parents[2]
     bundle_dir = repo / "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/chicago_river_phase1/expected"
-    manifest_path = bundle_dir / "bundle.json"
-    assert raw_file_facts(bundle_dir / "checksums.sha256")[0] == (
-        "df106db5af972ee7ede787248b3a41430132e46beb5a972dc2f1350695267643"
+    _, descriptor = verify_frozen_descriptor(
+        bundle_dir, manifest_sha256=FROZEN_CHECKSUM_ENVELOPE_SHA256["chicago_river_phase1"],
     )
-    assert len(verify_checksum_manifest(bundle_dir)) == 7
 
     try:
-        bundle = _load_json(manifest_path)
+        bundle = _load_json(descriptor)
         _validate_lineage(bundle)
         artifacts = _artifact_list(bundle)
         elevation_artifact = _one_artifact(artifacts, kind="elevation_raster")
