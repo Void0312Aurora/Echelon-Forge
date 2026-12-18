@@ -75,7 +75,14 @@ def _class(name: str, fields: list[str], *, doc: str = "") -> str:
 
 def render_plain_mirrors(schemas: tuple[DtoSchema, ...]) -> str:
     """Stable owner constructor order; every runtime field is accounted for."""
-    by_name = {schema.name: schema for schema in schemas}
+    by_name = {}
+    for name in SCHEMA_NAMES:
+        matches = [schema for schema in schemas if schema.name == name]
+        if len(matches) != 1:
+            raise ValueError(
+                f"plain Content mirror requires exactly one schema registration for {name!r}; found {len(matches)}"
+            )
+        by_name[name] = matches[0]
 
     placement_fields = (
         "world_index", "side", "entity_name", "is_agent", "x", "y", "z",

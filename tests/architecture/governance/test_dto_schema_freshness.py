@@ -216,6 +216,31 @@ def test_content_mirror_requires_explicit_disposition_for_new_runtime_fields() -
     content_mirrors.render_owner_bytes(changed, owner_bytes)
 
 
+@pytest.mark.parametrize("case,count", [("missing", 0), ("duplicate", 2)])
+def test_content_mirror_requires_exactly_one_registration_per_selected_schema(case: str, count: int) -> None:
+  from dataclasses import replace
+
+  from tools.maintenance.dto_schema import content_mirrors, generate
+
+  schemas = tuple(schema for _, schema in generate.load_schemas())
+  selected = next(schema for schema in schemas if schema.name == "platform_capability")
+  if case == "missing":
+    changed = tuple(schema for schema in schemas if schema is not selected)
+  else:
+    # A different output path passes the global output-path check. The plain
+    # mirror must still refuse two candidate schemas for the same name, not
+    # silently render a different default from whichever one came last.
+    duplicate = replace(
+      selected, output_path="src/runtime/contracts/detail/platform/duplicate_capability.inc",
+      fields=tuple(replace(field, default="false") if field.name == "required" else field for field in selected.fields),
+    )
+    changed = (*schemas, duplicate)
+
+  owner_bytes = (REPO_ROOT / EXPECTED_CONTENT_MIRROR).read_bytes()
+  with pytest.raises(ValueError, match=rf"exactly one schema registration for 'platform_capability'; found {count}"):
+    content_mirrors.render_owner_bytes(changed, owner_bytes)
+
+
 def test_classify_generated_files_case_handling() -> None:
   """Case-variant spellings of managed artifacts are never deletable orphans.
 
