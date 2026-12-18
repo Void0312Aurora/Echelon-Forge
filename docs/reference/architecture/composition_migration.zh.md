@@ -306,7 +306,7 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   入口，再删旧 bundle-schema decoder。保留 native interpolation、terrain、LOS、vector/
   overlay、失败 candidate、原子状态语义。验收原始 bytes/hash/provenance、实际 native
   parity，以及独立 admission/lineage/checksum 负向。
-  既有文件大小检查与原始字节读取已由中立 Native file-byte leaf 承接，移除本地重复实现；
+  既有文件大小检查、原始字节读取与解析后子路径比较已由中立 Native file-byte leaf 承接，移除本地实现；
   保留旧读取及失败语义，尚不等于已实现固定 owner-data pin 入口。
 - [ ] **Ground 冻结资源 reader 与独立 oracle。**
   将已支持 fixture map、native probe/env bounds、proxy、curriculum readback 迁到

@@ -47,8 +47,9 @@ The concrete public contracts are:
   hexadecimal characters independently of the process locale. Field selection,
   encoding, domain prefixes and admission remain caller-owned; a digest is not authenticity.
 - [file_bytes.h](<include/echelon_forge/kernel/file_bytes.h>): the relocated
-  existing size-checked regular-file byte read. Path choice/confinement, pin
-  comparison, diagnostics and admission stay caller-owned. It does not guarantee
+  existing size-checked regular-file byte read and exact resolved-child check.
+  Path choice/resolution, pin comparison, diagnostics and admission stay
+  caller-owned. It does not guarantee
   atomic filesystem selection or authenticate a payload.
 - [lifecycle.h](<include/echelon_forge/kernel/lifecycle.h>): frozen complete factory
   metadata, prepared non-forgeable plans, typed synchronous borrows and

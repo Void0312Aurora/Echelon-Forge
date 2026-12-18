@@ -7,6 +7,13 @@
 
 namespace echelon_forge::kernel {
 
+// Compare the exact generic spellings of an already resolved resource root
+// and candidate, as in the original reader. The root is a selected directory
+// spelling (without its trailing separator); neither input is resolved here.
+// This is strict child containment, not an atomic filesystem open.
+[[nodiscard]] bool is_resolved_resource_child(const std::filesystem::path &root,
+                                              const std::filesystem::path &candidate);
+
 // Read the existing size-checked regular-file byte span. The caller selects
 // and confines the path, compares content pins, maps errors and admits data.
 // As with the original owner helper, a failed read can leave a resized output;

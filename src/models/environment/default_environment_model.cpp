@@ -1097,11 +1097,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                 const std::string relative = artifact.value("path", "");
                 if (relative.empty()) return {};
                 const fs::path candidate = fs::weakly_canonical(root / fs::path(relative));
-                const auto root_text = root.generic_string();
-                const auto candidate_text = candidate.generic_string();
-                if (candidate_text.size() <= root_text.size() ||
-                    candidate_text.compare(0, root_text.size(), root_text) != 0 ||
-                    candidate_text[root_text.size()] != '/') {
+                if (!echelon_forge::kernel::is_resolved_resource_child(root, candidate)) {
                     return {};
                 }
                 return candidate;

@@ -5,6 +5,15 @@
 
 namespace echelon_forge::kernel {
 
+bool is_resolved_resource_child(const std::filesystem::path &root,
+                                const std::filesystem::path &candidate) {
+    const auto root_text = root.generic_string();
+    const auto candidate_text = candidate.generic_string();
+    return candidate_text.size() > root_text.size() &&
+           candidate_text.compare(0, root_text.size(), root_text) == 0 &&
+           candidate_text[root_text.size()] == '/';
+}
+
 bool read_size_checked_file_bytes(const std::filesystem::path &path, std::size_t expected_bytes,
                                   std::vector<std::uint8_t> &out) {
     std::error_code ec;

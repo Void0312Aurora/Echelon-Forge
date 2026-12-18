@@ -33,6 +33,21 @@ public:
 } // namespace
 
 TEST_SUITE("resource file bytes") {
+    TEST_CASE("resolved resource child preserves exact root boundaries") {
+        TemporaryDirectory temporary;
+        const auto owner = temporary.path / "owner";
+        const auto sibling = temporary.path / "owner-outside";
+        std::filesystem::create_directory(owner);
+        std::filesystem::create_directory(sibling);
+        const auto root = std::filesystem::weakly_canonical(owner);
+        const auto child = std::filesystem::weakly_canonical(owner / "sample.bin");
+        const auto external = std::filesystem::weakly_canonical(sibling / "sample.bin");
+        CHECK(echelon_forge::kernel::is_resolved_resource_child(root, child));
+        CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child(root, root));
+        CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child(root, external));
+        CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child(root, temporary.path));
+    }
+
     TEST_CASE("size checked read preserves exact owned binary bytes") {
         TemporaryDirectory temporary;
         const auto path = temporary.path / "sample.bin";

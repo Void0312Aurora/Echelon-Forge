@@ -414,8 +414,9 @@ their closure from a K4 summary.
   native interpolation, terrain, LOS, vectors/overlay, failure candidate and atomic
   state behavior. Done requires exact original bytes/hash/provenance plus actual
   native parity and independent admission/lineage/checksum negatives.
-  The existing size-checked regular-file read now consumes the neutral native
-  file-byte leaf; the local duplicate is removed. This keeps the old read/error
+  The existing size-checked regular-file read and resolved-child comparison
+  now consume the neutral native file-byte leaf; the local bodies are removed.
+  This keeps the old read/error
   semantics and does not yet implement the pinned owner-data entry.
 - [ ] **Ground frozen-resource reader and independent oracle.**
   Move the exact supported fixture maps, native probe/env bounds, proxy and
