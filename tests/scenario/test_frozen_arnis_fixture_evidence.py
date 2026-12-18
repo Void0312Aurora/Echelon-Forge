@@ -66,6 +66,48 @@ def test_checksum_verifier_rejects_path_escape(tmp_path: Path) -> None:
         verify_checksum_manifest(tmp_path)
 
 
+def test_checksum_verifier_rejects_lexical_path_alias(tmp_path: Path) -> None:
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    payload = nested / "sample.bin"
+    payload.write_bytes(b"sample")
+    digest, _ = raw_file_facts(payload)
+    (tmp_path / "checksums.sha256").write_text(
+        f"{digest}  nested/sample.bin\n{digest}  nested/./sample.bin\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(FrozenFixtureVerificationError, match="duplicate checksum path"):
+        verify_checksum_manifest(tmp_path)
+
+
+def test_checksum_verifier_rejects_resolved_path_alias(tmp_path: Path) -> None:
+    payload = tmp_path / "sample.bin"
+    payload.write_bytes(b"sample")
+    alias = tmp_path / "alias.bin"
+    try:
+        alias.symlink_to(payload.name)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    digest, _ = raw_file_facts(payload)
+    (tmp_path / "checksums.sha256").write_text(
+        f"{digest}  {payload.name}\n{digest}  {alias.name}\n", encoding="utf-8",
+    )
+    with pytest.raises(FrozenFixtureVerificationError, match="duplicate checksum path"):
+        verify_checksum_manifest(tmp_path)
+
+
+def test_checksum_verifier_allows_distinct_paths_with_equal_bytes(tmp_path: Path) -> None:
+    first = tmp_path / "first.bin"
+    second = tmp_path / "second.bin"
+    first.write_bytes(b"sample")
+    second.write_bytes(first.read_bytes())
+    digest, _ = raw_file_facts(first)
+    (tmp_path / "checksums.sha256").write_text(
+        f"{digest}  {first.name}\n{digest}  {second.name}\n", encoding="utf-8",
+    )
+    assert verify_checksum_manifest(tmp_path) == {first.name: digest, second.name: digest}
+
+
 def test_checksum_verifier_rejects_manifest_outside_owner_root(tmp_path: Path) -> None:
     root = tmp_path / "owner"
     root.mkdir()

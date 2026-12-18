@@ -73,6 +73,7 @@ def verify_checksum_manifest(bundle_root: Path) -> dict[str, str]:
     if not lines:
         raise FrozenFixtureVerificationError("checksums.sha256 is empty")
     verified: dict[str, str] = {}
+    verified_paths: set[Path] = set()
     for line in lines:
         digest, separator, relative_path = line.partition("  ")
         if not separator or not _HEX64.fullmatch(digest) or not relative_path:
@@ -81,9 +82,10 @@ def verify_checksum_manifest(bundle_root: Path) -> dict[str, str]:
         actual, _ = raw_file_facts(path)
         if actual != digest:
             raise FrozenFixtureVerificationError(f"checksum mismatch: {relative_path}")
-        if relative_path in verified:
+        if relative_path in verified or path in verified_paths:
             raise FrozenFixtureVerificationError(f"duplicate checksum path: {relative_path}")
         verified[relative_path] = digest
+        verified_paths.add(path)
     return verified
 
 
