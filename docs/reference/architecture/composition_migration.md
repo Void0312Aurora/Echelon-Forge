@@ -414,6 +414,9 @@ their closure from a K4 summary.
   native interpolation, terrain, LOS, vectors/overlay, failure candidate and atomic
   state behavior. Done requires exact original bytes/hash/provenance plus actual
   native parity and independent admission/lineage/checksum negatives.
+  The existing size-checked regular-file read now consumes the neutral native
+  file-byte leaf; the local duplicate is removed. This keeps the old read/error
+  semantics and does not yet implement the pinned owner-data entry.
 - [ ] **Ground frozen-resource reader and independent oracle.**
   Move the exact supported fixture maps, native probe/env bounds, proxy and
   curriculum readback to the Ground-owned frozen-data entry. Preserve the original
@@ -423,6 +426,10 @@ their closure from a K4 summary.
   independent overlay-source provenance check uses resolved fixture-root
   confinement and a streaming raw-byte digest; it admits no new resource and
   does not itself retire the bundle decoder.
+  Ground's existing readers share one default fixture location and a strict-child
+  path selection mechanism; direct-open callers retain strict resolution and
+  resolution-first callers retain non-strict resolution. The independent data
+  interpretation remains separate; the old schema still needs owner cutover.
 - [ ] **Viz frozen-scene reader.**
   Migrate the actual Chicago normal profile to its selected fixed scene snapshot,
   removing runtime dependence on the retiring tools decoder. Done includes full

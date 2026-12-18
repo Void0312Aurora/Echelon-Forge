@@ -83,3 +83,25 @@ def test_source_verifier_streams_digest_only_input(owner, tmp_path: Path, monkey
 
     monkeypatch.setattr(Path, "read_bytes", disallow_materialization)
     owner.GroundFieldProxy._verify_overlay_source(tmp_path, overlay)
+
+def test_proxy_resource_path_is_selected_before_byte_consumer(owner, tmp_path: Path, monkeypatch):
+    # Use a neutral file and a sentinel reader, not raster interpretation.
+    root = tmp_path / "owner"
+    root.mkdir()
+    target = root / "sample.bin"
+    target.write_bytes(b"neutral")
+    sentinel = object()
+    calls = []
+
+    def read_file(path, **kwargs):
+        calls.append(path)
+        return sentinel
+
+    monkeypatch.setattr(owner.np, "memmap", read_file)
+    assert owner.GroundFieldProxy._load_raster(root, {"path": "./sample.bin", "shape": [1, 1]}, "u1") is sentinel
+    assert calls == [target.resolve()]
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"neutral")
+    with pytest.raises(owner.GroundInfantryProxyError, match="raster path is missing or escapes bundle"):
+        owner.GroundFieldProxy._load_raster(root, {"path": "../outside.bin", "shape": [1, 1]}, "u1")
+    assert calls == [target.resolve()]

@@ -997,7 +997,7 @@ set_tests_properties(pinned_dependency_diagnostics_patch PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" LABELS "qualification;release;build-system")
 
 # The terrain point candidate is tested against the actual provider without
-# pulling in kernel, Ground systems, bindings or the GPU compatibility provider.
+# pulling in the simulation kernel, Ground systems, bindings or the GPU compatibility provider.
 add_executable(ef_environment_terrain_point_test
     src/tests/test_main.cpp
     src/tests/test_environment_terrain_point.cpp
@@ -1006,6 +1006,7 @@ add_executable(ef_environment_terrain_point_test
 target_link_libraries(ef_environment_terrain_point_test PRIVATE
     doctest::doctest
     nlohmann_json::nlohmann_json
+    EchelonForge::kernel
 )
 target_include_directories(ef_environment_terrain_point_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_test(NAME environment_terrain_point COMMAND ef_environment_terrain_point_test)

@@ -17,6 +17,7 @@ full ground runtime maturity.
 - Helpers that depend only on component data and contracts from `core/interfaces`.
 - Unit-factory capability evidence for typed setup, including naval and early ground-aware metadata.
 - The neutral `echelon_forge/kernel/hash.h` byte-hash leaf for exact reference-parameter and package identities; domain encoding/admission stays model-owned, without kernel lifecycle or structural JSON dependencies.
+- The Environment implementation privately consumes `echelon_forge/kernel/file_bytes.h` for its existing size-checked raw-file read; path selection, content admission and data interpretation stay Environment-owned. The include-policy gate admits only that implementation edge.
 - The native content factory preflight implementation privately consumes `echelon_forge/kernel/declarations.h` for its selected immutable station metadata and owner ordinals. Model-specific checks and live factory storage stay owner-held. The C++ include-policy gate admits this exact implementation edge only; it does not grant models the kernel lifecycle or optional JSON APIs.
 
 ## Forbidden

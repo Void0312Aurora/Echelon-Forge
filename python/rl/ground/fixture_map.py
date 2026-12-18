@@ -20,6 +20,8 @@ from typing import Any, Mapping, NamedTuple, Sequence
 
 import numpy as np
 
+from python.scenario.resource_paths import UnsafeResourcePath, resolve_resource_child
+
 from .fixture_case_contract import (
     BLOCKING_LANDCOVER_SEMANTICS,
     OBSTACLE_TRANSITION_BLOCKED,
@@ -27,6 +29,7 @@ from .fixture_case_contract import (
     FixtureCase,
     FixtureCaseError,
 )
+from .fixture_resources import DEFAULT_FIXTURE_DIR
 from .fixture_geometry import (
     Cell,
     Point,
@@ -46,17 +49,6 @@ _SLOPE_BAND_EDGES: tuple[tuple[str, str | None, str | None], ...] = (
     ("p95_to_p99", "slope_p95_deg", "slope_p99_deg"),
     ("above_p99", "slope_p99_deg", None),
 )
-
-DEFAULT_FIXTURE_DIR = (
-    Path(__file__).resolve().parents[3]
-    / "tests"
-    / "scenario"
-    / "fixtures"
-    / "environment_substrate"
-    / "arnis_bundle_v1"
-    / "eastern_plain_infantry_phase1"
-)
-
 
 @dataclass(frozen=True)
 class VectorFeature:
@@ -140,9 +132,10 @@ class ArnisInfantryFixture:
         raise FixtureCaseError(f"bundle is missing {kind} artifact")
 
     def _raster(self, artifact: Mapping[str, Any], dtype: Any) -> np.ndarray:
-        path = (self.bundle_dir / str(artifact["path"])).resolve()
-        if self.bundle_dir.resolve() not in path.parents:
-            raise FixtureCaseError("raster artifact path escapes the bundle")
+        try:
+            path = resolve_resource_child(self.bundle_dir, str(artifact["path"]))
+        except UnsafeResourcePath:
+            raise FixtureCaseError("raster artifact path escapes the bundle") from None
         values = np.fromfile(path, dtype=dtype)
         if values.size != self.shape[0] * self.shape[1]:
             raise FixtureCaseError(f"raster {path.name} size does not match its shape")
@@ -159,7 +152,14 @@ class ArnisInfantryFixture:
         )
         if artifact is None:
             return ()
-        document = _read_json(self.bundle_dir / str(artifact["path"]))
+        label = str(artifact["path"])
+        try:
+            path = resolve_resource_child(self.bundle_dir, label, strict=True)
+        except UnsafeResourcePath:
+            raise FixtureCaseError("vector artifact path escapes the bundle") from None
+        except OSError as exc:
+            raise FixtureCaseError(f"failed to read {self.bundle_dir / label}: {exc}") from exc
+        document = _read_json(path)
         if document.get("coordinate_frame") != "local_enu_m":
             raise FixtureCaseError(f"{feature_class} vectors must be local_enu_m")
         features: list[VectorFeature] = []

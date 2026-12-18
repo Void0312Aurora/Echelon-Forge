@@ -4,7 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    portable_resource_path,
+    resolve_resource_child,
+)
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FrozenFixtureVerificationError,
     _safe_checksum_path,
@@ -138,3 +142,58 @@ def test_resource_owner_root_resolution_io_is_separate_from_candidate_io(
         preview_path(root, target.name)
     with pytest.raises(FileNotFoundError, match="owner root unavailable"):
         _safe_checksum_path(root, target.name)
+
+@pytest.mark.parametrize("label", ["sample.bin", "nested/../sample.bin", "./sample.bin"])
+def test_resource_child_keeps_existing_nonstrict_resolution(tmp_path: Path, label: str) -> None:
+    # The owner, not the path helper, decides whether a selected file exists.
+    root = tmp_path / "not-created"
+    assert resolve_resource_child(root, label) == (root / "sample.bin").resolve()
+
+
+@pytest.mark.parametrize("reference", ["root", "sibling", "symlink"])
+def test_resource_child_rejects_non_descendants(tmp_path: Path, reference: str) -> None:
+    root = tmp_path / "owner"
+    root.mkdir()
+    sibling = tmp_path / "owner-outside"
+    sibling.mkdir()
+    external = sibling / "sample.bin"
+    external.write_bytes(b"neutral")
+    if reference == "root":
+        label = "."
+    elif reference == "sibling":
+        label = str(external)
+    else:
+        link = root / "alias.bin"
+        try:
+            link.symlink_to(external)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"file symlinks unavailable: {exc}")
+        label = link.name
+    with pytest.raises(UnsafeResourcePath, match="escapes root"):
+        resolve_resource_child(root, label)
+
+def test_resource_child_strict_resolution_keeps_direct_open_failure(tmp_path: Path):
+    target = tmp_path / "sample.bin"
+    target.write_bytes(b"neutral")
+    label = "missing/../sample.bin"
+    assert resolve_resource_child(tmp_path, label) == target.resolve()
+    # Compare with the previous direct open on this filesystem; Windows may
+    # normalize traversal spelling differently from POSIX.
+    try:
+        (tmp_path / label).read_bytes()
+    except OSError:
+        with pytest.raises(OSError):
+            resolve_resource_child(tmp_path, label, strict=True)
+    else:
+        assert resolve_resource_child(tmp_path, label, strict=True) == target.resolve()
+    assert resolve_resource_child(tmp_path, target.name, strict=True) == target.resolve()
+
+
+def test_resource_child_strict_symlink_loop_maps_io_failure(tmp_path: Path):
+    link = tmp_path / "loop.bin"
+    try:
+        link.symlink_to(link.name)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    with pytest.raises(OSError):
+        resolve_resource_child(tmp_path, link.name, strict=True)

@@ -423,3 +423,25 @@ def test_native_content_preflight_has_only_the_selected_private_metadata_edge(tm
   assert {(edge.from_path, edge.included_spelling) for edge in edges if not is_violation(edge)} == {
     (paths[0], "echelon_forge/kernel/declarations.h"),
   }
+
+def test_environment_file_bytes_edge_does_not_expand_model_kernel_access(tmp_path: Path) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  files = {
+    "src/models/environment/default_environment_model.cpp":
+      '#include "echelon_forge/kernel/file_bytes.h"\n'
+      '#include "echelon_forge/kernel/lifecycle.h"\n',
+    "src/models/environment/other.cpp": '#include "echelon_forge/kernel/file_bytes.h"\n',
+    "native/kernel/include/echelon_forge/kernel/file_bytes.h": "#pragma once\n",
+    "native/kernel/include/echelon_forge/kernel/lifecycle.h": "#pragma once\n",
+  }
+  for relative, content in files.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == 3
+  allowed = [edge for edge in edges if not is_violation(edge)]
+  assert len(allowed) == 1
+  assert allowed[0].from_path == "src/models/environment/default_environment_model.cpp"
+  assert allowed[0].to_path == "native/kernel/include/echelon_forge/kernel/file_bytes.h"

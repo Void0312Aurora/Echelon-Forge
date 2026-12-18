@@ -21,7 +21,11 @@ from typing import Any
 import numpy as np
 
 from python.composition.byte_facts import raw_file_facts
-from python.scenario.resource_paths import UnsafeResourcePath, confine_resolved_resource_path
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    confine_resolved_resource_path,
+    resolve_resource_child,
+)
 
 
 GROUND_INFANTRY_ACTION_MODE = "ground_infantry_step_v1"
@@ -495,8 +499,11 @@ class GroundFieldProxy:
         shape = artifact.get("shape")
         if not isinstance(path, str) or not isinstance(shape, list) or len(shape) != 2:
             raise GroundInfantryProxyError("raster artifact has invalid path or shape")
-        raster_path = (bundle_root / path).resolve()
-        if bundle_root.resolve() not in raster_path.parents or not raster_path.is_file():
+        try:
+            raster_path = resolve_resource_child(bundle_root, path)
+        except UnsafeResourcePath:
+            raise GroundInfantryProxyError(f"raster path is missing or escapes bundle: {path}") from None
+        if not raster_path.is_file():
             raise GroundInfantryProxyError(f"raster path is missing or escapes bundle: {path}")
         if not all(type(value) is int and value > 0 for value in shape):
             raise GroundInfantryProxyError("raster shape must contain positive integers")

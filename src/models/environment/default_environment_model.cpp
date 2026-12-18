@@ -1,5 +1,6 @@
 #include "core/interfaces/environment_model.h"
 #include "models/environment/default_environment_snapshot.h"
+#include "echelon_forge/kernel/file_bytes.h"
 
 #include <cmath>
 #include <cstring>
@@ -264,20 +265,6 @@ std::optional<IEnvironmentModel::TerrainSurfaceClass> terrain_surface_class(std:
 std::string optional_metadata_string(const Json &object, const char *key) {
     const auto it = object.find(key);
     return it == object.end() || it->is_null() ? std::string{} : it->get<std::string>();
-}
-
-bool read_binary_bytes(const std::filesystem::path &path, std::size_t expected_bytes,
-                       std::vector<std::uint8_t> &out) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec) ||
-        std::filesystem::file_size(path, ec) != expected_bytes) {
-        return false;
-    }
-    std::ifstream file(path, std::ios::binary);
-    if (!file) return false;
-    out.resize(expected_bytes);
-    file.read(reinterpret_cast<char *>(out.data()), static_cast<std::streamsize>(expected_bytes));
-    return file.good() || file.gcount() == static_cast<std::streamsize>(expected_bytes);
 }
 
 bool json_finite_pair(const Json &value, double &first, double &second) {
@@ -1152,8 +1139,8 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
 
             std::vector<std::uint8_t> elevation_raw;
             std::vector<std::uint8_t> landcover_raw;
-            if (!read_binary_bytes(elevation_path, elevation_bytes, elevation_raw) ||
-                !read_binary_bytes(landcover_path, landcover_bytes, landcover_raw)) {
+            if (!echelon_forge::kernel::read_size_checked_file_bytes(elevation_path, elevation_bytes, elevation_raw) ||
+                !echelon_forge::kernel::read_size_checked_file_bytes(landcover_path, landcover_bytes, landcover_raw)) {
                 return false;
             }
 

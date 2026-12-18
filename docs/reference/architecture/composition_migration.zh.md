@@ -306,12 +306,17 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   入口，再删旧 bundle-schema decoder。保留 native interpolation、terrain、LOS、vector/
   overlay、失败 candidate、原子状态语义。验收原始 bytes/hash/provenance、实际 native
   parity，以及独立 admission/lineage/checksum 负向。
+  既有文件大小检查与原始字节读取已由中立 Native file-byte leaf 承接，移除本地重复实现；
+  保留旧读取及失败语义，尚不等于已实现固定 owner-data pin 入口。
 - [ ] **Ground 冻结资源 reader 与独立 oracle。**
   将已支持 fixture map、native probe/env bounds、proxy、curriculum readback 迁到
   Ground-owned frozen-data 入口。保留原始 raster/overlay、独立预期、quarantine、
   diagnostic-only 限制；不以生产 helper 等式替换 oracle，不暗示新增维护中 Ground runtime。
   现有独立 overlay-source provenance 检查通过解析后的路径限定 fixture 根目录，采用流式
   原始字节摘要；这不新增资源准入，本身也不意味着 bundle decoder 已退役。
+  Ground 既有 reader 共用唯一默认 fixture 位置及严格子路径选择；直接打开的 caller
+  保留严格解析，先解析的 caller 保留非严格解析。独立数据解释维持分离，旧 schema
+  仍待 owner 切换。
 - [ ] **Viz 冻结场景 reader。**
   实际 Chicago normal profile 转用选定 fixed scene snapshot，删除运行期对退休 tools
   decoder 的依赖。验收完整 geometry/profile/transport parity、held/source 绑定与原子替换，

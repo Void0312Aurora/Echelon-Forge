@@ -447,6 +447,12 @@ def is_violation(edge: IncludeEdge) -> bool:
   # model/engine code. See their boundary READMEs and the native migration scope.
   if edge.from_group in {"core_engine", "models"} and edge.to_path == "native/kernel/include/echelon_forge/kernel/hash.h":
     return False
+  # Row 74 moves the existing size-checked raw-file read to the native
+  # neutral leaf. Only the actual Environment implementation may select it;
+  # no model-wide foundation, schema or lifecycle dependency is granted.
+  if (edge.from_path == "src/models/environment/default_environment_model.cpp"
+      and edge.to_path == "native/kernel/include/echelon_forge/kernel/file_bytes.h"):
+    return False
   # The frozen content preflight cutover selects immutable station metadata
   # only. Keep the declaration dependency private to that implementation TU;
   # arbitrary model code still cannot acquire the declaration/lifecycle API.

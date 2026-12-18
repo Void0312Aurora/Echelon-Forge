@@ -10,7 +10,7 @@ later migration or a record that the commands below have passed.
 
 | Target / alias | Responsibility and dependency boundary |
 | --- | --- |
-| `ef_kernel` / `EchelonForge::kernel` | Compiled declarations, exact reference binding, deterministic dependency ordering, raw-byte SHA-256, factory catalog, construction context, borrowed services, staged effects and finite linear-scope lifecycle. C++20 standard library only. |
+| `ef_kernel` / `EchelonForge::kernel` | Compiled declarations, exact reference binding, deterministic dependency ordering, raw-byte SHA-256, size-checked file bytes, factory catalog, construction context, borrowed services, staged effects and finite linear-scope lifecycle. C++20 standard library only. |
 | `ef_kernel_json` / `EchelonForge::kernel_json` | Optional compiled immutable structural JSON document/cursor, typed reads and integer/UTF-16 identity emission. Links the core and a privately pinned nlohmann backend; public headers expose no nlohmann types. |
 | `ef_kernel_test` | Focused core behavior tests, with this directory's own doctest [test main](<tests/test_main.cpp>). Registered as CTest `kernel_core` with fast/nightly labels. |
 | `ef_kernel_json_test` | Optional structural JSON behavior tests. Registered as CTest `kernel_json` with fast/nightly labels. |
@@ -46,6 +46,10 @@ The concrete public contracts are:
   input, retains uint64 bit-length arithmetic and emits exactly 64 lowercase
   hexadecimal characters independently of the process locale. Field selection,
   encoding, domain prefixes and admission remain caller-owned; a digest is not authenticity.
+- [file_bytes.h](<include/echelon_forge/kernel/file_bytes.h>): the relocated
+  existing size-checked regular-file byte read. Path choice/confinement, pin
+  comparison, diagnostics and admission stay caller-owned. It does not guarantee
+  atomic filesystem selection or authenticate a payload.
 - [lifecycle.h](<include/echelon_forge/kernel/lifecycle.h>): frozen complete factory
   metadata, prepared non-forgeable plans, typed synchronous borrows and
   candidate-before-commit lifecycle. Failure releases effects before their
