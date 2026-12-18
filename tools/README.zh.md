@@ -15,8 +15,10 @@
   - `run_csg_replay.py` — 通过 `python/rl/runtime/csg_replay.py` 捕获并校验 CSG 回放产物。
   - `run_csg_s2_acceptance.py` — 运行集成 CSG-S2 验收场景。
   - `measure_test_coverage.py` — 生成 Python 与 C++（`gcovr`）覆盖率报告。
-- **`tools/environment/arnis/`** — 保留的 Arnis 工件诊断；历史生成端已经退役。见 [environment/arnis/README.md](environment/arnis/README.md)。
 - **`tools/maintenance/`** — 本地环境引导脚本（`cmo_env.sh`、`cmo_env.ps1`）、DTO Schema 与运行时组合契约辅助脚本。见 [maintenance/README.zh.md](maintenance/README.zh.md)。
+
+历史 Arnis 工件验证属于源码测试证据，不是现行 `tools/` 入口。
+见 [Environment owner 证据](../docs/systems/environment/frozen_arnis_fixture_evidence.zh.md)。
 
 ## 局部检查
 

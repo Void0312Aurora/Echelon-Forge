@@ -290,9 +290,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 ### Arnis 退役与有界持久化 reader 切换
 
 - [ ] **Arnis 生产工具链退役。**
-  真实消费者切换后，删除 [bootstrap/build/pins/patch/export/CLI 及完整 importer](../../../tools/environment/arnis/README.md)。
+  历史 bootstrap/build/pins/patch/export/CLI 及 Python 生产 importer 已退役，
+  见 [保留的工件证据](../../systems/environment/frozen_arnis_fixture_evidence.zh.md)。
   保留历史输入、来源权利、attribution 与必要证据，不新增 Arnis 输入或宽化集成。
-  generator 与下列三个 owner reader 是独立义务；合并提交时仍须同时完成两套证据。
+  generator 退役与下列三个 owner reader 是独立义务；整体闭合仍需分别提供独立证据。
 - [ ] **Native Environment 冻结资源 reader。**
   将精确命名的冻结 population 迁至 Environment-owned decoded-data／fixed-resource
   入口，再删旧 bundle-schema decoder。保留 native interpolation、terrain、LOS、vector/

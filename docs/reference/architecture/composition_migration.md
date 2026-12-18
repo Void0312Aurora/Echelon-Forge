@@ -394,11 +394,12 @@ their closure from a K4 summary.
 ### Arnis retirement and bounded persisted-reader cutovers
 
 - [ ] **Arnis production toolchain retirement.**
-  Remove [bootstrap/build/pins/patch/export/CLI and full importer duties](../../../tools/environment/arnis/README.md)
-  after real consumers move. Retain historical input bytes, source rights,
-  attribution and required evidence. No new Arnis inputs or broader integration.
-  Generator removal and the three owner-specific reader cutovers below are
-  separate obligations; they may share a commit only with both sets of proof.
+  The historical bootstrap/build/pins/patch/export/CLI and Python production
+  importer have been retired; see [retained evidence](../../systems/environment/frozen_arnis_fixture_evidence.md).
+  Preserve historical input bytes, source rights, attribution and required
+  evidence. No new Arnis inputs or broader integration. Generator removal and
+  the three owner-specific reader cutovers below are separate obligations;
+  the overall closure remains pending independent evidence for both.
 - [ ] **Native Environment frozen-resource reader.**
   Move the exact named frozen population to an Environment-owned decoded-data or
   fixed-resource entry, then retire the obsolete bundle-schema decoder. Preserve
