@@ -68,6 +68,27 @@ _EXPECTED_CLASSES = {
 }
 
 
+def _assert_original_coordinate_metrics(actual, historical):
+    assert actual.keys() == historical.keys()
+    for kind, expected in historical.items():
+        summary = actual[kind]
+        assert summary.keys() == expected.keys()
+        for key, original in expected.items():
+            value = summary[key]
+            assert type(value) is type(original)
+            if key == "nearest_1m_grid_rmse_m":
+                # NumPy hypot/sqrt/reductions differ by an ulp across Windows
+                # and Linux (observed 0.3914178015066829 vs .39141780150668287).
+                # Only this recomputed summary permits rounding noise: 1e-14
+                # relative / 1e-15 m absolute, far below the 0.1 m precision
+                # assertion. Counts, keys, ratios, original bytes and static
+                # scene deterministic/equivalence checks all remain exact.
+                assert math.isfinite(value) and math.isfinite(original)
+                assert value == pytest.approx(original, rel=1e-14, abs=1e-15)
+            else:
+                assert value == original
+
+
 @pytest.fixture(scope="module", params=_NAMES)
 def original(request):
     evidence = verify_frozen_population(request.param)
@@ -224,7 +245,10 @@ def test_original_static_math_is_deterministic_and_preserves_distinct_held_count
         metrics = evidence.json("preview/continuous_field_metrics.json")
         assert metrics["dem"] == _elevation_metrics(source["elevation"])
         assert metrics["landcover"] == _landcover_metrics(source["landcover"])
-        assert metrics["coordinate_metrics"] == {kind: _coordinate_metrics(value) for kind, value in source["vectors"].items()}
+        _assert_original_coordinate_metrics(
+            {kind: _coordinate_metrics(value) for kind, value in source["vectors"].items()},
+            metrics["coordinate_metrics"],
+        )
         assert metrics["lineage_flags"] == {**_LINEAGE, "accepted": True}
         assert metrics["static_scene"]["summary"] == scene["summary"]
     for item in scene["objects"]:
@@ -232,6 +256,35 @@ def test_original_static_math_is_deterministic_and_preserves_distinct_held_count
         assert item["source_geometry_xy"] == feature["geometry"]
         if item["status"] == "held":
             assert item["static_geometry"] is None
+
+
+@pytest.mark.parametrize("rmse", [0.3914178015066829, 0.39141780150668287])
+def test_original_coordinate_metric_comparison_accepts_observed_platform_roundoff(rmse):
+    evidence = verify_frozen_population("eastern_plain_infantry_phase1")
+    historical = evidence.json("preview/continuous_field_metrics.json")["coordinate_metrics"]
+    actual = {kind: dict(summary) for kind, summary in historical.items()}
+    actual["hydrology"]["nearest_1m_grid_rmse_m"] = rmse
+    _assert_original_coordinate_metrics(actual, historical)
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("feature_count", 3),
+    ("feature_count", 2.0),
+    ("path_count", 3),
+    ("vertex_count", 11),
+    ("integer_x_ratio", 0.5000000000000001),
+    ("unexpected_summary_field", 0),
+    ("nearest_1m_grid_rmse_m", 0.3914178016066829),
+    ("nearest_1m_grid_rmse_m", float("nan")),
+    ("nearest_1m_grid_rmse_m", float("inf")),
+])
+def test_original_coordinate_metric_comparison_rejects_changed_summary_facts(key, value):
+    evidence = verify_frozen_population("eastern_plain_infantry_phase1")
+    historical = evidence.json("preview/continuous_field_metrics.json")["coordinate_metrics"]
+    actual = {kind: dict(summary) for kind, summary in historical.items()}
+    actual["hydrology"][key] = value
+    with pytest.raises(AssertionError):
+        _assert_original_coordinate_metrics(actual, historical)
 
 
 def test_original_provenance_releases_no_capability_or_runtime_authority(original):
