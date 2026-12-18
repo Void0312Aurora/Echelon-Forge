@@ -1,0 +1,85 @@
+"""Neutral resource fixtures preserve each source-verifier's path boundary."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.scenario.frozen_arnis_fixture_evidence import (
+    FrozenFixtureVerificationError,
+    _safe_checksum_path,
+)
+from tests.scenario.frozen_arnis_import_evidence import (
+    _ImportFailure,
+    _safe_artifact_path as importer_path,
+)
+from tests.tools.frozen_arnis_reader_evidence import (
+    ContinuousBundleVisualizationError,
+    _safe_artifact_path as preview_path,
+)
+
+
+def test_resource_owner_path_accepts_strictly_resolved_child(tmp_path: Path) -> None:
+    root = tmp_path / "owner"
+    root.mkdir()
+    target = root / "sample.bin"
+    target.write_bytes(b"sample")
+    assert importer_path(root, target.name) == target.resolve(strict=True)
+    assert preview_path(root, target.name) == target.resolve(strict=True)
+    assert _safe_checksum_path(root, target.name) == target.resolve(strict=True)
+
+
+def test_resource_owner_resolved_escape_keeps_owner_diagnostics(tmp_path: Path) -> None:
+    root = tmp_path / "owner"
+    root.mkdir()
+    # A sibling with the same name prefix still lies outside the owner's root.
+    sibling = tmp_path / "owner-outside"
+    sibling.mkdir()
+    target = sibling / "sample.bin"
+    target.write_bytes(b"sample")
+    alias = root / "alias.bin"
+    try:
+        alias.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    with pytest.raises(_ImportFailure, match="artifact resolves outside the bundle") as info:
+        importer_path(root, alias.name)
+    assert info.value.code == "environment_substrate_arnis_artifact_path_invalid"
+    with pytest.raises(ContinuousBundleVisualizationError, match="artifact path escapes bundle"):
+        preview_path(root, alias.name)
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum path escapes bundle"):
+        _safe_checksum_path(root, alias.name)
+
+
+def test_resource_owner_candidate_resolution_io_keeps_owner_diagnostics(tmp_path: Path) -> None:
+    with pytest.raises(_ImportFailure, match="artifact does not exist") as info:
+        importer_path(tmp_path, "missing.bin")
+    assert info.value.code == "environment_substrate_arnis_artifact_path_invalid"
+    with pytest.raises(ContinuousBundleVisualizationError, match="failed to resolve artifact"):
+        preview_path(tmp_path, "missing.bin")
+    with pytest.raises(FileNotFoundError):
+        _safe_checksum_path(tmp_path, "missing.bin")
+
+
+def test_resource_owner_root_resolution_io_is_separate_from_candidate_io(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "owner"
+    root.mkdir()
+    target = root / "sample.bin"
+    target.write_bytes(b"sample")
+    original = Path.resolve
+
+    def root_unavailable(path: Path, *, strict: bool = False) -> Path:
+        if path == root:
+            raise FileNotFoundError("owner root unavailable")
+        return original(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", root_unavailable)
+    # Importer's translated IO is only the candidate-selection phase;
+    # Preview translates both phases and the checksum path keeps raw IO.
+    with pytest.raises(FileNotFoundError, match="owner root unavailable"):
+        importer_path(root, target.name)
+    with pytest.raises(ContinuousBundleVisualizationError, match="failed to resolve artifact"):
+        preview_path(root, target.name)
+    with pytest.raises(FileNotFoundError, match="owner root unavailable"):
+        _safe_checksum_path(root, target.name)

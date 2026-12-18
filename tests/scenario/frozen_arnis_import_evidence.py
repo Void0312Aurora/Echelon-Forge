@@ -15,7 +15,11 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from python.composition.byte_facts import raw_file_facts, raw_sha256
-from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    confine_resolved_resource_path,
+    portable_resource_path,
+)
 
 from python.scenario.environment_substrate.catalog import (
     EnvironmentCatalogDescriptor,
@@ -483,12 +487,13 @@ def _safe_artifact_path(bundle_root: Path, relative_path: Any) -> Path:
             "environment_substrate_arnis_artifact_path_invalid",
             f"artifact does not exist: {relative_path!r}",
         ) from exc
-    root = bundle_root.resolve(strict=True)
-    if not resolved.is_relative_to(root):
+    try:
+        resolved = confine_resolved_resource_path(bundle_root, resolved)
+    except UnsafeResourcePath:
         raise _ImportFailure(
             "environment_substrate_arnis_artifact_path_invalid",
             f"artifact resolves outside the bundle: {relative_path!r}",
-        )
+        ) from None
     if not resolved.is_file():
         raise _ImportFailure(
             "environment_substrate_arnis_artifact_path_invalid",

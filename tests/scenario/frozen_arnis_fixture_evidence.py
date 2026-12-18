@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from python.composition.byte_facts import raw_file_facts, raw_sha256
-from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    confine_resolved_resource_path,
+    portable_resource_path,
+)
 
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -53,10 +57,10 @@ def _safe_checksum_path(root: Path, relative_path: str) -> Path:
     except UnsafeResourcePath:
         raise FrozenFixtureVerificationError(f"unsafe checksum path: {relative_path!r}") from None
     resolved = root.joinpath(*pure.parts).resolve(strict=True)
-    root_resolved = root.resolve(strict=True)
-    if not resolved.is_relative_to(root_resolved):
-        raise FrozenFixtureVerificationError(f"checksum path escapes bundle: {relative_path!r}")
-    return resolved
+    try:
+        return confine_resolved_resource_path(root, resolved)
+    except UnsafeResourcePath:
+        raise FrozenFixtureVerificationError(f"checksum path escapes bundle: {relative_path!r}") from None
 
 
 def _verify_checksum_manifest(

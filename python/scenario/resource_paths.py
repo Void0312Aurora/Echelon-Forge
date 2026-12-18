@@ -1,10 +1,10 @@
-"""Portable lexical path facts for existing Environment resource readers.
+"""Portable paths and resolved-root containment for existing resource readers.
 
-The owner still chooses the selected root, performs strict resolution and
-maps IO/syntax failures into its existing diagnostics. These facts do not
-admit a resource or add a reader population.
+The owner chooses the root, strictly resolves the candidate, maps IO/syntax
+failures, and determines file-kind admission. These facts do not admit a
+resource or add a reader population.
 """
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 
 class UnsafeResourcePath(ValueError):
@@ -20,3 +20,15 @@ def portable_resource_path(value: str) -> PurePosixPath:
     if path.is_absolute() or ".." in path.parts:
         raise UnsafeResourcePath(nonportable=False)
     return path
+
+
+def confine_resolved_resource_path(root: Path, resolved: Path) -> Path:
+    """Require an owner-selected, already strictly resolved path under the root.
+
+    Root resolution stays strict. Its IO errors remain distinguishable from
+    candidate-resolution errors, which the calling owner has already handled.
+    This is a resolved-path containment check, not an atomic filesystem open.
+    """
+    if not resolved.is_relative_to(root.resolve(strict=True)):
+        raise UnsafeResourcePath(nonportable=False)
+    return resolved

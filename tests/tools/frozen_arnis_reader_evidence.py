@@ -10,7 +10,11 @@ from typing import Any, Iterable
 import numpy as np
 
 from python.composition.byte_facts import raw_file_facts
-from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    confine_resolved_resource_path,
+    portable_resource_path,
+)
 
 ARNIS_CONTINUOUS_LINEAGE_CONTRACT = "arnis_continuous_metric.v1"
 ARNIS_CONTINUOUS_REPRESENTATION = "continuous_metric_2_5d"
@@ -41,13 +45,13 @@ def _safe_artifact_path(root: Path, relative_path: Any) -> Path:
         raise ContinuousBundleVisualizationError(f"unsafe artifact path: {relative_path!r}") from None
     try:
         resolved = root.joinpath(*pure.parts).resolve(strict=True)
-        root_resolved = root.resolve(strict=True)
+        resolved = confine_resolved_resource_path(root, resolved)
     except OSError as exc:
         raise ContinuousBundleVisualizationError(
             f"failed to resolve artifact {relative_path!r}: {exc}"
         ) from exc
-    if not resolved.is_relative_to(root_resolved):
-        raise ContinuousBundleVisualizationError(f"artifact path escapes bundle: {relative_path!r}")
+    except UnsafeResourcePath:
+        raise ContinuousBundleVisualizationError(f"artifact path escapes bundle: {relative_path!r}") from None
     if not resolved.is_file():
         raise ContinuousBundleVisualizationError(f"artifact is not a file: {relative_path!r}")
     return resolved
