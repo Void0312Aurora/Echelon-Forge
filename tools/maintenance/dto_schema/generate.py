@@ -3,7 +3,8 @@
 
 One command covers every generated product: the C++ X-macro .inc fragments,
 the Python builder modules under gym_envs/scenario_loader/_generated/, and
-that package's __init__.py.
+that package's __init__.py, plus the bounded plain Content DTO declaration
+block in its handwritten owner registry.
 
 The two halves have different coverage: every registered schema renders an
 .inc fragment, while a Python builder is rendered only for the schemas in
@@ -44,7 +45,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
-from tools.maintenance.dto_schema import python_builder  # noqa: E402
+from tools.maintenance.dto_schema import content_mirrors, python_builder  # noqa: E402
 from tools.maintenance.generated_file_checks import diff_summary, encode_generated_text, uniform_line_ending  # noqa: E402
 from tools.maintenance.dto_schema.model import DtoSchema  # noqa: E402
 from tools.maintenance.dto_schema.schemas import SCHEMA_MODULES  # noqa: E402
@@ -180,6 +181,11 @@ def manifest_payload(
     "schemas": schemas,
     "python_builder_schemas": sorted(python_builder.BUILDER_SCHEMA_NAMES),
     "python_builder_package_init": python_builder.PACKAGE_INIT_PATH,
+    "content_plain_dto_mirror": {
+      "output": content_mirrors.OUTPUT_PATH,
+      "schemas": list(content_mirrors.SCHEMA_NAMES),
+      "classes": list(content_mirrors.CLASS_NAMES),
+    },
   }
 
 
@@ -243,11 +249,30 @@ def scan_generated_package(
   return classify_generated_files(owned, found)
 
 
+def _content_owner_output(
+  registrations: tuple[tuple[str, DtoSchema], ...], output_root: Path,
+) -> tuple[bytes, bytes]:
+  actual = (output_root / content_mirrors.OUTPUT_PATH).read_bytes()
+  expected = content_mirrors.render_owner_bytes(tuple(schema for _, schema in registrations), actual)
+  return actual, expected
+
+
 def check_outputs(
   registrations: tuple[tuple[str, DtoSchema], ...],
   output_root: Path,
 ) -> int:
   stale = False
+  try:
+    actual, expected = _content_owner_output(registrations, output_root)
+  except (OSError, ValueError) as exc:
+    print(f"invalid: {content_mirrors.OUTPUT_PATH}: {exc}")
+    return 1
+  if actual == expected:
+    print(f"up-to-date: {content_mirrors.OUTPUT_PATH}")
+  else:
+    stale = True
+    print(f"stale: {content_mirrors.OUTPUT_PATH}")
+    print(diff_summary(content_mirrors.OUTPUT_PATH, actual, expected))
   for path, render in artifact_renderers(registrations):
     target = output_root / path
     actual = target.read_bytes() if target.is_file() else b""
@@ -283,6 +308,18 @@ def write_outputs(
   registrations: tuple[tuple[str, DtoSchema], ...],
   output_root: Path,
 ) -> int:
+  # Preflight this handwritten owner before changing any generated artifacts.
+  # A missing or ambiguous block must never be recreated by overwriting code.
+  try:
+    actual, expected = _content_owner_output(registrations, output_root)
+  except (OSError, ValueError) as exc:
+    print(f"invalid: {content_mirrors.OUTPUT_PATH}: {exc}")
+    return 1
+  if actual == expected:
+    print(f"unchanged: {content_mirrors.OUTPUT_PATH}")
+  else:
+    (output_root / content_mirrors.OUTPUT_PATH).write_bytes(expected)
+    print(f"wrote: {content_mirrors.OUTPUT_PATH}")
   for path, render in artifact_renderers(registrations):
     target = output_root / path
     actual = target.read_bytes() if target.is_file() else b""
@@ -313,7 +350,7 @@ def _build_parser() -> argparse.ArgumentParser:
   parser = argparse.ArgumentParser(
     description=(
       "Generate checked-in DTO artifacts: X-macro fragments, Python "
-      "builders, and the _generated package __init__."
+      "builders, the _generated package __init__, and plain Content mirrors."
     )
   )
   action = parser.add_mutually_exclusive_group(required=True)

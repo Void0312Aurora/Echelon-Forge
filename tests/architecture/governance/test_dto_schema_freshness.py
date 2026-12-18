@@ -23,6 +23,7 @@ EXPECTED_PYTHON_BUILDERS = {
 }
 
 EXPECTED_PACKAGE_INIT = f"{_BUILDER_DIR}/__init__.py"
+EXPECTED_CONTENT_MIRROR = "python/content/capability_bundles/registry.py"
 
 
 def _run_generator(*args: str) -> subprocess.CompletedProcess[str]:
@@ -65,11 +66,21 @@ def test_dto_schema_generated_outputs_are_fresh_and_registered() -> None:
   }
   assert builders == EXPECTED_PYTHON_BUILDERS
   assert manifest["python_builder_schemas"] == ["safety_runtime_inputs"]
+  assert manifest["content_plain_dto_mirror"] == {
+    "output": EXPECTED_CONTENT_MIRROR,
+    "schemas": [
+      "typed_platform_spawn_request", "platform_capability", "capability_bundle", "resolved_platform_spawn_plan",
+    ],
+    "classes": [
+      "SpawnPlacement", "ExpandedCapability", "ExpandedCapabilityBundle",
+      "ExpandedResolvedSpawnPlan", "ExpandedTypedPlatformRequest",
+    ],
+  }
 
   all_artifacts = (
     [entry["output"] for entry in entries]
     + list(EXPECTED_PYTHON_BUILDERS.values())
-    + [EXPECTED_PACKAGE_INIT]
+    + [EXPECTED_PACKAGE_INIT, EXPECTED_CONTENT_MIRROR]
   )
   assert len(set(all_artifacts)) == len(all_artifacts)
 
@@ -86,7 +97,7 @@ def test_dto_generator_rejects_stale_and_orphaned_artifacts(tmp_path: Path) -> N
   manifest = json.loads(_run_generator("--manifest").stdout)
   entries = manifest["schemas"]
   outputs_by_schema = {entry["schema"]: entry["output"] for entry in entries}
-  all_artifacts = [entry["output"] for entry in entries] + list(EXPECTED_PYTHON_BUILDERS.values()) + [EXPECTED_PACKAGE_INIT]
+  all_artifacts = [entry["output"] for entry in entries] + list(EXPECTED_PYTHON_BUILDERS.values()) + [EXPECTED_PACKAGE_INIT, EXPECTED_CONTENT_MIRROR]
   isolated_root = tmp_path / "checkout"
   for path in all_artifacts:
     source = REPO_ROOT / path
@@ -137,6 +148,31 @@ def test_dto_generator_rejects_stale_and_orphaned_artifacts(tmp_path: Path) -> N
   assert "-# drift" in stale_builder_result.stdout
   stale_builder_path.write_bytes(original_builder)
 
+  # The plain mirror lives within its existing handwritten owner. Rewriting a
+  # stale generated field must leave the owner implementation byte-identical.
+  mirror_path = isolated_root / EXPECTED_CONTENT_MIRROR
+  original_mirror = mirror_path.read_bytes()
+  newline = b"\r\n" if b"\r\n" in original_mirror else b"\n"
+  owner_note = b"# independent owner change" + newline
+  drifted_mirror = original_mirror.replace(b"world_index: int = 0", b"world_index: int = 1", 1) + owner_note
+  assert drifted_mirror != original_mirror + owner_note
+  mirror_path.write_bytes(drifted_mirror)
+  stale_mirror_result = _run_generator("--check", "--repo-root", str(isolated_root))
+  assert stale_mirror_result.returncode == 1
+  assert f"stale: {EXPECTED_CONTENT_MIRROR}" in stale_mirror_result.stdout
+  write_mirror_result = _run_generator("--write", "--repo-root", str(isolated_root))
+  assert write_mirror_result.returncode == 0
+  assert mirror_path.read_bytes() == original_mirror + owner_note
+
+  missing_marker = original_mirror.replace(b"# END GENERATED CONTENT DTO MIRRORS" + newline, b"", 1)
+  assert missing_marker != original_mirror
+  mirror_path.write_bytes(missing_marker)
+  invalid_mirror_result = _run_generator("--write", "--repo-root", str(isolated_root))
+  assert invalid_mirror_result.returncode == 1
+  assert f"invalid: {EXPECTED_CONTENT_MIRROR}" in invalid_mirror_result.stdout
+  assert mirror_path.read_bytes() == missing_marker
+  mirror_path.write_bytes(original_mirror)
+
   restored_result = _run_generator("--check", "--repo-root", str(isolated_root))
   assert restored_result.returncode == 0
 
@@ -159,6 +195,25 @@ def test_dto_generator_rejects_stale_and_orphaned_artifacts(tmp_path: Path) -> N
 
   final_result = _run_generator("--check", "--repo-root", str(isolated_root))
   assert final_result.returncode == 0
+
+
+def test_content_mirror_requires_explicit_disposition_for_new_runtime_fields() -> None:
+  from dataclasses import replace
+
+  from tools.maintenance.dto_schema import content_mirrors, generate
+
+  schemas = tuple(schema for _, schema in generate.load_schemas())
+  owner_bytes = (REPO_ROOT / EXPECTED_CONTENT_MIRROR).read_bytes()
+  crlf_owner = owner_bytes.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+  assert content_mirrors.render_owner_bytes(schemas, crlf_owner) == crlf_owner
+
+  changed = tuple(
+    replace(schema, fields=(*schema.fields, replace(schema.fields[0], name="new_runtime_field")))
+    if schema.name == "platform_capability" else schema
+    for schema in schemas
+  )
+  with pytest.raises(ValueError, match="review the plain Content field projection"):
+    content_mirrors.render_owner_bytes(changed, owner_bytes)
 
 
 def test_classify_generated_files_case_handling() -> None:
@@ -245,6 +300,7 @@ def test_check_and_write_fail_closed_on_case_mismatch(
     "scan_generated_package",
     lambda registrations, output_root: ((), ((actual, registered),)),
   )
+  monkeypatch.setattr(generate, "_content_owner_output", lambda registrations, output_root: (b"", b""))
 
   # Lay out the only registration-independent artifact so the mismatch is
   # the sole failure source for --check.
