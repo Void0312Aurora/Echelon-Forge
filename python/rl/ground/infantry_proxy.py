@@ -11,7 +11,6 @@ are still held.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -20,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from python.composition.byte_facts import raw_sha256
 
 
 GROUND_INFANTRY_ACTION_MODE = "ground_infantry_step_v1"
@@ -510,7 +511,7 @@ class GroundFieldProxy:
         source_path = next((candidate for candidate in candidates if candidate.is_file()), None)
         if source_path is None:
             raise GroundInfantryProxyError(f"overlay source is missing: {label}")
-        digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        digest = raw_sha256(source_path.read_bytes())
         if digest != str(source.get("sha256", "")):
             raise GroundInfantryProxyError("overlay source digest does not match provenance")
 
