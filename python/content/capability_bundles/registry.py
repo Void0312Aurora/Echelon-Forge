@@ -42,6 +42,8 @@ FACADE_EVIDENCE_TYPED_PLATFORM_SPAWN_REQUESTS = (
 )
 
 
+# BEGIN GENERATED CONTENT DTO MIRRORS (tools/maintenance/dto_schema/generate.py)
+
 @dataclass(frozen=True)
 class SpawnPlacement:
     """Kinematic placement for one expansion request (site-provided)."""
@@ -115,6 +117,9 @@ class ExpandedTypedPlatformRequest:
     resolved_spawn_plan: ExpandedResolvedSpawnPlan
     facade_evidence_refs: Tuple[str, ...]
     type_name_projection_preserved: bool = False
+
+
+# END GENERATED CONTENT DTO MIRRORS
 
 
 FamilyExpander = Callable[

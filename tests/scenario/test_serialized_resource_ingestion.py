@@ -107,3 +107,60 @@ def test_serialized_payload_validation_precedes_zone_conflict():
     result = ingest_projection_setup_payloads_into_scenario(_scenario([payload], existing=[{"name": "garden"}]))
     assert result.rejection_reason == "environment_substrate_projection_ingestion_zone_invalid"
     assert "positive dimensions" in result.errors[0]
+
+
+@pytest.mark.parametrize(("payload_profile", "evidence_profile", "metadata_profile"), [
+    (" fixture-profile ", " fixture-profile ", "fixture-profile"),
+    ("", "", ""),
+    ("\u00e9", "\u00e9", "\u00e9"),
+    (None, None, ""),
+    (True, 1, "True"),
+    ([1], [True], "[1]"),
+])
+def test_serialized_profile_preserves_v1_admission_and_payload_digest(
+    payload_profile, evidence_profile, metadata_profile,
+):
+    payload = _payload()
+    payload["profile_id"] = payload_profile
+    for evidence in payload["zone_evidence"]:
+        evidence["profile_id"] = evidence_profile
+    result = ingest_projection_setup_payloads_into_scenario(_scenario([payload]))
+
+    assert result.valid, result.errors
+    evidence = result.scenario_data["environment"]["environment_substrate"][
+        "projection_ingestion_evidence"
+    ][0]
+    assert evidence["profile_id"] == metadata_profile
+    assert evidence["payload_digest_sha256"] == hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize(("payload_profile", "evidence_profile"), [
+    (" fixture-profile ", "fixture-profile"),
+    ("\u00e9", "e\u0301"),
+    ("1", 1),
+    (None, ""),
+])
+def test_serialized_profile_preserves_exact_comparison_and_first_error(
+    payload_profile, evidence_profile,
+):
+    payload = _payload()
+    payload["profile_id"] = payload_profile
+    for evidence in payload["zone_evidence"]:
+        evidence["profile_id"] = payload_profile
+    evidence = payload["zone_evidence"][0]
+    evidence["profile_id"] = evidence_profile
+    # All these later failures must remain subordinate to the first profile
+    # mismatch, even though the manifest references bind as a batch.
+    evidence["no_held_capability_release"] = False
+    payload["zones"][1]["width"] = 0
+    payload["projection_evidence"]["source_object_ids"].reverse()
+    raw = _scenario([payload])
+    before = deepcopy(raw)
+    result = ingest_projection_setup_payloads_into_scenario(raw)
+
+    assert not result.valid and result.fail_closed
+    assert result.rejection_reason == "environment_substrate_projection_ingestion_evidence_required"
+    assert result.errors == ("payload 0 zone 0 profile evidence mismatch",)
+    assert result.scenario_data is None and raw == before

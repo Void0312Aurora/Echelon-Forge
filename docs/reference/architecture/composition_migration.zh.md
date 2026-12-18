@@ -243,9 +243,12 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   immutable preflight 机制。保留各 owner 的 first/last/equal-coalescing、物理约束、
   false/zero/held、rich attributes 与 seal。K5 两示例不替代这些责任族；验收完整受影响
   suite 及实际安装后 resource/database 消费。
-  Serialized Environment ingestion 候选通过共用引用绑定每个 manifest evidence occurrence，
-  以共用 index 记录已有与新增 zone 名称冲突；owner 的 source-object 顺序与首个拒绝保持。
-  九项独立中性序列化控制及 40 项既有 Environment 测试在迁移前后均通过，不新增投影权限。
+  Serialized Environment ingestion 候选通过共用引用绑定每个 manifest evidence 及精确字符串
+  profile evidence occurrence，以共用 index 记录已有与新增 zone 名称冲突。
+  Source-object 顺序、历史非字符串 profile 的相等规则及首个拒绝仍属于 owner 策略；
+  payload digest 直接使用具名 finite ASCII identity encoder。九项独立中性序列化控制、
+  40 项既有 Environment 测试与新增十项 profile 兼容性控制在各自迁移前后均通过，
+  不新增投影权限。
   Content native/legacy bridge 三处 module-reference coalescing body 现采用一个基于共用
   owned union 的 owner projection，保留不透明 serialized ref、后出现的相等 typed record、
   两种 owner 错误文本。五项中性 module-index 与六项既有 source-only owner 控制通过；

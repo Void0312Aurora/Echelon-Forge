@@ -18,6 +18,14 @@ def test_shared_text_normalization_preserves_existing_ordering_contract() -> Non
     assert normalized_unique_texts([" beta ", "alpha", "beta", "", None]) == ("alpha", "beta")
 
 
+def test_shared_text_helper_matches_legacy_scalar_conversion() -> None:
+    # Preserve the existing false/zero/blank policy and arbitrary integer
+    # representation. This comparison is deliberately against the old
+    # expression, not a second production helper.
+    for value in (None, False, True, 0, 1, 10**100, "", "  sample  ", "　文本　", [], {}):
+        assert normalized_text(value) == str(value or "").strip()
+
+
 def test_scenario_clone_is_independent() -> None:
     original = {"nested": [1]}
     clone = clone_scenario_value(original)
