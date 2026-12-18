@@ -32,7 +32,7 @@
     "tests/scenario/test_eastern_plain_owner_data.py",
     "tests/tools/test_frozen_field_overlay.py",
     "tests/tools/test_arnis_field_acceptance.py",
-    "tests/scenario/test_eastern_plain_infantry_fixture.py::test_eastern_plain_fixture_retains_metadata_overlay_and_acceptance_report",
+    "tests/scenario/test_eastern_plain_infantry_fixture.py",
     "tests/tools/test_arnis_continuous_bundle_visualize.py",
     "tests/viz/test_scene_geometry_payload.py",
     "tests/viz/test_strategic_scale_seeds.py",
