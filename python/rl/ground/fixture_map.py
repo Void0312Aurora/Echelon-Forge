@@ -1,8 +1,8 @@
 """Read-only view over the verified Arnis eastern-plain infantry fixture.
 
-:class:`ArnisInfantryFixture` loads the bundle manifest, its landcover and
-elevation rasters and vector features, the companion metadata overlay, and the
-retained field-acceptance report. It exposes the raster grid, the rasterized
+:class:`ArnisInfantryFixture` uses the owner table and pinned raw raster
+snapshots, the companion metadata overlay, and the retained field-acceptance
+report. It exposes the raster grid, the rasterized
 vector semantics, the field-acceptance slope grid, and a point/segment
 prediction of where native movement should pass or block. It never calls the
 native runtime: the prediction is an independent restatement of the native
@@ -20,12 +20,20 @@ from typing import Any, Mapping, NamedTuple, Sequence
 
 import numpy as np
 
+from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
+
 from .fixture_case_contract import (
     BLOCKING_LANDCOVER_SEMANTICS,
     OBSTACLE_TRANSITION_BLOCKED,
     WATER_TRANSITION_BLOCKED,
     FixtureCase,
     FixtureCaseError,
+)
+from .fixture_resources import (
+    DEFAULT_FIXTURE_DIR,
+    FixtureResourceError,
+    read_fixture_snapshot,
+    read_terrain_snapshots,
 )
 from .fixture_geometry import (
     Cell,
@@ -46,17 +54,6 @@ _SLOPE_BAND_EDGES: tuple[tuple[str, str | None, str | None], ...] = (
     ("p95_to_p99", "slope_p95_deg", "slope_p99_deg"),
     ("above_p99", "slope_p99_deg", None),
 )
-
-DEFAULT_FIXTURE_DIR = (
-    Path(__file__).resolve().parents[3]
-    / "tests"
-    / "scenario"
-    / "fixtures"
-    / "environment_substrate"
-    / "arnis_bundle_v1"
-    / "eastern_plain_infantry_phase1"
-)
-
 
 @dataclass(frozen=True)
 class VectorFeature:
@@ -81,13 +78,13 @@ class PredictedBlock(NamedTuple):
     approach_xy_m: Point
 
 
-def _read_json(path: Path) -> dict[str, Any]:
+def _read_json(root: Path, label: str) -> dict[str, Any]:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise FixtureCaseError(f"failed to read {path}: {exc}") from exc
+        value = json.loads(read_fixture_snapshot(root, label).data.decode("utf-8"))
+    except (FixtureResourceError, UnicodeError, json.JSONDecodeError) as exc:
+        raise FixtureCaseError(f"failed to read {root / label}: {exc}") from exc
     if not isinstance(value, dict):
-        raise FixtureCaseError(f"{path} must contain an object")
+        raise FixtureCaseError(f"{root / label} must contain an object")
     return value
 
 
@@ -97,89 +94,33 @@ class ArnisInfantryFixture:
     def __init__(self, fixture_dir: str | Path | None = None) -> None:
         root = Path(fixture_dir) if fixture_dir is not None else DEFAULT_FIXTURE_DIR
         self.fixture_dir = root
-        self.bundle_dir = root / "expected"
-        self.bundle = _read_json(self.bundle_dir / "bundle.json")
-        self.field_acceptance = _read_json(root / "field_acceptance.json")
-        self.overlay = _read_json(root / "field_overlay.json")
+        self.field_acceptance = _read_json(root, "field_acceptance.json")
+        self.overlay = _read_json(root, "field_overlay.json")
         if self.field_acceptance.get("valid") is not True:
             raise FixtureCaseError("field acceptance report is not valid; cases fail closed")
         if self.overlay.get("contract_version") != "field_overlay.v1":
             raise FixtureCaseError("unsupported field overlay contract")
 
-        landcover_artifact = self._artifact("landcover_raster")
-        elevation_artifact = self._artifact("elevation_raster")
-        shape = tuple(int(value) for value in landcover_artifact["shape"])
-        if tuple(int(value) for value in elevation_artifact["shape"]) != shape:
-            raise FixtureCaseError("landcover and elevation rasters must share a shape")
-        metadata = landcover_artifact["metadata"]
-        elevation_metadata = elevation_artifact["metadata"]
-        if metadata["origin_xy_m"] != elevation_metadata["origin_xy_m"] or (
-            metadata["step_xy_m"] != elevation_metadata["step_xy_m"]
-        ):
-            raise FixtureCaseError("landcover and elevation rasters must share a grid")
-        self.shape: tuple[int, int] = (shape[0], shape[1])
-        self.origin_xy_m = tuple(float(value) for value in metadata["origin_xy_m"])
-        self.step_xy_m = tuple(float(value) for value in metadata["step_xy_m"])
-        self.legend = {int(key): str(value) for key, value in metadata["class_legend"].items()}
-        self.source_native_resolution_m = float(metadata["source_native_resolution_m"])
-        self.landcover = self._raster(landcover_artifact, np.uint8)
-        self.elevation = self._raster(elevation_artifact, np.dtype("<f4")).astype(np.float64)
+        try:
+            elevation, landcover = read_terrain_snapshots(root)
+        except FixtureResourceError as exc:
+            raise FixtureCaseError(str(exc)) from exc
+        self.shape: tuple[int, int] = frozen.SHAPE
+        self.origin_xy_m = frozen.ORIGIN_XY_M
+        self.step_xy_m = frozen.STEP_XY_M
+        self.legend = dict(frozen.CLASS_LEGEND)
+        self.source_native_resolution_m = frozen.SOURCE_NATIVE_RESOLUTION_M
+        self.landcover = np.frombuffer(landcover.data, dtype=np.uint8).reshape(self.shape)
+        self.elevation = np.frombuffer(elevation.data, dtype="<f4").reshape(self.shape).astype(np.float64)
+        self.elevation.flags.writeable = False
 
-        self.hydrology = self._vector_features("hydrology", bridge=None)
-        self.buildings = self._vector_features("building", bridge=None)
-        self.bridges = self._vector_features("road", bridge=True)
+        self.hydrology = tuple(VectorFeature(*row) for row in frozen.VECTOR_FEATURES["hydrology"])
+        self.buildings = tuple(VectorFeature(*row) for row in frozen.VECTOR_FEATURES["building"])
+        self.bridges = tuple(
+            VectorFeature(*row) for row in frozen.VECTOR_FEATURES["road"] if row[4].get("bridge", False)
+        )
         if not self.bridges:
             raise FixtureCaseError("fixture declares no bridge road feature")
-
-    # -- bundle access -------------------------------------------------
-
-    def _artifact(self, kind: str) -> Mapping[str, Any]:
-        for artifact in self.bundle.get("artifacts", []):
-            if isinstance(artifact, dict) and artifact.get("kind") == kind:
-                return artifact
-        raise FixtureCaseError(f"bundle is missing {kind} artifact")
-
-    def _raster(self, artifact: Mapping[str, Any], dtype: Any) -> np.ndarray:
-        path = (self.bundle_dir / str(artifact["path"])).resolve()
-        if self.bundle_dir.resolve() not in path.parents:
-            raise FixtureCaseError("raster artifact path escapes the bundle")
-        values = np.fromfile(path, dtype=dtype)
-        if values.size != self.shape[0] * self.shape[1]:
-            raise FixtureCaseError(f"raster {path.name} size does not match its shape")
-        return values.reshape(self.shape)
-
-    def _vector_features(self, feature_class: str, *, bridge: bool | None) -> tuple[VectorFeature, ...]:
-        artifact = next(
-            (
-                item
-                for item in self.bundle.get("artifacts", [])
-                if item.get("kind") == "vector_features" and item.get("feature_class") == feature_class
-            ),
-            None,
-        )
-        if artifact is None:
-            return ()
-        document = _read_json(self.bundle_dir / str(artifact["path"]))
-        if document.get("coordinate_frame") != "local_enu_m":
-            raise FixtureCaseError(f"{feature_class} vectors must be local_enu_m")
-        features: list[VectorFeature] = []
-        for feature in document.get("features", []):
-            attributes = feature.get("attributes", {})
-            if bridge is not None and bool(attributes.get("bridge", False)) != bridge:
-                continue
-            geometry = feature["geometry"]
-            polygon = geometry["type"] == "Polygon"
-            coordinates = geometry["coordinates"][0] if polygon else geometry["coordinates"]
-            features.append(
-                VectorFeature(
-                    feature_id=str(feature["feature_id"]),
-                    points=tuple((float(x), float(y)) for x, y in coordinates),
-                    width_m=float(attributes.get("width_m", 0.0) or 0.0),
-                    polygon=polygon,
-                    attributes=attributes,
-                )
-            )
-        return tuple(features)
 
     @property
     def present_landcover_codes(self) -> tuple[int, ...]:

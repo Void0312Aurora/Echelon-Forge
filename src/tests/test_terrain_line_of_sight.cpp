@@ -15,9 +15,11 @@ using Status = IEnvironmentModel::TerrainLineOfSightStatus;
 using Reason = IEnvironmentModel::TerrainLineOfSightUnknownReason;
 using Source = IEnvironmentModel::TerrainElevationSource;
 
-std::unique_ptr<IEnvironmentModel> model_over(const terrain_raster_fixture::ScopedBundle &bundle) {
+std::unique_ptr<IEnvironmentModel>
+model_over(const terrain_raster_fixture::SyntheticRaster &raster) {
     auto model = make_default_environment_model();
-    REQUIRE(model->load_arnis_terrain_bundle(bundle.root()));
+    REQUIRE(environment::DefaultEnvironmentTestAccess::replace_raster(
+        *model, terrain_raster_fixture::raster_data(raster)));
     return model;
 }
 
@@ -40,9 +42,7 @@ TEST_SUITE("terrain_line_of_sight") {
     }
 
     TEST_CASE("flat raster is visible with raster-derived sampling provenance") {
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
-        auto model = model_over(bundle);
+        auto model = model_over(terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
         const auto los =
             model->get_terrain_line_of_sight_observation(2.0, 10.0, 1.6, 18.0, 10.0, 1.0);
         CHECK(los.status == Status::Visible);
@@ -58,9 +58,7 @@ TEST_SUITE("terrain_line_of_sight") {
     }
 
     TEST_CASE("a ridge above the ray blocks and reports the first blocking sample") {
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::east_west_ridge(100.0F, 3.0F));
-        auto model = model_over(bundle);
+        auto model = model_over(terrain_raster_fixture::east_west_ridge(100.0F, 3.0F));
         const auto los =
             model->get_terrain_line_of_sight_observation(2.0, 10.0, 1.6, 18.0, 10.0, 1.0);
         CHECK(los.status == Status::Blocked);
@@ -80,9 +78,7 @@ TEST_SUITE("terrain_line_of_sight") {
     }
 
     TEST_CASE("endpoint heights decide a low ridge: stand clears, prone does not") {
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::east_west_ridge(100.0F, 0.5F));
-        auto model = model_over(bundle);
+        auto model = model_over(terrain_raster_fixture::east_west_ridge(100.0F, 0.5F));
         CHECK(
             model->get_terrain_line_of_sight_observation(2.0, 10.0, 1.6, 18.0, 10.0, 1.0).status ==
             Status::Visible);
@@ -92,9 +88,7 @@ TEST_SUITE("terrain_line_of_sight") {
     }
 
     TEST_CASE("raster edge: last cell is measured, one cell beyond is unknown") {
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
-        auto model = model_over(bundle);
+        auto model = model_over(terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
         const auto on_edge =
             model->get_terrain_line_of_sight_observation(12.0, 10.0, 1.6, 20.0, 10.0, 1.0);
         CHECK(on_edge.status == Status::Visible);
@@ -106,9 +100,7 @@ TEST_SUITE("terrain_line_of_sight") {
     }
 
     TEST_CASE("non-finite coordinates and negative heights are invalid input") {
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
-        auto model = model_over(bundle);
+        auto model = model_over(terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
         CHECK(model->get_terrain_line_of_sight_observation(2.0, 10.0, -0.1, 18.0, 10.0, 1.0)
                   .unknown_reason == Reason::InvalidInput);
         CHECK(model->get_terrain_line_of_sight_observation(2.0, std::nan(""), 1.6, 18.0, 10.0, 1.0)
@@ -116,9 +108,7 @@ TEST_SUITE("terrain_line_of_sight") {
     }
 
     TEST_CASE("coincident endpoints are visible with no interior samples") {
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
-        auto model = model_over(bundle);
+        auto model = model_over(terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
         const auto los = model->get_terrain_line_of_sight_observation(5.0, 5.0, 1.6, 5.0, 5.0, 1.0);
         CHECK(los.status == Status::Visible);
         CHECK(los.sample_count == 0);

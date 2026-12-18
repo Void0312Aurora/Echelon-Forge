@@ -27,7 +27,7 @@ CHICAGO_BUNDLE = (
 
 @pytest.fixture(scope="module")
 def payload() -> dict:
-  return load_scene_geometry_payload(str(CHICAGO_BUNDLE))
+  return load_scene_geometry_payload("chicago_river")
 
 
 def test_scene_geometry_payload_contract_and_evidence(payload: dict) -> None:
@@ -135,17 +135,9 @@ def test_scene_geometry_terrain_preserves_endpoints(payload: dict) -> None:
   # east/south samples.
   import numpy as np
 
-  from tools.environment.arnis.visualize import (
-    _artifact_list,
-    _load_json,
-    _one_artifact,
-    _read_elevation,
-  )
+  from tests.tools.frozen_arnis_reader_evidence import load_historical_chicago_axes
 
-  bundle = _load_json(CHICAGO_BUNDLE / "bundle.json")
-  artifacts = _artifact_list(bundle)
-  elevation_artifact = _one_artifact(artifacts, kind="elevation_raster")
-  _elevation, x_axis, y_axis = _read_elevation(CHICAGO_BUNDLE, elevation_artifact)
+  x_axis, y_axis = load_historical_chicago_axes()
 
   terrain = payload["terrain"]
   x_last = terrain["origin_x"] + terrain["step_x"] * (terrain["cols"] - 1)
@@ -160,7 +152,7 @@ def test_terrain_resampling_is_per_axis_and_alignment_safe() -> None:
   # cover must resample onto exactly the same target grid as the heights.
   import numpy as np
 
-  from examples.viz.runtime.scene_geometry import _terrain_payload
+  from tests.viz.frozen_scene_geometry_evidence import _terrain_payload
 
   rows, cols = 400, 10
   elevation = np.arange(rows * cols, dtype=np.float64).reshape(rows, cols)
@@ -192,7 +184,7 @@ def test_terrain_resampling_is_per_axis_and_alignment_safe() -> None:
 def test_building_rings_carry_polygon_grouping() -> None:
   # MultiPolygon buildings: each hole belongs to its own outer ring, so the
   # payload must keep the polygon index for renderer grouping.
-  from examples.viz.runtime.scene_geometry import _building_entry
+  from tests.viz.frozen_scene_geometry_evidence import _building_entry
 
   item = {
     "object_id": "b:multi",
@@ -222,10 +214,54 @@ def test_building_rings_carry_polygon_grouping() -> None:
   assert roles == [(0, "outer"), (0, "hole"), (1, "outer")]
 
 
-def test_scene_geometry_rejects_missing_bundle(tmp_path: Path) -> None:
-  with pytest.raises(SceneGeometryError):
+def test_scene_geometry_matches_independent_frozen_reference(payload: dict) -> None:
+  from tests.viz.frozen_scene_geometry_evidence import load_historical_chicago_reference
+
+  assert payload == load_historical_chicago_reference()
+
+
+def test_scene_geometry_returns_detached_snapshots() -> None:
+  a = load_scene_geometry_payload("chicago_river")
+  a["evidence"]["display_only"] = False
+  b = load_scene_geometry_payload("chicago_river")
+  assert b["evidence"]["display_only"] is True
+
+
+def test_scene_geometry_rejects_missing_or_changed_snapshot(tmp_path: Path, monkeypatch) -> None:
+  from examples.viz.runtime import scene_geometry
+
+  with pytest.raises(SceneGeometryError, match="unknown scene geometry snapshot"):
     load_scene_geometry_payload(str(tmp_path / "missing"))
-  empty = tmp_path / "empty"
-  empty.mkdir()
-  with pytest.raises(SceneGeometryError):
-    load_scene_geometry_payload(str(empty))
+  with pytest.raises(SceneGeometryError, match="unknown scene geometry snapshot"):
+    load_scene_geometry_payload(str(CHICAGO_BUNDLE))
+
+  relative_path = scene_geometry._CHICAGO_SNAPSHOT_RELATIVE_PATH
+  original = (scene_geometry._SNAPSHOT_OWNER_ROOT / relative_path).read_bytes()
+  missing = tmp_path / relative_path
+  missing.parent.mkdir(parents=True)
+  monkeypatch.setattr(scene_geometry, "_SNAPSHOT_OWNER_ROOT", tmp_path)
+  with pytest.raises(SceneGeometryError, match="snapshot unavailable"):
+    load_scene_geometry_payload("chicago_river")
+  missing.write_bytes(original + b" ")
+  with pytest.raises(SceneGeometryError, match="byte identity mismatch"):
+    load_scene_geometry_payload("chicago_river")
+
+
+def test_scene_geometry_rejects_same_byte_snapshot_outside_owner(tmp_path: Path, monkeypatch) -> None:
+  from examples.viz.runtime import scene_geometry
+
+  relative_path = scene_geometry._CHICAGO_SNAPSHOT_RELATIVE_PATH
+  original = (scene_geometry._SNAPSHOT_OWNER_ROOT / relative_path).read_bytes()
+  owner_root = tmp_path / "owner"
+  snapshot = owner_root / relative_path
+  snapshot.parent.mkdir(parents=True)
+  outside = tmp_path / "outside.json"
+  outside.write_bytes(original)
+  try:
+    snapshot.symlink_to(outside)
+  except (OSError, NotImplementedError) as exc:
+    pytest.skip(f"file symlinks unavailable: {exc}")
+
+  monkeypatch.setattr(scene_geometry, "_SNAPSHOT_OWNER_ROOT", owner_root)
+  with pytest.raises(SceneGeometryError, match="snapshot escapes owner root"):
+    load_scene_geometry_payload("chicago_river")

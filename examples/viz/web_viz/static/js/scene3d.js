@@ -686,18 +686,7 @@ function ensureRegistryAssetLoaded(entry) {
     if (assetModelCache.has(assetPath)) return;
     assetModelCache.set(assetPath, { status: 'loading', model: null });
     loader.load(assetPath, (gltf) => {
-        let root = gltf.scene;
-        if (assetPath.endsWith('usns_patuxent_tao_201.glb')) {
-            const sourceHull = root.getObjectByName('OceanSupplyShip') || root;
-            const visibleHull = sourceHull.clone(true);
-            const hullWrapper = new THREE.Group();
-            hullWrapper.add(visibleHull);
-            const scale = Number(entry?.visual?.scale || 1.0);
-            hullWrapper.scale.set(scale, scale, scale);
-            const bbox = new THREE.Box3().setFromObject(hullWrapper);
-            hullWrapper.position.y -= bbox.min.y;
-            root = hullWrapper;
-        }
+        const root = gltf.scene;
         const yawDeg = Number(entry?.visual?.yaw_correction_deg || 0.0);
         root.rotation.y = yawDeg * (Math.PI / 180.0);
         const wrapper = new THREE.Group();
@@ -1093,10 +1082,8 @@ function buildVisualGroupForUnit(uData, assetEntry) {
     const registryModel = getRegistryModelClone(assetEntry);
     if (registryModel) {
         registryModel.position.y = Number(assetEntry?.visual?.waterline_offset_m || 0.0);
-        if (!String(assetEntry?.visual?.asset_path || '').includes('usns_patuxent_tao_201.glb')) {
-            const configuredScale = Number(assetEntry?.visual?.scale || 1.0);
-            registryModel.scale.set(configuredScale, configuredScale, configuredScale);
-        }
+        const configuredScale = Number(assetEntry?.visual?.scale || 1.0);
+        registryModel.scale.set(configuredScale, configuredScale, configuredScale);
 
         const exFlame = registryModel.getObjectByName("ExternalFlame");
         const inFlame = registryModel.getObjectByName("InternalFlame");

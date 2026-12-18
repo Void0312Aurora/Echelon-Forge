@@ -1,7 +1,7 @@
 """Deterministic single-infantry action and terrain proxy.
 
 This module is an engineering scaffold for the eastern-plain training package.
-It consumes the frozen Arnis bundle and the metadata-only field overlay, but it
+It consumes pinned Eastern raster snapshots and the metadata-only field overlay, but it
 does not install a runtime system, mutate ``SimulationKernel`` state, or claim
 passability/cover/fire authority.  The water and speed rules below are an
 explicit proxy policy so reset/step/replay and vector-semantic work can
@@ -11,7 +11,6 @@ are still held.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -20,6 +19,15 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from python.composition.byte_facts import raw_file_facts
+from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    confine_resolved_resource_path,
+)
+
+from .fixture_resources import FixtureResourceError, read_fixture_snapshot, read_terrain_snapshots
 
 
 GROUND_INFANTRY_ACTION_MODE = "ground_infantry_step_v1"
@@ -379,7 +387,7 @@ def _closest_point_on_geometry(
 
 
 class GroundFieldProxy:
-    """Read-only Arnis-backed proxy for reset/step/replay development."""
+    """Read-only frozen-Eastern proxy for reset/step/replay development."""
 
     def __init__(
         self,
@@ -444,31 +452,20 @@ class GroundFieldProxy:
     ) -> "GroundFieldProxy":
         root = Path(fixture_root).expanduser().resolve()
         bundle_root = root / "expected"
-        overlay_path = root / "field_overlay.json"
-        acceptance_path = root / "field_acceptance.json"
         try:
-            overlay = json.loads(overlay_path.read_text(encoding="utf-8"))
-            acceptance = json.loads(acceptance_path.read_text(encoding="utf-8"))
-            bundle = json.loads((bundle_root / "bundle.json").read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise GroundInfantryProxyError(f"failed to load Arnis proxy fixture: {exc}") from exc
+            overlay = json.loads(read_fixture_snapshot(root, "field_overlay.json").data.decode("utf-8"))
+            acceptance = json.loads(read_fixture_snapshot(root, "field_acceptance.json").data.decode("utf-8"))
+            elevation_snapshot, landcover_snapshot = read_terrain_snapshots(root)
+        except (FixtureResourceError, UnicodeError, json.JSONDecodeError) as exc:
+            raise GroundInfantryProxyError(f"failed to load Eastern proxy fixture: {exc}") from exc
         if not isinstance(overlay, dict) or overlay.get("contract_version") != "field_overlay.v1":
             raise GroundInfantryProxyError("unsupported or missing field overlay contract")
         if not bool(overlay.get("evidence", {}).get("metadata_only", False)):
             raise GroundInfantryProxyError("field overlay must remain metadata-only")
         if not isinstance(acceptance, dict) or not bool(acceptance.get("valid")):
             raise GroundInfantryProxyError("field acceptance is not valid; proxy fails closed")
-        if not isinstance(bundle, dict):
-            raise GroundInfantryProxyError("Arnis bundle must be an object")
-        elevation_artifact = cls._artifact(bundle, "elevation_raster")
-        landcover_artifact = cls._artifact(bundle, "landcover_raster")
-        elevation = cls._load_raster(bundle_root, elevation_artifact, "<f4")
-        landcover = cls._load_raster(bundle_root, landcover_artifact, "u1")
-        if elevation.shape != landcover.shape:
-            raise GroundInfantryProxyError("elevation and landcover grids must have the same shape")
-        metadata = elevation_artifact.get("metadata")
-        if not isinstance(metadata, dict):
-            raise GroundInfantryProxyError("elevation metadata is required for proxy mapping")
+        elevation = np.frombuffer(elevation_snapshot.data, dtype="<f4").reshape(frozen.SHAPE)
+        landcover = np.frombuffer(landcover_snapshot.data, dtype="u1").reshape(frozen.SHAPE)
         cls._verify_overlay_source(root, overlay)
         return cls(
             bundle_root=bundle_root,
@@ -476,29 +473,9 @@ class GroundFieldProxy:
             acceptance=acceptance,
             elevation=elevation,
             landcover=landcover,
-            elevation_metadata=metadata,
+            elevation_metadata=frozen.ELEVATION_METADATA,
             max_speed_mps=max_speed_mps,
         )
-
-    @staticmethod
-    def _artifact(bundle: Mapping[str, Any], kind: str) -> Mapping[str, Any]:
-        for artifact in bundle.get("artifacts", []):
-            if isinstance(artifact, Mapping) and artifact.get("kind") == kind:
-                return artifact
-        raise GroundInfantryProxyError(f"bundle is missing {kind}")
-
-    @staticmethod
-    def _load_raster(bundle_root: Path, artifact: Mapping[str, Any], dtype: str) -> np.ndarray:
-        path = artifact.get("path")
-        shape = artifact.get("shape")
-        if not isinstance(path, str) or not isinstance(shape, list) or len(shape) != 2:
-            raise GroundInfantryProxyError("raster artifact has invalid path or shape")
-        raster_path = (bundle_root / path).resolve()
-        if bundle_root.resolve() not in raster_path.parents or not raster_path.is_file():
-            raise GroundInfantryProxyError(f"raster path is missing or escapes bundle: {path}")
-        if not all(type(value) is int and value > 0 for value in shape):
-            raise GroundInfantryProxyError("raster shape must contain positive integers")
-        return np.memmap(raster_path, dtype=dtype, mode="r", shape=tuple(shape))
 
     @staticmethod
     def _verify_overlay_source(root: Path, overlay: Mapping[str, Any]) -> None:
@@ -510,7 +487,13 @@ class GroundFieldProxy:
         source_path = next((candidate for candidate in candidates if candidate.is_file()), None)
         if source_path is None:
             raise GroundInfantryProxyError(f"overlay source is missing: {label}")
-        digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        # This is a provenance-only read within the selected fixture, not a
+        # decoder or a new source-file admission path.
+        try:
+            source_path = confine_resolved_resource_path(root, source_path.resolve(strict=True))
+        except UnsafeResourcePath:
+            raise GroundInfantryProxyError("overlay source escapes fixture root") from None
+        digest, _ = raw_file_facts(source_path)
         if digest != str(source.get("sha256", "")):
             raise GroundInfantryProxyError("overlay source digest does not match provenance")
 

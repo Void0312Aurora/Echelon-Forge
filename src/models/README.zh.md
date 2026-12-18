@@ -15,6 +15,7 @@ placeholder routing，不宣称完整 ground runtime 成熟度。
 - 只依赖 component 数据和 `core/interfaces` contract 的 helper。
 - typed setup 使用的 unit-factory capability evidence，包括 naval 与早期 ground-aware metadata。
 - 通过中立 `echelon_forge/kernel/hash.h` 字节散列叶子计算精确的 reference parameter 与 package identity；领域编码和准入仍归 model，不引入 kernel lifecycle 或结构 JSON 依赖。
+- Environment 实现仅私有使用 `echelon_forge/kernel/file_bytes.h` 的既有文件大小检查、原始字节读取与解析后子路径比较；路径选择及解析、内容准入与数据解释仍归 Environment。include gate 仅放行该实现边。
 
 ## 禁止
 

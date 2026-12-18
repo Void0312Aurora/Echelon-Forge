@@ -15,10 +15,12 @@
 void bind_simulation_kernel_diagnostics_ground_native_probe_surface(
     nb::class_<SimulationKernel> &kernel) {
     kernel
-        .def("load_arnis_terrain_bundle", &SimulationKernel::load_arnis_terrain_bundle,
-             "Load a verified Arnis continuous raster bundle directory", nb::arg("bundle_root"))
-        .def("load_arnis_field_overlay", &SimulationKernel::load_arnis_field_overlay,
-             "Load a metadata-only Arnis field overlay", nb::arg("overlay_path"))
+        .def("load_eastern_plain_terrain_fixture",
+             &SimulationKernel::load_eastern_plain_terrain_fixture,
+             "Load only the exact frozen Eastern terrain population", nb::arg("fixture_root"))
+        .def("load_eastern_plain_field_overlay",
+             &SimulationKernel::load_eastern_plain_field_overlay,
+             "Load only the exact Eastern metadata-only field overlay", nb::arg("fixture_root"))
         .def(
             "get_ground_terrain_observation",
             [](SimulationKernel &self, double x, double y) {

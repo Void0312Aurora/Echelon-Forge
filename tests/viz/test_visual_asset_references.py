@@ -1,9 +1,9 @@
 """Working-tree contract for the viz visual assets.
 
 The asset tree is the largest binary surface in the repository, so it carries
-two standing rules: every registry entry must resolve to a file that is
-actually shipped, and downloaded source packages must not re-land next to the
-runtime assets they were extracted from.
+two standing rules: every model path must resolve to a file that is actually
+shipped (an empty path selects the existing procedural ship visual), and
+downloaded source packages must not re-land next to their runtime assets.
 """
 
 from __future__ import annotations
@@ -30,7 +30,14 @@ def test_registry_visual_assets_exist_on_disk() -> None:
 
   missing = []
   for entry in entries:
-    asset_path = str(entry["visual"]["asset_path"])
+    visual = entry["visual"]
+    asset_path = visual.get("asset_path")
+    if not asset_path:
+      assert entry["match"]["unit_type"] == "Ship"
+      for dimension in ("fallback_hull_length_m", "fallback_hull_beam_m", "fallback_hull_height_m"):
+        assert visual[dimension] > 0, entry["id"]
+      continue
+    assert isinstance(asset_path, str), entry["id"]
     assert asset_path.startswith("/static/"), asset_path
     if not (STATIC_ROOT / asset_path[len("/static/") :]).is_file():
       missing.append(f"{entry['id']} -> {asset_path}")
@@ -46,3 +53,16 @@ def test_asset_tree_carries_no_raw_source_archives() -> None:
   )
 
   assert archives == []
+
+
+def test_retired_auxiliary_model_and_special_cases_are_absent() -> None:
+  retired = "usns_patuxent_tao_201.glb"
+  assert not (ASSETS_DIR / "naval" / retired).exists()
+  registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+  auxiliary = next(entry for entry in registry["entries"] if entry["id"] == "naval_take1_procedural")
+  assert auxiliary["visual"]["asset_path"] is None
+  assert auxiliary["visual"]["fallback_hull_length_m"] == 215.0
+  assert auxiliary["visual"]["fallback_hull_beam_m"] == 32.0
+  scene = (STATIC_ROOT / "js" / "scene3d.js").read_text(encoding="utf-8")
+  assert retired not in scene
+  assert "OceanSupplyShip" not in scene

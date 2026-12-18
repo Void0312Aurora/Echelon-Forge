@@ -136,6 +136,34 @@ def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
         if not path.is_relative_to(root) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError(f"installed common source differs from wheel: {name}")
 
+    # The production archive receipt additionally binds every installed owner,
+    # bundled resource, license and native artifact. The synthetic common-only
+    # test receipt intentionally has no such production scope claim.
+    production = report.get("exact_installed_source_members")
+    if production is not None:
+        if report.get("production_archive_scope") != "passed":
+            raise ValueError("installed production sources require a passing production archive scope")
+        actual_members = set()
+        for prefix in ("python", "gym_envs", "examples/config", "scenarios"):
+            actual_members.update(
+                path.relative_to(root).as_posix() for path in (root / prefix).rglob("*")
+                if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+            )
+        expected_members = {name for name in production if name.startswith((
+            "python/", "gym_envs/", "examples/config/", "scenarios/",
+        ))}
+        if actual_members != expected_members:
+            raise ValueError("installed production source/resource inventory differs from wheel receipt")
+        for name, expected in production.items():
+            path = (root / name).resolve(strict=True)
+            if not path.is_relative_to(root) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                raise ValueError(f"installed production source/resource differs from wheel: {name}")
+        for name, facts in report["native_artifacts"].items():
+            path = (root / name).resolve(strict=True)
+            if (not path.is_relative_to(root) or path.stat().st_size != facts["bytes"]
+                    or hashlib.sha256(path.read_bytes()).hexdigest() != facts["sha256"]):
+                raise ValueError(f"installed native artifact differs from wheel: {name}")
+
     # Some venv providers load a packaging startup hook. Permit only modules
     # already loaded before the common imports, never a new non-stdlib dependency.
     unexpected_startup = {
@@ -154,6 +182,7 @@ def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
         "site_packages": str(root),
         "loaded_project_modules": origins,
         "interpreter": sys.executable,
+        "verified_installed_production_source_members": len(production) if production is not None else None,
         "native_or_domain_runtime_qualified": False,
     }
 

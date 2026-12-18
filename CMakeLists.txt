@@ -749,6 +749,19 @@ else()
     )
 endif()
 
+# Source qualification only: neither the production module/shared backend nor
+# the optional diagnostics module compiles or registers synthetic terrain input.
+if (BUILD_TESTING AND NOT EF_PRODUCTION_FACADE_ONLY)
+    target_sources(ef_py PRIVATE
+        src/interfaces/python/testing/bindings_ground_terrain_test.cpp
+        src/core/engine/testing/simulation_kernel_terrain_test_access.cpp
+    )
+    target_compile_definitions(ef_py PRIVATE
+        EF_ENVIRONMENT_TESTING
+        EF_GROUND_TERRAIN_PYTHON_TESTING
+    )
+endif()
+
 if (EF_BUILD_DIAGNOSTICS_BINDINGS)
     nanobind_add_module(ef_py_diagnostics
         ${EF_PYTHON_DIAGNOSTICS_BINDING_SOURCES}
@@ -997,7 +1010,8 @@ set_tests_properties(pinned_dependency_diagnostics_patch PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" LABELS "qualification;release;build-system")
 
 # The terrain point candidate is tested against the actual provider without
-# pulling in kernel, Ground systems, bindings or the GPU compatibility provider.
+# pulling in the simulation kernel, Ground systems, bindings or the GPU compatibility provider.
+if (NOT EF_PRODUCTION_FACADE_ONLY)
 add_executable(ef_environment_terrain_point_test
     src/tests/test_main.cpp
     src/tests/test_environment_terrain_point.cpp
@@ -1006,10 +1020,22 @@ add_executable(ef_environment_terrain_point_test
 target_link_libraries(ef_environment_terrain_point_test PRIVATE
     doctest::doctest
     nlohmann_json::nlohmann_json
+    EchelonForge::kernel
 )
 target_include_directories(ef_environment_terrain_point_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(ef_environment_terrain_point_test PRIVATE
+    EF_ENVIRONMENT_TESTING
+    EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
+)
 add_test(NAME environment_terrain_point COMMAND ef_environment_terrain_point_test)
 set_tests_properties(environment_terrain_point PROPERTIES LABELS "fast;native")
+
+# Compile the actual normative declaration, rather than parsing C++ source or
+# resealing a digest. Python compares this test-only view with mirror/originals.
+add_executable(ef_environment_fixture_data_probe src/tests/environment_fixture_data_probe.cpp)
+target_include_directories(ef_environment_fixture_data_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ef_environment_fixture_data_probe PRIVATE nlohmann_json::nlohmann_json)
+endif()
 
 set(EF_TEST_SOURCES
     src/tests/test_main.cpp
@@ -1069,10 +1095,16 @@ set(EF_TEST_SOURCES
     src/tests/test_air_ew_native.cpp
     src/tests/test_simulation_kernel_rng_stream.cpp
     src/tests/test_native_world_state_codec.cpp
-    src/tests/test_terrain_line_of_sight.cpp
-    src/tests/test_environment_raster_boundary.cpp
-    src/tests/test_ground_direct_fire_line_of_sight.cpp
 )
+if (NOT EF_PRODUCTION_FACADE_ONLY)
+    list(APPEND EF_TEST_SOURCES
+        src/core/engine/testing/simulation_kernel_terrain_test_access.cpp
+        src/tests/test_terrain_line_of_sight.cpp
+        src/tests/test_environment_raster_boundary.cpp
+        src/tests/test_ground_direct_fire_line_of_sight.cpp
+        src/tests/test_environment_fixture_transactions.cpp
+    )
+endif()
 
 # Compile the real release factory/service with the orchestration type unavailable.
 # This catches an exact SimulationKernel include, member, constructor argument
@@ -1104,6 +1136,10 @@ add_dependencies(ef_test ef_weapon_release_boundary)
 # compilation of the default provider catalog; keep that compilation unmodified.
 target_compile_definitions(ef_core PRIVATE EF_RUNTIME_COMPOSITION_TESTING)
 target_compile_definitions(ef_test PRIVATE EF_RUNTIME_COMPOSITION_TESTING)
+if (NOT EF_PRODUCTION_FACADE_ONLY)
+    target_compile_definitions(ef_core PRIVATE EF_ENVIRONMENT_TESTING)
+    target_compile_definitions(ef_test PRIVATE EF_ENVIRONMENT_TESTING)
+endif()
 # test_runtime_facade_*.cpp reference RuntimeFacade symbols, so ef_test links
 # ef_facade ahead of ef_core; the remaining suites keep their direct ef_core /
 # ef_gpu_experiments edges unchanged.
@@ -1422,6 +1458,7 @@ set(EF_PROJECT_WARNING_TARGETS
     ef_test
     ef_weapon_release_boundary
     ef_environment_terrain_point_test
+    ef_environment_fixture_data_probe
     ef_runtime_contracts_compile_test
     ef_runtime_authority_contract_test
     ef_runtime_authority_production_test
@@ -1441,8 +1478,11 @@ foreach(target_name IN LISTS EF_PROJECT_WARNING_TARGETS)
     endif()
 endforeach()
 
-# Install the extension module
-install(TARGETS ef_py DESTINATION .)
+# The raw source-test module contains a synthetic input adapter and is never
+# distributable. Production and non-testing raw builds retain normal installation.
+if (NOT BUILD_TESTING OR EF_PRODUCTION_FACADE_ONLY)
+    install(TARGETS ef_py DESTINATION .)
+endif()
 set_target_properties(ef_py PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
 
 # Keep runtime-relative resource lookup working in installed wheels.  The

@@ -7,13 +7,13 @@ probe remains the authority for reset, transition, reward, and replay data.
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 
 try:  # RL dependencies are optional for non-training repository consumers.
     import gymnasium as gym
@@ -22,47 +22,37 @@ except ImportError:  # pragma: no cover - exercised only in minimal installs.
     gym = None
     spaces = None
 
-from .native_probe import GroundInfantryNativeProbe, NativeGroundInfantryTransition
+from .fixture_resources import FixtureResourceError, read_fixture_snapshot
+from .native_probe import (
+    GroundInfantryNativeProbe,
+    GroundInfantryNativeProbeError,
+    NativeGroundInfantryTransition,
+)
 
 
 _FLOAT32_MAX = float(np.finfo(np.float32).max)
 
 
-def _fixture_bounds(probe: GroundInfantryNativeProbe) -> tuple[float, float, float, float, float, float] | None:
-    """Read spatial/elevation bounds from the verified continuous bundle when present."""
+def _fixture_bounds(probe: GroundInfantryNativeProbe) -> tuple[float, float, float, float, float, float]:
+    """Independently compute bounds from fixed metadata and pinned raw bytes."""
 
-    manifest_path = Path(probe.bundle_dir) / "bundle.json"
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        artifact = next(
-            item for item in manifest["artifacts"] if item["kind"] == "elevation_raster"
-        )
-        shape = tuple(int(value) for value in artifact["shape"])
-        metadata = artifact["metadata"]
-        origin_x, origin_y = (float(value) for value in metadata["origin_xy_m"])
-        step_x, step_y = (float(value) for value in metadata["step_xy_m"])
-        x_end = origin_x + (shape[1] - 1) * step_x
-        y_end = origin_y + (shape[0] - 1) * step_y
-        # Arnis names its serialized dtype; NumPy uses the byte-order code.
-        source_dtype = artifact["dtype"]
-        raster = np.memmap(
-            Path(probe.bundle_dir) / artifact["path"],
-            dtype=np.dtype("<f4" if source_dtype == "float32_le" else source_dtype),
-            mode="r",
-            shape=shape,
-        )
-        elevation_low = float(np.min(raster))
-        elevation_high = float(np.max(raster))
-        return (
-            min(origin_x, x_end),
-            max(origin_x, x_end),
-            min(origin_y, y_end),
-            max(origin_y, y_end),
-            elevation_low,
-            elevation_high,
-        )
-    except (OSError, KeyError, StopIteration, TypeError, ValueError):
-        return None
+        snapshot = read_fixture_snapshot(probe.fixture_root, frozen.RASTER_FILES["elevation"][0])
+    except FixtureResourceError as exc:
+        raise GroundInfantryNativeProbeError(f"native probe fixture bounds unavailable: {exc}") from exc
+    raster = np.frombuffer(snapshot.data, dtype="<f4").reshape(frozen.SHAPE)
+    origin_x, origin_y = frozen.ORIGIN_XY_M
+    step_x, step_y = frozen.STEP_XY_M
+    x_end = origin_x + (frozen.SHAPE[1] - 1) * step_x
+    y_end = origin_y + (frozen.SHAPE[0] - 1) * step_y
+    return (
+        min(origin_x, x_end),
+        max(origin_x, x_end),
+        min(origin_y, y_end),
+        max(origin_y, y_end),
+        float(np.min(raster)),
+        float(np.max(raster)),
+    )
 
 
 def _finite_observation_bounds(probe: GroundInfantryNativeProbe) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -75,22 +65,11 @@ def _finite_observation_bounds(probe: GroundInfantryNativeProbe) -> dict[str, tu
     position_low_y = min(point[1] for point in points) - travel_budget_m
     position_high_y = max(point[1] for point in points) + travel_budget_m
 
-    fixture = _fixture_bounds(probe)
-    if fixture is None:
-        map_low_x, map_high_x, map_low_y, map_high_y = (
-            position_low_x,
-            position_high_x,
-            position_low_y,
-            position_high_y,
-        )
-        elevation_low, elevation_high = -1.0e6, 1.0e6
-        field_distance_high = 1.0e6
-    else:
-        map_low_x, map_high_x, map_low_y, map_high_y, elevation_low, elevation_high = fixture
-        field_distance_high = math.hypot(
-            map_high_x - map_low_x + 2.0 * travel_budget_m,
-            map_high_y - map_low_y + 2.0 * travel_budget_m,
-        )
+    map_low_x, map_high_x, map_low_y, map_high_y, elevation_low, elevation_high = _fixture_bounds(probe)
+    field_distance_high = math.hypot(
+        map_high_x - map_low_x + 2.0 * travel_budget_m,
+        map_high_y - map_low_y + 2.0 * travel_budget_m,
+    )
     elevation_low = min(elevation_low, 0.0) - 1.0
     elevation_high = max(elevation_high, 0.0) + 1.0
     # Position z is the native owner's absolute terrain elevation after a step,

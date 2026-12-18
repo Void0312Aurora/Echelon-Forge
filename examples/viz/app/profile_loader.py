@@ -304,9 +304,9 @@ def load_viz_profile(profile_ref: str, roots: Iterable[str] | None = None) -> di
     asset_registry = str(data.get("asset_registry") or "").strip()
     if asset_registry:
         asset_registry = _resolve_path(asset_registry, profile_dir=profile_dir) or ""
-    environment_bundle = str(data.get("environment_bundle") or "").strip()
-    if environment_bundle:
-        environment_bundle = _resolve_path(environment_bundle, profile_dir=profile_dir) or ""
+    if "environment_bundle" in data:
+        raise ValueError("Viz profile environment_bundle is retired; use a fixed scene_geometry_snapshot")
+    scene_geometry_snapshot = str(data.get("scene_geometry_snapshot") or "").strip()
 
     return {
         "path": _to_rel_if_possible(abs_path),
@@ -315,7 +315,7 @@ def load_viz_profile(profile_ref: str, roots: Iterable[str] | None = None) -> di
         "description": description,
         "scenario": scenario,
         "asset_registry": asset_registry,
-        "environment_bundle": environment_bundle,
+        "scene_geometry_snapshot": scene_geometry_snapshot,
         "session_overrides": session_overrides,
         "startup": startup,
         "ui_defaults": ui_defaults,
@@ -325,7 +325,7 @@ def load_viz_profile(profile_ref: str, roots: Iterable[str] | None = None) -> di
             "description": description,
             "scenario": scenario,
             "asset_registry": asset_registry,
-            "environment_bundle": environment_bundle,
+            "scene_geometry_snapshot": scene_geometry_snapshot,
             "startup": startup,
             "ui_defaults": ui_defaults,
         },

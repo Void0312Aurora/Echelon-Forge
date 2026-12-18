@@ -226,11 +226,15 @@ additional files and supported data obligations, then build from a fresh
 extraction, install the resulting production wheel in a clean environment and
 verify the applicable installed-package contracts from outside the checkout.
 The smoke suite exercises the inventory itself using small synthetic archives.
-The Linux full-checkout packaging lane also builds a real source archive and
-runs the narrowly scoped repository-only absence probe:
+A dedicated Linux job builds one canonical source archive with the real
+backend, verifies it, and publishes its unchanged bytes and Git/SHA-256 receipt
+in the same workflow run. Both full-checkout packaging lanes consume that
+artifact and repeat the strict inventory through the staging driver:
 
 ```bash
 python -m tests.architecture.build_system.repository_only_sdist_probe /path/to/source.tar.gz --revision <commit>
+python -m tests.architecture.build_system.sdist_wheel_stage --stage /outside/checkout/source-stage --receipt /outside/checkout/source-stage.json
+python -m tests.architecture.build_system.sdist_wheel_stage --stage /outside/checkout/consumer-stage --receipt /outside/checkout/consumer-stage.json --source-archive /path/to/source.tar.gz --source-receipt /path/to/source-archive-receipt.json
 ```
 
 This checks that tracked omissions are exactly the individually adjudicated
@@ -251,24 +255,51 @@ extracted kernel with JSON, kernel tests and dependency fetching disabled;
 the positive executable and existing negative include/link CTest cases run
 without a source-checkout fallback. These archive checks supplement, rather
 than replace, the existing checkout-based kernel and conformance jobs.
-Neither builds a production wheel from the sdist or establishes complete
-source distribution acceptance; clean wheel build and installed-consumer
-qualification remain separate requirements.
+The negative-build checker captures child output with `ENCODING NONE`: nested
+MSVC build output may already be UTF-8, and a second codepage conversion can
+consume an ASCII header character after a localized quote. It still requires
+the exact named header/symbol, expected error category, failed negative build
+and successful positive build; encoding preservation changes none of these
+conditions.
+These standalone probes are deliberately narrower than native/domain
+qualification. The staging receipt identifies the exact archive, Git tree and
+fresh extraction. Both production wheel jobs build that extracted source root,
+not the original checkout. The archive admits only the exact 33 adjudicated
+repository-only omissions; this is not a wildcard exclusion policy.
+The artifact handoff checks the producer's exact Git revision/tree and archive
+SHA-256 before extraction. Windows qualifies a wheel built from this canonical
+archive; it does not claim Windows-native sdist generation. The backend reads
+filesystem executable modes, which a Windows checkout does not preserve. No
+archive rewriting or executable-mode waiver is applied. The narrow producer
+runs for every manual dispatch scope so Windows-only qualification does not
+depend on the full Linux release job.
 
-The separate production wheel lane uses
-`python -m tests.architecture.build_system.wheel_archive_probe <wheel> --revision <commit>`
+The subsequent production wheel lane uses
+`python -m tests.architecture.build_system.wheel_archive_probe <wheel> --revision <commit> --source-archive <source.tar.gz>`
 before installed qualification. It checks the wheel's complete regular-member
 RECORD (SHA-256 digest and size, duplicate and unsafe member rejection), all
-tracked common Python source bytes against the exact Git revision, and the
-same exact repository-only resource absence set. Existing facade-only
-membership checks and installed-consumer tests remain mandatory. This static
-receipt is not an installed-runtime or whole-wheel acceptance claim. After
+installed bytes under `python/`, `gym_envs/`, `examples/config/` and `scenarios/`
+against the exact Git revision, the license, platform-matched extension/private
+backend pair, generated metadata, and the same exact repository-only resource
+absence set. Unexpected members fail qualification. This static receipt is not
+an installed-runtime acceptance claim. After
 installing the wheel without dependencies in a clean venv, the same common
 contract probe runs with `-I -B` from outside the checkout, binds installed
 distribution direct-URL archive provenance to the verified wheel's SHA-256,
-checks every common installed source digest and records module origins.
-Existing native/domain consumer gates still execute separately; a common
-composition receipt is not a native/domain-runtime qualification.
+checks the complete installed source/resource and native artifact receipt, and
+records common module origins. Existing native/domain, lifecycle and authoring
+consumers then run separately against the installed wheel. The authoring
+consumer also checks Environment projection and adjacent private-backend bytes;
+on Linux it verifies the actually loaded backend path. Neither an archive
+receipt nor a common-only probe substitutes for these runtime gates.
+
+The source authoring suite additionally compares the compiled
+`ef_environment_fixture_data_probe` output with the Python literal mirror and
+independently pinned Eastern originals. Build that test-only target along with
+the normal source bindings. Synthetic Ground terrain bytes are registered only
+on the raw source-test module with `BUILD_TESTING=ON` and
+`EF_PRODUCTION_FACADE_ONLY=OFF`; that module is excluded from installation.
+Diagnostics, non-testing and production builds do not register the adapter.
 
 ## 3. Local Build & Verification Commands
 
@@ -285,7 +316,7 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPython_FIND_VIRTUALENV=ONLY -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON
 cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_test \
   ef_kernel_test ef_kernel_json_test \
-  ef_environment_terrain_point_test ef_runtime_contracts_compile_test \
+  ef_environment_terrain_point_test ef_environment_fixture_data_probe ef_runtime_contracts_compile_test \
   ef_runtime_authority_contract_test ef_runtime_composition_conformance_test --parallel 2
 
 # Source-only artifact graph and independent JS qualification oracle
@@ -336,7 +367,7 @@ cmake --build build-windows-qualification --config Release --parallel 2 `
   ef_kernel_test ef_kernel_json_test `
   ef_composition_evidence_test ef_runtime_composition_conformance_test `
   ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
-  ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe
+  ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe ef_environment_fixture_data_probe
 
 # Check the actual Runtime artifact graph and independent oracle.
 & $python -S -B -m tools.maintenance.runtime_composition_artifacts check

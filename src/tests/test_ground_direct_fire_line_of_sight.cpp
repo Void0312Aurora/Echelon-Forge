@@ -5,6 +5,7 @@
 // the existing draw path for visible shots.
 
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/testing/simulation_kernel_terrain_test_access.h"
 
 #include "components/basic/common.h"
 #include "components/combat/health.h"
@@ -66,11 +67,11 @@ TEST_SUITE("ground_direct_fire_line_of_sight") {
     }
 
     TEST_CASE("a terrain-blocked shot is rejected before release; a visible one fires") {
-        const terrain_raster_fixture::ScopedBundle ridge(
-            terrain_raster_fixture::east_west_ridge(100.0F, 3.0F));
         SimulationKernel kernel;
         REQUIRE(kernel.load_database("examples/config/database"));
-        REQUIRE(kernel.load_arnis_terrain_bundle(ridge.root()));
+        REQUIRE(SimulationKernelTerrainTestAccess::replace_raster(
+            kernel, terrain_raster_fixture::raster_data(
+                        terrain_raster_fixture::east_west_ridge(100.0F, 3.0F))));
         const auto blocked = spawn_rifle_duel(kernel, 2.0, 18.0, 10.0);
         const double before = rifle_ammunition(kernel, blocked.shooter);
         const double target_hp = kernel.get_unit_health(blocked.target)[0];
@@ -87,11 +88,11 @@ TEST_SUITE("ground_direct_fire_line_of_sight") {
 
     TEST_CASE("the commanded stance selects the authored sight heights") {
         // A 0.5 m crest: a standing pair sees over it, a prone pair does not.
-        const terrain_raster_fixture::ScopedBundle low_ridge(
-            terrain_raster_fixture::east_west_ridge(100.0F, 0.5F));
         SimulationKernel kernel;
         REQUIRE(kernel.load_database("examples/config/database"));
-        REQUIRE(kernel.load_arnis_terrain_bundle(low_ridge.root()));
+        REQUIRE(SimulationKernelTerrainTestAccess::replace_raster(
+            kernel, terrain_raster_fixture::raster_data(
+                        terrain_raster_fixture::east_west_ridge(100.0F, 0.5F))));
         const auto duel = spawn_rifle_duel(kernel, 2.0, 18.0, 10.0);
         command_stance(kernel, duel.shooter, GroundStance::Prone);
         command_stance(kernel, duel.target, GroundStance::Prone);
