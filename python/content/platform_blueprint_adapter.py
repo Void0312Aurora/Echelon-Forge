@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from python.composition.byte_facts import raw_sha256
+from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
 from python.content.capability_bundles.registry import (
     ExpandedCapability,
     ExpandedCapabilityBundle,
@@ -69,6 +70,20 @@ def _capability_key_entry(
             f"platform.native_capability_family_unsupported:{slot}:{entry.native_family}"
         )
     return entry
+
+
+def _declare_capability_id(
+    index: DeclarationIndex, capability_id: str, owner_ref: str, ordinal: int,
+) -> None:
+    # The wire spelling is an opaque key. Slot and loadout occurrences share
+    # one identity population but retain their owner-specific expansion order.
+    try:
+        index.register(Declaration(
+            DeclarationKey("content.platform_expanded_capability", capability_id),
+            "expanded_capability", owner_ref, ordinal,
+        ))
+    except DeclarationError:
+        raise PlatformAssemblyError(f"platform.native_capability_id_duplicate:{capability_id}") from None
 
 
 def validate_factory_resolved_capability_plan(
@@ -193,7 +208,7 @@ def to_expanded_typed_platform_request(
         definition_digest = validate_native_platform_definition(native_definition, resolution_digest)
 
     capabilities: list[ExpandedCapability] = []
-    seen_capability_ids: set[str] = set()
+    capability_index = DeclarationIndex()
     for slot, module_ref in plan.modules:
         module = indexed_modules.get(module_ref)
         if module is None:
@@ -204,11 +219,7 @@ def to_expanded_typed_platform_request(
         for family in sorted(module.capabilities):
             vocabulary_entry = _capability_key_entry(capability_vocabulary, family, slot)
             capability_id = f"{plan.assembly_id}:{slot}:{vocabulary_entry.key}"
-            if capability_id in seen_capability_ids:
-                raise PlatformAssemblyError(
-                    f"platform.native_capability_id_duplicate:{capability_id}"
-                )
-            seen_capability_ids.add(capability_id)
+            _declare_capability_id(capability_index, capability_id, f"modules.{slot}", len(capabilities))
             capabilities.append(
                 ExpandedCapability(
                     capability_id=capability_id,
@@ -234,11 +245,7 @@ def to_expanded_typed_platform_request(
         for family in sorted(module.capabilities):
             vocabulary_entry = _capability_key_entry(capability_vocabulary, family, hardpoint)
             capability_id = f"{plan.assembly_id}:loadout:{hardpoint}:{vocabulary_entry.key}"
-            if capability_id in seen_capability_ids:
-                raise PlatformAssemblyError(
-                    f"platform.native_capability_id_duplicate:{capability_id}"
-                )
-            seen_capability_ids.add(capability_id)
+            _declare_capability_id(capability_index, capability_id, f"loadout.{hardpoint}", len(capabilities))
             capabilities.append(
                 ExpandedCapability(
                     capability_id=capability_id,

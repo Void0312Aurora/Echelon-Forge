@@ -20,6 +20,12 @@ from python.content.platform_blueprint import (
     resolve_platform_assembly,
     validate_native_platform_definition,
 )
+from python.content.capability_bundles.registry import SpawnPlacement
+from python.content.capability_bundles.schema import (
+    PlatformCapabilityKeyVocabulary,
+    PlatformCapabilityKeyVocabularyEntry,
+)
+from python.content.platform_blueprint_adapter import to_expanded_typed_platform_request
 
 
 def _blueprint():
@@ -210,3 +216,50 @@ def test_display_legacy_projection_binds_exact_detached_snapshot_without_activat
     assert validate_native_platform_definition(binding, plan._resolution_digest) == expected
     with pytest.raises(PlatformAssemblyError, match="native_definition_unsealed"):
         validate_native_platform_definition(replace(binding), plan._resolution_digest)
+
+
+@pytest.mark.parametrize("slot", ["label", "loadout:support"])
+def test_display_typed_metadata_checks_exact_ids_across_owner_occurrences(slot):
+    blueprint = PlatformBlueprint(
+        "display", "1", "display", slots=((slot, "label"),),
+        hardpoints=(HardpointContract("support", "stand", allowed_kinds=frozenset({"card"})),),
+    )
+    records = {
+        "label@1": ModuleRecord(
+            "label", "label", capabilities=frozenset({"note"}), evidence_refs=("label-doc",),
+            content_digest="a" * 64, native_ref="label-source",
+        ),
+        "card@1": ModuleRecord(
+            "card", "card", capabilities=frozenset({"note"}), evidence_refs=("card-doc",),
+            content_digest="b" * 64, native_ref="card-source", mount_classes=frozenset({"stand"}),
+        ),
+    }
+    plan = resolve_platform_assembly(
+        assembly_id="display", blueprint=blueprint, selections=(ModuleSelection(slot, "label@1"),),
+        modules=records, loadout=(LoadoutSelection("support", "card@1"),),
+    )
+    vocabulary = PlatformCapabilityKeyVocabulary(
+        "display-vocabulary", "1", (PlatformCapabilityKeyVocabularyEntry("note", "communication", "doc"),),
+    )
+    projection = LegacyUnitProjection(
+        plan.blueprint_ref,
+        {"name": "Display", "type": "display", "label": "label-source", "support": "card-source"},
+        slot_paths=((slot, "label"),), loadout_paths=(("support", "support"),),
+    )
+    options = dict(
+        plan=plan, blueprint=blueprint, modules=records, source_type_name="Display", request_id="metadata",
+        placement=SpawnPlacement(), capability_vocabulary=vocabulary,
+    )
+    if slot == "loadout:support":
+        # The old wire format deliberately uses literal delimiters. Reject its
+        # exact cross-occurrence collision before validating projected fields.
+        invalid_projection = replace(projection, slot_paths=((slot, "unknown-path"),))
+        with pytest.raises(PlatformAssemblyError) as error:
+            to_expanded_typed_platform_request(projection=invalid_projection, **options)
+        assert str(error.value) == "platform.native_capability_id_duplicate:display:loadout:support:note"
+    else:
+        expanded = to_expanded_typed_platform_request(projection=projection, **options)
+        assert tuple(item.capability_id for item in expanded.capability_bundle.capabilities) == (
+            "display:label:note", "display:loadout:support:note",
+        )
+        assert expanded.resolved_spawn_plan.resolved_capabilities == expanded.capability_bundle.capabilities
