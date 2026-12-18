@@ -1135,8 +1135,10 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
 
             std::vector<std::uint8_t> elevation_raw;
             std::vector<std::uint8_t> landcover_raw;
-            if (!echelon_forge::kernel::read_size_checked_file_bytes(elevation_path, elevation_bytes, elevation_raw) ||
-                !echelon_forge::kernel::read_size_checked_file_bytes(landcover_path, landcover_bytes, landcover_raw)) {
+            if (!echelon_forge::kernel::read_size_checked_file_bytes(
+                    elevation_path, elevation_bytes, elevation_raw) ||
+                !echelon_forge::kernel::read_size_checked_file_bytes(
+                    landcover_path, landcover_bytes, landcover_raw)) {
                 return false;
             }
 
