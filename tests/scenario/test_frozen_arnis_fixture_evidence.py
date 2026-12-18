@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from python.composition.byte_facts import raw_file_facts
+from tests.scenario import frozen_arnis_fixture_evidence as frozen_evidence
 from tests.scenario.frozen_arnis_import_evidence import import_arnis_environment_bundle
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FrozenFixtureVerificationError,
     verify_checksum_manifest,
     verify_pinned_file,
     verify_retained_bundle,
-    verify_retained_request_expectations,
 )
 
 
@@ -40,13 +42,88 @@ def test_verify_bundle_reports_retained_continuous_identity() -> None:
     fixture = _ROOT / "chicago_river_phase1"
     bundle = fixture / "expected"
     result = import_arnis_environment_bundle(bundle)
-    verification = verify_retained_bundle(bundle, result)
-    verify_retained_request_expectations(fixture / "request.json", bundle, verification)
+    verification = verify_retained_bundle(bundle, result, request_path=fixture / "request.json")
     assert verification["valid"] is True
     assert verification["object_count"] == 511
     assert verification["bundle_digest_sha256"] == (
         "524064a993f83bd1c25c6b5b039ba2ee5c11fd5fae3a9a3cb9a8d617a609571d"
     )
+
+
+@pytest.fixture
+def retained_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Exercise the envelope/descriptor join with neutral synthetic payloads."""
+    descriptor = tmp_path / "bundle.json"
+    payload = tmp_path / "document.bin"
+    request = tmp_path / "request.json"
+    generator = {
+        "id": "document-source",
+        "exporter_patch_id": "0001-cmo-continuous-bundle-export-v1",
+        "exporter_patch_sha256": "26536836d46aa7bc3e03da3449b4c52391f096527ab58f365d5dd4b96b9052ee",
+    }
+    descriptor_bytes = json.dumps({
+        "lineage": {"contract": "arnis_continuous_metric.v1"},
+        "generator": generator,
+    }).encode("utf-8")
+    descriptor.write_bytes(descriptor_bytes)
+    payload_bytes = b"example\r\n\x00" * 120000
+    payload.write_bytes(payload_bytes)
+    descriptor_digest = hashlib.sha256(descriptor_bytes).hexdigest()
+    payload_digest = hashlib.sha256(payload_bytes).hexdigest()
+    (tmp_path / "checksums.sha256").write_text(
+        f"{descriptor_digest}  {descriptor.name}\n{payload_digest}  {payload.name}\n",
+        encoding="utf-8",
+    )
+    request.write_text(json.dumps({"generator": {"id": generator["id"]}}), encoding="utf-8")
+    monkeypatch.setattr(frozen_evidence, "_FROZEN_ENVELOPE_MEMBERS", {descriptor.name, payload.name})
+    result = SimpleNamespace(
+        valid=True,
+        bundle_digest_sha256=descriptor_digest,
+        manifest=SimpleNamespace(objects=[], manifest_id="sample"),
+    )
+    return descriptor, payload, request, result
+
+
+def test_retained_descriptor_uses_verified_bytes_after_path_change(
+    retained_document, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    descriptor, payload, request, result = retained_document
+
+    def mutate_after_payload_hash(path: Path) -> tuple[str, int]:
+        # The JSON descriptor alone is retained; ordinary payloads are streamed.
+        assert path == payload.resolve()
+        facts = raw_file_facts(path)
+        descriptor.write_bytes(b'{"changed": true}')
+        return facts
+
+    monkeypatch.setattr(frozen_evidence, "raw_file_facts", mutate_after_payload_hash)
+    verification = verify_retained_bundle(descriptor.parent, result, request_path=request)
+    assert verification["valid"] is True
+    assert verification["bundle_digest_sha256"] == result.bundle_digest_sha256
+    assert descriptor.read_bytes() == b'{"changed": true}'
+
+
+def test_retained_descriptor_rejects_unbound_result_digest(retained_document) -> None:
+    descriptor, _, request, result = retained_document
+    # The request itself has no digest assertion; the envelope must independently
+    # require the reported result to bind the same checked descriptor.
+    result.bundle_digest_sha256 = "0" * 64
+    with pytest.raises(FrozenFixtureVerificationError, match="result digest differs"):
+        verify_retained_bundle(descriptor.parent, result, request_path=request)
+
+
+def test_retained_descriptor_rejects_tampered_snapshot(retained_document) -> None:
+    descriptor, _, request, result = retained_document
+    descriptor.write_bytes(b"not the pinned descriptor")
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum mismatch"):
+        verify_retained_bundle(descriptor.parent, result, request_path=request)
+
+
+def test_retained_descriptor_request_checks_still_use_authenticated_metadata(retained_document) -> None:
+    descriptor, _, request, result = retained_document
+    request.write_text('{"generator": {"id": "different-source"}}', encoding="utf-8")
+    with pytest.raises(FrozenFixtureVerificationError, match="generator mismatch for id"):
+        verify_retained_bundle(descriptor.parent, result, request_path=request)
 
 
 def test_pinned_file_rejects_changed_input(tmp_path: Path) -> None:

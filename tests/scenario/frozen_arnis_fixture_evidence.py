@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from python.composition.byte_facts import raw_file_facts
+from python.composition.byte_facts import raw_file_facts, raw_sha256
 from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
 
 
@@ -37,9 +37,9 @@ def verify_pinned_file(path: Path, sha256: str, byte_length: int) -> None:
         raise FrozenFixtureVerificationError("frozen source input checksum or byte length mismatch")
 
 
-def _load_json(path: Path) -> dict[str, Any]:
+def _load_json(path: Path, *, raw: bytes | None = None) -> dict[str, Any]:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(path.read_text(encoding="utf-8") if raw is None else raw.decode("utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise FrozenFixtureVerificationError(f"failed to read {path}: {exc}") from exc
     if not isinstance(value, dict):
@@ -59,7 +59,10 @@ def _safe_checksum_path(root: Path, relative_path: str) -> Path:
     return resolved
 
 
-def verify_checksum_manifest(bundle_root: Path) -> dict[str, str]:
+def _verify_checksum_manifest(
+    bundle_root: Path, *, retain: str | None = None,
+) -> tuple[dict[str, str], bytes | None]:
+    """Stream digest-only members; retain exact bytes for a member the caller decodes."""
     checksum_path = bundle_root / "checksums.sha256"
     try:
         confined_checksum_path = _safe_checksum_path(bundle_root, checksum_path.name)
@@ -74,26 +77,38 @@ def verify_checksum_manifest(bundle_root: Path) -> dict[str, str]:
         raise FrozenFixtureVerificationError("checksums.sha256 is empty")
     verified: dict[str, str] = {}
     verified_paths: set[Path] = set()
+    retained = None
     for line in lines:
         digest, separator, relative_path = line.partition("  ")
         if not separator or not _HEX64.fullmatch(digest) or not relative_path:
             raise FrozenFixtureVerificationError(f"invalid checksum line: {line!r}")
         path = _safe_checksum_path(bundle_root, relative_path)
-        actual, _ = raw_file_facts(path)
+        if relative_path == retain:
+            retained = path.read_bytes()
+            actual = raw_sha256(retained)
+        else:
+            actual, _ = raw_file_facts(path)
         if actual != digest:
             raise FrozenFixtureVerificationError(f"checksum mismatch: {relative_path}")
         if relative_path in verified or path in verified_paths:
             raise FrozenFixtureVerificationError(f"duplicate checksum path: {relative_path}")
         verified[relative_path] = digest
         verified_paths.add(path)
-    return verified
+    return verified, retained
 
 
-def verify_retained_bundle(bundle_root: Path, result: Any) -> dict[str, Any]:
-    checksums = verify_checksum_manifest(bundle_root)
-    if set(checksums) != _FROZEN_ENVELOPE_MEMBERS:
+def verify_checksum_manifest(bundle_root: Path) -> dict[str, str]:
+    checksums, _ = _verify_checksum_manifest(bundle_root)
+    return checksums
+
+
+def verify_retained_bundle(
+    bundle_root: Path, result: Any, *, request_path: Path,
+) -> dict[str, Any]:
+    checksums, descriptor_bytes = _verify_checksum_manifest(bundle_root, retain="bundle.json")
+    if set(checksums) != _FROZEN_ENVELOPE_MEMBERS or descriptor_bytes is None:
         raise FrozenFixtureVerificationError("retained checksum envelope membership mismatch")
-    bundle = _load_json(bundle_root / "bundle.json")
+    bundle = _load_json(bundle_root / "bundle.json", raw=descriptor_bytes)
     lineage = bundle.get("lineage")
     if not isinstance(lineage, dict) or lineage.get("contract") != "arnis_continuous_metric.v1":
         raise FrozenFixtureVerificationError("CMO bundle is missing required continuous metric lineage")
@@ -107,8 +122,10 @@ def verify_retained_bundle(bundle_root: Path, result: Any) -> dict[str, Any]:
     if not result.valid or result.manifest is None:
         message = result.errors[0] if result.errors else result.rejection_reason
         raise FrozenFixtureVerificationError(f"CMO bundle contract rejection: {message}")
+    if result.bundle_digest_sha256 != checksums["bundle.json"]:
+        raise FrozenFixtureVerificationError("bundle result digest differs from independently verified descriptor")
     counts = Counter(item.catalog_ref for item in result.manifest.objects)
-    return {
+    verification = {
         "bundle_digest_sha256": result.bundle_digest_sha256,
         "catalog_counts": dict(sorted(counts.items())),
         "checksum_file_count": len(checksums),
@@ -116,20 +133,18 @@ def verify_retained_bundle(bundle_root: Path, result: Any) -> dict[str, Any]:
         "object_count": len(result.manifest.objects),
         "valid": True,
     }
+    _verify_retained_request_expectations(request_path, generator, verification)
+    return verification
 
 
-def verify_retained_request_expectations(
+def _verify_retained_request_expectations(
     request_path: Path,
-    bundle_root: Path,
+    actual_generator: dict[str, Any],
     verification: dict[str, Any],
 ) -> None:
     request = _load_json(request_path)
-    bundle = _load_json(bundle_root / "bundle.json")
     expected_generator = request.get("generator")
     if isinstance(expected_generator, dict):
-        actual_generator = bundle.get("generator")
-        if not isinstance(actual_generator, dict):
-            raise FrozenFixtureVerificationError("retained bundle is missing generator identity")
         for key in (
             "id",
             "version",
