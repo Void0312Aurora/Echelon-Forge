@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.architecture.build_system.repository_only_sdist_probe import verify_scope
+from tests.architecture.build_system.sdist_wheel_stage import extract_verified_source
 from tools.architecture.source_distribution_inventory import compare_source_distribution, main
 
 
@@ -181,3 +182,33 @@ def test_repository_only_scope_rejects_unadjudicated_omission(
     report = compare_source_distribution(checkout, archive)
     with pytest.raises(ValueError, match="unadjudicated tracked archive omissions"):
         verify_scope(report, ("sample.txt",))
+
+
+def test_verified_stage_extracts_exact_git_bytes_and_preserves_scoped_omission(
+    checkout: Path, tmp_path: Path,
+) -> None:
+    archive = _archive(tmp_path / "source.tar.gz", [
+        ("sample-1/README.md", b"unit example\n", 0o644),
+        ("sample-1/PKG-INFO", b"Name: sample\n", 0o644),
+    ])
+    source, inventory = extract_verified_source(
+        checkout, archive, tmp_path / "extracted", "HEAD", ("sample.txt",),
+    )
+    assert source.name == "sample-1"
+    assert (source / "README.md").read_bytes() == b"unit example\n"
+    assert not (source / "sample.txt").exists()
+    assert not (source / ".git").exists()
+    assert inventory["missing_tracked"] == ["sample.txt"]
+
+
+def test_source_stage_rejects_changed_source_before_extracting(
+    checkout: Path, tmp_path: Path,
+) -> None:
+    archive = _archive(tmp_path / "source.tar.gz", [
+        ("sample-1/README.md", b"changed", 0o644),
+        ("sample-1/PKG-INFO", b"Name: sample\n", 0o644),
+    ])
+    destination = tmp_path / "extracted"
+    with pytest.raises(ValueError, match="exact scoped Git bytes"):
+        extract_verified_source(checkout, archive, destination, "HEAD", ("sample.txt",))
+    assert not destination.exists()

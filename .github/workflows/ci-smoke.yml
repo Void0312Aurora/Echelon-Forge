@@ -279,7 +279,7 @@ jobs:
           ef_kernel_test ef_kernel_json_test
           ef_composition_evidence_test ef_runtime_composition_conformance_test
           ef_runtime_contracts_compile_test ef_runtime_authority_contract_test
-          ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe
+          ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe ef_environment_fixture_data_probe
 
       - name: Prepare Windows verification results
         shell: pwsh
@@ -368,28 +368,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            .github
-            CMakeLists.txt
-            cmake
-            examples
-            game
-            gym_envs
-            include
-            native
-            pyproject.toml
-            python
-            requirements
-            scenarios
-            scripts
-            src
-            tests
-            tools
-            train.py
-            evaluate.py
-            world_model_train.py
-            _world_model_train_impl
-          sparse-checkout-cone-mode: true
+          # The source archive inventory covers the complete selected Git tree.
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -407,6 +387,29 @@ jobs:
           python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix cooperative_flight > verification-results/matrix-cooperative_flight.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Check scope and standalone consumers in actual source archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install -c requirements/constraints-smoke.txt scikit-build-core
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m tests.architecture.build_system.sdist_wheel_stage --stage "${{ runner.temp }}/cmo-sdist" --receipt verification-results/repository-only-sdist-scope.json --github-env $env:GITHUB_ENV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stage = Get-Content -Raw verification-results/repository-only-sdist-scope.json | ConvertFrom-Json
+          Push-Location $stage.outside
+          try {
+            python -I -S -B "$($stage.source_root)/tests/architecture/build_system/source_only_sdist_probe.py" $stage.source_root > "$env:GITHUB_WORKSPACE/verification-results/sdist-source-only-composition.json"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            New-Item -ItemType Directory consumer | Out-Null
+            Copy-Item "$($stage.source_root)/native/kernel/consumer/CMakeLists.txt", "$($stage.source_root)/native/kernel/consumer/main.cpp" consumer/
+            cmake -S consumer -B consumer-build -DBUILD_TESTING=ON "-DEF_KERNEL_SOURCE_DIR=$($stage.source_root)/native/kernel" -DEF_KERNEL_WITH_JSON=OFF -DEF_KERNEL_BUILD_TESTS=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cmake --build consumer-build --config Release --parallel 2
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            ctest --test-dir consumer-build -C Release --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/verification-results/sdist-kernel-consumer.xml"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
+
       - name: Build isolated Windows production wheel
         shell: pwsh
         env:
@@ -414,7 +417,11 @@ jobs:
           SKBUILD_BUILD_DIR: ${{ runner.temp }}/cmo-wheel-build
         run: |
           $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
-          python -m pip wheel . --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wheel = @(Get-ChildItem "${{ runner.temp }}/cmo-wheelhouse/cmo-*.whl")
+          if ($wheel.Count -ne 1) { throw "Expected exactly one source-distribution production wheel" }
+          python -B -m tests.architecture.build_system.wheel_archive_probe "$($wheel[0].FullName)" --revision HEAD --source-archive "$env:CMO_SDIST_PATH" > verification-results/wheel-archive-integrity.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify direct Windows installed import and owned branches
@@ -434,6 +441,8 @@ jobs:
             Remove-Item "Env:$key" -ErrorAction SilentlyContinue
           }
           Set-Location "${{ runner.temp }}"
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/build_system/source_only_sdist_probe.py" --installed-wheel $env:WHEEL_PATH --receipt "$env:GITHUB_WORKSPACE/verification-results/wheel-archive-integrity.json" > "$env:GITHUB_WORKSPACE/verification-results/wheel-installed-common-composition.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @'
           import os
           from pathlib import Path
@@ -552,26 +561,15 @@ jobs:
         run: |
           set -euo pipefail
           ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt scikit-build-core
-          sdist_dir="$(mktemp -d "${RUNNER_TEMP}/cmo-sdist-XXXXXX")"
-          trap 'rm -rf -- "${sdist_dir}"' EXIT
-          ./.venv/bin/python -c 'import sys; from scikit_build_core.build import build_sdist; print(build_sdist(sys.argv[1]))' "${sdist_dir}"
-          shopt -s nullglob
-          sdists=("${sdist_dir}"/*.tar.gz)
-          test "${#sdists[@]}" -eq 1
           mkdir -p verification-results
-          ./.venv/bin/python -m tests.architecture.build_system.repository_only_sdist_probe "${sdists[0]}" --revision HEAD > verification-results/repository-only-sdist-scope.json
-
-          # Only extract the backend-built archive after the exact Git inventory
-          # has rejected altered bytes/modes, unsafe members and unknown paths.
+          ./.venv/bin/python -B -m tests.architecture.build_system.sdist_wheel_stage \
+            --stage "${RUNNER_TEMP}/cmo-sdist" --receipt verification-results/repository-only-sdist-scope.json \
+            --github-env "$GITHUB_ENV"
           report_dir="$PWD/verification-results"
           python_bin="$PWD/.venv/bin/python"
-          mkdir -p "$sdist_dir/extracted" "$sdist_dir/outside"
-          tar --no-same-owner -xzf "${sdists[0]}" -C "$sdist_dir/extracted"
-          mapfile -t source_roots < <(find "$sdist_dir/extracted" -mindepth 1 -maxdepth 1 -type d)
-          test "${#source_roots[@]}" -eq 1
-          source_root="${source_roots[0]}"
+          source_root="$("$python_bin" -c 'import json;print(json.load(open("verification-results/repository-only-sdist-scope.json"))["source_root"])')"
           (
-            cd "$sdist_dir/outside"
+            cd "${RUNNER_TEMP}/cmo-sdist/outside"
             "$python_bin" -I -S -B "$source_root/tests/architecture/build_system/source_only_sdist_probe.py" "$source_root" > "$report_dir/sdist-source-only-composition.json"
             # Reuse the existing public standalone consumer and its negative
             # compile/link checks; no product build or dependency discovery.
@@ -636,7 +634,7 @@ jobs:
 
       - name: Build ef_core, ef_py, and C++ tests
         run: |
-          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test -j2
+          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test ef_environment_fixture_data_probe -j2
 
       - name: Run C++ smoke tests
         run: |
@@ -697,10 +695,10 @@ jobs:
 
           CMAKE_BUILD_PARALLEL_LEVEL=2 \
             SKBUILD_BUILD_DIR="${wheel_build}" \
-            ./.venv/bin/python -m pip wheel . --no-deps --wheel-dir "${wheelhouse}"
+            ./.venv/bin/python -m pip wheel "${CMO_SDIST_ROOT}" --no-deps --wheel-dir "${wheelhouse}"
           wheel_path="$(find "${wheelhouse}" -maxdepth 1 -type f -name 'cmo-*.whl' -print -quit)"
           test -n "${wheel_path}"
-          ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD > verification-results/wheel-archive-integrity.json
+          ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD --source-archive "${CMO_SDIST_PATH}" > verification-results/wheel-archive-integrity.json
 
           WHEEL_PATH="${wheel_path}" ./.venv/bin/python - <<'PY'
           import os

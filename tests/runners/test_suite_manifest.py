@@ -98,6 +98,16 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/scenario/test_serialized_resource_ingestion.py",
         "tests/content/test_module_reference_index.py",
         "tests/tools/test_resource_byte_verification.py",
+        "tests/tools/test_resource_confinement_owners.py",
+        "tests/tools/test_verified_resource_snapshot.py",
+        "tests/training/test_ground_fixture_resources.py",
+        "tests/scenario/test_eastern_plain_owner_data.py",
+        "tests/training/test_ground_overlay_source_digest.py",
+        "tests/training/test_ground_infantry_native_probe.py",
+        "tests/runtime/ground/test_ground_infantry_native_unit.py",
+        "tests/runtime/mission/test_leader_tasking_runtime.py",
+        "tests/world_batch/test_world_batch_vec_env_adapter_surface.py",
+        "tests/viz/test_asset_registry.py",
         "tests/content/test_assembly_reference_binding.py",
         "tests/content/test_authored_record_query.py",
         "tests/scenario/test_shared_scenario_helpers.py",
@@ -124,6 +134,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         assert "tools/runners/run_pytest_suite.py" in step
         assert f"--suite {suite_path}" in step
         assert "--junitxml=verification-results/authoring-qualification.xml" in step
+        assert "ef_environment_fixture_data_probe" in job_source.split(step, 1)[0]
 
 
 def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() -> None:
@@ -144,3 +155,24 @@ def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() 
         assert "--wheel" in invoke[1]
         assert "installed-authoring-qualification.json" in invoke[1]
         assert "actions/upload-artifact@v4" in invoke[1]
+
+
+def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+    for job, next_job in (
+        ("windows-wheel-qualification", "windows-qualification"),
+        ("build-and-test", None),
+    ):
+        source = workflow.split(f"\n  {job}:\n", 1)[1]
+        if next_job:
+            source = source.split(f"\n  {next_job}:\n", 1)[0]
+        assert "tests.architecture.build_system.sdist_wheel_stage" in source
+        assert "sdist-source-only-composition.json" in source
+        assert "sdist-kernel-consumer.xml" in source
+        assert "pip wheel . " not in source
+        build = source.split("pip wheel ", 1)[1].splitlines()[0]
+        assert "CMO_SDIST_ROOT" in build
+        assert "--source-archive" in source
+        assert "tests/architecture/build_system/source_only_sdist_probe.py" in source
+        assert "wheel-installed-common-composition.json" in source

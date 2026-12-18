@@ -32,15 +32,21 @@ tree 为 `d82160dc38819279eac746d4689fe9bebf144e5f`。
 接受五个 PR 的有序集成，main 为 `6fd3e06787b938a32bd2c6f9713c9c4bb846266f`，
 tree 为 `c52d6c5e3a0b4514c7d0ab47bba027d17949c7fa`。两个正常消费者及适用于 K5 的
 冻结邻接通用职责在该范围内获接受；下文早期本地候选记录为历史证据，不是并列的现行状态。
-精确集成版本仍有独立的最终 main 验证条件：
+原精确集成版本具有独立的最终 main 验证条件：
 [smoke](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002706)、
 [coverage](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002847)、
 [CUDA 编译与链接](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047003192)。
 原 Windows native smoke 因依赖时间戳的资格测试夹具失败，不计作通过或 K6 豁免。
+此后测试专用修复 [#588](https://github.com/Void0312Aurora/Echelon-Forge/pull/588) 普通合入 main
+`c1bc1f116a5b3ad964ab471ac21f74ac1549cb18`，tree
+`9431c54260701ba53c5b413c0a5d335a0c81412b`。
+[最终 main 回执](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7837242738)
+记录 smoke 9/9、coverage 1/1、CUDA 编译链接 1/1 成功，满足 K6 有界实施的 K5 final-main 前置；
+这不代表 GPU 运行、K6 验收、K7 或 RFC 关闭。
 
 K6 仍是冻结账本规定的全树、退役、持久化支持与分发闭合阶段；下文跨阶段条目的
-未完成 K6 职责继续有效，K5 裁决不等于这些条目完整通过。准备及本地实施不能代替
-精确 main 验证与 K6 独立资格验证。K7 成本和最终迁移验收仍独立，#558 保持开放。
+未完成 K6 职责继续有效，K5 裁决不等于这些条目完整通过。准备及本地实施与 K6 独立资格、
+后续精确集成验证仍是不同层次。K7 成本和最终迁移验收仍独立，#558 保持开放。
 
 ## 前置基础实装（已验收并集成）
 
@@ -297,8 +303,9 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   见 [保留的工件证据](../../systems/environment/frozen_arnis_fixture_evidence.zh.md)。
   保留历史输入、来源权利、attribution 与必要证据，不新增 Arnis 输入或宽化集成。
   generator 退役与下列三个 owner reader 是独立义务；整体闭合仍需分别提供独立证据。
-  仅供源码验证的保留证据 reader 将独立锁定的 checksum envelope 与解析的 descriptor
-  分别绑定到同一份已验证字节快照；仅摘要校验仍采用流式读取。可移植路径组件检查在两个
+  命名 Chicago/Eastern 源码证据将全部 31 个原始文件 pin、checksum envelope 绑定到同一份
+  已验证字节快照。通用测试 importer 和序列化合成 bundle writer 已退役，受控内存数学及
+  原件来源断言保留；仅摘要校验仍采用流式读取。可移植路径组件检查在两个
   平台上均于路径解析前拒绝 Windows 数据流、设备名与名称规范化别名。
   这不等同于生产 reader 准入或退役。
 - [ ] **Native Environment 冻结资源 reader。**
@@ -306,17 +313,21 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   入口，再删旧 bundle-schema decoder。保留 native interpolation、terrain、LOS、vector/
   overlay、失败 candidate、原子状态语义。验收原始 bytes/hash/provenance、实际 native
   parity，以及独立 admission/lineage/checksum 负向。
-  既有文件大小检查、原始字节读取与解析后子路径比较已由中立 Native file-byte leaf 承接，移除本地实现；
-  保留旧读取及失败语义，尚不等于已实现固定 owner-data pin 入口。
+  实现现使用 Eastern-only literal table，以及 `load_eastern_plain_terrain_fixture` /
+  `load_eastern_plain_field_overlay`。迁移根目录须保持原长度与摘要 pin；terrain 与 companion
+  overlay 独立提交，失败 candidate 保留 active state。通用 bundle/vector decoder 已退役；
+  编译态 test-only table probe、typed candidate 负向及仅源码测试的合成 cells 已具备，fresh
+  native parity、生命周期与生产排除证据仍待验证。
 - [ ] **Ground 冻结资源 reader 与独立 oracle。**
   将已支持 fixture map、native probe/env bounds、proxy、curriculum readback 迁到
   Ground-owned frozen-data 入口。保留原始 raster/overlay、独立预期、quarantine、
   diagnostic-only 限制；不以生产 helper 等式替换 oracle，不暗示新增维护中 Ground runtime。
   现有独立 overlay-source provenance 检查通过解析后的路径限定 fixture 根目录，采用流式
   原始字节摘要；这不新增资源准入，本身也不意味着 bundle decoder 已退役。
-  Ground 既有 reader 共用唯一默认 fixture 位置及严格子路径选择；直接打开的 caller
-  保留严格解析，先解析的 caller 保留非严格解析。独立数据解释维持分离，旧 schema
-  仍待 owner 切换。
+  Ground 既有 owner 现共用默认 fixture 位置、精确 literal pin 与持有的 raster 快照；descriptor/
+  vector 解码和 memmap 重新打开已退役，独立数学与有序 26-case population 保持。
+  固定 bounds 缺失抛出 owner ProbeError，不回退任意宽范围。fresh native reset/step、
+  acceptance matrix、curriculum 和 replay 证据仍是勾选前提。
 - [ ] **Viz 冻结场景 reader。**
   实际 Chicago normal profile 转用选定 fixed scene snapshot，删除运行期对退休 tools
   decoder 的依赖。验收完整 geometry/profile/transport parity、held/source 绑定与原子替换，
@@ -329,7 +340,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   序列化引用、includes/imports、lazy exports/`__all__`、generated pins、CMake/install、
   workflow/test selector、EN/ZH 文档，删无实际义务的过渡体。
   构建并检查真实 wheel **及 sdist**，在仓库外消费，核对支持的资源与退休模块、依赖、SDK
-  消失。full-sdist redistribution 限制继续开放直至解决；wheel 成功不是 sdist 闭合。
+  消失。临时 Patuxent GLB 与其 frontend 特殊分支按 owner 裁决退役，辅助舰使用现有 procedural
+  fallback；DDG51 独立 attribution 保留。归档或 wheel 成功不是 sdist 闭合。两个 wheel workflow
+  现从经校验的 backend sdist 新鲜解包目录构建，核对全部安装源码／资源与 native pair，再由仓库外
+  runtime consumer 消费；真实产物的新执行证据仍待验证。
   基线盘点发现 31 个 tracked 文档记录未进入源码归档；两份已打包的研究配置明确引用其中
   一份缺失的历史记录。核查维护中的发布规范、资源安装规则、文档及源码与安装产物的
   验收边界后，未发现针对这两份文件的明确安装后使用承诺。据维护者裁决将其界定为仅限
