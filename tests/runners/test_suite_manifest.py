@@ -98,11 +98,27 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/scenario/test_serialized_resource_ingestion.py",
         "tests/content/test_module_reference_index.py",
         "tests/tools/test_resource_byte_verification.py",
+        "tests/tools/test_resource_confinement_owners.py",
+        "tests/tools/test_verified_resource_snapshot.py",
+        "tests/training/test_ground_fixture_resources.py",
+        "tests/scenario/test_eastern_plain_owner_data.py",
+        "tests/scenario/test_eastern_plain_infantry_fixture.py",
+        "tests/training/test_ground_overlay_source_digest.py",
+        "tests/training/test_ground_infantry_native_probe.py",
+        "tests/runtime/ground/test_ground_infantry_native_unit.py",
+        "tests/runtime/mission/test_leader_tasking_runtime.py",
+        "tests/world_batch/test_world_batch_vec_env_adapter_surface.py",
+        "tests/viz/test_asset_registry.py",
         "tests/content/test_assembly_reference_binding.py",
         "tests/content/test_authored_record_query.py",
+        "tests/content/test_unit_loadout.py",
+        "tests/architecture/mechanisms/test_ports.py",
+        "tests/architecture/mechanisms/test_reference_physics.py",
+        "tests/architecture/mechanisms/test_ground_effects_qualification.py",
         "tests/scenario/test_shared_scenario_helpers.py",
-        "tests/scenario/test_force_package_csg_adapter.py::test_qualification_digest_values_preserve_pre_migration_owner_bytes",
-        "tests/scenario/test_force_package_csg_adapter.py::test_qualification_live_scenario_digest_matches_independent_canonical_bytes",
+        "tests/scenario/test_force_package.py",
+        "tests/scenario/test_force_package_csg_adapter.py",
+        "tests/scenario/test_csg_group_composition.py",
     }
     assert not manifest.missing_entries
     entries = [entry.raw for entry in manifest.entries]
@@ -124,6 +140,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         assert "tools/runners/run_pytest_suite.py" in step
         assert f"--suite {suite_path}" in step
         assert "--junitxml=verification-results/authoring-qualification.xml" in step
+        assert "ef_environment_fixture_data_probe" in job_source.split(step, 1)[0]
 
 
 def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() -> None:
@@ -141,6 +158,50 @@ def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() 
         assert "pip install --no-deps" in invoke[0]
         assert "--manifest --matrix air_combat" in invoke[0]
         assert "--manifest --matrix cooperative_flight" in invoke[0]
+        # Compare installed/wheel bytes with the verified archive extraction,
+        # never an OS-converted working checkout (for example CRLF on Windows).
+        source_argument = '"$env:CMO_SDIST_ROOT"' if job == "windows-wheel-qualification" else '"$CMO_SDIST_ROOT"'
+        assert invoke[1].startswith(f'" {source_argument} ')
         assert "--wheel" in invoke[1]
         assert "installed-authoring-qualification.json" in invoke[1]
         assert "actions/upload-artifact@v4" in invoke[1]
+
+
+def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+    for job, next_job in (
+        ("windows-wheel-qualification", "windows-qualification"),
+        ("build-and-test", None),
+    ):
+        source = workflow.split(f"\n  {job}:\n", 1)[1]
+        if next_job:
+            source = source.split(f"\n  {next_job}:\n", 1)[0]
+        assert "needs: [source-archive]" in source
+        assert "actions/download-artifact@v4" in source
+        assert "name: verified-source-archive" in source
+        assert "tests.architecture.build_system.sdist_wheel_stage" in source
+        assert "--source-receipt" in source
+        assert "sdist-source-only-composition.json" in source
+        assert "sdist-kernel-consumer.xml" in source
+        assert "pip wheel . " not in source
+        build = source.split("pip wheel ", 1)[1].splitlines()[0]
+        assert "CMO_SDIST_ROOT" in build
+        assert "--source-archive" in source
+        assert "tests/architecture/build_system/source_only_sdist_probe.py" in source
+        assert "wheel-installed-common-composition.json" in source
+
+
+def test_source_archive_producer_covers_all_consumer_dispatch_scopes() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+    source = workflow.split("\n  source-archive:\n", 1)[1].split("\n  fast:\n", 1)[0]
+    guard = source.split("runs-on:", 1)[0]
+    assert "github.event.pull_request.draft == false" in guard
+    assert "inputs.scope" not in guard
+    assert "needs:" not in guard
+    assert "tests.architecture.build_system.sdist_wheel_stage" in source
+    assert "actions/upload-artifact@v4" in source
+    assert "name: verified-source-archive" in source
+    assert "cmo-sdist/archive/*.tar.gz" in source
+    assert "cmo-sdist/source-archive-receipt.json" in source

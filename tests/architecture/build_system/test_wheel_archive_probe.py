@@ -10,7 +10,9 @@ import zipfile
 
 import pytest
 
-from tests.architecture.build_system.wheel_archive_probe import inspect_record, verify_common_source
+from tests.architecture.build_system.wheel_archive_probe import (
+    inspect_record, verify_common_source, verify_production_wheel,
+)
 
 
 RECORD = "sample-1.dist-info/RECORD"
@@ -118,3 +120,81 @@ def test_rejects_untracked_exclusion(source: tuple[Path, dict[str, bytes]], tmp_
     wheel = _wheel(tmp_path / "sample.whl", files)
     with pytest.raises(ValueError, match="resource is not tracked"):
         verify_common_source(repo, wheel, "HEAD", ("untracked.txt",))
+
+
+@pytest.fixture
+def production_source(source: tuple[Path, dict[str, bytes]]) -> tuple[Path, dict[str, bytes]]:
+    repo, files = source
+    added = {
+        "LICENSE": b"source license\n",
+        "python/scenario/reader.py": b"VALUE = 7\n",
+        "python/simulation/composition/contracts/sample.json": b'{"type":"object"}\n',
+        "gym_envs/reader.py": b"VALUE = 8\n",
+        "examples/config/database/sample.json": b'{"units":[]}\n',
+        "scenarios/test/sample.json": b'{"entities":[]}\n',
+    }
+    for name, raw in added.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+         "-c", "commit.gpgsign=false", "commit", "-qm", "production resources"], check=True,
+    )
+    return repo, {
+        **files, **{name: raw for name, raw in added.items() if name != "LICENSE"},
+        "sample-1.dist-info/licenses/LICENSE": added["LICENSE"],
+        "sample-1.dist-info/METADATA": b"Name: cmo\nVersion: 0.2.0\n",
+        "sample-1.dist-info/WHEEL": b"Wheel-Version: 1.0\n",
+        "ef_py.cpython-311-x86_64-linux-gnu.so": b"native extension",
+        "lib/libef_facade_backend.so": b"native backend",
+    }
+
+
+def test_production_inventory_covers_every_installed_source_and_resource(
+    production_source: tuple[Path, dict[str, bytes]], tmp_path: Path,
+) -> None:
+    repo, files = production_source
+    wheel = _wheel(tmp_path / "production.whl", files)
+    (repo / "python/scenario/reader.py").write_bytes(b"unrelated local changes")
+    report = verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",))
+    assert report["production_archive_scope"] == "passed"
+    assert set(report["exact_installed_source_members"]) == {
+        name for name in files if name.startswith(("python/", "gym_envs/", "examples/", "scenarios/"))
+    } | {"sample-1.dist-info/licenses/LICENSE"}
+    assert len(report["native_artifacts"]) == 2
+    assert not report["installed_runtime_qualified"]
+
+
+@pytest.mark.parametrize("member", [
+    "python/scenario/reader.py", "gym_envs/reader.py",
+    "python/simulation/composition/contracts/sample.json",
+    "examples/config/database/sample.json", "scenarios/test/sample.json",
+])
+@pytest.mark.parametrize("operation", ["omit", "change"])
+def test_production_inventory_rejects_owner_or_resource_drift(
+    production_source: tuple[Path, dict[str, bytes]], tmp_path: Path, member: str, operation: str,
+) -> None:
+    repo, original = production_source
+    files = dict(original)
+    if operation == "omit":
+        del files[member]
+    else:
+        files[member] = b"modified"
+    wheel = _wheel(tmp_path / "production.whl", files)
+    with pytest.raises(ValueError, match="installed source/resource"):
+        verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",))
+
+
+@pytest.mark.parametrize("member", [
+    "tools/environment/arnis/reader.py", "ef_py_diagnostics.cpython-311-x86_64-linux-gnu.so",
+    "lib/libef_core.a", "tests/fixtures/terrain.bin",
+])
+def test_production_inventory_rejects_unpromised_members(
+    production_source: tuple[Path, dict[str, bytes]], tmp_path: Path, member: str,
+) -> None:
+    repo, files = production_source
+    wheel = _wheel(tmp_path / "production.whl", {**files, member: b"extra"})
+    with pytest.raises(ValueError, match="unexpected or missing production wheel members"):
+        verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",))

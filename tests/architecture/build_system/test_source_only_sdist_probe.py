@@ -140,6 +140,24 @@ def test_installed_mode_verifies_common_module_origins(
     assert receipt["loaded_project_modules"]["python.composition.identity"] == "python/composition/identity.py"
 
 
+@pytest.mark.parametrize("startup_module", ["sitecustomize", "foreign_startup"])
+def test_installed_mode_rejects_nonstdlib_startup_hooks(
+    extracted_root: Path,
+    installed_fixture: tuple[Path, Path, Path, Path],
+    startup_module: str,
+) -> None:
+    _, _, _, site = installed_fixture
+    (site / f"{startup_module}.py").write_text("STARTUP_MARKER = True\n", encoding="utf-8")
+    if startup_module != "sitecustomize":
+        (site / "foreign_startup.pth").write_text(f"import {startup_module}\n", encoding="utf-8")
+
+    result = _run_installed(extracted_root, installed_fixture)
+
+    assert result.returncode != 0
+    assert "installed interpreter was not fresh" in result.stderr
+    assert startup_module in result.stderr
+
+
 def test_installed_mode_rejects_modified_source(
     extracted_root: Path, installed_fixture: tuple[Path, Path, Path, Path],
 ) -> None:
@@ -149,3 +167,48 @@ def test_installed_mode_rejects_modified_source(
     result = _run_installed(extracted_root, installed_fixture)
     assert result.returncode != 0
     assert "installed common source differs from wheel" in result.stderr
+
+
+def _production_receipt(fixture: tuple[Path, Path, Path, Path]) -> tuple[Path, Path]:
+    _, _, receipt, root = fixture
+    data = root / "examples/config/database/sample.json"
+    data.parent.mkdir(parents=True)
+    data.write_bytes(b'{"units":[]}\n')
+    report = json.loads(receipt.read_text(encoding="utf-8"))
+    report.update({
+        "production_archive_scope": "passed",
+        "exact_installed_source_members": {
+            **{path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+               for path in (root / "python").rglob("*")
+               if path.is_file() and "__pycache__" not in path.parts},
+            data.relative_to(root).as_posix(): hashlib.sha256(data.read_bytes()).hexdigest(),
+        },
+        "native_artifacts": {},
+    })
+    receipt.write_text(json.dumps(report), encoding="utf-8")
+    return receipt, data
+
+
+def test_installed_mode_verifies_complete_production_members_when_supplied(
+    extracted_root: Path, installed_fixture: tuple[Path, Path, Path, Path],
+) -> None:
+    _production_receipt(installed_fixture)
+    result = _run_installed(extracted_root, installed_fixture)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["verified_installed_production_source_members"] > 1
+
+
+@pytest.mark.parametrize("change", ["modify", "omit", "extra"])
+def test_installed_mode_rejects_production_resource_drift(
+    extracted_root: Path, installed_fixture: tuple[Path, Path, Path, Path], change: str,
+) -> None:
+    _, data = _production_receipt(installed_fixture)
+    if change == "modify":
+        data.write_bytes(b"changed")
+    elif change == "omit":
+        data.unlink()
+    else:
+        (data.parent / "extra.json").write_bytes(b"extra")
+    result = _run_installed(extracted_root, installed_fixture)
+    assert result.returncode != 0
+    assert "installed production source/resource" in result.stderr
