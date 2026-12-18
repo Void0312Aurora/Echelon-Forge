@@ -167,7 +167,11 @@ def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> N
         source = workflow.split(f"\n  {job}:\n", 1)[1]
         if next_job:
             source = source.split(f"\n  {next_job}:\n", 1)[0]
+        assert "needs: [source-archive]" in source
+        assert "actions/download-artifact@v4" in source
+        assert "name: verified-source-archive" in source
         assert "tests.architecture.build_system.sdist_wheel_stage" in source
+        assert "--source-receipt" in source
         assert "sdist-source-only-composition.json" in source
         assert "sdist-kernel-consumer.xml" in source
         assert "pip wheel . " not in source
@@ -176,3 +180,18 @@ def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> N
         assert "--source-archive" in source
         assert "tests/architecture/build_system/source_only_sdist_probe.py" in source
         assert "wheel-installed-common-composition.json" in source
+
+
+def test_source_archive_producer_covers_all_consumer_dispatch_scopes() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+    source = workflow.split("\n  source-archive:\n", 1)[1].split("\n  fast:\n", 1)[0]
+    guard = source.split("runs-on:", 1)[0]
+    assert "github.event.pull_request.draft == false" in guard
+    assert "inputs.scope" not in guard
+    assert "needs:" not in guard
+    assert "tests.architecture.build_system.sdist_wheel_stage" in source
+    assert "actions/upload-artifact@v4" in source
+    assert "name: verified-source-archive" in source
+    assert "cmo-sdist/archive/*.tar.gz" in source
+    assert "cmo-sdist/source-archive-receipt.json" in source

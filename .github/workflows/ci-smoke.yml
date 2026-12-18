@@ -177,6 +177,40 @@ jobs:
           path: verification-results
           if-no-files-found: warn
 
+  source-archive:
+    name: distribution / verified source archive
+    # The two consumers together cover all manual dispatch scopes.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build and verify the canonical source archive
+        run: |
+          python -m pip install -c requirements/constraints-smoke.txt scikit-build-core
+          python -B -m tests.architecture.build_system.sdist_wheel_stage \
+            --stage "${RUNNER_TEMP}/cmo-sdist" \
+            --receipt "${RUNNER_TEMP}/cmo-sdist/source-archive-receipt.json"
+
+      - name: Publish the unchanged archive and its exact Git receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-source-archive
+          path: |
+            ${{ runner.temp }}/cmo-sdist/archive/*.tar.gz
+            ${{ runner.temp }}/cmo-sdist/source-archive-receipt.json
+          if-no-files-found: error
+
   fast:
     name: fast / native labels and runner metadata
     if: >-
@@ -358,6 +392,7 @@ jobs:
 
   windows-wheel-qualification:
     name: qualification / Windows production wheel
+    needs: [source-archive]
     if: >-
       (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
@@ -387,13 +422,19 @@ jobs:
           python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix cooperative_flight > verification-results/matrix-cooperative_flight.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Download the canonical source archive
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-source-archive
+          path: ${{ runner.temp }}/cmo-sdist-download
+
       - name: Check scope and standalone consumers in actual source archive
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -m pip install -c requirements/constraints-smoke.txt scikit-build-core
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B -m tests.architecture.build_system.sdist_wheel_stage --stage "${{ runner.temp }}/cmo-sdist" --receipt verification-results/repository-only-sdist-scope.json --github-env $env:GITHUB_ENV
+          $archives = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/cmo-sdist-download/archive" -Filter *.tar.gz -File)
+          if ($archives.Count -ne 1) { throw 'Expected exactly one canonical source archive' }
+          python -B -m tests.architecture.build_system.sdist_wheel_stage --stage "${{ runner.temp }}/cmo-sdist" --receipt verification-results/repository-only-sdist-scope.json --github-env $env:GITHUB_ENV --source-archive $archives[0].FullName --source-receipt "$env:RUNNER_TEMP/cmo-sdist-download/source-archive-receipt.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $stage = Get-Content -Raw verification-results/repository-only-sdist-scope.json | ConvertFrom-Json
           Push-Location $stage.outside
@@ -522,6 +563,7 @@ jobs:
 
   build-and-test:
     name: release / Linux facade and wheel
+    needs: [source-archive]
     if: >-
       (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
@@ -556,15 +598,23 @@ jobs:
           ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
           ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt ruff
 
+      - name: Download the canonical source archive
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-source-archive
+          path: ${{ runner.temp }}/cmo-sdist-download
+
       - name: Check scope and standalone consumers in actual source archive
         shell: bash
         run: |
           set -euo pipefail
-          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt scikit-build-core
           mkdir -p verification-results
+          archives=("${RUNNER_TEMP}/cmo-sdist-download/archive/"*.tar.gz)
+          test "${#archives[@]}" -eq 1 && test -f "${archives[0]}"
           ./.venv/bin/python -B -m tests.architecture.build_system.sdist_wheel_stage \
             --stage "${RUNNER_TEMP}/cmo-sdist" --receipt verification-results/repository-only-sdist-scope.json \
-            --github-env "$GITHUB_ENV"
+            --github-env "$GITHUB_ENV" --source-archive "${archives[0]}" \
+            --source-receipt "${RUNNER_TEMP}/cmo-sdist-download/source-archive-receipt.json"
           report_dir="$PWD/verification-results"
           python_bin="$PWD/.venv/bin/python"
           source_root="$("$python_bin" -c 'import json;print(json.load(open("verification-results/repository-only-sdist-scope.json"))["source_root"])')"

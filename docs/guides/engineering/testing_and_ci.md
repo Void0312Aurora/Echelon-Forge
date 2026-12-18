@@ -226,12 +226,15 @@ additional files and supported data obligations, then build from a fresh
 extraction, install the resulting production wheel in a clean environment and
 verify the applicable installed-package contracts from outside the checkout.
 The smoke suite exercises the inventory itself using small synthetic archives.
-Both full-checkout packaging lanes build a real source archive and run the
-narrowly scoped repository-only absence probe through the staging driver:
+A dedicated Linux job builds one canonical source archive with the real
+backend, verifies it, and publishes its unchanged bytes and Git/SHA-256 receipt
+in the same workflow run. Both full-checkout packaging lanes consume that
+artifact and repeat the strict inventory through the staging driver:
 
 ```bash
 python -m tests.architecture.build_system.repository_only_sdist_probe /path/to/source.tar.gz --revision <commit>
 python -m tests.architecture.build_system.sdist_wheel_stage --stage /outside/checkout/source-stage --receipt /outside/checkout/source-stage.json
+python -m tests.architecture.build_system.sdist_wheel_stage --stage /outside/checkout/consumer-stage --receipt /outside/checkout/consumer-stage.json --source-archive /path/to/source.tar.gz --source-receipt /path/to/source-archive-receipt.json
 ```
 
 This checks that tracked omissions are exactly the individually adjudicated
@@ -257,6 +260,13 @@ qualification. The staging receipt identifies the exact archive, Git tree and
 fresh extraction. Both production wheel jobs build that extracted source root,
 not the original checkout. The archive admits only the exact 33 adjudicated
 repository-only omissions; this is not a wildcard exclusion policy.
+The artifact handoff checks the producer's exact Git revision/tree and archive
+SHA-256 before extraction. Windows qualifies a wheel built from this canonical
+archive; it does not claim Windows-native sdist generation. The backend reads
+filesystem executable modes, which a Windows checkout does not preserve. No
+archive rewriting or executable-mode waiver is applied. The narrow producer
+runs for every manual dispatch scope so Windows-only qualification does not
+depend on the full Linux release job.
 
 The subsequent production wheel lane uses
 `python -m tests.architecture.build_system.wheel_archive_probe <wheel> --revision <commit> --source-archive <source.tar.gz>`
