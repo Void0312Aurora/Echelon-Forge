@@ -414,7 +414,10 @@ their closure from a K4 summary.
   curriculum readback to the Ground-owned frozen-data entry. Preserve the original
   raster/overlay and independently authored expected values, quarantine and
   diagnostic-only restrictions. Do not replace the oracle with production-helper
-  equality or imply a new maintained Ground runtime capability.
+  equality or imply a new maintained Ground runtime capability. The existing
+  independent overlay-source provenance check uses resolved fixture-root
+  confinement and a streaming raw-byte digest; it admits no new resource and
+  does not itself retire the bundle decoder.
 - [ ] **Viz frozen-scene reader.**
   Migrate the actual Chicago normal profile to its selected fixed scene snapshot,
   removing runtime dependence on the retiring tools decoder. Done includes full

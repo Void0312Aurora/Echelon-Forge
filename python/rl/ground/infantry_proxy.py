@@ -20,7 +20,8 @@ from typing import Any
 
 import numpy as np
 
-from python.composition.byte_facts import raw_sha256
+from python.composition.byte_facts import raw_file_facts
+from python.scenario.resource_paths import UnsafeResourcePath, confine_resolved_resource_path
 
 
 GROUND_INFANTRY_ACTION_MODE = "ground_infantry_step_v1"
@@ -511,7 +512,13 @@ class GroundFieldProxy:
         source_path = next((candidate for candidate in candidates if candidate.is_file()), None)
         if source_path is None:
             raise GroundInfantryProxyError(f"overlay source is missing: {label}")
-        digest = raw_sha256(source_path.read_bytes())
+        # This is a provenance-only read within the selected fixture, not a
+        # decoder or a new source-file admission path.
+        try:
+            source_path = confine_resolved_resource_path(root, source_path.resolve(strict=True))
+        except UnsafeResourcePath:
+            raise GroundInfantryProxyError("overlay source escapes fixture root") from None
+        digest, _ = raw_file_facts(source_path)
         if digest != str(source.get("sha256", "")):
             raise GroundInfantryProxyError("overlay source digest does not match provenance")
 

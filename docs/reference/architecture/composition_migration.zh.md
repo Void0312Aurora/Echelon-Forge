@@ -306,6 +306,8 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   将已支持 fixture map、native probe/env bounds、proxy、curriculum readback 迁到
   Ground-owned frozen-data 入口。保留原始 raster/overlay、独立预期、quarantine、
   diagnostic-only 限制；不以生产 helper 等式替换 oracle，不暗示新增维护中 Ground runtime。
+  现有独立 overlay-source provenance 检查通过解析后的路径限定 fixture 根目录，采用流式
+  原始字节摘要；这不新增资源准入，本身也不意味着 bundle decoder 已退役。
 - [ ] **Viz 冻结场景 reader。**
   实际 Chicago normal profile 转用选定 fixed scene snapshot，删除运行期对退休 tools
   decoder 的依赖。验收完整 geometry/profile/transport parity、held/source 绑定与原子替换，
