@@ -4,6 +4,7 @@ The owner chooses the root, strictly resolves the candidate, maps IO/syntax
 failures, and determines file-kind admission. These facts do not admit a
 resource or add a reader population.
 """
+import ntpath
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 
@@ -19,11 +20,24 @@ def portable_resource_path(value: str) -> PurePosixPath:
     path = PurePosixPath(value)
     if path.is_absolute() or ".." in path.parts:
         raise UnsafeResourcePath(nonportable=False)
-    # A drive-qualified spelling is not a portable relative path. PurePosixPath
-    # alone accepts it, while Windows joinpath can reinterpret the drive.
-    if any(PureWindowsPath(part).drive for part in path.parts):
+    if any(_nonportable_component(part) for part in path.parts):
         raise UnsafeResourcePath(nonportable=True)
     return path
+
+
+def _nonportable_component(part: str) -> bool:
+    # Reject spellings that cannot identify an ordinary file component on
+    # Windows, including drive prefixes, alternate streams and trailing
+    # normalization aliases. Apply this even when running on POSIX.
+    if part.endswith((" ", ".")) or any(
+        character in '<>:"|?*' or ord(character) < 32 for character in part
+    ):
+        return True
+    # ntpath.isreserved is available starting with Python 3.13. Retain the
+    # device-name check on the project's other supported Python versions.
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(part)
+    return PureWindowsPath(part).is_reserved()
 
 
 def confine_resolved_resource_path(root: Path, resolved: Path) -> Path:

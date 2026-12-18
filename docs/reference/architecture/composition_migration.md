@@ -405,7 +405,9 @@ their closure from a K4 summary.
   the overall closure remains pending independent evidence for both.
   The source-only retained evidence readers bind the independently pinned checksum
   envelope and parsed descriptor to the same verified byte snapshots; digest-only
-  checks remain streaming. This is not production reader admission or retirement.
+  checks remain streaming. Portable component checks reject Windows-only
+  stream, device and normalized-name aliases before resolution on either OS.
+  This is not production reader admission or retirement.
 - [ ] **Native Environment frozen-resource reader.**
   Move the exact named frozen population to an Environment-owned decoded-data or
   fixed-resource entry, then retire the obsolete bundle-schema decoder. Preserve

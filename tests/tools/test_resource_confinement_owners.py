@@ -32,6 +32,47 @@ def test_resource_owner_rejects_drive_qualified_path_portably(tmp_path: Path, la
         _safe_checksum_path(tmp_path, label)
 
 
+@pytest.mark.parametrize("label", [
+    "nested/item.json:alternate",
+    "nested/item.json.",
+    "nested/item.json ",
+    "nested./item.json",
+    "nested /item.json",
+    "nested/NUL.json",
+    "COM1/data.json",
+    "nested/report?.json",
+    "nested/report*.json",
+    "nested/report<.json",
+    'nested/report".json',
+    "nested/report|.json",
+    "nested/report>.json",
+    "nested/item\x00.json",
+    "nested/item\x1f.json",
+])
+def test_resource_owner_rejects_nonportable_windows_components(tmp_path: Path, label: str) -> None:
+    # A filename accepted on one filesystem must not select an alternate
+    # stream, reserved device, or normalization alias on another.
+    with pytest.raises(UnsafeResourcePath, match="not portable"):
+        portable_resource_path(label)
+    with pytest.raises(_ImportFailure, match="not portable"):
+        importer_path(tmp_path, label)
+    with pytest.raises(ContinuousBundleVisualizationError, match="unsafe artifact path"):
+        preview_path(tmp_path, label)
+    with pytest.raises(FrozenFixtureVerificationError, match="unsafe checksum path"):
+        _safe_checksum_path(tmp_path, label)
+
+
+def test_resource_owner_preserves_portable_component_spelling(tmp_path: Path) -> None:
+    target = tmp_path / "nested directory" / "sample..Unicode-ü.json"
+    target.parent.mkdir()
+    target.write_bytes(b"neutral")
+    label = "nested directory/sample..Unicode-ü.json"
+    assert portable_resource_path(label).as_posix() == label
+    assert importer_path(tmp_path, label) == target.resolve(strict=True)
+    assert preview_path(tmp_path, label) == target.resolve(strict=True)
+    assert _safe_checksum_path(tmp_path, label) == target.resolve(strict=True)
+
+
 def test_resource_owner_path_accepts_strictly_resolved_child(tmp_path: Path) -> None:
     root = tmp_path / "owner"
     root.mkdir()
