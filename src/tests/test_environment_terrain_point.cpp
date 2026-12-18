@@ -1,15 +1,13 @@
 #include "core/interfaces/environment_model.h"
+#include "models/environment/testing/default_environment_test_access.h"
 
 #include <doctest/doctest.h>
-#include <nlohmann/json.hpp>
 
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <limits>
-#include <random>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,75 +17,32 @@ using Availability = IEnvironmentModel::TerrainPointAvailability;
 using Source = IEnvironmentModel::TerrainPointSource;
 using Surface = IEnvironmentModel::TerrainSurfaceClass;
 using Observation = IEnvironmentModel::TerrainPointObservation;
-using Json = nlohmann::json;
+using environment::DefaultEnvironmentTestAccess;
 
-// Feed exact synthetic cells through the real bundle loader, including metadata
-// and malformed replacement attempts. This test never uses a private provider seam.
-struct ScopedBundle {
-    std::filesystem::path root;
-    Json manifest;
-
-    ScopedBundle(int width = 21, int height = 21, double step_x = 1.0, double step_y = -1.0) {
-        std::random_device random;
-        root = std::filesystem::temp_directory_path() /
-               ("ef_terrain_point_" + std::to_string(random()) + "_" + std::to_string(random()));
-        std::filesystem::create_directories(root);
-        const std::size_t count = static_cast<std::size_t>(width) * height;
-        std::vector<float> elevation(count);
-        std::vector<std::uint8_t> landcover(count, 30);
-        for (int row = 0; row < height; ++row) {
-            for (int col = 0; col < width; ++col) {
-                elevation[static_cast<std::size_t>(row) * width + col] =
-                    100.0F + static_cast<float>(col) * 0.25F + static_cast<float>(row) * 0.5F;
-            }
+// Exact controlled cells enter the same real validate/candidate/commit path.
+// Optional absent metadata has an empty typed representation; serialized types
+// and paths are no longer test input to a production generic decoder.
+environment::TerrainRasterData make_raster(int width = 21, int height = 21, double step_x = 1.0,
+                                           double step_y = -1.0) {
+    environment::TerrainRasterData data;
+    data.elevation_grid = {height, width, 0.0, 0.0, step_x, step_y};
+    data.landcover_grid = data.elevation_grid;
+    const std::size_t count = static_cast<std::size_t>(width) * height;
+    data.elevation.resize(count);
+    data.landcover.assign(count, 30);
+    for (int row = 0; row < height; ++row) {
+        for (int col = 0; col < width; ++col) {
+            data.elevation[static_cast<std::size_t>(row) * width + col] =
+                100.0F + static_cast<float>(col) * 0.25F + static_cast<float>(row) * 0.5F;
         }
-        write("elevation.f32le", elevation.data(), count * sizeof(float));
-        write("landcover.u8", landcover.data(), count);
-        Json metadata = {{"origin_xy_m", {0.0, 0.0}}, {"step_xy_m", {step_x, step_y}}};
-        manifest = {
-            {"contract_version", "arnis_cmo_bundle.v1"},
-            {"coordinate_frame", "local_enu_m"},
-            {"no_held_capability_release", true},
-            {"tile_scheme", {{"tile_id", "tile:synthetic-point"}}},
-            {"artifacts",
-             {{{"kind", "elevation_raster"},
-               {"path", "elevation.f32le"},
-               {"shape", {height, width}},
-               {"byte_length", count * sizeof(float)},
-               {"metadata", metadata}},
-              {{"kind", "landcover_raster"},
-               {"path", "landcover.u8"},
-               {"shape", {height, width}},
-               {"byte_length", count},
-               {"metadata", metadata}}}},
-        };
-        manifest["artifacts"][0]["metadata"]["vertical_datum"] =
-            "source_provider_native_unspecified";
-        manifest["artifacts"][0]["metadata"]["source_provider"] = "synthetic_dem_fixture";
-        manifest["artifacts"][1]["metadata"]["classification_scheme"] = "ESA_WorldCover_2021_v200";
-        save();
     }
-
-    ScopedBundle(const ScopedBundle &) = delete;
-    ScopedBundle &operator=(const ScopedBundle &) = delete;
-
-    ~ScopedBundle() {
-        std::error_code ignored;
-        std::filesystem::remove_all(root, ignored);
-    }
-
-    void write(const char *name, const void *data, std::size_t size) const {
-        std::ofstream stream(root / name, std::ios::binary);
-        stream.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
-        REQUIRE(stream.good());
-    }
-
-    void save() const {
-        std::ofstream stream(root / "bundle.json");
-        stream << manifest.dump();
-        REQUIRE(stream.good());
-    }
-};
+    data.horizontal_frame = "local_enu_m";
+    data.vertical_datum = "source_provider_native_unspecified";
+    data.elevation_source = "synthetic_dem_fixture";
+    data.surface_source = "ESA_WorldCover_2021_v200";
+    data.tile_id = "tile:synthetic-point";
+    return data;
+}
 
 struct LegacyEnvironment final : IEnvironmentModel {
     AtmosphericData get_atmosphere_at(double, double, double) override { return {}; }
@@ -148,9 +103,8 @@ TEST_SUITE("environment_terrain_point") {
     }
 
     TEST_CASE("all raster cells and their edge interiors pair elevation with the source surface") {
-        ScopedBundle bundle;
         auto model = make_default_environment_model();
-        REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, make_raster()));
         for (int row = 0; row < 21; ++row) {
             for (int col = 0; col < 21; ++col) {
                 for (const double offset : {0.0, -0.4, 0.4}) {
@@ -179,9 +133,8 @@ TEST_SUITE("environment_terrain_point") {
     }
 
     TEST_CASE("out of coverage retains provenance without a hill or obstacle fallback") {
-        ScopedBundle bundle;
         auto model = make_default_environment_model();
-        REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, make_raster()));
         for (const auto &[x, y] :
              {std::pair{-1.0, -10.0}, std::pair{21.0, -10.0}, std::pair{10.0, 1.0},
               std::pair{10.0, -21.0}, std::pair{-0.5, 0.0}, std::pair{20.5, 0.0},
@@ -198,10 +151,10 @@ TEST_SUITE("environment_terrain_point") {
     }
 
     TEST_CASE("nonfinite inputs are invalid before any raster lookup") {
-        ScopedBundle bundle;
         auto model = make_default_environment_model();
         for (const bool load_raster : {false, true}) {
-            if (load_raster) REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+            if (load_raster)
+                REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, make_raster()));
             for (const double invalid :
                  {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
                   -std::numeric_limits<double>::infinity()}) {
@@ -215,9 +168,8 @@ TEST_SUITE("environment_terrain_point") {
     }
 
     TEST_CASE("non-square signed metric steps and a single-cell raster remain queryable") {
-        ScopedBundle bundle(3, 2, -2.0, 4.0);
         auto model = make_default_environment_model();
-        REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, make_raster(3, 2, -2.0, 4.0)));
         const auto observation = model->get_terrain_point_observation(-4.0, 4.0);
         CHECK(observation.availability == Availability::Available);
         CHECK(observation.elevation_m == doctest::Approx(101.0));
@@ -226,48 +178,40 @@ TEST_SUITE("environment_terrain_point") {
         CHECK(model->get_terrain_point_observation(-6.0, 4.0).availability ==
               Availability::OutOfCoverage);
 
-        ScopedBundle single(1, 1);
-        REQUIRE(model->load_arnis_terrain_bundle(single.root.string()));
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, make_raster(1, 1)));
         CHECK(model->get_terrain_point_observation(0.0, 0.0).availability ==
               Availability::Available);
     }
 
-    TEST_CASE("declared unspecified empty missing and null datums retain their original meaning") {
-        ScopedBundle bundle;
+    TEST_CASE("declared unspecified empty and absent typed datums retain their meaning") {
+        auto data = make_raster();
         auto model = make_default_environment_model();
-        auto &metadata = bundle.manifest["artifacts"][0]["metadata"];
         for (const auto *datum :
              {"fixture_local_datum", "source_provider_native_unspecified", ""}) {
-            metadata["vertical_datum"] = datum;
-            bundle.save();
-            REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+            data.vertical_datum = datum;
+            REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
             const auto observation = model->get_terrain_point_observation(0.0, 0.0);
             CHECK(observation.availability == Availability::Available);
             CHECK(observation.vertical_datum == datum);
             CHECK(observation.elevation_m == 100.0);
         }
-        for (const bool missing : {true, false}) {
-            if (missing)
-                metadata.erase("vertical_datum");
-            else
-                metadata["vertical_datum"] = nullptr;
-            bundle.save();
-            REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
-            CHECK(model->get_terrain_point_observation(0.0, 0.0).vertical_datum.empty());
-        }
+        const std::optional<std::string> absent_datum;
+        data.vertical_datum = absent_datum.value_or("");
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
+        CHECK(model->get_terrain_point_observation(0.0, 0.0).vertical_datum.empty());
     }
 
     TEST_CASE("raw WorldCover classes are not movement policy or scenario overlays") {
-        ScopedBundle bundle(13, 1);
+        auto data = make_raster(13, 1);
         const std::array<std::uint8_t, 13> codes = {10, 20, 30, 40,  50, 60, 70,
                                                     80, 90, 95, 100, 0,  255};
         const std::array<Surface, 11> surfaces = {
             Surface::TreeCover, Surface::Shrubland,  Surface::Grassland, Surface::Cropland,
             Surface::BuiltUp,   Surface::BareGround, Surface::SnowIce,   Surface::Water,
             Surface::Wetland,   Surface::Mangroves,  Surface::MossLichen};
-        bundle.write("landcover.u8", codes.data(), codes.size());
+        data.landcover.assign(codes.begin(), codes.end());
         auto model = make_default_environment_model();
-        REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
         model->add_zone("compatibility_runway", 0.0, 0.0, 100.0, 100.0, 0.0,
                         IEnvironmentModel::SurfaceType::Concrete);
         for (std::size_t index = 0; index < codes.size(); ++index) {
@@ -288,19 +232,16 @@ TEST_SUITE("environment_terrain_point") {
     }
 
     TEST_CASE("unknown frames and classification schemes are not silently relabeled") {
-        ScopedBundle bundle;
+        auto data = make_raster();
         auto model = make_default_environment_model();
-        bundle.manifest["coordinate_frame"] = "fixture_source_local_grid";
-        bundle.save();
-        REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+        data.horizontal_frame = "fixture_source_local_grid";
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
         CHECK(model->get_terrain_point_observation(0.0, 0.0).horizontal_frame ==
               "fixture_source_local_grid");
-        bundle.manifest.erase("coordinate_frame");
-        auto &metadata = bundle.manifest["artifacts"][1]["metadata"];
+        data.horizontal_frame.clear();
         for (const auto *scheme : {"undeclared_fixture_classification", ""}) {
-            metadata["classification_scheme"] = scheme;
-            bundle.save();
-            REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+            data.surface_source = scheme;
+            REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
             const auto observation = model->get_terrain_point_observation(0.0, 0.0);
             CHECK(observation.horizontal_frame.empty());
             CHECK(observation.surface_source == scheme);
@@ -308,10 +249,8 @@ TEST_SUITE("environment_terrain_point") {
             CHECK(observation.availability == Availability::NoData);
             check_no_sample(observation);
         }
-        metadata.erase("classification_scheme");
-        bundle.manifest["coordinate_frame"] = nullptr;
-        bundle.save();
-        REQUIRE(model->load_arnis_terrain_bundle(bundle.root.string()));
+        data.surface_source.clear();
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
         const auto observation = model->get_terrain_point_observation(0.0, 0.0);
         CHECK(observation.horizontal_frame.empty());
         CHECK(observation.surface_source.empty());
@@ -319,29 +258,67 @@ TEST_SUITE("environment_terrain_point") {
         check_no_sample(observation);
     }
 
-    TEST_CASE("failed replacement loads preserve the active sample and its provenance") {
-        ScopedBundle good;
+    TEST_CASE("malformed typed replacements preserve the active sample and its provenance") {
         auto model = make_default_environment_model();
-        REQUIRE(model->load_arnis_terrain_bundle(good.root.string()));
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, make_raster()));
         const auto before = model->get_terrain_point_observation(2.0, -3.0);
-        ScopedBundle bad;
-        SUBCASE("byte count mismatch") {
-            bad.manifest["artifacts"][0]["byte_length"] = 1;
+        auto bad = make_raster();
+        SUBCASE("elevation count mismatch") {
+            bad.elevation.pop_back();
         }
-        SUBCASE("invalid datum type") {
-            bad.manifest["artifacts"][0]["metadata"]["vertical_datum"] = 42;
+        SUBCASE("landcover count mismatch") {
+            bad.landcover.push_back(30);
         }
-        SUBCASE("invalid frame type") {
-            bad.manifest["coordinate_frame"] = 42;
+        SUBCASE("nonfinite last elevation") {
+            bad.elevation.back() = std::numeric_limits<float>::quiet_NaN();
         }
-        SUBCASE("inconsistent grids") {
-            bad.manifest["artifacts"][1]["metadata"]["step_xy_m"] = {2.0, -1.0};
+        SUBCASE("infinite elevation") {
+            bad.elevation.front() = std::numeric_limits<float>::infinity();
         }
-        SUBCASE("missing raster") {
-            bad.manifest["artifacts"][0]["path"] = "missing.f32le";
+        SUBCASE("inconsistent shape") {
+            bad.landcover_grid.rows = 20;
         }
-        bad.save();
-        CHECK_FALSE(model->load_arnis_terrain_bundle(bad.root.string()));
+        SUBCASE("inconsistent step") {
+            bad.landcover_grid.step_x_m = 2.0;
+        }
+        SUBCASE("inconsistent origin") {
+            bad.landcover_grid.origin_y_m = 1.0e-5;
+        }
+        SUBCASE("nonfinite landcover origin") {
+            bad.landcover_grid.origin_x_m = std::numeric_limits<double>::quiet_NaN();
+        }
+        SUBCASE("nonfinite elevation step") {
+            bad.elevation_grid.step_y_m = std::numeric_limits<double>::infinity();
+        }
+        SUBCASE("zero step") {
+            bad.elevation_grid.step_x_m = 0.0;
+        }
+        SUBCASE("negative dimension") {
+            bad.elevation_grid.columns = -1;
+        }
+        SUBCASE("zero dimension") {
+            bad.elevation_grid.rows = 0;
+        }
+        SUBCASE("dimension exceeds native grid") {
+            bad.elevation_grid.rows = std::numeric_limits<std::int64_t>::max();
+        }
+        SUBCASE("overflowing byte count") {
+            bad.elevation_grid.rows = std::numeric_limits<int>::max();
+            bad.elevation_grid.columns = std::numeric_limits<int>::max();
+        }
+        SUBCASE("invalid feature points") {
+            bad.rivers.push_back({{{std::nan(""), 0.0}, {1.0, 0.0}}, 1.0, false});
+        }
+        SUBCASE("negative feature width") {
+            bad.bridges.push_back({{{0.0, 0.0}, {1.0, 0.0}}, -1.0, false});
+        }
+        SUBCASE("line with zero width") {
+            bad.rivers.push_back({{{0.0, 0.0}, {1.0, 0.0}}, 0.0, false});
+        }
+        SUBCASE("polygon needs three points") {
+            bad.rivers.push_back({{{0.0, 0.0}, {1.0, 0.0}}, 0.0, true});
+        }
+        CHECK_FALSE(DefaultEnvironmentTestAccess::replace_raster(*model, std::move(bad)));
         check_same_sample(before, model->get_terrain_point_observation(2.0, -3.0));
     }
 }

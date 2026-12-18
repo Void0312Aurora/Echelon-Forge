@@ -14,6 +14,7 @@
 #include "core/interfaces/sensor_model.h"
 #include "core/interfaces/stochastic_draw.h"
 #include "core/interfaces/unit_factory.h"
+#include "models/environment/default_environment_resources.h"
 #include "models/weapons/missile_guidance_types.h"
 #include "runtime/providers/default_simulation_provider_catalog.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
@@ -454,11 +455,11 @@ void SimulationKernel::set_terrain_type(const std::string &terrain_type) {
     }
 }
 
-bool SimulationKernel::load_arnis_terrain_bundle(const std::string &bundle_root) {
+bool SimulationKernel::load_eastern_plain_terrain_fixture(const std::string &fixture_root) {
     auto composition_lock = acquire_composition_operation();
-    ensure_active("load_arnis_terrain_bundle");
+    ensure_active("load_eastern_plain_terrain_fixture");
     if (IEnvironmentModel *model = environment_model()) {
-        const bool loaded = model->load_arnis_terrain_bundle(bundle_root);
+        const bool loaded = environment::load_eastern_plain_terrain_fixture(*model, fixture_root);
         if (loaded) {
             world_state_mutated_ = true;
         }
@@ -467,11 +468,11 @@ bool SimulationKernel::load_arnis_terrain_bundle(const std::string &bundle_root)
     return false;
 }
 
-bool SimulationKernel::load_arnis_field_overlay(const std::string &overlay_path) {
+bool SimulationKernel::load_eastern_plain_field_overlay(const std::string &fixture_root) {
     auto composition_lock = acquire_composition_operation();
-    ensure_active("load_arnis_field_overlay");
+    ensure_active("load_eastern_plain_field_overlay");
     if (IEnvironmentModel *model = environment_model()) {
-        const bool loaded = model->load_arnis_field_overlay(overlay_path);
+        const bool loaded = environment::load_eastern_plain_field_overlay(*model, fixture_root);
         if (loaded) {
             world_state_mutated_ = true;
         }

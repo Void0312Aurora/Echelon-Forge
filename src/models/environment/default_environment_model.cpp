@@ -1,13 +1,18 @@
 #include "core/interfaces/environment_model.h"
+#include "models/environment/default_environment_resources.h"
 #include "models/environment/default_environment_snapshot.h"
+#include "models/environment/eastern_plain_fixture_data.h"
 #include "echelon_forge/kernel/file_bytes.h"
+#include "echelon_forge/kernel/hash.h"
 
+#ifdef EF_ENVIRONMENT_TESTING
+#include "models/environment/testing/default_environment_test_access.h"
+#endif
+
+#include <bit>
 #include <cmath>
-#include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <vector>
-#include <iostream>
 #include <algorithm>
 #include <cctype>
 #include <limits>
@@ -42,11 +47,10 @@ struct Zone {
     int z_order;           // Higher = Top (Overlays others)
 };
 
-struct ArnisFeatureGeometry {
-    std::vector<std::pair<double, double>> points;
-    double width_m = 0.0;
-    bool polygon = false;
-};
+using environment::TerrainFeatureGeometry;
+using environment::TerrainGridGeometry;
+using environment::TerrainRasterData;
+namespace frozen = environment::eastern_plain;
 
 struct RasterGrid {
     Vec3 origin;       // Bottom-Left Corner (Min X, Min Y)
@@ -59,12 +63,13 @@ struct RasterGrid {
         data; // Row-major (y * width + x) (Or standard image layout)
     std::vector<double> elevation;
     std::vector<std::uint8_t> landcover;
-    std::vector<ArnisFeatureGeometry> river_features;
-    std::vector<ArnisFeatureGeometry> bridge_features;
-    std::vector<ArnisFeatureGeometry> tree_line_features;
-    std::vector<ArnisFeatureGeometry> settlement_features;
+    std::vector<TerrainFeatureGeometry> river_features;
+    std::vector<TerrainFeatureGeometry> bridge_features;
+    std::vector<TerrainFeatureGeometry> tree_line_features;
+    std::vector<TerrainFeatureGeometry> settlement_features;
     bool field_overlay_loaded = false;
-    bool arnis_metric_bundle = false;
+    bool metric_source_raster = false;
+    bool eastern_plain_fixture = false;
     std::string horizontal_frame;
     std::string vertical_datum;
     std::string elevation_source;
@@ -101,7 +106,7 @@ struct RasterGrid {
         return inside;
     }
 
-    static bool contains(const ArnisFeatureGeometry &feature, double x, double y) {
+    static bool contains(const TerrainFeatureGeometry &feature, double x, double y) {
         if (feature.polygon && point_in_polygon(x, y, feature.points)) return true;
         const double radius = std::max(0.0, feature.width_m * 0.5);
         const double threshold = radius * radius;
@@ -262,11 +267,6 @@ std::optional<IEnvironmentModel::TerrainSurfaceClass> terrain_surface_class(std:
     }
 }
 
-std::string optional_metadata_string(const Json &object, const char *key) {
-    const auto it = object.find(key);
-    return it == object.end() || it->is_null() ? std::string{} : it->get<std::string>();
-}
-
 bool json_finite_pair(const Json &value, double &first, double &second) {
     if (!value.is_array() || value.size() != 2 || !value[0].is_number() || !value[1].is_number()) {
         return false;
@@ -276,45 +276,69 @@ bool json_finite_pair(const Json &value, double &first, double &second) {
     return std::isfinite(first) && std::isfinite(second);
 }
 
-bool read_feature_geometries(const std::filesystem::path &path, bool bridges,
-                             std::vector<ArnisFeatureGeometry> &out) {
-    std::ifstream file(path);
-    if (!file) return false;
-    Json root;
-    file >> root;
-    if (root.value("schema", "") != "arnis_cmo_features" ||
-        root.value("coordinate_frame", "") != "local_enu_m") {
+// Hash and interpret the same owned read; descriptor/vector originals are
+// identity evidence only and never select runtime metadata or payload paths.
+bool read_fixed_file(const std::filesystem::path &root, const frozen::FilePin &pin,
+                     std::vector<std::uint8_t> &bytes) {
+    std::error_code error;
+    const auto path = std::filesystem::canonical(root / pin.relative_path, error);
+    if (error || !echelon_forge::kernel::is_resolved_resource_child(root, path) ||
+        !echelon_forge::kernel::read_size_checked_file_bytes(path, pin.byte_length, bytes)) {
         return false;
     }
-    const auto &features = root.at("features");
-    if (!features.is_array()) return false;
-    for (const auto &feature : features) {
-        if (!feature.is_object()) return false;
-        const auto &attributes = feature.at("attributes");
-        const bool is_bridge = attributes.value("bridge", false);
-        if (bridges != is_bridge) continue;
-        const auto &geometry = feature.at("geometry");
-        const std::string geometry_type = geometry.value("type", "");
-        if (geometry_type != "LineString" && geometry_type != "Polygon") return false;
-        const auto &raw_coordinates = geometry.at("coordinates");
-        const auto &coordinates =
-            geometry_type == "LineString" ? raw_coordinates : raw_coordinates.at(0);
-        if (!coordinates.is_array() || coordinates.size() < 2) return false;
-        ArnisFeatureGeometry parsed;
-        parsed.polygon = geometry_type == "Polygon";
-        parsed.width_m = attributes.value("width_m", 0.0);
-        if (!std::isfinite(parsed.width_m) || parsed.width_m < 0.0) return false;
-        for (const auto &point : coordinates) {
-            double x = 0.0;
-            double y = 0.0;
-            if (!json_finite_pair(point, x, y)) return false;
-            parsed.points.emplace_back(x, y);
+    return echelon_forge::kernel::sha256_hex(
+               {reinterpret_cast<const char *>(bytes.data()), bytes.size()}) == pin.sha256;
+}
+
+bool fixed_fixture_root(const std::filesystem::path &selected, std::filesystem::path &root) {
+    std::error_code error;
+    root = std::filesystem::canonical(selected, error);
+    return !error && std::filesystem::is_directory(root, error) && !error;
+}
+
+std::vector<float> decode_elevation_f32le(const std::vector<std::uint8_t> &bytes) {
+    static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+    std::vector<float> values(bytes.size() / 4);
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const std::size_t offset = i * 4;
+        const auto bits = static_cast<std::uint32_t>(bytes[offset]) |
+                          (static_cast<std::uint32_t>(bytes[offset + 1]) << 8) |
+                          (static_cast<std::uint32_t>(bytes[offset + 2]) << 16) |
+                          (static_cast<std::uint32_t>(bytes[offset + 3]) << 24);
+        values[i] = std::bit_cast<float>(bits);
+    }
+    return values;
+}
+
+bool valid_grid(const TerrainGridGeometry &grid, std::size_t &cells) {
+    if (grid.rows <= 0 || grid.columns <= 0 || grid.rows > std::numeric_limits<int>::max() ||
+        grid.columns > std::numeric_limits<int>::max() || !std::isfinite(grid.origin_x_m) ||
+        !std::isfinite(grid.origin_y_m) || !std::isfinite(grid.step_x_m) ||
+        !std::isfinite(grid.step_y_m) || grid.step_x_m == 0.0 || grid.step_y_m == 0.0) {
+        return false;
+    }
+    const auto rows = static_cast<std::size_t>(grid.rows);
+    const auto columns = static_cast<std::size_t>(grid.columns);
+    if (rows > std::numeric_limits<std::size_t>::max() / columns) return false;
+    cells = rows * columns;
+    if (cells > std::numeric_limits<std::size_t>::max() / sizeof(double)) return false;
+    return std::isfinite(grid.origin_x_m + static_cast<double>(grid.columns - 1) * grid.step_x_m) &&
+           std::isfinite(grid.origin_y_m + static_cast<double>(grid.rows - 1) * grid.step_y_m);
+}
+
+bool validate_features(std::vector<TerrainFeatureGeometry> &features) {
+    for (auto &feature : features) {
+        if (!std::isfinite(feature.width_m) || feature.width_m < 0.0 ||
+            feature.points.size() < (feature.polygon ? 3U : 2U) ||
+            (!feature.polygon && feature.width_m == 0.0)) {
+            return false;
         }
-        if (parsed.polygon && parsed.points.front() != parsed.points.back()) {
-            parsed.points.push_back(parsed.points.front());
+        for (const auto &[x, y] : feature.points) {
+            if (!std::isfinite(x) || !std::isfinite(y)) return false;
         }
-        if (!parsed.polygon && parsed.width_m <= 0.0) return false;
-        out.push_back(std::move(parsed));
+        if (feature.polygon && feature.points.front() != feature.points.back()) {
+            feature.points.push_back(feature.points.front());
+        }
     }
     return true;
 }
@@ -329,17 +353,10 @@ bool field_overlay_evidence_is_held(const Json &evidence) {
     return true;
 }
 
-bool read_field_overlay(const std::filesystem::path &path, const RasterGrid &base,
-                        std::vector<ArnisFeatureGeometry> &tree_lines,
-                        std::vector<ArnisFeatureGeometry> &settlements) {
-    std::ifstream file(path);
-    if (!file) return false;
-    Json root;
-    try {
-        file >> root;
-    } catch (const std::exception &) {
-        return false;
-    }
+bool decode_field_overlay(const std::vector<std::uint8_t> &bytes, const RasterGrid &base,
+                          std::vector<TerrainFeatureGeometry> &tree_lines,
+                          std::vector<TerrainFeatureGeometry> &settlements) {
+    const Json root = Json::parse(bytes.begin(), bytes.end());
     if (root.value("contract_version", "") != "field_overlay.v1" ||
         !field_overlay_evidence_is_held(root.value("evidence", Json{}))) {
         return false;
@@ -375,7 +392,7 @@ bool read_field_overlay(const std::filesystem::path &path, const RasterGrid &bas
         const auto &geometry = entry.value("geometry", Json{});
         if (!geometry.is_object()) return false;
         const std::string geometry_type = geometry.value("geometry_type", "");
-        ArnisFeatureGeometry parsed;
+        TerrainFeatureGeometry parsed;
         parsed.polygon = geometry_type == "polygon";
         if (geometry_type == "point") {
             std::pair<double, double> point;
@@ -404,7 +421,7 @@ bool read_field_overlay(const std::filesystem::path &path, const RasterGrid &bas
     return !tree_lines.empty() || !settlements.empty();
 }
 
-double distance_squared_to_field_feature(const ArnisFeatureGeometry &feature, double x, double y,
+double distance_squared_to_field_feature(const TerrainFeatureGeometry &feature, double x, double y,
                                          bool &inside, double &nearest_x, double &nearest_y) {
     inside = false;
     if (feature.points.empty()) return std::numeric_limits<double>::infinity();
@@ -490,6 +507,62 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     geodesy::GeodeticAnchor geodetic_anchor_ = geodesy::kDefaultGeodeticAnchor;
     bool flat_terrain_ = false;
 
+#ifdef EF_ENVIRONMENT_TESTING
+    friend class environment::DefaultEnvironmentTestAccess;
+#endif
+
+    bool replace_raster(TerrainRasterData data, bool eastern_plain_fixture = false) {
+        const auto &grid = data.elevation_grid;
+        const auto &landcover_grid = data.landcover_grid;
+        std::size_t cells = 0;
+        std::size_t landcover_cells = 0;
+        if (!valid_grid(grid, cells) || !valid_grid(landcover_grid, landcover_cells) ||
+            grid.rows != landcover_grid.rows || grid.columns != landcover_grid.columns ||
+            std::abs(grid.origin_x_m - landcover_grid.origin_x_m) > 1.0e-6 ||
+            std::abs(grid.origin_y_m - landcover_grid.origin_y_m) > 1.0e-6 ||
+            std::abs(grid.step_x_m - landcover_grid.step_x_m) > 1.0e-9 ||
+            std::abs(grid.step_y_m - landcover_grid.step_y_m) > 1.0e-9 ||
+            data.elevation.size() != cells || data.landcover.size() != landcover_cells) {
+            return false;
+        }
+        try {
+            if (!validate_features(data.rivers) || !validate_features(data.bridges)) return false;
+            RasterGrid candidate;
+            candidate.origin = {grid.origin_x_m, grid.origin_y_m, 0.0};
+            candidate.resolution = std::abs(grid.step_x_m);
+            candidate.step_x = grid.step_x_m;
+            candidate.step_y = grid.step_y_m;
+            candidate.width = static_cast<int>(grid.columns);
+            candidate.height = static_cast<int>(grid.rows);
+            candidate.metric_source_raster = true;
+            candidate.eastern_plain_fixture = eastern_plain_fixture;
+            candidate.horizontal_frame = std::move(data.horizontal_frame);
+            candidate.vertical_datum = std::move(data.vertical_datum);
+            candidate.elevation_source = std::move(data.elevation_source);
+            candidate.surface_source = std::move(data.surface_source);
+            candidate.tile_id = std::move(data.tile_id);
+            candidate.river_features = std::move(data.rivers);
+            candidate.bridge_features = std::move(data.bridges);
+            candidate.landcover = std::move(data.landcover);
+            candidate.elevation.resize(cells);
+            candidate.data.resize(cells);
+            for (std::size_t i = 0; i < cells; ++i) {
+                if (!std::isfinite(data.elevation[i])) return false;
+                candidate.elevation[i] = static_cast<double>(data.elevation[i]);
+                candidate.data[i] = surface_for_landcover(candidate.landcover[i]);
+            }
+            // A complete new raster also clears its predecessor's companion overlay.
+            // No member of the active raster changes on any failed candidate.
+            raster_layer_ = std::move(candidate);
+            flat_terrain_ = false;
+            return true;
+        } catch (const std::bad_alloc &) {
+            return false;
+        } catch (const std::length_error &) {
+            return false;
+        }
+    }
+
   public:
     DefaultEnvironmentModel() {
         // Initialize with default weather
@@ -555,7 +628,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             return 0.0;
         }
         double raster_elevation = 0.0;
-        if (raster_layer_.arnis_metric_bundle &&
+        if (raster_layer_.metric_source_raster &&
             raster_layer_.get_elevation(x, y, raster_elevation)) {
             return raster_elevation;
         }
@@ -567,7 +640,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     double get_ground_slope_deg(double x, double y) override {
         // The procedural and `flat` surfaces are defined everywhere, so the
         // interface's central difference never leaves them.
-        if (!raster_layer_.arnis_metric_bundle || flat_terrain_) {
+        if (!raster_layer_.metric_source_raster || flat_terrain_) {
             return IEnvironmentModel::get_ground_slope_deg(x, y);
         }
         // Over the measured raster, elevation beyond the edge is the
@@ -644,7 +717,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
         // This candidate implements the loaded raw Arnis raster only. Zones,
         // bridge interpretation and synthetic scalar profiles keep their old API.
-        if (!raster_layer_.arnis_metric_bundle || flat_terrain_) return observation;
+        if (!raster_layer_.metric_source_raster || flat_terrain_) return observation;
 
         observation.source = TerrainPointSource::ArnisMetricRaster;
         observation.horizontal_frame = raster_layer_.horizontal_frame;
@@ -742,7 +815,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
 
         // 2. Check Raster Base Layer (Grid)
-        if (raster_layer_.arnis_metric_bundle) {
+        if (raster_layer_.metric_source_raster) {
             std::uint8_t landcover = 0;
             if (raster_layer_.get_landcover(x, y, landcover)) {
                 // Vector semantics take precedence over the source landcover:
@@ -824,7 +897,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         observation.configured = raster_layer_.field_overlay_loaded;
         if (!observation.configured) return observation;
 
-        auto inspect = [x, y](const std::vector<ArnisFeatureGeometry> &features, double &distance,
+        auto inspect = [x, y](const std::vector<TerrainFeatureGeometry> &features, double &distance,
                               double &bearing, bool &inside) {
             double best = std::numeric_limits<double>::infinity();
             double best_x = x;
@@ -869,7 +942,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                                                                   double to_x,
                                                                   double to_y) override {
         GroundTransitionObservation observation;
-        observation.configured = raster_layer_.arnis_metric_bundle;
+        observation.configured = raster_layer_.metric_source_raster;
         observation.distance_m = std::hypot(to_x - from_x, to_y - from_y);
         const std::size_t sample_count = std::max<std::size_t>(
             1, static_cast<std::size_t>(std::ceil(observation.distance_m / 5.0)));
@@ -880,7 +953,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             const double y = from_y + (to_y - from_y) * fraction;
             const auto terrain = get_terrain_at(x, y);
             endpoint_surface = terrain.type;
-            if (raster_layer_.arnis_metric_bundle && raster_layer_.bridge_at(x, y)) {
+            if (raster_layer_.metric_source_raster && raster_layer_.bridge_at(x, y)) {
                 observation.bridge_admitted = true;
             }
             if (terrain.type == SurfaceType::Water) {
@@ -906,7 +979,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         // Only the measured raster is an elevation authority. The procedural
         // hill and the `flat` profile are synthetic surfaces, so a sight line
         // over them is unknown rather than visible.
-        if (!raster_layer_.arnis_metric_bundle || flat_terrain_) {
+        if (!raster_layer_.metric_source_raster || flat_terrain_) {
             return observation;
         }
         observation.elevation_source = TerrainElevationSource::ArnisMetricRaster;
@@ -1012,186 +1085,78 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         wind_shear_mps_per_km_ = shear_mps_per_km;
     }
 
-    bool load_arnis_terrain_bundle(const std::string &bundle_root) override {
-        namespace fs = std::filesystem;
+    bool load_eastern_plain_terrain_fixture(const std::filesystem::path &fixture_root) {
         try {
-            const fs::path root = fs::weakly_canonical(fs::path(bundle_root));
-            const fs::path bundle_path = root / "bundle.json";
-            std::ifstream bundle_file(bundle_path);
-            if (!bundle_file) return false;
-
-            Json bundle;
-            bundle_file >> bundle;
-            if (bundle.value("contract_version", "") != "arnis_cmo_bundle.v1" ||
-                !bundle.value("no_held_capability_release", false)) {
-                return false;
+            std::filesystem::path root;
+            if (!fixed_fixture_root(fixture_root, root)) return false;
+            std::vector<std::uint8_t> evidence;
+            for (const auto &pin : frozen::kTerrainEvidenceFiles) {
+                if (!read_fixed_file(root, pin, evidence)) return false;
             }
-
-            const Json *elevation_artifact = nullptr;
-            const Json *landcover_artifact = nullptr;
-            const Json *hydrology_artifact = nullptr;
-            const Json *road_artifact = nullptr;
-            const auto &artifacts = bundle.at("artifacts");
-            if (!artifacts.is_array()) return false;
-            for (const auto &artifact : artifacts) {
-                if (!artifact.is_object()) continue;
-                const std::string kind = artifact.value("kind", "");
-                if (kind == "elevation_raster") elevation_artifact = &artifact;
-                if (kind == "landcover_raster") landcover_artifact = &artifact;
-                if (kind == "vector_features" &&
-                    artifact.value("feature_class", "") == "hydrology") {
-                    hydrology_artifact = &artifact;
-                }
-                if (kind == "vector_features" && artifact.value("feature_class", "") == "road") {
-                    road_artifact = &artifact;
-                }
-            }
-            if (elevation_artifact == nullptr || landcover_artifact == nullptr) return false;
-
-            auto read_shape = [](const Json &artifact, int &height, int &width) {
-                const auto &shape = artifact["shape"];
-                if (!shape.is_array() || shape.size() != 2 || !shape[0].is_number_integer() ||
-                    !shape[1].is_number_integer()) {
-                    return false;
-                }
-                height = shape[0].get<int>();
-                width = shape[1].get<int>();
-                return height > 0 && width > 0;
-            };
-
-            int elevation_height = 0;
-            int elevation_width = 0;
-            int landcover_height = 0;
-            int landcover_width = 0;
-            if (!read_shape(*elevation_artifact, elevation_height, elevation_width) ||
-                !read_shape(*landcover_artifact, landcover_height, landcover_width) ||
-                elevation_height != landcover_height || elevation_width != landcover_width) {
-                return false;
-            }
-
-            const Json &elevation_metadata = elevation_artifact->at("metadata");
-            const Json &landcover_metadata = landcover_artifact->at("metadata");
-            double origin_x = 0.0;
-            double origin_y = 0.0;
-            double step_x = 0.0;
-            double step_y = 0.0;
-            double landcover_origin_x = 0.0;
-            double landcover_origin_y = 0.0;
-            double landcover_step_x = 0.0;
-            double landcover_step_y = 0.0;
-            if (!json_finite_pair(elevation_metadata.at("origin_xy_m"), origin_x, origin_y) ||
-                !json_finite_pair(elevation_metadata.at("step_xy_m"), step_x, step_y) ||
-                !json_finite_pair(landcover_metadata.at("origin_xy_m"), landcover_origin_x,
-                                  landcover_origin_y) ||
-                !json_finite_pair(landcover_metadata.at("step_xy_m"), landcover_step_x,
-                                  landcover_step_y) ||
-                std::abs(step_x - landcover_step_x) > 1.0e-9 ||
-                std::abs(step_y - landcover_step_y) > 1.0e-9 ||
-                std::abs(origin_x - landcover_origin_x) > 1.0e-6 ||
-                std::abs(origin_y - landcover_origin_y) > 1.0e-6 || step_x == 0.0 ||
-                step_y == 0.0) {
-                return false;
-            }
-
-            auto resolve_child = [&root](const Json &artifact) -> fs::path {
-                const std::string relative = artifact.value("path", "");
-                if (relative.empty()) return {};
-                const fs::path candidate = fs::weakly_canonical(root / fs::path(relative));
-                if (!echelon_forge::kernel::is_resolved_resource_child(root, candidate)) {
-                    return {};
-                }
-                return candidate;
-            };
-
-            const fs::path elevation_path = resolve_child(*elevation_artifact);
-            const fs::path landcover_path = resolve_child(*landcover_artifact);
-            if (elevation_path.empty() || landcover_path.empty()) return false;
-
-            std::vector<ArnisFeatureGeometry> river_features;
-            std::vector<ArnisFeatureGeometry> bridge_features;
-            if (hydrology_artifact != nullptr) {
-                const fs::path hydrology_path = resolve_child(*hydrology_artifact);
-                if (hydrology_path.empty() ||
-                    !read_feature_geometries(hydrology_path, false, river_features)) {
-                    return false;
-                }
-            }
-            if (road_artifact != nullptr) {
-                const fs::path road_path = resolve_child(*road_artifact);
-                if (road_path.empty() ||
-                    !read_feature_geometries(road_path, true, bridge_features)) {
-                    return false;
-                }
-            }
-
-            const std::size_t cell_count = static_cast<std::size_t>(elevation_height) *
-                                           static_cast<std::size_t>(elevation_width);
-            const std::size_t elevation_bytes = cell_count * sizeof(float);
-            const std::size_t landcover_bytes = cell_count * sizeof(std::uint8_t);
-            if (elevation_artifact->value("byte_length", 0u) != elevation_bytes ||
-                landcover_artifact->value("byte_length", 0u) != landcover_bytes) {
-                return false;
-            }
-
             std::vector<std::uint8_t> elevation_raw;
-            std::vector<std::uint8_t> landcover_raw;
-            if (!echelon_forge::kernel::read_size_checked_file_bytes(elevation_path, elevation_bytes, elevation_raw) ||
-                !echelon_forge::kernel::read_size_checked_file_bytes(landcover_path, landcover_bytes, landcover_raw)) {
+            TerrainRasterData data;
+            if (!read_fixed_file(root, frozen::kExpectedRastersElevationF32Le, elevation_raw) ||
+                !read_fixed_file(root, frozen::kExpectedRastersLandcoverU8, data.landcover)) {
                 return false;
             }
-
-            RasterGrid candidate;
-            candidate.origin = {origin_x, origin_y, 0.0};
-            candidate.resolution = std::abs(step_x);
-            candidate.step_x = step_x;
-            candidate.step_y = step_y;
-            candidate.width = elevation_width;
-            candidate.height = elevation_height;
-            candidate.arnis_metric_bundle = true;
-            candidate.horizontal_frame = optional_metadata_string(bundle, "coordinate_frame");
-            candidate.vertical_datum =
-                optional_metadata_string(elevation_metadata, "vertical_datum");
-            candidate.elevation_source =
-                optional_metadata_string(elevation_metadata, "source_provider");
-            candidate.surface_source =
-                optional_metadata_string(landcover_metadata, "classification_scheme");
-            const auto tile_scheme = bundle.find("tile_scheme");
-            if (tile_scheme != bundle.end() && !tile_scheme->is_null()) {
-                candidate.tile_id = optional_metadata_string(*tile_scheme, "tile_id");
+            data.elevation_grid = {frozen::kShape[0],     frozen::kShape[1],
+                                   frozen::kOriginXYM[0], frozen::kOriginXYM[1],
+                                   frozen::kStepXYM[0],   frozen::kStepXYM[1]};
+            data.landcover_grid = data.elevation_grid;
+            data.elevation = decode_elevation_f32le(elevation_raw);
+            data.horizontal_frame = frozen::kHorizontalFrame;
+            data.vertical_datum = frozen::kVerticalDatum;
+            data.elevation_source = frozen::kElevationSource;
+            data.surface_source = frozen::kSurfaceSource;
+            data.tile_id = frozen::kTileId;
+            const auto geometry = [](const frozen::Feature &feature) {
+                return TerrainFeatureGeometry{{feature.points.begin(), feature.points.end()},
+                                              feature.width_m,
+                                              feature.polygon};
+            };
+            for (const auto &feature : frozen::kHydrologyFeatures) {
+                data.rivers.push_back(geometry(feature));
             }
-            candidate.river_features = std::move(river_features);
-            candidate.bridge_features = std::move(bridge_features);
-            candidate.elevation.resize(cell_count);
-            candidate.landcover = std::move(landcover_raw);
-            candidate.data.resize(cell_count);
-            for (std::size_t index = 0; index < cell_count; ++index) {
-                float value = 0.0F;
-                std::memcpy(&value, elevation_raw.data() + index * sizeof(float), sizeof(float));
-                if (!std::isfinite(value)) return false;
-                candidate.elevation[index] = static_cast<double>(value);
-                candidate.data[index] = surface_for_landcover(candidate.landcover[index]);
+            for (const auto &feature : frozen::kRoadFeatures) {
+                const bool bridge =
+                    std::any_of(feature.attributes.begin(), feature.attributes.end(),
+                                [](const auto &attribute) {
+                                    const auto *value = std::get_if<bool>(&attribute.value);
+                                    return attribute.name == "bridge" && value != nullptr && *value;
+                                });
+                if (bridge) data.bridges.push_back(geometry(feature));
             }
-
-            raster_layer_ = std::move(candidate);
-            flat_terrain_ = false;
-            return true;
-        } catch (const std::exception &) {
+            return replace_raster(std::move(data), true);
+        } catch (const std::bad_alloc &) {
+            return false;
+        } catch (const std::length_error &) {
             return false;
         }
     }
 
-    bool load_arnis_field_overlay(const std::string &overlay_path) override {
-        if (!raster_layer_.arnis_metric_bundle) return false;
-        std::vector<ArnisFeatureGeometry> tree_lines;
-        std::vector<ArnisFeatureGeometry> settlements;
-        if (!read_field_overlay(std::filesystem::path(overlay_path), raster_layer_, tree_lines,
-                                settlements)) {
+    bool load_eastern_plain_field_overlay(const std::filesystem::path &fixture_root) {
+        if (!raster_layer_.eastern_plain_fixture) return false;
+        try {
+            std::filesystem::path root;
+            std::vector<std::uint8_t> bytes;
+            std::vector<TerrainFeatureGeometry> tree_lines;
+            std::vector<TerrainFeatureGeometry> settlements;
+            if (!fixed_fixture_root(fixture_root, root) ||
+                !read_fixed_file(root, frozen::kFieldOverlayJson, bytes) ||
+                !decode_field_overlay(bytes, raster_layer_, tree_lines, settlements)) {
+                return false;
+            }
+            raster_layer_.tree_line_features = std::move(tree_lines);
+            raster_layer_.settlement_features = std::move(settlements);
+            raster_layer_.field_overlay_loaded = true;
+            return true;
+        } catch (const Json::exception &) {
+            return false;
+        } catch (const std::bad_alloc &) {
+            return false;
+        } catch (const std::length_error &) {
             return false;
         }
-        raster_layer_.tree_line_features = std::move(tree_lines);
-        raster_layer_.settlement_features = std::move(settlements);
-        raster_layer_.field_overlay_loaded = true;
-        return true;
     }
 
     void set_terrain_type(const std::string &terrain_type) override {
@@ -1243,7 +1208,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         // The settings codec does not carry loaded raster/overlay bytes or a
         // content identity with which a fresh child could reload them. Reject
         // a partial export instead of silently changing the child's terrain.
-        if (out == nullptr || raster_layer_.arnis_metric_bundle ||
+        if (out == nullptr || raster_layer_.metric_source_raster ||
             raster_layer_.field_overlay_loaded) {
             return false;
         }
@@ -1360,3 +1325,23 @@ bool extract_default_environment_snapshot(IEnvironmentModel *env, DefaultEnviron
     auto *model = dynamic_cast<DefaultEnvironmentModel *>(env);
     return model != nullptr && model->snapshot_to(out);
 }
+
+bool environment::load_eastern_plain_terrain_fixture(IEnvironmentModel &env,
+                                                     const std::filesystem::path &fixture_root) {
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    return model != nullptr && model->load_eastern_plain_terrain_fixture(fixture_root);
+}
+
+bool environment::load_eastern_plain_field_overlay(IEnvironmentModel &env,
+                                                   const std::filesystem::path &fixture_root) {
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    return model != nullptr && model->load_eastern_plain_field_overlay(fixture_root);
+}
+
+#ifdef EF_ENVIRONMENT_TESTING
+bool environment::DefaultEnvironmentTestAccess::replace_raster(IEnvironmentModel &env,
+                                                               TerrainRasterData data) {
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    return model != nullptr && model->replace_raster(std::move(data));
+}
+#endif

@@ -3,132 +3,131 @@
 from __future__ import annotations
 
 import hashlib
-import json
+import shutil
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from python.composition.byte_facts import raw_file_facts
 from tests.scenario import frozen_arnis_fixture_evidence as frozen_evidence
-from tests.scenario.frozen_arnis_import_evidence import import_arnis_environment_bundle
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FROZEN_CHECKSUM_ENVELOPE_SHA256,
+    FROZEN_FILE_PINS,
     FrozenFixtureVerificationError,
     verify_checksum_manifest,
-    verify_frozen_descriptor,
+    verify_frozen_population,
     verify_pinned_file,
-    verify_retained_bundle,
 )
 
 
 _ROOT = Path(__file__).parent / "fixtures" / "environment_substrate" / "arnis_bundle_v1"
 @pytest.mark.parametrize("name", list(FROZEN_CHECKSUM_ENVELOPE_SHA256))
 def test_frozen_checksum_envelope_and_source_pin(name: str) -> None:
-    fixture = _ROOT / name
-    bundle = fixture / "expected"
+    evidence = verify_frozen_population(name)
+    bundle = evidence.root / "expected"
     assert len(verify_checksum_manifest(bundle, manifest_sha256=FROZEN_CHECKSUM_ENVELOPE_SHA256[name])) == 7
-    request = json.loads((fixture / "request.json").read_text(encoding="utf-8"))
-    source = request["source_input"]
-    verify_pinned_file(fixture, source["path"], source["sha256"], source["byte_length"])
+    source = evidence.json("request.json")["source_input"]
+    assert (source["sha256"], source["byte_length"]) == FROZEN_FILE_PINS[name][source["path"]]
 
 
-def test_verify_bundle_reports_retained_continuous_identity() -> None:
-    fixture = _ROOT / "chicago_river_phase1"
-    bundle = fixture / "expected"
-    result = import_arnis_environment_bundle(bundle)
-    verification = verify_retained_bundle(
-        bundle, result, request_path=fixture / "request.json",
-        manifest_sha256=FROZEN_CHECKSUM_ENVELOPE_SHA256[fixture.name],
-    )
-    assert verification["valid"] is True
-    assert verification["object_count"] == 511
-    assert verification["bundle_digest_sha256"] == (
-        "524064a993f83bd1c25c6b5b039ba2ee5c11fd5fae3a9a3cb9a8d617a609571d"
-    )
+@pytest.mark.parametrize("name", tuple(FROZEN_FILE_PINS))
+def test_named_population_checks_all_31_original_files_and_relocated_exact_copies(tmp_path, name):
+    original = verify_frozen_population(name)
+    target = tmp_path / "neutral-relocation"
+    shutil.copytree(original.root, target)
+    relocated = verify_frozen_population(name, fixture_root=target)
+    assert len(FROZEN_FILE_PINS[name]) == (13 if name == "chicago_river_phase1" else 18)
+    assert sum(len(files) for files in FROZEN_FILE_PINS.values()) == 31
+    assert {key: item.data for key, item in original.snapshots.items()} == {
+        key: item.data for key, item in relocated.snapshots.items()
+    }
+    with pytest.raises(FrozenFixtureVerificationError, match="unknown frozen population"):
+        verify_frozen_population("arbitrary", fixture_root=target)
+    with pytest.raises(KeyError):
+        relocated.json("not-selected.json")
 
 
 @pytest.fixture
-def retained_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Exercise the envelope/descriptor join with neutral synthetic payloads."""
-    descriptor = tmp_path / "bundle.json"
-    payload = tmp_path / "document.bin"
-    request = tmp_path / "request.json"
-    generator = {
-        "id": "document-source",
-        "exporter_patch_id": "0001-cmo-continuous-bundle-export-v1",
-        "exporter_patch_sha256": "26536836d46aa7bc3e03da3449b4c52391f096527ab58f365d5dd4b96b9052ee",
-    }
-    descriptor_bytes = json.dumps({
-        "lineage": {"contract": "arnis_continuous_metric.v1"},
-        "generator": generator,
-    }).encode("utf-8")
-    descriptor.write_bytes(descriptor_bytes)
-    payload_bytes = b"example\r\n\x00" * 120000
-    payload.write_bytes(payload_bytes)
-    descriptor_digest = hashlib.sha256(descriptor_bytes).hexdigest()
-    payload_digest = hashlib.sha256(payload_bytes).hexdigest()
-    envelope = f"{descriptor_digest}  {descriptor.name}\n{payload_digest}  {payload.name}\n".encode("utf-8")
-    (tmp_path / "checksums.sha256").write_bytes(envelope)
-    request.write_text(json.dumps({"generator": {"id": generator["id"]}}), encoding="utf-8")
-    monkeypatch.setattr(frozen_evidence, "_FROZEN_ENVELOPE_MEMBERS", {descriptor.name, payload.name})
-    result = SimpleNamespace(
-        valid=True,
-        bundle_digest_sha256=descriptor_digest,
-        manifest=SimpleNamespace(objects=[], manifest_id="sample"),
-    )
-    return descriptor, payload, request, result, hashlib.sha256(envelope).hexdigest()
+def chicago_copy(tmp_path):
+    root = tmp_path / "frozen"
+    shutil.copytree(_ROOT / "chicago_river_phase1", root)
+    return root
 
 
-def test_retained_descriptor_uses_verified_bytes_after_path_change(
-    retained_document, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    descriptor, payload, request, result, pin = retained_document
+def test_named_population_consumes_same_descriptor_snapshot_after_path_change(chicago_copy, monkeypatch):
+    descriptor = chicago_copy / "expected/bundle.json"
+    original_bytes = descriptor.read_bytes()
+    read = frozen_evidence.read_raw_file_snapshot
+    reads = []
 
-    def mutate_after_payload_hash(path: Path) -> tuple[str, int]:
-        # The JSON descriptor alone is retained; ordinary payloads are streamed.
-        assert path == payload.resolve()
-        facts = raw_file_facts(path)
-        descriptor.write_bytes(b'{"changed": true}')
-        return facts
+    def replace_after_read(path):
+        snapshot = read(path)
+        if path == descriptor.resolve():
+            reads.append(path)
+            descriptor.write_bytes(b'{"replacement": true}')
+        return snapshot
 
-    monkeypatch.setattr(frozen_evidence, "raw_file_facts", mutate_after_payload_hash)
-    verification = verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
-    assert verification["valid"] is True
-    assert verification["bundle_digest_sha256"] == result.bundle_digest_sha256
-    assert descriptor.read_bytes() == b'{"changed": true}'
-
-
-def test_retained_descriptor_rejects_unbound_result_digest(retained_document) -> None:
-    descriptor, _, request, result, pin = retained_document
-    # The request itself has no digest assertion; the envelope must independently
-    # require the reported result to bind the same checked descriptor.
-    result.bundle_digest_sha256 = "0" * 64
-    with pytest.raises(FrozenFixtureVerificationError, match="result digest differs"):
-        verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
+    monkeypatch.setattr(frozen_evidence, "read_raw_file_snapshot", replace_after_read)
+    evidence = verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
+    assert reads == [descriptor.resolve()]
+    assert evidence.snapshots["expected/bundle.json"].data == original_bytes
+    assert evidence.json("expected/bundle.json")["generator"]["id"] == "arnis"
+    assert descriptor.read_bytes() == b'{"replacement": true}'
 
 
-def test_pinned_descriptor_handoff_owns_the_authenticated_bytes(retained_document) -> None:
-    descriptor, _, _, result, pin = retained_document
-    expected = descriptor.read_bytes()
-    checksums, snapshot = verify_frozen_descriptor(descriptor.parent, manifest_sha256=pin)
-    descriptor.write_bytes(b'{"replacement": true}')
-    assert snapshot.data == expected
-    assert snapshot.sha256 == checksums[descriptor.name] == result.bundle_digest_sha256
-
-
-def test_retained_descriptor_rejects_tampered_snapshot(retained_document) -> None:
-    descriptor, _, request, result, pin = retained_document
-    descriptor.write_bytes(b"not the pinned descriptor")
+@pytest.mark.parametrize("relative", [
+    "expected/bundle.json", "expected/vectors/roads.cmo.json", "request.json",
+    "expected/rasters/elevation.f32le", "expected/checksums.sha256", "input/osm_extract_20260715.json",
+])
+def test_named_population_rejects_changed_original_before_any_json_decode(chicago_copy, relative, monkeypatch):
+    path = chicago_copy / relative
+    data = path.read_bytes()
+    path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    def unexpected_json(*args, **kwargs):
+        pytest.fail("modified originals must fail on bytes before interpretation")
+    monkeypatch.setattr(frozen_evidence.json, "loads", unexpected_json)
     with pytest.raises(FrozenFixtureVerificationError, match="checksum mismatch"):
-        verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
+        verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
 
 
-def test_retained_descriptor_request_checks_still_use_authenticated_metadata(retained_document) -> None:
-    descriptor, _, request, result, pin = retained_document
-    request.write_text('{"generator": {"id": "different-source"}}', encoding="utf-8")
-    with pytest.raises(FrozenFixtureVerificationError, match="generator mismatch for id"):
-        verify_retained_bundle(descriptor.parent, result, request_path=request, manifest_sha256=pin)
+def test_named_population_rejects_self_consistently_resealed_descriptor(chicago_copy):
+    path = chicago_copy / "expected/bundle.json"
+    path.write_bytes(b'{"lineage": {"contract": "arnis_continuous_metric.v1"}}')
+    envelope = chicago_copy / "expected/checksums.sha256"
+    old = FROZEN_FILE_PINS["chicago_river_phase1"]["expected/bundle.json"][0]
+    envelope.write_bytes(envelope.read_bytes().replace(old.encode(), hashlib.sha256(path.read_bytes()).hexdigest().encode()))
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum mismatch"):
+        verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
+
+
+def test_named_population_rejects_missing_original_resource(chicago_copy):
+    path = chicago_copy / "expected/rasters/elevation.f32le"
+    # Verify the exact disposable copy target before moving it.
+    assert path.resolve().is_relative_to(chicago_copy.resolve())
+    assert path.name == "elevation.f32le"
+    path.rename(path.with_suffix(".missing"))
+    with pytest.raises(FileNotFoundError):
+        verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
+
+
+def test_named_population_rejects_truncated_original_resource(chicago_copy):
+    path = chicago_copy / "expected/rasters/elevation.f32le"
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum mismatch"):
+        verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
+
+
+def test_named_population_rejects_external_symlink_even_with_identical_pinned_bytes(chicago_copy):
+    path = chicago_copy / "expected/rasters/elevation.f32le"
+    assert path.resolve().is_relative_to(chicago_copy.resolve())
+    assert path.name == "elevation.f32le"
+    path.rename(path.with_suffix(".backup"))
+    try:
+        path.symlink_to(_ROOT / "chicago_river_phase1/expected/rasters/elevation.f32le", target_is_directory=False)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum path escapes bundle"):
+        verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
 
 
 def test_pinned_file_rejects_changed_input(tmp_path: Path) -> None:

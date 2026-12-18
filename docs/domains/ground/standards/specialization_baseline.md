@@ -51,12 +51,13 @@ The following surfaces are implemented and test-backed:
   system. The system applies surface and slope speed costs and advances a
   horizontal kinematic step; it does not establish route following or a full
   infantry dynamics model.
-- The default environment provider can explicitly load a verified Arnis
-  `arnis_cmo_bundle.v1` continuous elevation/landcover raster pair through
-  `SimulationKernel.load_arnis_terrain_bundle(bundle_root)`; this is an
-  explicit provider load, not automatic runtime setup
+- The default environment provider can explicitly load the exact pinned Eastern
+  continuous elevation/landcover fixture through
+  `SimulationKernel.load_eastern_plain_terrain_fixture(fixture_root)`. Its
+  owner table replaces the old general bundle decoder; a relocated root must
+  retain the original bytes. This is an explicit provider load, not automatic runtime setup
   (`tests/runtime/ground/test_ground_infantry_native_unit.py`).
-- The native provider samples declared Arnis hydrology and bridge road
+- The native provider samples the fixed Eastern hydrology and bridge road
   vectors for bounded point classification: river corridors are water and a
   declared bridge segment overrides them as a hard-packed crossing surface.
   This is bounded local sampling, not a route graph or general passability

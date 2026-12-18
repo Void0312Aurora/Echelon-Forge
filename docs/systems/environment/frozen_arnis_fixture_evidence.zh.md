@@ -10,10 +10,17 @@
 `26536836d46aa7bc3e03da3449b4c52391f096527ab58f365d5dd4b96b9052ee`。
 旧锁和补丁仍可从 Git 历史追溯。
 
-两份保留的七项校验清单、原始输入校验与语义断言由 `tests/scenario/` 与 `tests/tools/`
-下的源码测试承担。保留的 field-overlay 原始字节及仅元数据的断言仍接受独立验证。旧 field-acceptance 命令已退役，原有报告核对及拒绝断言由源码测试承担。正常 Viz 已使用 `examples/viz/assets/scene_geometry/` 下的固定展示快照。历史 Python importer 已停止作为生产 reader 导出及分发，原有独立源码断言保留。Native/Ground 资源 reader 尚待迁移，不代表联合迁移门槛已经完成。
+两份保留的七项校验清单、全部 31 个原始文件 pin 与语义断言由 `tests/scenario/` 与 `tests/tools/`
+下的源码测试承担。保留的 field-overlay 原始字节及仅元数据的断言仍接受独立验证。旧 field-acceptance 命令已退役，原有报告核对及负向断言由源码测试承担。正常 Viz 已使用 `examples/viz/assets/scene_geometry/` 下的固定展示快照。历史 Python importer 已停止作为生产 reader 导出及分发；原通用测试 importer 与合成 bundle writer 同时退役。命名 Chicago/Eastern 证据绑定同一份已校验的原始字节，用固定 grid 和独立 float64 数学保留历史断言，不恢复任意 descriptor 选择资源或格式准入。
 
-旧 tools 侧预览命令、绘图、reader 和几何推导模块已无生产入口；原有合成样例和历史几何断言仅由独立源码测试保留。
+Native Environment 现通过 `load_eastern_plain_terrain_fixture(fixture_root)` 仅准入精确 Eastern
+population，`load_eastern_plain_field_overlay(fixture_root)` 保持独立事务。迁移根目录只选择同一组
+锁定字节，不选择新 bundle。Environment-owned literal table 提供几何、grid 与来源元数据，原始
+raster 的字节 pin 和插值保持。Ground 使用其 literal mirror 与持有的字节快照，预测数学继续独立于
+native。仅测试的编译态 table probe 对照原件检查跨语言一致性。fresh native/runtime/distribution
+资格与独立 K6 验收仍区别于该实现状态。
+
+旧 tools 侧预览命令、绘图、reader 和几何推导模块已无生产入口；受控内存数学样例和历史几何断言仅由独立源码测试保留。
 历史输出契约如下：
 
 - `continuous_field_overlay.png` 与 `continuous_field_metrics.json`；

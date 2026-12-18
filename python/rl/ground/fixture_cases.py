@@ -1,7 +1,7 @@
 """Deterministic acceptance cases derived from the Arnis infantry fixture.
 
-Every case here is computed from the verified bundle manifest, its rasters and
-vector features, the companion metadata overlay, and the retained field
+Every case here is computed from pinned raw rasters, literal owner vectors,
+the companion metadata overlay, and the retained field
 acceptance report. No coordinate is hand-typed. The derivation *predicts*
 where native movement should pass or block, so the native probe can be held
 to an independent expectation; the probe remains the authority whose verdict
@@ -14,7 +14,7 @@ concern:
   native blocked-reason vocabulary, and the case-parameter digest;
 * :mod:`.fixture_geometry` -- planar geometry, the native containment rule,
   and raster-mask morphology;
-* :mod:`.fixture_map` -- :class:`ArnisInfantryFixture`, the read-only bundle
+* :mod:`.fixture_map` -- :class:`ArnisInfantryFixture`, the read-only frozen-fixture
   view and its point/segment prediction;
 * :mod:`.fixture_case_derivers` -- one deriver per case category.
 

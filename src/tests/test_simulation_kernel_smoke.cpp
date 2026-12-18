@@ -73,9 +73,9 @@ struct ReleaseAdmissionFixture {
         const bool ground = kind == ReleaseKind::Ground;
         const bool air = kind == ReleaseKind::AirMissile;
         if (ground) {
-            REQUIRE(kernel.load_arnis_terrain_bundle(
+            REQUIRE(kernel.load_eastern_plain_terrain_fixture(
                 "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
-                "eastern_plain_infantry_phase1/expected"));
+                "eastern_plain_infantry_phase1"));
         }
         const char *unit =
             ground ? "Ground_Infantry_Soldier_MVP" : (air ? "F-16C_Block50" : "Ship");

@@ -16,6 +16,8 @@ from python.rl.ground import (
     GroundInfantryNativeProbe,
     GroundInfantryNativeProbeError,
 )
+from python.rl.ground.fixture_resources import read_fixture_snapshot
+from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -33,15 +35,10 @@ _GROUND_FIXTURE = (
 def _interior_landcover_point(code: int, *, radius: int = 2) -> tuple[float, float]:
     """Return a deterministic world point away from a raster-class edge."""
 
-    bundle_root = _GROUND_FIXTURE / "expected"
-    bundle = json.loads((bundle_root / "bundle.json").read_text(encoding="utf-8"))
-    artifact = next(
-        item for item in bundle["artifacts"] if item["kind"] == "landcover_raster"
-    )
-    shape = tuple(int(value) for value in artifact["shape"])
-    raster = np.memmap(bundle_root / artifact["path"], dtype="u1", mode="r", shape=shape)
-    origin_x, origin_y = artifact["metadata"]["origin_xy_m"]
-    step_x, step_y = artifact["metadata"]["step_xy_m"]
+    snapshot = read_fixture_snapshot(_GROUND_FIXTURE, frozen.RASTER_FILES["landcover"][0])
+    raster = np.frombuffer(snapshot.data, dtype="u1").reshape(frozen.SHAPE)
+    origin_x, origin_y = frozen.ORIGIN_XY_M
+    step_x, step_y = frozen.STEP_XY_M
     for row, column in np.argwhere(raster == code):
         row = int(row)
         column = int(column)
@@ -104,46 +101,43 @@ def test_native_ground_gym_adapter_publishes_finite_observation_bounds() -> None
     )
 
 
+def test_native_ground_gym_bounds_fail_closed_on_missing_fixed_fixture(tmp_path: Path) -> None:
+    probe = GroundInfantryNativeProbe.from_fixture(tmp_path)
+    with pytest.raises(GroundInfantryNativeProbeError, match="fixture bounds unavailable"):
+        GroundInfantryNativeEnv(probe)
+
+
 @pytest.mark.parametrize("height_m", [0.0, 317.25, -42.5, 33554432.0, -33554432.0])
 def test_native_ground_gym_position_height_uses_source_bounds_through_reset_and_step(
-    tmp_path: Path, height_m: float
+    monkeypatch: pytest.MonkeyPatch, height_m: float
 ) -> None:
+    import ef_py
+
+    from python.composition.byte_facts import RawFileSnapshot
+    from python.rl.ground import native_env
+
     # A constant-height source keeps the native slope/movement behavior fixed.
     # The large signed values expose float32 rounding of the existing 1 m margin.
     elevation = np.full((32, 32), height_m, dtype="<f4")
     landcover = np.full(elevation.shape, 40, dtype="u1")
-    elevation.tofile(tmp_path / "elevation.f32le")
-    landcover.tofile(tmp_path / "landcover.u8")
-    metadata = {"origin_xy_m": [0.0, 0.0], "step_xy_m": [1.0, 1.0]}
-    artifacts = [
-        {
-            "kind": "elevation_raster",
-            "path": "elevation.f32le",
-            "dtype": "float32_le",
-            "shape": list(elevation.shape),
-            "byte_length": elevation.nbytes,
-            "metadata": metadata,
-        },
-        {
-            "kind": "landcover_raster",
-            "path": "landcover.u8",
-            "dtype": "uint8",
-            "shape": list(landcover.shape),
-            "byte_length": landcover.nbytes,
-            "metadata": metadata,
-        },
-    ]
-    (tmp_path / "bundle.json").write_text(
-        json.dumps({
-            "contract_version": "arnis_cmo_bundle.v1",
-            "no_held_capability_release": True,
-            "artifacts": artifacts,
-        }),
-        encoding="utf-8",
-    )
-    probe = GroundInfantryNativeProbe(
+    snapshot = RawFileSnapshot(_GROUND_FIXTURE / "synthetic-elevation-for-test", elevation.tobytes())
+
+    class ConstantHeightProbe(GroundInfantryNativeProbe):
+        def _load_terrain(self, sim) -> None:
+            assert ef_py._replace_ground_terrain_for_testing(
+                sim, 32, 32, (0.0, 0.0), (1.0, 1.0), snapshot.data, landcover.tobytes()
+            )
+
+    # Bounds still use the actual independent extrema calculation. Only the
+    # private selected snapshot and literal grid facts are test-owned here.
+    monkeypatch.setattr(native_env, "read_fixture_snapshot", lambda _root, _label: snapshot)
+    monkeypatch.setattr(native_env.frozen, "SHAPE", elevation.shape)
+    monkeypatch.setattr(native_env.frozen, "ORIGIN_XY_M", (0.0, 0.0))
+    monkeypatch.setattr(native_env.frozen, "STEP_XY_M", (1.0, 1.0))
+    probe = ConstantHeightProbe(
         database_dir=_REPO_ROOT / "examples" / "config" / "database",
-        bundle_dir=tmp_path,
+        fixture_root=_GROUND_FIXTURE,
+        include_field_overlay=False,
         start_xy_m=(10.0, 10.0),
         goal_xy_m=(20.0, 10.0),
         goal_radius_m=1.0,

@@ -72,8 +72,8 @@ def _new_kernel(seed: int) -> Any:
     sim = ef_py.SimulationKernel()
     assert sim.load_database(str(_DATABASE))
     sim.set_time_step(_TIME_STEP_S)
-    assert sim.load_arnis_terrain_bundle(str(_FIXTURE / "expected"))
-    assert sim.load_arnis_field_overlay(str(_FIXTURE / "field_overlay.json"))
+    assert sim.load_eastern_plain_terrain_fixture(str(_FIXTURE))
+    assert sim.load_eastern_plain_field_overlay(str(_FIXTURE))
     sim.reset(int(seed))
     return sim
 

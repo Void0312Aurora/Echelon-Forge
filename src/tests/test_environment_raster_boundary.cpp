@@ -18,9 +18,11 @@ namespace {
 
 using Surface = IEnvironmentModel::SurfaceType;
 
-std::unique_ptr<IEnvironmentModel> model_over(const terrain_raster_fixture::ScopedBundle &bundle) {
+std::unique_ptr<IEnvironmentModel>
+model_over(const terrain_raster_fixture::SyntheticRaster &raster) {
     auto model = make_default_environment_model();
-    REQUIRE(model->load_arnis_terrain_bundle(bundle.root()));
+    REQUIRE(environment::DefaultEnvironmentTestAccess::replace_raster(
+        *model, terrain_raster_fixture::raster_data(raster)));
     return model;
 }
 
@@ -37,9 +39,8 @@ TEST_SUITE("environment_raster_boundary") {
         // float32 cells exact, so every in-raster difference is exact.
         constexpr double kEast = 0.25;
         constexpr double kNorth = 0.125;
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::inclined_plane(21, 21, 1.0, 100.0, kEast, kNorth));
-        auto model = model_over(bundle);
+        auto model =
+            model_over(terrain_raster_fixture::inclined_plane(21, 21, 1.0, 100.0, kEast, kNorth));
         const double expected = slope_deg_for(kEast, kNorth);
         // Every cell, at its centre and off-centre inside the cell: the query
         // resolves to the containing cell exactly as `get_terrain_at` does.
@@ -65,8 +66,7 @@ TEST_SUITE("environment_raster_boundary") {
         raster.step_x = 1.0;
         raster.step_y = -1.0;
         raster.elevation = [](int col, int) { return col >= 6 ? 106.0F : 100.0F; };
-        const terrain_raster_fixture::ScopedBundle bundle(raster);
-        auto model = model_over(bundle);
+        auto model = model_over(raster);
         // At the west edge cell the window is one-sided, cells 0..5: flat.
         CHECK(model->get_ground_slope_deg(0.0, 10.0) == doctest::Approx(0.0));
         // One cell in, the west half-window holds one cell: cells 0..6, so the
@@ -80,9 +80,8 @@ TEST_SUITE("environment_raster_boundary") {
     }
 
     TEST_CASE("off the raster the slope is unavailable and movement still blocks") {
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::inclined_plane(21, 21, 1.0, 100.0, 0.25, 0.125));
-        auto model = model_over(bundle);
+        auto model =
+            model_over(terrain_raster_fixture::inclined_plane(21, 21, 1.0, 100.0, 0.25, 0.125));
         for (const auto &[x, y] : {std::pair{-1.0, 10.0}, std::pair{21.0, 10.0},
                                    std::pair{10.0, -1.0}, std::pair{10.0, 21.0}}) {
             INFO("x=" << x << " y=" << y);
@@ -102,9 +101,8 @@ TEST_SUITE("environment_raster_boundary") {
 
     TEST_CASE("an axis with a single cell cannot support a slope estimate") {
         // One column, 21 rows: no east-west difference exists inside the raster.
-        const terrain_raster_fixture::ScopedBundle bundle(
-            terrain_raster_fixture::inclined_plane(1, 21, 1.0, 100.0, 0.0, 0.125));
-        auto model = model_over(bundle);
+        auto model =
+            model_over(terrain_raster_fixture::inclined_plane(1, 21, 1.0, 100.0, 0.0, 0.125));
         CHECK(std::isnan(model->get_ground_slope_deg(0.0, 10.0)));
         CHECK(model->get_terrain_at(0.0, 10.0).type != Surface::Obstacle);
     }

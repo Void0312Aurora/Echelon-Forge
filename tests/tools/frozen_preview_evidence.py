@@ -13,16 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from tests.tools.frozen_arnis_reader_evidence import (
-    ContinuousBundleVisualizationError,
-    _artifact_list,
-    _load_json,
-    _one_artifact,
-    _read_elevation,
-    _read_landcover,
-    _read_vector_file,
-    _validate_lineage,
-)
+from tests.tools.frozen_arnis_reader_evidence import ContinuousBundleVisualizationError
 from tests.tools.frozen_static_geometry_evidence import (
     STATIC_SCENE_CONTRACT,
     STATIC_SCENE_RELEASE_STATE,
@@ -824,41 +815,27 @@ def _render_static_scene(
     return drawn
 
 
-def visualize_continuous_bundle(
-    bundle_root: Path,
+def render_controlled_preview(
     output_dir: Path,
     *,
+    bundle: dict[str, Any],
+    elevation: np.ndarray,
+    elevation_x: np.ndarray,
+    elevation_y: np.ndarray,
+    landcover: np.ndarray,
+    landcover_x: np.ndarray,
+    landcover_y: np.ndarray,
+    elevation_artifact: dict[str, Any],
+    vector_artifacts: dict[str, dict[str, Any]],
+    vectors: dict[str, dict[str, Any]],
     vertical_exaggeration: float = 8.0,
 ) -> dict[str, Any]:
-    bundle_root = bundle_root.expanduser().resolve()
+    """Render controlled in-memory math cases, never read a serialized bundle."""
     output_dir = output_dir.expanduser().resolve()
     if not math.isfinite(vertical_exaggeration) or vertical_exaggeration <= 0.0:
         raise ContinuousBundleVisualizationError(
             "vertical exaggeration must be finite and positive"
         )
-    bundle = _load_json(bundle_root / "bundle.json")
-    lineage_flags = _validate_lineage(bundle)
-    artifacts = _artifact_list(bundle)
-    elevation_artifact = _one_artifact(artifacts, kind="elevation_raster")
-    landcover_artifact = _one_artifact(artifacts, kind="landcover_raster")
-    elevation, elevation_x, elevation_y = _read_elevation(bundle_root, elevation_artifact)
-    landcover, landcover_x, landcover_y = _read_landcover(bundle_root, landcover_artifact)
-    vector_artifacts = {
-        feature_class: _one_artifact(
-            artifacts,
-            kind="vector_features",
-            feature_class=feature_class,
-        )
-        for feature_class in ("road", "building", "hydrology")
-    }
-    vectors = {
-        feature_class: _read_vector_file(
-            bundle_root,
-            vector_artifacts[feature_class],
-            feature_class,
-        )
-        for feature_class in ("road", "building", "hydrology")
-    }
     try:
         static_scene = derive_static_scene_geometry(
             bundle=bundle,
@@ -877,7 +854,7 @@ def visualize_continuous_bundle(
         "contract_version": "cmo.continuous_bundle_preview_metrics.v1",
         "bundle_id": bundle.get("bundle_id"),
         "coordinate_frame": bundle.get("coordinate_frame"),
-        "lineage_flags": lineage_flags,
+        "lineage_flags": {"accepted": True, "scope": "controlled_in_memory_math_only"},
         "coordinate_metrics": {
             feature_class: _coordinate_metrics(document)
             for feature_class, document in vectors.items()

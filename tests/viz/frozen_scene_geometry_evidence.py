@@ -13,16 +13,7 @@ from typing import Any
 import numpy as np
 
 from tests.tools.frozen_static_geometry_evidence import derive_static_scene_geometry
-from tests.tools.frozen_arnis_reader_evidence import (
-    ContinuousBundleVisualizationError,
-    _artifact_list,
-    _load_json,
-    _one_artifact,
-    _read_elevation,
-    _read_landcover,
-    _read_vector_file,
-    _validate_lineage,
-)
+from tests.tools.frozen_arnis_reader_evidence import load_frozen_reference_inputs
 
 VIZ_SCENE_GEOMETRY_CONTRACT_VERSION = "examples.viz.scene_geometry.arnis_static_scene.v1"
 
@@ -301,42 +292,19 @@ def _water_entry(
 
 def load_historical_chicago_reference() -> dict[str, Any]:
     """Compare only the exact original frozen source population."""
-    from tests.scenario.frozen_arnis_fixture_evidence import (
-        FROZEN_CHECKSUM_ENVELOPE_SHA256,
-        verify_frozen_descriptor,
-    )
-
     repo = Path(__file__).resolve().parents[2]
     bundle_dir = repo / "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/chicago_river_phase1/expected"
-    _, descriptor = verify_frozen_descriptor(
-        bundle_dir, manifest_sha256=FROZEN_CHECKSUM_ENVELOPE_SHA256["chicago_river_phase1"],
+    source = load_frozen_reference_inputs("chicago_river_phase1")
+    bundle = source["bundle"]
+    elevation, x_axis, y_axis = source["elevation"], source["elevation_x"], source["elevation_y"]
+    landcover, landcover_artifact = source["landcover"], source["landcover_artifact"]
+    vectors = source["vectors"]
+    static_scene = derive_static_scene_geometry(
+        **{key: source[key] for key in (
+            "bundle", "elevation", "elevation_x", "elevation_y",
+            "elevation_artifact", "vectors", "vector_artifacts",
+        )},
     )
-
-    try:
-        bundle = _load_json(descriptor)
-        _validate_lineage(bundle)
-        artifacts = _artifact_list(bundle)
-        elevation_artifact = _one_artifact(artifacts, kind="elevation_raster")
-        elevation, x_axis, y_axis = _read_elevation(bundle_dir, elevation_artifact)
-        landcover_artifact = _one_artifact(artifacts, kind="landcover_raster")
-        landcover, _lc_x, _lc_y = _read_landcover(bundle_dir, landcover_artifact)
-        vectors: dict[str, dict[str, Any]] = {}
-        vector_artifacts: dict[str, dict[str, Any]] = {}
-        for feature_class in ("road", "building", "hydrology"):
-            artifact = _one_artifact(artifacts, kind="vector_features", feature_class=feature_class)
-            vector_artifacts[feature_class] = artifact
-            vectors[feature_class] = _read_vector_file(bundle_dir, artifact, feature_class)
-        static_scene = derive_static_scene_geometry(
-            bundle=bundle,
-            elevation=elevation,
-            elevation_x=x_axis,
-            elevation_y=y_axis,
-            elevation_artifact=elevation_artifact,
-            vectors=vectors,
-            vector_artifacts=vector_artifacts,
-        )
-    except ContinuousBundleVisualizationError as exc:
-        raise SceneGeometryError(f"environment bundle rejected: {exc}") from exc
 
     legend = {}
     landcover_metadata = landcover_artifact.get("metadata")

@@ -48,6 +48,7 @@ class IGuidanceModel;
 struct UnitDefinition;
 class IEngagementEventStore;
 class SimulationKernelCompositionTestAccess;
+class SimulationKernelTerrainTestAccess;
 struct TypedPlatformSpawnRequest;
 
 namespace runtime::composition {
@@ -230,8 +231,8 @@ class SimulationKernel {
     void set_sun_direction(double azimuth_deg, double elevation_deg);
     Vec3 get_sun_direction() const;
     void set_terrain_type(const std::string &terrain_type);
-    bool load_arnis_terrain_bundle(const std::string &bundle_root);
-    bool load_arnis_field_overlay(const std::string &overlay_path);
+    bool load_eastern_plain_terrain_fixture(const std::string &fixture_root);
+    bool load_eastern_plain_field_overlay(const std::string &fixture_root);
     std::array<double, 5> get_ground_terrain_observation(double x, double y);
     double get_ground_slope_deg(double x, double y);
     std::array<double, 8> get_ground_movement_effect_observation(double x, double y,
@@ -397,6 +398,7 @@ class SimulationKernel {
 
   private:
     friend class SimulationKernelCompositionTestAccess;
+    friend class SimulationKernelTerrainTestAccess;
     friend struct runtime::contracts::NativeWorldStateCodec;
     void ensure_active(const char *operation) const;
     void ensure_state_transfer_component_reflection();
