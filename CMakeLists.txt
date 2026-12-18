@@ -1448,7 +1448,12 @@ set_target_properties(ef_py PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
 # Keep runtime-relative resource lookup working in installed wheels.  The
 # Python runtime resolves these paths from the wheel root, matching the source
 # checkout layout.
-install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/config" DESTINATION examples)
+# Keep the two repository-only research configurations out of distribution.
+# Sync these exact path exclusions with pyproject.toml.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/config" DESTINATION examples
+    PATTERN "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json" EXCLUDE
+    PATTERN "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json" EXCLUDE
+)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scenarios" DESTINATION .)
 
 # Public-contract consumer boundary. Only the explicit focused native consumer

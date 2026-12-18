@@ -15,3 +15,11 @@ See [Domain Maturity & Roadmap](../status_and_roadmap.md) for current Air flight
 ## Preserved Test Fixture
 
 - `work/active/ew_completion/artifacts/ew_named_terminal_acceptance_20261007.json` — read by `tests/runtime/air_combat/test_air_ew_terminal_acceptance.py`.
+
+The preserved fixture is a **repository-only verification fixture**, under the
+joint resource-owner and release-owner disposition. Its original bytes, source
+Git-provenance assertion and existing source validation obligations remain
+unchanged. Use a checkout with the requisite Git history for ancestry
+verification; neither a shallow history nor absence from a Wheel or sdist
+licenses skipping the source test or rewriting the receipt. Installed-package
+support does not promise redistribution of this fixture.

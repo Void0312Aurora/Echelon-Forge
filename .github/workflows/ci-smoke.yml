@@ -547,6 +547,44 @@ jobs:
           ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
           ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt ruff
 
+      - name: Check scope and standalone consumers in actual source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt scikit-build-core
+          sdist_dir="$(mktemp -d "${RUNNER_TEMP}/cmo-sdist-XXXXXX")"
+          trap 'rm -rf -- "${sdist_dir}"' EXIT
+          ./.venv/bin/python -c 'import sys; from scikit_build_core.build import build_sdist; print(build_sdist(sys.argv[1]))' "${sdist_dir}"
+          shopt -s nullglob
+          sdists=("${sdist_dir}"/*.tar.gz)
+          test "${#sdists[@]}" -eq 1
+          mkdir -p verification-results
+          ./.venv/bin/python -m tests.architecture.build_system.repository_only_sdist_probe "${sdists[0]}" --revision HEAD > verification-results/repository-only-sdist-scope.json
+
+          # Only extract the backend-built archive after the exact Git inventory
+          # has rejected altered bytes/modes, unsafe members and unknown paths.
+          report_dir="$PWD/verification-results"
+          python_bin="$PWD/.venv/bin/python"
+          mkdir -p "$sdist_dir/extracted" "$sdist_dir/outside"
+          tar --no-same-owner -xzf "${sdists[0]}" -C "$sdist_dir/extracted"
+          mapfile -t source_roots < <(find "$sdist_dir/extracted" -mindepth 1 -maxdepth 1 -type d)
+          test "${#source_roots[@]}" -eq 1
+          source_root="${source_roots[0]}"
+          (
+            cd "$sdist_dir/outside"
+            "$python_bin" -I -S -B "$source_root/tests/architecture/build_system/source_only_sdist_probe.py" "$source_root" > "$report_dir/sdist-source-only-composition.json"
+            # Reuse the existing public standalone consumer and its negative
+            # compile/link checks; no product build or dependency discovery.
+            mkdir consumer
+            cp "$source_root/native/kernel/consumer/"{CMakeLists.txt,main.cpp} consumer/
+            cmake -S consumer -B consumer-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+              -DEF_KERNEL_SOURCE_DIR="$source_root/native/kernel" -DEF_KERNEL_WITH_JSON=OFF \
+              -DEF_KERNEL_BUILD_TESTS=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+            cmake --build consumer-build --config Release --parallel 2
+            ctest --test-dir consumer-build -C Release --output-on-failure --no-tests=error \
+              --output-junit "$report_dir/sdist-kernel-consumer.xml"
+          )
+
       - name: Run lint gates
         shell: bash
         run: |
@@ -662,6 +700,7 @@ jobs:
             ./.venv/bin/python -m pip wheel . --no-deps --wheel-dir "${wheelhouse}"
           wheel_path="$(find "${wheelhouse}" -maxdepth 1 -type f -name 'cmo-*.whl' -print -quit)"
           test -n "${wheel_path}"
+          ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD > verification-results/wheel-archive-integrity.json
 
           WHEEL_PATH="${wheel_path}" ./.venv/bin/python - <<'PY'
           import os
@@ -692,6 +731,10 @@ jobs:
           python -m venv "${wheel_venv}"
           "${wheel_venv}/bin/python" -m pip install --upgrade pip -c requirements/constraints-smoke.txt
           "${wheel_venv}/bin/python" -m pip install --no-deps "${wheel_path}"
+          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/architecture/build_system/source_only_sdist_probe.py" \
+            --installed-wheel "${wheel_path}" --receipt "${GITHUB_WORKSPACE}/verification-results/wheel-archive-integrity.json" \
+            > "${GITHUB_WORKSPACE}/verification-results/wheel-installed-common-composition.json")
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -c \
             'import ef_py; print(ef_py.__file__)')
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \

@@ -205,6 +205,71 @@ Multi-module/file/target SCC detection uses an iterative graph traversal so
 long source-dependency chains are not limited by Python's recursion depth.
 The existing multi-node cycle and deterministic ordering semantics are unchanged.
 
+### Source-distribution inventory
+
+For migration or release distribution review, inventory the actual backend-built
+source archive against its exact source revision:
+
+```bash
+python -m tools.architecture.source_distribution_inventory /path/to/source.tar.gz --revision <commit>
+python -m pytest tests/architecture/build_system/test_source_distribution_inventory.py
+```
+
+The inventory reads archive members without extraction and compares regular-file
+bytes and executable modes with Git objects, not the current working tree.
+It reports missing tracked paths, additional archive files (including generated
+package metadata), and changed included files separately. A missing or changed
+tracked file produces a nonzero exit; even intentional omissions need a
+distribution disposition rather than being inferred safe from ignore rules.
+The command's success is not release or distribution qualification: review
+additional files and supported data obligations, then build from a fresh
+extraction, install the resulting production wheel in a clean environment and
+verify the applicable installed-package contracts from outside the checkout.
+The smoke suite exercises the inventory itself using small synthetic archives.
+The Linux full-checkout packaging lane also builds a real source archive and
+runs the narrowly scoped repository-only absence probe:
+
+```bash
+python -m tests.architecture.build_system.repository_only_sdist_probe /path/to/source.tar.gz --revision <commit>
+```
+
+This checks that tracked omissions are exactly the individually adjudicated
+repository-only paths shared with the installed wheel qualification. It
+rejects an unadjudicated omission, included tracked-byte or executable-mode
+drift, and unexpected additions beyond backend-generated `PKG-INFO`; positive
+source build controls must also remain present and the full inventory is
+recorded. It does not change the generic inventory command's nonzero exit
+for tracked omissions. A repository-only verification fixture retains its
+checkout verification obligation even when absent from both distributions.
+After the strict inventory passes, the same archive is extracted in a fresh
+temporary directory. From a separate working directory, an isolated Python
+interpreter (`-I -S -B`) imports every common composition module and exercises
+representative value, path, identity and byte contracts. The receipt records
+the actual module origins and rejects non-stdlib/non-composition imports.
+A copy of the maintained standalone CMake consumer builds against the
+extracted kernel with JSON, kernel tests and dependency fetching disabled;
+the positive executable and existing negative include/link CTest cases run
+without a source-checkout fallback. These archive checks supplement, rather
+than replace, the existing checkout-based kernel and conformance jobs.
+Neither builds a production wheel from the sdist or establishes complete
+source distribution acceptance; clean wheel build and installed-consumer
+qualification remain separate requirements.
+
+The separate production wheel lane uses
+`python -m tests.architecture.build_system.wheel_archive_probe <wheel> --revision <commit>`
+before installed qualification. It checks the wheel's complete regular-member
+RECORD (SHA-256 digest and size, duplicate and unsafe member rejection), all
+tracked common Python source bytes against the exact Git revision, and the
+same exact repository-only resource absence set. Existing facade-only
+membership checks and installed-consumer tests remain mandatory. This static
+receipt is not an installed-runtime or whole-wheel acceptance claim. After
+installing the wheel without dependencies in a clean venv, the same common
+contract probe runs with `-I -B` from outside the checkout, binds installed
+distribution direct-URL archive provenance to the verified wheel's SHA-256,
+checks every common installed source digest and records module origins.
+Existing native/domain consumer gates still execute separately; a common
+composition receipt is not a native/domain-runtime qualification.
+
 ## 3. Local Build & Verification Commands
 
 ### Linux (including GPU build hosts such as HEI)

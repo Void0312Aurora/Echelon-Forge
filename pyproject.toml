@@ -56,6 +56,11 @@ dev = [
 
 [tool.scikit-build]
 wheel.packages = ["python", "gym_envs"]
+# Repository-only research configurations; mirror the exact CMake install exclusions.
+sdist.exclude = [
+  "/examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json",
+  "/examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json",
+]
 [tool.scikit-build.cmake.define]
 BUILD_TESTING = "OFF"
 EF_PRODUCTION_FACADE_ONLY = "ON"
