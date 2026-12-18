@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -13,14 +14,20 @@ import pytest
 @pytest.fixture
 def owner(monkeypatch: pytest.MonkeyPatch):
     # Load the actual owner source without the package's unrelated native
-    # adapter imports. The isolated check uses only the static byte verifier.
-    source = Path(__file__).resolve().parents[2] / "python/rl/ground/infantry_proxy.py"
-    name = "_ground_overlay_source_digest_under_test"
-    spec = importlib.util.spec_from_file_location(name, source)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, name, module)
-    spec.loader.exec_module(module)
+    # adapter imports. Give the source its real relative resource dependency,
+    # without executing the Ground package's native __init__.
+    root = Path(__file__).resolve().parents[2] / "python/rl/ground"
+    package_name = "_ground_overlay_source_digest_under_test"
+    package = ModuleType(package_name)
+    package.__path__ = [str(root)]
+    monkeypatch.setitem(sys.modules, package_name, package)
+    for name in ("fixture_resources", "infantry_proxy"):
+        full_name = f"{package_name}.{name}"
+        spec = importlib.util.spec_from_file_location(full_name, root / f"{name}.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, full_name, module)
+        spec.loader.exec_module(module)
     return module
 
 
@@ -84,24 +91,18 @@ def test_source_verifier_streams_digest_only_input(owner, tmp_path: Path, monkey
     monkeypatch.setattr(Path, "read_bytes", disallow_materialization)
     owner.GroundFieldProxy._verify_overlay_source(tmp_path, overlay)
 
-def test_proxy_resource_path_is_selected_before_byte_consumer(owner, tmp_path: Path, monkeypatch):
-    # Use a neutral file and a sentinel reader, not raster interpretation.
-    root = tmp_path / "owner"
-    root.mkdir()
-    target = root / "sample.bin"
-    target.write_bytes(b"neutral")
-    sentinel = object()
+def test_fixture_proxy_keeps_source_verification_after_fixed_snapshot_reads(owner, monkeypatch):
+    resources = sys.modules[f"{owner.__package__}.fixture_resources"]
+    root = resources.DEFAULT_FIXTURE_DIR
     calls = []
+    verify = owner.GroundFieldProxy._verify_overlay_source
 
-    def read_file(path, **kwargs):
-        calls.append(path)
-        return sentinel
+    def verify_source(selected_root, overlay):
+        calls.append(selected_root)
+        verify(selected_root, overlay)
 
-    monkeypatch.setattr(owner.np, "memmap", read_file)
-    assert owner.GroundFieldProxy._load_raster(root, {"path": "./sample.bin", "shape": [1, 1]}, "u1") is sentinel
-    assert calls == [target.resolve()]
-    outside = tmp_path / "outside.bin"
-    outside.write_bytes(b"neutral")
-    with pytest.raises(owner.GroundInfantryProxyError, match="raster path is missing or escapes bundle"):
-        owner.GroundFieldProxy._load_raster(root, {"path": "../outside.bin", "shape": [1, 1]}, "u1")
-    assert calls == [target.resolve()]
+    monkeypatch.setattr(owner.GroundFieldProxy, "_verify_overlay_source", verify_source)
+    proxy = owner.GroundFieldProxy.from_fixture(root)
+    assert calls == [root.resolve()]
+    assert not proxy.elevation.flags.writeable
+    assert not proxy.landcover.flags.writeable

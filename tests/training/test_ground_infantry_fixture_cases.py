@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 from pathlib import Path
 
 import pytest
@@ -172,28 +171,28 @@ def test_case_coordinates_are_finite(cases) -> None:
             assert all(math.isfinite(value) for value in point)
 
 
-def _copy_fixture(tmp_path: Path) -> Path:
-    copy = tmp_path / "fixture"
-    shutil.copytree(_FIXTURE_DIR, copy, ignore=shutil.ignore_patterns("preview"))
-    return copy
+def test_missing_bridge_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from python.rl.ground.fixture_map import frozen
 
-
-def test_missing_bridge_fails_closed(tmp_path: Path) -> None:
-    copy = _copy_fixture(tmp_path)
-    roads = copy / "expected" / "vectors" / "roads.cmo.json"
-    document = json.loads(roads.read_text(encoding="utf-8"))
-    for feature in document["features"]:
-        feature["attributes"]["bridge"] = False
-    roads.write_text(json.dumps(document), encoding="utf-8")
+    # Malformed owner values are test-owned; changing a real file would fail
+    # its byte pin before it could populate the independent case predictor.
+    roads = tuple(
+        (*row[:4], {**row[4], "bridge": False}) for row in frozen.VECTOR_FEATURES["road"]
+    )
+    monkeypatch.setitem(frozen.VECTOR_FEATURES, "road", roads)
     with pytest.raises(FixtureCaseError, match="no bridge"):
-        ArnisInfantryFixture(copy)
+        ArnisInfantryFixture(_FIXTURE_DIR)
 
 
-def test_invalid_field_acceptance_report_fails_closed(tmp_path: Path) -> None:
-    copy = _copy_fixture(tmp_path)
-    report_path = copy / "field_acceptance.json"
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    report["valid"] = False
-    report_path.write_text(json.dumps(report), encoding="utf-8")
+def test_invalid_field_acceptance_report_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from python.rl.ground import fixture_map
+
+    read_json = fixture_map._read_json
+
+    def invalid_report(root: Path, label: str):
+        value = read_json(root, label)
+        return {**value, "valid": False} if label == "field_acceptance.json" else value
+
+    monkeypatch.setattr(fixture_map, "_read_json", invalid_report)
     with pytest.raises(FixtureCaseError, match="not valid"):
-        ArnisInfantryFixture(copy)
+        ArnisInfantryFixture(_FIXTURE_DIR)

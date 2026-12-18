@@ -5,6 +5,10 @@
 
 #include <spdlog/spdlog.h>
 
+#ifdef EF_GROUND_TERRAIN_PYTHON_TESTING
+void bind_ground_terrain_for_testing(nb::module_ &module);
+#endif
+
 #ifdef EF_PYTHON_DIAGNOSTICS_MODULE
 #define EF_PYTHON_MODULE_NAME ef_py_diagnostics
 #else
@@ -49,6 +53,9 @@ void register_bindings(nb::module_ &m) {
     bind_episode(m);
     bind_runtime(m);
     bind_gpu(m);
+#ifdef EF_GROUND_TERRAIN_PYTHON_TESTING
+    bind_ground_terrain_for_testing(m);
+#endif
 #endif
 }
 

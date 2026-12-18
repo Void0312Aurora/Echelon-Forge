@@ -1,18 +1,13 @@
 #pragma once
 
-// Test-only writer for a minimal `arnis_cmo_bundle.v1` elevation/landcover
-// raster pair, so terrain queries can be exercised over exact synthetic relief
-// through the provider's real bundle loader (no private test seam).
+// Controlled source-test cells. The provider's private test accessor feeds
+// these through the same validation and candidate commit as the fixed reader.
+
+#include "models/environment/testing/default_environment_test_access.h"
 
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <functional>
-#include <random>
-#include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 namespace terrain_raster_fixture {
 
@@ -27,70 +22,23 @@ struct SyntheticRaster {
     std::function<float(int, int)> elevation;
 };
 
-class ScopedBundle {
-  public:
-    explicit ScopedBundle(const SyntheticRaster &raster) {
-        std::random_device device;
-        root_ = std::filesystem::temp_directory_path() /
-                ("ef_terrain_los_" + std::to_string(device()) + "_" + std::to_string(device()));
-        std::filesystem::create_directories(root_ / "rasters");
-        const std::size_t cells =
-            static_cast<std::size_t>(raster.width) * static_cast<std::size_t>(raster.height);
-        std::vector<float> elevation(cells);
-        for (int row = 0; row < raster.height; ++row) {
-            for (int col = 0; col < raster.width; ++col) {
-                elevation[static_cast<std::size_t>(row) * raster.width + col] =
-                    raster.elevation(col, row);
-            }
+[[nodiscard]] inline environment::TerrainRasterData raster_data(const SyntheticRaster &raster) {
+    environment::TerrainRasterData data;
+    data.elevation_grid = {raster.height,   raster.width,  raster.origin_x,
+                           raster.origin_y, raster.step_x, raster.step_y};
+    data.landcover_grid = data.elevation_grid;
+    const std::size_t cells =
+        static_cast<std::size_t>(raster.width) * static_cast<std::size_t>(raster.height);
+    data.elevation.resize(cells);
+    data.landcover.assign(cells, 30); // ESA WorldCover grassland: open terrain.
+    for (int row = 0; row < raster.height; ++row) {
+        for (int col = 0; col < raster.width; ++col) {
+            data.elevation[static_cast<std::size_t>(row) * raster.width + col] =
+                raster.elevation(col, row);
         }
-        // ESA WorldCover class 30 (grassland) everywhere: open terrain.
-        const std::vector<std::uint8_t> landcover(cells, 30);
-        write_bytes("rasters/elevation.f32le", elevation.data(), cells * sizeof(float));
-        write_bytes("rasters/landcover.u8", landcover.data(), cells);
-
-        const nlohmann::json metadata = {
-            {"origin_xy_m", {raster.origin_x, raster.origin_y}},
-            {"step_xy_m", {raster.step_x, raster.step_y}},
-        };
-        const nlohmann::json shape = {raster.height, raster.width};
-        const nlohmann::json bundle = {
-            {"contract_version", "arnis_cmo_bundle.v1"},
-            {"no_held_capability_release", true},
-            {"artifacts",
-             {
-                 {{"kind", "elevation_raster"},
-                  {"path", "rasters/elevation.f32le"},
-                  {"shape", shape},
-                  {"byte_length", cells * sizeof(float)},
-                  {"metadata", metadata}},
-                 {{"kind", "landcover_raster"},
-                  {"path", "rasters/landcover.u8"},
-                  {"shape", shape},
-                  {"byte_length", cells},
-                  {"metadata", metadata}},
-             }},
-        };
-        std::ofstream(root_ / "bundle.json") << bundle.dump();
     }
-
-    ScopedBundle(const ScopedBundle &) = delete;
-    ScopedBundle &operator=(const ScopedBundle &) = delete;
-
-    ~ScopedBundle() {
-        std::error_code ignored;
-        std::filesystem::remove_all(root_, ignored);
-    }
-
-    [[nodiscard]] std::string root() const { return root_.string(); }
-
-  private:
-    void write_bytes(const char *relative, const void *data, std::size_t size) const {
-        std::ofstream file(root_ / relative, std::ios::binary);
-        file.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
-    }
-
-    std::filesystem::path root_;
-};
+    return data;
+}
 
 // 21 x 21 cells at 1 m: x in [0, 20], y in [0, 20] (row 0 at y = 20).
 // `ridge_height_m` is added along the column x = 10; elsewhere the surface

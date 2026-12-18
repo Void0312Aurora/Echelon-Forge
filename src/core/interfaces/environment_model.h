@@ -496,16 +496,6 @@ class IEnvironmentModel {
     // Unknown terrain profiles must fail closed instead of falling back to that profile.
     virtual void set_terrain_type(const std::string & /*terrain_type*/) {}
 
-    // Load a verified Arnis continuous raster bundle into the environment
-    // provider. Providers that do not support this repository-native bundle
-    // remain fail-closed by returning false.
-    virtual bool load_arnis_terrain_bundle(const std::string & /*bundle_root*/) { return false; }
-
-    // Load the companion metadata-only overlay. Providers must keep its
-    // tree-line/settlement semantics separate from movement, passability,
-    // cover, and fire-control authority.
-    virtual bool load_arnis_field_overlay(const std::string & /*overlay_path*/) { return false; }
-
     virtual GroundFieldSemanticObservation get_ground_field_semantic_observation(double /*x*/,
                                                                                  double /*y*/) {
         return {};

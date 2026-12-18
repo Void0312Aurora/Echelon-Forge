@@ -57,7 +57,7 @@ def test_single_infantry_contract_is_staged_before_runtime_training_entry() -> N
         "cooldown_remaining",
     ]
     assert contract["native_runtime_surfaces"]["field_semantics"]["status"] == "bounded_metadata_observation"
-    assert contract["native_runtime_surfaces"]["field_semantics"]["load_entrypoint"] == "SimulationKernel.load_arnis_field_overlay"
+    assert contract["native_runtime_surfaces"]["field_semantics"]["load_entrypoint"] == "SimulationKernel.load_eastern_plain_field_overlay"
     assert contract["native_runtime_surfaces"]["field_semantics"]["entrypoint"] == "SimulationKernel.get_ground_field_semantic_observation"
     assert contract["native_runtime_surfaces"]["field_semantics"]["fields"] == [
         "configured",

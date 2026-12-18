@@ -121,7 +121,7 @@ def test_ground_and_arnis_queries_preserve_the_pending_owner_boundary() -> None:
     "void bind_simulation_kernel_maintained_surface(",
   )
   maintained_names = set(re.findall(r'\.def\s*\(\s*"([^"]+)"', maintained_block))
-  leaked = sorted(name for name in maintained_names if re.search(r"ground|arnis", name))
+  leaked = sorted(name for name in maintained_names if re.search(r"ground|arnis|eastern_plain", name))
   assert leaked == [], (
     "Ground/Arnis bindings belong on the native-probe surface until a reviewed Ground "
     f"owner package promotes a facade/contract replacement; found on maintained: {leaked}"
@@ -149,3 +149,57 @@ def test_bindings_core_direct_world_entity_drilling_stays_quarantined() -> None:
   assert "self.acquire_world_lease()" not in diagnostics_block
   assert "self.acquire_world_lease()" not in legacy_block
   assert "lookup_entity(" not in text
+
+
+def test_synthetic_terrain_adapter_is_only_in_the_noninstallable_raw_source_test_module() -> None:
+  """No production/diagnostics registration or generic fixture input survives."""
+  cmake = _text(CMAKE_LISTS)
+  adapter = "src/interfaces/python/testing/bindings_ground_terrain_test.cpp"
+  access = "src/core/engine/testing/simulation_kernel_terrain_test_access.cpp"
+  block = re.search(
+    r"if \(BUILD_TESTING AND NOT EF_PRODUCTION_FACADE_ONLY\)(.*?)\nendif\(\)",
+    cmake,
+    re.DOTALL,
+  )
+  assert block is not None
+  assert adapter in block[1] and access in block[1]
+  assert "target_sources(ef_py PRIVATE" in block[1]
+  assert "target_compile_definitions(ef_py PRIVATE" in block[1]
+  assert "EF_ENVIRONMENT_TESTING" in block[1]
+  assert "EF_GROUND_TERRAIN_PYTHON_TESTING" in block[1]
+  assert cmake.count(adapter) == 1
+  assert re.search(
+    r"if \(NOT BUILD_TESTING OR EF_PRODUCTION_FACADE_ONLY\)\s*"
+    r"install\(TARGETS ef_py DESTINATION \.\)\s*endif\(\)",
+    cmake,
+  )
+  for target in ("ef_facade_backend", "ef_py_diagnostics"):
+    assert not re.search(
+      rf"target_(?:compile_definitions|sources)\({target}\b[^)]*"
+      r"(?:EF_ENVIRONMENT_TESTING|EF_GROUND_TERRAIN_PYTHON_TESTING|bindings_ground_terrain_test)",
+      cmake,
+      re.DOTALL,
+    )
+  module = _text(BINDINGS_DIR / "python_module.cpp")
+  assert re.search(
+    r"#ifdef EF_GROUND_TERRAIN_PYTHON_TESTING\s*bind_ground_terrain_for_testing\(m\);\s*#endif",
+    module,
+  )
+  adapter_text = _text(REPO_ROOT / adapter)
+  assert "defined(EF_PRODUCTION_FACADE_ONLY)" in adapter_text
+  assert "defined(EF_PYTHON_DIAGNOSTICS_MODULE)" in adapter_text
+  assert "SimulationKernelTerrainTestAccess::replace_raster" in adapter_text
+  assert "_replace_ground_terrain_for_testing" in adapter_text
+  assert "_replace_ground_terrain_for_testing" not in bindings_core_text()
+  for path in (
+    "src/core/interfaces/environment_model.h",
+    "src/core/engine/simulation_kernel.h",
+    "src/core/engine/simulation_kernel.cpp",
+    "src/models/environment/default_environment_model.cpp",
+  ):
+    text = _text(REPO_ROOT / path)
+    assert "load_arnis_terrain_bundle" not in text
+    assert "load_arnis_field_overlay" not in text
+  environment = _text(REPO_ROOT / "src/models/environment/default_environment_model.cpp")
+  assert '"arnis_cmo_bundle.v1"' not in environment
+  assert '"arnis_cmo_features"' not in environment

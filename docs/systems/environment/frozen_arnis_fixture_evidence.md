@@ -12,7 +12,7 @@ Historical provenance: Arnis `v3.0.0`, upstream commit
 `26536836d46aa7bc3e03da3449b4c52391f096527ab58f365d5dd4b96b9052ee`.
 The former lock and patch remain recoverable from repository history.
 
-The two retained seven-member checksum envelopes, original source pins and
+The two retained seven-member checksum envelopes, all 31 original file pins and
 semantic assertions are verified by source tests under `tests/scenario/` and
 `tests/tools/`. The retained field-overlay bytes and their metadata-only assertions
 remain independently checked without invoking a producer.
@@ -20,12 +20,25 @@ The retired field-acceptance command has no production entry point; its existing
 report comparison and rejection assertions remain source-test evidence. The
 normal Viz profile now selects its existing fixed display snapshot under
 `examples/viz/assets/scene_geometry/`. The historical Python importer is no longer exported or shipped as a production
-reader; its independent source assertions remain. Native/Ground owner
-resource readers remain in migration; this is not a claim of joint reader cutover.
+reader; the former general test importer and synthetic bundle writers are also
+retired. Named Chicago/Eastern evidence verifies the same owned byte snapshots;
+literal grids and independent float64 math retain the historical assertions
+without restoring arbitrary descriptor-selected payloads or format admission.
+
+Native Environment now admits only the exact Eastern population through
+`load_eastern_plain_terrain_fixture(fixture_root)` and the separate
+`load_eastern_plain_field_overlay(fixture_root)` operation. Relocated roots
+select the same pinned bytes, never a new bundle. The Environment-owned literal
+table supplies geometry, grids and source metadata; unchanged raw rasters retain
+their original pins and interpolation. Ground consumes its literal mirror and
+owned byte snapshots while keeping its predictor independent of native math.
+The test-only compiled table probe checks cross-language parity against the
+originals. Fresh native/runtime/distribution qualification and independent K6
+acceptance remain separate from this implementation status.
 
 The old tools-side preview command, plotting implementation, reader and geometry
-derivation modules have no production entry point. Their unchanged synthetic
-and historical assertions are retained only in source-test evidence.
+derivation modules have no production entry point. Their controlled in-memory
+math and historical assertions are retained only in source-test evidence.
 Its historical output contracts are:
 
 - `continuous_field_overlay.png` and `continuous_field_metrics.json`;
