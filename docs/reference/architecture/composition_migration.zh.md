@@ -48,6 +48,11 @@ K6 仍是冻结账本规定的全树、退役、持久化支持与分发闭合�
 未完成 K6 职责继续有效，K5 裁决不等于这些条目完整通过。准备及本地实施与 K6 独立资格、
 后续精确集成验证仍是不同层次。K7 成本和最终迁移验收仍独立，#558 保持开放。
 
+[K6 有界实施／资格进展记录](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7838616887)
+保留原候选整树相等的分层提取、未变的冻结输入及剩余七个具体端点的源码切换。
+源码覆盖不等于整个责任族通过。记录按实际版本区分 Linux native、authoring、清洁安装 wheel
+证据、此前失败及仍开放的 Windows、顺序审阅与集成验证；该进展本身不勾选 K6 checkbox。
+
 ## 前置基础实装（已验收并集成）
 
 - [x] **共享值快照与元数据遍历。**
@@ -316,8 +321,9 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   实现现使用 Eastern-only literal table，以及 `load_eastern_plain_terrain_fixture` /
   `load_eastern_plain_field_overlay`。迁移根目录须保持原长度与摘要 pin；terrain 与 companion
   overlay 独立提交，失败 candidate 保留 active state。通用 bundle/vector decoder 已退役；
-  编译态 test-only table probe、typed candidate 负向及仅源码测试的合成 cells 已具备，fresh
-  native parity、生命周期与生产排除证据仍待验证。
+  编译态 test-only table probe、typed candidate 负向及仅源码测试的合成 cells 已具备。
+  上述进展记录包含 fresh Linux native／table、清洁生产 wheel 排除与生命周期证据；最终跨平台
+  及精确集成资格仍开放。
 - [ ] **Ground 冻结资源 reader 与独立 oracle。**
   将已支持 fixture map、native probe/env bounds、proxy、curriculum readback 迁到
   Ground-owned frozen-data 入口。保留原始 raster/overlay、独立预期、quarantine、
@@ -326,8 +332,9 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   原始字节摘要；这不新增资源准入，本身也不意味着 bundle decoder 已退役。
   Ground 既有 owner 现共用默认 fixture 位置、精确 literal pin 与持有的 raster 快照；descriptor/
   vector 解码和 memmap 重新打开已退役，独立数学与有序 26-case population 保持。
-  固定 bounds 缺失抛出 owner ProbeError，不回退任意宽范围。fresh native reset/step、
-  acceptance matrix、curriculum 和 replay 证据仍是勾选前提。
+  固定 bounds 缺失抛出 owner ProbeError，不回退任意宽范围。上述 Linux authoring 回执使用明确
+  标识的 fresh native build 验证 reset/step、acceptance matrix、curriculum 与 replay；最终跨平台
+  和集成证据仍是勾选前提。
 - [ ] **Viz 冻结场景 reader。**
   实际 Chicago normal profile 转用选定 fixed scene snapshot，删除运行期对退休 tools
   decoder 的依赖。验收完整 geometry/profile/transport parity、held/source 绑定与原子替换，
@@ -341,9 +348,11 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   workflow/test selector、EN/ZH 文档，删无实际义务的过渡体。
   构建并检查真实 wheel **及 sdist**，在仓库外消费，核对支持的资源与退休模块、依赖、SDK
   消失。临时 Patuxent GLB 与其 frontend 特殊分支按 owner 裁决退役，辅助舰使用现有 procedural
-  fallback；DDG51 独立 attribution 保留。归档或 wheel 成功不是 sdist 闭合。两个 wheel workflow
-  现从经校验的 backend sdist 新鲜解包目录构建，核对全部安装源码／资源与 native pair，再由仓库外
-  runtime consumer 消费；真实产物的新执行证据仍待验证。
+  fallback；DDG51 独立 attribution 保留。归档或 wheel 成功不是 sdist 闭合。精简 Linux producer
+  向两个 wheel workflow 提供同一份未经改写、严格校验的 backend sdist；两端分别核对 Git
+  revision/tree 与归档 SHA-256，再从新鲜解包目录构建，核对全部安装源码／资源与 native pair，
+  并由仓库外 runtime consumer 消费。上述进展回执记录 Linux 真实产物执行；Windows 和最终集成
+  资格仍开放。不为适配 Windows checkout 改写或豁免 executable mode。
   基线盘点发现 31 个 tracked 文档记录未进入源码归档；两份已打包的研究配置明确引用其中
   一份缺失的历史记录。核查维护中的发布规范、资源安装规则、文档及源码与安装产物的
   验收边界后，未发现针对这两份文件的明确安装后使用承诺。据维护者裁决将其界定为仅限
@@ -372,10 +381,10 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 ## 顺序与每片完成规则
 
 已验收 K4 实装包含 **Runtime Python 语义合同所有权**、命名 InputLock/RunReceipt profile 与
-engine metadata、中立 producer 切换和 Cordis 生产链退役。K5 现按 Experiment 先、Scenario 后的顺序推进，
-两者为共同层上的独立正常消费者。World/Environment/reader
-单元按各自 owner 依赖推进，不自动排到全部 producer 工作之后；K6、K7 收口已完成实施，
-不替代实施证据。
+engine metadata、中立 producer 切换和 Cordis 生产链退役。K5 已按 Experiment 先、Scenario 后的顺序
+集成两个共同层上的独立正常消费者；修复后 main 的前置资格已在上文记录，不是待实施项。
+World/Environment/reader 单元按各自 owner 依赖推进，不自动排到全部 producer 工作之后；
+K6 仍需逐项证据与精确集成验证，K7 保持后续独立阶段，不以计划替代实施证据。
 
 每个 checkbox 必须把真实消费者与旧实现退役共同审阅，明示仍支持的持久化合同或已批准
 版本切换，运行完整受影响 owner 选集及独立负向。比较完整前后 node 身份／结果与 artifact

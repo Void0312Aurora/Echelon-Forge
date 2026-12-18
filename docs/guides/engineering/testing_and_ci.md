@@ -255,6 +255,12 @@ extracted kernel with JSON, kernel tests and dependency fetching disabled;
 the positive executable and existing negative include/link CTest cases run
 without a source-checkout fallback. These archive checks supplement, rather
 than replace, the existing checkout-based kernel and conformance jobs.
+The negative-build checker captures child output with `ENCODING NONE`: nested
+MSVC build output may already be UTF-8, and a second codepage conversion can
+consume an ASCII header character after a localized quote. It still requires
+the exact named header/symbol, expected error category, failed negative build
+and successful positive build; encoding preservation changes none of these
+conditions.
 These standalone probes are deliberately narrower than native/domain
 qualification. The staging receipt identifies the exact archive, Git tree and
 fresh extraction. Both production wheel jobs build that extracted source root,

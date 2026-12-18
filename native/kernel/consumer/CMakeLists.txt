@@ -47,11 +47,14 @@ if (BUILD_TESTING)
 # GNU diagnostics are translated according to the inherited locale. Keep both
 # builds deterministic without changing the caller's environment or weakening
 # the required named header/symbol and failure category below.
+# Preserve the nested build output bytes on Windows: codepage decoding of an
+# already-UTF-8 quote can otherwise consume the next ASCII header character.
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C LANG=C
         "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${BUILD_CONFIG}"
         --target ef_kernel_consumer
     RESULT_VARIABLE positive_result OUTPUT_VARIABLE positive_output ERROR_VARIABLE positive_error
+    ENCODING NONE
 )
 if (NOT positive_result EQUAL 0)
     message(FATAL_ERROR "Positive consumer build failed; negative result has no boundary evidence:\n${positive_output}\n${positive_error}")
@@ -61,6 +64,7 @@ execute_process(
         "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${BUILD_CONFIG}"
         --target "${PROBE_TARGET}"
     RESULT_VARIABLE probe_result OUTPUT_VARIABLE probe_output ERROR_VARIABLE probe_error
+    ENCODING NONE
 )
 set(diagnostics "${probe_output}\n${probe_error}")
 if (probe_result EQUAL 0)

@@ -60,6 +60,14 @@ Preparatory/local work does not replace independent K6 qualification or its
 subsequent integration verification. K7 cost assessment and final migration
 acceptance remain distinct. Keep #558 open.
 
+The [bounded K6 implementation/qualification progress record](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7838616887)
+preserves the exact original-tree extraction, unchanged frozen inputs and the
+seven remaining concrete endpoint cutovers. Source coverage is not whole-family
+acceptance. It records Linux native, authoring and clean installed-wheel evidence
+at their actual revisions, the earlier failed attempts, and the still-open
+Windows and ordered-review/integration checks. No K6 checkbox closes on that
+progress record alone.
+
 ## Prerequisite foundation (accepted and integrated)
 
 - [x] **Shared value snapshots and metadata traversal.** One private walk behind
@@ -428,8 +436,10 @@ their closure from a K4 summary.
   Relocated resources must retain exact length/digest pins; terrain and companion
   overlay commit separately and failed candidates preserve active state.
   The general bundle/vector decoder is retired. A compiled test-only table probe,
-  typed candidate negatives and source-test-only synthetic cells are present;
-  fresh native parity, lifecycle and production exclusion evidence remain due.
+  typed candidate negatives and source-test-only synthetic cells are present.
+  The linked progress record includes fresh Linux native/table checks and clean
+  production-wheel exclusion/lifecycle evidence; final cross-platform and exact
+  integration qualification remain due.
 - [ ] **Ground frozen-resource reader and independent oracle.**
   Move the exact supported fixture maps, native probe/env bounds, proxy and
   curriculum readback to the Ground-owned frozen-data entry. Preserve the original
@@ -443,8 +453,10 @@ their closure from a K4 summary.
   pins and owned raster snapshots; descriptor/vector decoding and memmap reopen
   are retired. The independent math and ordered 26-case population are retained.
   Missing fixed bounds raise the owning probe error, not arbitrary wide bounds.
-  Fresh native reset/step, acceptance-matrix, curriculum and replay evidence is
-  still required before this checkbox closes.
+  The linked Linux authoring receipt exercises native reset/step, acceptance
+  matrix, curriculum and replay using the explicitly identified fresh native
+  build. Final cross-platform and integration evidence remain required before
+  this checkbox closes.
 - [ ] **Viz frozen-scene reader.**
   Migrate the actual Chicago normal profile to its selected fixed scene snapshot,
   removing runtime dependence on the retiring tools decoder. Done includes full
@@ -464,10 +476,14 @@ their closure from a K4 summary.
   The temporary Patuxent GLB and its special frontend branches are retired by
   the owner's disposition; auxiliary ships use the existing procedural fallback.
   Independent DDG51 attribution remains explicit. A successful archive or wheel
-  is not source-distribution closure. Both wheel workflows now stage a verified
-  backend sdist, build from its fresh extraction and check every installed
+  is not source-distribution closure. A narrow Linux producer now supplies one
+  unchanged, verified backend sdist to both wheel workflows. Each independently
+  checks its Git revision/tree and archive SHA-256, builds from a fresh
+  extraction and checks every installed
   source/resource byte plus the native pair before outside-checkout runtime
-  consumers; fresh real-artifact execution is still required. A baseline inventory
+  consumers. Linux real-artifact execution is recorded in the linked progress
+  receipt; Windows and final integrated qualification remain open. No executable
+  mode is rewritten or waived to accommodate a Windows checkout. A baseline inventory
   found 31 tracked documentation records absent from the source archive; two
   packaged research configurations contain an exact reference to one absent
   historical record. The maintained release policy, resource installation rules,
@@ -514,8 +530,9 @@ their closure from a K4 summary.
 
 The accepted K4 implementation includes **Runtime Python semantic-contract
 ownership**, the named InputLock/RunReceipt profiles and engine metadata, neutral
-producer cutover and Cordis production removal. K5 now proceeds with Experiment
-first and Scenario second as separate normal-consumer units over the common layer.
+producer cutover and Cordis production removal. K5 integrated Experiment first
+and Scenario second as separate normal-consumer units over the common layer;
+its repaired-main prerequisite is recorded above, not pending implementation.
 The World/Environment/reader units retain their own owner dependencies; they are
 not automatically postponed until every producer task finishes. K6 and K7 close
 the completed implementation, not replace implementation evidence.
