@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from python.composition.byte_facts import raw_file_facts
+from python.composition.byte_facts import RawFileSnapshot, read_raw_file_snapshot
 from python.scenario.resource_paths import (
     UnsafeResourcePath,
     confine_resolved_resource_path,
@@ -26,9 +27,14 @@ class ContinuousBundleVisualizationError(RuntimeError):
     pass
 
 
-def _load_json(path: Path) -> dict[str, Any]:
+def _load_json(source: Path | RawFileSnapshot) -> dict[str, Any]:
+    path = source.path if isinstance(source, RawFileSnapshot) else source
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(source, RawFileSnapshot):
+            with io.TextIOWrapper(io.BytesIO(source.data), encoding="utf-8") as stream:
+                value = json.loads(stream.read())
+        else:
+            value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ContinuousBundleVisualizationError(f"failed to read {path}: {exc}") from exc
     if not isinstance(value, dict):
@@ -86,23 +92,23 @@ def _one_artifact(
     return matches[0]
 
 
-def _verify_artifact(root: Path, artifact: dict[str, Any]) -> Path:
+def _verify_artifact(root: Path, artifact: dict[str, Any]) -> RawFileSnapshot:
     path = _safe_artifact_path(root, artifact.get("path"))
     try:
-        actual_sha, actual_size = raw_file_facts(path)
+        snapshot = read_raw_file_snapshot(path)
     except OSError as exc:
         raise ContinuousBundleVisualizationError(f"failed to hash {path}: {exc}") from exc
     expected_sha = artifact.get("sha256")
     expected_size = artifact.get("byte_length")
-    if actual_sha != expected_sha:
+    if snapshot.sha256 != expected_sha:
         raise ContinuousBundleVisualizationError(
             f"artifact SHA-256 mismatch: {artifact.get('path')}"
         )
-    if not isinstance(expected_size, int) or actual_size != expected_size:
+    if not isinstance(expected_size, int) or snapshot.size != expected_size:
         raise ContinuousBundleVisualizationError(
             f"artifact byte length mismatch: {artifact.get('path')}"
         )
-    return path
+    return snapshot
 
 
 def _shape(artifact: dict[str, Any]) -> tuple[int, int]:
@@ -163,13 +169,13 @@ def _read_elevation(
             "elevation metadata must state minecraft_scaling_applied=false"
         )
     shape = _shape(artifact)
-    path = _verify_artifact(root, artifact)
+    snapshot = _verify_artifact(root, artifact)
     expected_size = shape[0] * shape[1] * np.dtype("<f4").itemsize
-    if path.stat().st_size != expected_size:
+    if snapshot.size != expected_size:
         raise ContinuousBundleVisualizationError(
             "elevation byte length does not match dtype and shape"
         )
-    values = np.fromfile(path, dtype="<f4").reshape(shape)
+    values = np.frombuffer(snapshot.data, dtype="<f4").copy().reshape(shape)
     x, y = _raster_axes(artifact, shape)
     if not np.isfinite(values).any():
         raise ContinuousBundleVisualizationError("elevation contains no finite samples")
@@ -183,13 +189,13 @@ def _read_landcover(
     if artifact.get("dtype") != "uint8":
         raise ContinuousBundleVisualizationError("land-cover dtype must be uint8")
     shape = _shape(artifact)
-    path = _verify_artifact(root, artifact)
+    snapshot = _verify_artifact(root, artifact)
     expected_size = shape[0] * shape[1]
-    if path.stat().st_size != expected_size:
+    if snapshot.size != expected_size:
         raise ContinuousBundleVisualizationError(
             "land-cover byte length does not match dtype and shape"
         )
-    values = np.fromfile(path, dtype=np.uint8).reshape(shape)
+    values = np.frombuffer(snapshot.data, dtype=np.uint8).copy().reshape(shape)
     x, y = _raster_axes(artifact, shape)
     return values, x, y
 
@@ -199,8 +205,8 @@ def _read_vector_file(
     artifact: dict[str, Any],
     feature_class: str,
 ) -> dict[str, Any]:
-    path = _verify_artifact(root, artifact)
-    value = _load_json(path)
+    snapshot = _verify_artifact(root, artifact)
+    value = _load_json(snapshot)
     if value.get("coordinate_frame") != "local_enu_m":
         raise ContinuousBundleVisualizationError(
             f"{feature_class} vector coordinate_frame must be local_enu_m"
