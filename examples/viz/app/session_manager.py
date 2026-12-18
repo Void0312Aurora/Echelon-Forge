@@ -147,8 +147,8 @@ class SessionManager:
         profile = load_viz_profile(profile_ref)
         registry_ref = str(profile.get("asset_registry") or "").strip()
         staged_registry = load_asset_registry(registry_ref or None)
-        bundle_ref = str(profile.get("environment_bundle") or "").strip()
-        staged_geometry = load_scene_geometry_payload(bundle_ref) if bundle_ref else None
+        snapshot_id = str(profile.get("scene_geometry_snapshot") or "").strip()
+        staged_geometry = load_scene_geometry_payload(snapshot_id) if snapshot_id else None
 
         with self._transition_lock:
             session = self._load_session_locked(

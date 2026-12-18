@@ -1,3 +1,5 @@
+"""Source-test-only historical geometry reference for frozen and synthetic evidence."""
+
 from __future__ import annotations
 
 import copy

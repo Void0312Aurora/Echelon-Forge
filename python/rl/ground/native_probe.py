@@ -21,6 +21,7 @@ ensure_repo_imports()
 import ef_py  # noqa: E402
 
 from .command import build_ground_infantry_mission_command
+from .fixture_resources import DEFAULT_FIXTURE_DIR
 from .infantry_proxy import GroundInfantryProxyError, normalize_ground_infantry_action
 
 
@@ -154,15 +155,7 @@ class GroundInfantryNativeProbe:
     @classmethod
     def from_fixture(cls, fixture_dir: str | Path | None = None, **kwargs: Any) -> "GroundInfantryNativeProbe":
         root = Path(__file__).resolve().parents[3]
-        fixture = Path(fixture_dir) if fixture_dir is not None else (
-            root
-            / "tests"
-            / "scenario"
-            / "fixtures"
-            / "environment_substrate"
-            / "arnis_bundle_v1"
-            / "eastern_plain_infantry_phase1"
-        )
+        fixture = Path(fixture_dir) if fixture_dir is not None else DEFAULT_FIXTURE_DIR
         return cls(
             database_dir=root / "examples" / "config" / "database",
             bundle_dir=fixture / "expected",

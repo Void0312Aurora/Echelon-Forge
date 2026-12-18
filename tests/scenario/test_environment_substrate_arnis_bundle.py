@@ -16,13 +16,13 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 from python.scenario.environment_substrate import (  # noqa: E402
-    ArnisEnvironmentImportResult,
     canonical_environment_bytes,
-    import_arnis_environment_bundle,
     validate_environment_catalog_admission,
     validate_environment_manifest,
 )
-from python.scenario.environment_substrate.importers.arnis_bundle import (  # noqa: E402
+from tests.scenario.frozen_arnis_import_evidence import (  # noqa: E402
+    ArnisEnvironmentImportResult,
+    import_arnis_environment_bundle,
     ARNIS_CONTINUOUS_EXPORTER_PATCH_ID,
     ARNIS_CONTINUOUS_PATCH_SHA256,
 )

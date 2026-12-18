@@ -24,6 +24,7 @@ add_library(ef_kernel STATIC
     src/declarations.cpp
     src/graph.cpp
     src/hash.cpp
+    src/file_bytes.cpp
     src/lifecycle.cpp
     src/text.cpp
 )
@@ -95,6 +96,7 @@ if (EF_KERNEL_BUILD_TESTS AND BUILD_TESTING)
         tests/test_main.cpp
         tests/test_result.cpp
         tests/test_hash.cpp
+        tests/test_file_bytes.cpp
         tests/test_declarations.cpp
         tests/test_graph.cpp
         tests/test_lifecycle.cpp

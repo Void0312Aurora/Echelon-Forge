@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tools.environment.arnis.field_acceptance import (
+from tests.scenario.frozen_field_acceptance_evidence import (
     FIELD_ACCEPTANCE_CONTRACT_VERSION,
-    evaluate_field_map,
+    evaluate_frozen_field_map,
 )
 
 
@@ -23,7 +23,7 @@ OVERLAY = BUNDLE.parent / "field_overlay.json"
 
 
 def test_flat_field_map_passes_composition_gate() -> None:
-    report = evaluate_field_map(BUNDLE, OVERLAY)
+    report = evaluate_frozen_field_map(BUNDLE, OVERLAY)
 
     assert report["contract_version"] == FIELD_ACCEPTANCE_CONTRACT_VERSION
     assert report["valid"] is True
@@ -38,7 +38,7 @@ def test_flat_field_map_passes_composition_gate() -> None:
 
 
 def test_flat_field_map_gate_fails_closed_for_stricter_slope_requirement() -> None:
-    report = evaluate_field_map(
+    report = evaluate_frozen_field_map(
         BUNDLE,
         OVERLAY,
         thresholds={"max_slope_p95_deg": 0.01},

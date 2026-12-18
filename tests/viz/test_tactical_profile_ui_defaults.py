@@ -109,3 +109,26 @@ def test_viz_profile_fixtures_expose_tactical_defaults_and_current_naval_action_
     "weapons": False,
   }
   assert closing_profile["session_overrides"]["action_mode"] == "naval_station3"
+
+
+def test_frozen_scene_profile_selects_owner_snapshot_and_retires_bundle_input(tmp_path: Path) -> None:
+  import pytest
+
+  from examples.viz.runtime.scene_geometry import load_scene_geometry_payload
+
+  profile = load_viz_profile("examples/viz/profiles/ground_chicago_environment_debug.json")
+  assert profile["scene_geometry_snapshot"] == "chicago_river"
+  assert profile["summary"]["scene_geometry_snapshot"] == "chicago_river"
+  assert "environment_bundle" not in profile
+  assert load_scene_geometry_payload(profile["scene_geometry_snapshot"])["evidence"]["display_only"] is True
+
+  legacy = tmp_path / "legacy.json"
+  legacy.write_text(
+    json.dumps({
+      "scenario": "scenarios/ground/ground_platoon_tasking_smoke_v1.json",
+      "environment_bundle": "old-path",
+    }),
+    encoding="utf-8",
+  )
+  with pytest.raises(ValueError, match="environment_bundle is retired"):
+    load_viz_profile(str(legacy), roots=[str(tmp_path)])
