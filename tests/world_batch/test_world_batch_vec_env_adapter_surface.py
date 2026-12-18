@@ -13,8 +13,6 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
-import torch # noqa: E402,F401
-
 import ef_py # noqa: E402
 
 from gym_envs.universal_env_parts import NAVAL_STATION3_ACTION_FAMILY # noqa: E402
@@ -30,9 +28,6 @@ from python.rl.runtime.world_batch.command_chain_cache import ( # noqa: E402
 )
 import python.rl.runtime.world_batch.adapter as world_batch_adapter_module # noqa: E402
 import python.rl.runtime.world_batch.vec_env as vec_env_module # noqa: E402
-from python.rl.policy_algo.device_dict_rollout_buffer import DeviceDictRolloutBuffer # noqa: E402
-from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO # noqa: E402
-from python.rl.runtime.shared_memory_vec_env import SharedMemorySubprocVecEnv # noqa: E402
 from python.rl.runtime import simulation_provider # noqa: E402
 from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv # noqa: E402
 from python.simulation import backend # noqa: E402
@@ -40,7 +35,6 @@ from python.mission_obs_taxonomy import ( # noqa: E402
   mission_observation_dim,
   mission_observation_field_index,
 )
-from tests.support._leader_env_runtime_test_support import CounterDictEnv # noqa: E402
 from tests.support._world_batch_vec_env_test_support import ( # noqa: E402
   _inline_air_combat_scripted_opponent_scenario,
   _inline_vec_env_maritime_scenario,
@@ -51,7 +45,7 @@ from tests.support._world_batch_vec_env_test_support import ( # noqa: E402
 
 class WorldBatchVecEnvAdapterSurfaceTests(unittest.TestCase):
   def test_explicit_provider_runs_synthetic_vec_env_lifecycle(self) -> None:
-    # Exercise the real SB3/native dispatch seam with one generic, inert
+    # Exercise the real VecEnv/native dispatch seam with one generic, inert
     # fixture per world and no domain-specific scenario or learned policy.
     scenario = {
       "scenario_name": "synthetic_provider_lifecycle",
