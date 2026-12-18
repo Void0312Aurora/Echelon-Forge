@@ -60,7 +60,7 @@ runtime exists.
 - [CSG S1 named scenario](../../../../scenarios/naval/csg/csg_s1_ford_vs_fujian_named_v1.json)
 - [CSG S1 transit controller](../../../../python/scenario/runtime/csg_transit.py)
 - [CSG S1 transit test](../../../../tests/scenario/test_csg_surface_transit.py)
-- [CSG replay runtime](../../../../python/scenario/runtime/csg_replay.py)
+- [CSG replay runtime](../../../../python/rl/runtime/csg_replay.py)
 - [CSG replay profile test](../../../../tests/viz/test_csg_replay_profiles.py)
 
 S1 is a long-running/nightly surface-transit surface. Its Python tests are

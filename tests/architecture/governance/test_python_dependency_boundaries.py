@@ -106,6 +106,118 @@ def test_python_dependency_inventory_has_no_unresolved_internal_imports_or_cycle
   assert strongly_connected_components(inventory.python_edges) == []
 
 
+@pytest.mark.static_check
+def test_unresolved_dynamic_internal_imports_have_no_maintained_source_callers(
+  inventory: Inventory,
+) -> None:
+  # Negative test probes deliberately attempt now-absent imports. Preserve
+  # them in the inventory, rather than misclassifying them as real consumers
+  # or silently omitting all unresolved literal calls.
+  assert not [
+    finding for finding in inventory.unresolved_dynamic_python_imports
+    if not str(finding["path"]).startswith("tests/")
+  ]
+
+
+def test_literal_dynamic_dependencies_report_missing_internal_targets(tmp_path: Path) -> None:
+  from tools.architecture.dependency_inventory import python_inventory
+
+  sources = {
+    "python/consumer.py": (
+      'import importlib\n'
+      'importlib.import_module("python.existing")\n'
+      'importlib.import_module("python.removed")\n'
+      '__import__("tools.removed")\n'
+      'importlib.import_module("python.namespace")\n'
+      'importlib.import_module("optional_external")\n'
+      'importlib.import_module(".relative", "python")\n'
+      '__import__("python.relative", level=1)\n'
+    ),
+    "python/existing.py": "",
+    "python/namespace/sample.py": "",
+    "tests/test_consumer.py": (
+      'import importlib\n'
+      'def test_missing():\n'
+      '    importlib.import_module("python.removed")\n'
+    ),
+  }
+  for relative, source in sources.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+  _, edges, unresolved, dynamic = python_inventory(tmp_path)
+  assert [edge.target for edge in edges] == ["python.existing"]
+  assert unresolved == ()
+  assert [(r["path"], r["import"], r["scope"]) for r in dynamic] == [
+    ("python/consumer.py", "python.removed", "module"),
+    ("python/consumer.py", "tools.removed", "module"),
+    ("python/consumer.py", "python.relative", "module"),
+    ("tests/test_consumer.py", "python.removed", "deferred"),
+  ]
+
+
+def test_literal_dynamic_aliases_and_known_relative_packages(tmp_path: Path) -> None:
+  from tools.architecture.dependency_inventory import python_inventory
+
+  sources = {
+    "python/consumer.py": (
+      'from importlib import import_module as load\n'
+      'import importlib as loader\n'
+      'import importlib.resources\n'
+      'load("python.existing")\n'
+      'if importlib.import_module("python.existing"):\n'
+      '    pass\n'
+      'loader.import_module(name=".child", package="python.nested")\n'
+      'load("python.missing")\n'
+      'def local():\n'
+      '    from importlib import import_module\n'
+      '    import_module(".existing", __package__)\n'
+      'def shadow(load):\n'
+      '    load("python.false_edge")\n'
+      'def shadow_module(loader):\n'
+      '    loader.import_module("python.false_edge")\n'
+      'def rebind():\n'
+      '    from importlib import import_module as only\n'
+      '    only = object()\n'
+      '    only("python.false_edge")\n'
+      'class Example:\n'
+      '    load = object()\n'
+      '    load("python.false_edge")\n'
+      '    def method(self):\n'
+      '        load("python.existing")\n'
+      '(lambda load: load("python.false_edge"))(None)\n'
+      '[load("python.false_edge") for load in []]\n'
+      'load("python.existing")\n'
+      'load(".unknown", computed_package)\n'
+      'loader.import_module("..invalid", "python")\n'
+    ),
+    "python/nested/__init__.py": (
+      'from importlib import import_module\n'
+      'import_module(".child", __name__)\n'
+      'import_module(".missing", __name__)\n'
+    ),
+    "python/nested/child.py": "",
+    "python/existing.py": "",
+  }
+  for relative, source in sources.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+  _, edges, unresolved, dynamic = python_inventory(tmp_path)
+  actual = [(edge.source, edge.target, edge.scope) for edge in edges if edge.kind == "python_dynamic"]
+  assert actual.count(("python.consumer", "python.existing", "module")) == 3
+  assert actual.count(("python.consumer", "python.existing", "deferred")) == 2
+  assert actual.count(("python.consumer", "python.nested.child", "module")) == 1
+  assert actual.count(("python.nested", "python.nested.child", "module")) == 1
+  assert len(actual) == 7
+  assert unresolved == ()
+  assert [(r["path"], r["import"]) for r in dynamic] == [
+    ("python/consumer.py", "python.missing"),
+    ("python/consumer.py", "python:..invalid"),
+    ("python/nested/__init__.py", "python.nested.missing"),
+  ]
+
+
 def test_scripted_opponent_has_a_scenario_owner_and_retired_examples_shim_is_absent(
   inventory: Inventory,
 ) -> None:
@@ -126,10 +238,16 @@ def test_scripted_opponent_has_a_scenario_owner_and_retired_examples_shim_is_abs
   )
 
 
-def test_new_reverse_dependency_is_rejected(inventory: Inventory) -> None:
-  injected = DependencyEdge(
-    "python_import", "gym_envs.synthetic", "examples.agents", "gym_envs/synthetic.py", 1
-  )
+@pytest.mark.parametrize(
+  ("source", "target", "path"),
+  [
+    ("gym_envs.synthetic", "examples.agents", "gym_envs/synthetic.py"),
+    ("python.simulation.backend", "python.rl.runtime.simulation_provider", "python/simulation/backend.py"),
+    ("gym_envs.leader_env", "python.rl.runtime.simulation_provider", "gym_envs/leader_env.py"),
+  ],
+)
+def test_new_reverse_dependency_is_rejected(inventory: Inventory, source: str, target: str, path: str) -> None:
+  injected = DependencyEdge("python_import", source, target, path, 1)
   changed = Inventory(
     inventory.python_modules,
     (*inventory.python_edges, injected),
@@ -140,7 +258,7 @@ def test_new_reverse_dependency_is_rejected(inventory: Inventory) -> None:
   )
 
   assert any(
-    finding.code == "new_forbidden_edge" and finding.source == "gym_envs.synthetic"
+    finding.code == "new_forbidden_edge" and finding.source == source and finding.target == target
     for finding in check_python_policy(changed, load_transitions())
   )
 
@@ -240,6 +358,40 @@ def test_transition_growth_is_rejected(inventory: Inventory) -> None:
   )
 
 
+@pytest.mark.parametrize(
+  ("target", "edge_present", "expected_code"),
+  [
+    ("python.rl.runtime.simulation_provider", False, "stale_transition"),
+    ("python.composition.declarations", True, "unnecessary_transition"),
+  ],
+)
+def test_transition_entry_must_retire_when_no_longer_needed(target: str, edge_present: bool, expected_code: str) -> None:
+  source = "python.simulation.backend"
+  path = "python/simulation/backend.py"
+  edge = DependencyEdge("python_import", source, target, path, 1)
+  inventory = Inventory(
+    {source: path, target: target.replace(".", "/") + ".py"},
+    (edge,) if edge_present else (),
+    (), (), (), (),
+  )
+  transitions = {
+    edge.identity(): {
+      "kind": edge.kind,
+      "source": source,
+      "target": target,
+      "owner": "test",
+      "reason": "test transition",
+      "exit_condition": "original edge removed or allowed",
+      "max_sites": 1,
+    }
+  }
+  findings = check_python_policy(inventory, transitions)
+  assert [(finding.code, finding.source, finding.target, finding.sites) for finding in findings] == [
+    (expected_code, source, target, int(edge_present)),
+  ]
+  assert check_python_policy(inventory, {}) == []
+
+
 def test_dependency_cycle_detection_accepts_python_and_cmake_edges() -> None:
   pairs = [("b", "a"), ("a", "b"), ("b", "a"), ("b", "c"),
            ("c", "d"), ("d", "c"), ("d", "sink"), ("self", "self")]
@@ -254,6 +406,48 @@ def test_dependency_cycle_detection_accepts_python_and_cmake_edges() -> None:
       CMakeTargetEdge(source, target, "CMakeLists.txt", 1)
       for source, target in ordered
     )) == want
+
+
+def test_dependency_cycle_detection_handles_deep_source_graph() -> None:
+  names = [f"node{ordinal:05}" for ordinal in range(2000)]
+  edges = tuple(
+    DependencyEdge("python", source, target, "example.py", 1)
+    for source, target in zip(names, names[1:])
+  )
+  assert strongly_connected_components(edges) == []
+  # Also require a real long cycle to be reported, rather than treating deep
+  # graphs as unsupported or silently dropping their edges.
+  back = DependencyEdge("python", names[-1], names[0], "example.py", 2)
+  assert strongly_connected_components((*edges, back)) == [names]
+
+
+def test_dependency_cycle_detection_matches_independent_mutual_reachability() -> None:
+  import random
+
+  rng = random.Random(124)
+  nodes = [f"module{i}" for i in range(9)]
+  for _ in range(80):
+    pairs = [(a, b) for a in nodes for b in nodes if rng.random() < 0.18]
+    reach = {node: {node} for node in nodes}
+    for a, b in pairs:
+      reach[a].add(b)
+    # The small independent transitive-closure oracle uses no DFS or SCC
+    # machinery. Mutual reachability is the defining equivalence relation.
+    for k in nodes:
+      for a in nodes:
+        if k in reach[a]:
+          reach[a].update(reach[k])
+    remaining = set(nodes)
+    expected = []
+    while remaining:
+      a = min(remaining)
+      group = {b for b in remaining if b in reach[a] and a in reach[b]}
+      remaining -= group
+      if len(group) > 1:
+        expected.append(sorted(group))
+    edges = [DependencyEdge("python", a, b, "example.py", 1) for a, b in pairs]
+    rng.shuffle(edges)
+    assert strongly_connected_components(edges) == sorted(expected)
 
 
 def test_cmake_target_graph_rejects_a_synthetic_back_edge(tmp_path: Path) -> None:

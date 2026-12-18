@@ -2,15 +2,14 @@
 
 `python/` 不是杂项脚本目录，而是 C++ runtime 之上的 Python 支撑层。它承担场景编译与落地、训练回调、RL runtime 适配、world model 支持，以及测试运行时辅助。
 
-维护中的运行时/消费者关系示意如下（并非完整 import 图）：
+维护中的依赖关系示意如下（箭头从消费者指向依赖）：
 
 ```text
-ef_py + python/scenario/{compiler,runtime}
-  -> python/simulation（Provider 协议与选择）
-       -> facade_batch 与 Air 脚本场景/重放（不依赖 RL）
-       -> 显式延迟加载的 world_batch Provider（RL 训练/评估）
-  -> gym_envs（Gym 包装与兼容层）
-       -> python/rl（训练与策略消费者）
+python/rl/runtime（显式装配 world_batch Provider）
+  -> python/simulation（中立 Provider 注册表）
+  -> gym_envs（基础 Gym 包装与辅助）
+python/simulation/facade_batch（不依赖 RL）
+  -> ef_py + python/scenario/{compiler,runtime}
 ```
 
 原生运行时仍持有权威状态。训练/评估显式选择 `backend_id="world_batch"`；无 RL 场景默认 `facade_batch`。
@@ -53,7 +52,7 @@ ef_py + python/scenario/{compiler,runtime}
 - `tasking_contracts/`
   - 跨领域共享的 stdlib-first 指令、任务下达、决策运行时与故障域协议层。
 - `simulation/`
-  - Provider 协议/选择、`facade_batch`、Air/Joint 脚本场景与重放，以及显式加载的 RL `world_batch` Provider。
+  - 中立的 Provider 协议/选择、`facade_batch`、Air/Joint 脚本场景与重放。RL 入口通过实际 owner `python.rl.runtime.simulation_provider` 显式装配 `world_batch`。
   - [`simulation/composition/`](simulation/composition/) 拥有纯标准库 Runtime manifest、request/catalog lock、profile、plan、evidence、package/provenance 及 producer。Native 独立准入并执行 handoff；[artifact graph CLI](../tools/maintenance/runtime_composition_artifacts.py) 负责仓库 I/O，而非领域准入。
 - `scenario/`
   - 打包后的场景编译与运行时主实现，按 `compiler/` 与 `runtime/` 子域维护（另含 `environment_substrate/` 与 `force_package*`）。

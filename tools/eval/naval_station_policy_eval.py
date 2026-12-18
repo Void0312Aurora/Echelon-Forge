@@ -34,7 +34,7 @@ from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
 )
-from python.simulation import create_cooperative_backend
+from python.rl.runtime.simulation_provider import create_cooperative_backend
 from python.training.bootstrap import validate_declared_training_entry_env_surface, validate_declared_training_entry_paths
 from python.experiment.report_envelope import add_report_envelope_arg, apply_report_envelope
 from tools.cli_args import add_json_out_arg, add_model_load_args, add_probe_run_args

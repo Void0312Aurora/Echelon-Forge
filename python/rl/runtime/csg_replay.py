@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from python.runtime_bootstrap import resolve_repo_path
-from python.simulation import create_scenario_runtime_adapter
+from python.rl.runtime.simulation_provider import create_scenario_runtime_adapter
 
 
 CSG_REPLAY_SCHEMA = "csg.s0.replay.v1"
@@ -162,7 +162,7 @@ def capture_csg_replay(scenario_path: str, *, seed: int, max_steps: int | None =
     if steps < 0:
         raise ValueError("CSG replay max_steps must be non-negative")
     time_step_s = float(environment.get("time_step", 0.5))
-    from .csg_transit import CsgTransitController
+    from python.scenario.runtime.csg_transit import CsgTransitController
 
     frames = [{"tick": 0, "sim_time_s": 0.0, "units": _csg_replay_unit_frame(sim, loader)}]
     transit = CsgTransitController(loader)
@@ -254,7 +254,7 @@ def iter_csg_spectator_frames(
     if loader.load_scenario(scenario_abs, seed=int(seed)) is not None:
         raise RuntimeError(f"CSG spectator scenario must remain agent-free: {scenario_abs}")
 
-    from .csg_transit import CsgTransitController
+    from python.scenario.runtime.csg_transit import CsgTransitController
 
     transit = CsgTransitController(loader)
     yield {"tick": 0, "sim_time_s": 0.0, "units": _csg_replay_unit_frame(sim, loader)}

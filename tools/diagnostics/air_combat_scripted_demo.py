@@ -32,7 +32,7 @@ from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
 )
 from python.content.unit_loadout import station_for  # noqa: E402
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY  # noqa: E402
-from python.simulation import create_single_backend  # noqa: E402
+from python.rl.runtime.simulation_provider import create_single_backend  # noqa: E402
 
 
 DEFAULT_SCENARIO = resolve_repo_path(

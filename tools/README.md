@@ -5,14 +5,14 @@
 ## Layout
 
 - **`tools/cli_args.py`** & **`tools/io_utils.py`** — Dependency-free shared CLI argument/mode-routing helpers and JSON/CSV artifact I/O reused across `evaluate.py`, `tools/eval/`, and `tools/diagnostics/`.
-- **`tools/architecture/`** — Source-only Python, C++ include-direction, and CMake target dependency scanners and layer policy (`python -m tools.architecture.dependency_policy`).
+- **`tools/architecture/`** — Source-only Python, C++ include-direction, and CMake target dependency scanners and layer policy (`python -m tools.architecture.dependency_policy`). These stdlib scanners observe the source graph against the accepted owner policy; evaluated CMake, compiler/include, and link evidence are separate qualifications.
 - **`tools/eval/`** — Maintained policy & scripted evaluators (`eval_task.py`, `policy_execution_eval.py`, `naval_station_policy_eval.py`); depends on `tools/cli_args.py` / `tools/io_utils.py` and never imports `tools/diagnostics/`.
 - **`tools/diagnostics/`** — Unified benchmark CLI (`benchmark.py`), scripted air/EW demos, cooperative & flight trajectory diagnostics, fire-timing/credit-head probes, and Arma bridge stub; never imports `tools/eval/`. See [diagnostics/README.md](diagnostics/README.md).
 - **`tools/benchmarks/`** — Standalone facade construction/step overhead benchmark (`benchmark_reference_physics.py`) for the bounded reference-physics profile.
 - **`tools/runners/`** — Maintained test, contract, replay, and coverage runners:
   - `run_pytest_suite.py` — Thin runner for checked-in pytest selections such as `ci_smoke_suite.json`; supports directory, file, and node-ID entries.
   - `run_scenario_contract.py` — Runs JSON contract specs and `ci_contract_suite.json`.
-  - `run_csg_replay.py` — Captures and verifies CSG replay artifacts via `python/scenario/runtime/csg_replay.py`.
+  - `run_csg_replay.py` — Captures and verifies CSG replay artifacts via `python/rl/runtime/csg_replay.py`.
   - `run_csg_s2_acceptance.py` — Runs the integrated CSG-S2 acceptance scenario.
   - `measure_test_coverage.py` — Generates Python + C++ (`gcovr`) coverage reports.
 - **`tools/environment/arnis/`** — Pinned Arnis `v3.0.0` metric terrain prepare/export/verify workflow. See [environment/arnis/README.md](environment/arnis/README.md).

@@ -171,8 +171,7 @@
 `f16_*_env.py` 文件：
 
 - `gym_envs/universal_env_parts/`：供维护中 batch runtime 复用的执行层观测、动作、空间与 step-info 共享辅助模块（已退役的 `gym_envs/universal_env.py` 兼容壳已移除）。
-- `gym_envs/leader_env.py`：长机/上层决策环境入口，通过 execution backend
-  驱动底层飞行。
+- `gym_envs/leader_env.py`：显式接收 execution provider 的长机基础环境。维护中的 RL 入口为 `python.rl.runtime.leader_env.LeaderTrainingEnv`。
 - `python/rl/runtime/world_batch/vec_env.py`：维护中的 execution-layer batch
   rollout 入口（`WorldBatchVecEnv`）。
 - `python/rl/runtime/cooperative_world_batch_vec_env.py`：多机协同 execution
@@ -185,7 +184,8 @@
 
 入口：
 - `gym_envs/universal_env_parts/`
-- `gym_envs/leader_env.py`
+- `gym_envs/leader_env.py`（基础环境）
+- `python/rl/runtime/leader_env.py`（RL Provider 装配）
 - `python/rl/runtime/world_batch/vec_env.py`
 - `python/rl/runtime/cooperative_world_batch_vec_env.py`
 

@@ -46,7 +46,7 @@ def add_common_env_args(
 def make_single_world_batch_env_from_args(args, *, mission_obs_mode: str | None = None):
     bootstrap_repo_imports()
 
-    from python.simulation import create_single_execution_runtime
+    from python.rl.runtime.simulation_provider import create_single_execution_runtime
 
     env_settings = {
         "include_visual": bool(getattr(args, "include_visual", False)),

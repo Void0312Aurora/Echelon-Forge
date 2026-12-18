@@ -1,9 +1,8 @@
 """Backend selection boundary for simulation episodes.
 
-This module deliberately has no RL, Gym, NumPy, or native-binding import at
-module load time. The existing WorldBatch implementation is one provider,
-loaded lazily behind this boundary. A native or other simulation provider can
-register the same construction surface without changing decision-model code.
+This substrate never imports RL, Gym, NumPy, or native implementation
+modules to select an RL provider. The RL owner supplies explicit registration
+when its route is selected; facade and custom providers remain neutral.
 """
 
 from __future__ import annotations
@@ -60,6 +59,25 @@ class SimulationScenarioBackend(Protocol):
     def step(self, actions: Mapping[Any, Any]) -> Any: ...
 
     def close(self) -> Any: ...
+
+
+class LeaderExecutionProvider(Protocol):
+    """Provider operations explicitly supplied to leader environment assembly."""
+
+    def create_single_execution_runtime(
+        self, *, backend_id: str | None = None, **kwargs: Any
+    ) -> SimulationExecutionRuntime: ...
+
+    def resolve_execution_wrapper_spec(
+        self, config: Mapping[str, Any]
+    ) -> tuple[type | None, dict[str, Any] | None]: ...
+
+    def create_leader_window_runtime(self, env: Any) -> Any: ...
+
+    def load_execution_policy(
+        self, model_path: str, algo_name: str = "auto", device: str = "cpu",
+        fallback_on_error: bool = False,
+    ) -> Any: ...
 
 
 SingleBackendFactory = Callable[..., SimulationBatchBackend]
@@ -120,25 +138,16 @@ def register_backend(registration: SimulationBackendRegistration) -> None:
         raise ValueError(f"simulation backend already registered: {registration.backend_id}")
 
 
-def _load_builtin_backend() -> SimulationBackendRegistration:
-    """Load the current WorldBatch provider only when a backend is requested."""
+def register_world_batch_backend(
+    registration: SimulationBackendRegistration,
+) -> SimulationBackendRegistration:
+    """Admit the reserved provider supplied explicitly by its owning layer."""
 
-    single_module = import_module("python.rl.runtime.world_batch.vec_env")
-    cooperative_module = import_module("python.rl.runtime.cooperative_world_batch_vec_env")
-    registration = SimulationBackendRegistration(
-        backend_id=_BUILTIN_BACKEND_ID,
-        single_factory=getattr(single_module, "WorldBatchVecEnv", None),
-        cooperative_factory=getattr(cooperative_module, "CooperativeWorldBatchVecEnv", None),
-        execution_factory=getattr(
-            import_module("python.rl.runtime.single_world_batch_runtime"),
-            "build_single_world_batch_execution_runtime",
-            None,
-        ),
-        implementation_owner="python.rl.runtime",
-        requires_rl=True,
-    )
-    _REGISTRATIONS.setdefault(registration.backend_id, registration)
-    return _REGISTRATIONS[registration.backend_id]
+    if not isinstance(registration, SimulationBackendRegistration):
+        raise TypeError("simulation backend registration has an invalid type")
+    if registration.backend_id != _BUILTIN_BACKEND_ID or not registration.requires_rl:
+        raise ValueError("world_batch requires the explicit RL provider registration")
+    return _REGISTRATIONS.setdefault(registration.backend_id, registration)
 
 
 def _load_facade_batch_backend() -> SimulationBackendRegistration:
@@ -163,8 +172,6 @@ def _resolve_backend(backend_id: str) -> SimulationBackendRegistration:
         registration = _lookup(_REGISTRATIONS, key)
     except KeyError:
         registration = None
-    if registration is None and key == _BUILTIN_BACKEND_ID:
-        registration = _load_builtin_backend()
     if registration is None and key == "facade_batch":
         registration = _load_facade_batch_backend()
     if registration is None:
@@ -235,69 +242,6 @@ def create_scenario_backend(
     return factory(**kwargs)
 
 
-def resolve_execution_wrapper_spec(
-    config: Mapping[str, Any],
-) -> tuple[type | None, dict[str, Any] | None]:
-    """Resolve an execution wrapper through the neutral simulation boundary.
-
-    The maintained wrapper implementation remains a provider detail. Loading it
-    here keeps environment construction independent from the RL control package
-    while preserving the provider's existing lazy import behavior.
-    """
-
-    provider = import_module("python.rl.control.wrappers")
-    resolver = getattr(provider, "get_action_wrapper_spec")
-    wrapper_class, wrapper_kwargs = resolver(config)
-    return wrapper_class, wrapper_kwargs
-
-
-def create_leader_window_runtime(env: Any) -> Any:
-    """Create the leader-window provider selected by the active execution runtime."""
-
-    provider = import_module("python.rl.runtime.leader_window_runtime")
-    execution_runtime = getattr(env, "_exec_runtime", None)
-    if bool(getattr(env, "execution_world_batch_runtime", False)) and hasattr(
-        execution_runtime, "rollout_window"
-    ):
-        runtime_class = getattr(provider, "WorldBatchLeaderWindowRuntime")
-    else:
-        runtime_class = getattr(provider, "LocalLeaderWindowRuntime")
-    return runtime_class(env)
-
-
-def load_execution_policy(
-    model_path: str,
-    algo_name: str = "auto",
-    device: str = "cpu",
-    fallback_on_error: bool = False,
-) -> Any:
-    """Load a frozen execution policy through the provider boundary."""
-
-    from python.artifact_paths import resolve_artifact_path
-
-    resolved_path = resolve_artifact_path(model_path) or str(model_path)
-    load_path = resolved_path[:-4] if str(resolved_path).endswith(".zip") else str(resolved_path)
-    algo_norm = str(algo_name or "auto").strip()
-    if algo_norm in ("auto", "AdaptiveKLPPO", "PPOAdaptiveKL", "PPO_AdaptiveKL"):
-        provider = import_module("python.rl.policy_algo.ppo_adaptive_kl")
-        adaptive_kl = getattr(provider, "AdaptiveKLPPO")
-        try:
-            return adaptive_kl.load(load_path, device=device)
-        except Exception:
-            if algo_norm != "auto" and not bool(fallback_on_error):
-                raise
-    stable_baselines = import_module("stable_baselines3")
-    return stable_baselines.PPO.load(load_path, device=device)
-
-
-def create_scenario_runtime_adapter(world_count: int = 1, **kwargs: Any) -> Any:
-    """Create the scenario runtime adapter through the selected provider."""
-
-    provider = import_module("python.rl.runtime.world_batch.adapter")
-    adapter_class = getattr(provider, "RuntimeFacadeAdapter")
-    return adapter_class(int(world_count), **kwargs)
-
-
 __all__ = [
     "SimulationBackendRegistration",
     "SimulationBatchBackend",
@@ -309,9 +253,6 @@ __all__ = [
     "create_single_execution_runtime",
     "create_scenario_backend",
     "get_backend_registration",
-    "create_leader_window_runtime",
-    "create_scenario_runtime_adapter",
-    "load_execution_policy",
-    "resolve_execution_wrapper_spec",
     "register_backend",
+    "register_world_batch_backend",
 ]

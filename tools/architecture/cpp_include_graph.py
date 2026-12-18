@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Scan maintained `src/**` and `native/kernel/**` C++ include directions.
+"""Scan maintained `src/**`, `include/**` and `native/kernel/**` C++ include directions.
 
 This is a pure source-text scanner: it does not require a built `ef_core`/
 `ef_py`, and it does not execute any C++ preprocessing. It resolves quoted
-`#include "..."` edges the same way the compiler would for this project's
-include search path (`target_include_directories(ef_core PUBLIC .../src)`):
-first relative to the including file's own directory, then relative to
-`src/` or the narrow kernel public include root. Unresolvable includes (such as `<flecs.h>`,
+and angled include spellings against known project roots: first relative to
+the including file's own directory,
+then relative to `src/`, the independent public `include/` root or the narrow
+kernel public include root. This is a syntactic approximation, not evaluated
+target-specific compiler include precedence. Unresolvable includes (such as `<flecs.h>`,
 `<spdlog/spdlog.h>`, `<nlohmann/json.hpp>`, and the standard library) are not
 project edges and are skipped.
 
@@ -48,6 +49,7 @@ _FINE_GROUP_PREFIXES: tuple[tuple[str, str], ...] = (
   ("runtime/facade", "runtime_facade"),
   ("runtime/providers", "runtime_providers"),
   ("runtime/composition", "runtime_composition"),
+  ("runtime/contracts/public", "runtime_contracts_public"),
   ("runtime/contracts", "runtime_contracts"),
   ("content", "content"),
   ("components", "components"),
@@ -94,13 +96,23 @@ def iter_source_files(src_root: Path = SRC_ROOT) -> list[Path]:
 
 
 def iter_project_files(src_root: Path = SRC_ROOT, repo_root: Path = REPO_ROOT) -> list[Path]:
-  return sorted(iter_source_files(src_root) + iter_source_files(repo_root / "native" / "kernel"))
+  return sorted(
+    iter_source_files(src_root)
+    + iter_source_files(repo_root / "include")
+    + iter_source_files(repo_root / "native" / "kernel")
+  )
 
 
 def classify_project_file(path: Path, src_root: Path, repo_root: Path) -> str:
   if path.is_relative_to(src_root):
     return classify_fine_group(path.relative_to(src_root).as_posix())
-  relative = path.relative_to(repo_root / "native" / "kernel").as_posix()
+  public_root = repo_root / "include" / "echelon_forge" / "runtime_contracts"
+  if path.is_relative_to(public_root):
+    return "runtime_contracts_public"
+  kernel_root = repo_root / "native" / "kernel"
+  if not path.is_relative_to(kernel_root):
+    return "unclassified"
+  relative = path.relative_to(kernel_root).as_posix()
   if relative.startswith(("tests/", "consumer/")):
     return "tests"
   if relative in {"include/echelon_forge/kernel/json.h", "src/json.cpp",
@@ -111,16 +123,16 @@ def classify_project_file(path: Path, src_root: Path, repo_root: Path) -> str:
   return "unclassified"
 
 
-def _resolve_include(including_file: Path, spelling: str, src_root: Path) -> Path | None:
-  same_dir_candidate = (including_file.parent / spelling).resolve()
-  if same_dir_candidate.is_file():
-    return same_dir_candidate
-  src_root_candidate = (src_root / spelling).resolve()
-  if src_root_candidate.is_file():
-    return src_root_candidate
-  kernel_candidate = (src_root.parent / "native" / "kernel" / "include" / spelling).resolve()
-  if kernel_candidate.is_file():
-    return kernel_candidate
+def _resolve_include(
+  including_file: Path, spelling: str, src_root: Path, repo_root: Path
+) -> Path | None:
+  for root in (
+    including_file.parent, src_root, repo_root / "include",
+    repo_root / "native" / "kernel" / "include",
+  ):
+    candidate = (root / spelling).resolve()
+    if candidate.is_relative_to(repo_root) and candidate.is_file():
+      return candidate
   return None
 
 
@@ -145,7 +157,8 @@ def build_edges(
 ) -> list[IncludeEdge]:
   """Build the maintained include-edge list, including the standalone foundation.
 
-  Includes resolving to `src_root` or the kernel public include root count as
+  Includes resolving to `src_root`, the independent public include tree or the
+  kernel public include root count as
   project edges, with either quote spelling. Third-party/system includes are skipped.
 
   `src_root`/`repo_root` default to this repository's real `src/` tree, but
@@ -153,13 +166,16 @@ def build_edges(
   same way, `<root>/src/...`) so governance tests can exercise the gate
   against a synthetic violation without touching real source files.
   """
+  src_root = src_root.resolve()
+  repo_root = repo_root.resolve()
   edges: list[IncludeEdge] = []
   for path in files if files is not None else iter_project_files(src_root, repo_root):
+    path = path.resolve()
     from_group = classify_project_file(path, src_root, repo_root)
     for line_no, raw_line, spelling in parse_file_includes(path):
       if spelling is None:
         continue
-      resolved = _resolve_include(path, spelling, src_root)
+      resolved = _resolve_include(path, spelling, src_root, repo_root)
       if resolved is None:
         continue  # unresolvable quoted include (third-party or generated)
       to_group = classify_project_file(resolved, src_root, repo_root)
@@ -189,6 +205,10 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
   # The independent core has no domain, adapter or optional JSON dependency.
   "native_kernel": frozenset(),
   "native_kernel_json": frozenset({"native_kernel"}),
+  # The independent ef_runtime_contracts identity target has no dependency
+  # on private DTOs or implementation targets. Its headers and implementation
+  # are one owner; tests may consume that owner without granting others access.
+  "runtime_contracts_public": frozenset(),
   # Pure leaf DTOs: "must not own runtime orchestration logic"; no documented
   # allowance to depend on anything outside its own tree.
   "components": frozenset(),
@@ -388,6 +408,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
   "tests": frozenset(
     {
       "native_kernel_json",
+      "runtime_contracts_public",
       "core_engine",
       "core_mission_runtime",
       "core_mission_episode",
@@ -417,6 +438,8 @@ NO_INCOMING_MAINTAINED_EDGES: frozenset[str] = frozenset({"tools", "tests"})
 
 
 def is_violation(edge: IncludeEdge) -> bool:
+  if "unclassified" in (edge.from_group, edge.to_group):
+    return True
   if edge.from_group == edge.to_group:
     return False
   # Graph/topology and reference-parameter owners hash their exact bytes at the

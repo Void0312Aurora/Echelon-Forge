@@ -133,3 +133,131 @@ assert PolicyRegistry().snapshot()==()
 """
     result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(root)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_neutral_backend_requires_explicit_world_batch_owner(monkeypatch) -> None:
+    monkeypatch.setattr(backend, "_REGISTRATIONS", {})
+    imports = []
+
+    def forbidden_import(name):
+        imports.append(name)
+        raise AssertionError("neutral backend must not load an RL implementation")
+
+    monkeypatch.setattr(backend, "import_module", forbidden_import)
+    with pytest.raises(KeyError, match="unknown simulation backend 'world_batch'"):
+        backend.get_backend_registration("world_batch")
+    with pytest.raises(KeyError, match="unknown simulation backend 'world_batch'"):
+        backend.create_single_backend(backend_id="world_batch")
+    assert imports == []
+    assert backend._REGISTRATIONS == {}
+
+
+def test_explicit_provider_dispatch_is_lazy_and_keeps_single_registry(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from python.rl.runtime import simulation_provider
+
+    monkeypatch.setattr(backend, "_REGISTRATIONS", {})
+    single = Mock(return_value=object())
+    cooperative = Mock(return_value=object())
+    execution = Mock(return_value=object())
+    modules = {
+        "python.rl.runtime.world_batch.vec_env": SimpleNamespace(WorldBatchVecEnv=single),
+        "python.rl.runtime.cooperative_world_batch_vec_env": SimpleNamespace(CooperativeWorldBatchVecEnv=cooperative),
+        "python.rl.runtime.single_world_batch_runtime": SimpleNamespace(build_single_world_batch_execution_runtime=execution),
+    }
+    imports = Mock(side_effect=lambda name: modules[name])
+    monkeypatch.setattr(simulation_provider, "import_module", imports)
+
+    with pytest.raises(ValueError, match="backend_id is required"):
+        simulation_provider.create_single_backend()
+    imports.assert_not_called()
+
+    assert simulation_provider.create_single_backend(backend_id=" WORLD_BATCH ", value=1) is single.return_value
+    reg = backend.get_backend_registration("world_batch")
+    assert reg.requires_rl is True
+    assert reg.implementation_owner == "python.rl.runtime"
+    assert simulation_provider.register_world_batch_provider() is reg
+    assert simulation_provider.create_cooperative_backend(backend_id="world_batch", value=2) is cooperative.return_value
+    assert simulation_provider.create_single_execution_runtime(backend_id="world_batch", value=3) is execution.return_value
+    single.assert_called_once_with(value=1)
+    cooperative.assert_called_once_with(value=2)
+    execution.assert_called_once_with(value=3)
+    assert imports.call_count == 3
+
+
+def test_explicit_provider_does_not_intercept_registered_custom_backend(monkeypatch) -> None:
+    from python.rl.runtime import simulation_provider
+
+    monkeypatch.setattr(backend, "_REGISTRATIONS", {})
+    registration = backend.SimulationBackendRegistration("custom", single_factory=lambda **kw: kw)
+    backend.register_backend(registration)
+
+    def forbidden_import(name):
+        raise AssertionError(f"custom selection attempted provider import: {name}")
+
+    monkeypatch.setattr(simulation_provider, "import_module", forbidden_import)
+    assert simulation_provider.create_single_backend(backend_id="custom", value=4) == {"value": 4}
+    assert backend.get_backend_registration("custom") is registration
+
+
+def test_provider_only_operations_preserve_dispatch_with_opaque_inputs(monkeypatch, tmp_path) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from python.rl.runtime import simulation_provider
+
+    wrapper_spec = (object(), {"arg": 2})
+    wrapper = Mock(return_value=wrapper_spec)
+    local = Mock(return_value=object())
+    batched = Mock(return_value=object())
+    model_loader = Mock(return_value=object())
+    adapter = Mock(return_value=object())
+    modules = {
+        "python.rl.control.wrappers": SimpleNamespace(get_action_wrapper_spec=wrapper),
+        "python.rl.runtime.leader_window_runtime": SimpleNamespace(
+            LocalLeaderWindowRuntime=local, WorldBatchLeaderWindowRuntime=batched,
+        ),
+        "python.rl.policy_algo.ppo_adaptive_kl": SimpleNamespace(
+            AdaptiveKLPPO=SimpleNamespace(load=model_loader),
+        ),
+        "python.rl.runtime.world_batch.adapter": SimpleNamespace(RuntimeFacadeAdapter=adapter),
+    }
+    monkeypatch.setattr(simulation_provider, "import_module", modules.__getitem__)
+    config = {"arbitrary": "opaque"}
+    assert simulation_provider.resolve_execution_wrapper_spec(config) == wrapper_spec
+    wrapper.assert_called_once_with(config)
+    env = object()
+    assert simulation_provider.create_leader_window_runtime(env) is local.return_value
+    local.assert_called_once_with(env)
+    selected_env = SimpleNamespace(
+        execution_world_batch_runtime=True, _exec_runtime=SimpleNamespace(rollout_window=object()),
+    )
+    assert simulation_provider.create_leader_window_runtime(selected_env) is batched.return_value
+    batched.assert_called_once_with(selected_env)
+    path = str(tmp_path / "opaque.zip")
+    assert simulation_provider.load_execution_policy(path, algo_name="AdaptiveKLPPO") is model_loader.return_value
+    model_loader.assert_called_once_with(path[:-4], device="cpu")
+    assert simulation_provider.create_scenario_runtime_adapter(2, opaque=True) is adapter.return_value
+    adapter.assert_called_once_with(2, opaque=True)
+
+
+def test_rl_leader_assembly_supplies_provider_without_loading_concrete_runtime() -> None:
+    root = Path(__file__).resolve().parents[2]
+    code = """
+import sys,types
+sys.path.insert(0,sys.argv[1])
+fake=types.ModuleType('gym_envs.leader_env')
+class Environment:
+    pass
+fake.LeaderTrainingEnv=Environment
+sys.modules['gym_envs.leader_env']=fake
+from python.rl.runtime import simulation_provider
+from python.rl.runtime.leader_env import LeaderTrainingEnv
+assert issubclass(LeaderTrainingEnv, Environment)
+assert LeaderTrainingEnv._execution_provider is simulation_provider
+assert 'python.rl.runtime.world_batch.vec_env' not in sys.modules
+"""
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(root)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

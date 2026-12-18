@@ -15,7 +15,7 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 ensure_repo_imports()
 
 from python.scenario.compiler import validate_group_composition
-from python.scenario.runtime.csg_replay import capture_csg_replay, iter_csg_spectator_frames
+from python.rl.runtime.csg_replay import capture_csg_replay, iter_csg_spectator_frames
 
 
 SCENARIOS = ["csg_s1_ford_vs_fujian_named_v1", "csg_s1_ford_mirror_v1"]

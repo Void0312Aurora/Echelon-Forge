@@ -99,7 +99,7 @@ S3-1 完成后，S3-2 至 S3-6 可以并行推进；S3-7 必须消费 AAW、ASuW
 
 - `python/runtime_bootstrap.py`
 - `python/testing/naval/csg_s2_acceptance.py`
-- `python/scenario/runtime/csg_replay.py`
+- `python/rl/runtime/csg_replay.py`
 - `tools/runners/run_csg_s2_acceptance.py`
 - `examples/viz/runtime/viz_session.py`
 - `examples/viz/web_viz/static/js/store.js`

@@ -36,12 +36,7 @@ from python.tasking_contracts.common.scripted_capability import (
 from python.tasking_contracts.air.execution.landing import ScriptedLandingController
 from python.tasking_contracts.air.execution.stable_flight import ScriptedStableFlightController
 from python.tasking_contracts.air.execution.takeoff import ScriptedTakeoffController
-from python.simulation import (
-    create_cooperative_backend,
-    create_single_backend,
-    load_execution_policy,
-    resolve_execution_wrapper_spec,
-)
+
 from examples.viz.runtime.environment_overlays import build_environment_overlay_payload
 from examples.viz.runtime.geodetic_frame import resolve_scenario_geodetic_frame
 from examples.viz.runtime.illumination import resolve_scenario_illumination
@@ -916,6 +911,7 @@ def _infer_visual_update_interval(train_config: dict | None, requested_interval:
 def _cooperative_action_wrapper_kwargs(train_config: dict | None) -> dict | None:
     if not isinstance(train_config, dict):
         return None
+    from python.rl.runtime.simulation_provider import resolve_execution_wrapper_spec
     _wrapper_class, wrapper_kwargs = resolve_execution_wrapper_spec(train_config)
     if wrapper_kwargs is None:
         return None
@@ -1092,7 +1088,7 @@ class VizSession:
 
     def _run_spectator_loop(self) -> None:
         """Stream native CSG frames without constructing a training environment."""
-        from python.scenario.runtime.csg_replay import iter_csg_spectator_frames
+        from python.rl.runtime.csg_replay import iter_csg_spectator_frames
 
         scenario_path = str(getattr(self.args, "scenario", self.scenario) or self.scenario)
         seed = int(getattr(self.args, "seed", None) or 20260930)
@@ -1379,6 +1375,7 @@ class VizSession:
                 else:
                     print(f"Loading PPO model from {model_path}...")
                     algo_name = str(getattr(args, "algo", "auto")).strip()
+                    from python.rl.runtime.simulation_provider import load_execution_policy
                     self.model = load_execution_policy(
                         model_path,
                         algo_name=algo_name,
@@ -1396,6 +1393,7 @@ class VizSession:
             leader_mode = True
 
         if train_config is not None and not leader_mode and not cooperative_mode:
+            from python.rl.runtime.simulation_provider import resolve_execution_wrapper_spec
             wrapper_class, wrapper_kwargs = resolve_execution_wrapper_spec(train_config)
             if wrapper_kwargs is not None:
                 wrapper_kwargs = dict(wrapper_kwargs)
@@ -1482,6 +1480,7 @@ class VizSession:
             runtime_cfg = train_config.get("runtime", {}) if isinstance(train_config, dict) else {}
             if not isinstance(runtime_cfg, dict):
                 runtime_cfg = {}
+            from python.rl.runtime.simulation_provider import create_single_backend
             self.env = create_single_backend(
                 backend_id="world_batch",
                 scenario_path=args.scenario,
@@ -1533,6 +1532,7 @@ class VizSession:
                 f"mission_obs_mode={mission_obs_mode}, visual_downsample={visual_downsample}, "
                 f"visual_update_interval={visual_update_interval})"
             )
+            from python.rl.runtime.simulation_provider import create_cooperative_backend
             self.env = create_cooperative_backend(
                 backend_id="world_batch",
                 scenario_path=args.scenario,
@@ -1575,7 +1575,7 @@ class VizSession:
                 f"(decision_interval_steps={int(leader_cfg.get('decision_interval_steps', 20))}, "
                 f"execution_backend={str(leader_cfg.get('execution_backend', 'scripted'))})"
             )
-            from gym_envs.leader_env import LeaderTrainingEnv
+            from python.rl.runtime.leader_env import LeaderTrainingEnv
 
             self.env = LeaderTrainingEnv(
                 args.scenario,

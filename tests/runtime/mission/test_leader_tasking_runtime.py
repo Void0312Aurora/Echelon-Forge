@@ -10,8 +10,8 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 import ef_py # noqa: E402
+from gym_envs.scenario_loader.loading import apply_loader_owned_world_layout_to_kernel # noqa: E402
 from python.tasking_contracts.common.bridge_views import ( # noqa: E402
-  apply_loader_owned_world_layout_to_kernel,
   loader_owned_runtime_view,
   loader_owned_scripted_opponent_kernel_view,
   resolve_loader_time_step,
@@ -165,17 +165,36 @@ class LeaderTaskingRuntimeTests(unittest.TestCase):
     layout = object()
     apply_mock = Mock(return_value=SimpleNamespace(agent_id=41))
 
-    original_import_module = apply_loader_owned_world_layout_to_kernel.__globals__["import_module"]
-    apply_loader_owned_world_layout_to_kernel.__globals__["import_module"] = Mock(
-      return_value=SimpleNamespace(apply_world_layout_to_kernel=apply_mock)
+    original_scenario_runtime = apply_loader_owned_world_layout_to_kernel.__globals__["scenario_runtime"]
+    apply_loader_owned_world_layout_to_kernel.__globals__["scenario_runtime"] = SimpleNamespace(
+      apply_world_layout_to_kernel=apply_mock
     )
     try:
       applied = apply_loader_owned_world_layout_to_kernel(loader, layout)
     finally:
-      apply_loader_owned_world_layout_to_kernel.__globals__["import_module"] = original_import_module
+      apply_loader_owned_world_layout_to_kernel.__globals__["scenario_runtime"] = original_scenario_runtime
 
     self.assertEqual(int(applied.agent_id), 41)
     apply_mock.assert_called_once_with(sim, layout)
+
+  def test_apply_loader_owned_world_layout_to_kernel_preserves_direct_dispatch(self) -> None:
+    layout = object()
+    result = object()
+    apply_mock = Mock(return_value=result)
+    loader = SimpleNamespace(sim=SimpleNamespace(apply_world_layout=apply_mock))
+
+    original_scenario_runtime = apply_loader_owned_world_layout_to_kernel.__globals__["scenario_runtime"]
+    fallback = Mock(side_effect=AssertionError("unexpected fallback call"))
+    apply_loader_owned_world_layout_to_kernel.__globals__["scenario_runtime"] = SimpleNamespace(
+      apply_world_layout_to_kernel=fallback
+    )
+    try:
+      self.assertIs(apply_loader_owned_world_layout_to_kernel(loader, layout), result)
+    finally:
+      apply_loader_owned_world_layout_to_kernel.__globals__["scenario_runtime"] = original_scenario_runtime
+
+    apply_mock.assert_called_once_with(layout)
+    fallback.assert_not_called()
 
   def test_apply_loader_owned_world_layout_to_kernel_requires_loader_sim(self) -> None:
     loader = SimpleNamespace(sim=None)

@@ -22,7 +22,7 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from python.simulation import create_single_backend  # noqa: E402
+from python.rl.runtime.simulation_provider import create_single_backend  # noqa: E402
 
 
 DEFAULT_SCENARIO = resolve_repo_path(

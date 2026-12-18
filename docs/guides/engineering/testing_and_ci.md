@@ -184,6 +184,27 @@ Actual configured CTest labels are checked by
 review the actual workflow, configured inventory, and execution evidence; report
 those findings separately from behavioral tests and static checks.
 
+The source dependency inventory covers the private `src/` tree, independent
+public headers and generated field lists under `include/`, and the standalone
+kernel. The public Runtime contract target remains a separate owner from
+private DTOs; the source checker rejects a reverse include into private code.
+Literal dynamic internal imports that do not resolve to a module or
+namespace are reported separately from static imports; deliberately failing
+test probes remain visible and are not treated as maintained consumers.
+The scanner recognizes direct and unambiguously imported aliases of
+`importlib.import_module`, including relative imports with a statically known
+package. Conditional compiler search paths, computed names/packages, ambiguous
+rebindings, reflective calls and relative `__import__` calls with explicit
+globals remain outside this syntactic comparison. This is not a substitute
+for runtime import validation. Source CMake and include scanners observe
+syntactic dependencies against the accepted architecture; use actual configured
+target properties, compiler-observed include dependencies, and link/install
+closure as independent build evidence rather than inferring those from a clean
+source scan.
+Multi-module/file/target SCC detection uses an iterative graph traversal so
+long source-dependency chains are not limited by Python's recursion depth.
+The existing multi-node cycle and deterministic ordering semantics are unchanged.
+
 ## 3. Local Build & Verification Commands
 
 ### Linux (including GPU build hosts such as HEI)

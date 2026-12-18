@@ -19,7 +19,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 from python.rl.policy_checkpoint import load_sb3_policy
-from python.simulation import (
+from python.rl.runtime.simulation_provider import (
     create_cooperative_backend,
     create_single_execution_runtime,
     resolve_execution_wrapper_spec,

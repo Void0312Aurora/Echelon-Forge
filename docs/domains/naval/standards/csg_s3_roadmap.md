@@ -104,7 +104,7 @@ corresponding evidence passes. No gate raises a calibration or operational
 
 - `python/runtime_bootstrap.py`
 - `python/testing/naval/csg_s2_acceptance.py`
-- `python/scenario/runtime/csg_replay.py`
+- `python/rl/runtime/csg_replay.py`
 - `tools/runners/run_csg_s2_acceptance.py`
 - `examples/viz/runtime/viz_session.py`
 - `examples/viz/web_viz/static/js/store.js`
