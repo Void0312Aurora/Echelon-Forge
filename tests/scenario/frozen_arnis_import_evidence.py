@@ -1,5 +1,12 @@
+"""Historical source-test oracle for existing frozen and synthetic Arnis assertions.
+
+This is not part of the maintained distribution or a replacement resource API.
+Owner-side native/Ground verification remains a separate migration obligation.
+"""
+
 from __future__ import annotations
 
+import io
 import json
 import math
 import re
@@ -8,27 +15,31 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
 
-from python.composition.byte_facts import raw_file_facts, raw_sha256
-from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
+from python.composition.byte_facts import RawFileSnapshot, raw_sha256, read_raw_file_snapshot
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    confine_resolved_resource_path,
+    portable_resource_path,
+)
 
-from ..catalog import (
+from python.scenario.environment_substrate.catalog import (
     EnvironmentCatalogDescriptor,
     validate_environment_catalog_admission,
     validate_environment_catalog_descriptors,
 )
-from ..components import (
+from python.scenario.environment_substrate.components import (
     EnvironmentComponentDescriptor,
     default_branch_registry,
     default_component_registry,
     default_layer_registry,
 )
-from ..generator import (
+from python.scenario.environment_substrate.generator import (
     EnvironmentGeneratorEvidenceRef,
     EnvironmentGeneratorRequest,
     EnvironmentTileScheme,
     validate_environment_generator_request,
 )
-from ..manifest import (
+from python.scenario.environment_substrate.manifest import (
     EnvironmentBranchMembership,
     EnvironmentComponent,
     EnvironmentGenerationMetadata,
@@ -37,7 +48,7 @@ from ..manifest import (
     EnvironmentObject,
     EnvironmentRegionExtent,
 )
-from ..validation import validate_environment_manifest
+from python.scenario.environment_substrate.validation import validate_environment_manifest
 
 
 ARNIS_CMO_BUNDLE_CONTRACT_VERSION = "arnis_cmo_bundle.v1"
@@ -106,13 +117,14 @@ def _failure(
     )
 
 
-def _load_json(path: Path, *, code: str) -> dict[str, Any]:
+def _load_json(snapshot: RawFileSnapshot, *, code: str) -> dict[str, Any]:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        with io.TextIOWrapper(io.BytesIO(snapshot.data), encoding="utf-8") as stream:
+            value = json.loads(stream.read())
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise _ImportFailure(code, f"failed to read {path.name}: {exc}") from exc
+        raise _ImportFailure(code, f"failed to read {snapshot.path.name}: {exc}") from exc
     if not isinstance(value, dict):
-        raise _ImportFailure(code, f"{path.name} must contain a JSON object")
+        raise _ImportFailure(code, f"{snapshot.path.name} must contain a JSON object")
     return value
 
 
@@ -477,12 +489,13 @@ def _safe_artifact_path(bundle_root: Path, relative_path: Any) -> Path:
             "environment_substrate_arnis_artifact_path_invalid",
             f"artifact does not exist: {relative_path!r}",
         ) from exc
-    root = bundle_root.resolve(strict=True)
-    if not resolved.is_relative_to(root):
+    try:
+        resolved = confine_resolved_resource_path(bundle_root, resolved)
+    except UnsafeResourcePath:
         raise _ImportFailure(
             "environment_substrate_arnis_artifact_path_invalid",
             f"artifact resolves outside the bundle: {relative_path!r}",
-        )
+        ) from None
     if not resolved.is_file():
         raise _ImportFailure(
             "environment_substrate_arnis_artifact_path_invalid",
@@ -516,7 +529,10 @@ def _extent_from_bundle(bundle: dict[str, Any]) -> EnvironmentRegionExtent:
 def _artifact_inventory(
     bundle_root: Path,
     bundle: dict[str, Any],
-) -> tuple[dict[str, dict[str, Any]], dict[str, Path]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, RawFileSnapshot]]:
+    # The retained source-test importer verifies the entire inventory before
+    # semantic decoding. Keep that order and own the verified bytes until
+    # consumption; memory is therefore proportional to the bundle's payload.
     artifacts = bundle.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise _ImportFailure(
@@ -524,8 +540,9 @@ def _artifact_inventory(
             "bundle artifacts must be a non-empty list",
         )
     by_id: dict[str, dict[str, Any]] = {}
-    paths: dict[str, Path] = {}
+    snapshots: dict[str, RawFileSnapshot] = {}
     seen_paths: set[str] = set()
+    seen_resolved_paths: set[Path] = set()
     for artifact in artifacts:
         if not isinstance(artifact, dict):
             raise _ImportFailure(
@@ -551,8 +568,13 @@ def _artifact_inventory(
                 f"artifact {artifact_id} has an invalid SHA-256",
             )
         artifact_path = _safe_artifact_path(bundle_root, relative_path)
-        actual_sha, actual_size = raw_file_facts(artifact_path)
-        if actual_sha != expected_sha:
+        if artifact_path in seen_resolved_paths:
+            raise _ImportFailure(
+                "environment_substrate_arnis_bundle_invalid",
+                f"artifact path is duplicated: {relative_path!r}",
+            )
+        snapshot = read_raw_file_snapshot(artifact_path)
+        if snapshot.sha256 != expected_sha:
             raise _ImportFailure(
                 "environment_substrate_arnis_checksum_mismatch",
                 f"artifact checksum mismatch: {relative_path}",
@@ -564,15 +586,16 @@ def _artifact_inventory(
                 "environment_substrate_arnis_checksum_mismatch",
                 f"artifact byte length is invalid: {relative_path}",
             ) from exc
-        if expected_size != actual_size:
+        if expected_size != snapshot.size:
             raise _ImportFailure(
                 "environment_substrate_arnis_checksum_mismatch",
                 f"artifact byte length mismatch: {relative_path}",
             )
         by_id[artifact_id] = artifact
-        paths[artifact_id] = artifact_path
+        snapshots[artifact_id] = snapshot
         seen_paths.add(relative_path)
-    return by_id, paths
+        seen_resolved_paths.add(artifact_path)
+    return by_id, snapshots
 
 
 def _artifact_by_kind(
@@ -608,7 +631,7 @@ def _vector_artifact(
 
 def _validate_raster(
     artifact: dict[str, Any],
-    path: Path,
+    snapshot: RawFileSnapshot,
     extent: EnvironmentRegionExtent,
     *,
     expected_dtype: str,
@@ -675,7 +698,7 @@ def _validate_raster(
             "environment_substrate_arnis_extent_mismatch",
             f"artifact {artifact.get('artifact_id')} grid does not cover region_extent",
         )
-    data = path.read_bytes()
+    data = snapshot.data
     if dtype == "float32_le":
         source_provider = str(metadata.get("source_provider") or "").strip()
         contributing_sources = metadata.get("contributing_sources")
@@ -830,11 +853,11 @@ def _geometry(
 
 
 def _load_feature_file(
-    path: Path,
+    snapshot: RawFileSnapshot,
     artifact: dict[str, Any],
     extent: EnvironmentRegionExtent,
 ) -> list[dict[str, Any]]:
-    payload = _load_json(path, code="environment_substrate_arnis_vector_invalid")
+    payload = _load_json(snapshot, code="environment_substrate_arnis_vector_invalid")
     feature_class = artifact.get("feature_class")
     if (
         payload.get("schema") != _FEATURE_SCHEMA
@@ -1684,7 +1707,7 @@ def import_arnis_environment_bundle(
             )
         continuous_lineage = _validate_bundle_header(bundle)
         extent = _extent_from_bundle(bundle)
-        artifacts_by_id, artifact_paths = _artifact_inventory(root, bundle)
+        artifacts_by_id, artifact_snapshots = _artifact_inventory(root, bundle)
         artifacts = tuple(artifacts_by_id.values())
         elevation_artifact = _artifact_by_kind(artifacts, "elevation_raster")
         landcover_artifact = _artifact_by_kind(artifacts, "landcover_raster")
@@ -1698,18 +1721,18 @@ def import_arnis_environment_bundle(
         }
         _validate_raster(
             elevation_artifact,
-            artifact_paths[elevation_artifact["artifact_id"]],
+            artifact_snapshots[elevation_artifact["artifact_id"]],
             extent,
             expected_dtype="float32_le",
         )
         _validate_raster(
             landcover_artifact,
-            artifact_paths[landcover_artifact["artifact_id"]],
+            artifact_snapshots[landcover_artifact["artifact_id"]],
             extent,
             expected_dtype="uint8",
         )
         provenance_payload = _load_json(
-            artifact_paths[provenance_artifact["artifact_id"]],
+            artifact_snapshots[provenance_artifact["artifact_id"]],
             code="environment_substrate_arnis_bundle_invalid",
         )
         if (
@@ -1752,15 +1775,15 @@ def import_arnis_environment_bundle(
 
         vector_features = {
             "road": _load_feature_file(
-                artifact_paths[road_artifact["artifact_id"]], road_artifact, extent
+                artifact_snapshots[road_artifact["artifact_id"]], road_artifact, extent
             ),
             "building": _load_feature_file(
-                artifact_paths[building_artifact["artifact_id"]],
+                artifact_snapshots[building_artifact["artifact_id"]],
                 building_artifact,
                 extent,
             ),
             "hydrology": _load_feature_file(
-                artifact_paths[hydrology_artifact["artifact_id"]],
+                artifact_snapshots[hydrology_artifact["artifact_id"]],
                 hydrology_artifact,
                 extent,
             ),

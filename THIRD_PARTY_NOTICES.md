@@ -109,15 +109,26 @@ geometry may be derived from it. The review conclusion, the `f16.glb` SHA-256
 Git recovery command are preserved in
 `examples/viz/web_viz/static/assets/audit_ledger.md`.
 
-### Assets requiring attribution cleanup
+### Naval assets and retired auxiliary visual
 
-The following local GLB files are tracked in the repository but do not currently
-have a local attribution record next to the asset. Treat them as visualization
-assets with unresolved local license metadata until a source, author, license,
-retrieval date, and checksum are recorded.
+Source attribution is maintained in
+`examples/viz/web_viz/static/assets/naval/ATTRIBUTION.md`.
 
 - `examples/viz/web_viz/static/assets/naval/ddg51.glb`
-- `examples/viz/web_viz/static/assets/naval/usns_patuxent_tao_201.glb`
+  - Title: 1:1 Low poly US NAVY DDG-51 USS Arleigh Burke.
+  - Author: Yi Tsung Lee / WTigerTw, https://sketchfab.com/WTigerTw
+  - Source: https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03
+  - License: CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/
+  - Runtime GLB: 4,683,556 bytes, SHA-256
+    `3c145961043ecae949818ab30fcf3973ec9f01e0bac045305d8a7d5e1094bab7`.
+  - Source/license re-verified on 2026-12-18 against the embedded metadata and
+    public model API. Original download date and complete conversion history
+    are not established; this is not a claim of a new download.
+- The temporary Patuxent auxiliary GLB was retired on 2026-12-18 because the
+  recovered source terms do not establish clear redistribution rights. The
+  T-AKE entry uses the existing procedural ship visual, not another downloaded
+  model. Source URL, conflicting historical terms, exact hash and Git recovery
+  pin remain in `examples/viz/web_viz/static/assets/audit_ledger.md`.
 
 ## Fetched Build Dependencies
 
@@ -132,8 +143,8 @@ licenses.
 
 ### Arnis
 
-The maintained adapter under `tools/environment/arnis/` pins Arnis `v3.0.0`
-at commit `af521c99124b5e07ecba018ea54f2ac47b6441d5` and applies the repository's
+The retired adapter historically used Arnis `v3.0.0`
+at commit `af521c99124b5e07ecba018ea54f2ac47b6441d5` and applied the repository's
 continuous CMO bundle-export patch, SHA-256
 `26536836d46aa7bc3e03da3449b4c52391f096527ab58f365d5dd4b96b9052ee`.
 Arnis is licensed under the Apache License, Version 2.0. The full upstream

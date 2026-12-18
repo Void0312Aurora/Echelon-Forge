@@ -15,6 +15,8 @@ from typing import Any
 
 import numpy as np
 
+from python.scenario.resource_paths import resolve_resource_child
+
 try:  # RL dependencies are optional for non-training repository consumers.
     import gymnasium as gym
     from gymnasium import spaces
@@ -46,7 +48,7 @@ def _fixture_bounds(probe: GroundInfantryNativeProbe) -> tuple[float, float, flo
         # Arnis names its serialized dtype; NumPy uses the byte-order code.
         source_dtype = artifact["dtype"]
         raster = np.memmap(
-            Path(probe.bundle_dir) / artifact["path"],
+            resolve_resource_child(Path(probe.bundle_dir), artifact["path"], strict=True),
             dtype=np.dtype("<f4" if source_dtype == "float32_le" else source_dtype),
             mode="r",
             shape=shape,

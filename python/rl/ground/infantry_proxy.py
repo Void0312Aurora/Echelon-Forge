@@ -11,7 +11,6 @@ are still held.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -20,6 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from python.composition.byte_facts import raw_file_facts
+from python.scenario.resource_paths import (
+    UnsafeResourcePath,
+    confine_resolved_resource_path,
+    resolve_resource_child,
+)
 
 
 GROUND_INFANTRY_ACTION_MODE = "ground_infantry_step_v1"
@@ -493,8 +499,11 @@ class GroundFieldProxy:
         shape = artifact.get("shape")
         if not isinstance(path, str) or not isinstance(shape, list) or len(shape) != 2:
             raise GroundInfantryProxyError("raster artifact has invalid path or shape")
-        raster_path = (bundle_root / path).resolve()
-        if bundle_root.resolve() not in raster_path.parents or not raster_path.is_file():
+        try:
+            raster_path = resolve_resource_child(bundle_root, path)
+        except UnsafeResourcePath:
+            raise GroundInfantryProxyError(f"raster path is missing or escapes bundle: {path}") from None
+        if not raster_path.is_file():
             raise GroundInfantryProxyError(f"raster path is missing or escapes bundle: {path}")
         if not all(type(value) is int and value > 0 for value in shape):
             raise GroundInfantryProxyError("raster shape must contain positive integers")
@@ -510,7 +519,13 @@ class GroundFieldProxy:
         source_path = next((candidate for candidate in candidates if candidate.is_file()), None)
         if source_path is None:
             raise GroundInfantryProxyError(f"overlay source is missing: {label}")
-        digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        # This is a provenance-only read within the selected fixture, not a
+        # decoder or a new source-file admission path.
+        try:
+            source_path = confine_resolved_resource_path(root, source_path.resolve(strict=True))
+        except UnsafeResourcePath:
+            raise GroundInfantryProxyError("overlay source escapes fixture root") from None
+        digest, _ = raw_file_facts(source_path)
         if digest != str(source.get("sha256", "")):
             raise GroundInfantryProxyError("overlay source digest does not match provenance")
 

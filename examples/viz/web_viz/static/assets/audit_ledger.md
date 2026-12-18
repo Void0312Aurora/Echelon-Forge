@@ -1,6 +1,6 @@
 # Visualization Asset Audit Ledger
 
-Status: `2026-08-13`. This ledger is the retirement record for third-party
+Status: `2026-12-18`. This ledger is the retirement record for third-party
 visualization source packages that were removed from the working tree. The
 packages were intake evidence only; nothing in `examples/viz` loads them at
 runtime, and every byte remains reachable in Git history.
@@ -141,6 +141,9 @@ preserves the review conclusion.
 
 ## Totals
 
+The following totals describe the original 2026-08-13 source-package retirement.
+The later active-visual retirement is recorded separately below.
+
 | Group | Files | Bytes | MB |
 | --- | ---: | ---: | ---: |
 | F16-C Falcon source archive | 1 | 4,282,583 | 4.08 |
@@ -150,3 +153,38 @@ preserves the review conclusion.
 | R-77 | 8 | 916,348 | 0.87 |
 | F-16 FlightGear candidate | 2 | 287,827 | 0.27 |
 | **Total retired** | **29** | **10,667,794** | **10.17** |
+
+## USNS Patuxent temporary auxiliary visual
+
+- Retired from the active tree: `2026-12-18`, following the
+  [scoped owner decision](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7836544031).
+- Historical path:
+  `examples/viz/web_viz/static/assets/naval/usns_patuxent_tao_201.glb`.
+- Exact original bytes: **3,433,684**; SHA-256
+  `2316b312429479c28cb9c54f343d72609d9d7a431c6cbd93f16493ac857f4416`.
+- Recovery pin: `dd22339dfaf18f2ac56a0995df509c528340ec15`; that commit's
+  runtime GLB and `Temp/Model/patuxent_from_max.glb` contain the same bytes.
+- Source: <https://www.cadnav.com/3d-models/model-44969.html>, model 44969,
+  *USNS Patuxent Replenishment Oiler*. The historical URL list is
+  `Temp/Model/resource.md` at the recovery pin.
+- Terms reviewed on `2026-12-18`: the model page says **Non-commercial**.
+  The historical package readme permits project/artwork use, prohibits
+  standalone resale/redistribution, asks for CadNav credit, and also includes
+  a re-release-with-readme sentence. The
+  [site terms](https://www.cadnav.com/section/about.html) say some resources
+  belong to original authors and request non-commercial use. These statements
+  do not establish a clear downstream redistribution grant; the original
+  author's identity remains unestablished. The historical readme remains at
+  `Temp/Model/extracted_max/cadnav.com_model/readme.txt` at the
+  recovery pin, SHA-256
+  `c56208360e966969197e0cfd5e0b8b840f4c64daa0791f2eb24cc8abc21e5f00`.
+- Disposition: remove the active GLB and its two asset-specific loader/scale
+  branches. The default T-AKE registry entry retains the existing procedural
+  auxiliary hull dimensions and no GLB path. No replacement model was
+  downloaded; native simulation data and world truth are unchanged.
+
+For local historical inspection, recover without re-adding it to distributions:
+
+```bash
+git show dd22339dfaf18f2ac56a0995df509c528340ec15:examples/viz/web_viz/static/assets/naval/usns_patuxent_tao_201.glb > /local/research/patuxent.glb
+```
