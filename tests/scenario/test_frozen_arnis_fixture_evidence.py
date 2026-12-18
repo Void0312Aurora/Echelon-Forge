@@ -82,6 +82,16 @@ def test_checksum_verifier_rejects_manifest_outside_owner_root(tmp_path: Path) -
         verify_checksum_manifest(root)
 
 
+def test_checksum_verifier_keeps_manifest_symlink_loop_io_diagnostic(tmp_path: Path) -> None:
+    manifest = tmp_path / "checksums.sha256"
+    try:
+        manifest.symlink_to(manifest.name)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    with pytest.raises(FrozenFixtureVerificationError, match="failed to read"):
+        verify_checksum_manifest(tmp_path)
+
+
 def test_historical_importer_is_not_a_production_admission_api() -> None:
     import importlib
 
