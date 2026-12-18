@@ -10,7 +10,7 @@
 
 namespace {
 class TemporaryDirectory {
-public:
+  public:
     TemporaryDirectory() {
         const auto clock = std::chrono::steady_clock::now().time_since_epoch().count();
         for (int attempt = 0; attempt < 100; ++attempt) {
@@ -74,11 +74,15 @@ TEST_SUITE("resource file bytes") {
     TEST_CASE("file-kind and length rejections preserve pre-read output") {
         TemporaryDirectory temporary;
         const auto path = temporary.path / "empty.bin";
-        { std::ofstream stream(path, std::ios::binary); REQUIRE(stream.good()); }
+        {
+            std::ofstream stream(path, std::ios::binary);
+            REQUIRE(stream.good());
+        }
         std::vector<std::uint8_t> actual{42};
         CHECK_FALSE(echelon_forge::kernel::read_size_checked_file_bytes(path, 1, actual));
         CHECK_FALSE(echelon_forge::kernel::read_size_checked_file_bytes(temporary.path, 0, actual));
-        CHECK_FALSE(echelon_forge::kernel::read_size_checked_file_bytes(temporary.path / "missing.bin", 0, actual));
+        CHECK_FALSE(echelon_forge::kernel::read_size_checked_file_bytes(
+            temporary.path / "missing.bin", 0, actual));
         CHECK(actual == std::vector<std::uint8_t>{42});
         REQUIRE(echelon_forge::kernel::read_size_checked_file_bytes(path, 0, actual));
         CHECK(actual.empty());
