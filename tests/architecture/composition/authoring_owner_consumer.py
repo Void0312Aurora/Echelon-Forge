@@ -66,6 +66,16 @@ def _sha256(path: Path) -> str:
     return raw_file_facts(path)[0]
 
 
+def _linux_backend_paths(maps: str) -> set[Path]:
+    loaded = set()
+    for line in maps.splitlines():
+        # The five leading fields are fixed; the pathname may contain spaces.
+        fields = line.split(maxsplit=5)
+        if len(fields) == 6 and Path(fields[5]).name == "libef_facade_backend.so":
+            loaded.add(Path(fields[5]).resolve())
+    return loaded
+
+
 def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
     import python as installed_package
     import ef_py
@@ -138,10 +148,7 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
         assert backend_path.is_relative_to(package_root)
         assert archive.read(backends[0]) == backend_path.read_bytes()
         if sys.platform.startswith("linux"):
-            loaded = {
-                Path(line.split()[-1]).resolve() for line in Path("/proc/self/maps").read_text().splitlines()
-                if "libef_facade_backend.so" in line
-            }
+            loaded = _linux_backend_paths(Path("/proc/self/maps").read_text())
             assert loaded == {backend_path}, loaded
         results["installed_native_backend"] = {"path": backends[0], "sha256": _sha256(backend_path)}
 

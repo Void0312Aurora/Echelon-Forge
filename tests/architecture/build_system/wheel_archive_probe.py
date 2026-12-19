@@ -17,9 +17,8 @@ import subprocess
 import zipfile
 
 from tests.architecture.composition.authoring_owner_consumer import REPOSITORY_ONLY_RESOURCES
-from tests.architecture.build_system.repository_only_sdist_probe import verify_scope
+from tests.architecture.build_system.repository_only_sdist_probe import verify_production_archive_scope
 from tools.architecture.source_distribution_inventory import _digest, _git, _relative_parts
-from tools.architecture.source_distribution_inventory import compare_source_distribution
 
 
 def inspect_record(archive: zipfile.ZipFile) -> dict[str, tuple[str, int]]:
@@ -190,12 +189,7 @@ def verify_production_wheel(
         raise ValueError("production native artifacts and metadata must be nonempty")
 
     if source_archive is not None:
-        source_inventory = compare_source_distribution(root, source_archive, commit)
-        verify_scope(source_inventory, excluded, ("CMakeLists.txt", "pyproject.toml"))
-        if (source_inventory["additional_archive_files"] != ["PKG-INFO"]
-                or source_inventory["changed_tracked_bytes"]
-                or source_inventory["changed_executable_mode"]):
-            raise ValueError("source archive differs from the exact scoped Git source")
+        source_inventory = verify_production_archive_scope(root, source_archive, commit, excluded)
         report["source_archive_sha256"] = source_inventory["archive_sha256"]
     report.update({
         "exact_installed_source_members": dict(sorted(source_hashes.items())),

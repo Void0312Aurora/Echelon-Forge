@@ -5,11 +5,17 @@ import csv
 import hashlib
 import io
 from pathlib import Path
+import shutil
 import subprocess
+import sys
+import tarfile
 import zipfile
 
 import pytest
 
+from tests.architecture.build_system import repository_only_sdist_probe
+from tests.architecture.build_system.sdist_wheel_stage import extract_verified_source
+from tests.architecture.composition.authoring_owner_consumer import _linux_backend_paths
 from tests.architecture.build_system.wheel_archive_probe import (
     inspect_record, verify_common_source, verify_production_wheel,
 )
@@ -198,3 +204,122 @@ def test_production_inventory_rejects_unpromised_members(
     wheel = _wheel(tmp_path / "production.whl", {**files, member: b"extra"})
     with pytest.raises(ValueError, match="unexpected or missing production wheel members"):
         verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",))
+
+
+@pytest.mark.parametrize("caller", ["repository-probe", "source-stage", "wheel-probe"])
+@pytest.mark.parametrize("change", [
+    "none", "missing-cmake", "missing-pyproject", "missing-both",
+    "changed-control", "omitted-control", "changed-bytes", "changed-mode", "addition",
+])
+def test_all_strict_source_admissions_share_controls_and_scope(
+    production_source: tuple[Path, dict[str, bytes]], tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, caller: str, change: str,
+) -> None:
+    repo, files = production_source
+    controls = {"CMakeLists.txt": b"# build control\n", "pyproject.toml": b"# package control\n"}
+    if change in {"missing-cmake", "missing-both"}:
+        del controls["CMakeLists.txt"]
+    if change in {"missing-pyproject", "missing-both"}:
+        del controls["pyproject.toml"]
+    for name, data in controls.items():
+        (repo / name).write_bytes(data)
+    if controls:
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+        subprocess.run([
+            "git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "tracked source controls",
+        ], check=True)
+    source_archive = tmp_path / "source.tar.gz"
+    # The missing-control cases match the selected tree exactly. Neither the
+    # neutral inventory nor a discrepancy intersection can prove Git existence.
+    with tarfile.open(source_archive, "w:gz") as archive:
+        tracked = subprocess.check_output([
+            "git", "-C", str(repo), "ls-tree", "-r", "--name-only", "HEAD",
+        ], text=True).splitlines()
+        members = {name: (repo / name).read_bytes() for name in tracked if name != "repository-only.txt"}
+        members["PKG-INFO"] = b"Name: sample\n"
+        if change == "changed-control":
+            members["CMakeLists.txt"] += b"# altered\n"
+        elif change == "omitted-control":
+            del members["pyproject.toml"]
+        elif change == "changed-bytes":
+            members["python/scenario/reader.py"] += b"# altered\n"
+        elif change == "addition":
+            members["untracked.txt"] = b"extra\n"
+        for name, data in members.items():
+            member = tarfile.TarInfo(f"sample-1/{name}")
+            member.size = len(data)
+            member.mode = 0o755 if change == "changed-mode" and name == "python/scenario/reader.py" else 0o644
+            archive.addfile(member, io.BytesIO(data))
+    wheel = _wheel(tmp_path / "production.whl", files)
+
+    def verify() -> None:
+        if caller == "repository-probe":
+            monkeypatch.setattr(repository_only_sdist_probe, "REPOSITORY_ONLY_RESOURCES", ("repository-only.txt",))
+            monkeypatch.setattr(sys, "argv", ["probe", str(source_archive), "--root", str(repo)])
+            assert repository_only_sdist_probe.main() == 0
+        elif caller == "source-stage":
+            extract_verified_source(repo, source_archive, tmp_path / "extracted", "HEAD", ("repository-only.txt",))
+        else:
+            result = verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",), source_archive)
+            assert result["source_archive_sha256"] == hashlib.sha256(source_archive.read_bytes()).hexdigest()
+
+    if change == "none":
+        verify()
+    else:
+        reason = "exact scoped Git bytes/modes"
+        if change.startswith("missing-"):
+            reason = "expected a tracked source file"
+        elif change in {"changed-control", "omitted-control"}:
+            reason = "required source controls are absent or altered"
+        elif change == "addition":
+            reason = "archive additions must be exactly"
+        with pytest.raises(ValueError, match=reason):
+            verify()
+        assert not (tmp_path / "extracted").exists()
+
+
+def test_linux_maps_parser_preserves_spaces_and_exact_backend_name(tmp_path: Path) -> None:
+    expected = tmp_path / "installed package/lib/libef_facade_backend.so"
+    other = tmp_path / "other package/libef_facade_backend.so"
+    maps = "\n".join([
+        f"1000-2000 r--p 00000000 08:01 123 {expected}",
+        f"2000-3000 r-xp 00001000 08:01 123 {expected}",
+        f"3000-4000 r--p 00000000 08:01 124 {expected}.backup",
+        "4000-5000 rw-p 00000000 00:00 0",
+        "5000-6000 rw-p 00000000 00:00 0 [heap]",
+    ])
+    assert _linux_backend_paths(maps) == {expected.resolve()}
+    both = _linux_backend_paths(maps + f"\n6000-7000 r-xp 00000000 08:01 125 {other}")
+    assert both == {expected.resolve(), other.resolve()}
+    assert both != {expected.resolve()}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="requires actual Linux /proc mappings")
+def test_actual_loaded_backend_in_directory_with_spaces(tmp_path: Path) -> None:
+    compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if compiler is None:
+        pytest.skip("shared-library regression requires a C compiler")
+    directory = tmp_path / "outside checkout installation with spaces/lib"
+    directory.mkdir(parents=True)
+    source = directory / "probe.c"
+    source.write_text("int backend_probe(void) { return 42; }\n", encoding="utf-8")
+    backend = directory / "libef_facade_backend.so"
+    subprocess.run([compiler, "-shared", "-fPIC", str(source), "-o", str(backend)], check=True)
+    decoy = directory / "libef_facade_backend.so.backup"
+    shutil.copyfile(backend, decoy)
+    consumer = Path(repository_only_sdist_probe.__file__).parents[1] / "composition/authoring_owner_consumer.py"
+    # A child keeps these test libraries out of the pytest process's own maps.
+    subprocess.run([sys.executable, "-I", "-c", """
+import ctypes
+from pathlib import Path
+import runpy
+import sys
+backend, decoy, consumer = map(Path, sys.argv[1:])
+loaded = ctypes.CDLL(str(backend))
+other = ctypes.CDLL(str(decoy))
+assert loaded.backend_probe() == other.backend_probe() == 42
+paths = runpy.run_path(str(consumer))["_linux_backend_paths"](Path("/proc/self/maps").read_text())
+assert paths == {backend.resolve()}, paths
+print("actual loaded backend pathname with spaces verified:", backend)
+""", str(backend), str(decoy), str(consumer)], check=True)

@@ -8,16 +8,15 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 
-from tests.architecture.build_system.repository_only_sdist_probe import verify_scope
+from tests.architecture.build_system.repository_only_sdist_probe import verify_production_archive_scope
 from tests.architecture.composition.authoring_owner_consumer import REPOSITORY_ONLY_RESOURCES
-from tools.architecture.source_distribution_inventory import (
-    _git, _relative_parts, compare_source_distribution,
-)
+from tools.architecture.source_distribution_inventory import _git, _relative_parts
 
 
 def extract_verified_source(
@@ -25,11 +24,7 @@ def extract_verified_source(
     excluded: tuple[str, ...],
     *, expected_archive_sha256: str | None = None,
 ) -> tuple[Path, dict[str, object]]:
-    inventory = compare_source_distribution(root, archive, revision)
-    verify_scope(inventory, excluded, ("CMakeLists.txt", "pyproject.toml"))
-    if (inventory["additional_archive_files"] != ["PKG-INFO"]
-            or inventory["changed_tracked_bytes"] or inventory["changed_executable_mode"]):
-        raise ValueError("source archive must contain exact scoped Git bytes/modes plus PKG-INFO")
+    inventory = verify_production_archive_scope(root, archive, revision, excluded)
     if (expected_archive_sha256 is not None
             and inventory["archive_sha256"] != expected_archive_sha256):
         raise ValueError("source archive SHA-256 differs from producer receipt")
@@ -77,7 +72,13 @@ def main() -> int:
         producer = json.loads(args.source_receipt.read_text(encoding="utf-8"))
         if producer["revision"] != revision or producer["tree"] != tree:
             raise ValueError("source archive producer must use the same Git revision/tree")
-        expected_archive_sha256 = producer["inventory"]["archive_sha256"]
+        producer_inventory = producer.get("inventory")
+        expected_archive_sha256 = (
+            producer_inventory.get("archive_sha256") if isinstance(producer_inventory, dict) else None
+        )
+        if (not isinstance(expected_archive_sha256, str)
+                or re.fullmatch(r"[0-9a-f]{64}", expected_archive_sha256) is None):
+            raise ValueError("producer receipt requires a canonical 64-hex SHA-256")
     stage = args.stage.resolve()
     if stage.is_relative_to(root) or root.is_relative_to(stage):
         raise ValueError("source staging must be outside the checkout")

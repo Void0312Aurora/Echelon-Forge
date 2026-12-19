@@ -185,15 +185,33 @@ def test_repository_only_scope_rejects_unadjudicated_omission(
         verify_scope(report, ("sample.txt",))
 
 
-def test_verified_stage_extracts_exact_git_bytes_and_preserves_scoped_omission(
-    checkout: Path, tmp_path: Path,
-) -> None:
-    archive = _archive(tmp_path / "source.tar.gz", [
-        ("sample-1/README.md", b"unit example\n", 0o644),
+@pytest.fixture
+def strict_checkout(checkout: Path) -> Path:
+    (checkout / "CMakeLists.txt").write_bytes(b"# build control\n")
+    (checkout / "pyproject.toml").write_bytes(b"# package control\n")
+    subprocess.run(["git", "-C", str(checkout), "add", "."], check=True)
+    subprocess.run([
+        "git", "-C", str(checkout), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgsign=false", "commit", "-qm", "tracked build controls",
+    ], check=True)
+    return checkout
+
+
+def _strict_archive(path: Path, readme: bytes, mode: int = 0o644) -> Path:
+    return _archive(path, [
+        ("sample-1/README.md", readme, mode),
+        ("sample-1/CMakeLists.txt", b"# build control\n", 0o644),
+        ("sample-1/pyproject.toml", b"# package control\n", 0o644),
         ("sample-1/PKG-INFO", b"Name: sample\n", 0o644),
     ])
+
+
+def test_verified_stage_extracts_exact_git_bytes_and_preserves_scoped_omission(
+    strict_checkout: Path, tmp_path: Path,
+) -> None:
+    archive = _strict_archive(tmp_path / "source.tar.gz", b"unit example\n")
     source, inventory = extract_verified_source(
-        checkout, archive, tmp_path / "extracted", "HEAD", ("sample.txt",),
+        strict_checkout, archive, tmp_path / "extracted", "HEAD", ("sample.txt",),
     )
     assert source.name == "sample-1"
     assert (source / "README.md").read_bytes() == b"unit example\n"
@@ -203,40 +221,34 @@ def test_verified_stage_extracts_exact_git_bytes_and_preserves_scoped_omission(
 
 
 def test_source_stage_rejects_changed_source_before_extracting(
-    checkout: Path, tmp_path: Path,
+    strict_checkout: Path, tmp_path: Path,
 ) -> None:
-    archive = _archive(tmp_path / "source.tar.gz", [
-        ("sample-1/README.md", b"changed", 0o644),
-        ("sample-1/PKG-INFO", b"Name: sample\n", 0o644),
-    ])
+    archive = _strict_archive(tmp_path / "source.tar.gz", b"changed")
     destination = tmp_path / "extracted"
     with pytest.raises(ValueError, match="exact scoped Git bytes"):
-        extract_verified_source(checkout, archive, destination, "HEAD", ("sample.txt",))
+        extract_verified_source(strict_checkout, archive, destination, "HEAD", ("sample.txt",))
     assert not destination.exists()
 
 
 def test_source_stage_rejects_executable_mode_drift_before_extracting(
-    checkout: Path, tmp_path: Path,
+    strict_checkout: Path, tmp_path: Path,
 ) -> None:
-    archive = _archive(tmp_path / "source.tar.gz", [
-        ("sample-1/README.md", b"unit example\n", 0o755),
-        ("sample-1/PKG-INFO", b"Name: sample\n", 0o644),
-    ])
+    archive = _strict_archive(tmp_path / "source.tar.gz", b"unit example\n", 0o755)
     destination = tmp_path / "extracted"
     with pytest.raises(ValueError, match="exact scoped Git bytes/modes"):
-        extract_verified_source(checkout, archive, destination, "HEAD", ("sample.txt",))
+        extract_verified_source(strict_checkout, archive, destination, "HEAD", ("sample.txt",))
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("changed_field", [None, "revision", "tree", "sha256"])
+@pytest.mark.parametrize("changed_field", [
+    None, "revision", "tree", "sha256", "null", "empty", "short", "uppercase", "nonhex", "number", "missing",
+])
 def test_source_stage_checks_same_revision_archive_handoff(
-    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    strict_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     changed_field: str | None,
 ) -> None:
-    archive = _archive(tmp_path / "source.tar.gz", [
-        ("sample-1/README.md", b"unit example\n", 0o644),
-        ("sample-1/PKG-INFO", b"Name: sample\n", 0o644),
-    ])
+    checkout = strict_checkout
+    archive = _strict_archive(tmp_path / "source.tar.gz", b"unit example\n")
     archive_bytes = archive.read_bytes()
     producer = {
         "revision": subprocess.check_output(
@@ -249,8 +261,15 @@ def test_source_stage_checks_same_revision_archive_handoff(
     }
     if changed_field == "sha256":
         producer["inventory"]["archive_sha256"] = "0" * 64
-    elif changed_field is not None:
+    elif changed_field in {"revision", "tree"}:
         producer[changed_field] = "0" * 40
+    elif changed_field == "missing":
+        del producer["inventory"]["archive_sha256"]
+    elif changed_field is not None:
+        producer["inventory"]["archive_sha256"] = {
+            "null": None, "empty": "", "short": "a" * 63,
+            "uppercase": "A" * 64, "nonhex": "g" * 64, "number": 123,
+        }[changed_field]
     producer_path = tmp_path / "producer.json"
     producer_path.write_text(json.dumps(producer), encoding="utf-8")
     receipt = tmp_path / "consumer.json"
@@ -268,7 +287,11 @@ def test_source_stage_checks_same_revision_archive_handoff(
         assert (Path(result["source_root"]) / "README.md").read_bytes() == b"unit example\n"
         assert not (stage / "archive").exists()
     else:
-        message = "SHA-256 differs" if changed_field == "sha256" else "same Git revision/tree"
+        message = "canonical 64-hex SHA-256"
+        if changed_field == "sha256":
+            message = "SHA-256 differs"
+        elif changed_field in {"revision", "tree"}:
+            message = "same Git revision/tree"
         with pytest.raises(ValueError, match=message):
             sdist_wheel_stage.main()
         assert not receipt.exists()
