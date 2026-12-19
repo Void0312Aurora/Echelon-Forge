@@ -2,6 +2,8 @@
 
 The source generator manifests are explicit data inputs, not imported code.
 The installed package owns registration/plan resolution and document compilation.
+The positional source root is the verified sdist extraction used for the wheel;
+an OS-converted working checkout is not its byte-identity reference.
 No domain execution or generated-output population is introduced here.
 """
 
@@ -64,6 +66,24 @@ def _sha256(path: Path) -> str:
     return raw_file_facts(path)[0]
 
 
+def _linux_backend_paths(maps: str) -> set[Path]:
+    loaded = set()
+    for line in maps.splitlines():
+        # The five leading fields are fixed; the pathname may contain spaces.
+        fields = line.split(maxsplit=5)
+        if len(fields) != 6:
+            continue
+        mapped_path = fields[5]
+        deleted = mapped_path.endswith(" (deleted)")
+        path_text = mapped_path.removesuffix(" (deleted)") if deleted else mapped_path
+        if Path(path_text).name != "libef_facade_backend.so":
+            continue
+        if deleted:
+            raise ValueError(f"loaded backend mapping is deleted: {mapped_path}")
+        loaded.add(Path(path_text).resolve())
+    return loaded
+
+
 def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
     import python as installed_package
     import ef_py
@@ -75,6 +95,10 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
     from python.content.unit_loadout import find_unit_record
     from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies
     from python.scenario.compiler import ScenarioCompiler, ScenarioDependency, service
+    from python.scenario.environment_substrate import (
+        build_deterministic_environment_fixture, project_manifest_to_world_zone_projection,
+        validate_environment_manifest,
+    )
     from python.scenario.resource_paths import UnsafeResourcePath, portable_resource_path
     from python.tasking_contracts.common import decision_registry
 
@@ -86,6 +110,7 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
     extension = Path(ef_py.__file__).resolve()
     assert extension.is_relative_to(package_root), extension
     assert importlib.util.find_spec("ef_py_diagnostics") is None
+    assert not hasattr(ef_py, "_replace_ground_terrain_for_testing")
     assert not hasattr(decision_registry, "LegacyPolicyAdapter")
 
     results: dict[str, object] = {}
@@ -96,6 +121,10 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
         "python.scenario.compiler.merge", "python.scenario.resource_paths",
         "python.tasking_contracts.common.decision_registry",
         "python.experiment.air_combat_matrix", "python.experiment.cooperative_flight_matrix",
+        "python.scenario.environment_substrate.derived_products",
+        "python.scenario.environment_substrate.projection",
+        "python.scenario.environment_substrate.projection_setup",
+        "python.scenario.environment_substrate._eastern_plain_fixture_data",
     )
     with zipfile.ZipFile(wheel) as archive:
         assert archive.testzip() is None
@@ -118,6 +147,34 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
             observations[module_name] = {"path": relative, "sha256": _sha256(path)}
         results["installed_source_and_wheel_bytes"] = observations
         results["wheel_member_count"] = len(names)
+
+        backends = [name for name in names if name in {
+            "ef_facade_backend.dll", "lib/libef_facade_backend.so", "lib/libef_facade_backend.dylib",
+        }]
+        assert len(backends) == 1, backends
+        backend_path = (package_root / backends[0]).resolve(strict=True)
+        assert backend_path.is_relative_to(package_root)
+        assert archive.read(backends[0]) == backend_path.read_bytes()
+        if sys.platform.startswith("linux"):
+            loaded = _linux_backend_paths(Path("/proc/self/maps").read_text())
+            assert loaded == {backend_path}, loaded
+        results["installed_native_backend"] = {"path": backends[0], "sha256": _sha256(backend_path)}
+
+    from dataclasses import replace
+
+    manifest = build_deterministic_environment_fixture()
+    assert validate_environment_manifest(manifest).valid
+    first_profile = manifest.projection_profiles[0]
+    alternate = replace(
+        first_profile, surface_code_mapping={**first_profile.surface_code_mapping, "Concrete": "Asphalt"},
+    )
+    baseline = project_manifest_to_world_zone_projection(manifest, profile_id=first_profile.profile_id)
+    candidate = replace(manifest, projection_profiles=(first_profile, alternate))
+    assert project_manifest_to_world_zone_projection(
+        candidate, profile_id=first_profile.profile_id,
+    ).to_metadata() == baseline.to_metadata()
+    assert baseline.valid
+    results["installed_environment_effective_profile_and_projection"] = "passed"
 
     matrix_counts = {}
     for name in ("air_combat", "cooperative_flight"):

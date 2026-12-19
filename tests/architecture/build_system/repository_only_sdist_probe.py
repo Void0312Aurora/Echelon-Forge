@@ -15,6 +15,9 @@ from tests.architecture.composition.authoring_owner_consumer import REPOSITORY_O
 from tools.architecture.source_distribution_inventory import compare_source_distribution
 
 
+REQUIRED_SOURCE_CONTROLS = ("CMakeLists.txt", "pyproject.toml")
+
+
 def verify_scope(
     inventory: dict[str, object],
     repository_only: tuple[str, ...],
@@ -46,32 +49,41 @@ def verify_scope(
         )
 
 
+def verify_production_archive_scope(
+    root: Path, archive: Path, revision: str, repository_only: tuple[str, ...],
+) -> dict[str, object]:
+    """Apply the one strict qualification contract; generic inventory stays neutral."""
+    inventory = compare_source_distribution(root, archive, revision)
+    # Prove the positive controls belong to the exact Git tree, rather than
+    # inferring existence from their absence in a list of discrepancies.
+    for control in REQUIRED_SOURCE_CONTROLS:
+        result = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "-t", f"{inventory['revision']}:{control}"],
+            text=True, capture_output=True, check=False,
+        )
+        if result.returncode != 0 or result.stdout.strip() != "blob":
+            raise ValueError(f"expected a tracked source file: {control}")
+    verify_scope(inventory, repository_only, REQUIRED_SOURCE_CONTROLS)
+    if set(inventory["additional_archive_files"]) != {"PKG-INFO"}:
+        raise ValueError("archive additions must be exactly the backend-generated PKG-INFO")
+    if inventory["changed_tracked_bytes"] or inventory["changed_executable_mode"]:
+        raise ValueError("source archive must contain exact scoped Git bytes/modes plus PKG-INFO")
+    return inventory
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--revision", default="HEAD")
     args = parser.parse_args()
-    controls = ("CMakeLists.txt", "pyproject.toml")
-    inventory = compare_source_distribution(args.root, args.archive, args.revision)
-    # Prove the positive controls belong to the exact Git tree, rather than
-    # inferring existence from their absence in a list of discrepancies.
-    for control in controls:
-        kind = subprocess.check_output(
-            ["git", "-C", str(args.root), "cat-file", "-t", f"{inventory['revision']}:{control}"],
-            text=True,
-        ).strip()
-        if kind != "blob":
-            raise ValueError(f"expected a tracked source file: {control}")
-    verify_scope(inventory, REPOSITORY_ONLY_RESOURCES, controls)
-    if set(inventory["additional_archive_files"]) != {"PKG-INFO"}:
-        raise ValueError("archive additions must be exactly the backend-generated PKG-INFO")
-    if inventory["changed_tracked_bytes"] or inventory["changed_executable_mode"]:
-        raise ValueError("included tracked source bytes or executable modes differ from the Git tree")
+    inventory = verify_production_archive_scope(
+        args.root, args.archive, args.revision, REPOSITORY_ONLY_RESOURCES,
+    )
     print(json.dumps({
         "repository_only_scope_check": "passed",
         "required_repository_only_paths": list(REPOSITORY_ONLY_RESOURCES),
-        "required_source_controls": list(controls),
+        "required_source_controls": list(REQUIRED_SOURCE_CONTROLS),
         "full_source_distribution_accepted": False,
         "inventory": inventory,
     }, indent=2, ensure_ascii=False))
