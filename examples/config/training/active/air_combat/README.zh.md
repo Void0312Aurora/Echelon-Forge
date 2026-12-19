@@ -49,11 +49,13 @@
   - 与 TG-P7 32k proxy 条目配对，用来确认默认 F-16 毁伤数据库在同一训练预算下仍作为对照路径。
 
 - [air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json](air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json)
+  - Repository-only 研究入口：需要源码 checkout 及其中保留的历史代理数据库；配置与该数据库均不随 sdist／wheel 分发。
   - 维护中的 `WorldBatchVecEnv` 路径上的 TG-P7 目标几何代理 opt-in 探针。
   - 通过 `runtime.database_path` 加载 R3 代理数据库，同时保持默认 `examples/config/database` 的 F-16 毁伤模型不变。
   - 携带 `A2_TARGET_GEOMETRY_PROXY_F16C_R22` 元数据，使几何代理训练证据与默认毁伤模型 authority 分离。
 
 - [air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json](air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json)
+  - Repository-only 研究入口：从含历史代理数据库的源码 checkout 使用，而非安装包；本配置不随 sdist／wheel 分发。
   - 维护中的 `WorldBatchVecEnv` 路径上的 TG-P7 32k opt-in 代理训练入口。
   - 除 `runtime.database_path` 和 TG-P7 代理元数据外，保持与 32k baseline 相同的策略、环境和超参表面。
   - 用于 R5 trace 通过后的更长训练稳定性和奖励/策略诊断，不替换默认毁伤数据库。
