@@ -23,10 +23,6 @@ ENVIRONMENT_SUBSTRATE_PROJECTION_SETUP_PAYLOADS_KEY = "projection_setup_payloads
 ENVIRONMENT_SUBSTRATE_INGESTION_EVIDENCE_KEY = "projection_ingestion_evidence"
 
 
-def _canonical_digest(value: Any) -> str:
-    return hashlib.sha256(encode_ascii_finite_json_bytes(value)).hexdigest()
-
-
 @dataclass(frozen=True)
 class EnvironmentProjectionScenarioIngestionResult:
     valid: bool
@@ -188,6 +184,16 @@ def _validate_payload(
             f"payload {payload_index} cannot silently ingest dropped rich attributes",
         )
 
+    declarations = DeclarationIndex()
+    payload_key = DeclarationKey("environment.projection_payload", str(payload_index))
+    declarations.register(Declaration(payload_key, "payload", str(payload_index)))
+    payload_profile = payload.get("profile_id")
+    profile_namespace = "environment.projection_profile"
+    if type(payload_profile) is str:
+        profile_key = DeclarationKey(profile_namespace, payload_profile)
+        declarations.register(Declaration(profile_key, "profile", payload_profile))
+    profile_declarations = declarations.snapshot()
+
     normalized_zones: list[dict[str, Any]] = []
     source_object_ids: list[str] = []
     source_manifest_refs: list[str] = []
@@ -215,7 +221,24 @@ def _validate_payload(
                 "environment_substrate_projection_ingestion_target_not_accepted",
                 f"payload {payload_index} zone {zone_index} evidence target must be world_zone_definition",
             )
-        if evidence.get("profile_id") != payload.get("profile_id"):
+        evidence_profile = evidence.get("profile_id")
+        if type(payload_profile) is str and type(evidence_profile) is str:
+            # Exact string profiles are declarations. Bind each evidence
+            # occurrence at its original validation phase, rather than
+            # deferring profile rejection until the manifest batch below.
+            profile_report = bind_references(profile_declarations, (
+                ExplicitReference(
+                    payload_key, f"zones[{zone_index}].profile",
+                    DeclarationKey(profile_namespace, evidence_profile), "profile",
+                ),
+            ))
+            profile_mismatch = not profile_report.valid
+        else:
+            # Historical v1 serialized ingress admitted non-string profile
+            # values by raw equality (including equal booleans/numbers).
+            # They are owner values, not string declaration identifiers.
+            profile_mismatch = evidence_profile != payload_profile
+        if profile_mismatch:
             return _failure(
                 "environment_substrate_projection_ingestion_evidence_required",
                 f"payload {payload_index} zone {zone_index} profile evidence mismatch",
@@ -245,12 +268,9 @@ def _validate_payload(
     # The serialized payload names exactly one manifest. Bind every evidence
     # occurrence against that declaration only, after the owner's ordered
     # source-object check and before publishing any merged data.
-    declarations = DeclarationIndex()
     manifest_key = DeclarationKey("environment.projection_manifest", payload_manifest_id)
-    payload_key = DeclarationKey("environment.projection_payload", str(payload_index))
     if payload_manifest_id:
         declarations.register(Declaration(manifest_key, "manifest", payload_manifest_id))
-    declarations.register(Declaration(payload_key, "payload", str(payload_index)))
     report = bind_references(declarations.snapshot(), (
         ExplicitReference(
             payload_key, f"zones[{ordinal}].source_manifest",
@@ -268,7 +288,7 @@ def _validate_payload(
     ingestion_evidence = {
         "contract_version": ENVIRONMENT_SUBSTRATE_SCENARIO_INGESTION_CONTRACT_VERSION,
         "payload_contract_version": payload.get("contract_version"),
-        "payload_digest_sha256": _canonical_digest(payload),
+        "payload_digest_sha256": hashlib.sha256(encode_ascii_finite_json_bytes(payload)).hexdigest(),
         "manifest_id": bound_manifest_id,
         "profile_id": normalized_text(payload.get("profile_id")),
         "target": "world_zone_definition",

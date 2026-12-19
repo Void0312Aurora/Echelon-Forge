@@ -374,6 +374,36 @@ TEST_SUITE("content_compile_passes") {
         fs::remove_all(directory);
     }
 
+    TEST_CASE("normal content loading never publishes a partially parsed array") {
+        const nlohmann::json seed = {{"name", "Synthetic"}, {"type", "Aircraft"}};
+        const TemporaryLoadoutDefinitions initial(seed);
+        std::vector<UnitDefinition> definitions;
+        std::string error;
+        REQUIRE(load_unit_definitions_json(initial.path.string(), definitions, &error));
+        REQUIRE(definitions.size() == 1);
+
+        const nlohmann::json prefix = {
+            {"name", "OtherSynthetic"},
+            {"type", "Aircraft"},
+            {"unknown_display_annotation", 0},
+        };
+        const nlohmann::json malformed = {{"name", "MissingType"}};
+        const TemporaryLoadoutDefinitions mixed(
+            {{"units", nlohmann::json::array({prefix, malformed})}});
+
+        CHECK_FALSE(load_unit_definitions_json(mixed.path.string(), definitions, &error));
+        CHECK(error == "Unit entry missing string 'type'.");
+        REQUIRE(definitions.size() == 1);
+        CHECK(definitions.front().name == "Synthetic");
+
+        const auto diagnostics =
+            content_compile::validate_unit_json_entry(prefix, "synthetic.json");
+        REQUIRE(diagnostics.size() == 1);
+        CHECK(diagnostics.front().code == "unknown_top_level_key");
+        CHECK(diagnostics.front().key == "unknown_display_annotation");
+        CHECK(content_compile::resolve_pass(definitions).definitions == 1);
+    }
+
     TEST_CASE("authored EW and seeker discrimination values reject invalid content") {
         namespace fs = std::filesystem;
         const fs::path directory = fs::temp_directory_path() / "ef_decoy_content_validation_test";

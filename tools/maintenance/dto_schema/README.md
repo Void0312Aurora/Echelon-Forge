@@ -1,22 +1,25 @@
 # DTO schema generator
 
-This standard-library-only tool keeps compact C++ X-macro field lists and the
+This standard-library-only tool keeps compact C++ X-macro field lists, the
 Python builder modules under `gym_envs/scenario_loader/_generated/` (including
-that package's `__init__.py`) generated from declarative Python schemas. One
-command covers every artifact: `generate.py --check` / `--write`. Generated
-files remain checked in; do not edit them directly.
+that package's `__init__.py`), and the plain Content DTO declaration block
+generated from declarative Python schemas. One command covers every artifact:
+`generate.py --check` / `--write`. Generated files and blocks remain checked
+in; do not edit them directly.
 
 A green `--check` is self-contained: besides byte-exact comparison of every
 registered artifact, it fails when a module in `schemas/` is missing from the
 `SCHEMA_MODULES` registry (or registered without a backing file), and when
 `gym_envs/scenario_loader/_generated/` contains a `*.py` file that no
 whitelisted schema owns. `--write` removes such orphaned builder files; it
-never touches `.inc` outputs it does not own.
+never touches `.inc` outputs it does not own. The plain Content block lives
+in the existing handwritten registry; missing or ambiguous block markers
+fail closed rather than replacing owner code.
 
-## The two halves have different coverage
+## Generated surfaces have different coverage
 
 Every registered schema renders an `.inc` fragment, because every fragment
-has a C++ includer. The Python half is a whitelist:
+has a C++ includer. Python builders are a whitelist:
 `python_builder.BUILDER_SCHEMA_NAMES` lists the schemas whose builder module
 is checked in, and a builder for any other schema is an orphan by
 construction — `--check` reports it as `unexpected:` and `--write` deletes it.
@@ -36,6 +39,18 @@ only for schemas with at least one writable field and always skips
 shapes stay covered by
 `tests/architecture/governance/test_dto_schema_python_builder.py`, which
 renders probe schemas in-process rather than relying on a checked-in module.
+
+`content_mirrors.py` also projects the four existing platform DTO schemas
+onto the five plain dataclasses in
+`python/content/capability_bundles/registry.py`. The registry retains its
+public import and class identities, constructor order, immutable tuple
+representations, owner defaults, and qualification-only behavior. Placement
+is grouped in the existing `SpawnPlacement`; the historical omissions of
+`requires_capability_ids` and `rejected_capability_ids` are explicit. A new
+runtime field requires review of the Content projection rather than becoming
+available automatically. `--manifest` registers the bounded block, and
+`--check` / `--write` touch only that block, not the rest of the owner file.
+Native DTO construction and domain admission remain with the existing owners.
 
 Each module in a `schemas/<domain>/` package exports one `DtoSchema`. The
 central `schemas/__init__.py` registry preserves generation order across those

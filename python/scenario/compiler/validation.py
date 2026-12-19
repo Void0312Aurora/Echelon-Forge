@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
+from python.scenario.normalization import normalized_text
 
 from .common import (
     require_scenario_side_name,
@@ -67,7 +68,7 @@ def _require_unique_entity_names(
     for index, value in enumerate(entities):
         if not isinstance(value, dict):
             continue
-        name = str(value.get("name", "") or "").strip()
+        name = normalized_text(value.get("name", ""))
         if not name:
             continue
         key = DeclarationKey("scenario.entity", name)

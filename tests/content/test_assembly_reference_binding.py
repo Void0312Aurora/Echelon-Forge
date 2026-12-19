@@ -1,18 +1,31 @@
 """Benign assembly declarations preserve owner selection and diagnostic phases."""
 
 from dataclasses import replace
+import hashlib
+import json
 
 import pytest
 
 from python.content.platform_blueprint import (
     HardpointContract,
+    LegacyUnitProjection,
     LoadoutSelection,
     ModuleRecord,
     ModuleSelection,
     PlatformAssemblyError,
     PlatformBlueprint,
+    bind_native_platform_definition,
+    lower_to_legacy_unit_definition,
+    revalidate_resolved_platform_plan,
     resolve_platform_assembly,
+    validate_native_platform_definition,
 )
+from python.content.capability_bundles.registry import SpawnPlacement
+from python.content.capability_bundles.schema import (
+    PlatformCapabilityKeyVocabulary,
+    PlatformCapabilityKeyVocabularyEntry,
+)
+from python.content.platform_blueprint_adapter import to_expanded_typed_platform_request
 
 
 def _blueprint():
@@ -107,3 +120,146 @@ def test_hardpoint_phase_retains_owner_constraint_and_duplicate():
         "platform.loadout_mount_class_mismatch:loadout[1]:stand",
         "platform.duplicate_hardpoint:loadout[2].hardpoint_id:support",
     ]
+
+
+def _bounded_display():
+    blueprint = replace(
+        _blueprint(),
+        mass_limit_kg=2.0,
+        power_budget_kw=1.0,
+        hardpoints=(replace(_blueprint().hardpoints[0], capacity_kg=1.0),),
+        override_types=(("scale", "float"),),
+        override_ranges=(("scale", 0.5, 2.0),),
+    )
+    records = _records()
+    records.pop("absent")
+    records["ref@opaque"] = replace(
+        records["ref@opaque"], mass_kg=0.5, power_draw_kw=0.25,
+        content_digest="a" * 64, native_ref="label-source",
+    )
+    records["wrong"] = replace(
+        records["wrong"], mass_kg=0.5, power_draw_kw=0.25,
+        content_digest="b" * 64, native_ref="card-source",
+    )
+    selections = (ModuleSelection("primary", "ref@opaque"), ModuleSelection("secondary", "ref@opaque"))
+    return blueprint, records, selections
+
+
+def test_display_budget_and_quantity_remain_owner_constraints():
+    blueprint, records, selections = _bounded_display()
+    valid = resolve_platform_assembly(
+        assembly_id="display", blueprint=blueprint, selections=selections, modules=records,
+        loadout=(LoadoutSelection("support", "wrong", 2),), parameter_overrides={"scale": 1},
+    )
+    assert valid.loadout == (("support", "card@1", 2),)
+    with pytest.raises(PlatformAssemblyError) as info:
+        resolve_platform_assembly(
+            assembly_id="display", blueprint=blueprint, selections=selections, modules=records,
+            loadout=(LoadoutSelection("support", "wrong", 3),), parameter_overrides={"scale": 3},
+        )
+    assert [error.split(":", 1)[0] for error in str(info.value).split("; ")] == [
+        "platform.loadout_capacity_exceeded",
+        "platform.mass_limit_exceeded",
+        "platform.power_budget_exceeded",
+        "platform.override_out_of_bounds",
+    ]
+    with pytest.raises(ValueError, match="positive integer"):
+        LoadoutSelection("support", "wrong", True)
+
+
+def test_display_identity_and_private_seal_keep_numeric_spelling_and_owner_evidence():
+    blueprint, records, selections = _bounded_display()
+    indexed = {f"{module.module_id}@{module.version}": module for module in records.values()}
+    options = dict(assembly_id="display", blueprint=blueprint, selections=selections, modules=records)
+    integer = resolve_platform_assembly(**options, parameter_overrides={"scale": 1})
+    floating = resolve_platform_assembly(**options, parameter_overrides={"scale": 1.0})
+    assert integer.identity_digest != floating.identity_digest
+    assert "mechanism_bindings" not in integer.as_dict()
+    seal = revalidate_resolved_platform_plan(integer, blueprint, indexed)
+    assert seal == integer._resolution_digest
+    copied = replace(integer)
+    assert not copied._resolution_digest
+    assert revalidate_resolved_platform_plan(copied, blueprint, indexed) == seal
+    with pytest.raises(PlatformAssemblyError, match="native_plan_identity_mismatch"):
+        revalidate_resolved_platform_plan(
+            replace(integer, parameter_overrides=(("scale", 1.0),)), blueprint, indexed,
+        )
+    changed_owner = dict(indexed)
+    changed_owner["label@v@1"] = replace(indexed["label@v@1"], evidence_refs=("changed-document",))
+    with pytest.raises(PlatformAssemblyError, match="native_plan_identity_mismatch"):
+        revalidate_resolved_platform_plan(integer, blueprint, changed_owner)
+
+
+def test_display_legacy_projection_binds_exact_detached_snapshot_without_activation():
+    blueprint, records, selections = _bounded_display()
+    plan = resolve_platform_assembly(
+        assembly_id="display", blueprint=blueprint, selections=selections, modules=records,
+        loadout=(LoadoutSelection("support", "wrong", 2),), parameter_overrides={"scale": 1.0},
+    )
+    original = {
+        "name": "Display", "type": "display", "parts": {"primary": "label-source", "secondary": "label-source"},
+        "support": ["card-source", "card-source"], "scale": 1,
+    }
+    projection = LegacyUnitProjection(
+        plan.blueprint_ref, original, slot_paths=(("primary", "parts.primary"), ("secondary", "parts.secondary")),
+        override_paths=(("scale", "scale"),), loadout_paths=(("support", "support"),),
+    )
+    original["parts"]["primary"] = "tampered-after-ingestion"
+    lowered = lower_to_legacy_unit_definition(plan, projection, modules=records)
+    assert lowered["parts"]["primary"] == "label-source"
+    assert type(lowered["scale"]) is float
+    assert lowered["support"] == ["card-source", "card-source"]
+    expected = hashlib.sha256(json.dumps(
+        lowered, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    binding = bind_native_platform_definition(plan=plan, blueprint=blueprint, projection=projection, modules=records)
+    assert validate_native_platform_definition(binding, plan._resolution_digest) == expected
+    with pytest.raises(PlatformAssemblyError, match="native_definition_unsealed"):
+        validate_native_platform_definition(replace(binding), plan._resolution_digest)
+
+
+@pytest.mark.parametrize("slot", ["label", "loadout:support"])
+def test_display_typed_metadata_checks_exact_ids_across_owner_occurrences(slot):
+    blueprint = PlatformBlueprint(
+        "display", "1", "display", slots=((slot, "label"),),
+        hardpoints=(HardpointContract("support", "stand", allowed_kinds=frozenset({"card"})),),
+    )
+    records = {
+        "label@1": ModuleRecord(
+            "label", "label", capabilities=frozenset({"note"}), evidence_refs=("label-doc",),
+            content_digest="a" * 64, native_ref="label-source",
+        ),
+        "card@1": ModuleRecord(
+            "card", "card", capabilities=frozenset({"note"}), evidence_refs=("card-doc",),
+            content_digest="b" * 64, native_ref="card-source", mount_classes=frozenset({"stand"}),
+        ),
+    }
+    plan = resolve_platform_assembly(
+        assembly_id="display", blueprint=blueprint, selections=(ModuleSelection(slot, "label@1"),),
+        modules=records, loadout=(LoadoutSelection("support", "card@1"),),
+    )
+    vocabulary = PlatformCapabilityKeyVocabulary(
+        "display-vocabulary", "1", (PlatformCapabilityKeyVocabularyEntry("note", "communication", "doc"),),
+    )
+    projection = LegacyUnitProjection(
+        plan.blueprint_ref,
+        {"name": "Display", "type": "display", "label": "label-source", "support": "card-source"},
+        slot_paths=((slot, "label"),), loadout_paths=(("support", "support"),),
+    )
+    options = dict(
+        plan=plan, blueprint=blueprint, modules=records, source_type_name="Display", request_id="metadata",
+        placement=SpawnPlacement(), capability_vocabulary=vocabulary,
+    )
+    if slot == "loadout:support":
+        # The old wire format deliberately uses literal delimiters. Reject its
+        # exact cross-occurrence collision before validating projected fields.
+        invalid_projection = replace(projection, slot_paths=((slot, "unknown-path"),))
+        with pytest.raises(PlatformAssemblyError) as error:
+            to_expanded_typed_platform_request(projection=invalid_projection, **options)
+        assert str(error.value) == "platform.native_capability_id_duplicate:display:loadout:support:note"
+    else:
+        expanded = to_expanded_typed_platform_request(projection=projection, **options)
+        assert tuple(item.capability_id for item in expanded.capability_bundle.capabilities) == (
+            "display:label:note", "display:loadout:support:note",
+        )
+        assert expanded.resolved_spawn_plan.resolved_capabilities == expanded.capability_bundle.capabilities

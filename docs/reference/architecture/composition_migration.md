@@ -331,11 +331,14 @@ their closure from a K4 summary.
   false/zero/held values, rich attributes and seals. Two K5 demos do not close
   these separate families. Done includes complete affected suites and actual
   installed resource/database consumers. The serialized Environment ingestion
-  candidate binds each manifest-evidence occurrence through common references
-  and tracks existing/projected zone-name conflicts in the common index.
-  Owner source-object ordering and first rejection are retained; nine independent
-  benign serialized controls and the 40 existing Environment tests pass before
-  and after. No new projection entitlement is introduced. The Content
+  candidate binds each manifest-evidence and exact string profile-evidence
+  occurrence through common references and tracks existing/projected zone-name
+  conflicts in the common index. Source-object ordering, legacy non-string
+  profile equality, and first rejection remain owner policy. The payload digest
+  uses the named finite ASCII identity encoder directly. Nine independent benign
+  serialized controls, 40 existing Environment tests, and ten additional profile
+  compatibility controls pass before and after their respective migrations.
+  No new projection entitlement is introduced. The Content
   native/legacy bridge's three module-reference coalescing bodies now use one
   owner projection over the common owned union. Opaque serialized references,
   later equal typed-record selection and both owner error spellings remain.
