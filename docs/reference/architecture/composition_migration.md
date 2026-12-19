@@ -39,18 +39,25 @@ accepts the five-PR integration at main `6fd3e06787b938a32bd2c6f9713c9c4bb846266
 tree `c52d6c5e3a0b4514c7d0ab47bba027d17949c7fa`. The two K5 normal consumers
 and applicable adjacent generic duties are accepted within that scope; earlier
 local candidate observations below are historical, not a competing status.
-The exact integrated revision still has a distinct final-main verification
+The original integrated revision had a distinct final-main verification
 condition: [smoke](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002706),
 [coverage](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002847)
 and [CUDA compile/link](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047003192).
 The original Windows native smoke failed its timestamp-sensitive qualification
 fixture; this is not a passed check or a K6 exception.
+The ordinary test-only repair in [#588](https://github.com/Void0312Aurora/Echelon-Forge/pull/588)
+was subsequently integrated at main `c1bc1f116a5b3ad964ab471ac21f74ac1549cb18`,
+tree `9431c54260701ba53c5b413c0a5d335a0c81412b`. Its
+[final-main receipt](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7837242738)
+records smoke 9/9, coverage 1/1 and CUDA compile/link 1/1 success. This satisfies
+the K5 final-main prerequisite for bounded K6 implementation; CUDA execution,
+K6 acceptance, K7 and RFC closure are not inferred from those checks.
 
 K6 remains the frozen-ledger full-tree, retirement, persisted-support and
 distribution closure stage. Subsequent mixed-scope items below retain their
 unresolved K6 obligations; accepting K5 does not accept them in full.
-Preparatory/local work does not replace the required exact-main verification
-or independent K6 qualification. K7 cost assessment and final migration
+Preparatory/local work does not replace independent K6 qualification or its
+subsequent integration verification. K7 cost assessment and final migration
 acceptance remain distinct. Keep #558 open.
 
 ## Prerequisite foundation (accepted and integrated)

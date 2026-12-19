@@ -49,11 +49,13 @@ This directory holds maintained in-progress `1v1` air-combat execution configs.
   - Pairs with the TG-P7 32k proxy entry so the default F-16 damage database remains the same-budget control path.
 
 - [air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json](air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json)
+  - Repository-only research entry: requires a source checkout and its historical proxy database; neither this configuration nor that database is shipped in the sdist/wheel.
   - Opt-in TG-P7 target-geometry proxy probe on the maintained `WorldBatchVecEnv` path.
   - Uses `runtime.database_path` to load the R3 proxy database while leaving the default `examples/config/database` F-16 damage model unchanged.
   - Carries the `A2_TARGET_GEOMETRY_PROXY_F16C_R22` metadata so geometry-proxy training evidence stays separate from default damage-model authority.
 
 - [air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json](air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json)
+  - Repository-only research entry: use from a source checkout with the retained proxy database, not an installed package; excluded from the sdist/wheel.
   - TG-P7 32k opt-in proxy training entry on the maintained `WorldBatchVecEnv` path.
   - Keeps the same policy, environment, and hyperparameter surface as the 32k baseline except for `runtime.database_path` and TG-P7 proxy metadata.
   - Used for longer post-R5 training stability and reward/policy diagnostics without replacing the default damage database.
