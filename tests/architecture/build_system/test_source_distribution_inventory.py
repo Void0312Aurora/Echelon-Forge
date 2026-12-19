@@ -85,6 +85,27 @@ def test_omission_change_and_mode_are_distinct(checkout: Path, tmp_path: Path) -
     assert report["changed_executable_mode"] == ["README.md"]
 
 
+@pytest.mark.parametrize(
+    "mode,changed", [(0o755, False), (0o744, False), (0o641, True), (0o650, True), (0o644, True)],
+)
+def test_tracked_executable_requires_archive_owner_execution(
+    checkout: Path, tmp_path: Path, mode: int, changed: bool,
+) -> None:
+    # Set the Git index mode explicitly: Windows need not implement POSIX chmod.
+    subprocess.run(["git", "-C", str(checkout), "update-index", "--chmod=+x", "README.md"], check=True)
+    subprocess.run([
+        "git", "-C", str(checkout), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgsign=false", "commit", "-qm", "executable source",
+    ], check=True)
+    archive = _archive(tmp_path / "sample.tar.gz", [
+        ("sample-1/README.md", b"unit example\n", mode),
+        ("sample-1/sample.txt", b"archived sample\n", 0o644),
+    ])
+    report = compare_source_distribution(checkout, archive)
+    assert report["changed_tracked_bytes"] == []
+    assert report["changed_executable_mode"] == (["README.md"] if changed else [])
+
+
 def test_omission_not_reported_as_complete(
     checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:

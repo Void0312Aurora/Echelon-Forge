@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -225,6 +226,34 @@ def test_scene_geometry_returns_detached_snapshots() -> None:
   a["evidence"]["display_only"] = False
   b = load_scene_geometry_payload("chicago_river")
   assert b["evidence"]["display_only"] is True
+
+
+def test_scene_geometry_raw_bytes_survive_crlf_checkout(tmp_path: Path, monkeypatch) -> None:
+  from examples.viz.runtime import scene_geometry
+
+  relative = "examples/viz/assets/scene_geometry/chicago_river_snapshot.json"
+  # Also runs from an extracted non-Git sdist. The real owner loader below
+  # independently checks the original digest/size after the CRLF checkout.
+  original = (REPO_ROOT / relative).read_bytes()
+  root = tmp_path / "source"
+  root.mkdir()
+  subprocess.run(["git", "init", "-q", str(root)], check=True)
+  subprocess.run(["git", "-C", str(root), "config", "core.autocrlf", "true"], check=True)
+  subprocess.run(["git", "-C", str(root), "config", "core.safecrlf", "false"], check=True)
+  (root / ".gitattributes").write_bytes((REPO_ROOT / ".gitattributes").read_bytes())
+  snapshot = root / relative
+  snapshot.parent.mkdir(parents=True)
+  snapshot.write_bytes(original)
+  (root / "control.txt").write_bytes(b"text control\n")
+  subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+  checked_out = tmp_path / "crlf checkout"
+  subprocess.run([
+    "git", "-C", str(root), "checkout-index", "--all", f"--prefix={checked_out.as_posix()}/",
+  ], check=True)
+  assert (checked_out / "control.txt").read_bytes() == b"text control\r\n"
+  assert (checked_out / relative).read_bytes() == original
+  monkeypatch.setattr(scene_geometry, "_SNAPSHOT_OWNER_ROOT", checked_out / "examples/viz")
+  assert load_scene_geometry_payload("chicago_river")["evidence"]["display_only"] is True
 
 
 def test_scene_geometry_rejects_missing_or_changed_snapshot(tmp_path: Path, monkeypatch) -> None:
