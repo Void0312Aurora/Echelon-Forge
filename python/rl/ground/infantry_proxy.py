@@ -21,6 +21,7 @@ from typing import Any
 import numpy as np
 
 from python.composition.byte_facts import raw_file_facts
+from python.composition.values import thaw_json_value
 from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 from python.scenario.resource_paths import (
     UnsafeResourcePath,
@@ -401,11 +402,11 @@ class GroundFieldProxy:
         max_speed_mps: float = 1.5,
     ) -> None:
         self.bundle_root = Path(bundle_root).resolve()
-        self.overlay = dict(overlay)
-        self.acceptance = dict(acceptance)
+        self.overlay = thaw_json_value(overlay)
+        self.acceptance = thaw_json_value(acceptance)
         self.elevation = elevation
         self.landcover = landcover
-        self.elevation_metadata = dict(elevation_metadata)
+        self.elevation_metadata = thaw_json_value(elevation_metadata)
         self.max_speed_mps = _finite(max_speed_mps, "max_speed_mps")
         if self.max_speed_mps <= 0.0:
             raise GroundInfantryProxyError("max_speed_mps must be positive")

@@ -185,9 +185,10 @@ def verify_frozen_population(
     for relative_path, (sha256, size) in FROZEN_FILE_PINS[name].items():
         path = _safe_checksum_path(root, relative_path)
         # The OSM input, original documentation and PNGs need only streaming
-        # byte facts. Retain the same bytes for every JSON/raw value we consume.
+        # byte facts. Retention belongs to the literal label, not a confined
+        # alias target's suffix. Consume the same authenticated JSON/raw bytes.
         retain = not relative_path.startswith("input/") and (
-            path.suffix in {".json", ".f32le", ".u8", ".sha256"}
+            Path(relative_path).suffix in {".json", ".f32le", ".u8", ".sha256"}
         )
         if retain:
             snapshot = read_raw_file_snapshot(path)
