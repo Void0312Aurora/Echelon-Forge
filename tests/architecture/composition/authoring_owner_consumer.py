@@ -71,8 +71,16 @@ def _linux_backend_paths(maps: str) -> set[Path]:
     for line in maps.splitlines():
         # The five leading fields are fixed; the pathname may contain spaces.
         fields = line.split(maxsplit=5)
-        if len(fields) == 6 and Path(fields[5]).name == "libef_facade_backend.so":
-            loaded.add(Path(fields[5]).resolve())
+        if len(fields) != 6:
+            continue
+        mapped_path = fields[5]
+        deleted = mapped_path.endswith(" (deleted)")
+        path_text = mapped_path.removesuffix(" (deleted)") if deleted else mapped_path
+        if Path(path_text).name != "libef_facade_backend.so":
+            continue
+        if deleted:
+            raise ValueError(f"loaded backend mapping is deleted: {mapped_path}")
+        loaded.add(Path(path_text).resolve())
     return loaded
 
 

@@ -293,6 +293,8 @@ def test_linux_maps_parser_preserves_spaces_and_exact_backend_name(tmp_path: Pat
     both = _linux_backend_paths(maps + f"\n6000-7000 r-xp 00000000 08:01 125 {other}")
     assert both == {expected.resolve(), other.resolve()}
     assert both != {expected.resolve()}
+    with pytest.raises(ValueError, match="loaded backend mapping is deleted"):
+        _linux_backend_paths(maps + f"\n7000-8000 r-xp 00000000 08:01 126 {expected} (deleted)")
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="requires actual Linux /proc mappings")
@@ -322,4 +324,42 @@ assert loaded.backend_probe() == other.backend_probe() == 42
 paths = runpy.run_path(str(consumer))["_linux_backend_paths"](Path("/proc/self/maps").read_text())
 assert paths == {backend.resolve()}, paths
 print("actual loaded backend pathname with spaces verified:", backend)
-""", str(backend), str(decoy), str(consumer)], check=True)
+    """, str(backend), str(decoy), str(consumer)], check=True)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="requires actual Linux /proc mappings")
+def test_deleted_loaded_backend_mapping_fails_closed(tmp_path: Path) -> None:
+    compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if compiler is None:
+        pytest.skip("shared-library regression requires a C compiler")
+    first_dir = tmp_path / "first installation with spaces/lib"
+    second_dir = tmp_path / "second installation with spaces/lib"
+    first_dir.mkdir(parents=True)
+    second_dir.mkdir(parents=True)
+    source = first_dir / "probe.c"
+    source.write_text("int backend_probe(void) { return 43; }\n", encoding="utf-8")
+    first = first_dir / "libef_facade_backend.so"
+    second = second_dir / "libef_facade_backend.so"
+    subprocess.run([compiler, "-shared", "-fPIC", str(source), "-o", str(first)], check=True)
+    shutil.copyfile(first, second)
+    consumer = Path(repository_only_sdist_probe.__file__).parents[1] / "composition/authoring_owner_consumer.py"
+    # Keep both mappings and the unlink operation in a child process so the
+    # pytest process cannot accidentally satisfy the installed-origin check.
+    subprocess.run([sys.executable, "-I", "-c", """
+import ctypes
+from pathlib import Path
+import runpy
+import sys
+first, second, consumer = map(Path, sys.argv[1:])
+loaded_first = ctypes.CDLL(str(first))
+loaded_second = ctypes.CDLL(str(second))
+assert loaded_first.backend_probe() == loaded_second.backend_probe() == 43
+second.unlink()
+parser = runpy.run_path(str(consumer))["_linux_backend_paths"]
+try:
+    parser(Path("/proc/self/maps").read_text())
+except ValueError as exc:
+    assert "deleted" in str(exc), exc
+else:
+    raise AssertionError("deleted backend mapping was silently omitted")
+""", str(first), str(second), str(consumer)], check=True)
