@@ -12,7 +12,11 @@
     "receipt": "pr597-owner-suites-a5c8b7fc-no-build.txt",
     "outcome": "collection failed",
     "reason": "No local ef_py build artifact found",
-    "preserved": null
+    "preserved": true
   },
-  "qualification_boundary": "local reviewed-head result only; not hosted CI, final-main qualification or K6 acceptance"
+  "qualification_boundary": "local reviewed-head result only; not hosted CI, final-main qualification or K6 acceptance",
+  "junit": "pr597-owner-suites-a5c8b7fc-with-8c5-native.xml",
+  "junit_sha256": "f413378d2f4fd59b751b1b6a0d02cb7dcb20afb75f6da6664056ef65b630e38c",
+  "case_level_result": "281 passed, 1 deselected, 1 warning",
+  "warning": "PytestWarning: record_property is incompatible with junit_family xunit2; no test failure"
 }

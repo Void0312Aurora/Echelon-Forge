@@ -1,0 +1,12 @@
+........................................................................ [ 25%]
+........................................................................ [ 51%]
+........................................................................ [ 76%]
+.................................................................        [100%]
+============================== warnings summary ===============================
+tests/architecture/mechanisms/test_ground_effects_qualification.py::test_native_ground_effects_produce_the_qualified_damage_report_type
+  tests\architecture\mechanisms\test_ground_effects_qualification.py:203: PytestWarning: record_property is incompatible with junit_family 'xunit2' (use 'legacy' or 'xunit1')
+    def test_native_ground_effects_produce_the_qualified_damage_report_type(native_owners, record_property):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: D:\workshop\Research\Echelon-Forge\.dsh\k6-review-repair-20261219\pr597-owner-suites-a5c8b7fc-with-8c5-native.xml -
+281 passed, 1 deselected, 1 warning in 27.16s

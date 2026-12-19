@@ -2,9 +2,16 @@
   "source": "origin/k4/review-evidence/local-qualification-b6337d7:final-local-K4-row-disposition-b6337d7.tsv",
   "total_families": 132,
   "non_prior_rows": 95,
+  "k5_or_later_mixed_rows": 59,
   "k5_stage_rows": 8,
-  "mixed_later_marker_rows": 49,
-  "k5_or_later_union_rows": 59,
-  "k5_mixed_overlap_rows": 1,
-  "note": "The K5-or-later/mixed crosswalk is a source classification, not the 90/42 implementation partition and not an acceptance verdict."
+  "k6_or_later_stage_rows": 52,
+  "k5_k6_overlap_rows": 1,
+  "current_partition": "90 accepted-prior + 42 implemented-unqualified",
+  "classification_counts_within_59": {
+    "implemented-unqualified": 33,
+    "needs-scope-verification": 5,
+    "accepted-prior": 19,
+    "unimplemented": 2
+  },
+  "note": "Historical K4 stage/open-endpoint crosswalk, separate from implementation classification and acceptance."
 }

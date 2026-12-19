@@ -1,7 +1,7 @@
 {
   "schema": "echelon_forge.k6_review_evidence_manifest.v1",
   "purpose": "Compact reviewable K6 closure evidence; preserves frozen identities and revision-bound provenance; not formal K6 acceptance",
-  "generated_at": "2026-12-19T17:05:00+08:00",
+  "generated_at": "2026-12-19T17:15:00+08:00",
   "implementation_revision": "8c5f308878adaa74df652eb82fc3752ab565812b",
   "implementation_tree": "c33adde7479801cc948788fd00c3276edcdd0398",
   "published_source_snapshot": "7d21984e3bce0b1d98ddec1eb8e64222ee2edde2",
@@ -120,6 +120,11 @@
       "sha256": "1f1fd70698aa8c204db161c40776c4cd4b790452bc545c88bf5e24fe6cd2a460"
     },
     {
+      "path": "k4-59-to-90-42-reconciliation.json",
+      "bytes": 73702,
+      "sha256": "2eee2e0b652d18df55b820a6843c73090d8406061204805f82eaf8f0ae165867"
+    },
+    {
       "path": "k4-open-classification-crosswalk.tsv",
       "bytes": 25284,
       "sha256": "2f6f850694f731942904d07b83117ce9d5411d22721584d8c768df6a1ae89bd0"
@@ -131,8 +136,8 @@
     },
     {
       "path": "k5-or-later-mixed-summary.json",
-      "bytes": 434,
-      "sha256": "0cd7e2162f30ccbf13f4b14bcd726976d97429847d68c6c3fa705b5ebb7d7926"
+      "bytes": 648,
+      "sha256": "60f5b00525d62ce605764a65e93fa8862b9359e2a6dfa0b2ab4e4fb08e8115f5"
     },
     {
       "path": "k6-final-frozen-crosswalk-delta.json",
@@ -235,14 +240,24 @@
       "sha256": "382ee91f88aed32ccb8baefa920f6471daf4bb5f4cfb6005b963450d14377aa5"
     },
     {
+      "path": "pr597-owner-suites-a5c8b7fc-with-8c5-native-junit.txt",
+      "bytes": 1089,
+      "sha256": "f20534accae239956f5de9b871faadab3b4b6375b932cf79a18c0d48b2ad0296"
+    },
+    {
       "path": "pr597-owner-suites-a5c8b7fc-with-8c5-native.txt",
       "bytes": 360,
       "sha256": "f8e37eb4e27a10edc014a961df5e8bdd5c4415a058bd97a12c77fe2de56d6e73"
     },
     {
+      "path": "pr597-owner-suites-a5c8b7fc-with-8c5-native.xml",
+      "bytes": 49293,
+      "sha256": "f413378d2f4fd59b751b1b6a0d02cb7dcb20afb75f6da6664056ef65b630e38c"
+    },
+    {
       "path": "pr597-owner-suites-receipt.json",
-      "bytes": 1284,
-      "sha256": "0a626b3ef5036b3c318ca061a216bca5572657f6048df60e64d7f113e3b57976"
+      "bytes": 1603,
+      "sha256": "618124398d744bb582f36724098a62fe2f947d3fbbc37bac866ba00c2309b02a"
     },
     {
       "path": "README.md",
