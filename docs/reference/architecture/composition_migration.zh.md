@@ -32,15 +32,21 @@ tree 为 `d82160dc38819279eac746d4689fe9bebf144e5f`。
 接受五个 PR 的有序集成，main 为 `6fd3e06787b938a32bd2c6f9713c9c4bb846266f`，
 tree 为 `c52d6c5e3a0b4514c7d0ab47bba027d17949c7fa`。两个正常消费者及适用于 K5 的
 冻结邻接通用职责在该范围内获接受；下文早期本地候选记录为历史证据，不是并列的现行状态。
-精确集成版本仍有独立的最终 main 验证条件：
+原精确集成版本具有独立的最终 main 验证条件：
 [smoke](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002706)、
 [coverage](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002847)、
 [CUDA 编译与链接](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047003192)。
 原 Windows native smoke 因依赖时间戳的资格测试夹具失败，不计作通过或 K6 豁免。
+此后测试专用修复 [#588](https://github.com/Void0312Aurora/Echelon-Forge/pull/588) 普通合入 main
+`c1bc1f116a5b3ad964ab471ac21f74ac1549cb18`，tree
+`9431c54260701ba53c5b413c0a5d335a0c81412b`。
+[最终 main 回执](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7837242738)
+记录 smoke 9/9、coverage 1/1、CUDA 编译链接 1/1 成功，满足 K6 有界实施的 K5 final-main 前置；
+这不代表 GPU 运行、K6 验收、K7 或 RFC 关闭。
 
 K6 仍是冻结账本规定的全树、退役、持久化支持与分发闭合阶段；下文跨阶段条目的
-未完成 K6 职责继续有效，K5 裁决不等于这些条目完整通过。准备及本地实施不能代替
-精确 main 验证与 K6 独立资格验证。K7 成本和最终迁移验收仍独立，#558 保持开放。
+未完成 K6 职责继续有效，K5 裁决不等于这些条目完整通过。准备及本地实施与 K6 独立资格、
+后续精确集成验证仍是不同层次。K7 成本和最终迁移验收仍独立，#558 保持开放。
 
 ## 前置基础实装（已验收并集成）
 
