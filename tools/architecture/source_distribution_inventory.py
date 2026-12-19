@@ -78,7 +78,9 @@ def compare_source_distribution(
                 raise ValueError(f"missing archive member bytes: {member.name}")
             with stream:
                 oid = _digest(stream, object_format, f"blob {member.size}\0".encode("ascii"))
-            files[PurePosixPath(*parts[1:]).as_posix()] = (oid, bool(member.mode & 0o111))
+            # Git's executable bit represents owner execution, not an archive
+            # that only grants execution to group or other users (e.g. 0641).
+            files[PurePosixPath(*parts[1:]).as_posix()] = (oid, bool(member.mode & 0o100))
         raw.seek(0)
         archive_sha256 = _digest(raw, "sha256")
     if not files:

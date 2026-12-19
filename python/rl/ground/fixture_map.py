@@ -20,6 +20,7 @@ from typing import Any, Mapping, NamedTuple, Sequence
 
 import numpy as np
 
+from python.composition.values import thaw_json_value
 from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 
 from .fixture_case_contract import (
@@ -62,6 +63,11 @@ class VectorFeature:
     width_m: float
     polygon: bool
     attributes: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        # Keep the former per-instance JSON container ownership: a local edit
+        # must never mutate the literal owner table or another fixture view.
+        object.__setattr__(self, "attributes", thaw_json_value(self.attributes))
 
     def contains(self, x_m: float, y_m: float) -> bool:
         """Continuous-point containment with the native vector rule."""

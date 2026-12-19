@@ -54,6 +54,24 @@ def chicago_copy(tmp_path):
     return root
 
 
+def test_named_population_retains_confined_alias_by_literal_label(chicago_copy):
+    original = verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
+    envelope = chicago_copy / "expected/checksums.sha256"
+    alias_target = chicago_copy / "expected/envelope.bytes"
+    # Both move endpoints are in the verified disposable fixture copy.
+    assert envelope.resolve().is_relative_to(chicago_copy.resolve())
+    assert alias_target.resolve().is_relative_to(chicago_copy.resolve())
+    envelope.rename(alias_target)
+    try:
+        envelope.symlink_to(alias_target.name)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    aliased = verify_frozen_population("chicago_river_phase1", fixture_root=chicago_copy)
+    assert {label: item.data for label, item in aliased.snapshots.items()} == {
+        label: item.data for label, item in original.snapshots.items()
+    }
+
+
 def test_named_population_consumes_same_descriptor_snapshot_after_path_change(chicago_copy, monkeypatch):
     descriptor = chicago_copy / "expected/bundle.json"
     original_bytes = descriptor.read_bytes()

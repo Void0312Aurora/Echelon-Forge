@@ -183,6 +183,46 @@ def test_case_prediction_uses_literal_vectors_without_descriptor_or_vector_decod
     assert not fixture.landcover.flags.writeable
 
 
+def test_vector_attributes_are_detached_between_verified_constructions(owners):
+    fixture_type = owners.fixture_map.ArnisInfantryFixture
+    first = fixture_type()
+    second = fixture_type()
+    for name in ("hydrology", "buildings", "bridges"):
+        attributes = getattr(first, name)[0].attributes
+        assert attributes is not getattr(second, name)[0].attributes
+        attributes["local_annotation"] = {"labels": ["first only"]}
+    third = fixture_type()
+    for name in ("hydrology", "buildings", "bridges"):
+        assert "local_annotation" not in getattr(second, name)[0].attributes
+        assert "local_annotation" not in getattr(third, name)[0].attributes
+    # Exercise recursive detachment independently of the current literal keys.
+    source = {"nested": {"labels": ["original"]}}
+    feature = owners.fixture_map.VectorFeature("test", (), 0.0, False, source)
+    feature.attributes["nested"]["labels"].append("local")
+    assert source == {"nested": {"labels": ["original"]}}
+    assert not third.elevation.flags.writeable
+    assert not third.landcover.flags.writeable
+
+
+def test_proxy_metadata_is_detached_between_verified_constructions(owners):
+    proxy_type = owners.infantry_proxy.GroundFieldProxy
+    root = owners.fixture_resources.DEFAULT_FIXTURE_DIR
+    first = proxy_type.from_fixture(root)
+    second = proxy_type.from_fixture(root)
+    original = second.elevation_metadata["origin_xy_m"][0]
+    first.elevation_metadata["origin_xy_m"][0] += 100.0
+    first.elevation_metadata["lineage"]["source_stage"] = "local annotation"
+    first.overlay["evidence"]["metadata_only"] = False
+    first.acceptance["valid"] = False
+    third = proxy_type.from_fixture(root)
+    assert second.elevation_metadata["origin_xy_m"][0] == original
+    assert third.elevation_metadata == second.elevation_metadata
+    assert third.overlay == second.overlay
+    assert third.acceptance == second.acceptance
+    assert not third.elevation.flags.writeable
+    assert not third.landcover.flags.writeable
+
+
 def test_case_order_and_parameters_preserve_the_verified_pre_cutover_population(owners):
     cases = owners.fixture_cases
     fixture = cases.ArnisInfantryFixture()
