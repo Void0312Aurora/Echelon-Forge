@@ -47,10 +47,11 @@ held 的执行行为。
   `GroundInfantryMovement` 系统消费。该系统应用地表与坡度速度代价并推进一个水平
   运动学步；它不建立 route following 或完整的单兵动力学模型。
 - 默认 environment provider 可以通过
-  `SimulationKernel.load_arnis_terrain_bundle(bundle_root)` 显式加载已验证的 Arnis
-  `arnis_cmo_bundle.v1` 连续高程/地表覆盖栅格对；这是显式的 provider 加载操作，不是自动
+  `SimulationKernel.load_eastern_plain_terrain_fixture(fixture_root)` 显式加载精确锁定的 Eastern
+  连续高程/地表覆盖 fixture；owner table 替换原通用 bundle decoder，迁移根目录仍须保留原字节。
+  这是显式的 provider 加载操作，不是自动
   runtime setup（`tests/runtime/ground/test_ground_infantry_native_unit.py`）。
-- 原生 provider 对声明的 Arnis 水文与桥梁道路矢量做有界点分类采样：河流走廊是水面，声明的
+- 原生 provider 对固定 Eastern 水文与桥梁道路矢量做有界点分类采样：河流走廊是水面，声明的
   桥面线段覆盖水面并成为硬压实通行面。这是有界的局部采样，不是路线图或一般通行性产品
   （`tests/runtime/ground/test_ground_infantry_native_unit.py`）。
 - 移动代价同时考虑姿态、地表、坡度与植被。一次采样的单 tick 过渡观测（5 m 线段间隔）为

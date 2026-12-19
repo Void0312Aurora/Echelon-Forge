@@ -61,8 +61,8 @@ BINDINGS_LEGACY_ALLOWLIST = {
 # deliberately not maintained API: a reviewed Ground owner package must replace it
 # with a facade/contract before any of these names is promoted.
 BINDINGS_GROUND_NATIVE_PROBE_ALLOWLIST = {
-  "load_arnis_terrain_bundle",
-  "load_arnis_field_overlay",
+  "load_eastern_plain_terrain_fixture",
+  "load_eastern_plain_field_overlay",
   "get_ground_terrain_observation",
   "get_ground_slope_deg",
   "get_ground_movement_effect_observation",

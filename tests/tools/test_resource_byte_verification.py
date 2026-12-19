@@ -1,115 +1,84 @@
-"""Independent byte fixtures for maintained resource verification consumers."""
+"""Exact bytes and retained checksum-owner diagnostics, without retired readers."""
 
 import hashlib
 from pathlib import Path
 
 import pytest
 
-from tests.scenario.frozen_arnis_import_evidence import (
-    _ImportFailure,
-    _artifact_inventory,
-)
+from python.composition.byte_facts import matches_raw_bytes, raw_file_facts, read_raw_file_snapshot
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FrozenFixtureVerificationError,
     verify_checksum_manifest,
-)
-from tests.tools.frozen_arnis_reader_evidence import (
-    ContinuousBundleVisualizationError,
-    _verify_artifact,
+    verify_pinned_file,
 )
 
 
 @pytest.fixture
 def byte_fixture(tmp_path: Path):
-    # Cross the historical streaming chunk boundary and retain exact CRLF/NUL.
+    # Cross the streaming chunk boundary and retain exact CRLF/NUL.
     data = (b"sample\r\n\x00" * 120000) + b"end"
-    target = tmp_path / "sample.bin"
-    target.write_bytes(data)
-    record = {
-        "artifact_id": "sample",
-        "path": target.name,
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "byte_length": len(data),
-    }
-    (tmp_path / "checksums.sha256").write_text(
-        f"{record['sha256']}  {target.name}\n", encoding="utf-8",
-    )
-    return target, record
+    path = tmp_path / "sample.bin"
+    path.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    (tmp_path / "checksums.sha256").write_text(f"{digest}  {path.name}\n", encoding="utf-8")
+    return path, data, digest
 
 
-def test_verifiers_observe_same_exact_bytes(byte_fixture):
-    path, record = byte_fixture
-    by_id, snapshots = _artifact_inventory(path.parent, {"artifacts": [record]})
-    assert by_id == {"sample": record}
-    assert list(snapshots) == ["sample"]
-    snapshot = snapshots["sample"]
-    assert snapshot.path == path.resolve()
-    assert snapshot.data == path.read_bytes()
-    assert snapshot.sha256 == record["sha256"]
-    assert snapshot.size == record["byte_length"]
-    assert _verify_artifact(path.parent, record) == snapshot
-    assert verify_checksum_manifest(path.parent) == {path.name: record["sha256"]}
+def test_common_and_checksum_owner_observe_same_exact_bytes(byte_fixture):
+    path, data, digest = byte_fixture
+    snapshot = read_raw_file_snapshot(path)
+    assert snapshot.path == path
+    assert snapshot.data == data
+    assert snapshot.sha256 == digest
+    assert snapshot.size == len(data)
+    assert raw_file_facts(path) == (digest, len(data))
+    assert matches_raw_bytes(snapshot.data, sha256=digest, size=len(data))
+    assert verify_checksum_manifest(path.parent) == {path.name: digest}
+    verify_pinned_file(path.parent, path.name, digest, len(data))
 
 
-def test_verifiers_keep_owner_error_vocabulary(byte_fixture):
-    path, record = byte_fixture
-    path.write_bytes(path.read_bytes()[:-1] + b"x")
-    with pytest.raises(_ImportFailure, match="artifact checksum mismatch") as info:
-        _artifact_inventory(path.parent, {"artifacts": [record]})
-    assert info.value.code == "environment_substrate_arnis_checksum_mismatch"
-    with pytest.raises(ContinuousBundleVisualizationError, match="artifact SHA-256 mismatch"):
-        _verify_artifact(path.parent, record)
+def test_maintained_checksum_owner_keeps_digest_diagnostic(byte_fixture):
+    path, data, digest = byte_fixture
+    path.write_bytes(data[:-1] + b"x")
+    assert not matches_raw_bytes(path.read_bytes(), sha256=digest)
     with pytest.raises(FrozenFixtureVerificationError, match="checksum mismatch"):
         verify_checksum_manifest(path.parent)
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum or byte length mismatch"):
+        verify_pinned_file(path.parent, path.name, digest, len(data))
 
 
-def test_verifiers_keep_distinct_owner_size_admission(byte_fixture):
-    path, record = byte_fixture
-    string_size = dict(record, byte_length=str(record["byte_length"]))
-    assert _artifact_inventory(path.parent, {"artifacts": [string_size]})[1]["sample"].path == path.resolve()
-    with pytest.raises(ContinuousBundleVisualizationError, match="artifact byte length mismatch"):
-        _verify_artifact(path.parent, string_size)
+def test_pinned_source_checks_byte_length_without_legacy_string_coercion(byte_fixture):
+    path, data, digest = byte_fixture
+    with pytest.raises(FrozenFixtureVerificationError, match="checksum or byte length mismatch"):
+        verify_pinned_file(path.parent, path.name, digest, len(data) + 1)
+    assert not matches_raw_bytes(data, sha256=digest, size=len(data) + 1)
 
 
 @pytest.mark.parametrize("data", [b"", b"a\n", b"a\r\n"])
-def test_verifiers_see_zero_and_line_endings(tmp_path, data):
-    p = tmp_path / "document.bin"
-    p.write_bytes(data)
+def test_common_and_checksum_owner_see_zero_and_line_endings(tmp_path, data):
+    path = tmp_path / "document.bin"
+    path.write_bytes(data)
     digest = hashlib.sha256(data).hexdigest()
-    record = {"artifact_id": "doc", "path": p.name, "sha256": digest, "byte_length": len(data)}
-    (tmp_path / "checksums.sha256").write_text(f"{digest}  {p.name}\n", encoding="utf-8")
-    snapshot = _artifact_inventory(tmp_path, {"artifacts": [record]})[1]["doc"]
-    assert snapshot.path == p.resolve()
+    (tmp_path / "checksums.sha256").write_text(f"{digest}  {path.name}\n", encoding="utf-8")
+    snapshot = read_raw_file_snapshot(path)
     assert snapshot.data == data
-    assert _verify_artifact(tmp_path, record) == snapshot
-    assert verify_checksum_manifest(tmp_path)[p.name] == digest
+    assert raw_file_facts(path) == (snapshot.sha256, snapshot.size) == (digest, len(data))
+    assert verify_checksum_manifest(tmp_path)[path.name] == digest
 
 
-@pytest.mark.parametrize(
-    ("name", "import_message"),
-    [("sample\\name.bin", "is not portable"), ("../sample.bin", "escapes the bundle")],
-)
-def test_lexical_path_diagnostics_remain_owner_specific(tmp_path, name, import_message):
-    record = {"artifact_id": "doc", "path": name, "sha256": "0" * 64, "byte_length": 0}
-    (tmp_path / "checksums.sha256").write_text(f"{record['sha256']}  {name}\n", encoding="utf-8")
-    with pytest.raises(_ImportFailure, match=import_message) as info:
-        _artifact_inventory(tmp_path, {"artifacts": [record]})
-    assert info.value.code == "environment_substrate_arnis_artifact_path_invalid"
-    with pytest.raises(ContinuousBundleVisualizationError, match="unsafe artifact path"):
-        _verify_artifact(tmp_path, record)
+@pytest.mark.parametrize("name", ["sample\\name.bin", "../sample.bin"])
+def test_lexical_path_diagnostics_remain_at_checksum_owner(tmp_path, name):
+    (tmp_path / "checksums.sha256").write_text(f"{'0' * 64}  {name}\n", encoding="utf-8")
     with pytest.raises(FrozenFixtureVerificationError, match="unsafe checksum path"):
         verify_checksum_manifest(tmp_path)
 
 
-def test_no_file_is_admitted_by_directory_confined_path(tmp_path):
-    # Importer/preview require regular files before IO. The checksum reader
-    # retains its original IO error rather than translating it into an artifact error.
-    (tmp_path / "folder").mkdir()
-    record = {"artifact_id": "doc", "path": "folder", "sha256": "0" * 64, "byte_length": 0}
-    (tmp_path / "checksums.sha256").write_text(f"{record['sha256']}  folder\n", encoding="utf-8")
-    with pytest.raises(_ImportFailure, match="is not a regular file"):
-        _artifact_inventory(tmp_path, {"artifacts": [record]})
-    with pytest.raises(ContinuousBundleVisualizationError, match="is not a file"):
-        _verify_artifact(tmp_path, record)
+def test_directory_is_not_a_readable_byte_resource(tmp_path):
+    directory = tmp_path / "folder"
+    directory.mkdir()
+    (tmp_path / "checksums.sha256").write_text(f"{'0' * 64}  folder\n", encoding="utf-8")
+    for reader in (read_raw_file_snapshot, raw_file_facts):
+        with pytest.raises(OSError):
+            reader(directory)
     with pytest.raises(OSError):
         verify_checksum_manifest(tmp_path)

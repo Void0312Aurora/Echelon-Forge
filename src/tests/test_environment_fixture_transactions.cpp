@@ -1,0 +1,264 @@
+#include "core/engine/simulation_kernel.h"
+#include "core/engine/testing/simulation_kernel_terrain_test_access.h"
+#include "models/environment/default_environment_resources.h"
+#include "models/environment/eastern_plain_fixture_data.h"
+#include "tests/terrain_raster_fixture.h"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+namespace frozen = environment::eastern_plain;
+
+#ifdef _WIN32
+// Windows creation requires a host privilege; report a skipped named test rather
+// than a successful no-op subcase. Linux qualification executes confinement.
+constexpr bool kSkipFileSymlinkTest = true;
+#else
+constexpr bool kSkipFileSymlinkTest = false;
+#endif
+
+fs::path eastern_root() {
+    return fs::path(EF_SOURCE_ROOT) /
+           "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
+           "eastern_plain_infantry_phase1";
+}
+
+// Copies only exact members used by the native terrain/overlay operations.
+// Every corruption below affects a private disposable copy, never the originals.
+struct RelocatedFixture {
+    fs::path root;
+    fs::path outside;
+
+    RelocatedFixture() {
+        std::random_device random;
+        const auto token = std::to_string(random()) + "_" + std::to_string(random());
+        root = fs::temp_directory_path() / ("ef_eastern_resource_" + token);
+        outside = fs::temp_directory_path() / ("ef_eastern_outside_" + token);
+        fs::create_directories(root);
+        fs::create_directories(outside);
+        for (const auto &pin : frozen::kTerrainEvidenceFiles)
+            copy(pin);
+        copy(frozen::kExpectedRastersElevationF32Le);
+        copy(frozen::kExpectedRastersLandcoverU8);
+        copy(frozen::kFieldOverlayJson);
+    }
+
+    RelocatedFixture(const RelocatedFixture &) = delete;
+    RelocatedFixture &operator=(const RelocatedFixture &) = delete;
+
+    ~RelocatedFixture() {
+        std::error_code ignored;
+        fs::remove_all(root, ignored);
+        fs::remove_all(outside, ignored);
+    }
+
+    void copy(const frozen::FilePin &pin) const {
+        const auto destination = root / pin.relative_path;
+        fs::create_directories(destination.parent_path());
+        REQUIRE(fs::copy_file(eastern_root() / pin.relative_path, destination));
+    }
+
+    static void change_one_byte(const fs::path &path) {
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        REQUIRE(file.good());
+        char first = 0;
+        file.read(&first, 1);
+        REQUIRE(file.good());
+        first ^= 1;
+        file.seekp(0);
+        file.write(&first, 1);
+        REQUIRE(file.good());
+    }
+};
+
+struct GroundState {
+    std::array<double, 5> terrain;
+    std::array<double, 7> field;
+    std::array<double, 7> transition;
+};
+
+GroundState observe(SimulationKernel &kernel) {
+    return {kernel.get_ground_terrain_observation(0.0, 0.0),
+            kernel.get_ground_field_semantic_observation(-600.0, -300.0),
+            kernel.get_ground_transition_observation(-20.0, 0.0, 20.0, 0.0)};
+}
+
+void check_same_state(const GroundState &expected, SimulationKernel &kernel) {
+    const auto actual = observe(kernel);
+    CHECK(actual.terrain == expected.terrain);
+    CHECK(actual.field == expected.field);
+    CHECK(actual.transition == expected.transition);
+    CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+}
+
+} // namespace
+
+TEST_SUITE("environment_fixture_transactions") {
+    TEST_CASE("fixed terrain and held overlay remain separate success-only commits") {
+        SimulationKernel kernel;
+        const auto root = eastern_root().string();
+        CHECK_FALSE(kernel.load_eastern_plain_field_overlay(root));
+        CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(root));
+        CHECK(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        const auto terrain_only = observe(kernel);
+        CHECK(terrain_only.field[0] == 0.0);
+        CHECK(terrain_only.transition[1] == 1.0); // frozen bridge remains passable
+        CHECK(terrain_only.transition[5] == 1.0);
+        const auto water = kernel.get_ground_transition_observation(-200.0, -100.0, 200.0, -100.0);
+        CHECK(water[1] == 0.0);
+        CHECK(water[3] == 1.0);
+
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        REQUIRE(kernel.load_eastern_plain_field_overlay(root));
+        CHECK(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        const auto with_overlay = observe(kernel);
+        CHECK(with_overlay.field[0] == 1.0);
+        CHECK(with_overlay.field[1] >= 0.0);
+        CHECK(with_overlay.field[3] >= 0.0);
+        CHECK(with_overlay.terrain == terrain_only.terrain);
+        CHECK(with_overlay.transition == terrain_only.transition);
+
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(root));
+        CHECK(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        CHECK(kernel.get_ground_field_semantic_observation(0.0, 0.0)[0] == 0.0);
+        REQUIRE(kernel.load_eastern_plain_field_overlay(root));
+        CHECK(observe(kernel).field == with_overlay.field);
+    }
+
+    TEST_CASE("byte-identical relocated population keeps exact typed point provenance") {
+        RelocatedFixture copy;
+        auto model = make_default_environment_model();
+        REQUIRE(environment::load_eastern_plain_terrain_fixture(*model, copy.root));
+        const auto point =
+            model->get_terrain_point_observation(frozen::kOriginXYM[0], frozen::kOriginXYM[1]);
+        CHECK(point.source == IEnvironmentModel::TerrainPointSource::ArnisMetricRaster);
+        CHECK(point.horizontal_frame == frozen::kHorizontalFrame);
+        CHECK(point.vertical_datum == frozen::kVerticalDatum);
+        CHECK(point.elevation_source == frozen::kElevationSource);
+        CHECK(point.surface_source == frozen::kSurfaceSource);
+        CHECK(point.tile_id == frozen::kTileId);
+        CHECK(point.grid_step_x_m == frozen::kStepXYM[0]);
+        CHECK(point.grid_step_y_m == frozen::kStepXYM[1]);
+        REQUIRE(environment::load_eastern_plain_field_overlay(*model, copy.root));
+        CHECK(model->get_ground_field_semantic_observation(0.0, 0.0).configured);
+        IEnvironmentModel::Settings settings;
+        CHECK_FALSE(model->export_settings(&settings)); // no lossless World raster format
+    }
+
+    TEST_CASE("missing truncated changed and redirected fixed files preserve raster overlay and "
+              "mutation") {
+        SimulationKernel kernel;
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        REQUIRE(kernel.load_eastern_plain_field_overlay(eastern_root().string()));
+        const auto before = observe(kernel);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        RelocatedFixture candidate;
+        const auto elevation =
+            candidate.root / frozen::kExpectedRastersElevationF32Le.relative_path;
+        SUBCASE("missing raster") {
+            REQUIRE(fs::remove(elevation));
+        }
+        SUBCASE("truncated raster") {
+            fs::resize_file(elevation, frozen::kExpectedRastersElevationF32Le.byte_length - 1);
+        }
+        SUBCASE("same-length elevation corruption") {
+            RelocatedFixture::change_one_byte(elevation);
+        }
+        SUBCASE("same-length landcover corruption") {
+            RelocatedFixture::change_one_byte(candidate.root /
+                                              frozen::kExpectedRastersLandcoverU8.relative_path);
+        }
+        SUBCASE("malformed descriptor is identity failure, not alternate metadata") {
+            RelocatedFixture::change_one_byte(candidate.root /
+                                              frozen::kExpectedBundleJson.relative_path);
+        }
+        SUBCASE("vector original changed even though native geometry is literal") {
+            RelocatedFixture::change_one_byte(
+                candidate.root / frozen::kExpectedVectorsHydrologyCmoJson.relative_path);
+        }
+        SUBCASE("source original changed") {
+            RelocatedFixture::change_one_byte(candidate.root /
+                                              frozen::kInputOsmExtractSyntheticJson.relative_path);
+        }
+        CHECK_FALSE(kernel.load_eastern_plain_terrain_fixture(candidate.root.string()));
+        check_same_state(before, kernel);
+    }
+
+    TEST_CASE("outside symlink to exact raster bytes is rejected without mutation" *
+              doctest::skip(kSkipFileSymlinkTest)) {
+        SimulationKernel kernel;
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        REQUIRE(kernel.load_eastern_plain_field_overlay(eastern_root().string()));
+        const auto before = observe(kernel);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        RelocatedFixture candidate;
+        const auto elevation =
+            candidate.root / frozen::kExpectedRastersElevationF32Le.relative_path;
+        const auto target = candidate.outside / "elevation.f32le";
+        REQUIRE(fs::copy_file(elevation, target));
+        REQUIRE(fs::remove(elevation));
+        fs::create_symlink(target, elevation);
+        REQUIRE(fs::is_symlink(elevation));
+        CHECK_FALSE(kernel.load_eastern_plain_terrain_fixture(candidate.root.string()));
+        check_same_state(before, kernel);
+    }
+
+    TEST_CASE(
+        "invalid companion bytes and typed candidates preserve both already admitted layers") {
+        SimulationKernel kernel;
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        REQUIRE(kernel.load_eastern_plain_field_overlay(eastern_root().string()));
+        const auto before = observe(kernel);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        RelocatedFixture candidate;
+        SUBCASE("missing overlay") {
+            REQUIRE(fs::remove(candidate.root / frozen::kFieldOverlayJson.relative_path));
+            CHECK_FALSE(kernel.load_eastern_plain_field_overlay(candidate.root.string()));
+        }
+        SUBCASE("same-length overlay corruption") {
+            RelocatedFixture::change_one_byte(candidate.root /
+                                              frozen::kFieldOverlayJson.relative_path);
+            CHECK_FALSE(kernel.load_eastern_plain_field_overlay(candidate.root.string()));
+        }
+        SUBCASE("nonfinite final cell through the real commit path") {
+            auto data = terrain_raster_fixture::raster_data(
+                terrain_raster_fixture::east_west_ridge(100.0F, 0.0F));
+            data.elevation.back() = std::numeric_limits<float>::quiet_NaN();
+            CHECK_FALSE(SimulationKernelTerrainTestAccess::replace_raster(kernel, std::move(data)));
+        }
+        check_same_state(before, kernel);
+    }
+
+    TEST_CASE("test replacement success clears overlay and retains active lifecycle enforcement") {
+        SimulationKernel kernel;
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        REQUIRE(kernel.load_eastern_plain_field_overlay(eastern_root().string()));
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        auto data = terrain_raster_fixture::raster_data(
+            terrain_raster_fixture::east_west_ridge(317.25F, 0.0F));
+        REQUIRE(SimulationKernelTerrainTestAccess::replace_raster(kernel, data));
+        CHECK(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        CHECK(kernel.get_ground_terrain_observation(10.0, 10.0)[0] == 317.25);
+        CHECK(kernel.get_ground_field_semantic_observation(10.0, 10.0)[0] == 0.0);
+        CHECK_FALSE(kernel.load_eastern_plain_field_overlay(eastern_root().string()));
+        kernel.shutdown();
+        CHECK_THROWS_AS(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()),
+                        std::logic_error);
+        CHECK_THROWS_AS(kernel.load_eastern_plain_field_overlay(eastern_root().string()),
+                        std::logic_error);
+        CHECK_THROWS_AS(SimulationKernelTerrainTestAccess::replace_raster(kernel, data),
+                        std::logic_error);
+    }
+}

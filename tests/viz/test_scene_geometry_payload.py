@@ -136,17 +136,9 @@ def test_scene_geometry_terrain_preserves_endpoints(payload: dict) -> None:
   # east/south samples.
   import numpy as np
 
-  from tests.tools.frozen_arnis_reader_evidence import (
-    _artifact_list,
-    _load_json,
-    _one_artifact,
-    _read_elevation,
-  )
+  from tests.tools.frozen_arnis_reader_evidence import load_historical_chicago_axes
 
-  bundle = _load_json(CHICAGO_BUNDLE / "bundle.json")
-  artifacts = _artifact_list(bundle)
-  elevation_artifact = _one_artifact(artifacts, kind="elevation_raster")
-  _elevation, x_axis, y_axis = _read_elevation(CHICAGO_BUNDLE, elevation_artifact)
+  x_axis, y_axis = load_historical_chicago_axes()
 
   terrain = payload["terrain"]
   x_last = terrain["origin_x"] + terrain["step_x"] * (terrain["cols"] - 1)

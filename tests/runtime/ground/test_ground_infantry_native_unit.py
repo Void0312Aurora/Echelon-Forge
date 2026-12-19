@@ -14,6 +14,9 @@ ensure_repo_imports()
 
 import ef_py  # noqa: E402
 
+from python.rl.ground.fixture_resources import read_fixture_snapshot  # noqa: E402
+from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen  # noqa: E402
+
 
 _DATABASE = resolve_repo_path("examples", "config", "database")
 _UNIT = resolve_repo_path(
@@ -24,15 +27,14 @@ _UNIT = resolve_repo_path(
     "units",
     "ground_infantry_soldier_mvp.json",
 )
-_ARNIS_BUNDLE = resolve_repo_path(
+_GROUND_FIXTURE = Path(resolve_repo_path(
     "tests",
     "scenario",
     "fixtures",
     "environment_substrate",
     "arnis_bundle_v1",
     "eastern_plain_infantry_phase1",
-    "expected",
-)
+))
 
 
 @pytest.mark.parametrize("name", (
@@ -382,7 +384,7 @@ def test_native_infantry_moves_across_declared_bridge_transition() -> None:
 
     sim = ef_py.SimulationKernel()
     assert sim.load_database(_DATABASE)
-    assert sim.load_arnis_terrain_bundle(str(_ARNIS_BUNDLE))
+    assert sim.load_eastern_plain_terrain_fixture(str(_GROUND_FIXTURE))
     sim.set_time_step(1.0)
     entity_id = int(
         sim.spawn_unit(
@@ -417,18 +419,9 @@ def test_native_infantry_moves_across_declared_bridge_transition() -> None:
 
 
 def test_native_infantry_consumes_arnis_raster_and_stops_on_water() -> None:
-    bundle = Path(_ARNIS_BUNDLE)
-    manifest = json.loads((bundle / "bundle.json").read_text(encoding="utf-8"))
-    elevation_artifact = next(
-        artifact for artifact in manifest["artifacts"] if artifact["kind"] == "elevation_raster"
-    )
-    landcover_artifact = next(
-        artifact for artifact in manifest["artifacts"] if artifact["kind"] == "landcover_raster"
-    )
-    shape = tuple(int(value) for value in elevation_artifact["shape"])
-    landcover = np.memmap(
-        bundle / landcover_artifact["path"], dtype="u1", mode="r", shape=shape
-    )
+    snapshot = read_fixture_snapshot(_GROUND_FIXTURE, frozen.RASTER_FILES["landcover"][0])
+    shape = frozen.SHAPE
+    landcover = np.frombuffer(snapshot.data, dtype="u1").reshape(shape)
     water_row, water_col = next(
         (row, col)
         for row in range(shape[0])
@@ -447,16 +440,15 @@ def test_native_infantry_consumes_arnis_raster_and_stops_on_water() -> None:
         for col in range(shape[1])
         if int(landcover[row, col]) == 10
     )
-    origin_x, origin_y = elevation_artifact["metadata"]["origin_xy_m"]
-    step_x, step_y = elevation_artifact["metadata"]["step_xy_m"]
+    origin_x, origin_y = frozen.ORIGIN_XY_M
+    step_x, step_y = frozen.STEP_XY_M
 
     sim = ef_py.SimulationKernel()
     assert sim.load_database(_DATABASE)
-    assert sim.load_arnis_terrain_bundle(str(bundle))
-    overlay_path = bundle.parent / "field_overlay.json"
-    assert sim.load_arnis_field_overlay(str(overlay_path))
-    assert not sim.load_arnis_field_overlay(str(overlay_path / "missing"))
-    overlay = json.loads(overlay_path.read_text(encoding="utf-8"))
+    assert sim.load_eastern_plain_terrain_fixture(str(_GROUND_FIXTURE))
+    assert sim.load_eastern_plain_field_overlay(str(_GROUND_FIXTURE))
+    assert not sim.load_eastern_plain_field_overlay(str(_GROUND_FIXTURE / "missing"))
+    overlay = json.loads(read_fixture_snapshot(_GROUND_FIXTURE, "field_overlay.json").data.decode("utf-8"))
     tree_entry = next(entry for entry in overlay["entries"] if entry["overlay_kind"] == "tree_line")
     settlement_entry = next(
         entry for entry in overlay["entries"] if entry["overlay_kind"] == "settlement_anchor"
@@ -480,7 +472,7 @@ def test_native_infantry_consumes_arnis_raster_and_stops_on_water() -> None:
     assert float(settlement_semantics[3]) == pytest.approx(0.0)
     assert float(settlement_semantics[6]) == 1.0
     # A failed candidate must not clear the already admitted provider raster.
-    assert not sim.load_arnis_terrain_bundle(str(bundle / "missing_candidate"))
+    assert not sim.load_eastern_plain_terrain_fixture(str(_GROUND_FIXTURE / "missing_candidate"))
     water_sample = sim.get_ground_terrain_observation(
         origin_x + water_col * step_x, origin_y + water_row * step_y
     )
@@ -604,7 +596,7 @@ def test_native_infantry_ground_rifle_requires_track_and_applies_damage() -> Non
     assert sim.load_database(_DATABASE)
     # The rifle gate fails closed without measured terrain; this pair is
     # terrain-visible over the frozen fixture.
-    assert sim.load_arnis_terrain_bundle(str(_ARNIS_BUNDLE))
+    assert sim.load_eastern_plain_terrain_fixture(str(_GROUND_FIXTURE))
     attacker_id = int(
         sim.spawn_unit(ef_py.Side.Blue, "Ground_Infantry_Soldier_MVP", 0.0, 0.0, 0.0)
     )
@@ -685,7 +677,7 @@ def test_native_infantry_ground_rifle_mission_command_requires_authority() -> No
     assert sim.load_database(_DATABASE)
     # The rifle gate fails closed without measured terrain; this pair is
     # terrain-visible over the frozen fixture.
-    assert sim.load_arnis_terrain_bundle(str(_ARNIS_BUNDLE))
+    assert sim.load_eastern_plain_terrain_fixture(str(_GROUND_FIXTURE))
     attacker_id = int(
         sim.spawn_unit(ef_py.Side.Blue, "Ground_Infantry_Soldier_MVP", 0.0, 0.0, 0.0)
     )
@@ -752,7 +744,7 @@ def test_native_infantry_rifle_fails_closed_without_measured_terrain() -> None:
 def test_native_infantry_rifle_respects_terrain_line_of_sight_by_stance() -> None:
     sim = ef_py.SimulationKernel()
     assert sim.load_database(_DATABASE)
-    assert sim.load_arnis_terrain_bundle(str(_ARNIS_BUNDLE))
+    assert sim.load_eastern_plain_terrain_fixture(str(_GROUND_FIXTURE))
     # Over the frozen fixture, the 100 m east sight line from the origin clears
     # the micro-relief standing (eye 1.6 m to centre 1.0 m) but not prone
     # (0.3 m to 0.15 m); the clearance is measured from the raster itself.
