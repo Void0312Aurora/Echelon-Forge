@@ -18,7 +18,7 @@ Owner: `architecture/composition`
 继续有效。132 个责任族、260 项问题决议、56 项保留机制处置及 supplemental 持久化 reader
 责任仍全部适用；不重开 K0–K3。分支推送、局部测试通过不等于迁移验收，#558 继续开放。
 
-**检查点：K4 已验收，K5 实施已授权。**
+**检查点：K4 已验收并集成。**
 [维护者裁决](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7793182113)
 接受十层有序集成，main 为 `9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0`，
 tree 为 `d82160dc38819279eac746d4689fe9bebf144e5f`。
@@ -27,9 +27,26 @@ tree 为 `d82160dc38819279eac746d4689fe9bebf144e5f`。
 [不可变证据](https://github.com/Void0312Aurora/Echelon-Forge/blob/28dcfda186025acb1805b51b26ae60f09fef971f/K4-MAIN-INTEGRATION.json)
 保留两项 P1 修正。外部专用规范及原有跳过项不计执行通过，CUDA 不代表 GPU 运行资格。
 
-K5 在已验收基线上推进，不重开 K0–K4。目标为两个实质正常消费者及适用于 K5 的冻结邻接通用职责，
-不是两项演示或新设计周期。18 个单元仍仅为规划拆分；实际调用、退役及独立资格证据获审阅后方可
-勾选 K5。K6 全树／持久化／包装闭合与 K7 集成成本／验收不提前计入，#558 保持开放。
+**检查点：K5 实现、范围及合并前资格验证已获裁决接受。**
+[K5 维护者裁决](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7805247566)
+接受五个 PR 的有序集成，main 为 `6fd3e06787b938a32bd2c6f9713c9c4bb846266f`，
+tree 为 `c52d6c5e3a0b4514c7d0ab47bba027d17949c7fa`。两个正常消费者及适用于 K5 的
+冻结邻接通用职责在该范围内获接受；下文早期本地候选记录为历史证据，不是并列的现行状态。
+原精确集成版本具有独立的最终 main 验证条件：
+[smoke](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002706)、
+[coverage](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002847)、
+[CUDA 编译与链接](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047003192)。
+原 Windows native smoke 因依赖时间戳的资格测试夹具失败，不计作通过或 K6 豁免。
+此后测试专用修复 [#588](https://github.com/Void0312Aurora/Echelon-Forge/pull/588) 普通合入 main
+`c1bc1f116a5b3ad964ab471ac21f74ac1549cb18`，tree
+`9431c54260701ba53c5b413c0a5d335a0c81412b`。
+[最终 main 回执](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7837242738)
+记录 smoke 9/9、coverage 1/1、CUDA 编译链接 1/1 成功，满足 K6 有界实施的 K5 final-main 前置；
+这不代表 GPU 运行、K6 验收、K7 或 RFC 关闭。
+
+K6 仍是冻结账本规定的全树、退役、持久化支持与分发闭合阶段；下文跨阶段条目的
+未完成 K6 职责继续有效，K5 裁决不等于这些条目完整通过。准备及本地实施与 K6 独立资格、
+后续精确集成验证仍是不同层次。K7 成本和最终迁移验收仍独立，#558 保持开放。
 
 ## 前置基础实装（已验收并集成）
 
@@ -178,7 +195,7 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 
 ### 正常消费者与邻接机制
 
-- [ ] **Experiment matrix 正常消费者——K5 第一端点（K4 之后）。**
+- [x] **Experiment matrix 正常消费者——K5 第一端点（K5 实现已获接受）。**
   [Air](../../../python/experiment/air_combat_matrix.py) 与
   [cooperative](../../../python/experiment/cooperative_flight_matrix.py) 两套 generator 的
   check/write/manifest 均通过共同声明索引、显式 binder、选定 overlay 解析 owner snapshot。
@@ -190,11 +207,11 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   不再直接反映未经绑定的引用。44 项原有局部测试身份与结果保持，新增六项中性配置绑定／投影测试通过，
   两份 manifest 和全部 36 个生成文件在隔离 check/write 中与验收基线字节一致。使用同一 provisioned
   K4 native 产物的既有 100 项 InputLock／训练配置读回用例身份与结果亦保持（非新 K5 构建）。
-  仅为本地有界证据；type-exact comparison／owned-union 邻接职责及完整下游资格仍开放，不代表 K5 消费者或 K5 正式验收。
+  在该早期版本仅为本地有界证据，尚非 K5 消费者验收。
   后续 comparison 层将原 generator-local exact JSON comparison 迁入共用 values，补充嵌套 literal
   与显式 JSON owned-union 控制。实际 typed vocabulary union 保留其不同的 owner equality 策略，
   不声称已迁移额外 JSON union owner。
-- [ ] **Scenario prefab 正常消费者——K5 第二端点。**
+- [x] **Scenario prefab 正常消费者——K5 第二端点（K5 实现已获接受）。**
   迁移 [compiler](../../../python/scenario/compiler/merge.py) 的实质 source/entity/
   reference/occurrence 机制，不仅迁 hash。保留 lexical path、每 occurrence 读与验证、
   append 顺序、重复实例、空名字豁免、编译阶段与 freshness。验收真实 airport prefab→
@@ -207,7 +224,8 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   dependency-freshness 控制结果保持，新增七项中性 occurrence／阶段／freshness 用例通过。
   后续补充六项 dependency-role invariant 与 existence-only 读回控制，避免不完整 observation
   静默绕过 timestamp projection。
-  仅为使用同一 provisioned K4 native 产物的本地证据；完整独立端点与跨平台资格仍开放。
+  上述早期本地测试使用同一 provisioned K4 native 产物；后续 K5 裁决记录独立审阅的资格验证，
+  最终 main 验证仍为独立条件。
 - [ ] **Experiment 邻接结构机制。**
   完成 [Experiment](../../../python/experiment/) 剩余 branch/trace/projection/stage
   结构、type-exact comparison 与匹配 Git revision 机制迁移。保留 lineage/state transition、
@@ -303,6 +321,22 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   workflow/test selector、EN/ZH 文档，删无实际义务的过渡体。
   构建并检查真实 wheel **及 sdist**，在仓库外消费，核对支持的资源与退休模块、依赖、SDK
   消失。full-sdist redistribution 限制继续开放直至解决；wheel 成功不是 sdist 闭合。
+  基线盘点发现 31 个 tracked 文档记录未进入源码归档；两份已打包的研究配置明确引用其中
+  一份缺失的历史记录。核查维护中的发布规范、资源安装规则、文档及源码与安装产物的
+  验收边界后，未发现针对这两份文件的明确安装后使用承诺。据维护者裁决将其界定为仅限
+  源码仓库使用的研究配置：CMake install 与 `sdist.exclude` 精确排除的两条路径在源码
+  仓库内原样保留，包括历史记录引用；历史记录仍保留在仓库内，不进入两种分发产物。
+  原有源码级维护与 freshness 检查继续有效；矩阵注册元数据不等同于每项生成物的安装
+  后使用承诺。不排除其他受支持资源。基线 31 个文档遗漏中，30 份 review-packet JSON
+  （含上述指定历史记录）已逐项裁决为仅限仓库的历史记录。保持原始 Git 身份、历史引用与
+  源码研究义务；同名维护中数据库资源的分发范围不变。以维护中的 owner 与发布规范、实际
+  归档成员及源码路径证据核对该区别；仅文件名相同不是依赖或再分发裁决。另 1 项
+  [保留验证工件](../../domains/air/README.zh.md#保留测试工件)经资源 owner 与分发维护者
+  共同裁决，为必须保留的 repository-only verification fixture，不是安装资源或可丢弃普通
+  归档。其源码来源验证及现有源码 CI 不变；浅克隆不足以认定 Git 祖先关系失败。
+  两份研究配置、30 份历史记录和 1 份验证工件组成 33 个精确获准遗漏，由真实归档探针逐项
+  校验，不作宽泛模式豁免。通用盘点仍报告遗漏；本裁决仅解除该缺失资源分发处置阻塞，
+  不等同于完整源码分发或集成验收通过。
   不引入数字删除配额。
 - [ ] **集成回归、成本与迁移验收——K7。**
   在最终实施版本上复核 static/shared 两种 native host、fresh standalone core/JSON

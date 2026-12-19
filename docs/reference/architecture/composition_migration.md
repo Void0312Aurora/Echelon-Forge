@@ -22,7 +22,7 @@ remain controlling. All 132 responsibility families, 260 question resolutions,
 remain in scope. K0–K3 are not reopened. Keep #558 open until its actual migration
 acceptance; a pushed branch or passing focused suite is not that acceptance.
 
-**Checkpoint: K4 accepted; K5 implementation authorized.**
+**Checkpoint: K4 accepted and integrated.**
 The [maintainer decision](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7793182113)
 accepts the ordered ten-layer integration at main
 `9d75aa3b313f4171ab5bfd3e0a4546ae4cc5cac0`, tree
@@ -33,13 +33,32 @@ the [immutable evidence](https://github.com/Void0312Aurora/Echelon-Forge/blob/28
 The two P1 corrections are accepted; external-only specifications and unchanged
 skips are not execution passes. CUDA qualification was compile/link only.
 
-K5 proceeds over this accepted baseline without reopening K0–K4. Its scope is
-the two substantive normal consumers and all applicable adjacent frozen
-generic duties, not two examples or a new design phase. The 18 planning units
-remain a split, not a mandated PR count; K5 checkboxes stay open until actual
-consumer migration, retirement and qualification are independently reviewed.
-K6 full-tree/persisted/packaging closure and K7 integrated cost/acceptance are
-not pre-approved. Keep #558 open.
+**Checkpoint: K5 implementation, scope and pre-integration qualification accepted.**
+The [K5 maintainer decision](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7805247566)
+accepts the five-PR integration at main `6fd3e06787b938a32bd2c6f9713c9c4bb846266f`,
+tree `c52d6c5e3a0b4514c7d0ab47bba027d17949c7fa`. The two K5 normal consumers
+and applicable adjacent generic duties are accepted within that scope; earlier
+local candidate observations below are historical, not a competing status.
+The original integrated revision had a distinct final-main verification
+condition: [smoke](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002706),
+[coverage](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047002847)
+and [CUDA compile/link](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50047003192).
+The original Windows native smoke failed its timestamp-sensitive qualification
+fixture; this is not a passed check or a K6 exception.
+The ordinary test-only repair in [#588](https://github.com/Void0312Aurora/Echelon-Forge/pull/588)
+was subsequently integrated at main `c1bc1f116a5b3ad964ab471ac21f74ac1549cb18`,
+tree `9431c54260701ba53c5b413c0a5d335a0c81412b`. Its
+[final-main receipt](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7837242738)
+records smoke 9/9, coverage 1/1 and CUDA compile/link 1/1 success. This satisfies
+the K5 final-main prerequisite for bounded K6 implementation; CUDA execution,
+K6 acceptance, K7 and RFC closure are not inferred from those checks.
+
+K6 remains the frozen-ledger full-tree, retirement, persisted-support and
+distribution closure stage. Subsequent mixed-scope items below retain their
+unresolved K6 obligations; accepting K5 does not accept them in full.
+Preparatory/local work does not replace independent K6 qualification or its
+subsequent integration verification. K7 cost assessment and final migration
+acceptance remain distinct. Keep #558 open.
 
 ## Prerequisite foundation (accepted and integrated)
 
@@ -238,7 +257,7 @@ their closure from a K4 summary.
 
 ### Normal consumers and adjacent mechanics
 
-- [ ] **Experiment matrix normal consumer — first K5 endpoint (after K4).**
+- [x] **Experiment matrix normal consumer — first K5 endpoint (K5 implementation accepted).**
   Both [Air](../../../python/experiment/air_combat_matrix.py) and
   [cooperative](../../../python/experiment/cooperative_flight_matrix.py) generator
   check/write/manifest actions must resolve shared-bound owner snapshots and use
@@ -255,15 +274,14 @@ their closure from a K4 summary.
   manifests plus all 36 generated files match the accepted baseline bytes in
   isolated check/write comparisons. The existing 100 InputLock/training
   readback cases also retain their identities and outcomes using the same
-  provisioned K4 native artifact (not a fresh K5 build). This is scoped local
-  evidence only: adjacent type-exact comparison/owned-union duties and complete
-  downstream qualification remain open; neither K5 consumer acceptance nor K5 closure
-  is claimed. The subsequent comparison layer moves the former generator-local
+  provisioned K4 native artifact (not a fresh K5 build). At that revision this was
+  scoped local evidence only, not K5 consumer acceptance. The subsequent
+  comparison layer moves the former generator-local
   exact JSON comparison to the common values module, with additional nested
   literal and explicit JSON owned-union controls. The actual typed vocabulary
   union retains its distinct owner equality policy, so no claim is made that
   a separate JSON union owner has been migrated.
-- [ ] **Scenario prefab normal consumer — second K5 endpoint.**
+- [x] **Scenario prefab normal consumer — second K5 endpoint (K5 implementation accepted).**
   Migrate meaningful source/entity/reference/occurrence bookkeeping in the
   [compiler](../../../python/scenario/compiler/merge.py), not just its hashes.
   Preserve lexical paths, read/validation per occurrence, append order, repeated
@@ -280,9 +298,9 @@ their closure from a K4 summary.
   benign occurrence/phase/freshness cases pass. A follow-up adds six
   dependency-role invariant and existence-only readback controls, preventing
   an incomplete observation from silently bypassing the timestamp projection.
-  These are local tests using
-  the same provisioned K4 native artifact; full independent endpoint and
-  cross-platform qualification are still open.
+  Those initial local tests used the same provisioned K4 native artifact;
+  the later K5 decision records the independently reviewed qualification.
+  Final-main verification remains separate.
 - [ ] **Experiment adjacent structural mechanisms.**
   Close the remaining selected branch/trace/projection/stage structure and
   type-exact comparison duties under [Experiment](../../../python/experiment/),
@@ -417,7 +435,38 @@ their closure from a K4 summary.
   Build and inspect actual wheel **and sdist**, consume them outside the checkout,
   verify supported resources and absence of retired modules/dependencies/SDKs.
   The existing full-sdist redistribution limitation stays open until resolved;
-  a successful wheel is not source-distribution closure. No numerical deletion quota.
+  a successful wheel is not source-distribution closure. A baseline inventory
+  found 31 tracked documentation records absent from the source archive; two
+  packaged research configurations contain an exact reference to one absent
+  historical record. The maintained release policy, resource installation rules,
+  documentation, and source versus installed qualification were checked; no
+  explicit installed-use commitment was identified for these two files. The
+  maintainer's disposition is therefore repository-only research configuration:
+  the exact two paths excluded by both CMake install and `sdist.exclude` are
+  retained unchanged in the source repository, including their historical
+  reference; the historical record remains in the repository and outside both
+  distributions. Source-level authoring and freshness checks still apply.
+  Matrix registration metadata is not a promise that every generated output
+  is an installed resource. No other supported resource is excluded. Of the
+  31 baseline documentation omissions, 30 review-packet JSON files (including
+  the named historical record above) have individually adjudicated
+  repository-only historical-record status. Their original Git identities,
+  historical references, and source research obligations remain; same-named
+  maintained database resources retain their existing distribution scope.
+  Current owner and release documentation, archive membership and source path
+  evidence support this distinction; basename matches alone are not a
+  dependency or redistribution determination. The separately ignored
+  [preserved verification fixture](../../domains/air/README.md#preserved-test-fixture)
+  is required in the repository by the maintainer's and release owner's joint
+  disposition, not an installed resource or ordinary disposable archive. Its
+  source provenance verification and existing source CI remain unchanged;
+  a shallow checkout is not sufficient evidence of a Git-ancestry failure.
+  The two research configurations, 30 historical records and one verification
+  fixture form 33 exact approved omissions, verified by the archive probes
+  without broad pattern-based waivers. The generic inventory still reports
+  omissions; this resolves the specific missing-resource disposition only,
+  not full source-distribution or integrated acceptance.
+  No numerical deletion quota.
 - [ ] **Integrated regression, costs and migration acceptance — K7.**
   Review the final implementation revision, both static/shared native hosts,
   fresh standalone core/JSON consumers, both normal K5 endpoints, independent

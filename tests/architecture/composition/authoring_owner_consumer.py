@@ -18,6 +18,46 @@ from tempfile import TemporaryDirectory
 import zipfile
 
 
+# Exact maintainer-adjudicated test expectation shared by the two artifact probes.
+REPOSITORY_ONLY_RESOURCES = (
+    "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json",
+    "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613.json",
+    # Individually adjudicated historical review-packet records; no broad directory rule.
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/engines/al_41f1s.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/engines/f110_ge_129.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/ew_suites/gen4_standard.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/rcs_profiles/fighter_lo.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/rcs_profiles/fighter_standard.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/sensors/an_apg_68.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/sensors/irbis_e.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/e3_sentry.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/f16c_block50.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/mh60r_mvp.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/mq9_reaper.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/su35s_flanker_e.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/damage/vulnerability_evidence/a2_synthetic_f16_aim120_placeholder.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/damage/vulnerability_evidence/a2_vulnerability_evidence_schema_fixture.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/facilities/generic_airbase.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ground/units/ground_platoon_mvp.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/an_sps_67_v_surface_search.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/an_spy_1d_volume_search_mvp.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/an_sqq_89_passive_hull_sonar_mvp.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/civil_navigation_surface_radar.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/slq_32_passive_esm_mvp.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/ddg51_flight_i_asw_helo_mvp.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/ddg51_flight_i_uss_arleigh_burke.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/kilo_class_mvp.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/red_surface_combatant_minimal.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/take1_usns_lewis_and_clark.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/weapons/air_to_air/aim_120c.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/weapons/air_to_air/aim_9x.json",
+    "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/weapons/air_to_air/r77_1.json",
+    # Joint owner/release disposition: preserved source verification fixture.
+    "docs/domains/air/work/active/ew_completion/artifacts/ew_named_terminal_acceptance_20261007.json",
+)
+
+
 def _sha256(path: Path) -> str:
     from python.composition.byte_facts import raw_file_facts
 
@@ -63,6 +103,11 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
         names = archive.namelist()
         assert len(names) == len(set(names))
         assert not any(n.startswith(("tools/", "tests/", "sdk/", "ef_py_diagnostics")) for n in names)
+        # The source-only research files retain their original references; neither
+        # the configurations nor the historical record are installed resources.
+        assert not set(REPOSITORY_ONLY_RESOURCES).intersection(names)
+        assert all(not (package_root / path).exists() for path in REPOSITORY_ONLY_RESOURCES)
+        results["repository_only_resources_absent"] = list(REPOSITORY_ONLY_RESOURCES)
         observations = {}
         for module_name in source_modules:
             module = importlib.import_module(module_name)
