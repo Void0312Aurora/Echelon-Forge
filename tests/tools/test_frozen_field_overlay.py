@@ -1,41 +1,28 @@
+"""Retain the former producer's assertions over the immutable checked-in output."""
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-import pytest
-
-from tools.environment.arnis.field_overlay import (
-    FIELD_OVERLAY_CONTRACT_VERSION,
-    FieldOverlayError,
-    build_field_overlay,
-)
+from python.composition.byte_facts import raw_file_facts
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SOURCE = (
-    REPO_ROOT
-    / "tests"
+OVERLAY = (
+    Path(__file__).parents[1]
     / "scenario"
     / "fixtures"
     / "environment_substrate"
     / "arnis_bundle_v1"
     / "eastern_plain_infantry_phase1"
-    / "input"
-    / "osm_extract_synthetic.json"
+    / "field_overlay.json"
 )
-BBOX = {
-    "min_lat": 39.4940,
-    "min_lon": -98.5100,
-    "max_lat": 39.5060,
-    "max_lon": -98.4900,
-}
 
 
 def test_field_overlay_preserves_plain_map_semantics_without_runtime_claims() -> None:
-    payload = build_field_overlay(SOURCE, BBOX)
+    payload = json.loads(OVERLAY.read_text(encoding="utf-8"))
 
-    assert payload["contract_version"] == FIELD_OVERLAY_CONTRACT_VERSION
+    assert payload["contract_version"] == "field_overlay.v1"
     assert payload["profile_id"] == "eastern_plain_infantry_phase1"
     assert payload["source"]["synthetic"] is True
     assert payload["source"]["path"] == "osm_extract_synthetic.json"
@@ -61,15 +48,9 @@ def test_field_overlay_preserves_plain_map_semantics_without_runtime_claims() ->
         assert entry["geometry"]["geometry_type"] in {"point", "line", "polygon"}
 
 
-def test_field_overlay_is_deterministic() -> None:
-    first = build_field_overlay(SOURCE, BBOX)
-    second = build_field_overlay(SOURCE, BBOX)
-    assert first == second
-    assert json.dumps(first, sort_keys=True, separators=(",", ":")) == json.dumps(
-        second, sort_keys=True, separators=(",", ":")
+def test_field_overlay_matches_frozen_original_bytes() -> None:
+    # Frozen amendment population pin, independent of parsing or the retired producer.
+    assert raw_file_facts(OVERLAY) == (
+        "f116c7c2c405f17be00fe87686c4ab969e76a71f0569ffa710e4c69a4a1714fd",
+        18056,
     )
-
-
-def test_field_overlay_rejects_invalid_bbox() -> None:
-    with pytest.raises(FieldOverlayError, match="latitude range"):
-        build_field_overlay(SOURCE, {**BBOX, "max_lat": BBOX["min_lat"]})

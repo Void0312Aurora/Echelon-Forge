@@ -2,30 +2,15 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from examples.viz.runtime.scene_geometry import load_scene_geometry_payload
 from examples.viz.runtime.unit_semantics import infer_echelon
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-CHICAGO_BUNDLE = (
-    REPO_ROOT
-    / "tests"
-    / "scenario"
-    / "fixtures"
-    / "environment_substrate"
-    / "arnis_bundle_v1"
-    / "chicago_river_phase1"
-    / "expected"
-)
-
-
 @pytest.fixture(scope="module")
 def payload() -> dict:
-    return load_scene_geometry_payload(str(CHICAGO_BUNDLE))
+    return load_scene_geometry_payload("chicago_river")
 
 
 def test_scene_geometry_carries_geodetic_anchor(payload: dict) -> None:

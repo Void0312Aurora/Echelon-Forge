@@ -1,17 +1,11 @@
-"""Evaluate a generated Arnis bundle for a flat-field infantry training tile.
-
-This is an offline acceptance probe, not a movement or combat model.  It checks
-terrain composition and source-overlay completeness before a future owner is
-allowed to derive passability or observation products.
-"""
+"""Independent source-test evidence for the retained historical field acceptance report."""
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 
@@ -113,7 +107,7 @@ def _landcover_metrics(landcover: np.ndarray) -> dict[str, Any]:
     }
 
 
-def evaluate_field_map(
+def evaluate_frozen_field_map(
     bundle_root: Path,
     overlay_path: Path,
     *,
@@ -175,25 +169,4 @@ def evaluate_field_map(
     }
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, required=True)
-    parser.add_argument("--overlay", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    return parser
-
-
-def main(argv: Iterable[str] | None = None) -> int:
-    args = _parser().parse_args(list(argv) if argv is not None else None)
-    report = evaluate_field_map(args.bundle, args.overlay)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True))
-    return 0 if report["valid"] else 2
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
-__all__ = ["FIELD_ACCEPTANCE_CONTRACT_VERSION", "FieldAcceptanceError", "evaluate_field_map"]
+__all__ = ["FIELD_ACCEPTANCE_CONTRACT_VERSION", "FieldAcceptanceError", "evaluate_frozen_field_map"]

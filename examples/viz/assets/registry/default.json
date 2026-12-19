@@ -1,6 +1,6 @@
 {
   "name": "default",
-  "description": "First visualization asset registry for the unified viz app. Covers the currently validated fixed-wing and naval surface units, including the temporary Patuxent substitute used in place of a free T-AKE model.",
+  "description": "Visualization assets for the unified viz app. Fixed-wing and DDG-51 visuals use attributed models; the T-AKE auxiliary uses the existing procedural ship visual.",
   "entries": [
     {
       "id": "air_f16_default",
@@ -173,8 +173,8 @@
       "render_priority": 10
     },
     {
-      "id": "naval_take1_temp_patuxent_substitute",
-      "label": "USNS Patuxent Temporary Auxiliary Visual",
+      "id": "naval_take1_procedural",
+      "label": "T-AKE Auxiliary Procedural Visual",
       "match": {
         "unit_type": "Ship",
         "platform_type_patterns": [
@@ -187,8 +187,8 @@
         ]
       },
       "visual": {
-        "asset_path": "/static/assets/naval/usns_patuxent_tao_201.glb",
-        "scale": 2.4,
+        "asset_path": null,
+        "scale": 1.0,
         "yaw_correction_deg": 0.0,
         "waterline_offset_m": 0.5,
         "chase_offset": [0.0, 95.0, 310.0],
@@ -201,8 +201,7 @@
         "fallback_super_offset_x_m": -35.0,
         "fallback_super_offset_y_m": 28.0
       },
-      "substitute_for": "T-AKE-1_USNS_Lewis_and_Clark",
-      "realism_note": "Temporary visualization substitute. A converted USNS Patuxent model is used because no suitable free T-AKE model is currently available in the workspace.",
+      "realism_note": "Procedural auxiliary hull using the existing ship fallback and configured presentation dimensions. This is not a detailed T-AKE model or simulation geometry.",
       "show_in_2d_as": "ship",
       "show_sensor_ring": true,
       "render_priority": 20

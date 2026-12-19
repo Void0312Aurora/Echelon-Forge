@@ -404,23 +404,40 @@ their closure from a K4 summary.
 ### Arnis retirement and bounded persisted-reader cutovers
 
 - [ ] **Arnis production toolchain retirement.**
-  Remove [bootstrap/build/pins/patch/export/CLI and full importer duties](../../../tools/environment/arnis/README.md)
-  after real consumers move. Retain historical input bytes, source rights,
-  attribution and required evidence. No new Arnis inputs or broader integration.
-  Generator removal and the three owner-specific reader cutovers below are
-  separate obligations; they may share a commit only with both sets of proof.
+  The historical bootstrap/build/pins/patch/export/CLI and Python production
+  importer have been retired; see [retained evidence](../../systems/environment/frozen_arnis_fixture_evidence.md).
+  Preserve historical input bytes, source rights, attribution and required
+  evidence. No new Arnis inputs or broader integration. Generator removal and
+  the three owner-specific reader cutovers below are separate obligations;
+  the overall closure remains pending independent evidence for both.
+  The source-only retained evidence readers bind the independently pinned checksum
+  envelope and parsed descriptor to the same verified byte snapshots; digest-only
+  checks remain streaming. Portable component checks reject Windows-only
+  stream, device and normalized-name aliases before resolution on either OS.
+  This is not production reader admission or retirement.
 - [ ] **Native Environment frozen-resource reader.**
   Move the exact named frozen population to an Environment-owned decoded-data or
   fixed-resource entry, then retire the obsolete bundle-schema decoder. Preserve
   native interpolation, terrain, LOS, vectors/overlay, failure candidate and atomic
   state behavior. Done requires exact original bytes/hash/provenance plus actual
   native parity and independent admission/lineage/checksum negatives.
+  The existing size-checked regular-file read and resolved-child comparison
+  now consume the neutral native file-byte leaf; the local bodies are removed.
+  This keeps the old read/error
+  semantics and does not yet implement the pinned owner-data entry.
 - [ ] **Ground frozen-resource reader and independent oracle.**
   Move the exact supported fixture maps, native probe/env bounds, proxy and
   curriculum readback to the Ground-owned frozen-data entry. Preserve the original
   raster/overlay and independently authored expected values, quarantine and
   diagnostic-only restrictions. Do not replace the oracle with production-helper
-  equality or imply a new maintained Ground runtime capability.
+  equality or imply a new maintained Ground runtime capability. The existing
+  independent overlay-source provenance check uses resolved fixture-root
+  confinement and a streaming raw-byte digest; it admits no new resource and
+  does not itself retire the bundle decoder.
+  Ground's existing readers share one default fixture location and a strict-child
+  path selection mechanism; direct-open callers retain strict resolution and
+  resolution-first callers retain non-strict resolution. The independent data
+  interpretation remains separate; the old schema still needs owner cutover.
 - [ ] **Viz frozen-scene reader.**
   Migrate the actual Chicago normal profile to its selected fixed scene snapshot,
   removing runtime dependence on the retiring tools decoder. Done includes full

@@ -200,7 +200,7 @@ traceable.
 Maintainers record knowingly accepted risks here so reviews stop re-raising
 them. Each entry: scope, risk, rationale, date.
 
-- `tools/environment/arnis/bootstrap.py` — attackers with write access to
+- Historical (retired bootstrap, no live entry point): `tools/environment/arnis/bootstrap.py` — attackers with write access to
   the local source cache *and* git/tool configuration can defeat pinned-
   build verification in ways beyond raw-byte tree comparison (e.g. PATH or
   toolchain substitution). Verification stops at byte-identity of the

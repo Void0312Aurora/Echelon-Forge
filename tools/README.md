@@ -15,8 +15,10 @@
   - `run_csg_replay.py` — Captures and verifies CSG replay artifacts via `python/rl/runtime/csg_replay.py`.
   - `run_csg_s2_acceptance.py` — Runs the integrated CSG-S2 acceptance scenario.
   - `measure_test_coverage.py` — Generates Python + C++ (`gcovr`) coverage reports.
-- **`tools/environment/arnis/`** — Pinned Arnis `v3.0.0` metric terrain prepare/export/verify workflow. See [environment/arnis/README.md](environment/arnis/README.md).
 - **`tools/maintenance/`** — Local shell/PowerShell build-env bootstrap (`cmo_env.sh`, `cmo_env.ps1`), DTO schema & runtime authority/composition generators. See [maintenance/README.md](maintenance/README.md).
+
+Historical Arnis fixture verification is source-test evidence, not a maintained
+`tools/` entry point. See [Environment owner evidence](../docs/systems/environment/frozen_arnis_fixture_evidence.md).
 
 ## Common Usage
 
