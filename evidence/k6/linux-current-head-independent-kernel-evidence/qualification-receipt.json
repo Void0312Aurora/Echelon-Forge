@@ -1,0 +1,386 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "source": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+  "python": "/home/void0312/Workshop/ef-k6-closure-20261218/env-source-clean/bin/python",
+  "platform": "linux",
+  "fresh_builds": true,
+  "uses_existing_gates_only": true,
+  "steps": [
+    {
+      "name": "standalone-off-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source/native/kernel",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/standalone-off",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=ON",
+        "-DEF_KERNEL_WITH_JSON=OFF",
+        "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=/home/void0312/Workshop/ef-k6-closure-20261218/deps/doctest"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "standalone-off-configure.log",
+      "log_sha256": "e69dfe758ae7caa05809daa29c91edef86fbfe0c045240857beb96eabfc703da"
+    },
+    {
+      "name": "standalone-off-build",
+      "command": [
+        "cmake",
+        "--build",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/standalone-off",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "standalone-off-build.log",
+      "log_sha256": "77c5500eb6656cbfa2399ef768797bd7983391d27f0863ce6e800d382f095bed"
+    },
+    {
+      "name": "standalone-off-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/standalone-off",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-evidence/standalone-off.xml"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "standalone-off-test.log",
+      "log_sha256": "fd9b08798c053089d6b47b6f2863b0dae37268ccc3fe7d7a5bf78e50e5350470"
+    },
+    {
+      "name": "standalone-on-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source/native/kernel",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/standalone-on",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=ON",
+        "-DEF_KERNEL_WITH_JSON=ON",
+        "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=/home/void0312/Workshop/ef-k6-closure-20261218/deps/doctest",
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/home/void0312/Workshop/ef-k6-closure-20261218/deps/nlohmann_json"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "standalone-on-configure.log",
+      "log_sha256": "898489d407d26683eeb2ad3e2d33aeb80c5f731cecf4ab4ec68ab7e355b91368"
+    },
+    {
+      "name": "standalone-on-build",
+      "command": [
+        "cmake",
+        "--build",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/standalone-on",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "standalone-on-build.log",
+      "log_sha256": "a2f7a971d4dc01c49f9ccdbe85de282f2e7e3de1b0e60cda0bf6092b6fcd1c92"
+    },
+    {
+      "name": "standalone-on-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/standalone-on",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-evidence/standalone-on.xml"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "standalone-on-test.log",
+      "log_sha256": "735cd83f7efe7338dcd5d55fc697d97d026fc8e7a432bc41edbdfa335115aec0"
+    },
+    {
+      "name": "external-off-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/external-off",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=OFF",
+        "-DEF_KERNEL_WITH_JSON=OFF",
+        "-DEF_KERNEL_SOURCE_DIR=/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source/native/kernel"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+      "exit": 0,
+      "log": "external-off-configure.log",
+      "log_sha256": "a5177c53c4a31fcbd9c6f84028b6be1931f669e5411e5b65580dffdbcfa10683"
+    },
+    {
+      "name": "external-off-build",
+      "command": [
+        "cmake",
+        "--build",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/external-off",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+      "exit": 0,
+      "log": "external-off-build.log",
+      "log_sha256": "8e63b573e5b9c4ce7cc4b6b1116ad550265f701bf09262051a9af58d573d179d"
+    },
+    {
+      "name": "external-off-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/external-off",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-evidence/external-off.xml"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+      "exit": 0,
+      "log": "external-off-test.log",
+      "log_sha256": "aa470452dfe60a776b6831a1fda509b9f14ca0d135d8a2f8c64e77e704377e80"
+    },
+    {
+      "name": "external-on-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/external-on",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=OFF",
+        "-DEF_KERNEL_WITH_JSON=ON",
+        "-DEF_KERNEL_SOURCE_DIR=/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source/native/kernel",
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/home/void0312/Workshop/ef-k6-closure-20261218/deps/nlohmann_json"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+      "exit": 0,
+      "log": "external-on-configure.log",
+      "log_sha256": "99deb8cc0ce9d843d054ecd666124972609877b91230f17f35f6075548c06c01"
+    },
+    {
+      "name": "external-on-build",
+      "command": [
+        "cmake",
+        "--build",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/external-on",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+      "exit": 0,
+      "log": "external-on-build.log",
+      "log_sha256": "7a4ba15020da5cc24af4e1405636bb252d4bc54758babc9dd8886ca395277ed1"
+    },
+    {
+      "name": "external-on-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/external-on",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-evidence/external-on.xml"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/outside-source-consumer",
+      "exit": 0,
+      "log": "external-on-test.log",
+      "log_sha256": "2ef660244db6010e71c958679e1928f77927c80c0841e94d9b6e1896e9838180"
+    },
+    {
+      "name": "common-probes-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source/tests/composition/native",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/common-contract-probes",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DEF_KERNEL_SOURCE_DIR=/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source/native/kernel",
+        "-DEF_COMPOSITION_JSON_PATH_PROBE=ON",
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/home/void0312/Workshop/ef-k6-closure-20261218/deps/nlohmann_json"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "common-probes-configure.log",
+      "log_sha256": "a2130668a80da488eb5aee32812a0a3ab5e5e4f5a40ec01782a4c46215e041ce"
+    },
+    {
+      "name": "common-probes-build",
+      "command": [
+        "cmake",
+        "--build",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/common-contract-probes",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "common-probes-build.log",
+      "log_sha256": "c433f4a4d5c3c90f524f4eda77be5d6edf4af253544f8b27f8dd800f1fb61d89"
+    },
+    {
+      "name": "independent-node-oracle",
+      "command": [
+        "node",
+        "--test",
+        "tests/composition/authority_oracle.test.mjs"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "independent-node-oracle.log",
+      "log_sha256": "8e7dc7a2bbd8b6d26771256b26af9e721dca245de4b788ab6a4c8aa2f9882211"
+    },
+    {
+      "name": "common-conformance",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-source-clean/bin/python",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-ra",
+        "-p",
+        "no:cacheprovider",
+        "--confcutdir=tests/composition",
+        "tests/composition",
+        "--basetemp=/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-builds/pytest-common",
+        "--junitxml=/home/void0312/Workshop/ef-k6-closure-20261218/current-head-independent-kernel-evidence/common-conformance.xml"
+      ],
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "exit": 0,
+      "log": "common-conformance.log",
+      "log_sha256": "f63d45a40481dc810f666932d62af53bef22f3e548ab8536b0b1447353a817dd"
+    }
+  ],
+  "junit": [
+    {
+      "name": "common-conformance.xml",
+      "sha256": "ba622ee6549e451d92f1ebc649a2eabb3788fa933b9c738ee1bf7220f8b07d35",
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "444",
+          "time": "2.487",
+          "timestamp": "2026-12-18T23:31:46.628177+08:00",
+          "hostname": "void0312"
+        }
+      ]
+    },
+    {
+      "name": "external-off.xml",
+      "sha256": "d55ddb0732c814967275d3b174a18f2158da2014e9768fdc57a452cdea5baea9",
+      "suites": [
+        {
+          "name": "Linux-c++",
+          "tests": "5",
+          "failures": "0",
+          "disabled": "0",
+          "skipped": "0",
+          "hostname": "void0312",
+          "time": "0",
+          "timestamp": "2026-12-18T23:31:24"
+        }
+      ]
+    },
+    {
+      "name": "external-on.xml",
+      "sha256": "294e8596dc8f8c04953c6cac955cca769592c721e4acb13958bc2756ce5140c2",
+      "suites": [
+        {
+          "name": "Linux-c++",
+          "tests": "6",
+          "failures": "0",
+          "disabled": "0",
+          "skipped": "0",
+          "hostname": "void0312",
+          "time": "0",
+          "timestamp": "2026-12-18T23:31:35"
+        }
+      ]
+    },
+    {
+      "name": "standalone-off.xml",
+      "sha256": "905334126be2bcdad5ea971c5a2694af919824fa3d98b9c393474c488b751e7c",
+      "suites": [
+        {
+          "name": "Linux-c++",
+          "tests": "1",
+          "failures": "0",
+          "disabled": "0",
+          "skipped": "0",
+          "hostname": "void0312",
+          "time": "0",
+          "timestamp": "2026-12-18T23:30:51"
+        }
+      ]
+    },
+    {
+      "name": "standalone-on.xml",
+      "sha256": "0b9daa543080ec54b4e6fe8dcaf12da4ee92bd65ca4ccab5e02f1bbd66b51969",
+      "suites": [
+        {
+          "name": "Linux-c++",
+          "tests": "2",
+          "failures": "0",
+          "disabled": "0",
+          "skipped": "0",
+          "hostname": "void0312",
+          "time": "0",
+          "timestamp": "2026-12-18T23:31:16"
+        }
+      ]
+    }
+  ],
+  "no_formal_acceptance_claim": true,
+  "at": "2026-12-18T15:31:49.264174+00:00"
+}

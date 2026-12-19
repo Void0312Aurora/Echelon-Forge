@@ -1,0 +1,444 @@
+{
+  "compared_source_review_revision": "735b5eccb07918a8592a904b21bcc7ee12370649",
+  "implementation_revision": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "changed_paths": [
+    ".github/workflows/ci-smoke.yml",
+    "docs/guides/engineering/testing_and_ci.md",
+    "tests/architecture/build_system/test_source_only_sdist_probe.py",
+    "tests/architecture/composition/authoring_owner_consumer.py",
+    "tests/runners/test_suite_manifest.py",
+    "tests/smoke/ci_authoring_qualification_suite.json",
+    "tests/world_batch/test_world_batch_vec_env_adapter_surface.py"
+  ],
+  "production_source_unchanged": true,
+  "source_anchors": [
+    {
+      "path": ".github/workflows/ci-smoke.yml",
+      "indexed_revision_blob": "f65565ff69863a7c150a83fd19499e5647284713",
+      "implementation_blob": "8d71ff4afa5ed6df51886c007d952595b2ff7d73",
+      "unchanged": false,
+      "known_local_qualification_repair": true
+    },
+    {
+      "path": "CMakeLists.txt",
+      "indexed_revision_blob": "73b1d205238334e6a9f39121b2b526053e6ca495",
+      "implementation_blob": "73b1d205238334e6a9f39121b2b526053e6ca495",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "indexed_revision_blob": "a95d865521f28b89c380ce7dae0f39d3495e15a5",
+      "implementation_blob": "a95d865521f28b89c380ce7dae0f39d3495e15a5",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "cmake/verify_runtime_authority_boundary.cmake",
+      "indexed_revision_blob": "74b4d6319477dad812c6349b592559488ba5a7a5",
+      "implementation_blob": "74b4d6319477dad812c6349b592559488ba5a7a5",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "docs/systems/environment/frozen_arnis_fixture_evidence.md",
+      "indexed_revision_blob": "45da3f1c37abb51b7540b842384bbd19556dc3ed",
+      "implementation_blob": "45da3f1c37abb51b7540b842384bbd19556dc3ed",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "examples/viz/app/session_manager.py",
+      "indexed_revision_blob": "85ab93da97c1583cbb866c9351933790c79d33a5",
+      "implementation_blob": "85ab93da97c1583cbb866c9351933790c79d33a5",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "examples/viz/profiles/ground_chicago_environment_debug.json",
+      "indexed_revision_blob": "6237bf17db19487118b32050f41754b3f5ae7dee",
+      "implementation_blob": "6237bf17db19487118b32050f41754b3f5ae7dee",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "examples/viz/runtime/scene_geometry.py",
+      "indexed_revision_blob": "de156592b0a6bc0aa09f52560730718a533d3825",
+      "implementation_blob": "de156592b0a6bc0aa09f52560730718a533d3825",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "native/kernel/CMakeLists.txt",
+      "indexed_revision_blob": "587fe5865d17d6c8ec4b7276f33542f1c99153be",
+      "implementation_blob": "587fe5865d17d6c8ec4b7276f33542f1c99153be",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "pyproject.toml",
+      "indexed_revision_blob": "3f547237a07259c4e60ed116a939f8d58d1b7e04",
+      "implementation_blob": "3f547237a07259c4e60ed116a939f8d58d1b7e04",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/composition/byte_facts.py",
+      "indexed_revision_blob": "b294216848cb6d3d93260178bdc8d5b1747f74cf",
+      "implementation_blob": "b294216848cb6d3d93260178bdc8d5b1747f74cf",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/composition/declarations.py",
+      "indexed_revision_blob": "acf495e67bea78006ce8d7434d32fed79ebb235a",
+      "implementation_blob": "acf495e67bea78006ce8d7434d32fed79ebb235a",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/composition/graph.py",
+      "indexed_revision_blob": "fe462e1ffb9ed1c945be4c9993db7604531450a2",
+      "implementation_blob": "fe462e1ffb9ed1c945be4c9993db7604531450a2",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/composition/identity.py",
+      "indexed_revision_blob": "325bca92863a9f4806fc050f277a51be719f4886",
+      "implementation_blob": "325bca92863a9f4806fc050f277a51be719f4886",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/composition/paths.py",
+      "indexed_revision_blob": "6d34a3cdc30fcdf486e18e6575793a25e6b7f87f",
+      "implementation_blob": "6d34a3cdc30fcdf486e18e6575793a25e6b7f87f",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/composition/references.py",
+      "indexed_revision_blob": "02cdcaab1c5f9042dcec6b5db2e648b57c057407",
+      "implementation_blob": "02cdcaab1c5f9042dcec6b5db2e648b57c057407",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/composition/values.py",
+      "indexed_revision_blob": "91a7d3c4f4141735cad967a11ea37df7c1edeb98",
+      "implementation_blob": "91a7d3c4f4141735cad967a11ea37df7c1edeb98",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/content",
+      "indexed_revision_blob": "9d355ec5fdee6ed24f23d352c324d7cae363d796",
+      "implementation_blob": "9d355ec5fdee6ed24f23d352c324d7cae363d796",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/content/capability_bundles/registry.py",
+      "indexed_revision_blob": "bcc61702c0eff66bfd85178684bb8f989a85f00b",
+      "implementation_blob": "bcc61702c0eff66bfd85178684bb8f989a85f00b",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/content/capability_bundles/schema.py",
+      "indexed_revision_blob": "10c34778bab97bd81860c8d7b2fd501043873ba9",
+      "implementation_blob": "10c34778bab97bd81860c8d7b2fd501043873ba9",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/content/platform_blueprint.py",
+      "indexed_revision_blob": "f437ef5925bc1018429900006ea227a0de7b694e",
+      "implementation_blob": "f437ef5925bc1018429900006ea227a0de7b694e",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/content/platform_blueprint_adapter.py",
+      "indexed_revision_blob": "c95dd316cff7b3c45f46a035b71512a73cc7bf66",
+      "implementation_blob": "c95dd316cff7b3c45f46a035b71512a73cc7bf66",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/mechanisms/ports.py",
+      "indexed_revision_blob": "def5b4ab291db49042cd3fce28c04e91fb0b5e8d",
+      "implementation_blob": "def5b4ab291db49042cd3fce28c04e91fb0b5e8d",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/mechanisms/ports.py:_analyze_stage_manifest_bindings",
+      "indexed_revision_blob": null,
+      "implementation_blob": null,
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/mechanisms/reference_physics.py",
+      "indexed_revision_blob": "cfad0a51ce337cf739d53b8dd2b501458a7e92aa",
+      "implementation_blob": "cfad0a51ce337cf739d53b8dd2b501458a7e92aa",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/rl/ground/fixture_map.py",
+      "indexed_revision_blob": "6ea988abe1fe743fd25d0c62fc934456641815dd",
+      "implementation_blob": "6ea988abe1fe743fd25d0c62fc934456641815dd",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/rl/ground/infantry_proxy.py",
+      "indexed_revision_blob": "28fdba56634383136a6b9c192a026a38797393b7",
+      "implementation_blob": "28fdba56634383136a6b9c192a026a38797393b7",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/rl/ground/native_env.py",
+      "indexed_revision_blob": "789f80dea2d2610c988b24f545a5a9214f9c0af4",
+      "implementation_blob": "789f80dea2d2610c988b24f545a5a9214f9c0af4",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/rl/runtime/simulation_provider.py",
+      "indexed_revision_blob": "ead7e54e3df618c9b1339d964ecaa3a8ed5a983a",
+      "implementation_blob": "ead7e54e3df618c9b1339d964ecaa3a8ed5a983a",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/rl/runtime/world_batch/core.py",
+      "indexed_revision_blob": "4fed5de1be2cdc0f38db658c062ed24bbe9e7ca8",
+      "implementation_blob": "4fed5de1be2cdc0f38db658c062ed24bbe9e7ca8",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/compiler/clone.py",
+      "indexed_revision_blob": "6a869f1b93c49675b4f36d6b2079b57f73582ff5",
+      "implementation_blob": "6a869f1b93c49675b4f36d6b2079b57f73582ff5",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/compiler/generation_runtime.py",
+      "indexed_revision_blob": "f8d3fa57d539bbbbf106a1ee2af60b84d3a9af45",
+      "implementation_blob": "f8d3fa57d539bbbbf106a1ee2af60b84d3a9af45",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate",
+      "indexed_revision_blob": "84f446aa72bb66acdf9caec68f92b847f13f61b8",
+      "implementation_blob": "84f446aa72bb66acdf9caec68f92b847f13f61b8",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/_resource_index.py",
+      "indexed_revision_blob": "02601539d4ef910afdb0337d72049b0450f81c4a",
+      "implementation_blob": "02601539d4ef910afdb0337d72049b0450f81c4a",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/catalog.py",
+      "indexed_revision_blob": "37cceaed3453d55832162845f2ffca0839221b91",
+      "implementation_blob": "37cceaed3453d55832162845f2ffca0839221b91",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/components.py",
+      "indexed_revision_blob": "2024531879d5fc31aebe5d9604bb3bc1e35c07eb",
+      "implementation_blob": "2024531879d5fc31aebe5d9604bb3bc1e35c07eb",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/derived_products.py",
+      "indexed_revision_blob": "9927dcb7c793220e169512ef064a55f0a1c09ac9",
+      "implementation_blob": "9927dcb7c793220e169512ef064a55f0a1c09ac9",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/generator.py",
+      "indexed_revision_blob": "fdc9cae8fe76f245f6e453858086b23c55adcbe7",
+      "implementation_blob": "fdc9cae8fe76f245f6e453858086b23c55adcbe7",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/importers",
+      "indexed_revision_blob": null,
+      "implementation_blob": null,
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/projection.py",
+      "indexed_revision_blob": "6a9924e69e429bb7db077bf57d37274220b57bbf",
+      "implementation_blob": "6a9924e69e429bb7db077bf57d37274220b57bbf",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/projection_setup.py",
+      "indexed_revision_blob": "b2bf210ced126eb88969d66c646fbd6f157c3189",
+      "implementation_blob": "b2bf210ced126eb88969d66c646fbd6f157c3189",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/scenario_ingestion.py",
+      "indexed_revision_blob": "576b62ad7fea031427d649a131f5fcb319d034cc",
+      "implementation_blob": "576b62ad7fea031427d649a131f5fcb319d034cc",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/environment_substrate/validation.py",
+      "indexed_revision_blob": "7895b33ef8a5b62f95f9b69017fe77fa845f6b9f",
+      "implementation_blob": "7895b33ef8a5b62f95f9b69017fe77fa845f6b9f",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/force_package.py",
+      "indexed_revision_blob": "7274cae49e24dddedef2fbfc116106f305c139e0",
+      "implementation_blob": "7274cae49e24dddedef2fbfc116106f305c139e0",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/force_package_csg_adapter.py",
+      "indexed_revision_blob": "88c2f3841eb096fc0b26394cb2d0fe95a19dc530",
+      "implementation_blob": "88c2f3841eb096fc0b26394cb2d0fe95a19dc530",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/identifiers.py",
+      "indexed_revision_blob": "6ea7f3eb923948951aedc4b5a523be57c0163b88",
+      "implementation_blob": "6ea7f3eb923948951aedc4b5a523be57c0163b88",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/normalization.py",
+      "indexed_revision_blob": "37e473f5b5b052f7b7854f8274eccc9d801b9340",
+      "implementation_blob": "37e473f5b5b052f7b7854f8274eccc9d801b9340",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/scenario/resource_paths.py",
+      "indexed_revision_blob": "813b91ad92c2aec4facb126c222256a92607029a",
+      "implementation_blob": "813b91ad92c2aec4facb126c222256a92607029a",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "python/simulation/backend.py",
+      "indexed_revision_blob": "42d0e209e9df8efd8e69a639a702d6bdc603a684",
+      "implementation_blob": "42d0e209e9df8efd8e69a639a702d6bdc603a684",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "src/models/environment/default_environment_model.cpp",
+      "indexed_revision_blob": "8c4dc84c43ac3782a184cc1908b1c9d73408afdf",
+      "implementation_blob": "8c4dc84c43ac3782a184cc1908b1c9d73408afdf",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "supplemental-amendment.json",
+      "indexed_revision_blob": null,
+      "implementation_blob": null,
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tests/architecture/build_system/wheel_archive_probe.py",
+      "indexed_revision_blob": "9a19627225b816a5182849d3826c557c530947f7",
+      "implementation_blob": "9a19627225b816a5182849d3826c557c530947f7",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tests/architecture/composition/runtime_owner_consumer.py",
+      "indexed_revision_blob": "1e634c9d4da50d3ef6d9646114f1fb8c99af8c8f",
+      "implementation_blob": "1e634c9d4da50d3ef6d9646114f1fb8c99af8c8f",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tests/architecture/mechanisms/test_ports.py",
+      "indexed_revision_blob": "076d86c97839a19f79cf538c47f847868f8ecbf5",
+      "implementation_blob": "076d86c97839a19f79cf538c47f847868f8ecbf5",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tests/composition/authority_oracle.test.mjs",
+      "indexed_revision_blob": "91abfa4511f33f77c7a4a0cdd83cc72dcbacd1b5",
+      "implementation_blob": "91abfa4511f33f77c7a4a0cdd83cc72dcbacd1b5",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tests/scenario/frozen_arnis_fixture_evidence.py",
+      "indexed_revision_blob": "80799e9313783aa7e3b55399c862f03804f5c05b",
+      "implementation_blob": "80799e9313783aa7e3b55399c862f03804f5c05b",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tools/architecture/dependency_inventory.py",
+      "indexed_revision_blob": "1f41f78472e879b1e1232d8a6a9d84945ccf454a",
+      "implementation_blob": "1f41f78472e879b1e1232d8a6a9d84945ccf454a",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tools/architecture/dependency_policy.py",
+      "indexed_revision_blob": "63edc523c8a12863c37f51d07fbc988100bc696d",
+      "implementation_blob": "63edc523c8a12863c37f51d07fbc988100bc696d",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tools/environment/arnis",
+      "indexed_revision_blob": null,
+      "implementation_blob": null,
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tools/maintenance/generate_reference_physics.py",
+      "indexed_revision_blob": "c5f8eb12fb8d04a1d86057effb81bbf6c56671bb",
+      "implementation_blob": "c5f8eb12fb8d04a1d86057effb81bbf6c56671bb",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    },
+    {
+      "path": "tools/maintenance/runtime_composition_artifacts.py",
+      "indexed_revision_blob": "01b67dc1a395b3b6025b8d85d9d745104c3fa64d",
+      "implementation_blob": "01b67dc1a395b3b6025b8d85d9d745104c3fa64d",
+      "unchanged": true,
+      "known_local_qualification_repair": false
+    }
+  ],
+  "note": "Invariance plus prior bounded semantic inspection is source evidence, not fresh formal acceptance."
+}

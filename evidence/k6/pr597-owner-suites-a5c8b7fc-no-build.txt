@@ -1,0 +1,35 @@
+
+=================================== ERRORS ====================================
+________ ERROR collecting tests/scenario/test_csg_group_composition.py ________
+tests\scenario\test_csg_group_composition.py:28: in <module>
+    ensure_repo_imports()
+python\runtime_bootstrap.py:308: in ensure_repo_imports
+    return configure_repo_imports(require_local=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+python\runtime_bootstrap.py:281: in configure_repo_imports
+    raise RuntimeError(
+E   RuntimeError: No local ef_py build artifact found; refusing to fall back to an installed site-packages extension.
+_____________ ERROR collecting tests/content/test_unit_loadout.py _____________
+tests\content\test_unit_loadout.py:9: in <module>
+    ensure_repo_imports()
+python\runtime_bootstrap.py:308: in ensure_repo_imports
+    return configure_repo_imports(require_local=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+python\runtime_bootstrap.py:281: in configure_repo_imports
+    raise RuntimeError(
+E   RuntimeError: No local ef_py build artifact found; refusing to fall back to an installed site-packages extension.
+______ ERROR collecting tests/scenario/test_force_package_csg_adapter.py ______
+tests\scenario\test_force_package_csg_adapter.py:14: in <module>
+    ensure_repo_imports()
+python\runtime_bootstrap.py:308: in ensure_repo_imports
+    return configure_repo_imports(require_local=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+python\runtime_bootstrap.py:281: in configure_repo_imports
+    raise RuntimeError(
+E   RuntimeError: No local ef_py build artifact found; refusing to fall back to an installed site-packages extension.
+=========================== short test summary info ===========================
+ERROR tests/scenario/test_csg_group_composition.py - RuntimeError: No local e...
+ERROR tests/content/test_unit_loadout.py - RuntimeError: No local ef_py build...
+ERROR tests/scenario/test_force_package_csg_adapter.py - RuntimeError: No loc...
+!!!!!!!!!!!!!!!!!!! Interrupted: 3 errors during collection !!!!!!!!!!!!!!!!!!!
+1 deselected, 3 errors in 2.64s

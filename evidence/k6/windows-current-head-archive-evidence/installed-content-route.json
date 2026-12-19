@@ -1,0 +1,22 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "wheel": "cmo-0.2.0-cp312-cp312-win_amd64.whl",
+  "wheel_sha256": "4624600faaff4d4f07004e8e9e3923fa7f59a0eac405a5bd9a8620355374d4b1",
+  "installed_root": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Lib\\site-packages",
+  "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+  "python": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+  "isolated": true,
+  "installed_resource_hashes": {
+    "python/content/capability_bundles/data/submarine/kilo_class_mvp.bundle.json": "e23c98362d72a81bce3539fefc431121c4da3664742dc9e153e6f07f5ab20575",
+    "examples/config/database/ships/units/kilo_class_mvp.json": "b369108499721ac3cccde2d1f7865a28e841b141ef7853e77145dbe05d76403b"
+  },
+  "existing_schema_and_exact_installed_definition_parity": true,
+  "explicit_family_registration_only": true,
+  "existing_typed_spawn_and_reference_observation_parity": true,
+  "after_three_native_steps_exact_parity": true,
+  "malformed_and_projection_path_rejections": true,
+  "no_diagnostic_bindings": true,
+  "new_runtime_surface_or_format": false,
+  "formal_acceptance_claimed": false,
+  "at": "2026-12-18T15:42:01.126122+00:00"
+}

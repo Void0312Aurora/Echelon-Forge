@@ -1,0 +1,268 @@
+{
+  "schema_version": "local.k6_final_frozen_crosswalk_delta.v1",
+  "purpose": "Additive bounded source reconciliation only; original frozen inputs and original crosswalk remain unchanged",
+  "date": "2026-12-18 Asia/Shanghai",
+  "parent_revision": "61947d4109d683bb476809c6cfad1999439fe1eb",
+  "review_revision": "971ac3847b79ec0992924b8b8b4164cac735c796",
+  "tree": "92cf9edc57e430f019602d6a65da6122baed4728",
+  "parent_and_review_tree_equal": true,
+  "review_root": "D:/workshop/Research/Echelon-Forge/.agents/worktrees/k6-review-archive-scope",
+  "late_coordinated_snapshot_update": {
+    "revision": "150885bfa65c4de6488b2f3432f8b579ed9059bd",
+    "corresponding_parent_revision": "6659a4230e09a038884ef4dd546097b4c912a355",
+    "tree": "6ad9b3f25ecbe21158fc1d99acf979db2bd57cbc",
+    "parent_and_review_followup_tree_equal": true,
+    "exact_changed_paths": ["native/kernel/tests/test_file_bytes.cpp", "src/tests/test_content_compile_passes.cpp"],
+    "both_non_whitespace_byte_sequences_equal": true,
+    "no_other_source_resource_scope_fixture_changes": true,
+    "bounded_source_endpoint_findings_extend_unchanged": true,
+    "execution_results_rebound": false,
+    "final_tracked_status": "clean"
+  },
+  "original_revision": "6b556e0c8eb2ed60d597dec6a5f7fad94ad8ca63",
+  "original_tree": "bec84a12645031196d6820c8c2b6c5ea42042d67",
+  "original_crosswalk_path": ".dsh/runtime-authoring-k6-execution-20261218/k6-frozen-crosswalk.json",
+  "original_crosswalk_sha256": "b20d43198405c6ae30f1cb5ad69765de2c12267435d1fa8f8861a67622237eaf",
+  "new_acceptance": false,
+  "product_builds_this_review": 0,
+  "product_tests_this_review": 0,
+  "network_requests_this_review": 0,
+  "product_or_git_writes_this_review": 0,
+  "source_result": "All seven originally unresolved bounded implementation endpoints source-covered; execution and whole-row closure remain unqualified",
+  "new_selected_implementation_gaps_established": [],
+  "new_owner_choice_questions_established": [],
+  "frozen_integrity": {
+    "ledger": {
+      "bytes": 3646543,
+      "sha256": "6069fa8d647e006bff5c1a76c6f6820b2934b42e1ed79f1dba7c9c1fe5fd0ac5"
+    },
+    "supplement": {
+      "bytes": 51498,
+      "sha256": "7f58dfc3f8c820cb2430382d61ca0902c8e5918e1c73d01d627d97a5bdc1be98"
+    },
+    "families": 132,
+    "unique_family_ids": 132,
+    "questions": 260,
+    "unique_question_ids": 260,
+    "question_statuses": {"selected-policy": 182, "retained-boundary": 78},
+    "retained": 56,
+    "retained_classes": {
+      "migrate/extract/consolidate": 42,
+      "no-material-duplicate-after-comparison": 9,
+      "already-shared": 5
+    },
+    "selected_dispositions": {"extract": 21, "migrate": 39, "retain": 56, "consolidate": 11, "remove": 5},
+    "family_object_hashes_checked": 132,
+    "question_object_hashes_checked": 260,
+    "retained_object_hashes_checked": 56,
+    "frozen_record_mismatches": [],
+    "embedded_supplement_equal": true,
+    "supplemental_obligations": 1,
+    "supplemental_questions": 0,
+    "supplemental_populations": 2,
+    "population_file_counts": {"chicago_river_phase1": 13, "eastern_plain_infantry_phase1": 18},
+    "original_files_hash_length_final_git_matches": 31,
+    "original_files_total": 31,
+    "artifact_pins_matches": 12,
+    "artifact_pins_total": 12,
+    "checksum_envelope_matches": 14,
+    "checksum_envelope_total": 14,
+    "meaning": "Independently recomputed data and Git-identity facts; not behavioral or admission passes"
+  },
+  "family_endpoint_deltas": [
+    {
+      "ordinal": 61,
+      "family_id": "scenario-layout-and-route-adapters",
+      "original_classification": "needs-scope-verification",
+      "bounded_endpoint_classification": "implemented-unqualified",
+      "retained_mechanics_classification_unchanged": "no-material-duplicate-after-comparison",
+      "source_basis": [
+        "python/scenario/compiler/clone.py:9-26,29-204 — retained occurrence/tuple/selected-copy policy",
+        "python/scenario/identifiers.py:8-19 — shared exact historical encoder, owner digest/nonzero/repr policy",
+        ".dsh/runtime-authoring-k6-execution-20261218/scenario-residual-review.md — bounded matching-contract comparison"
+      ],
+      "relevant_bodies_equal_original_candidate": true,
+      "qualification_due": ["tuple/alias/opaque-leaf and selective-copy behavior", "route ordering/rounding/cache/reset/replay identity", "DTO lifetime/layout defaults", "full source/installed closure"],
+      "whole_row_complete": false
+    },
+    {
+      "ordinal": 70,
+      "family_id": "environment-derived-resource-products",
+      "original_classification": "needs-scope-verification",
+      "bounded_endpoint_classification": "implemented-unqualified",
+      "retained_mechanics_classification_unchanged": "migrate/extract/consolidate",
+      "source_basis": [
+        "python/scenario/environment_substrate/derived_products.py:260-308 — common index/finite conversion and retained domain policy",
+        "python/scenario/environment_substrate/_resource_index.py:36-66 — owner occurrence projection into common declarations",
+        ".dsh/runtime-authoring-k6-execution-20261218/environment-residual-review.md — selected duplicate removal comparison"
+      ],
+      "relevant_bodies_equal_original_candidate": true,
+      "qualification_due": ["owner error/order/detachment/held behavior", "isolated source and installed consumers", "full closure surfaces"],
+      "whole_row_complete": false
+    },
+    {
+      "ordinal": 71,
+      "family_id": "environment-projection-domain-lowering",
+      "original_classification": "needs-scope-verification",
+      "bounded_endpoint_classification": "implemented-unqualified",
+      "retained_mechanics_classification_unchanged": "migrate/extract/consolidate",
+      "source_basis": [
+        "python/scenario/environment_substrate/projection.py:212-254 — common first-profile/last-component selection",
+        "python/scenario/environment_substrate/projection_setup.py — shared source index/detached values, retained spatial policy",
+        "tests/architecture/composition/authoring_owner_consumer.py:148-160 — real installed first-profile behavior"
+      ],
+      "relevant_bodies_equal_original_candidate": true,
+      "qualification_due": ["source/installed geometry and source ordering", "detachment/held/rich-drop rejection", "ScenarioCompiler ingress and closure surfaces"],
+      "whole_row_complete": false
+    },
+    {
+      "ordinal": 74,
+      "family_id": "arnis-continuous-resource-admission",
+      "original_classification": "unimplemented",
+      "bounded_endpoint_classification": "implemented-unqualified",
+      "source_basis": [
+        "src/models/environment/default_environment_model.cpp:1088-1159 — fixed Eastern terrain and separate overlay transactions",
+        "python/rl/ground/fixture_resources.py:28-67 — exact pinned immutable snapshots",
+        "examples/viz/runtime/scene_geometry.py:16-53 — fixed Chicago existing-transport snapshot",
+        "tests/scenario/frozen_arnis_import_evidence.py — deleted, independent assertions transferred to named evidence owners"
+      ],
+      "qualification_due": ["native/independent Ground parity", "lifecycle/atomicity/negative admission", "source-test synthetic exclusion", "historical assertion transfer outcomes", "Viz geometry/held/transport/transactionality", "packaged retirement"],
+      "whole_row_complete": false
+    },
+    {
+      "ordinal": 89,
+      "family_id": "content-build-schema-and-export-closure",
+      "original_classification": "needs-scope-verification",
+      "bounded_endpoint_classification": "implemented-unqualified",
+      "retained_mechanics_classification_unchanged": "migrate/extract/consolidate",
+      "source_basis": [
+        "python/content/capability_bundles/registry.py:130-169 — shared declarations with owner callable array",
+        "tests/architecture/governance/test_dto_schema_freshness.py:39-92 — exact generated schema/mirror contract and negative tests",
+        "CMakeLists.txt:1481-1497 — source-test module installation exclusion and exact resource installation",
+        "tests/architecture/build_system/wheel_archive_probe.py:124-206 — full source/resource/native artifact inventory"
+      ],
+      "qualification_due": ["all32 World-family and supplemental full closure-surface evidence", "actual generated/schema/export checks", "actual installed/source-reader outcomes", "static/shared native and independent core/JSON consumers"],
+      "whole_row_complete": false,
+      "all_other_world_family_semantics_reaudited_here": false
+    },
+    {
+      "ordinal": 122,
+      "family_id": "build.packaging-contract",
+      "original_classification": "unimplemented",
+      "bounded_endpoint_classification": "implemented-unqualified",
+      "source_basis": [
+        ".github/workflows/ci-smoke.yml:180-212 — canonical backend source archive producer",
+        "tests/architecture/build_system/sdist_wheel_stage.py:23-110 — strict Git/hash/mode/scope handoff and fresh extraction",
+        ".github/workflows/ci-smoke.yml:425-532 — Windows extracted-source production wheel and isolated outside consumers",
+        ".github/workflows/ci-smoke.yml:607-633,736-802 — Linux extracted-source production wheel and isolated outside consumers",
+        "tests/architecture/build_system/wheel_archive_probe.py:124-206 — full exact inventory, not only common code"
+      ],
+      "qualification_due": ["eventual exact-revision Windows/Linux canonical archive and full wheel receipts", "clean installed common/native/Runtime/authoring consumers", "loaded extension/backend/owner origins", "negative and installed-reader outcomes"],
+      "whole_row_complete": false
+    },
+    {
+      "ordinal": 124,
+      "family_id": "audit.source-dependency-tools",
+      "original_classification": "needs-scope-verification",
+      "bounded_endpoint_classification": "implemented-unqualified",
+      "retained_mechanics_classification_unchanged": "migrate/extract/consolidate",
+      "source_basis": [
+        "tools/architecture/dependency_policy.py:27-81 — exact shared/Runtime/RL roles and direction rules",
+        "python/simulation/backend.py:130-179 — explicit owner registration rather than neutral-to-RL import",
+        "tests/architecture/governance/test_python_dependency_boundaries.py:241-280 — actual moved reverse-edge and unowned-package negatives",
+        "tools/architecture/cpp_include_graph.py:106-123 — distinct core and optional JSON ownership",
+        "tests/architecture/governance/test_cpp_include_direction.py:126-156 — exact include ratchet"
+      ],
+      "qualification_due": ["final-tree whole-source policy/include/CMake inventories", "injected scanner negative outcomes", "evaluated target and independent include/link negatives"],
+      "whole_row_complete": false
+    }
+  ],
+  "interpretive_endpoint_counts_only_not_acceptance": {
+    "families": {"accepted-prior": 90, "implemented-unqualified": 42, "needs-scope-verification": 0, "unimplemented": 0},
+    "question_endpoints": {"accepted-prior": 160, "implemented-unqualified": 100, "needs-scope-verification": 0, "unimplemented": 0},
+    "retained_endpoints": {"accepted-prior": 36, "implemented-unqualified": 20, "needs-scope-verification": 0},
+    "original_question_resolutions_affected": 14,
+    "retained_disposition_rows_affected": 5,
+    "new_accepted_k6_families": 0,
+    "all132_whole_rows_completed": false
+  },
+  "supplemental_endpoint_delta": {
+    "id": "arnis-persisted-terrain-overlay-reader-closure",
+    "original_classification": "unimplemented",
+    "bounded_endpoint_classification": "implemented-unqualified",
+    "endpoints": {
+      "native-environment-frozen-data": "implemented-unqualified",
+      "ground-independent-frozen-data": "implemented-unqualified",
+      "viz-fixed-scene": "implemented-unqualified",
+      "arnis-retirement": "implemented-unqualified"
+    },
+    "adds_original_family_or_question": false,
+    "whole_obligation_complete": false
+  },
+  "scoped_distribution_decisions": {
+    "basis": "Parent directly confirms explicit captured human decisions; local scoped decision records exact options. Candidate prose or commit authorship alone is not approval evidence.",
+    "record": ".dsh/runtime-authoring-k6-execution-20261218/k6-scoped-distribution-decision.md",
+    "retire_patuxent": "implemented; historical source/terms/hash/Git recovery retained, no silent sdist-only exclusion",
+    "retain_ddg51": {
+      "author": "Yi Tsung Lee / WTigerTw",
+      "license": "CC-BY-4.0",
+      "source_model_id": "17be09c31c6047e4a5969b68c29eba03",
+      "source_url": "https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03",
+      "bytes": 4683556,
+      "sha256": "3c145961043ecae949818ab30fcf3973ec9f01e0bac045305d8a7d5e1094bab7",
+      "source_license_reverification_date": "2026-12-18",
+      "original_download_date": null,
+      "complete_historical_conversion_chain": null,
+      "basis_this_review": "Inspected maintained attribution and captured prior evidence; no fresh network lookup"
+    },
+    "exact33": {
+      "receipt_sha256": "5598a83c437ea996db6d6f33c6d66e14ecbdd6241072500ad7cbd906795f7775",
+      "research_configurations": 2,
+      "historical_review_records": 30,
+      "preserved_source_verification_fixtures": 1,
+      "final_ordered_scope_equal_original": true,
+      "final_bytes_equal_original_receipt_final_git_and_k5_main": 33,
+      "source_provenance_duties_preserved": true,
+      "wildcard_or_future_file_waiver": false
+    }
+  },
+  "execution_evidence_boundaries": {
+    "prior_local_log_revision": "237b1533975ff05a7704b9cbf66c0d966c7a1b44",
+    "prior_local_log": ".dsh/runtime-authoring-k6-execution-20261218/fixed-reader-driver.log",
+    "prior_local_recorded_results": {
+      "fresh_native_build": "completed341actions",
+      "focused_native": "3passed",
+      "compiled_table_and_boundary": "9passed",
+      "authoring": "1failed1178passed3skipped16deselected",
+      "authoring_failure": "one observed binary64 coordinate-RMSE rounding difference; never relabeled whole-suite success",
+      "post_authoring_driver_steps_executed_by_that_log": false
+    },
+    "parent_supplied_61947_status": {
+      "independently_executed_by_reviewer": false,
+      "canonical_archive_sha256": "dc686db64924db5b541d9a2dfd9b330e34a1b3724f53b86a403f919a328bd59d",
+      "windows_strict_handoff": "passed",
+      "linux_extracted_sdist_consumer": "5of5passed",
+      "linux_cp313_wheel_build_and_full_static_receipt": "passed",
+      "installed_common": "failed due to conda imported sitecustomize; no exemption",
+      "clean_cp311_wheel_installed_retry": "being prepared; no runtime pass established"
+    },
+    "formatting_only_followup": "Observed150885bfa65c4de6488b2f3432f8b579ed9059bd/tree6ad9b3f25ecbe21158fc1d99acf979db2bd57cbc; exact two changed test files have identical non-whitespace byte sequences, no execution rebinding",
+    "final_parent_supplied_followup_status": {
+      "revision": "6659a4230e09a038884ef4dd546097b4c912a355",
+      "tree": "6ad9b3f25ecbe21158fc1d99acf979db2bd57cbc",
+      "clang_format_actual25files": "passed",
+      "clean_cp311_canonical_archive_sha256": "086c307d78e97e49e2009e51d4335ade1e8869bc32a939a5e74f545b191cfaa0",
+      "runtime_jobs": "running; no runtime pass or acceptance inferred",
+      "independently_executed_by_reviewer": false
+    },
+    "current_installed_runtime_pass_inferred": false,
+    "k6_accepted": false,
+    "k7_accepted_or_authorized_by_this_review": false
+  },
+  "next_required_work": [
+    "Bind final revision and actual test/skip/deselection identities without overwriting prior failures",
+    "Complete clean installed common/native/Runtime/authoring consumers from the same verified canonical archive",
+    "Complete final authoring/native/static/shared/core/JSON and whole-tree closure evidence",
+    "Join actual execution receipts to all original closure surfaces before K6 acceptance; retain K7 cost/final acceptance separately"
+  ]
+}

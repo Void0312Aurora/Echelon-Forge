@@ -1,0 +1,25 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "name": "installed-authoring-canonical",
+  "command": [
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+    "-I",
+    "-B",
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\extracted\\cmo-0.2.0\\tests\\architecture\\composition\\authoring_owner_consumer.py",
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\extracted\\cmo-0.2.0",
+    "--wheel",
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-wheelhouse\\cmo-0.2.0-cp312-cp312-win_amd64.whl",
+    "--manifests",
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-archive-evidence",
+    "--receipt",
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-archive-evidence\\installed-authoring-canonical.json"
+  ],
+  "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+  "exit": 0,
+  "source_archive_sha256": "65c8b69435ad2d09b811f31a4fa6a8d6992c3a2f180b9c6e6f64b76d9f8121dd",
+  "log": "installed-authoring-canonical.log",
+  "log_sha256": "edaf13e1db4a29c2d3014e3ffac3b1d7737534405e773437a96df14c6e1f3e81",
+  "installed_receipt": "installed-authoring-canonical.json",
+  "qualification_not_hosted_ci": true
+}

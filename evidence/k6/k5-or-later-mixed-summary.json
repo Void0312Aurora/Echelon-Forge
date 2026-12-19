@@ -1,0 +1,10 @@
+{
+  "source": "origin/k4/review-evidence/local-qualification-b6337d7:final-local-K4-row-disposition-b6337d7.tsv",
+  "total_families": 132,
+  "non_prior_rows": 95,
+  "k5_stage_rows": 8,
+  "mixed_later_marker_rows": 49,
+  "k5_or_later_union_rows": 59,
+  "k5_mixed_overlap_rows": 1,
+  "note": "The K5-or-later/mixed crosswalk is a source classification, not the 90/42 implementation partition and not an acceptance verdict."
+}

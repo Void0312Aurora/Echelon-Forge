@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Win32-ninja"
+	tests="1"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="Void0312"
+	time="194"
+	timestamp="2026-12-18T23:26:27"
+	>
+	<testcase name="ef_test_all" classname="ef_test_all" time="194.649" status="run">
+		<properties>
+			<property name="cmake_labels" value="native;nightly"/>
+		</properties>
+		<system-out>[2026-12-18 23:26:27.554] [warning] runtime.acoustic.unsupported_mode: entity=540 mode=1
+[2026-12-18 23:26:27.570] [warning] runtime.acoustic.unsupported_mode: entity=540 mode=1
+[2026-12-18 23:26:27.582] [warning] runtime.acoustic.unsupported_mode: entity=540 mode=1
+[2026-12-18 23:26:27.595] [warning] runtime.acoustic.unsupported_mode: entity=540 mode=1
+[2026-12-18 23:26:27.890] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:28.148] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:28.410] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:28.643] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:28.852] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:29.114] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:29.367] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:29.620] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:29.860] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:30.078] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:30.286] [info] Simul...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+</testsuite>

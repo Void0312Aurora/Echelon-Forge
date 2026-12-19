@@ -1,0 +1,1027 @@
+{
+  "schema": "local.k6_node_execution_reconciliation.v1",
+  "at": "2026-12-18T11:30:06.146460+00:00",
+  "execution_revision": "735b5eccb07918a8592a904b21bcc7ee12370649",
+  "execution_tree": "560c51d4b9c2f877470a256af5687f5496da6d33",
+  "review_branch_snapshot": "87c9710b9ef267a3dd068849c3d8a590d9832cd8",
+  "review_tree_identical_but_execution_revision_not_relabelled": true,
+  "native_source_test_build_revision": "237b1533975ff05a7704b9cbf66c0d966c7a1b44",
+  "production_native_sources_unchanged_checked_by_driver": true,
+  "native_build_is_not_relabelled_as_fresh_at_execution_revision": true,
+  "semantic_review": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\node-closure-crosswalk.json",
+  "semantic_review_sha256": "da0fc7c91a63393972689fe09dd1a8c13208f772bf66067c6dca20bb04eb8e5a",
+  "inputs": [
+    {
+      "xml": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\authoring-qualification.xml",
+      "sha256": "81c542ec50bdfc25efd6ea07de20c3b5ff1839f5b2183f4cf674438e0d20094c",
+      "case_count": 1195,
+      "outcomes": {
+        "passed": 1192,
+        "skipped": 3
+      }
+    },
+    {
+      "xml": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\original-owner-selection.xml",
+      "sha256": "eae24a4fe5f1345ead94a03f76b5dbc45354e37acec6cd31f37ada1e026569cc",
+      "case_count": 312,
+      "outcomes": {
+        "passed": 312
+      }
+    },
+    {
+      "xml": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\visual-assets-static.xml",
+      "sha256": "c63afe7dc44146bdd2b3365c7167709f3fe632881edaf9889cf6ad96de80e18a",
+      "case_count": 3,
+      "outcomes": {
+        "passed": 3
+      }
+    }
+  ],
+  "before": {
+    "cases": 311,
+    "outcomes": {
+      "passed": 311
+    }
+  },
+  "after_original_same_25_file_selection": {
+    "cases": 312,
+    "outcomes": {
+      "passed": 312
+    },
+    "shared_exact_identities": 237,
+    "removed_exact_identities": 74,
+    "added_exact_identities": 75,
+    "shared_result_changes": []
+  },
+  "reviewed_missing_76_classifications": {
+    "selection_only_missing": 3,
+    "replaced_assertion": 39,
+    "explicit_selected_retirement": 34
+  },
+  "selection_only_reruns_outstanding": 0,
+  "rows": [
+    {
+      "old_classname": "tests.scenario.test_eastern_plain_infantry_fixture",
+      "old_name": "test_eastern_plain_fixture_imports_and_matches_request",
+      "reviewed_classification": "selection_only_missing",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "nodeid": "tests/scenario/test_eastern_plain_infantry_fixture.py::test_eastern_plain_fixture_identity_and_feature_counts_match_original_request",
+          "outcome": "passed"
+        }
+      ],
+      "status": "corresponding_current_assertion_rerun_passed"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_artifact_path_traversal_fails_closed",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_checksum_verifier_rejects_path_escape",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.training.test_ground_fixture_resources",
+          "name": "test_fixed_selection_never_opens_unknown_labels[../field_acceptance.json]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_checksum_tamper_fails_closed",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_named_population_rejects_truncated_original_resource",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.training.test_ground_fixture_resources",
+          "name": "test_fixed_member_size_mismatch_fails_closed[append]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_expected_bundle_imports_objects_and_components",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_descriptor_artifact_and_source_join_has_all_independent_pins[chicago_river_phase1]",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_feature_counts_components_and_vertical_placement_facts[chicago_river_phase1]",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_grids_precision_provider_units_and_landcover_are_unchanged[chicago_river_phase1]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_expected_bundle_preserves_continuous_metric_geometry",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_grids_precision_provider_units_and_landcover_are_unchanged[chicago_river_phase1]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_import_is_canonical_and_deterministic",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_import_releases_no_capability_or_projection",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_provenance_releases_no_capability_or_runtime_authority[chicago_river_phase1]",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_static_math_is_deterministic_and_preserves_distinct_held_counts[chicago_river_phase1]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_rejects_mixed_or_missing_elevation_sources",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_rejects_non_phase1_coordinate_parameters[overture-True]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_rejects_non_phase1_coordinate_parameters[projection-web_mercator]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_rejects_non_phase1_coordinate_parameters[rotation_deg-15.0]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_rejects_non_phase1_coordinate_parameters[scale-2.0]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_phase1_rejects_vector_outside_region_extent",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_accepts_legitimate_integer_coordinates",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_integer_coordinates_are_legitimate_controlled_geometry",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_building_height_from_block_count",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_hydrology_width_from_block_default",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_minecraft_y_elevation_roundtrip",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_missing_artifact_lineage",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_missing_feature_lineage",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_missing_root_lineage",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_provenance_lineage_mismatch",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_rendered_block_height_semantics",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_road_width_from_block_range",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_continuous_bundle_rejects_unallowlisted_exporter_patch_sha",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_materializes_required_elevation_anchor_components",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_preserves_road_profile_evidence[bridge-precedence-over-tunnel-tag-road]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_road_profile_evidence_is_held_without_guessing_height[updates3-elevated_profile_unresolved]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_preserves_road_profile_evidence[covered-arcade-terrain-road]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_road_profile_evidence_is_held_without_guessing_height[updates4-None]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_preserves_road_profile_evidence[explicit-tunnel-zero-layer-road]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_road_profile_evidence_is_held_without_guessing_height[updates1-subsurface_profile_unresolved]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_preserves_road_profile_evidence[positive-layer-building-passage-road]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_road_profile_evidence_is_held_without_guessing_height[updates2-elevated_profile_unresolved]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_preserves_road_profile_evidence[positive-layer-elevated-road]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_road_profile_evidence_is_held_without_guessing_height[updates0-elevated_profile_unresolved]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_preserves_unresolved_bridge_anchor",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_feature_counts_components_and_vertical_placement_facts[chicago_river_phase1]",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_controlled_static_math_preserves_full_geometry_and_held_assertions",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_preserves_unresolved_layered_building_anchor",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[covered-does-not-imply-subsurface]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[nan-building-base-offset]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_preview_fails_before_writing_for_invalid_measurements[building-base_offset_m-nan-base_offset_m must be finite]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[negative-building-base-offset]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_preview_fails_before_writing_for_invalid_measurements[building-base_offset_m--0.25-base_offset_m must be non-negative]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[nonboolean-resolved-state]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_preview_fails_before_writing_for_invalid_measurements[road-vertical_placement_resolved-true-vertical_placement_resolved must be boolean]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[resolved-bridge-missing-profile]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[resolved-building-missing-base-offset]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[subsurface-bridge-contradiction]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[subsurface-positive-layer-contradiction]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[terrain-draped-bridge-contradiction]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[unresolved-elevated-building-missing-layer]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[unresolved-water-surface]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_import_rejects_invalid_elevation_anchor_claims[wrong-hydrology-anchor-mode]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+      "old_name": "test_arnis_v1_old_shape_is_not_admitted_as_continuous",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+      "old_name": "test_pinned_descriptor_handoff_owns_the_authenticated_bytes",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_named_population_consumes_same_descriptor_snapshot_after_path_change",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+      "old_name": "test_retained_descriptor_rejects_tampered_snapshot",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_named_population_rejects_changed_original_before_any_json_decode[expected/bundle.json]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+      "old_name": "test_retained_descriptor_rejects_unbound_result_digest",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+      "old_name": "test_retained_descriptor_request_checks_still_use_authenticated_metadata",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_named_population_rejects_changed_original_before_any_json_decode[request.json]",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_descriptor_artifact_and_source_join_has_all_independent_pins[chicago_river_phase1]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+      "old_name": "test_retained_descriptor_uses_verified_bytes_after_path_change",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_named_population_consumes_same_descriptor_snapshot_after_path_change",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+      "old_name": "test_verify_bundle_reports_retained_continuous_identity",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_descriptor_artifact_and_source_join_has_all_independent_pins[chicago_river_phase1]",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.scenario.test_environment_substrate_arnis_bundle",
+          "name": "test_original_feature_counts_components_and_vertical_placement_facts[chicago_river_phase1]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+      "old_name": "test_preview_fails_closed_for_invalid_resolved_vertical_measurements[building-base_offset_m--0.25-base_offset_m must be non-negative]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_preview_fails_before_writing_for_invalid_measurements[building-base_offset_m--0.25-base_offset_m must be non-negative]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+      "old_name": "test_preview_fails_closed_for_invalid_resolved_vertical_measurements[road-layer-0.5-layer must be a finite integer]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_preview_fails_before_writing_for_invalid_measurements[road-layer-0.5-layer must be a finite integer]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+      "old_name": "test_preview_fails_closed_when_required_static_placement_metadata_is_missing[covered]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_preview_fails_before_writing_when_required_placement_is_missing[covered]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+      "old_name": "test_preview_fails_closed_when_required_static_placement_metadata_is_missing[vertical_anchor_source]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_preview_fails_before_writing_when_required_placement_is_missing[vertical_anchor_source]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+      "old_name": "test_preview_fails_closed_without_root_lineage",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+      "old_name": "test_synthetic_continuous_bundle_writes_preview_and_metrics",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_controlled_math_writes_preview_and_metrics",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_controlled_static_math_preserves_full_geometry_and_held_assertions",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.tools.test_arnis_continuous_bundle_visualize",
+          "name": "test_controlled_metric_assertions_do_not_depend_on_optional_plotting",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_lexical_path_diagnostics_remain_owner_specific[../sample.bin-escapes the bundle]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_lexical_path_diagnostics_remain_at_checksum_owner[../sample.bin]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_lexical_path_diagnostics_remain_owner_specific[sample\\\\name.bin-is not portable]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_lexical_path_diagnostics_remain_at_checksum_owner[sample\\\\name.bin]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_no_file_is_admitted_by_directory_confined_path",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_directory_is_not_a_readable_byte_resource",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_verifiers_keep_distinct_owner_size_admission",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_verifiers_keep_owner_error_vocabulary",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_maintained_checksum_owner_keeps_digest_diagnostic",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_verifiers_observe_same_exact_bytes",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_common_and_checksum_owner_observe_same_exact_bytes",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_verifiers_see_zero_and_line_endings[]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_common_and_checksum_owner_see_zero_and_line_endings[]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_verifiers_see_zero_and_line_endings[a\\n]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_common_and_checksum_owner_see_zero_and_line_endings[a\\n]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_resource_byte_verification",
+      "old_name": "test_verifiers_see_zero_and_line_endings[a\\r\\n]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_resource_byte_verification",
+          "name": "test_common_and_checksum_owner_see_zero_and_line_endings[a\\r\\n]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_verified_resource_snapshot",
+      "old_name": "test_verified_inventory_keeps_separate_paths_with_equal_content",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_verified_resource_snapshot",
+          "name": "test_checksum_inventory_keeps_separate_paths_with_equal_content",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_verified_resource_snapshot",
+      "old_name": "test_verified_inventory_rejects_duplicate_resolved_resource[lexical]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_verified_resource_snapshot",
+          "name": "test_checksum_inventory_rejects_duplicate_resolved_resource_before_second_read[lexical]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_verified_resource_snapshot",
+      "old_name": "test_verified_inventory_rejects_duplicate_resolved_resource[symlink]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_verified_resource_snapshot",
+          "name": "test_checksum_inventory_rejects_duplicate_resolved_resource_before_second_read[symlink]",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_verified_resource_snapshot",
+      "old_name": "test_verified_resource_checks_digest_before_size_admission[import]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.tools.test_verified_resource_snapshot",
+      "old_name": "test_verified_resource_checks_digest_before_size_admission[preview]",
+      "reviewed_classification": "explicit_selected_retirement",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "status": "explicit_retired_contract_not_claimed_as_execution_pass"
+    },
+    {
+      "old_classname": "tests.tools.test_verified_resource_snapshot",
+      "old_name": "test_verified_resource_consumes_same_bytes_after_path_replacement[import]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_verified_resource_snapshot",
+          "name": "test_snapshot_consumes_same_bytes_after_path_replacement",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_named_population_consumes_same_descriptor_snapshot_after_path_change",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.tools.test_verified_resource_snapshot",
+      "old_name": "test_verified_resource_consumes_same_bytes_after_path_replacement[preview]",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.tools.test_verified_resource_snapshot",
+          "name": "test_snapshot_consumes_same_bytes_after_path_replacement",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.scenario.test_frozen_arnis_fixture_evidence",
+          "name": "test_named_population_consumes_same_descriptor_snapshot_after_path_change",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.training.test_ground_overlay_source_digest",
+      "old_name": "test_proxy_resource_path_is_selected_before_byte_consumer",
+      "reviewed_classification": "replaced_assertion",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "classname": "tests.training.test_ground_fixture_resources",
+          "name": "test_fixed_selection_never_opens_unknown_labels[../field_acceptance.json]",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.training.test_ground_fixture_resources",
+          "name": "test_fixed_selection_rejects_outside_symlink_before_read",
+          "outcome": "passed"
+        },
+        {
+          "classname": "tests.training.test_ground_fixture_resources",
+          "name": "test_decoders_consume_the_verified_owned_bytes_not_the_replaced_path",
+          "outcome": "passed"
+        }
+      ],
+      "status": "listed_preserved_assertions_have_passed_witnesses"
+    },
+    {
+      "old_classname": "tests.viz.test_visual_asset_references",
+      "old_name": "test_asset_tree_carries_no_raw_source_archives",
+      "reviewed_classification": "selection_only_missing",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "nodeid": "tests/viz/test_visual_asset_references.py::test_asset_tree_carries_no_raw_source_archives",
+          "outcome": "passed"
+        }
+      ],
+      "status": "corresponding_current_assertion_rerun_passed"
+    },
+    {
+      "old_classname": "tests.viz.test_visual_asset_references",
+      "old_name": "test_registry_visual_assets_exist_on_disk",
+      "reviewed_classification": "selection_only_missing",
+      "whole_old_node_pass_equivalence_claimed": false,
+      "current_executed_nodes": [
+        {
+          "nodeid": "tests/viz/test_visual_asset_references.py::test_registry_visual_assets_exist_on_disk",
+          "outcome": "passed"
+        }
+      ],
+      "status": "corresponding_current_assertion_rerun_passed"
+    }
+  ],
+  "native_identity_difference": {
+    "normalization": "only exact build-specific source prefix before src/tests removed; full file basename and case name retained",
+    "before_revision": "6b556e0c8eb2ed60d597dec6a5f7fad94ad8ca63",
+    "after_revision": "237b1533975ff05a7704b9cbf66c0d966c7a1b44",
+    "before_count": 593,
+    "after_count": 607,
+    "removed": [],
+    "added": [
+      [
+        "test_environment_fixture_transactions.cpp",
+        "byte-identical relocated population keeps exact typed point provenance"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "fixed terrain and held overlay remain separate success-only commits"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "invalid companion bytes and typed candidates preserve both already admitted layers/missing overlay"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "invalid companion bytes and typed candidates preserve both already admitted layers/nonfinite final cell through the real commit path"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "invalid companion bytes and typed candidates preserve both already admitted layers/same-length overlay corruption"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "missing truncated changed and redirected fixed files preserve raster overlay and mutation/malformed descriptor is identity failure, not alternate metadata"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "missing truncated changed and redirected fixed files preserve raster overlay and mutation/missing raster"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "missing truncated changed and redirected fixed files preserve raster overlay and mutation/same-length elevation corruption"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "missing truncated changed and redirected fixed files preserve raster overlay and mutation/same-length landcover corruption"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "missing truncated changed and redirected fixed files preserve raster overlay and mutation/source original changed"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "missing truncated changed and redirected fixed files preserve raster overlay and mutation/truncated raster"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "missing truncated changed and redirected fixed files preserve raster overlay and mutation/vector original changed even though native geometry is literal"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "outside symlink to exact raster bytes is rejected without mutation"
+      ],
+      [
+        "test_environment_fixture_transactions.cpp",
+        "test replacement success clears overlay and retains active lifecycle enforcement"
+      ]
+    ],
+    "common_result_changes": []
+  },
+  "no_count_only_or_whole_old_contract_equivalence_claim": true,
+  "k6_accepted": false,
+  "hosted_ci_and_final_integration_still_distinct": true
+}

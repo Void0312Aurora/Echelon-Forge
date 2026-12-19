@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Win32-ninja"
+	tests="9"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="Void0312"
+	time="72"
+	timestamp="2026-12-18T23:25:14"
+	>
+	<testcase name="pinned_dependency_diagnostics_patch" classname="pinned_dependency_diagnostics_patch" time="17.1545" status="run">
+		<properties>
+			<property name="cmake_labels" value="build-system;qualification;release"/>
+		</properties>
+		<system-out>.....................sssssss                                             [100%]
+21 passed, 7 skipped in 15.90s
+</system-out>
+	</testcase>
+	<testcase name="native_warning_regressions" classname="native_warning_regressions" time="6.40557" status="run">
+		<properties>
+			<property name="cmake_labels" value="native;qualification;release"/>
+		</properties>
+		<system-out>[2026-12-18 23:25:37.667] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:37.931] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.187] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.400] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.400] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.405] [info] FOX 2! Missile 1643 fired by 589 at 1642
+[2026-12-18 23:25:38.405] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.405] [info] FOX 2! Missile 4294967885 fired by 4294968939 at 4294968938
+[2026-12-18 23:25:38.405] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.405] [info] FOX 2! Missile 8589936235 fired by 8589935181 at 8589936234
+[2026-12-18 23:25:38.405] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.406] [info] FOX 2! Missile 12884902477 fired by 12884903531 at 12884903530
+[2026-12-18 23:25:38.406] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:38.406] [info] FOX 2! Missile 17179870827 fired by 17179869773 at 17179870826
+[doct...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="composition_lifecycle" classname="composition_lifecycle" time="0.947271" status="run">
+		<properties>
+			<property name="cmake_labels" value="native;qualification;release"/>
+		</properties>
+		<system-out>[doctest] doctest version is "2.4.12"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:   34 |   34 passed | 0 failed | 0 skipped
+[doctest] assertions: 1007 | 1007 passed | 0 failed |
+[doctest] Status: SUCCESS!
+</system-out>
+	</testcase>
+	<testcase name="backend_provider_migration" classname="backend_provider_migration" time="6.28362" status="run">
+		<properties>
+			<property name="cmake_labels" value="native;qualification;release"/>
+		</properties>
+		<system-out>[2026-12-18 23:25:42.093] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:42.596] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:42.873] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:43.108] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:43.879] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:44.115] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:44.796] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:45.040] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:45.324] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:45.596] [info] Simulation Reset with seed 42
+[doctest] doctest version is "2.4.12"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:  9 |  9 passed | 0 failed | 0 skipped
+[doctest] assertions: 74 | 74 passed | 0 failed |
+[doctest] Status: SUCCESS!
+</system-out>
+	</testcase>
+	<testcase name="composition_evidence" classname="composition_evidence" time="38.5923" status="run">
+		<properties>
+			<property name="cmake_labels" value="native;qualification;release"/>
+		</properties>
+		<system-out>[2026-12-18 23:25:50.020] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:51.199] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:51.466] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:52.274] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:52.931] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:53.598] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:53.853] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:54.503] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:54.735] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:55.370] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:55.595] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:55.819] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:56.060] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:56.283] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:56.566] [info] Simulation Reset with seed 42
+[2026-12-18 23:25:56.811] [info] Simulation Reset with seed 42
+[2026-12-18 23:2...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="runtime_authority_boundary" classname="runtime_authority_boundary" time="0.180168" status="run">
+		<properties>
+			<property name="cmake_labels" value="boundary;native;qualification;release"/>
+		</properties>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="runtime_contracts_boundary" classname="runtime_contracts_boundary" time="0.188121" status="run">
+		<properties>
+			<property name="cmake_labels" value="boundary;native;qualification;release"/>
+		</properties>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="runtime_composition_boundary" classname="runtime_composition_boundary" time="0.223738" status="run">
+		<properties>
+			<property name="cmake_labels" value="boundary;native;qualification;release"/>
+		</properties>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="runtime_composition_conformance" classname="runtime_composition_conformance" time="2.20816" status="run">
+		<properties>
+			<property name="cmake_labels" value="native;qualification;release"/>
+		</properties>
+		<system-out>[2026-12-18 23:26:26.701] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:26.706] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:26.950] [info] Simulation Reset with seed 42
+[2026-12-18 23:26:27.049] [info] Simulation Reset with seed 42
+native projection and low-level manifest conformance passed; providers=11; production_generation=1; request_sha256=5c2954d6d04c77fe803130db14d7e5b56391dcf51e482c73ac8cd96877698d6f; lock_sha256=ec36d4f134e003e852a87f0dc2edb8095bbd798855d88b099e0174d45efa7f94
+</system-out>
+	</testcase>
+</testsuite>

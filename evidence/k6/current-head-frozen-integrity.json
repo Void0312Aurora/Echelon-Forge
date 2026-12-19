@@ -1,0 +1,16 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "family_records": 132,
+  "question_records": 260,
+  "retained_records": 56,
+  "raw_file_pins": 31,
+  "artifact_pins": 12,
+  "checksum_entries": 14,
+  "all_frozen_records_hash_verified": true,
+  "all_original_files_hash_and_length_verified": true,
+  "raw_ledger_sha256": "6069fa8d647e006bff5c1a76c6f6820b2934b42e1ed79f1dba7c9c1fe5fd0ac5",
+  "raw_supplement_sha256": "7f58dfc3f8c820cb2430382d61ca0902c8e5918e1c73d01d627d97a5bdc1be98",
+  "no_frozen_scope_change": true,
+  "formal_acceptance_claimed": false
+}

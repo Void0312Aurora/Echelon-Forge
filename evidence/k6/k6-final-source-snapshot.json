@@ -1,0 +1,23 @@
+{
+  "head": "7d21984e3bce0b1d98ddec1eb8e64222ee2edde2",
+  "tree": "95a2ce6236e775dbb11ac80313c86559855cc769",
+  "implementation_and_execution_revision": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "implementation_tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "only_followup_paths": [
+    "docs/reference/architecture/composition_migration.md",
+    "docs/reference/architecture/composition_migration.zh.md"
+  ],
+  "production_source_unchanged": true,
+  "tests_not_relabelled_at_documentation_head": true,
+  "documentation_bytes_match_receipt": true,
+  "tracked_worktree_clean": true,
+  "closure_receipt_sha256": "a8dd5806ed586c48bda9bc68242981044b3ffba75ca096c284578e72b9fe4874",
+  "human_summary_sha256": "5e5186bdfe8ddf841775c836b2be55eeeba252652167764ec0cb07bcbb58a130",
+  "raw_receipts_and_historical_failures_preserved": true,
+  "PR_approval_or_merge_performed": false,
+  "hosted_CI_not_used_as_implementation_blocker": true,
+  "K6_formally_accepted": false,
+  "K7_completed": false,
+  "RFC_closed": false,
+  "at": "2026-12-18T15:54:46.233561+00:00"
+}

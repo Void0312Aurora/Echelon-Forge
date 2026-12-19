@@ -1,0 +1,14 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "command": [
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+    "-I",
+    "-B",
+    "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current_head_installed_runtime_routes.py"
+  ],
+  "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+  "exit": 0,
+  "log": "installed-runtime-routes-outside.log",
+  "log_sha256": "b945e0678568cd0c20b1d3598275619c70844c726a044be3ef9a959f187b28c7",
+  "script_sha256": "f16856fcbf7e84ffde4709c7089982d91ed8a32f1a16aa4a6529f03ba23bdc79"
+}

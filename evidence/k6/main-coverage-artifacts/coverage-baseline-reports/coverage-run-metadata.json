@@ -1,0 +1,61 @@
+{
+  "cpp_object_dir": "/home/runner/work/Echelon-Forge/Echelon-Forge/build-coverage",
+  "gcovr_excludes": [
+    "src/tests/.*",
+    "native/kernel/tests/.*",
+    "native/kernel/consumer/.*"
+  ],
+  "gcovr_filters": [
+    "src/",
+    "native/kernel/"
+  ],
+  "output_dir": "/home/runner/work/Echelon-Forge/Echelon-Forge/coverage-reports",
+  "pytest_paths": [
+    "tests/runners",
+    "tests/tools",
+    "tests/support",
+    "tests/runtime/core",
+    "tests/content",
+    "tests/architecture/information_state",
+    "tests/architecture/runtime_contracts"
+  ],
+  "python_sources": [
+    "gym_envs",
+    "python"
+  ],
+  "results": [
+    {
+      "name": "python-coverage-run",
+      "returncode": 0
+    },
+    {
+      "executed_tests": 517,
+      "name": "python-test-execution",
+      "report": "/home/runner/work/Echelon-Forge/Echelon-Forge/coverage-reports/python-pytest.xml",
+      "returncode": 0
+    },
+    {
+      "execution_errors": 0,
+      "name": "python-test-execution-errors",
+      "report": "/home/runner/work/Echelon-Forge/Echelon-Forge/coverage-reports/python-pytest.xml",
+      "returncode": 0
+    },
+    {
+      "name": "python-coverage-report",
+      "returncode": 0
+    },
+    {
+      "name": "python-coverage-xml",
+      "returncode": 0
+    },
+    {
+      "name": "python-coverage-json",
+      "returncode": 0
+    },
+    {
+      "name": "cpp-gcovr",
+      "returncode": 0
+    }
+  ],
+  "suite": null
+}

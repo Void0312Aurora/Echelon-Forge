@@ -1,0 +1,356 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "steps": [
+    {
+      "name": "clean-build-interpreter",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "-c",
+        "import importlib.util,sys; assert \"sitecustomize\" not in sys.modules; assert importlib.util.find_spec(\"sitecustomize\") is None; print(sys.version,sys.executable,sys.base_prefix)"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218",
+      "log": "clean-build-interpreter.log",
+      "log_sha256": "c0b1ba57726023a6c86f689792fed5e9859320b4a4540f8c9ffea0c76c45817c"
+    },
+    {
+      "name": "canonical-sdist-handoff",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-B",
+        "-m",
+        "tests.architecture.build_system.sdist_wheel_stage",
+        "--stage",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218",
+        "--receipt",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-archive-evidence\\windows-source-archive.json",
+        "--source-archive",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-canonical-download\\archive\\cmo-0.2.0.tar.gz",
+        "--source-receipt",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-canonical-download\\source-archive-receipt.json"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+      "log": "canonical-sdist-handoff.log",
+      "log_sha256": "ba732f3bbe5b2c7e189a260f0bc1515801e0ed876a2b37df3c61df247956d0dc"
+    },
+    {
+      "name": "sdist-source-only-composition",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\extracted\\cmo-0.2.0\\tests\\architecture\\build_system\\source_only_sdist_probe.py",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\extracted\\cmo-0.2.0"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "sdist-source-only-composition.log",
+      "log_sha256": "109a1900d97ebd921352f0451990223b7f7c465962f28f9fb1f295789a0e1a7f"
+    },
+    {
+      "name": "sdist-kernel-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside\\consumer",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside\\consumer-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_SOURCE_DIR=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\extracted\\cmo-0.2.0\\native\\kernel",
+        "-DEF_KERNEL_WITH_JSON=OFF",
+        "-DEF_KERNEL_BUILD_TESTS=OFF",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "sdist-kernel-configure.log",
+      "log_sha256": "5d135660b13678fd7a7fe8c9bfc55f55d3f26019b7eeb0e59b7dfead6c7ff265"
+    },
+    {
+      "name": "sdist-kernel-build",
+      "command": [
+        "cmake",
+        "--build",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside\\consumer-build",
+        "--config",
+        "Release",
+        "--parallel",
+        "4"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "sdist-kernel-build.log",
+      "log_sha256": "6e0d1fbaf7d5c34f5a95ff11307d7775430f6c5cb102ab7542aacd0911052c09"
+    },
+    {
+      "name": "sdist-kernel-consumer",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside\\consumer-build",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-archive-evidence\\sdist-kernel-consumer.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "sdist-kernel-consumer.log",
+      "log_sha256": "85b9aeb9615521804f06e715f1966b4efc0306b15555aceca4bb89f3359f4f15"
+    },
+    {
+      "name": "production-wheel-build",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-B",
+        "-m",
+        "pip",
+        "wheel",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\extracted\\cmo-0.2.0",
+        "--no-build-isolation",
+        "--no-deps",
+        "--verbose",
+        "--wheel-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-wheelhouse",
+        "-Ccmake.define.FETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_FLECS=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\flecs",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_SPDLOG=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\spdlog",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_NANOBIND=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\nanobind",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\nlohmann_json"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+      "log": "production-wheel-build.log",
+      "log_sha256": "b7d509543b1d7bd3ec1f8ccd6ed006405f9adcf003b0b8ae9b90a62558bdb125"
+    },
+    {
+      "name": "wheel-archive-integrity",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-B",
+        "-m",
+        "tests.architecture.build_system.wheel_archive_probe",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-wheelhouse\\cmo-0.2.0-cp312-cp312-win_amd64.whl",
+        "--revision",
+        "8c5f308878adaa74df652eb82fc3752ab565812b",
+        "--source-archive",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-canonical-download\\archive\\cmo-0.2.0.tar.gz"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+      "log": "wheel-archive-integrity.log",
+      "log_sha256": "ed45c1eb604d0607622d39c833226d7a1641761f1f41f041ae95f8d829e08a9a"
+    },
+    {
+      "name": "installed-venv-create",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "-m",
+        "venv",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-venv-create.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "installed-wheel",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-m",
+        "pip",
+        "install",
+        "--no-deps",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-wheelhouse\\cmo-0.2.0-cp312-cp312-win_amd64.whl"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-wheel.log",
+      "log_sha256": "44559237d0a08f89bdf77bd40d2d0fea340407f0cdcb4e85edc4b55f6ea67716"
+    },
+    {
+      "name": "wheel-installed-common",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers\\tests\\architecture\\build_system\\source_only_sdist_probe.py",
+        "--installed-wheel",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-wheelhouse\\cmo-0.2.0-cp312-cp312-win_amd64.whl",
+        "--receipt",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-archive-evidence\\wheel-archive-integrity.json"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "wheel-installed-common.log",
+      "log_sha256": "4098b377437e8182f3dcb0136f112c5e70f9aa7a7db3a2277be81d90d02f8265"
+    },
+    {
+      "name": "installed-direct-native",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "-c",
+        "import ef_py; from pathlib import Path; import sys; p=Path(ef_py.__file__).resolve(); assert p.is_relative_to(Path(sys.prefix)); assert (p.parent/\"ef_facade_backend.dll\").is_file(); assert not hasattr(ef_py,\"_replace_ground_terrain_for_testing\"); o=ef_py.RuntimeFacade(1); assert o.native_snapshot_facts().well_formed(); print(p)"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-direct-native.log",
+      "log_sha256": "7104a2e575d9fcda850c473a6f577721bd388c1097403262d01e713ae761ffa1"
+    },
+    {
+      "name": "installed-runtime-owner",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers\\tests\\architecture\\composition\\runtime_owner_consumer.py",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+        "--wheel",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-wheelhouse\\cmo-0.2.0-cp312-cp312-win_amd64.whl"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-runtime-owner.log",
+      "log_sha256": "e1e975e6142d436b094347731ebdcc3ccc3391d32d3bea46b3810902c4975c7a"
+    },
+    {
+      "name": "installed-lifecycle-normal",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers\\tests\\runtime\\bindings\\binding_lifecycle_probe.py",
+        "--installed",
+        "--normal-only"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-lifecycle-normal.log",
+      "log_sha256": "f1b3ad7b96be90e99ed640176ee8a92de61ed168ae680c69f0b71d49a1e71506"
+    },
+    {
+      "name": "installed-lifecycle-forced",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers\\tests\\runtime\\bindings\\binding_lifecycle_probe.py",
+        "--installed"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-lifecycle-forced.log",
+      "log_sha256": "cb9c96652db8312194e3e266c8dc927d1017ba64a256d03acc669e031aa058f9"
+    },
+    {
+      "name": "installed-lifecycle-removal",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers\\tests\\runtime\\bindings\\binding_lifecycle_probe.py",
+        "--installed",
+        "--removal-only"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-lifecycle-removal.log",
+      "log_sha256": "d2dec9832630b06ced8cdd4e470a82f0168bac709859fdd24c4afd1d8250bccb"
+    },
+    {
+      "name": "installed-external-candidate-absence",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers\\tests\\experiment\\external_candidate_install_probe.py"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-external-candidate-absence.log",
+      "log_sha256": "950643fcfcb5159f90a911f1c806330da1d07a9a41ef1aa1ba44c85dab0d35aa"
+    },
+    {
+      "name": "matrix-air_combat",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-B",
+        "-m",
+        "tools.maintenance.experiment_matrix.generate",
+        "--manifest",
+        "--matrix",
+        "air_combat"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+      "log": "matrix-air_combat.log",
+      "log_sha256": "695dc3f4c0bf7dc3518086d9a9ccf517f3e2637ddcaed41ef5eae92d0da01f76"
+    },
+    {
+      "name": "matrix-cooperative_flight",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+        "-B",
+        "-m",
+        "tools.maintenance.experiment_matrix.generate",
+        "--manifest",
+        "--matrix",
+        "cooperative_flight"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+      "log": "matrix-cooperative_flight.log",
+      "log_sha256": "edf42eac069ec1f0888720882ad8646f4e9da4d5b6fe3de8f7c361d95b06933b"
+    },
+    {
+      "name": "installed-authoring-owners",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-current-head-installed\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers\\tests\\architecture\\composition\\authoring_owner_consumer.py",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+        "--wheel",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-wheelhouse\\cmo-0.2.0-cp312-cp312-win_amd64.whl",
+        "--manifests",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-archive-evidence",
+        "--receipt",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-archive-evidence\\installed-authoring-qualification.json"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\k6-win-current-head-dist-20261218\\outside",
+      "log": "installed-authoring-owners.log",
+      "log_sha256": "bb032ba11a119dc55b0d34b17cff9c67f38343790b48b30c2703cf6e66ed89a3"
+    }
+  ],
+  "canonical_sdist_sha256": "65c8b69435ad2d09b811f31a4fa6a8d6992c3a2f180b9c6e6f64b76d9f8121dd",
+  "canonical_source_archive_producer_revision": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "windows_production_wheel_sha256": "4624600faaff4d4f07004e8e9e3923fa7f59a0eac405a5bd9a8620355374d4b1",
+  "wheel_build_isolation": false,
+  "wheel_build_environment": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\env-windows-archive\\Scripts\\python.exe",
+  "installed_environment_isolated": true,
+  "git_checkout_clean": true,
+  "followup_source_delta": [
+    "docs/guides/engineering/testing_and_ci.md",
+    "tests/architecture/build_system/test_source_only_sdist_probe.py"
+  ],
+  "at": "2026-12-18T15:12:29.661406+00:00",
+  "k6_accepted": false,
+  "hosted_CI_is_distinct": true
+}

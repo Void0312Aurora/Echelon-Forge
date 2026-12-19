@@ -1,0 +1,18 @@
+{
+  "schema": "echelon_forge.k6_owner_suite_receipt.v1",
+  "reviewed_head": "a5c8b7fc544594b23f95f5f8947cf2660b7521b2",
+  "reviewed_tree": "7c89dc8ae10ccf58c0a6f831b1f178af1c870e42",
+  "command": "CMO_BUILD_DIR=D:/workshop/Research/Echelon-Forge/.dsh/k6-w-build-8c5; python -m pytest -q -ra -p no:cacheprovider -m \"not static_check\" tests/scenario/test_csg_group_composition.py tests/content/test_unit_loadout.py tests/architecture/mechanisms/test_ports.py tests/architecture/mechanisms/test_reference_physics.py tests/architecture/mechanisms/test_ground_effects_qualification.py tests/scenario/test_force_package.py tests/scenario/test_force_package_csg_adapter.py",
+  "native_build": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "native_build_tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "outcome": "281 passed, 1 deselected",
+  "deselection": "static_check",
+  "scope": "seven complete existing owner files; no new test files",
+  "predecessor_attempt": {
+    "receipt": "pr597-owner-suites-a5c8b7fc-no-build.txt",
+    "outcome": "collection failed",
+    "reason": "No local ef_py build artifact found",
+    "preserved": null
+  },
+  "qualification_boundary": "local reviewed-head result only; not hosted CI, final-main qualification or K6 acceptance"
+}

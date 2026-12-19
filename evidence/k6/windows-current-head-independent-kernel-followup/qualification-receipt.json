@@ -1,0 +1,315 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "source": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+  "prior_steps_all_exit_zero_and_hash_verified": [
+    {
+      "name": "standalone-off-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5\\native\\kernel",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\standalone-off",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=ON",
+        "-DEF_KERNEL_WITH_JSON=OFF",
+        "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-doctest-git"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "standalone-off-configure.log",
+      "log_sha256": "16175ea3dc538f6ae2ef2e7bbed322f53652beebec4aa3d788727037052b8f3c"
+    },
+    {
+      "name": "standalone-off-build",
+      "command": [
+        "cmake",
+        "--build",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\standalone-off",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "standalone-off-build.log",
+      "log_sha256": "045dc0921d9321b561116c55271f5576bdac1199605cef3d2de98a726d03b2a3"
+    },
+    {
+      "name": "standalone-off-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\standalone-off",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-evidence\\standalone-off.xml"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "standalone-off-test.log",
+      "log_sha256": "4671f9b0c5c4abae75a22bb8ae94415c113711e8b0f0e9216677b7af8a3e7eb2"
+    },
+    {
+      "name": "standalone-on-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5\\native\\kernel",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\standalone-on",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=ON",
+        "-DEF_KERNEL_WITH_JSON=ON",
+        "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-doctest-git",
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\nlohmann_json"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "standalone-on-configure.log",
+      "log_sha256": "6d424cec616a601f8113952fc5c4859f1ba2669d6c822864df81bece2fed6efe"
+    },
+    {
+      "name": "standalone-on-build",
+      "command": [
+        "cmake",
+        "--build",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\standalone-on",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "standalone-on-build.log",
+      "log_sha256": "f71d51c760bbd1948b8d7591665e72a0e40a3af006c9ac4c5738ade9470d9816"
+    },
+    {
+      "name": "standalone-on-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\standalone-on",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-evidence\\standalone-on.xml"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "standalone-on-test.log",
+      "log_sha256": "76db1158476c313fe4063f4f6a65c6dc0b2c518aa1fb1b81cae282a42cc3b86f"
+    },
+    {
+      "name": "external-off-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\external-off",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=OFF",
+        "-DEF_KERNEL_WITH_JSON=OFF",
+        "-DEF_KERNEL_SOURCE_DIR=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5\\native\\kernel"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+      "exit": 0,
+      "log": "external-off-configure.log",
+      "log_sha256": "861173707ec6248c2e1560e7771f93ee8fe9c492c9ae1336a1c831f6983087cc"
+    },
+    {
+      "name": "external-off-build",
+      "command": [
+        "cmake",
+        "--build",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\external-off",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+      "exit": 0,
+      "log": "external-off-build.log",
+      "log_sha256": "f6dec1cd530c0a5c5a60ac746fa72434dbdcb06e0eb76e847d6d93fb87674003"
+    },
+    {
+      "name": "external-off-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\external-off",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-evidence\\external-off.xml"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+      "exit": 0,
+      "log": "external-off-test.log",
+      "log_sha256": "86cfa08ae498d79167c2037025f7f0736c823554b49cdcbeb394d9a719604f9f"
+    },
+    {
+      "name": "external-on-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\external-on",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=OFF",
+        "-DEF_KERNEL_WITH_JSON=ON",
+        "-DEF_KERNEL_SOURCE_DIR=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5\\native\\kernel",
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\nlohmann_json"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+      "exit": 0,
+      "log": "external-on-configure.log",
+      "log_sha256": "eaeb99a550605b840ec251295127fdc82486504df28b9c5f6d14cf5a15d458b9"
+    },
+    {
+      "name": "external-on-build",
+      "command": [
+        "cmake",
+        "--build",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\external-on",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+      "exit": 0,
+      "log": "external-on-build.log",
+      "log_sha256": "93ca515d2f13b01d3ae1de12cfb113b97693b083a24743c94649eed8d9450258"
+    },
+    {
+      "name": "external-on-test",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\external-on",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-evidence\\external-on.xml"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\outside-source-consumer",
+      "exit": 0,
+      "log": "external-on-test.log",
+      "log_sha256": "98293ab27711c040ced8c1051ab7df84b8d23f21aabc4f1416cd5172210a964f"
+    },
+    {
+      "name": "common-probes-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5\\tests\\composition\\native",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\common-contract-probes",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DEF_KERNEL_SOURCE_DIR=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5\\native\\kernel",
+        "-DEF_COMPOSITION_JSON_PATH_PROBE=ON",
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\nlohmann_json"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "common-probes-configure.log",
+      "log_sha256": "51c12ff058e31efae946d98050f35ae6a3bd9547664bcb0deff193c02fe5f017"
+    },
+    {
+      "name": "common-probes-build",
+      "command": [
+        "cmake",
+        "--build",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\current-head-independent-kernel-builds\\common-contract-probes",
+        "--parallel",
+        "4"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "common-probes-build.log",
+      "log_sha256": "7c37148cae1bf6da16ef4b3645191e59caf252ed55cf32f42cae6efe7cdc205b"
+    },
+    {
+      "name": "independent-node-oracle",
+      "command": [
+        "node",
+        "--test",
+        "tests/composition/authority_oracle.test.mjs"
+      ],
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "exit": 0,
+      "log": "independent-node-oracle.log",
+      "log_sha256": "e1bc41574c9bdb38788238e33fd16d8dd4b9e13172715440151727f6984fb4e3"
+    }
+  ],
+  "prior_driver_console_failure": "GBK stdout encoding of Node's U+2714 check mark after node exited zero",
+  "prior_driver_log": "windows-current-head-independent-kernel-driver.log",
+  "original_failed_driver_log_preserved": true,
+  "new_native_builds_not_repeated_or_relabelled": true,
+  "command": [
+    "D:/workshop/Research/Echelon-Forge/.venv/Scripts/python.exe",
+    "-X",
+    "utf8",
+    "-B",
+    "-m",
+    "pytest",
+    "-q",
+    "-ra",
+    "-p",
+    "no:cacheprovider",
+    "--confcutdir=tests/composition",
+    "tests/composition",
+    "--basetemp=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\pytest-current-windows-common-followup",
+    "--junitxml=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-independent-kernel-followup\\common-conformance.xml"
+  ],
+  "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+  "exit": 0,
+  "log": "common-conformance.log",
+  "log_sha256": "796995ce360af45184e4d85a75662a7065e00c52cdbb49d6aa61b080979835a1",
+  "junit_sha256": "ca6c2cea28ce97f55d7176a4fdd4743e7bc757ad531b8e4c56609cb09b0069f0",
+  "junit": [
+    {
+      "name": "pytest",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "444",
+      "time": "9.489",
+      "timestamp": "2026-12-18T23:34:08.698178+08:00",
+      "hostname": "Void0312"
+    }
+  ],
+  "formal_acceptance_claimed": false,
+  "at": "2026-12-18T15:34:18.618981+00:00"
+}

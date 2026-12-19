@@ -1,0 +1,523 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "fresh_source_build": true,
+  "source": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+  "build": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-build-8c5",
+  "python": "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+  "steps": [
+    {
+      "name": "source-worktree",
+      "command": [
+        "git",
+        "-C",
+        "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+        "worktree",
+        "add",
+        "--detach",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+        "8c5f308878adaa74df652eb82fc3752ab565812b"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.agents\\worktrees\\close-frozen-resource-readers",
+      "log": "source-worktree.log",
+      "log_sha256": "1c269d59b2acbdf1b4b17b2413382362ccc9645b9c89071c95a042d43f530b88"
+    },
+    {
+      "name": "clean-interpreter",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "-c",
+        "import sys,importlib.util; assert \"sitecustomize\" not in sys.modules; assert importlib.util.find_spec(\"torch\") is None; assert importlib.util.find_spec(\"stable_baselines3\") is None; print(sys.version,sys.executable,sys.base_prefix)"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "clean-interpreter.log",
+      "log_sha256": "a5afbc2010605e9a9650e0ce708939c7d26d479f2cf9e8bbd344f1d8b62f2b0c"
+    },
+    {
+      "name": "source-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+        "-B",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-build-8c5",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_BUILD_TESTS=ON",
+        "-DEF_KERNEL_WITH_JSON=ON",
+        "-DEF_PRODUCTION_FACADE_ONLY=OFF",
+        "-DEF_BUILD_DIAGNOSTICS_BINDINGS=ON",
+        "-DPython_EXECUTABLE=D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-DPython_FIND_VIRTUALENV=ONLY",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF",
+        "-DFETCHCONTENT_SOURCE_DIR_FLECS=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\flecs",
+        "-DFETCHCONTENT_SOURCE_DIR_SPDLOG=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\spdlog",
+        "-DFETCHCONTENT_SOURCE_DIR_NANOBIND=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\nanobind",
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-deps\\nlohmann_json",
+        "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-doctest-git"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "source-configure.log",
+      "log_sha256": "cbd72c3b62b1d45741dd11cbdafecf16ffcbf8a5b762573fae4967156f5057d4"
+    },
+    {
+      "name": "source-build",
+      "command": [
+        "cmake",
+        "--build",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-build-8c5",
+        "--config",
+        "Release",
+        "--target",
+        "ef_py",
+        "ef_py_diagnostics",
+        "ef_test",
+        "ef_native_system_fault_probe",
+        "ef_environment_terrain_point_test",
+        "ef_environment_fixture_data_probe",
+        "ef_kernel_test",
+        "ef_kernel_json_test",
+        "ef_runtime_contracts_compile_test",
+        "ef_runtime_authority_contract_test",
+        "ef_runtime_composition_conformance_test",
+        "ef_composition_lifecycle_test",
+        "ef_backend_provider_migration_test",
+        "ef_composition_evidence_test",
+        "--parallel",
+        "8"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "source-build.log",
+      "log_sha256": "b2ee0b67b50a2ca01439f7dfd6f5a52690a782a56693f5dc7ea77e18230f2117"
+    },
+    {
+      "name": "native-release",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-build-8c5",
+        "-C",
+        "Release",
+        "-L",
+        "release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-source-evidence\\native-release.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "native-release.log",
+      "log_sha256": "76a66cb16dee2dc728205bdc69f5b811bcc6a62ed502017eeb2fe5e1dcc5cbb1"
+    },
+    {
+      "name": "native-aggregate",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-build-8c5",
+        "-C",
+        "Release",
+        "-R",
+        "^ef_test_all$",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-source-evidence\\native-aggregate.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "native-aggregate.log",
+      "log_sha256": "dbfca5ad767541e8477657dac29da898afa1fce3b014455a041c7e285ba6c7d4"
+    },
+    {
+      "name": "focused-native",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-build-8c5",
+        "-C",
+        "Release",
+        "-R",
+        "^(environment_terrain_point|kernel_core|kernel_json)$",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-source-evidence\\focused-native.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "focused-native.log",
+      "log_sha256": "599c628d1a3c9144a26ab3096ea2eb732f048503a2628bad06cd47961718ce99"
+    },
+    {
+      "name": "compiled-eastern-owner-data",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-build-8c5\\ef_environment_fixture_data_probe.exe"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "compiled-eastern-owner-data.log",
+      "log_sha256": "b996653bf922b3e234c593c6746d1a279d4408bf52bc1881159ecfe758a5732a"
+    },
+    {
+      "name": "smoke-behavior",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-B",
+        "tools/runners/run_pytest_suite.py",
+        "--suite",
+        "tests/smoke/ci_smoke_suite.json",
+        "--pytest-args",
+        "-ra",
+        "-m",
+        "not static_check",
+        "-p",
+        "no:cacheprovider",
+        "--basetemp=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\pytest-windows-current-smoke-behavior",
+        "--junitxml=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-source-evidence\\smoke-behavior.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "smoke-behavior.log",
+      "log_sha256": "7aeada989c9f82136cc7f6ca8a4614557ff64baea11c37a6fcbc929c7b331965"
+    },
+    {
+      "name": "authoring-qualification",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-B",
+        "tools/runners/run_pytest_suite.py",
+        "--suite",
+        "tests/smoke/ci_authoring_qualification_suite.json",
+        "--pytest-args",
+        "-ra",
+        "-m",
+        "not static_check",
+        "-p",
+        "no:cacheprovider",
+        "--basetemp=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\pytest-windows-current-authoring-qualification",
+        "--junitxml=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-source-evidence\\authoring-qualification.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "authoring-qualification.log",
+      "log_sha256": "d5f20e32b093002d1324eeb8680f232e43e874395e17f7ca401da45aeb586dda"
+    },
+    {
+      "name": "frozen-owner-files",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-ra",
+        "-p",
+        "no:cacheprovider",
+        "-m",
+        "not static_check",
+        "tests/architecture/build_system/test_source_distribution_inventory.py",
+        "tests/architecture/build_system/test_source_only_sdist_probe.py",
+        "tests/architecture/build_system/test_wheel_archive_probe.py",
+        "tests/architecture/composition/test_rfc_qualified_composition.py",
+        "tests/architecture/governance/test_cpp_include_direction.py",
+        "tests/architecture/governance/test_dto_schema_freshness.py",
+        "tests/architecture/governance/test_python_dependency_boundaries.py",
+        "tests/architecture/mechanisms/test_ground_effects_qualification.py",
+        "tests/architecture/mechanisms/test_ports.py",
+        "tests/architecture/mechanisms/test_reference_physics.py",
+        "tests/architecture/structural_boundaries/test_binding_quarantine_boundaries.py",
+        "tests/composition/test_registry_adapters.py",
+        "tests/content/capability_bundles/test_capability_bundle_schema.py",
+        "tests/content/capability_bundles/test_typed_platform_request_parity.py",
+        "tests/content/test_assembly_reference_binding.py",
+        "tests/content/test_authored_record_query.py",
+        "tests/content/test_module_reference_index.py",
+        "tests/content/test_platform_blueprint.py",
+        "tests/content/test_platform_blueprint_adapter.py",
+        "tests/content/test_unit_loadout.py",
+        "tests/experiment/test_resolved_input_lock.py",
+        "tests/runners/test_suite_manifest.py",
+        "tests/runtime/bindings/test_reference_physics_facade_bindings.py",
+        "tests/runtime/facade/test_runtime_facade_core.py",
+        "tests/runtime/ground/test_ground_infantry_native_unit.py",
+        "tests/runtime/ground/test_ground_scripted_native_replay.py",
+        "tests/runtime/simulation/test_facade_batch_backend.py",
+        "tests/scenario/test_csg_group_composition.py",
+        "tests/scenario/test_eastern_plain_infantry_fixture.py",
+        "tests/scenario/test_eastern_plain_owner_data.py",
+        "tests/scenario/test_environment_generator_identity_profile.py",
+        "tests/scenario/test_environment_projection_contracts.py",
+        "tests/scenario/test_environment_substrate_arnis_bundle.py",
+        "tests/scenario/test_environment_substrate_contracts.py",
+        "tests/scenario/test_force_package.py",
+        "tests/scenario/test_force_package_csg_adapter.py",
+        "tests/scenario/test_frozen_arnis_fixture_evidence.py",
+        "tests/scenario/test_prefab_source_bookkeeping.py",
+        "tests/scenario/test_scenario_compiler.py",
+        "tests/scenario/test_scenario_generation_contracts.py",
+        "tests/scenario/test_scenario_surface_validation.py",
+        "tests/scenario/test_serialized_resource_ingestion.py",
+        "tests/scenario/test_shared_scenario_helpers.py",
+        "tests/tools/test_arnis_continuous_bundle_visualize.py",
+        "tests/tools/test_arnis_field_acceptance.py",
+        "tests/tools/test_frozen_field_overlay.py",
+        "tests/training/test_ground_fixture_resources.py",
+        "tests/training/test_ground_infantry_fixture_cases.py",
+        "tests/training/test_ground_infantry_native_acceptance_matrix.py",
+        "tests/training/test_ground_overlay_source_digest.py",
+        "tests/viz/test_scene_geometry_payload.py",
+        "tests/viz/test_visual_asset_references.py",
+        "tests/world_batch/test_batch_scenario_runtime.py",
+        "tests/world_batch/test_world_batch_core.py",
+        "tests/world_batch/test_world_batch_vec_env_adapter_surface.py",
+        "--basetemp=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\pytest-windows-current-frozen-owners",
+        "--junitxml=D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-source-evidence\\frozen-owner-files.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "frozen-owner-files.log",
+      "log_sha256": "94b9cf33cf35c2e6017445b163aa96bf50c09aba3eca0d94bf0120a012ab880f"
+    },
+    {
+      "name": "registry-lifecycle",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "tests/runtime/bindings/registry_lifecycle_qualification.py",
+        "--junit",
+        "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\runtime-authoring-k6-execution-20261218\\windows-current-head-source-evidence\\registry-lifecycle.xml"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "registry-lifecycle.log",
+      "log_sha256": "aa27d773a933f4a0d7bf4dbbc5ef50e5ea6b9be86aa34e4b0eb2bd0e349e15fb"
+    },
+    {
+      "name": "diagnostic-lifecycle-normal",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "tests/runtime/bindings/binding_lifecycle_probe.py",
+        "--repo-build",
+        "--module",
+        "ef_py_diagnostics",
+        "--normal-only"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "diagnostic-lifecycle-normal.log",
+      "log_sha256": "65ca2d4dee79b682bd6b07d848405fead028c7c3a677f686e06c3eb54c6b873a"
+    },
+    {
+      "name": "diagnostic-lifecycle-forced",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "tests/runtime/bindings/binding_lifecycle_probe.py",
+        "--repo-build",
+        "--module",
+        "ef_py_diagnostics"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "diagnostic-lifecycle-forced.log",
+      "log_sha256": "03073ceefd87cf525343ccd0e8913d693cbc0fa84f3c83b55d5abd0528fbd724"
+    },
+    {
+      "name": "diagnostic-lifecycle-removal",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "tests/runtime/bindings/binding_lifecycle_probe.py",
+        "--repo-build",
+        "--module",
+        "ef_py_diagnostics",
+        "--removal-only"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "diagnostic-lifecycle-removal.log",
+      "log_sha256": "ff58faa8e5afe1529bad0c4078e015aee22c4120c3cde4c9a6d5e313e48322b1"
+    },
+    {
+      "name": "artifact-graph",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-S",
+        "-B",
+        "-m",
+        "tools.maintenance.runtime_composition_artifacts",
+        "check"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "artifact-graph.log",
+      "log_sha256": "dfd85e8ba547337a698deb7059254f712a70f11d3be342a8bcfabe082d969c6f"
+    },
+    {
+      "name": "dto-check",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-S",
+        "-B",
+        "tools/maintenance/dto_schema/generate.py",
+        "--check"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "dto-check.log",
+      "log_sha256": "452a4a72e3e879d070eb41a2aa07f90730a7c5186e720a1750180064fa313d5b"
+    },
+    {
+      "name": "dependency-policy",
+      "command": [
+        "D:\\workshop\\Research\\Echelon-Forge\\.venv\\Scripts\\python.exe",
+        "-S",
+        "-B",
+        "-m",
+        "tools.architecture.dependency_policy",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "cwd": "D:\\workshop\\Research\\Echelon-Forge\\.dsh\\k6-w-source-8c5",
+      "log": "dependency-policy.log",
+      "log_sha256": "18e9b7419df745967283bd1de594299a66b8787b4e3b468b821a058d10d7af47"
+    }
+  ],
+  "junit": [
+    {
+      "name": "authoring-qualification.xml",
+      "sha256": "0434a61ed245c54463bcd1f39420a788074ca0c8ecfefc52ef410a1fa14ceb09",
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "6",
+          "tests": "1390",
+          "time": "356.454",
+          "timestamp": "2026-12-18T23:38:15.917347+08:00",
+          "hostname": "Void0312"
+        }
+      ]
+    },
+    {
+      "name": "focused-native.xml",
+      "sha256": "ea4876cd2e79bf29b743693fef7e136e2732cfdc09e0d17b3c71026d956b101c",
+      "suites": [
+        {
+          "name": "Win32-ninja",
+          "tests": "3",
+          "failures": "0",
+          "disabled": "0",
+          "skipped": "0",
+          "hostname": "Void0312",
+          "time": "1",
+          "timestamp": "2026-12-18T23:29:42"
+        }
+      ]
+    },
+    {
+      "name": "frozen-owner-files.xml",
+      "sha256": "f332eea77ca9543cbd3c725022044e8a2bce95971bf4a554b945948a1b8666c2",
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "4",
+          "tests": "1107",
+          "time": "417.984",
+          "timestamp": "2026-12-18T23:44:14.222581+08:00",
+          "hostname": "Void0312"
+        }
+      ]
+    },
+    {
+      "name": "native-aggregate.xml",
+      "sha256": "5f1ce40a27e1bf50a9c22251f66b40148a4d36aab52812324826419fbddde9c4",
+      "suites": [
+        {
+          "name": "Win32-ninja",
+          "tests": "1",
+          "failures": "0",
+          "disabled": "0",
+          "skipped": "0",
+          "hostname": "Void0312",
+          "time": "194",
+          "timestamp": "2026-12-18T23:26:27"
+        }
+      ]
+    },
+    {
+      "name": "native-release.xml",
+      "sha256": "e5c315c4deaf44438c76cc081b7f525efe75bfc7d90d0d30b7c84ad844a73915",
+      "suites": [
+        {
+          "name": "Win32-ninja",
+          "tests": "9",
+          "failures": "0",
+          "disabled": "0",
+          "skipped": "0",
+          "hostname": "Void0312",
+          "time": "72",
+          "timestamp": "2026-12-18T23:25:14"
+        }
+      ]
+    },
+    {
+      "name": "registry-lifecycle.xml",
+      "sha256": "1f5f25dadd5100075e1b2114a16516b7becc06a2a433c8ecae801cb66989ec86",
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "0",
+          "tests": "229",
+          "time": "29.216",
+          "timestamp": "2026-12-18T23:51:13.991775+08:00",
+          "hostname": "Void0312"
+        }
+      ]
+    },
+    {
+      "name": "smoke-behavior.xml",
+      "sha256": "3b915b09502f028a6a897d33acbf089b3fd93edb65020fce1cf9b2bab0f414c4",
+      "suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "12",
+          "tests": "980",
+          "time": "512.333",
+          "timestamp": "2026-12-18T23:29:45.789326+08:00",
+          "hostname": "Void0312"
+        }
+      ]
+    }
+  ],
+  "existing_frozen_owner_files": 55,
+  "source_clean_after_tests": true,
+  "hosted_ci_dependency": false,
+  "PR_review_or_merge_performed": false,
+  "scope_acceptance_claimed": false,
+  "at": "2026-12-18T15:52:43.402121+00:00"
+}

@@ -1,0 +1,38 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "additional_existing_frozen_test_files": [
+    "src/tests/test_content_compile_passes.cpp",
+    "src/tests/test_environment_raster_boundary.cpp",
+    "src/tests/test_environment_terrain_point.cpp",
+    "src/tests/test_ground_direct_fire_line_of_sight.cpp",
+    "src/tests/test_reference_physics_admission.cpp",
+    "src/tests/test_simulation_kernel_smoke.cpp",
+    "src/tests/test_stable_entity_identity.cpp",
+    "src/tests/test_terrain_line_of_sight.cpp"
+  ],
+  "by_owner_group": {
+    "arnis-retirement": [
+      "src/tests/test_environment_raster_boundary.cpp",
+      "src/tests/test_environment_terrain_point.cpp",
+      "src/tests/test_ground_direct_fire_line_of_sight.cpp",
+      "src/tests/test_simulation_kernel_smoke.cpp",
+      "src/tests/test_stable_entity_identity.cpp",
+      "src/tests/test_terrain_line_of_sight.cpp"
+    ],
+    "viz-fixed-scene": [
+      "src/tests/test_environment_raster_boundary.cpp",
+      "src/tests/test_environment_terrain_point.cpp",
+      "src/tests/test_ground_direct_fire_line_of_sight.cpp",
+      "src/tests/test_simulation_kernel_smoke.cpp",
+      "src/tests/test_stable_entity_identity.cpp",
+      "src/tests/test_terrain_line_of_sight.cpp"
+    ],
+    "content": [
+      "src/tests/test_content_compile_passes.cpp"
+    ],
+    "mechanism-force-csg": [
+      "src/tests/test_reference_physics_admission.cpp"
+    ]
+  },
+  "no_execution_credited": true
+}

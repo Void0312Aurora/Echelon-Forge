@@ -1,0 +1,122 @@
+{
+  "native_extension": "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/lib/python3.11/site-packages/ef_py.cpython-311-x86_64-linux-gnu.so",
+  "python_prefix": "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed",
+  "results": {
+    "installed_authored_record_query": "passed",
+    "installed_environment_effective_profile_and_projection": "passed",
+    "installed_matrix_registration_identity": {
+      "air_combat": 24,
+      "cooperative_flight": 12
+    },
+    "installed_native_backend": {
+      "path": "lib/libef_facade_backend.so",
+      "sha256": "c4553a74ec81e75dfe393ed902ec19232a35ccb5374a44ec41394958d6f3673a"
+    },
+    "installed_neutral_assembly_identity": {
+      "identity_digest": "712820518172419269b2f3916f52fd8f0e3cb711a7b108b6fcee58b0b346fd02",
+      "resolution_digest": "f1c1f4feb38599ef46a400d8cf5a42d276c896ad7c17d1918d20c9beff8fa4a1"
+    },
+    "installed_prefab_occurrences_and_input_lock": "passed",
+    "installed_raw_and_path_facts": "passed",
+    "installed_source_and_wheel_bytes": {
+      "python.composition.byte_facts": {
+        "path": "python/composition/byte_facts.py",
+        "sha256": "e87d46113a945e0b29234b9c0a933f392dc8e87ac1be08ab66f59c6b11454ddc"
+      },
+      "python.composition.values": {
+        "path": "python/composition/values.py",
+        "sha256": "d2788a56920c6d57760b51a6858d1962690ca2d19daf37a7b21deb5d74a0f566"
+      },
+      "python.content.platform_blueprint": {
+        "path": "python/content/platform_blueprint.py",
+        "sha256": "9432918823cf97452e05f2b9d2b43e56bc73a1b25703ca9de1eb5aad15aaef6b"
+      },
+      "python.content.unit_loadout": {
+        "path": "python/content/unit_loadout.py",
+        "sha256": "82652975fc3e44a5c8399b5297612641a0eca921578f2c14c5d9cde85bf9b387"
+      },
+      "python.experiment.air_combat_matrix": {
+        "path": "python/experiment/air_combat_matrix.py",
+        "sha256": "36bfa681e220787a2f3188fbb45a2845627e0ec72f3530b5822b06ca4e0ecded"
+      },
+      "python.experiment.cooperative_flight_matrix": {
+        "path": "python/experiment/cooperative_flight_matrix.py",
+        "sha256": "b15ba508abb26ffe11b87e67cd824915b4fd45784562bd809feb06c72b150f62"
+      },
+      "python.experiment.resolved_input_lock": {
+        "path": "python/experiment/resolved_input_lock.py",
+        "sha256": "395430071603d1eccb1f39e8835b60bb195b056e762f1f8403f105b670299d28"
+      },
+      "python.scenario.compiler.merge": {
+        "path": "python/scenario/compiler/merge.py",
+        "sha256": "3e09a9c6173644b6c29a9c8332e8e03735b8af55df6f7350acb562a75166b13c"
+      },
+      "python.scenario.compiler.service": {
+        "path": "python/scenario/compiler/service.py",
+        "sha256": "6215380e6144ae24b19274533806191d1ceae1223431bdb6ca4c08e2c1562441"
+      },
+      "python.scenario.environment_substrate._eastern_plain_fixture_data": {
+        "path": "python/scenario/environment_substrate/_eastern_plain_fixture_data.py",
+        "sha256": "e98dd527d14b57d55c364586f2fdeba70c85042067e7c9e3458903a3ea4e7c04"
+      },
+      "python.scenario.environment_substrate.derived_products": {
+        "path": "python/scenario/environment_substrate/derived_products.py",
+        "sha256": "2ce12af63ec77c48da96f3e350de3325d805b756c3250467cfe62b86be7f8894"
+      },
+      "python.scenario.environment_substrate.projection": {
+        "path": "python/scenario/environment_substrate/projection.py",
+        "sha256": "0d500aa556069aa931e3b25d79a4d9d4703318a21f2662e01d84284a38ad952e"
+      },
+      "python.scenario.environment_substrate.projection_setup": {
+        "path": "python/scenario/environment_substrate/projection_setup.py",
+        "sha256": "26ad7e76dfd58d4cd0768c8a6eab81689f567f7abdad2aaa5aadc0157bc2a290"
+      },
+      "python.scenario.resource_paths": {
+        "path": "python/scenario/resource_paths.py",
+        "sha256": "920582c26f14456b136c2d8b7eaf331d3e276eba8dd97cf1da51661619340f98"
+      },
+      "python.tasking_contracts.common.decision_registry": {
+        "path": "python/tasking_contracts/common/decision_registry.py",
+        "sha256": "ad12e8ad55dd7913edb675980fcfd8124454e304b1b9f9790fa1c29a30e8977a"
+      }
+    },
+    "repository_only_resources_absent": [
+      "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_32k_v1.json",
+      "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/engines/al_41f1s.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/engines/f110_ge_129.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/ew_suites/gen4_standard.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/rcs_profiles/fighter_lo.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/rcs_profiles/fighter_standard.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/sensors/an_apg_68.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/modules/sensors/irbis_e.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/e3_sentry.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/f16c_block50.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/mh60r_mvp.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/mq9_reaper.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/aircraft/units/su35s_flanker_e.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/damage/vulnerability_evidence/a2_synthetic_f16_aim120_placeholder.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/damage/vulnerability_evidence/a2_vulnerability_evidence_schema_fixture.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/facilities/generic_airbase.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ground/units/ground_platoon_mvp.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/an_sps_67_v_surface_search.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/an_spy_1d_volume_search_mvp.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/an_sqq_89_passive_hull_sonar_mvp.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/civil_navigation_surface_radar.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/modules/sensors/slq_32_passive_esm_mvp.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/ddg51_flight_i_asw_helo_mvp.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/ddg51_flight_i_uss_arleigh_burke.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/kilo_class_mvp.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/red_surface_combatant_minimal.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/ships/units/take1_usns_lewis_and_clark.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/weapons/air_to_air/aim_120c.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/weapons/air_to_air/aim_9x.json",
+      "docs/systems/effects/reviews/f16c_target_geometry_20260614/review_packets/f16c_20260611/target_geometry_training_proxy_database_20260613/weapons/air_to_air/r77_1.json",
+      "docs/domains/air/work/active/ew_completion/artifacts/ew_named_terminal_acceptance_20261007.json"
+    ],
+    "wheel_member_count": 705
+  },
+  "wheel": "cmo-0.2.0-cp311-cp311-linux_x86_64.whl",
+  "wheel_sha256": "e0d4d26d8ed8d5c7744f173cd156c6984084d75b9e010a0678332eb1bd9d0aea"
+}

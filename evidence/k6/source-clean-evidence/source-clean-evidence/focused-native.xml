@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Linux-c++"
+	tests="3"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="void0312"
+	time="0"
+	timestamp="2026-12-18T20:59:07"
+	>
+	<testcase name="environment_terrain_point" classname="environment_terrain_point" time="0.00549718" status="run">
+		<properties>
+			<property name="cmake_labels" value="fast;native"/>
+		</properties>
+		<system-out>[doctest] doctest version is "2.4.12"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:    9 |    9 passed | 0 failed | 0 skipped
+[doctest] assertions: 7061 | 7061 passed | 0 failed |
+[doctest] Status: SUCCESS!
+</system-out>
+	</testcase>
+	<testcase name="kernel_core" classname="kernel_core" time="0.0336826" status="run">
+		<properties>
+			<property name="cmake_labels" value="fast;kernel;native;nightly"/>
+		</properties>
+		<system-out>[doctest] doctest version is "2.4.12"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:   53 |   53 passed | 0 failed | 0 skipped
+[doctest] assertions: 2097 | 2097 passed | 0 failed |
+[doctest] Status: SUCCESS!
+</system-out>
+	</testcase>
+	<testcase name="kernel_json" classname="kernel_json" time="0.00468039" status="run">
+		<properties>
+			<property name="cmake_labels" value="fast;kernel;native;nightly"/>
+		</properties>
+		<system-out>[doctest] doctest version is "2.4.12"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:  18 |  18 passed | 0 failed | 0 skipped
+[doctest] assertions: 510 | 510 passed | 0 failed |
+[doctest] Status: SUCCESS!
+</system-out>
+	</testcase>
+</testsuite>

@@ -1,0 +1,22 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "wheel": "cmo-0.2.0-cp311-cp311-linux_x86_64.whl",
+  "wheel_sha256": "e0d4d26d8ed8d5c7744f173cd156c6984084d75b9e010a0678332eb1bd9d0aea",
+  "installed_root": "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/lib/python3.11/site-packages",
+  "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+  "python": "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+  "isolated": true,
+  "installed_resource_hashes": {
+    "python/content/capability_bundles/data/submarine/kilo_class_mvp.bundle.json": "e23c98362d72a81bce3539fefc431121c4da3664742dc9e153e6f07f5ab20575",
+    "examples/config/database/ships/units/kilo_class_mvp.json": "b369108499721ac3cccde2d1f7865a28e841b141ef7853e77145dbe05d76403b"
+  },
+  "existing_schema_and_exact_installed_definition_parity": true,
+  "explicit_family_registration_only": true,
+  "existing_typed_spawn_and_reference_observation_parity": true,
+  "after_three_native_steps_exact_parity": true,
+  "malformed_and_projection_path_rejections": true,
+  "no_diagnostic_bindings": true,
+  "new_runtime_surface_or_format": false,
+  "formal_acceptance_claimed": false,
+  "at": "2026-12-18T15:42:02.712102+00:00"
+}

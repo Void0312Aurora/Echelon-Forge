@@ -1,0 +1,416 @@
+{
+  "head": "8c5f308878adaa74df652eb82fc3752ab565812b",
+  "tree": "c33adde7479801cc948788fd00c3276edcdd0398",
+  "steps": [
+    {
+      "name": "clean-build-interpreter",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-I",
+        "-B",
+        "-c",
+        "import importlib.util,sys; assert \"sitecustomize\" not in sys.modules; assert importlib.util.find_spec(\"sitecustomize\") is None; print(sys.version,sys.executable,sys.base_prefix)"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218",
+      "log": "clean-build-interpreter.log",
+      "log_sha256": "d75f74a526ad17543e3667daf486bea71b81cac1fb53e7fb4267214562c17f71"
+    },
+    {
+      "name": "canonical-sdist",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-B",
+        "-m",
+        "tests.architecture.build_system.sdist_wheel_stage",
+        "--stage",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/canonical-sdist-current-8c5",
+        "--receipt",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-archive-evidence/canonical-source-archive.json"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "canonical-sdist.log",
+      "log_sha256": "1177ed6093105ba7a843d98b597e389ae2ded3a4bd390acbc186641a7498a530"
+    },
+    {
+      "name": "linux-sdist-handoff",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-B",
+        "-m",
+        "tests.architecture.build_system.sdist_wheel_stage",
+        "--stage",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff",
+        "--receipt",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-archive-evidence/linux-source-archive.json",
+        "--source-archive",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/canonical-sdist-current-8c5/archive/cmo-0.2.0.tar.gz",
+        "--source-receipt",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-archive-evidence/canonical-source-archive.json"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "linux-sdist-handoff.log",
+      "log_sha256": "5030d6b2aff03907d3665687c7fe3da83234c403a603f559a336ee146bfc29a0"
+    },
+    {
+      "name": "sdist-source-only-composition",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-I",
+        "-S",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/architecture/build_system/source_only_sdist_probe.py",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "sdist-source-only-composition.log",
+      "log_sha256": "90298c3bfd5dfbfba6c211b77f7cbfb23892145452bea01d42774c02a5232482"
+    },
+    {
+      "name": "sdist-kernel-configure",
+      "command": [
+        "cmake",
+        "-S",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside/consumer",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/consumer-current-8c5-build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_TESTING=ON",
+        "-DEF_KERNEL_SOURCE_DIR=/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/native/kernel",
+        "-DEF_KERNEL_WITH_JSON=OFF",
+        "-DEF_KERNEL_BUILD_TESTS=OFF",
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "sdist-kernel-configure.log",
+      "log_sha256": "a1e03eea4ceb1cc4fa40c1aad311ffc4b528070d97b84d2ca0bd2eec0717d29d"
+    },
+    {
+      "name": "sdist-kernel-build",
+      "command": [
+        "cmake",
+        "--build",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/consumer-current-8c5-build",
+        "--parallel",
+        "4"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "sdist-kernel-build.log",
+      "log_sha256": "8e63b573e5b9c4ce7cc4b6b1116ad550265f701bf09262051a9af58d573d179d"
+    },
+    {
+      "name": "sdist-kernel-consumer",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/consumer-current-8c5-build",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--output-junit",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-archive-evidence/sdist-kernel-consumer.xml"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "sdist-kernel-consumer.log",
+      "log_sha256": "a1ba986b30fe4d2f5de83cf799a19acb8f3db07f8d95caa93a101cfb64b00f37"
+    },
+    {
+      "name": "production-wheel-build",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-B",
+        "-m",
+        "pip",
+        "wheel",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0",
+        "--no-build-isolation",
+        "--no-deps",
+        "--verbose",
+        "--wheel-dir",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-wheelhouse",
+        "-Ccmake.define.FETCHCONTENT_FULLY_DISCONNECTED=ON",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_FLECS=/home/void0312/Workshop/ef-k6-closure-20261218/deps/flecs",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_SPDLOG=/home/void0312/Workshop/ef-k6-closure-20261218/deps/spdlog",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_NANOBIND=/home/void0312/Workshop/ef-k6-closure-20261218/deps/nanobind",
+        "-Ccmake.define.FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/home/void0312/Workshop/ef-k6-closure-20261218/deps/nlohmann_json"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "production-wheel-build.log",
+      "log_sha256": "8fc17181a5ec737d687ad8496a2aefb5161b6184c86d72090239f14d82ea6c0c"
+    },
+    {
+      "name": "wheel-archive-integrity",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-B",
+        "-m",
+        "tests.architecture.build_system.wheel_archive_probe",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-wheelhouse/cmo-0.2.0-cp311-cp311-linux_x86_64.whl",
+        "--revision",
+        "8c5f308878adaa74df652eb82fc3752ab565812b",
+        "--source-archive",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/canonical-sdist-current-8c5/archive/cmo-0.2.0.tar.gz"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "wheel-archive-integrity.log",
+      "log_sha256": "223559cde3cd21f3a8a070684232f9a0319f8c5a8a204cca8ed9671c7df888fe"
+    },
+    {
+      "name": "installed-venv-create",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-I",
+        "-B",
+        "-m",
+        "venv",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218",
+      "log": "installed-venv-create.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "installed-wheel",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-m",
+        "pip",
+        "install",
+        "--no-deps",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-wheelhouse/cmo-0.2.0-cp311-cp311-linux_x86_64.whl"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-wheel.log",
+      "log_sha256": "a64930e29fa6506299a16b2e0a9baba4fa3b87c5629589fd92e2a046d44d7869"
+    },
+    {
+      "name": "wheel-installed-common",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/architecture/build_system/source_only_sdist_probe.py",
+        "--installed-wheel",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-wheelhouse/cmo-0.2.0-cp311-cp311-linux_x86_64.whl",
+        "--receipt",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-archive-evidence/wheel-archive-integrity.json"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "wheel-installed-common.log",
+      "log_sha256": "ba0e8e5882277642afa3cd62deafdd7d6001c7cb3b3ab037ccf3102d847f8078"
+    },
+    {
+      "name": "installed-direct-native",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "-c",
+        "import ef_py; from pathlib import Path; import sys; p=Path(ef_py.__file__).resolve(); assert p.is_relative_to(Path(sys.prefix)); assert not hasattr(ef_py,\"_replace_ground_terrain_for_testing\"); o=ef_py.RuntimeFacade(1); assert o.native_snapshot_facts().well_formed(); print(p)"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-direct-native.log",
+      "log_sha256": "dfe7f4157ea2b4a6cf8619b28b07472636bbb67f42dd4af7ad7eecec744ac7e9"
+    },
+    {
+      "name": "installed-runtime-owner",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/architecture/composition/runtime_owner_consumer.py",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0",
+        "--wheel",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-wheelhouse/cmo-0.2.0-cp311-cp311-linux_x86_64.whl"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-runtime-owner.log",
+      "log_sha256": "15d4baa3354665862c10d065fac2e67bf0ee8ccadc6b97074709384c8bdfce64"
+    },
+    {
+      "name": "installed-lifecycle-normal",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/runtime/bindings/binding_lifecycle_probe.py",
+        "--installed",
+        "--normal-only"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-lifecycle-normal.log",
+      "log_sha256": "7eba17b4da3afe149b0f21dabdf5944a892698d429230824ba2cb609fcb30cb0"
+    },
+    {
+      "name": "installed-lifecycle-forced",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/runtime/bindings/binding_lifecycle_probe.py",
+        "--installed"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-lifecycle-forced.log",
+      "log_sha256": "91da4f9af738ee8ece3e4b4bb161d49927d9d5ccaa4cd816864dd64e553f17c0"
+    },
+    {
+      "name": "installed-lifecycle-removal",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/runtime/bindings/binding_lifecycle_probe.py",
+        "--installed",
+        "--removal-only"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-lifecycle-removal.log",
+      "log_sha256": "d40984dfd2403933e680c4094cc496f831962a87598323eb16a27f73c28af3d7"
+    },
+    {
+      "name": "installed-external-candidate-absence",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/experiment/external_candidate_install_probe.py"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-external-candidate-absence.log",
+      "log_sha256": "14554b9d7b507622c4f80387f97f85fa9fe566d6b41f5f6abf1c5917b58a919a"
+    },
+    {
+      "name": "matrix-air_combat",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-B",
+        "-m",
+        "tools.maintenance.experiment_matrix.generate",
+        "--manifest",
+        "--matrix",
+        "air_combat"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "matrix-air_combat.log",
+      "log_sha256": "d3d8afbcdd45e50398d52199237c9dc6b746c58807d2711b60de2b51023c012b"
+    },
+    {
+      "name": "matrix-cooperative_flight",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+        "-B",
+        "-m",
+        "tools.maintenance.experiment_matrix.generate",
+        "--manifest",
+        "--matrix",
+        "cooperative_flight"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "matrix-cooperative_flight.log",
+      "log_sha256": "af3d9b246ebf4249dccaaed486a3d73ed45c1cf01754abb86b6a1e478e2d75e1"
+    },
+    {
+      "name": "installed-authoring-owners",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-current-8c5-installed/bin/python",
+        "-I",
+        "-B",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0/tests/architecture/composition/authoring_owner_consumer.py",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/extracted/cmo-0.2.0",
+        "--wheel",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-wheelhouse/cmo-0.2.0-cp311-cp311-linux_x86_64.whl",
+        "--manifests",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-archive-evidence",
+        "--receipt",
+        "/home/void0312/Workshop/ef-k6-closure-20261218/current-head-archive-evidence/installed-authoring-qualification.json"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/linux-current-8c5-handoff/outside",
+      "log": "installed-authoring-owners.log",
+      "log_sha256": "cd77166e12d19a618b72f2be22f69e00d44619d3af71096096545a2cca5c8226"
+    },
+    {
+      "name": "artifact-graph",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-source-clean/bin/python",
+        "-S",
+        "-B",
+        "-m",
+        "tools.maintenance.runtime_composition_artifacts",
+        "check"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "artifact-graph.log",
+      "log_sha256": "ff023aed747c7875080d72196e90b380f1a1c3442d6c749c2f475d82e84cfbc3"
+    },
+    {
+      "name": "dto-check",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-source-clean/bin/python",
+        "-S",
+        "-B",
+        "tools/maintenance/dto_schema/generate.py",
+        "--check"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "dto-check.log",
+      "log_sha256": "86f91f78736478fa953b5ea4a75efbbff83631f687ed64b851aa7407f36276e5"
+    },
+    {
+      "name": "dependency-policy",
+      "command": [
+        "/home/void0312/Workshop/ef-k6-closure-20261218/env-source-clean/bin/python",
+        "-S",
+        "-B",
+        "-m",
+        "tools.architecture.dependency_policy",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "cwd": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+      "log": "dependency-policy.log",
+      "log_sha256": "e82a31efc395577e3c76b6700fe7f67333a2e63e7883d6eb9cdb74c1dd535f38"
+    }
+  ],
+  "canonical_sdist_sha256": "65c8b69435ad2d09b811f31a4fa6a8d6992c3a2f180b9c6e6f64b76d9f8121dd",
+  "linux_production_wheel_sha256": "e0d4d26d8ed8d5c7744f173cd156c6984084d75b9e010a0678332eb1bd9d0aea",
+  "wheel_build_isolation": false,
+  "wheel_build_environment": "/home/void0312/Workshop/ef-k6-closure-20261218/env-production-clean/bin/python",
+  "installed_environment_isolated": true,
+  "source_worktree": "/home/void0312/Workshop/ef-k6-closure-20261218/local-startup-isolation-source",
+  "source_checkout_clean": true,
+  "native_build_reused_with_unchanged_production_sources": "/home/void0312/Workshop/ef-k6-closure-20261218/build-source-clean",
+  "native_build_revision": "a3ad0a599b791191aecfc19f8743986c88f2a281",
+  "followup_source_delta": [
+    "docs/guides/engineering/testing_and_ci.md",
+    "tests/architecture/build_system/test_source_only_sdist_probe.py"
+  ],
+  "at": "2026-12-18T15:01:18.226332+00:00",
+  "k6_accepted": false,
+  "hosted_CI_is_distinct": true
+}
