@@ -1,7 +1,7 @@
 {
   "schema": "echelon_forge.k6_review_evidence_manifest.v1",
   "purpose": "Compact reviewable K6 closure evidence; preserves frozen identities and revision-bound provenance; not formal K6 acceptance",
-  "generated_at": "2026-12-19T17:00:00+08:00",
+  "generated_at": "2026-12-19T17:05:00+08:00",
   "implementation_revision": "8c5f308878adaa74df652eb82fc3752ab565812b",
   "implementation_tree": "c33adde7479801cc948788fd00c3276edcdd0398",
   "published_source_snapshot": "7d21984e3bce0b1d98ddec1eb8e64222ee2edde2",
@@ -75,234 +75,9 @@
   ],
   "copied_files": [
     {
-      "path": "k6-frozen-crosswalk.json",
-      "bytes": 1671988,
-      "sha256": "b20d43198405c6ae30f1cb5ad69765de2c12267435d1fa8f8861a67622237eaf"
-    },
-    {
-      "path": "k6-local-implementation-closure.json",
-      "bytes": 2630583,
-      "sha256": "a8dd5806ed586c48bda9bc68242981044b3ffba75ca096c284578e72b9fe4874"
-    },
-    {
-      "path": "k6-qualification-index.json",
-      "bytes": 1477132,
-      "sha256": "5ffb6a7a16df8a98d9656e669200ff2df646e623262e865beeb1ac8dcc3ca7b6"
-    },
-    {
-      "path": "node-closure-crosswalk.json",
-      "bytes": 465737,
-      "sha256": "da0fc7c91a63393972689fe09dd1a8c13208f772bf66067c6dca20bb04eb8e5a"
-    },
-    {
-      "path": "k6-final-frozen-crosswalk-delta.json",
-      "bytes": 16066,
-      "sha256": "40bb5089f9976dad655b714583c7aadd51e516502d3baa8d92189a6f628dcd42"
-    },
-    {
-      "path": "k6-final-source-snapshot.json",
-      "bytes": 1088,
-      "sha256": "d9a91fdedb7deb92fcfed7b3be1e59b64ae52096934d05da7434c3dd5be24995"
-    },
-    {
-      "path": "current-head-source-endpoint-identity.json",
-      "bytes": 18659,
-      "sha256": "8fe2386213d40ce73da332194ee0b6e71b8f7627cc26d5e6a253994bd7a19a14"
-    },
-    {
-      "path": "current-head-frozen-integrity.json",
-      "bytes": 634,
-      "sha256": "2c4e217f5e3b96e904cd13a257c60486f9e774a2cfda393215d9310a3a7f0732"
-    },
-    {
-      "path": "node-execution-reconciliation.json",
-      "bytes": 48965,
-      "sha256": "1d929b9d57885979c61ab70deb84623b571b74af4d58f747f7cb3e7e42f716a5"
-    },
-    {
-      "path": "current-head-archive-evidence/qualification-receipt.json",
-      "bytes": 18372,
-      "sha256": "bddd3416c3eed0ddcbad13ac20a2006a5be6892342582695a058264fd38855cf"
-    },
-    {
       "path": "current-head-archive-evidence/installed-authoring-qualification.json",
       "bytes": 10451,
       "sha256": "e0595c5abc025b67a050271bac3547aab60b33c16c4c268431cdbe139dced714"
-    },
-    {
-      "path": "current-head-archive-evidence/wheel-archive-integrity.json",
-      "bytes": 93326,
-      "sha256": "223559cde3cd21f3a8a070684232f9a0319f8c5a8a204cca8ed9671c7df888fe"
-    },
-    {
-      "path": "windows-current-head-archive-evidence/qualification-receipt.json",
-      "bytes": 19519,
-      "sha256": "3243fa242f8def91e70e03fddee356945eb3155b941b20fa0d51537d483eaeae"
-    },
-    {
-      "path": "windows-current-head-archive-evidence/installed-authoring-canonical.json",
-      "bytes": 10640,
-      "sha256": "2b7ea59cafc5adaf3661b12a3f786e782db1bc71a1c637f769b3970e7fb78e52"
-    },
-    {
-      "path": "windows-current-head-archive-evidence/wheel-archive-integrity.json",
-      "bytes": 94043,
-      "sha256": "ed45c1eb604d0607622d39c833226d7a1641761f1f41f041ae95f8d829e08a9a"
-    },
-    {
-      "path": "linux-current-head-independent-kernel-evidence/qualification-receipt.json",
-      "bytes": 14499,
-      "sha256": "099e625cfd9d737fde913cadab754852ecd3ba151865464ed4fd926fc1c285c9"
-    },
-    {
-      "path": "windows-current-head-independent-kernel-followup/qualification-receipt.json",
-      "bytes": 14115,
-      "sha256": "020246f96206c02a29ea588e3c466af94e076926f97885541e2b752ca67df46d"
-    },
-    {
-      "path": "windows-current-head-source-evidence/local-source-receipt.json",
-      "bytes": 20849,
-      "sha256": "a2103db03553780e9ec98f57be0fff3d88c334083d8027da57e51e5fc6115e8e"
-    },
-    {
-      "path": "main-50267135397-final.json",
-      "bytes": 13802,
-      "sha256": "6720a8cc45163665b68f6ccca022231a355006bf120a8ae53be983a49764f63a"
-    },
-    {
-      "path": "main-50267135397-jobs-final.json",
-      "bytes": 38398,
-      "sha256": "952c4158cf7f9549019c6e120a0adeaae95190e1d01fa24b962c5745f30e9929"
-    },
-    {
-      "path": "main-50267135375-final.json",
-      "bytes": 13820,
-      "sha256": "957c7c6640f83ab7c7951c51429a1c7f72bd9d29c4832bca05efe43d28901d95"
-    },
-    {
-      "path": "main-50267259588-final.json",
-      "bytes": 13776,
-      "sha256": "4d727549a77e16e6fe2570e647274d576d0752891b92d53e98e5ba050c5cef99"
-    },
-    {
-      "path": "main-50267259588-jobs-final.json",
-      "bytes": 2923,
-      "sha256": "4890e0663a28ecbcd5047c646c5cc0e3c40df2fc4df17d63cb4ff0a0957ebfc9"
-    },
-    {
-      "path": "main-smoke-artifacts.json",
-      "bytes": 5078,
-      "sha256": "07ee42864b4afd21e4718dd8e6f0a26bec6d2cf5b4e9d906ebb6c0374e1cdc4c"
-    },
-    {
-      "path": "main-coverage-artifacts/coverage-baseline-reports/coverage-run-metadata.json",
-      "bytes": 1416,
-      "sha256": "bfe20eb7d028d36da11a207869832c4dcde68971f61f6ac59c583eec912b1f2c"
-    },
-    {
-      "path": "local-startup-isolation-evidence/frozen-owner-files.xml",
-      "bytes": 189120,
-      "sha256": "583c230976bdb0cf3b4e6114c1823575e24e641453ce1112956be67a45bf5aff"
-    },
-    {
-      "path": "local-startup-isolation-evidence/smoke-behavior.xml",
-      "bytes": 172852,
-      "sha256": "9188901d457860f2db6671b3049f624a4574c1418853f16324ebfd5f7e36aafe"
-    },
-    {
-      "path": "source-clean-evidence/source-clean-evidence/authoring-qualification.xml",
-      "bytes": 233532,
-      "sha256": "9003ead3555d1178f7a10c3fd697bf673fcfa15b278db842ca213f100bbd798f"
-    },
-    {
-      "path": "source-clean-evidence/source-clean-evidence/native-release.xml",
-      "bytes": 6645,
-      "sha256": "a2dee185fa8099c89299699c34d9889132bec24b3cbd652777096b96a3888d23"
-    },
-    {
-      "path": "source-clean-evidence/source-clean-evidence/native-aggregate.xml",
-      "bytes": 1530,
-      "sha256": "9ac7634d07bae3f5b532ecae20607ed662a998c1b6163fc0601424f521298d15"
-    },
-    {
-      "path": "source-clean-evidence/source-clean-evidence/focused-native.xml",
-      "bytes": 1800,
-      "sha256": "c46e3b585dc14d904455f68e1310b8b540f18b2b7267d9065fedaeeabc19a2f2"
-    },
-    {
-      "path": "source-clean-evidence/source-clean-evidence/registry-lifecycle.xml",
-      "bytes": 39764,
-      "sha256": "73dbea2a1bf9a523d59c91419c820ee7600a8888c548e533e192dfd01e51ea9b"
-    },
-    {
-      "path": "linux-current-head-independent-kernel-evidence/common-conformance.xml",
-      "bytes": 73535,
-      "sha256": "ba622ee6549e451d92f1ebc649a2eabb3788fa933b9c738ee1bf7220f8b07d35"
-    },
-    {
-      "path": "linux-current-head-optional-renderer-evidence/retained-renderer.xml",
-      "bytes": 3988,
-      "sha256": "eb4ad6265e314ce7b7c398bc1bd20e6032830d3ab71e654e078f928bd19bb217"
-    },
-    {
-      "path": "windows-current-head-source-evidence/frozen-owner-files.xml",
-      "bytes": 189033,
-      "sha256": "f332eea77ca9543cbd3c725022044e8a2bce95971bf4a554b945948a1b8666c2"
-    },
-    {
-      "path": "windows-current-head-source-evidence/smoke-behavior.xml",
-      "bytes": 172604,
-      "sha256": "3b915b09502f028a6a897d33acbf089b3fd93edb65020fce1cf9b2bab0f414c4"
-    },
-    {
-      "path": "windows-current-head-source-evidence/authoring-qualification.xml",
-      "bytes": 233461,
-      "sha256": "0434a61ed245c54463bcd1f39420a788074ca0c8ecfefc52ef410a1fa14ceb09"
-    },
-    {
-      "path": "windows-current-head-source-evidence/registry-lifecycle.xml",
-      "bytes": 39764,
-      "sha256": "1f5f25dadd5100075e1b2114a16516b7becc06a2a433c8ecae801cb66989ec86"
-    },
-    {
-      "path": "windows-current-head-source-evidence/native-release.xml",
-      "bytes": 6773,
-      "sha256": "e5c315c4deaf44438c76cc081b7f525efe75bfc7d90d0d30b7c84ad844a73915"
-    },
-    {
-      "path": "windows-current-head-source-evidence/native-aggregate.xml",
-      "bytes": 1566,
-      "sha256": "5f1ce40a27e1bf50a9c22251f66b40148a4d36aab52812324826419fbddde9c4"
-    },
-    {
-      "path": "windows-current-head-source-evidence/focused-native.xml",
-      "bytes": 1844,
-      "sha256": "ea4876cd2e79bf29b743693fef7e136e2732cfdc09e0d17b3c71026d956b101c"
-    },
-    {
-      "path": "windows-current-head-independent-kernel-followup/common-conformance.xml",
-      "bytes": 73535,
-      "sha256": "ca6c2cea28ce97f55d7176a4fdd4743e7bc757ad531b8e4c56609cb09b0069f0"
-    },
-    {
-      "path": "final-local-static.xml",
-      "bytes": 27900,
-      "sha256": "1f1fd70698aa8c204db161c40776c4cd4b790452bc545c88bf5e24fe6cd2a460"
-    },
-    {
-      "path": "final-configured-boundaries.xml",
-      "bytes": 16615,
-      "sha256": "9c24e27a72e963d6b7e7462a8471490b8186ce5b4a92f6b72627dc14b6040ab5"
-    },
-    {
-      "path": "current-head-archive-evidence/dependency-policy.log",
-      "bytes": 110,
-      "sha256": "e82a31efc395577e3c76b6700fe7f67333a2e63e7883d6eb9cdb74c1dd535f38"
-    },
-    {
-      "path": "windows-current-head-source-evidence/dependency-policy.log",
-      "bytes": 118,
-      "sha256": "18e9b7419df745967283bd1de594299a66b8787b4e3b468b821a058d10d7af47"
     },
     {
       "path": "current-head-archive-evidence/installed-content-route.json",
@@ -310,39 +85,14 @@
       "sha256": "db67afdafc98970059e9ddd7eaf031dbae9d8d3b38179b1544f02a236606f51a"
     },
     {
-      "path": "windows-current-head-archive-evidence/installed-content-route.json",
-      "bytes": 1451,
-      "sha256": "54dcfebc9b1ca9d3a10020a6ef1148eb8b230e9d90bec3a796ff42446c46d223"
+      "path": "current-head-archive-evidence/qualification-receipt.json",
+      "bytes": 18372,
+      "sha256": "bddd3416c3eed0ddcbad13ac20a2006a5be6892342582695a058264fd38855cf"
     },
     {
-      "path": "windows-current-head-archive-evidence/installed-runtime-routes-outside.json",
-      "bytes": 767,
-      "sha256": "39d410fad7f6f69f20316ced20ce1212605f05990237d98ed1bca89d1b16bd56"
-    },
-    {
-      "path": "windows-current-head-archive-evidence/installed-authoring-canonical-step.json",
-      "bytes": 1718,
-      "sha256": "bd600027ea4d78acf3244b686d2296a6de9247094d05737c031fdb45b2564162"
-    },
-    {
-      "path": "windows-current-head-archive-evidence/installed-runtime-routes-outside.log",
-      "bytes": 840,
-      "sha256": "b945e0678568cd0c20b1d3598275619c70844c726a044be3ef9a959f187b28c7"
-    },
-    {
-      "path": "current-head-archive-evidence/installed-runtime-routes.log",
-      "bytes": 202,
-      "sha256": "aca10785a9f8aefd666424abf4d91acd21f2c16627303eafaad741ec8d559739"
-    },
-    {
-      "path": "current-head-archive-evidence/installed-content-route.log",
-      "bytes": 803,
-      "sha256": "c01008c71a00d83a1f8f6d5b240502d18444a1c9fea20d0bdbe9eb313fb24adb"
-    },
-    {
-      "path": "windows-current-head-archive-evidence/installed-content-route.log",
-      "bytes": 903,
-      "sha256": "22330eaa4b7eed585969786e0c3548c67eb3e54fe026a641cc128f1d2756dcc2"
+      "path": "current-head-archive-evidence/wheel-archive-integrity.json",
+      "bytes": 93326,
+      "sha256": "223559cde3cd21f3a8a070684232f9a0319f8c5a8a204cca8ed9671c7df888fe"
     },
     {
       "path": "current-head-extra-frozen-tests.json",
@@ -350,9 +100,24 @@
       "sha256": "f86e8ad83060091bf96f48678e0e0837a272bc4475c0403e067df2f15c059f4f"
     },
     {
-      "path": "README.md",
-      "bytes": 4768,
-      "sha256": "42a5712d88420555aba8c13f0460a9dcd9eaed02480de1c85d936bc108f1ca55"
+      "path": "current-head-frozen-integrity.json",
+      "bytes": 634,
+      "sha256": "2c4e217f5e3b96e904cd13a257c60486f9e774a2cfda393215d9310a3a7f0732"
+    },
+    {
+      "path": "current-head-source-endpoint-identity.json",
+      "bytes": 18659,
+      "sha256": "8fe2386213d40ce73da332194ee0b6e71b8f7627cc26d5e6a253994bd7a19a14"
+    },
+    {
+      "path": "final-configured-boundaries.xml",
+      "bytes": 16615,
+      "sha256": "9c24e27a72e963d6b7e7462a8471490b8186ce5b4a92f6b72627dc14b6040ab5"
+    },
+    {
+      "path": "final-local-static.xml",
+      "bytes": 27900,
+      "sha256": "1f1fd70698aa8c204db161c40776c4cd4b790452bc545c88bf5e24fe6cd2a460"
     },
     {
       "path": "k4-open-classification-crosswalk.tsv",
@@ -370,9 +135,99 @@
       "sha256": "0cd7e2162f30ccbf13f4b14bcd726976d97429847d68c6c3fa705b5ebb7d7926"
     },
     {
-      "path": "pr597-owner-suites-a5c8b7fc-with-8c5-native.txt",
-      "bytes": 360,
-      "sha256": "f8e37eb4e27a10edc014a961df5e8bdd5c4415a058bd97a12c77fe2de56d6e73"
+      "path": "k6-final-frozen-crosswalk-delta.json",
+      "bytes": 16066,
+      "sha256": "40bb5089f9976dad655b714583c7aadd51e516502d3baa8d92189a6f628dcd42"
+    },
+    {
+      "path": "k6-final-source-snapshot.json",
+      "bytes": 1088,
+      "sha256": "d9a91fdedb7deb92fcfed7b3be1e59b64ae52096934d05da7434c3dd5be24995"
+    },
+    {
+      "path": "k6-frozen-crosswalk.json",
+      "bytes": 1671988,
+      "sha256": "b20d43198405c6ae30f1cb5ad69765de2c12267435d1fa8f8861a67622237eaf"
+    },
+    {
+      "path": "k6-local-implementation-closure.json",
+      "bytes": 2630583,
+      "sha256": "a8dd5806ed586c48bda9bc68242981044b3ffba75ca096c284578e72b9fe4874"
+    },
+    {
+      "path": "k6-qualification-index.json",
+      "bytes": 1477132,
+      "sha256": "5ffb6a7a16df8a98d9656e669200ff2df646e623262e865beeb1ac8dcc3ca7b6"
+    },
+    {
+      "path": "linux-current-head-independent-kernel-evidence/common-conformance.xml",
+      "bytes": 73535,
+      "sha256": "ba622ee6549e451d92f1ebc649a2eabb3788fa933b9c738ee1bf7220f8b07d35"
+    },
+    {
+      "path": "linux-current-head-independent-kernel-evidence/qualification-receipt.json",
+      "bytes": 14499,
+      "sha256": "099e625cfd9d737fde913cadab754852ecd3ba151865464ed4fd926fc1c285c9"
+    },
+    {
+      "path": "linux-current-head-optional-renderer-evidence/retained-renderer.xml",
+      "bytes": 3988,
+      "sha256": "eb4ad6265e314ce7b7c398bc1bd20e6032830d3ab71e654e078f928bd19bb217"
+    },
+    {
+      "path": "local-startup-isolation-evidence/frozen-owner-files.xml",
+      "bytes": 189120,
+      "sha256": "583c230976bdb0cf3b4e6114c1823575e24e641453ce1112956be67a45bf5aff"
+    },
+    {
+      "path": "local-startup-isolation-evidence/smoke-behavior.xml",
+      "bytes": 172852,
+      "sha256": "9188901d457860f2db6671b3049f624a4574c1418853f16324ebfd5f7e36aafe"
+    },
+    {
+      "path": "main-50267135375-final.json",
+      "bytes": 13820,
+      "sha256": "957c7c6640f83ab7c7951c51429a1c7f72bd9d29c4832bca05efe43d28901d95"
+    },
+    {
+      "path": "main-50267135397-final.json",
+      "bytes": 13802,
+      "sha256": "6720a8cc45163665b68f6ccca022231a355006bf120a8ae53be983a49764f63a"
+    },
+    {
+      "path": "main-50267135397-jobs-final.json",
+      "bytes": 38398,
+      "sha256": "952c4158cf7f9549019c6e120a0adeaae95190e1d01fa24b962c5745f30e9929"
+    },
+    {
+      "path": "main-50267259588-final.json",
+      "bytes": 13776,
+      "sha256": "4d727549a77e16e6fe2570e647274d576d0752891b92d53e98e5ba050c5cef99"
+    },
+    {
+      "path": "main-50267259588-jobs-final.json",
+      "bytes": 2923,
+      "sha256": "4890e0663a28ecbcd5047c646c5cc0e3c40df2fc4df17d63cb4ff0a0957ebfc9"
+    },
+    {
+      "path": "main-coverage-artifacts/coverage-baseline-reports/coverage-run-metadata.json",
+      "bytes": 1416,
+      "sha256": "bfe20eb7d028d36da11a207869832c4dcde68971f61f6ac59c583eec912b1f2c"
+    },
+    {
+      "path": "main-smoke-artifacts.json",
+      "bytes": 5078,
+      "sha256": "07ee42864b4afd21e4718dd8e6f0a26bec6d2cf5b4e9d906ebb6c0374e1cdc4c"
+    },
+    {
+      "path": "node-closure-crosswalk.json",
+      "bytes": 465737,
+      "sha256": "da0fc7c91a63393972689fe09dd1a8c13208f772bf66067c6dca20bb04eb8e5a"
+    },
+    {
+      "path": "node-execution-reconciliation.json",
+      "bytes": 48965,
+      "sha256": "1d929b9d57885979c61ab70deb84623b571b74af4d58f747f7cb3e7e42f716a5"
     },
     {
       "path": "pr597-owner-suites-a5c8b7fc-no-build.txt",
@@ -380,9 +235,124 @@
       "sha256": "382ee91f88aed32ccb8baefa920f6471daf4bb5f4cfb6005b963450d14377aa5"
     },
     {
+      "path": "pr597-owner-suites-a5c8b7fc-with-8c5-native.txt",
+      "bytes": 360,
+      "sha256": "f8e37eb4e27a10edc014a961df5e8bdd5c4415a058bd97a12c77fe2de56d6e73"
+    },
+    {
       "path": "pr597-owner-suites-receipt.json",
       "bytes": 1284,
       "sha256": "0a626b3ef5036b3c318ca061a216bca5572657f6048df60e64d7f113e3b57976"
+    },
+    {
+      "path": "README.md",
+      "bytes": 5275,
+      "sha256": "b65f746fad3bfaff9bf5f4c5ce80b2fda42953f420c2c42964f4d141ebc779b5"
+    },
+    {
+      "path": "source-clean-evidence/source-clean-evidence/authoring-qualification.xml",
+      "bytes": 233532,
+      "sha256": "9003ead3555d1178f7a10c3fd697bf673fcfa15b278db842ca213f100bbd798f"
+    },
+    {
+      "path": "source-clean-evidence/source-clean-evidence/focused-native.xml",
+      "bytes": 1800,
+      "sha256": "c46e3b585dc14d904455f68e1310b8b540f18b2b7267d9065fedaeeabc19a2f2"
+    },
+    {
+      "path": "source-clean-evidence/source-clean-evidence/native-aggregate.xml",
+      "bytes": 1530,
+      "sha256": "9ac7634d07bae3f5b532ecae20607ed662a998c1b6163fc0601424f521298d15"
+    },
+    {
+      "path": "source-clean-evidence/source-clean-evidence/native-release.xml",
+      "bytes": 6645,
+      "sha256": "a2dee185fa8099c89299699c34d9889132bec24b3cbd652777096b96a3888d23"
+    },
+    {
+      "path": "source-clean-evidence/source-clean-evidence/registry-lifecycle.xml",
+      "bytes": 39764,
+      "sha256": "73dbea2a1bf9a523d59c91419c820ee7600a8888c548e533e192dfd01e51ea9b"
+    },
+    {
+      "path": "windows-current-head-archive-evidence/installed-authoring-canonical-step.json",
+      "bytes": 1718,
+      "sha256": "bd600027ea4d78acf3244b686d2296a6de9247094d05737c031fdb45b2564162"
+    },
+    {
+      "path": "windows-current-head-archive-evidence/installed-authoring-canonical.json",
+      "bytes": 10640,
+      "sha256": "2b7ea59cafc5adaf3661b12a3f786e782db1bc71a1c637f769b3970e7fb78e52"
+    },
+    {
+      "path": "windows-current-head-archive-evidence/installed-content-route.json",
+      "bytes": 1451,
+      "sha256": "54dcfebc9b1ca9d3a10020a6ef1148eb8b230e9d90bec3a796ff42446c46d223"
+    },
+    {
+      "path": "windows-current-head-archive-evidence/installed-runtime-routes-outside.json",
+      "bytes": 767,
+      "sha256": "39d410fad7f6f69f20316ced20ce1212605f05990237d98ed1bca89d1b16bd56"
+    },
+    {
+      "path": "windows-current-head-archive-evidence/qualification-receipt.json",
+      "bytes": 19519,
+      "sha256": "3243fa242f8def91e70e03fddee356945eb3155b941b20fa0d51537d483eaeae"
+    },
+    {
+      "path": "windows-current-head-archive-evidence/wheel-archive-integrity.json",
+      "bytes": 94043,
+      "sha256": "ed45c1eb604d0607622d39c833226d7a1641761f1f41f041ae95f8d829e08a9a"
+    },
+    {
+      "path": "windows-current-head-independent-kernel-followup/common-conformance.xml",
+      "bytes": 73535,
+      "sha256": "ca6c2cea28ce97f55d7176a4fdd4743e7bc757ad531b8e4c56609cb09b0069f0"
+    },
+    {
+      "path": "windows-current-head-independent-kernel-followup/qualification-receipt.json",
+      "bytes": 14115,
+      "sha256": "020246f96206c02a29ea588e3c466af94e076926f97885541e2b752ca67df46d"
+    },
+    {
+      "path": "windows-current-head-source-evidence/authoring-qualification.xml",
+      "bytes": 233461,
+      "sha256": "0434a61ed245c54463bcd1f39420a788074ca0c8ecfefc52ef410a1fa14ceb09"
+    },
+    {
+      "path": "windows-current-head-source-evidence/focused-native.xml",
+      "bytes": 1844,
+      "sha256": "ea4876cd2e79bf29b743693fef7e136e2732cfdc09e0d17b3c71026d956b101c"
+    },
+    {
+      "path": "windows-current-head-source-evidence/frozen-owner-files.xml",
+      "bytes": 189033,
+      "sha256": "f332eea77ca9543cbd3c725022044e8a2bce95971bf4a554b945948a1b8666c2"
+    },
+    {
+      "path": "windows-current-head-source-evidence/local-source-receipt.json",
+      "bytes": 20849,
+      "sha256": "a2103db03553780e9ec98f57be0fff3d88c334083d8027da57e51e5fc6115e8e"
+    },
+    {
+      "path": "windows-current-head-source-evidence/native-aggregate.xml",
+      "bytes": 1566,
+      "sha256": "5f1ce40a27e1bf50a9c22251f66b40148a4d36aab52812324826419fbddde9c4"
+    },
+    {
+      "path": "windows-current-head-source-evidence/native-release.xml",
+      "bytes": 6773,
+      "sha256": "e5c315c4deaf44438c76cc081b7f525efe75bfc7d90d0d30b7c84ad844a73915"
+    },
+    {
+      "path": "windows-current-head-source-evidence/registry-lifecycle.xml",
+      "bytes": 39764,
+      "sha256": "1f5f25dadd5100075e1b2114a16516b7becc06a2a433c8ecae801cb66989ec86"
+    },
+    {
+      "path": "windows-current-head-source-evidence/smoke-behavior.xml",
+      "bytes": 172604,
+      "sha256": "3b915b09502f028a6a897d33acbf089b3fd93edb65020fce1cf9b2bab0f414c4"
     }
   ]
 }
