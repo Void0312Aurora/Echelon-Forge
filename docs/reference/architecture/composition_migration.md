@@ -53,22 +53,32 @@ records smoke 9/9, coverage 1/1 and CUDA compile/link 1/1 success. This satisfie
 the K5 final-main prerequisite for bounded K6 implementation; CUDA execution,
 K6 acceptance, K7 and RFC closure are not inferred from those checks.
 
-K6 remains the frozen-ledger full-tree, retirement, persisted-support and
-distribution closure stage. Subsequent mixed-scope items below retain their
-unresolved K6 obligations; accepting K5 does not accept them in full.
-Preparatory/local work does not replace independent K6 qualification or its
-subsequent integration verification. K7 cost assessment and final migration
-acceptance remain distinct. Keep #558 open.
+**Checkpoint: K6 accepted and integrated; full K7 authorized.**
+The [maintainer decision](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7866038586)
+accepts the ordered #591/#592/#593/#595/#596/#597 integration at main
+`d15139661defa72722f06596f8a63c8f55469472`, tree
+`7c89dc8ae10ccf58c0a6f831b1f178af1c870e42`. The
+[published closure packet](https://github.com/Void0312Aurora/Echelon-Forge/tree/338dfe8f3b4ed20131bbeb48c8f903ba68429a88/evidence/k6)
+and exact-main [smoke](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50478222496),
+[coverage](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50478222572)
+and [CUDA compile/link](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50478248139)
+resolve the earlier independent/final-integration conditions below. These are
+10/10, 1/1 and 1/1 completed jobs respectively; CUDA runtime is not qualified.
+The K6 checkboxes now reflect that explicit decision, not a new self-acceptance.
+All frozen families, questions, retained dispositions and supplemental populations
+remain the K7 baseline. K7 cost assessment, any resulting fix's independent review
+and exact resulting-main qualification, and final RFC acceptance remain distinct.
+Keep #558 open.
 
 The [bounded K6 implementation/qualification progress record](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7838616887)
 preserves the exact original-tree extraction, unchanged frozen inputs and the
 seven remaining concrete endpoint cutovers. Source coverage is not whole-family
 acceptance. It records Linux native, authoring and clean installed-wheel evidence
 at their actual revisions and the earlier failed attempts. Its then-open Windows
-work is superseded only by the local observations below; ordered review and
-integration remain separate. No K6 checkbox closes on a progress record alone.
+work was subsequently supplemented by the local observations below and closed
+by the explicit K6 decision above, not by the progress record alone.
 
-**Local K6 implementation checkpoint (2026-12-18).** The implementation at
+**Historical local K6 implementation checkpoint (2026-12-18).** The implementation at
 `8c5f308878adaa74df652eb82fc3752ab565812b`, tree
 `c33adde7479801cc948788fd00c3276edcdd0398`, covers all seven formerly unresolved
 concrete endpoints. The frozen reconciliation remains **90 accepted-prior +
@@ -357,7 +367,7 @@ their closure from a K4 summary.
   Those initial local tests used the same provisioned K4 native artifact;
   the later K5 decision records the independently reviewed qualification.
   Final-main verification remains separate.
-- [ ] **Experiment adjacent structural mechanisms.**
+- [x] **Experiment adjacent structural mechanisms (accepted K6 scope).**
   Close the remaining selected branch/trace/projection/stage structure and
   type-exact comparison duties under [Experiment](../../../python/experiment/),
   including matched Git revision mechanics. Keep lineage/state transitions,
@@ -370,8 +380,8 @@ their closure from a K4 summary.
   duplicate checks remain in the existing owner. All 138 source-only
   branch/session/trace cases (including an independent duplicate preallocation
   control) pass before and after. Local native/installed consumers are now recorded
-  above; independent review and final integrated qualification remain open.
-- [ ] **Mechanism / Force / CSG generic index, reference and cycle mechanics.**
+  above; their independent/final-integration conditions are closed by K6 above.
+- [x] **Mechanism / Force / CSG generic index, reference and cycle mechanics (accepted K6 scope).**
   Migrate matching mechanisms in [ports](../../../python/mechanisms/ports.py) and
   [Force packages](../../../python/scenario/force_package.py). Shared selected-edge
   DFS/cycle facts must preserve root-reachable logical analysis and scoped
@@ -379,7 +389,7 @@ their closure from a K4 summary.
   Keep typed port legality, independent native admission, weak issuing receipts,
   seals and qualification-only boundaries. Done includes physical/native parity,
   independent negatives and exact artifacts, without production activation.
-- [ ] **World/content metadata and native content preflight.**
+- [x] **World/content metadata and native content preflight (accepted K6 scope).**
   Finish the selected Catalog, Manifest, reference/provenance/projection,
   blueprint/capability/loadout and native hardpoint immutable-preflight mechanics
   under [content](../../../python/content/) and
@@ -406,8 +416,8 @@ their closure from a K4 summary.
   coverage and constraint order remain; missing or wrong-kind attempts do not
   claim slots. The content identity callers share exact raw byte hashing.
   Neutral owner tests retain both the public identity and private seal. The local
-  native/installed checkpoint above supplies execution evidence; retirement review
-  and final integrated qualification remain open.
+  native/installed checkpoint above supplies historical execution evidence;
+  retirement and final integrated qualification are closed by K6 above.
   Existing Environment resource inventory, checksum and preview readers now
   share the raw file byte facts and portable lexical path facts. Their strict
   path resolution, regular-file policy, failure mapping and size admission
@@ -426,8 +436,8 @@ their closure from a K4 summary.
   ordinals through the native common immutable index, retaining the existing
   early validation and first-error phases and all owner constraints. Fresh native
   build/regression evidence is recorded at its actual revisions above; it does
-  not replace independent review or final integration.
-- [ ] **Environment finite profile and versioned generator transition.**
+  not replace the later independent review/final-integration receipts above.
+- [x] **Environment finite profile and versioned generator transition (accepted K6 scope).**
   Apply the selected finite-only encoding and explicit version transition in the
   [generator](../../../python/scenario/environment_substrate/generator.py).
   Inventory persisted populations first. Compare full-request seed, six-decimal
@@ -444,9 +454,9 @@ their closure from a K4 summary.
   projection remains rejected. The lock comparison carries the synthetic document
   as test metadata, not as a new supported product path. Seven new version/byte/
   finite controls pass, with existing Environment cases retained. The installed
-  checkpoint above now exercises the current owner modules; independent approval
-  and final integrated qualification remain open.
-- [ ] **Policy v1 reader support termination.**
+  checkpoint above exercises the current owner modules; independent approval
+  and final integrated qualification are closed by K6 above.
+- [x] **Policy v1 reader support termination (accepted K6 scope).**
   Resolve known consumers, adapter/alias exports and support documentation in the
   [registry](../../../python/tasking_contracts/common/decision_registry.py) and
   accepted [Policy decision](../../decisions/policy_observation_action_contract_adr.md)
@@ -459,18 +469,18 @@ their closure from a K4 summary.
   cases and nine generic runtime lifecycle cases pass before and after; the
   current registry/admission/runtime implementations are not changed.
   Local full-owner and installed evidence supplements the historical focused
-  result above. Independent/final integrated qualification remains open; overhead
-  assessment belongs to K7, not an unfinished reader implementation.
+  result above. Independent/final integrated qualification is closed by K6 above;
+  overhead assessment belongs to K7, not an unfinished reader implementation.
 
 ### Arnis retirement and bounded persisted-reader cutovers
 
-- [ ] **Arnis production toolchain retirement.**
+- [x] **Arnis production toolchain retirement (accepted K6 scope).**
   The historical bootstrap/build/pins/patch/export/CLI and Python production
   importer have been retired; see [retained evidence](../../systems/environment/frozen_arnis_fixture_evidence.md).
   Preserve historical input bytes, source rights, attribution and required
   evidence. No new Arnis inputs or broader integration. Generator removal and
   the three owner-specific reader cutovers below are separate obligations;
-  the overall closure remains pending independent evidence for both.
+  the K6 decision above closes their independent evidence conditions.
   Named Chicago/Eastern source evidence binds all 31 original file pins and the
   checksum envelopes to the same verified byte snapshots. General test importers
   and serialized synthetic bundle writers are retired; controlled in-memory math
@@ -480,7 +490,7 @@ their closure from a K4 summary.
   Those checks preserve source evidence, not a general production reader API.
   The separate fixed owner endpoints and distribution checks are described below
   and in the local implementation checkpoint above.
-- [ ] **Native Environment frozen-resource reader.**
+- [x] **Native Environment frozen-resource reader (accepted K6 scope).**
   Move the exact named frozen population to an Environment-owned decoded-data or
   fixed-resource entry, then retire the obsolete bundle-schema decoder. Preserve
   native interpolation, terrain, LOS, vectors/overlay, failure candidate and atomic
@@ -494,8 +504,8 @@ their closure from a K4 summary.
   typed candidate negatives and source-test-only synthetic cells are present.
   Local native/table and clean production-wheel exclusion/lifecycle evidence is
   recorded above at its actual Linux/Windows revisions. Independent approval and
-  exact final integration qualification remain due.
-- [ ] **Ground frozen-resource reader and independent oracle.**
+  exact final integration qualification are closed by K6 above.
+- [x] **Ground frozen-resource reader and independent oracle (accepted K6 scope).**
   Move the exact supported fixture maps, native probe/env bounds, proxy and
   curriculum readback to the Ground-owned frozen-data entry. Preserve the original
   raster/overlay and independently authored expected values, quarantine and
@@ -511,9 +521,8 @@ their closure from a K4 summary.
   The linked Linux authoring receipt exercises native reset/step, acceptance
   matrix, curriculum and replay using the explicitly identified fresh native
   build. The local checkpoint above adds Windows native and installed-distribution
-  evidence; final independent/integrated evidence remains required before this
-  checkbox closes.
-- [ ] **Viz frozen-scene reader.**
+  evidence; final independent/integrated evidence is closed by K6 above.
+- [x] **Viz frozen-scene reader (accepted K6 scope).**
   Migrate the actual Chicago normal profile to its selected fixed scene snapshot,
   removing runtime dependence on the retiring tools decoder. Done includes full
   geometry/profile/transport parity, held/source bindings and atomic replacement;
@@ -522,11 +531,12 @@ their closure from a K4 summary.
   The fixed Chicago snapshot and actual normal-profile/session callers are now
   implemented. Existing independent full-payload, detached-read and failed
   replacement controls remain in the maintained authoring selection. Their local
-  results do not turn this unchecked acceptance item into a new format approval.
+  results do not themselves grant acceptance. The later K6 decision closes this
+  fixed-reader cutover, not approval of a general World format.
 
-## Remaining closure TODO — 2 units
+## Closure gates — K6 accepted, K7 remains open
 
-- [ ] **Full-tree retirement, packaging and persisted support closure — K6.**
+- [x] **Full-tree retirement, packaging and persisted support closure — K6.**
   After the relevant implementation cutovers, reconcile every original family and
   supplemental population against actual callers, dynamic/serialized references,
   includes/imports, lazy exports/`__all__`, generated pins, CMake/install rules,
@@ -542,8 +552,8 @@ their closure from a K4 summary.
   extraction and checks every installed
   source/resource byte plus the native pair before outside-checkout runtime
   consumers. Both Linux and Windows real-artifact execution are now recorded in
-  the local implementation checkpoint above; independent/final integrated
-  qualification remains open. No executable mode is rewritten or waived to
+  the local implementation checkpoint above; the later independent/final integrated
+  qualification is closed by K6 above. No executable mode is rewritten or waived to
   accommodate a Windows checkout. A baseline inventory
   found 31 tracked documentation records absent from the source archive; two
   packaged research configurations contain an exact reference to one absent
@@ -586,6 +596,37 @@ their closure from a K4 summary.
   five independent warm runs with median/range. Assess the disclosed 12–14%
   initialization/fork cost increase rather than assuming acceptance. Report
   failures, skips and unexecuted checks; obtain actual migration acceptance.
+  Current K7 observations are not an acceptance: exact-main standalone/installed
+  and regression evidence is bound to individual frozen fields and named
+  witnesses rather than aggregate green counts. A same-host pre-K3/pre-K6/d151
+  matrix exposed redundant closed-plan validation before extraction. The bounded
+  candidate uses one complete validation/extraction result per call, preserves
+  admission diagnostics, and adds neither a cache nor an unchecked path. Its
+  static/shared qualification and paired cost/resource observations remain
+  separately identified from unmodified d151. Independent review and qualification
+  of the exact resulting main remain mandatory before K7 acceptance; no numerical
+  threshold or favorable interpretation of the historical 12–14% sample is assumed.
+  The candidate's local affected-regression and direct production-wheel installed
+  consumers have completed; this is neither hosted candidate CI nor an
+  sdist-derived candidate wheel. Residual unfavorable pre-K3 timing/allocation
+  observations remain explicit assessment items, not declared resolved by the
+  reduction relative to unmodified d151.
+  Matrix registration/resolve and normal-prefab costs also retain absolute-time
+  deltas and observed ranges; the candidate's unchanged Python source does not
+  turn separate repeats into a paired speedup claim. The frozen ledger's named
+  witnesses, accepted-K6 seven-owner function inventory, historical-node
+  dispositions and supplemental population fields remain separate evidence sets.
+  The 345 accepted-K6 detailed fields also retain individual original references
+  and candidate pass/skip/reuse bindings, separate from the 1,074 original ledger
+  fields. A selected but skipped witness is not a candidate pass; in particular,
+  the GCC-specific standalone-header witness on Windows retains its explicit
+  missing-compiler skip and separately identified exact-main Linux evidence.
+  The selected five-pair fresh/incremental build and size campaign, separate
+  terrain-point body and narrow public/profile/quarantine/Viz/scenario supplements
+  have completed locally. The pre-K6-to-candidate build comparison spans K6 and
+  the fix; unfavorable build/size observations remain explicit, not waived by
+  completed commands or overlapping sample ranges. This is still not resulting-main
+  or candidate canonical-source-distribution qualification.
 
 ## Execution order and per-unit done rule
 
@@ -595,8 +636,9 @@ producer cutover and Cordis production removal. K5 integrated Experiment first
 and Scenario second as separate normal-consumer units over the common layer;
 its repaired-main prerequisite is recorded above, not pending implementation.
 The World/Environment/reader units retain their own owner dependencies; they are
-not automatically postponed until every producer task finishes. K6 and K7 close
-the completed implementation, not replace implementation evidence.
+not automatically postponed until every producer task finishes. K6 closed through
+the explicit decision above. K7 qualifies the completed implementation and its
+costs; a plan or aggregate green count does not replace implementation evidence.
 
 For each checkbox, review the real consumer and retired body together, keep every
 applicable persisted contract or approved version transition explicit, and run the
