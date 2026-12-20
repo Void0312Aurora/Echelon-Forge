@@ -39,6 +39,37 @@ TEST_SUITE("runtime_authority_production") {
         CHECK(runtime::authority_contracts::validate_resolved_execution_plan_json(
                   reference_plan.dump())
                   .valid);
+        for (const auto &plan : {default_plan, reference_plan}) {
+            const auto manifest =
+                runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
+                    plan.dump());
+            REQUIRE(manifest);
+            CHECK(manifest.value() == plan.at("authority_payload_bytes")
+                                          .at("resolved_manifest")
+                                          .dump());
+        }
+    }
+
+    TEST_CASE("validated plan extraction retains complete admission diagnostics") {
+        const auto plan = read_authority_fixture("default_resolved_execution_plan.v1.json");
+        auto owner_substitution = plan;
+        owner_substitution.at("input_bindings").at("catalog_lock_sha256") = std::string(64, '0');
+        const std::string rejected[] = {
+            "{", "{}", "\xef\xbb\xbf{}", R"({"number":-0})", plan.dump() + " ",
+            std::string(R"({"pl\u0061n_id":"discarded",)") + plan.dump().substr(1),
+            owner_substitution.dump(),
+        };
+        for (const auto &bytes : rejected) {
+            CAPTURE(bytes);
+            const auto validation =
+                runtime::authority_contracts::validate_resolved_execution_plan_json(bytes);
+            const auto manifest =
+                runtime::authority_contracts::resolved_manifest_from_execution_plan_json(bytes);
+            REQUIRE_FALSE(validation.valid);
+            REQUIRE_FALSE(manifest);
+            CHECK(manifest.error().code == validation.code);
+            CHECK(manifest.error().detail == validation.detail);
+        }
     }
 
     TEST_CASE("production direct execution authority rejects fully resealed owner substitutions") {

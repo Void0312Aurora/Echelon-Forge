@@ -34,6 +34,12 @@ engine 或 provider publisher。authority 直接消费这些只读合同。它�
 Authority 生产准入与显式测试 qualification 分离，Python 语义 owner 是
 [authority.py](../../../python/runtime_contracts/authority.py)；qualification 适配不能作为生产准入。
 
+原生 closed-plan 消费者需要同时准入并取得 resolved manifest 时，使用
+`resolved_manifest_from_execution_plan_json`。该入口完整执行一次现有验证，再返回
+kernel `Result<std::string>`；失败时保留相同 code/detail，全部检查成功后才提取结果。
+这里没有验证缓存或未经检查的提取路径；仅需验证的调用者仍可单独验证。
+直接原生 Runtime v1 manifest 准入保持独立。
+
 ## 允许
 
 - `WorldEntityRef` 这类轻量引用。

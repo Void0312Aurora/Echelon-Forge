@@ -63,6 +63,14 @@ Production Authority validation is separate from explicit test qualification.
 Its Python semantic owner is [authority.py](../../../python/runtime_contracts/authority.py);
 qualification adaptations cannot be called by production admission.
 
+Native closed-plan consumers use `resolved_manifest_from_execution_plan_json`
+when they need both admission and the resolved manifest. It performs the complete
+validator once and returns a kernel `Result<std::string>` with the same failure
+code/detail, extracting only after every check succeeds. It introduces no
+validation cache or unchecked extraction path; standalone validation remains
+available to callers that do not need the manifest. Direct native Runtime v1
+manifest admission remains separate.
+
 ## Allowed
 
 - Lightweight references such as `WorldEntityRef`.

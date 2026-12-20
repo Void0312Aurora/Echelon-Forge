@@ -67,15 +67,9 @@ SimulationKernel::SimulationKernel(
     std::vector<std::shared_ptr<runtime::composition::RuntimeFactory>>
         additional_provider_factories) {
     require_fixed_builtin_physics_environment();
-    if (runtime::authority_contracts::validate_resolved_execution_plan_json(resolved_manifest_json)
-            .valid) {
-        const auto manifest =
-            runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
-                resolved_manifest_json);
-        if (!manifest) {
-            throw std::runtime_error("resolved execution plan admission failed");
-        }
-        resolved_manifest_json = *manifest;
+    if (auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
+            resolved_manifest_json)) {
+        resolved_manifest_json = std::move(manifest).value();
     }
     const auto admission =
         runtime::providers::admit_simulation_composition_profile(resolved_manifest_json);

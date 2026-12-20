@@ -218,15 +218,12 @@ WorldBatchRuntime::WorldBatchRuntime(size_t world_count)
 
 WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json)
     : resolved_execution_plan_json_(std::move(resolved_execution_plan_json)) {
-    const auto validation = runtime::authority_contracts::validate_resolved_execution_plan_json(
-        resolved_execution_plan_json_);
-    if (!validation.valid) {
-        throw std::invalid_argument(validation.code + ":" + validation.detail);
-    }
     const auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
         resolved_execution_plan_json_);
-    if (!manifest ||
-        !runtime::engine::admit_builtin_execution_profile(*manifest, &execution_profile_)) {
+    if (!manifest) {
+        throw std::invalid_argument(manifest.error().code + ":" + manifest.error().detail);
+    }
+    if (!runtime::engine::admit_builtin_execution_profile(manifest.value(), &execution_profile_)) {
         throw std::invalid_argument(
             "closed plan does not select an exact native owner composition");
     }
