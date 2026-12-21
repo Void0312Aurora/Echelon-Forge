@@ -245,6 +245,8 @@ class SimulationKernel {
                                                                       int stance_code);
     void set_maritime_state(double sea_state, double wave_heading_deg = 0.0,
                             double wave_period_s = 8.0);
+    void set_maritime_thermocline(double sonic_layer_depth_m, double thermocline_loss_db = 0.0);
+    void clear_maritime_thermocline();
     void clear_maritime_state();
     IEnvironmentModel::MaritimeState get_maritime_state() const;
     // Geodetic anchor of the local frame (Geodetic Frame P3-B). Throws

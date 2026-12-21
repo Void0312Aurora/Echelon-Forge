@@ -203,7 +203,8 @@ void register_ground_combat_reflection(flecs::world &ecs) {
     ecs.component<GroundInfantryCapability>()
         .member<GroundInfantryPostureGeometry>("stand")
         .member<GroundInfantryPostureGeometry>("crouch")
-        .member<GroundInfantryPostureGeometry>("prone");
+        .member<GroundInfantryPostureGeometry>("prone")
+        .member<double>("max_speed_mps");
     ecs.component<GroundWeapon>()
         .member<std::int32_t>("weapon_type", 1, offsetof(GroundWeapon, weapon_type))
         .member<int>("ammunition")
@@ -424,7 +425,8 @@ void register_remaining_scalar_reflection(flecs::world &ecs) {
         .member<double>("thrust_sigma_exponent")
         .member<double>("thrust_theta_exponent")
         .member<double>("tsfc_mil_kg_per_nh")
-        .member<double>("tsfc_ab_kg_per_nh");
+        .member<double>("tsfc_ab_kg_per_nh")
+        .member<double>("tau_thrust_lag_s");
     ecs.component<ControlLawState>()
         .member<double>("stick_roll_filt")
         .member<double>("stick_pitch_filt")
