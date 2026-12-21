@@ -10,6 +10,7 @@
 #include "components/systems/sensor.h"
 #include "components/systems/track_management.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
+#include "core/engine/legacy_snapshot_migrator.h"
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
@@ -210,7 +211,7 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(runtime::contracts::serialize_native_scenario_settings(target) == settings);
     }
 
-    TEST_CASE("Missile v5 preserves nondefault guidance estimator tracker and diagnostic state") {
+    TEST_CASE("Missile v6 preserves nondefault guidance estimator tracker and diagnostic state") {
         SimulationKernel source;
         SimulationKernel target;
         source.reset(71);
@@ -219,7 +220,7 @@ TEST_SUITE("native_world_state_codec") {
         auto before =
             nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
         const auto &payload = missile_payload(before);
-        CHECK(payload.at("schema") == "missile-runtime.v5");
+        CHECK(payload.at("schema") == "missile-runtime.v6");
         for (const char *field : missile_v5_fields)
             CHECK(payload.contains(field));
         CHECK(payload.at("pn_los_rate_source") == 1);
@@ -278,26 +279,46 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(runtime::contracts::serialize_native_world_state(target) == encoded);
     }
 
-    TEST_CASE("historical Missile v3 and v4 import with explicit guidance defaults") {
+    TEST_CASE("historical Missile v3, v4, and v5 import with explicit guidance and ref defaults") {
         SimulationKernel source;
         source.reset(71);
         install_missile(source, nondefault_missile());
         auto current =
             nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
-        for (const int version : {3, 4}) {
+        auto flatten_v6_profiles_to_legacy = [](nlohmann::json &payload) {
+            auto wh_flat = payload.at("warhead_profile").at("payload");
+            for (const char *extra :
+                 {"fragment_angular_distribution", "fragment_polar_concentration",
+                  "fragment_isotropic_fraction", "fragment_azimuthal_modulation",
+                  "fragment_azimuthal_lobes", "fragment_azimuthal_phase_deg",
+                  "continuous_rod_spatial_model", "continuous_rod_band_half_angle_deg",
+                  "continuous_rod_azimuthal_samples", "continuous_rod_polar_samples",
+                  "continuous_rod_azimuthal_phase_deg", "projection_curve_floor_effect_scale",
+                  "projection_near_field_floor_enabled"}) {
+                wh_flat.erase(extra);
+            }
+            payload["warhead_profile"] = std::move(wh_flat);
+            payload["fuze_profile"] = payload.at("fuze_profile").at("payload");
+        };
+        for (const int version : {3, 4, 5}) {
             CAPTURE(version);
             auto legacy = current;
             auto &payload = missile_payload(legacy);
             payload["schema"] = "missile-runtime.v" + std::to_string(version);
-            for (const char *field : missile_v5_fields)
-                REQUIRE(payload.erase(field) == 1);
+            flatten_v6_profiles_to_legacy(payload);
+            if (version < 5) {
+                for (const char *field : missile_v5_fields)
+                    REQUIRE(payload.erase(field) == 1);
+            }
             if (version == 3) {
                 payload.erase("seeker_decoy_rejection");
                 payload.erase("seeker_resolution_cell_m");
                 payload.erase("evaluated_decoy_serials");
             }
             // Historical counts are frozen independently of the new encoder.
-            CHECK(payload.size() == (version == 3 ? 136 : 139));
+            const std::size_t expected_legacy_size =
+                version == 3 ? 136 : (version == 4 ? 139 : missile_payload(current).size());
+            CHECK(payload.size() == expected_legacy_size);
             SimulationKernel target;
             target.reset(72);
             REQUIRE(
@@ -313,8 +334,10 @@ TEST_SUITE("native_world_state_codec") {
             auto default_world =
                 nlohmann::json::parse(runtime::contracts::serialize_native_world_state(defaults));
             const auto &default_payload = missile_payload(default_world);
-            for (const char *field : missile_v5_fields) {
-                expected_missile[field] = default_payload.at(field);
+            if (version < 5) {
+                for (const char *field : missile_v5_fields) {
+                    expected_missile[field] = default_payload.at(field);
+                }
             }
             if (version == 3) {
                 for (const char *field : {"seeker_decoy_rejection", "seeker_resolution_cell_m",
@@ -327,18 +350,24 @@ TEST_SUITE("native_world_state_codec") {
                 auto lease = target.acquire_world_lease();
                 const auto *restored = lease.world().lookup("CodecMissile").get<Missile>();
                 REQUIRE(restored != nullptr);
-                CHECK(restored->pn_los_rate_source == 0);
-                CHECK(restored->target_kinematics_estimator == 0);
-                CHECK(restored->capture_guidance_mode == 1);
-                CHECK(std::isnan(restored->target_tracker_alpha));
-                CHECK_FALSE(restored->world_cva_target_tracker.position_valid);
-                CHECK(restored->world_cva_target_tracker.measurement_history_count == 0);
+                if (version < 5) {
+                    CHECK(restored->pn_los_rate_source == 0);
+                    CHECK(restored->target_kinematics_estimator == 0);
+                    CHECK(restored->capture_guidance_mode == 1);
+                    CHECK(std::isnan(restored->target_tracker_alpha));
+                    CHECK_FALSE(restored->world_cva_target_tracker.position_valid);
+                    CHECK(restored->world_cva_target_tracker.measurement_history_count == 0);
+                } else {
+                    CHECK(restored->pn_los_rate_source == 1);
+                    CHECK(restored->target_kinematics_estimator == 2);
+                    CHECK(restored->capture_guidance_mode == 0);
+                }
                 CHECK(restored->seeker_decoy_rejection == (version == 3 ? 1.0 : 0.625));
             }
         }
     }
 
-    TEST_CASE("malformed Missile v5 and mixed legacy shapes reject without world mutation") {
+    TEST_CASE("malformed Missile v6 and mixed legacy shapes reject without world mutation") {
         SimulationKernel source;
         SimulationKernel target;
         source.reset(71);
@@ -363,8 +392,20 @@ TEST_SUITE("native_world_state_codec") {
             p.erase("target_tracker_alpha");
             p["typo"] = bits(0.73);
         });
-        reject([](auto &p) { p["schema"] = 5; });
-        reject([](auto &p) { p["schema"] = "missile-runtime.v6"; });
+        reject([](auto &p) { p["schema"] = 6; });
+        reject([](auto &p) { p["schema"] = "missile-runtime.v7"; });
+        reject([](auto &p) { p["warhead_profile"] = p.at("warhead_profile").at("payload"); });
+        reject([](auto &p) { p["fuze_profile"] = p.at("fuze_profile").at("payload"); });
+        reject([](auto &p) {
+            p["warhead_profile"] = {{"schema", "catalog-ref.v1"},
+                                    {"unit_name", "Missing_Missile_Unit"},
+                                    {"content_sha256", std::string(64, 'a')}};
+        });
+        reject([](auto &p) {
+            p["fuze_profile"] = {{"schema", "catalog-ref.v1"},
+                                 {"unit_name", "Missing_Missile_Unit"},
+                                 {"content_sha256", "not-a-sha256"}};
+        });
         reject([](auto &p) { p["target_tracker_alpha"] = 0.73; });
         reject([](auto &p) { p["target_tracker_alpha"] = "not-f64-bits"; });
         reject([](auto &p) { p["target_measurement_fresh"] = 1; });
@@ -388,6 +429,7 @@ TEST_SUITE("native_world_state_codec") {
         });
         reject([](auto &p) { p["guidance_acceleration_diagnostics"]["pn"].push_back(bits(0.0)); });
         reject([](auto &p) { p["guidance_acceleration_diagnostics"].erase("postclamp"); });
+        reject([](auto &p) { p["schema"] = "missile-runtime.v5"; });
         for (const char *schema : {"missile-runtime.v3", "missile-runtime.v4"}) {
             reject([&](auto &p) { p["schema"] = schema; });
             reject([&](auto &p) {
@@ -950,6 +992,57 @@ TEST_SUITE("native_world_state_codec") {
         }
         CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
                              doctest::Contains("sender_entity_id"), std::runtime_error);
+    }
+
+    TEST_CASE("legacy_snapshot_migrator normalizes N-1 sensor reflection and opt-in rollback "
+              "pre-image preserves live world on rejected payloads") {
+        using json = nlohmann::json;
+        json legacy_doc = {{"results", json::array({{{"components",
+                                                      {{"Sensor",
+                                                        {{"enforce_radar_horizon", true},
+                                                         {"enable_ducting", false},
+                                                         {"sea_clutter_enabled", true},
+                                                         {"bearing_only", false}}}}}}})}};
+        REQUIRE(
+            runtime::contracts::legacy_snapshot_migrator::normalize_legacy_ecs_sensors(legacy_doc));
+        const auto &migrated_sensor = legacy_doc.at("results").at(0).at("components").at("Sensor");
+        CHECK_FALSE(migrated_sensor.contains("enforce_radar_horizon"));
+        CHECK(migrated_sensor.at("enable_ducting").get<bool>() == true);
+        CHECK(migrated_sensor.at("sea_clutter_enabled").get<bool>() == false);
+        CHECK(migrated_sensor.at("bearing_only").get<bool>() == true);
+
+        json mixed_rf_doc = {{"results", json::array({{{"components",
+                                                        {{"Sensor",
+                                                          {{"enforce_radar_horizon", true},
+                                                           {"enable_ducting", false},
+                                                           {"sea_clutter_enabled", true},
+                                                           {"bearing_only", false},
+                                                           {"rf_eirp_watts", 1000.0}}}}}}})}};
+        CHECK_FALSE(runtime::contracts::legacy_snapshot_migrator::normalize_legacy_ecs_sensors(
+            mixed_rf_doc));
+
+        // Default restore (no pre-image overhead) leaves the live world intact when validation
+        // fails.
+        SimulationKernel kernel;
+        kernel.reset(314);
+        const auto unit = kernel.spawn_unit(Side::Blue, "Aircraft", 100.0, 200.0, 1500.0, 45.0, 0.0,
+                                            0.0, 100.0, 100.0, 0.0);
+        REQUIRE(unit.is_valid());
+        const std::string baseline = runtime::contracts::serialize_native_world_state(kernel);
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(kernel, to_bytes("{invalid")));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(kernel)) ==
+              json::parse(baseline));
+
+        // Opt-in rollback pre-image path restores valid payloads and rejects malformed ones
+        // cleanly.
+        runtime::contracts::WorldRestoreOptions rollback_opts{};
+        rollback_opts.capture_rollback_preimage = true;
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(kernel, to_bytes("{invalid"),
+                                                                   rollback_opts));
+        CHECK(runtime::contracts::restore_native_world_state(kernel, to_bytes(baseline),
+                                                             rollback_opts));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(kernel)) ==
+              json::parse(baseline));
     }
 
 } // TEST_SUITE

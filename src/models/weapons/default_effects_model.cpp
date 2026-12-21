@@ -98,7 +98,7 @@ class DefaultEffectsModel : public IEffectsModel {
         }
 
         // --- 2. Geometric Damage Logic (New) ---
-        const HitboxConfig *hitboxes = target_entity.get<HitboxConfig>();
+        const HitboxConfig *hitboxes = resolve_hitbox_config(target_entity);
         SystemHealth *sys_health = target_entity.get_mut<SystemHealth>();
         PlatformDamageState *platform_damage = target_entity.get_mut<PlatformDamageState>();
         AircraftDamageState *aircraft_damage = domain_target.aircraft_damage;
@@ -120,11 +120,11 @@ class DefaultEffectsModel : public IEffectsModel {
             DefaultEffectsScratch scratch{missile.rng_state};
             const double severity = resolve_default_effects_base_severity(missile.damage);
             const WarheadEffectProfile warhead_effects =
-                structured_air_target ? make_warhead_effect_profile(missile.warhead_profile)
+                structured_air_target ? make_warhead_effect_profile(missile.warhead_profile())
                                       : WarheadEffectProfile{};
             const WarheadSpatialProjectionProfile warhead_projection =
                 structured_air_target
-                    ? make_warhead_spatial_projection_profile(missile.warhead_profile)
+                    ? make_warhead_spatial_projection_profile(missile.warhead_profile())
                     : WarheadSpatialProjectionProfile{};
             const double base_system_severity =
                 structured_air_target
@@ -165,6 +165,9 @@ class DefaultEffectsModel : public IEffectsModel {
                 scratch, *hitboxes, structured_air_target, missile, warhead_projection, local_imp,
                 missile_axis_body, warhead_orientation_frame, closure_mps, sys_health,
                 resolve_system_severity, apply_system_effect);
+            if (component_damage && !component_damage->subsystem_aggregates.valid) {
+                recompute_component_damage_aggregates(*component_damage);
+            }
             if (resolve_default_effects_domain_platform_consequences(
                     domain_target, scratch, target_entity, missile, hitboxes, local_imp,
                     closure_mps, severity, warhead_effects, platform_damage,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -244,8 +245,10 @@ struct UnitDefinition {
     // GroundInfantryCapability. Zero (unauthored) fails closed in consumers.
     GroundInfantryCapability ground_infantry_posture{};
     HitboxConfig damage_model;
+    std::shared_ptr<const HitboxConfig> shared_damage_model;
     bool has_aircraft_vulnerability = false;
     AircraftVulnerabilityProfile aircraft_vulnerability;
+    std::shared_ptr<const AircraftVulnerabilityProfile> shared_aircraft_vulnerability;
 
     // Legacy Inline Components (Backwards Compat)
     Health health;

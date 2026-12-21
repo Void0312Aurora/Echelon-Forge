@@ -48,7 +48,7 @@ inline std::string damage_lower_ascii(std::string value) {
 }
 
 inline std::string damage_resolved_fuze_type(const Missile &missile) {
-    const std::string raw = damage_lower_ascii(fuze_profile_type(missile.fuze_profile));
+    const std::string raw = damage_lower_ascii(fuze_profile_type(missile.fuze_profile()));
     if (raw == "contact" || raw == "impact") {
         return "contact";
     }
@@ -157,7 +157,7 @@ inline double damage_fuze_detection_threshold(const std::string &fuze_type) {
 
 inline double damage_mechanism_coverage_score(const Missile &missile, double range_score) {
     const double clamped_range = std::clamp(range_score, 0.0, 1.0);
-    const std::string family = damage_lower_ascii(warhead_effect_family(missile.warhead_profile));
+    const std::string family = damage_lower_ascii(warhead_effect_family(missile.warhead_profile()));
 
     // hit_to_kill: primary kill mechanism is direct structural penetration.
     // A proximity burst without direct hitbox intersection provides negligible
@@ -216,11 +216,11 @@ damage_fuze_surrogate_evidence(const Missile &missile, const std::string &fuze_t
     evidence.target_detected =
         evidence.target_detection_confidence >= evidence.target_detection_threshold;
     if (online_sensor_trigger) {
-        evidence.detonation_point_source = missile.fuze_profile.delay_s > 0.0
+        evidence.detonation_point_source = missile.fuze_profile().delay_s > 0.0
                                                ? "online_sensor_delay_solution"
                                                : "online_sensor_current_point";
     } else {
-        evidence.detonation_point_source = missile.fuze_profile.delay_s > 0.0
+        evidence.detonation_point_source = missile.fuze_profile().delay_s > 0.0
                                                ? "sensor_window_delay_solution"
                                                : "nearest_point_fallback";
     }
@@ -251,11 +251,11 @@ inline std::string damage_fuze_trigger_type(const Missile &missile) {
 }
 
 inline bool damage_fuze_uses_online_sensor_trigger(const Missile &missile) {
-    return damage_lower_ascii(missile.fuze_profile.trigger_logic) == "online_sensor";
+    return damage_lower_ascii(missile.fuze_profile().trigger_logic) == "online_sensor";
 }
 
 inline double damage_contact_fuze_surface_tolerance_m(const Missile &missile) {
-    const double authored_trigger = missile.fuze_profile.trigger_radius_m;
+    const double authored_trigger = missile.fuze_profile().trigger_radius_m;
     if (std::isfinite(authored_trigger) && authored_trigger > 0.0 && authored_trigger <= 2.0) {
         return authored_trigger;
     }
@@ -266,7 +266,7 @@ inline double damage_soft_proximity_trigger_radius_m(const Missile &missile,
                                                      double trigger_radius_m) {
     const double reliable_radius_m = std::max(1.0e-6, trigger_radius_m);
     double soft_radius_m = reliable_radius_m;
-    const WarheadProfile &warhead = missile.warhead_profile;
+    const WarheadProfile &warhead = missile.warhead_profile();
     if (std::isfinite(warhead.projection_max_radius_m) && warhead.projection_max_radius_m > 0.0) {
         soft_radius_m = std::max(soft_radius_m, warhead.projection_max_radius_m);
     }
@@ -1030,7 +1030,7 @@ inline void damage_record_fuze_evaluation_event(
     event.header.fidelity_mode = "runtime";
     event.header.evidence_level = "observed_runtime";
     event.header.confidence = 1.0;
-    event.fuze_type = fuze_profile_type(missile.fuze_profile);
+    event.fuze_type = fuze_profile_type(missile.fuze_profile());
     event.armed = armed;
     event.triggered = triggered;
     event.failure_reason = triggered ? "" : reason;
@@ -1084,7 +1084,7 @@ inline void damage_record_fuze_no_detonation_event(
         missile, target_transform, missile_transform, contact_fuze, timed_fuze);
     const auto event_local = damage_world_point_to_local_body(target_transform, event_world[0],
                                                               event_world[1], event_world[2]);
-    const double fuze_reliability = std::clamp(missile.fuze_profile.reliability, 0.0, 1.0);
+    const double fuze_reliability = std::clamp(missile.fuze_profile().reliability, 0.0, 1.0);
 
     EngagementEffectsDamageEventRecord event_record{};
     event_record.munition_entity_id = static_cast<std::uint64_t>(munition_entity.id());
@@ -1110,19 +1110,19 @@ inline void damage_record_fuze_no_detonation_event(
     effects.missile_axis_up = missile_axis[2];
     effects.quality = quality;
     effects.confidence = confidence;
-    effects.effect_family = warhead_effect_family(missile.warhead_profile);
+    effects.effect_family = warhead_effect_family(missile.warhead_profile());
     effects.warhead_mass_kg =
-        std::isfinite(missile.warhead_profile.mass_kg) ? missile.warhead_profile.mass_kg : 0.0;
-    effects.warhead_lethal_radius_m = std::isfinite(missile.warhead_profile.lethal_radius_m)
-                                          ? missile.warhead_profile.lethal_radius_m
+        std::isfinite(missile.warhead_profile().mass_kg) ? missile.warhead_profile().mass_kg : 0.0;
+    effects.warhead_lethal_radius_m = std::isfinite(missile.warhead_profile().lethal_radius_m)
+                                          ? missile.warhead_profile().lethal_radius_m
                                           : missile.fuse_distance;
-    effects.warhead_profile_synthetic = missile.warhead_profile.synthetic;
-    effects.damage_scalar_synthetic = missile.warhead_profile.damage_scalar_synthetic;
-    effects.fuze_type = fuze_profile_type(missile.fuze_profile);
+    effects.warhead_profile_synthetic = missile.warhead_profile().synthetic;
+    effects.damage_scalar_synthetic = missile.warhead_profile().damage_scalar_synthetic;
+    effects.fuze_type = fuze_profile_type(missile.fuze_profile());
     effects.fuze_trigger_radius_m = trigger_radius_m;
-    effects.fuze_delay_s = std::max(0.0, missile.fuze_profile.delay_s);
+    effects.fuze_delay_s = std::max(0.0, missile.fuze_profile().delay_s);
     effects.fuze_reliability = fuze_reliability;
-    effects.fuze_profile_synthetic = missile.fuze_profile.synthetic;
+    effects.fuze_profile_synthetic = missile.fuze_profile().synthetic;
     effects.fuze_signature_source = fuze_signature.source;
     effects.fuze_target_signature = fuze_signature.target_signature;
     effects.fuze_signature_scale = fuze_signature.signature_scale;
@@ -1198,11 +1198,11 @@ void register_damage_system_common(flecs::world &ecs) {
                     }
 
                     const double trigger_radius_m =
-                        std::isfinite(m[i].fuze_profile.trigger_radius_m)
-                            ? m[i].fuze_profile.trigger_radius_m
+                        std::isfinite(m[i].fuze_profile().trigger_radius_m)
+                            ? m[i].fuze_profile().trigger_radius_m
                             : m[i].fuse_distance;
                     const double fuze_reliability =
-                        std::clamp(m[i].fuze_profile.reliability, 0.0, 1.0);
+                        std::clamp(m[i].fuze_profile().reliability, 0.0, 1.0);
                     const auto detonation_world =
                         online_sensor_trigger
                             ? damage_online_sensor_detonation_world_point(m[i], event_target, p[i])
@@ -1281,22 +1281,22 @@ void register_damage_system_common(flecs::world &ecs) {
                         effects.missile_axis_up = m[i].fuze_missile_axis_up;
                         effects.quality = m[i].fuze_quality;
                         effects.confidence = m[i].fuze_hit_probability;
-                        effects.effect_family = warhead_effect_family(effective.warhead_profile);
-                        effects.warhead_mass_kg = std::isfinite(effective.warhead_profile.mass_kg)
-                                                      ? effective.warhead_profile.mass_kg
+                        effects.effect_family = warhead_effect_family(effective.warhead_profile());
+                        effects.warhead_mass_kg = std::isfinite(effective.warhead_profile().mass_kg)
+                                                      ? effective.warhead_profile().mass_kg
                                                       : 0.0;
                         effects.warhead_lethal_radius_m =
-                            std::isfinite(effective.warhead_profile.lethal_radius_m)
-                                ? effective.warhead_profile.lethal_radius_m
+                            std::isfinite(effective.warhead_profile().lethal_radius_m)
+                                ? effective.warhead_profile().lethal_radius_m
                                 : effective.fuse_distance;
-                        effects.warhead_profile_synthetic = effective.warhead_profile.synthetic;
+                        effects.warhead_profile_synthetic = effective.warhead_profile().synthetic;
                         effects.damage_scalar_synthetic =
-                            effective.warhead_profile.damage_scalar_synthetic;
-                        effects.fuze_type = fuze_profile_type(effective.fuze_profile);
+                            effective.warhead_profile().damage_scalar_synthetic;
+                        effects.fuze_type = fuze_profile_type(effective.fuze_profile());
                         effects.fuze_trigger_radius_m = trigger_radius_m;
-                        effects.fuze_delay_s = std::max(0.0, effective.fuze_profile.delay_s);
+                        effects.fuze_delay_s = std::max(0.0, effective.fuze_profile().delay_s);
                         effects.fuze_reliability = fuze_reliability;
-                        effects.fuze_profile_synthetic = effective.fuze_profile.synthetic;
+                        effects.fuze_profile_synthetic = effective.fuze_profile().synthetic;
                         effects.fuze_signature_source = m[i].fuze_signature_source;
                         effects.fuze_target_signature = m[i].fuze_target_signature;
                         effects.fuze_signature_scale = m[i].fuze_signature_scale;
@@ -1351,7 +1351,7 @@ void register_damage_system_common(flecs::world &ecs) {
                     Transform trigger_target = *t_pos;
                     double trigger_time = current_time;
                     DamageContactFuzeEvidence contact_evidence{};
-                    const double delay_s = std::max(0.0, m[i].fuze_profile.delay_s);
+                    const double delay_s = std::max(0.0, m[i].fuze_profile().delay_s);
                     if (timed_fuze) {
                         trigger_time = m[i].launch_time + delay_s;
                         if (current_time < trigger_time) {
@@ -1366,7 +1366,7 @@ void register_damage_system_common(flecs::world &ecs) {
                                                              trigger_time, current_time);
                     } else {
                         const auto sweep = damage_contact_fuze_sweep(
-                            m[i], *t_pos, p[i], target_entity.get<HitboxConfig>(), current_time,
+                            m[i], *t_pos, p[i], resolve_hitbox_config(target_entity), current_time,
                             static_cast<double>(it.delta_time()), missile_velocity,
                             target_velocity);
                         if (!sweep.hit) {
@@ -1392,9 +1392,10 @@ void register_damage_system_common(flecs::world &ecs) {
                         std::max(damage_closure_mps(trigger_missile, trigger_target,
                                                     missile_velocity, target_velocity),
                                  std::max(0.0, m[i].filtered_closing_speed_mps));
-                    const double reliability = std::clamp(m[i].fuze_profile.reliability, 0.0, 1.0);
-                    const double radius = std::isfinite(m[i].fuze_profile.trigger_radius_m)
-                                              ? m[i].fuze_profile.trigger_radius_m
+                    const double reliability =
+                        std::clamp(m[i].fuze_profile().reliability, 0.0, 1.0);
+                    const double radius = std::isfinite(m[i].fuze_profile().trigger_radius_m)
+                                              ? m[i].fuze_profile().trigger_radius_m
                                               : m[i].fuse_distance;
                     const double quality =
                         contact_fuze
@@ -1519,13 +1520,14 @@ void register_damage_system_common(flecs::world &ecs) {
                     continue;
                 }
 
-                const HitboxConfig *target_hitboxes = target_entity.get<HitboxConfig>();
+                const HitboxConfig *target_hitboxes = resolve_hitbox_config(target_entity);
                 double min_dist = m[i].proximity_min_dist_m;
-                const double trigger_radius_m = std::isfinite(m[i].fuze_profile.trigger_radius_m)
-                                                    ? m[i].fuze_profile.trigger_radius_m
+                const double trigger_radius_m = std::isfinite(m[i].fuze_profile().trigger_radius_m)
+                                                    ? m[i].fuze_profile().trigger_radius_m
                                                     : m[i].fuse_distance;
                 const double reliable_trigger_radius_m = std::max(1.0e-6, trigger_radius_m);
-                const double fuze_reliability = std::clamp(m[i].fuze_profile.reliability, 0.0, 1.0);
+                const double fuze_reliability =
+                    std::clamp(m[i].fuze_profile().reliability, 0.0, 1.0);
                 double detonation_metric_m = min_dist;
                 double effective_trigger_radius_m = reliable_trigger_radius_m;
                 DamageContactFuzeEvidence contact_evidence{};
@@ -1596,7 +1598,7 @@ void register_damage_system_common(flecs::world &ecs) {
                         damage_record_fuze_evaluation_event(
                             it.entity(i), m[i], recorder_ref,
                             std::string(kLethalityReasonMissOutsideTriggerRadius), false, false,
-                            current_time, m[i].fuze_profile.delay_s, fuze_reliability, 1.0,
+                            current_time, m[i].fuze_profile().delay_s, fuze_reliability, 1.0,
                             trigger_radius_m, contact_fuze, contact_evidence, false,
                             fuze_surrogate);
                         it.entity(i).destruct();
@@ -1615,7 +1617,7 @@ void register_damage_system_common(flecs::world &ecs) {
                     damage_record_fuze_evaluation_event(
                         it.entity(i), m[i], recorder_ref,
                         std::string(kLethalityReasonFuzeNoTerminalTrack), false, false,
-                        current_time, m[i].fuze_profile.delay_s, fuze_reliability, 1.0,
+                        current_time, m[i].fuze_profile().delay_s, fuze_reliability, 1.0,
                         trigger_radius_m, contact_fuze, contact_evidence, false, fuze_surrogate);
                     damage_record_fuze_no_detonation_event(
                         it.entity(i), m[i], *t_pos, p[i], recorder_ref, trigger_type,
@@ -1640,7 +1642,7 @@ void register_damage_system_common(flecs::world &ecs) {
                         m[i].proximity_min_time_s, min_dist, event_closure_mps);
                     damage_record_fuze_evaluation_event(
                         it.entity(i), m[i], recorder_ref, detection_reason, false, false,
-                        current_time, m[i].fuze_profile.delay_s, fuze_reliability, 1.0,
+                        current_time, m[i].fuze_profile().delay_s, fuze_reliability, 1.0,
                         trigger_radius_m, contact_fuze, contact_evidence, false, fuze_surrogate);
                     damage_record_fuze_no_detonation_event(
                         it.entity(i), m[i], *t_pos, p[i], recorder_ref, trigger_type,
@@ -1662,7 +1664,7 @@ void register_damage_system_common(flecs::world &ecs) {
                     damage_record_fuze_evaluation_event(
                         it.entity(i), m[i], recorder_ref,
                         std::string(kLethalityReasonFuzeNoDetonation), true, false, current_time,
-                        m[i].fuze_profile.delay_s, detonation_probability, fuze_sample,
+                        m[i].fuze_profile().delay_s, detonation_probability, fuze_sample,
                         trigger_radius_m, contact_fuze, contact_evidence,
                         contact_fuze && contact_evidence.inside_hitbox, fuze_surrogate);
                     damage_record_fuze_no_detonation_event(
@@ -1675,7 +1677,7 @@ void register_damage_system_common(flecs::world &ecs) {
                     continue;
                 }
 
-                const double fuze_delay_s = std::max(0.0, m[i].fuze_profile.delay_s);
+                const double fuze_delay_s = std::max(0.0, m[i].fuze_profile().delay_s);
                 damage_record_nearest_approach_event(
                     it.entity(i), m[i], recorder_ref, std::string(kLethalityReasonFuzeArmed),
                     current_time, m[i].proximity_min_time_s, min_dist, event_closure_mps);

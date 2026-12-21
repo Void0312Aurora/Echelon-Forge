@@ -860,9 +860,21 @@ ComponentDamageSample apply_component_damage_state(const DamageComponent &compon
 
     component_damage->redundancy_group_availability[group_key] = sample.group_availability;
     component_damage->redundancy_group_failed_count[group_key] = sample.group_failed_count;
+    if (!component_damage->has_fire_suppression_components &&
+        (damage_dependency_system_is_fire_suppression(component.system) ||
+         damage_dependency_system_is_fire_suppression(component_key) ||
+         damage_dependency_system_is_fire_suppression(group_key))) {
+        component_damage->has_fire_suppression_components = true;
+    }
+    component_damage->invalidate_aggregates();
     if (sys_health && !component.system.empty()) {
-        sys_health->systems[component.system] =
-            std::min(sys_health->systems[component.system], sample.group_availability);
+        const SubsystemSlot slot = subsystem_slot_from_name(component.system);
+        if (slot != SubsystemSlot::Count) {
+            (void)sys_health->lower_slot_health(slot, sample.group_availability);
+        } else {
+            (void)sys_health->lower_dynamic_system_health(component.system,
+                                                          sample.group_availability);
+        }
     }
     return sample;
 }
