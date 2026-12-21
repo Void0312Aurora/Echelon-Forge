@@ -42,6 +42,8 @@ SCENARIO_LOADER_RUNTIME_REQUIRED_METHODS: frozenset[str] = frozenset(
         "get_agent_observation",
         "get_instrument_state",
         "get_time_step",
+        "domain_profile",
+        "pipeline_phase_policy",
         "is_unit_active",
         "get_unit_position",
         "set_command",
@@ -83,6 +85,10 @@ class ScenarioLoaderRuntime(Protocol):
     def get_instrument_state(self, entity_id: int) -> Any: ...
 
     def get_time_step(self) -> float: ...
+
+    def domain_profile(self) -> str: ...
+
+    def pipeline_phase_policy(self) -> str: ...
 
     def is_unit_active(self, entity_id: int) -> bool: ...
 

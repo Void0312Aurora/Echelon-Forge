@@ -92,6 +92,12 @@ struct ExactStepStageContractDescriptor {
     std::string exact_dependency_notes;
 };
 
+struct SimulationKernelCompositionOptions {
+    runtime::systems::ContributionDomain domain_mask = runtime::systems::ContributionDomain::All;
+    runtime::systems::PipelinePhasePolicy phase_policy =
+        runtime::systems::PipelinePhasePolicy::SemanticCausalPhases;
+};
+
 class SimulationKernel {
   public:
     static constexpr double kDefaultTimeStepS = 1.0 / 60.0;
@@ -160,10 +166,14 @@ class SimulationKernel {
     };
 
     SimulationKernel();
+    explicit SimulationKernel(SimulationKernelCompositionOptions options);
     explicit SimulationKernel(std::string resolved_manifest_json);
     SimulationKernel(std::string resolved_manifest_json,
+                     SimulationKernelCompositionOptions options);
+    SimulationKernel(std::string resolved_manifest_json,
                      std::vector<std::shared_ptr<runtime::composition::RuntimeFactory>>
-                         additional_provider_factories);
+                         additional_provider_factories,
+                     SimulationKernelCompositionOptions options = {});
     ~SimulationKernel();
     SimulationKernel(const SimulationKernel &) = delete;
     SimulationKernel &operator=(const SimulationKernel &) = delete;
@@ -209,6 +219,12 @@ class SimulationKernel {
     [[nodiscard]] std::uint64_t world_composition_generation() const noexcept;
     [[nodiscard]] std::array<std::uint64_t, 5> composition_scope_generations() const noexcept;
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
+    [[nodiscard]] runtime::systems::ContributionDomain domain_mask() const noexcept {
+        return domain_mask_;
+    }
+    [[nodiscard]] runtime::systems::PipelinePhasePolicy pipeline_phase_policy() const noexcept {
+        return phase_policy_;
+    }
 
     // Retrieve an explicitly admitted provider/service pair. The returned
     // handle is non-owning and generation checked; it is not a lease pinning the
@@ -429,6 +445,9 @@ class SimulationKernel {
     flecs::world ecs;
     runtime::systems::BuiltinExecutionProfile execution_profile_ =
         runtime::systems::BuiltinExecutionProfile::DefaultCompatibility;
+    runtime::systems::ContributionDomain domain_mask_ = runtime::systems::ContributionDomain::All;
+    runtime::systems::PipelinePhasePolicy phase_policy_ =
+        runtime::systems::PipelinePhasePolicy::SemanticCausalPhases;
     std::vector<std::pair<std::string, std::string>> installed_system_nodes_;
     double time_step = kDefaultTimeStepS;
 

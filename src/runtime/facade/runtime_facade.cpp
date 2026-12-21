@@ -85,6 +85,31 @@ RuntimeFacade::RuntimeFacade(std::size_t world_count, std::string resolved_execu
     runtime_ = std::move(materialized.backend);
 }
 
+RuntimeFacade::RuntimeFacade(std::size_t world_count, std::string resolved_execution_plan_json,
+                             std::string domain_profile, std::string pipeline_phase_policy)
+    : identity_(std::make_shared<RuntimeFacadeIdentity>()) {
+    const std::string effective_plan_json =
+        resolved_execution_plan_json.empty()
+            ? std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)
+            : std::move(resolved_execution_plan_json);
+    if (!domain_profile.empty()) {
+        (void)runtime::systems::parse_contribution_domain_mask(domain_profile);
+    }
+    if (!pipeline_phase_policy.empty()) {
+        (void)runtime::systems::parse_pipeline_phase_policy(pipeline_phase_policy);
+    }
+    identity_->admitted_composition = admit_composition_identity(effective_plan_json);
+    runtime::backend_provider::WorldBatchBackendProviderMaterialization materialized =
+        runtime::backend_provider::materialize_default_world_batch_backend(
+            world_count, effective_plan_json, domain_profile, pipeline_phase_policy);
+    if (!materialized) {
+        throw std::runtime_error(materialized.error.code + "@" + materialized.error.subject + ": " +
+                                 materialized.error.detail);
+    }
+    identity_->backend_identity = std::move(materialized.identity);
+    runtime_ = std::move(materialized.backend);
+}
+
 RuntimeFacade::RuntimeFacade(const RuntimeBatchConfig &config) : RuntimeFacade(config.world_count) {
     configure_batch(config);
 }

@@ -93,12 +93,18 @@ ClonedKernel clone_kernel(SimulationKernel &source, std::uint64_t step) {
         runtime::contracts::serialize_native_clock_state(source, step, step + 1);
     const std::string settings = runtime::contracts::serialize_native_scenario_settings(source);
 
-    // WorldBatchRuntime uses the generated default plan for maintained CPU
-    // worlds. The state owner restores the complete reflected ECS state, RNG,
-    // clock and scenario settings into this independent kernel before the
-    // child is exposed.
+    // Preserve the source kernel's admitted composition (domain mask and
+    // pipeline phase policy) on the generated default execution plan before
+    // restoring reflected ECS state, RNG, clock, and scenario settings.
+    // Non-default execution profiles (e.g. MechanismReferenceV1) fail closed
+    // in serialize_native_world_state(source) above.
+    const SimulationKernelCompositionOptions composition_options{
+        .domain_mask = source.domain_mask(),
+        .phase_policy = source.pipeline_phase_policy(),
+    };
     auto child = std::make_shared<SimulationKernel>(
-        std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson));
+        std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson),
+        composition_options);
     if (!runtime::contracts::restore_native_world_state(*child, bytes(world))) {
         throw std::runtime_error("native child branch could not restore world state");
     }
@@ -188,6 +194,21 @@ RuntimeFacadeNativeBranch::~RuntimeFacadeNativeBranch() = default;
 
 bool RuntimeFacadeNativeBranch::valid() const noexcept {
     return state_ != nullptr && state_->valid && state_->kernel != nullptr;
+}
+
+std::string RuntimeFacadeNativeBranch::domain_profile() const {
+    if (!valid()) {
+        return {};
+    }
+    return runtime::systems::contribution_domain_mask_name(state_->kernel->domain_mask());
+}
+
+std::string RuntimeFacadeNativeBranch::pipeline_phase_policy() const {
+    if (!valid()) {
+        return {};
+    }
+    return std::string(
+        runtime::systems::pipeline_phase_policy_name(state_->kernel->pipeline_phase_policy()));
 }
 
 SimulationKernel &runtime::facade::testing::RuntimeFacadeTestAccess::native_branch_kernel(

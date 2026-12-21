@@ -84,6 +84,29 @@ def test_scenario_loader_runtime_proxy_satisfies_runtime_checkable_protocol() ->
     assert not isinstance(object(), ScenarioLoaderRuntime)
 
 
+def test_scenario_loader_runtime_proxy_exposes_live_facade_composition_settings() -> None:
+    ensure_repo_imports()
+    ef_py = pytest.importorskip("ef_py")
+    from python.rl.runtime.world_batch.adapter import RuntimeFacadeAdapter
+    from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
+
+    default_adapter = RuntimeFacadeAdapter(1)
+    default_loader = default_adapter.make_scenario_loader(0)
+    assert isinstance(default_loader.sim, ScenarioLoaderRuntime)
+    assert not isinstance(default_loader.sim, ef_py.SimulationKernel)
+    assert default_loader.sim.domain_profile() == "all"
+    assert default_loader.sim.pipeline_phase_policy() == "semantic_causal_phases"
+
+    subset_adapter = RuntimeFacadeAdapter(
+        1,
+        domain_profile="core,ground",
+        pipeline_phase_policy="legacy",
+    )
+    subset_loader = subset_adapter.make_scenario_loader(0)
+    assert subset_loader.sim.domain_profile() == "core,ground"
+    assert subset_loader.sim.pipeline_phase_policy() == "legacy_registration_order"
+
+
 def test_scenario_loader_runtime_proxy_deliberately_omits_optional_methods() -> None:
     ensure_repo_imports()
     from python.rl.runtime.world_batch.adapter import _ScenarioLoaderRuntimeProxy

@@ -192,6 +192,12 @@ class _ScenarioLoaderRuntimeProxy:
     def get_time_step(self) -> float:
         return self._adapter.get_time_step(self._world_index)
 
+    def domain_profile(self) -> str:
+        return self._adapter.domain_profile()
+
+    def pipeline_phase_policy(self) -> str:
+        return self._adapter.pipeline_phase_policy()
+
     def apply_world_layout(self, layout: Any) -> AppliedScenarioWorld:
         return self._adapter.apply_world_layout(self._world_index, layout)
 
@@ -351,11 +357,20 @@ class RuntimeFacadeAdapter:
         world_count: int,
         *,
         use_typed_observation_view: bool = False,
+        domain_profile: str | None = None,
+        pipeline_phase_policy: str | None = None,
     ):
         self._world_count = int(world_count)
         if not hasattr(ef_py, "RuntimeFacade"):
             raise RuntimeError("RuntimeFacadeAdapter requires ef_py.RuntimeFacade bindings")
-        self.facade = ef_py.RuntimeFacade(self._world_count)
+        if domain_profile is None and pipeline_phase_policy is None:
+            self.facade = ef_py.RuntimeFacade(self._world_count)
+        else:
+            self.facade = ef_py.RuntimeFacade(
+                self._world_count,
+                domain_profile=domain_profile,
+                pipeline_phase_policy=pipeline_phase_policy,
+            )
         self._capabilities_facade_id: int | None = None
         self._capabilities: RuntimeFacadeAdapterCapabilities | None = None
         self._last_window_evidence: RuntimeWindowEvidence | None = None
@@ -738,6 +753,18 @@ class RuntimeFacadeAdapter:
         if int(world_index) in self._world_time_steps:
             return float(self._world_time_steps[int(world_index)])
         return float(self.facade.world_time_step(int(world_index)))
+
+    def domain_profile(self) -> str:
+        getter = getattr(self.facade, "domain_profile", None)
+        if not callable(getter):
+            raise RuntimeError("RuntimeFacade does not expose domain_profile()")
+        return str(getter())
+
+    def pipeline_phase_policy(self) -> str:
+        getter = getattr(self.facade, "pipeline_phase_policy", None)
+        if not callable(getter):
+            raise RuntimeError("RuntimeFacade does not expose pipeline_phase_policy()")
+        return str(getter())
 
     def get_world_layout(self, world_index: int) -> Any | None:
         applied_world = self._world_layouts.get(int(world_index))

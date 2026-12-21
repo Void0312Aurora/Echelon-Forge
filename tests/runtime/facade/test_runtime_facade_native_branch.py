@@ -163,3 +163,95 @@ def test_native_episode_seed_is_an_owner_fact_preserved_by_forks(seed: int) -> N
     nested = checkpoint.fork_native_branch("b" * 64, 1)
     assert nested is not None
     assert nested.snapshot_facts().episode_seed == seed
+
+
+@pytest.mark.parametrize(
+    ("domain_profile", "phase_policy", "expected_domain", "expected_policy", "is_subset"),
+    [
+        ("core,air,ew", "legacy", "core,air,ew", "legacy_registration_order", True),
+        ("core,ground", "semantic", "core,ground", "semantic_causal_phases", True),
+        ("all", "legacy", "all", "legacy_registration_order", False),
+    ],
+)
+def test_native_branch_preserves_admitted_composition_across_fork_checkpoint_and_nested_fork(
+    domain_profile: str,
+    phase_policy: str,
+    expected_domain: str,
+    expected_policy: str,
+    is_subset: bool,
+) -> None:
+    facade = ef_py.RuntimeFacade(
+        1,
+        domain_profile=domain_profile,
+        pipeline_phase_policy=phase_policy,
+    )
+    assert facade.domain_profile() == expected_domain
+    assert facade.pipeline_phase_policy() == expected_policy
+
+    evidence = facade.export_composition_evidence()
+    if is_subset:
+        assert not evidence.available
+        assert evidence.error_code == "composition_evidence.runtime_identity_mismatch"
+    else:
+        assert evidence.available
+
+    setup = ef_py.BatchWorldSetupRequest()
+    setup.seeds = [19]
+    setup.time_steps = [1.0 / 60.0]
+    spawn = ef_py.WorldSpawnRequest()
+    spawn.type_name = "Aircraft"
+    spawn.entity_name = "controlled_aircraft"
+    spawn.is_agent = True
+    spawn.z = 3000.0
+    spawn.vx = 150.0
+    setup.spawn_requests = [spawn]
+    entity_id = facade.apply_world_setup(setup).entity_ids[0]
+    for _ in range(3):
+        facade.step_batch()
+
+    child = facade.fork_native_branch(0, "a" * 64, 4)
+    assert child is not None
+    assert child.domain_profile() == expected_domain
+    assert child.pipeline_phase_policy() == expected_policy
+    assert _facts_tuple(child.snapshot_facts()) == _facts_tuple(facade.native_snapshot_facts())
+
+    checkpoint = child.checkpoint()
+    assert checkpoint is not None
+    assert checkpoint.domain_profile() == expected_domain
+    assert checkpoint.pipeline_phase_policy() == expected_policy
+    assert _facts_tuple(checkpoint.snapshot_facts()) == _facts_tuple(child.snapshot_facts())
+
+    nested = checkpoint.fork_native_branch("b" * 64, 3)
+    assert nested is not None
+    assert nested.domain_profile() == expected_domain
+    assert nested.pipeline_phase_policy() == expected_policy
+    assert _facts_tuple(nested.snapshot_facts()) == _facts_tuple(checkpoint.snapshot_facts())
+
+    for _ in range(3):
+        facade.step_batch()
+        assert child.step_pilot_actions([])
+        assert checkpoint.step_pilot_actions([])
+        assert nested.step_pilot_actions([])
+        parent_facts = _facts_tuple(facade.native_snapshot_facts())
+        assert _facts_tuple(child.snapshot_facts()) == parent_facts
+        assert _facts_tuple(checkpoint.snapshot_facts()) == parent_facts
+        assert _facts_tuple(nested.snapshot_facts()) == parent_facts
+
+    # Intervention on the child diverges only the child, leaving parent and
+    # checkpoint isolated while keeping composition unchanged.
+    ref = ef_py.WorldEntityRef()
+    ref.entity_id = entity_id
+    action = ef_py.PilotAction()
+    action.active = True
+    action.throttle = 0.0
+    assignment = ef_py.WorldPilotActionAssignment()
+    assignment.entity_id = entity_id
+    assignment.action = action
+    assert child.step_pilot_actions([assignment])
+    assert child.domain_profile() == expected_domain
+    assert child.pipeline_phase_policy() == expected_policy
+    child_obs = child.read_observation_packet([ref]).agent_observations
+    assert len(child_obs) == 1
+    assert child_obs[0].id == entity_id
+    assert _facts_tuple(child.snapshot_facts()) != _facts_tuple(checkpoint.snapshot_facts())
+    assert _facts_tuple(checkpoint.snapshot_facts()) == _facts_tuple(facade.native_snapshot_facts())

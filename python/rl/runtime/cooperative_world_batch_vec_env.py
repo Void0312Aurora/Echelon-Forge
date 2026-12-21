@@ -98,7 +98,10 @@ from python.rl.runtime.world_batch._shared_ops import (
 from python.rl.control.wrappers import MultiTimescaleActionController
 from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
 from python.tasking_contracts.common.bridge_views import resolve_loader_time_step
-from python.scenario.compiler import ScenarioCompiler
+from python.scenario.compiler import (
+    ScenarioCompiler,
+    extract_declared_scenario_composition_options,
+)
 from python.scenario.runtime import build_compiled_world_layout
 
 
@@ -213,7 +216,17 @@ class CooperativeWorldBatchVecEnv(VecEnv):
                 os.path.join(os.path.dirname(__file__), "..", "..", "..", "examples", "config", "database")
             )
         )
-        self._runtime_adapter = _RuntimeFacadeAdapter(self.world_count)
+        declared_domain, declared_phase = extract_declared_scenario_composition_options(
+            self._compiled_scenario.merged_scenario_data
+        )
+        if declared_domain is None and declared_phase is None:
+            self._runtime_adapter = _RuntimeFacadeAdapter(self.world_count)
+        else:
+            self._runtime_adapter = _RuntimeFacadeAdapter(
+                self.world_count,
+                domain_profile=declared_domain,
+                pipeline_phase_policy=declared_phase,
+            )
         self._worker_threads = None if worker_threads is None else max(0, int(worker_threads))
         if self._worker_threads is not None:
             self._runtime_adapter.set_worker_threads(int(self._worker_threads))

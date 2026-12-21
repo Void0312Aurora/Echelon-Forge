@@ -22,6 +22,8 @@ void bind_runtime_runtime(nb::module_ &m) {
 
     nb::class_<RuntimeFacadeNativeBranch>(m, "RuntimeFacadeNativeBranch")
         .def("valid", &RuntimeFacadeNativeBranch::valid)
+        .def("domain_profile", &RuntimeFacadeNativeBranch::domain_profile)
+        .def("pipeline_phase_policy", &RuntimeFacadeNativeBranch::pipeline_phase_policy)
         .def("snapshot_facts", &RuntimeFacadeNativeBranch::snapshot_facts)
         .def("step_pilot_actions", &RuntimeFacadeNativeBranch::step_pilot_actions,
              nb::arg("actions"))

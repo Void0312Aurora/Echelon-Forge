@@ -55,17 +55,27 @@ void require_fixed_builtin_physics_environment() {
 }
 } // namespace
 
-SimulationKernel::SimulationKernel()
+SimulationKernel::SimulationKernel() : SimulationKernel(SimulationKernelCompositionOptions{}) {}
+
+SimulationKernel::SimulationKernel(SimulationKernelCompositionOptions options)
     : SimulationKernel(
-          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)) {}
+          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson), options) {}
 
 SimulationKernel::SimulationKernel(std::string resolved_manifest_json)
-    : SimulationKernel(std::move(resolved_manifest_json), {}) {}
+    : SimulationKernel(std::move(resolved_manifest_json), {},
+                       SimulationKernelCompositionOptions{}) {}
+
+SimulationKernel::SimulationKernel(std::string resolved_manifest_json,
+                                   SimulationKernelCompositionOptions options)
+    : SimulationKernel(std::move(resolved_manifest_json), {}, options) {}
 
 SimulationKernel::SimulationKernel(
     std::string resolved_manifest_json,
     std::vector<std::shared_ptr<runtime::composition::RuntimeFactory>>
-        additional_provider_factories) {
+        additional_provider_factories,
+    SimulationKernelCompositionOptions options)
+    : domain_mask_(options.domain_mask | runtime::systems::ContributionDomain::Core),
+      phase_policy_(options.phase_policy) {
     require_fixed_builtin_physics_environment();
     if (auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
             resolved_manifest_json)) {
@@ -79,6 +89,11 @@ SimulationKernel::SimulationKernel(
                                  error.subject + ":" + error.detail);
     }
     execution_profile_ = admission.value();
+    if (execution_profile_ != runtime::systems::BuiltinExecutionProfile::DefaultCompatibility &&
+        domain_mask_ != runtime::systems::ContributionDomain::All) {
+        throw std::invalid_argument(
+            "domain-scoped composition is supported only for the DefaultCompatibility profile");
+    }
     register_components_and_systems();
     auto composition = runtime::providers::build_default_simulation_composition(
         *this, ecs, missile_tuning_, rng, resolved_manifest_json, additional_provider_factories);

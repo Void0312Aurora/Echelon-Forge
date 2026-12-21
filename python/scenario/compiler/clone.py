@@ -176,6 +176,9 @@ def _clone_runtime_context_scenario_data(merged_scenario_data: dict[str, Any]) -
         )
     if "meta" in merged_scenario_data:
         runtime_data["meta"] = _clone_scenario_value(merged_scenario_data.get("meta"))
+    for comp_key in ("domain_profile", "composition_domains", "pipeline_phase_policy", "composition"):
+        if comp_key in merged_scenario_data:
+            runtime_data[comp_key] = _clone_scenario_value(merged_scenario_data.get(comp_key))
     if "rewards" in merged_scenario_data:
         runtime_data["rewards"] = _clone_scenario_value(merged_scenario_data.get("rewards"))
     if "objectives" in merged_scenario_data:
