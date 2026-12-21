@@ -86,4 +86,4 @@ authority 和新安装包验证。增加通用设施不引入新的
 | 视觉观测 Facade 兼容层 | `src/runtime/compatibility/runtime_facade_visual_observation.*` | 维护中的 Facade packet / GPU 视觉渲染管线 | 所有仅 Facade 视觉消费者迁出兼容渲染后退场 |
 | 视觉绑定场景兼容类型 | `src/core/engine/world_batch_visual_binding_compatibility_*` | 基于候选 ID 的场景收集入口 | 移除已废弃的 `environment` 裸指针字段及裸世界逃生口 |
 | 任务/命令兼容壳转换 | `src/runtime/contracts/*_compatibility_shell_*`（`mission_command`、`task_order`、`leader_intent`、`pilot_report`） | 维护中的批量契约（`*_maintained_batch_contract`） | Python 与遗留绑定测试不再直接调用 shell 转换钩子后退场 |
-| 冻结默认兼容清单块 | `src/runtime/contracts/composition/default_compatibility_manifest.v1.generated.h` | 按域模块清单（`system_contribution_registry`，#392） | 仅保留供认证发布/Cordis 资格基线校验，不再为新开发域继续膨胀 |
+| 冻结默认兼容清单块 | `src/runtime/contracts/composition/default_compatibility_manifest.v1.generated.h` | 按域模块清单（`system_contribution_registry`，#392） | 仅保留供认证发布资格基线校验，不再为新开发域继续膨胀 |
