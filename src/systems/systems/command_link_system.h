@@ -7,24 +7,66 @@
 #include "components/command/legacy_command_bridge.h"
 #include "components/command/mission_command.h"
 #include "components/basic/common.h"
+#include "core/interfaces/environment_model.h"
+#include "systems/systems/comm_link_quality.h"
 
 namespace {
+inline bool command_link_delivery_admitted(flecs::world world, flecs::entity receiver,
+                                           const CommandLink &link, double current_time) {
+    if (!link.enable_terrain_los && !link.enable_jamming_sinr) {
+        return true;
+    }
+    const Transform *receiver_t = receiver.get<Transform>();
+    if (!receiver_t) {
+        return true;
+    }
+    Transform sender_t = *receiver_t;
+    if (link.sender_entity_id != 0) {
+        const flecs::entity sender = world.entity(link.sender_entity_id);
+        if (sender.is_alive()) {
+            if (const Transform *st = sender.get<Transform>()) {
+                sender_t = *st;
+            }
+        }
+    }
+    const EnvironmentModelRef *env_ref = world.get<EnvironmentModelRef>();
+    IEnvironmentModel *env = env_ref ? env_ref->model : nullptr;
+    const auto jammers = link.enable_jamming_sinr
+                             ? comm_link_quality::collect_active_comm_jammers(world, current_time)
+                             : std::vector<comm_link_quality::ActiveCommJammer>{};
+    return comm_link_quality::link_passes_los_and_sinr(
+        sender_t, *receiver_t, receiver.get<Alliance>(), link.enable_terrain_los,
+        link.enable_jamming_sinr, link.tx_power_watts, link.sinr_threshold_db,
+        link.receiver_noise_floor_watts, jammers, env);
+}
+
 // Compatibility bridge seam for deferred delivery of quarantined action DTOs.
 inline void deliver_pending_action_command(flecs::entity entity, ActionCommand &cmd,
-                                           PendingActionCommand &pending, double current_time) {
+                                           PendingActionCommand &pending, const CommandLink &link,
+                                           double current_time) {
     if (!pending.active) return;
     if (current_time < pending.deliver_time) return;
+    if (!command_link_delivery_admitted(entity.world(), entity, link, current_time)) {
+        pending.active = false;
+        return;
+    }
     cmd = pending.command;
     cmd.active = true;
     refresh_optional_pending_action_typed_air_control_bridge(entity, pending);
     pending.active = false;
 }
 
-inline void deliver_pending_movement_command(MissionCommandControlState &state,
+inline void deliver_pending_movement_command(flecs::entity entity,
+                                             MissionCommandControlState &state,
                                              MovementCommand *cmd, LaggedCommand *lagged,
-                                             PendingMovementCommand &pending, double current_time) {
+                                             PendingMovementCommand &pending,
+                                             const CommandLink &link, double current_time) {
     if (!pending.active) return;
     if (current_time < pending.deliver_time) return;
+    if (!command_link_delivery_admitted(entity.world(), entity, link, current_time)) {
+        pending.active = false;
+        return;
+    }
 
     const MissionCommandControlState &delivered = pending.typed_command.control_state;
 
@@ -57,7 +99,7 @@ inline void register_command_link_system(flecs::world &ecs) {
             while (it.next()) {
                 auto state = it.field<MissionCommandControlState>(0);
                 auto pending = it.field<PendingMovementCommand>(3);
-                (void)it.field<const CommandLink>(4);
+                auto link = it.field<const CommandLink>(4);
                 const ecs_world_info_t *info = ecs_get_world_info(it.world().c_ptr());
                 double current_time = info ? (double)info->world_time_total : 0.0;
                 MovementCommand *movement_mirror =
@@ -67,8 +109,9 @@ inline void register_command_link_system(flecs::world &ecs) {
 
                 for (auto i : it) {
                     deliver_pending_movement_command(
-                        state[i], movement_mirror ? &movement_mirror[i] : nullptr,
-                        lagged_mirror ? &lagged_mirror[i] : nullptr, pending[i], current_time);
+                        it.entity(i), state[i], movement_mirror ? &movement_mirror[i] : nullptr,
+                        lagged_mirror ? &lagged_mirror[i] : nullptr, pending[i], link[i],
+                        current_time);
                 }
             }
         });
@@ -79,12 +122,13 @@ inline void register_command_link_system(flecs::world &ecs) {
             while (it.next()) {
                 auto cmd = it.field<ActionCommand>(0);
                 auto pending = it.field<PendingActionCommand>(1);
-                (void)it.field<const CommandLink>(2);
+                auto link = it.field<const CommandLink>(2);
                 const ecs_world_info_t *info = ecs_get_world_info(it.world().c_ptr());
                 double current_time = info ? (double)info->world_time_total : 0.0;
 
                 for (auto i : it) {
-                    deliver_pending_action_command(it.entity(i), cmd[i], pending[i], current_time);
+                    deliver_pending_action_command(it.entity(i), cmd[i], pending[i], link[i],
+                                                   current_time);
                 }
             }
         });
@@ -97,12 +141,19 @@ inline void register_command_link_system(flecs::world &ecs) {
                 auto cmd = it.field<MissionCommand>(0);
                 auto pending = it.field<PendingMissionCommand>(1);
                 auto queue = it.field<MissionCommandPendingQueue>(2);
-                (void)it.field<const CommandLink>(3);
+                auto link = it.field<const CommandLink>(3);
                 const ecs_world_info_t *info = ecs_get_world_info(it.world().c_ptr());
                 double current_time = info ? (double)info->world_time_total : 0.0;
 
                 for (auto i : it) {
                     if (!pending[i].active || current_time < pending[i].deliver_time) {
+                        continue;
+                    }
+                    if (!command_link_delivery_admitted(it.world(), it.entity(i), link[i],
+                                                        current_time)) {
+                        if (!promote_next_pending_mission_command(pending[i], queue[i])) {
+                            pending[i].active = false;
+                        }
                         continue;
                     }
 

@@ -24,4 +24,10 @@ struct DataLink {
     std::uint64_t messages_sent_total = 0;
     std::uint64_t reports_dropped_total = 0;
     std::uint64_t messages_dropped_total = 0;
+    // Opt-in terrain LOS and communications jamming SINR coupling (#389).
+    bool enable_terrain_los = false;
+    bool enable_jamming_sinr = false;
+    double tx_power_watts = 100.0;
+    double sinr_threshold_db = 3.0;
+    double receiver_noise_floor_watts = 1.0e-12;
 };

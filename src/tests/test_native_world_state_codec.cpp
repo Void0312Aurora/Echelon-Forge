@@ -1,12 +1,14 @@
 #include <doctest/doctest.h>
 
 #include "components/basic/common.h"
+#include "components/command/command_link.h"
 #include "components/physics/control_law.h"
 #include "components/physics/dynamics.h"
 #include "components/physics/forces.h"
 #include "components/systems/logistics.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/systems/sensor.h"
+#include "components/systems/track_management.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
@@ -765,6 +767,189 @@ TEST_SUITE("native_world_state_codec") {
         source.set_contact_list(blue.id(), {track});
         CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(source),
                         std::runtime_error);
+    }
+
+    TEST_CASE("world serialization remaps provenance_entity_id and sender_entity_id across "
+              "non-identical entity ids and enforces invalid-reference rules") {
+        using json = nlohmann::json;
+        SimulationKernel source;
+        source.reset(311);
+        // Shift source entity ids so live entity ids differ from a fresh target kernel.
+        for (int i = 0; i < 7; ++i) {
+            const auto dummy = source.spawn_unit(Side::Neutral, "Aircraft", 0.0, 0.0, 1000.0, 0.0,
+                                                 0.0, 0.0, 0.0, 100.0, 0.0);
+            REQUIRE(dummy.is_valid());
+            auto lease = source.acquire_world_lease();
+            lease.world().entity(dummy.id()).destruct();
+        }
+
+        const auto hq = source.spawn_unit(Side::Blue, "Aircraft", -1000.0, 0.0, 5000.0, 0.0, 0.0,
+                                          0.0, 0.0, 180.0, 0.0);
+        const auto blue = source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 3000.0, 0.0, 0.0, 0.0,
+                                            0.0, 200.0, 0.0);
+        const auto target_a = source.spawn_unit(Side::Red, "Aircraft", 0.0, 12000.0, 3000.0, 180.0,
+                                                0.0, 0.0, 0.0, -200.0, 0.0);
+        const auto target_b = source.spawn_unit(Side::Red, "Aircraft", 4000.0, 14000.0, 3000.0,
+                                                180.0, 0.0, 0.0, 0.0, -200.0, 0.0);
+        const auto ephemeral = source.spawn_unit(Side::Red, "Aircraft", -4000.0, 14000.0, 3000.0,
+                                                 180.0, 0.0, 0.0, 0.0, -200.0, 0.0);
+        REQUIRE(hq.is_valid());
+        REQUIRE(blue.is_valid());
+        REQUIRE(target_a.is_valid());
+        REQUIRE(target_b.is_valid());
+        REQUIRE(ephemeral.is_valid());
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto world = lease.world();
+            world.entity(hq.id()).set_name("R501_HQ");
+            world.entity(blue.id()).set_name("R501_Blue");
+            world.entity(target_a.id()).set_name("R501_TargetA");
+            world.entity(target_b.id()).set_name("R501_TargetB");
+
+            CommandLink link{};
+            link.enable_terrain_los = true;
+            link.enable_jamming_sinr = true;
+            link.sender_entity_id = hq.id();
+            world.entity(blue.id()).set<CommandLink>(link);
+
+            TrackDatabase db{};
+            db.kinematic_association_enabled = true;
+            db.independent_iff_nctr_enabled = true;
+            SystemTrack confirmed{};
+            confirmed.track_id = 1;
+            confirmed.entity_id = 0;
+            confirmed.provenance_entity_id = target_a.id();
+            SystemTrack expired_track{};
+            expired_track.track_id = 2;
+            expired_track.entity_id = 0;
+            expired_track.provenance_entity_id = ephemeral.id();
+            db.tracks = {confirmed, expired_track};
+
+            SystemTrack tentative{};
+            tentative.track_id = 3;
+            tentative.entity_id = 0;
+            tentative.provenance_entity_id = target_b.id();
+            db.tentative_tracks = {tentative};
+            world.entity(blue.id()).set<TrackDatabase>(db);
+
+            world.entity(ephemeral.id()).destruct();
+        }
+
+        const std::string serialized = runtime::contracts::serialize_native_world_state(source);
+        const auto parsed = json::parse(serialized);
+        bool saw_remapped_sender = false;
+        bool saw_remapped_provenance_a = false;
+        bool saw_remapped_provenance_b = false;
+        bool saw_cleared_expired_provenance = false;
+        for (const auto &entity : parsed.at("results")) {
+            if (entity.value("name", "") != "R501_Blue") {
+                continue;
+            }
+            const auto &components = entity.at("components");
+            const auto &link_json = components.at("CommandLink");
+            REQUIRE(link_json.at("sender_entity_id").is_object());
+            CHECK(link_json.at("sender_entity_id").at("$entity") == "R501_HQ");
+            saw_remapped_sender = true;
+
+            const auto &db_json = components.at("TrackDatabase");
+            REQUIRE(db_json.at("tracks").size() == 2);
+            REQUIRE(db_json.at("tracks")[0].at("provenance_entity_id").is_object());
+            CHECK(db_json.at("tracks")[0].at("provenance_entity_id").at("$entity") ==
+                  "R501_TargetA");
+            saw_remapped_provenance_a = true;
+            CHECK(db_json.at("tracks")[1].at("provenance_entity_id") == 0);
+            saw_cleared_expired_provenance = true;
+
+            REQUIRE(db_json.at("tentative_tracks").size() == 1);
+            REQUIRE(db_json.at("tentative_tracks")[0].at("provenance_entity_id").is_object());
+            CHECK(db_json.at("tentative_tracks")[0].at("provenance_entity_id").at("$entity") ==
+                  "R501_TargetB");
+            saw_remapped_provenance_b = true;
+        }
+        CHECK(saw_remapped_sender);
+        CHECK(saw_remapped_provenance_a);
+        CHECK(saw_remapped_provenance_b);
+        CHECK(saw_cleared_expired_provenance);
+
+        SimulationKernel target;
+        target.reset(911);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(serialized)));
+        {
+            auto lease = target.acquire_world_lease();
+            auto world = lease.world();
+            const auto r_hq = world.lookup("R501_HQ");
+            const auto r_blue = world.lookup("R501_Blue");
+            const auto r_ta = world.lookup("R501_TargetA");
+            const auto r_tb = world.lookup("R501_TargetB");
+            REQUIRE(r_hq.is_alive());
+            REQUIRE(r_blue.is_alive());
+            REQUIRE(r_ta.is_alive());
+            REQUIRE(r_tb.is_alive());
+
+            // Verify source and destination entity ids actually differ so rebinding is proven.
+            CHECK(r_hq.id() != hq.id());
+            CHECK(r_ta.id() != target_a.id());
+            CHECK(r_tb.id() != target_b.id());
+
+            const auto *restored_link = r_blue.get<CommandLink>();
+            const auto *restored_db = r_blue.get<TrackDatabase>();
+            REQUIRE(restored_link != nullptr);
+            REQUIRE(restored_db != nullptr);
+            CHECK(restored_link->sender_entity_id == r_hq.id());
+            REQUIRE(restored_db->tracks.size() == 2);
+            CHECK(restored_db->tracks[0].provenance_entity_id == r_ta.id());
+            CHECK(restored_db->tracks[1].provenance_entity_id == 0);
+            REQUIRE(restored_db->tentative_tracks.size() == 1);
+            CHECK(restored_db->tentative_tracks[0].provenance_entity_id == r_tb.id());
+        }
+
+        // Reject live non-SimObject escapes and out-of-range fabricated ids for both fields.
+        std::uint64_t non_sim_id = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            non_sim_id = lease.world().entity().id();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto db = *blue_ent.get<TrackDatabase>();
+            db.tracks[0].provenance_entity_id = non_sim_id;
+            blue_ent.set<TrackDatabase>(db);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("provenance_entity_id"), std::runtime_error);
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto db = *blue_ent.get<TrackDatabase>();
+            db.tracks[0].provenance_entity_id = 999999999ULL;
+            blue_ent.set<TrackDatabase>(db);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("provenance_entity_id"), std::runtime_error);
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto db = *blue_ent.get<TrackDatabase>();
+            db.tracks[0].provenance_entity_id = target_a.id();
+            blue_ent.set<TrackDatabase>(db);
+
+            auto link = *blue_ent.get<CommandLink>();
+            link.sender_entity_id = non_sim_id;
+            blue_ent.set<CommandLink>(link);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("sender_entity_id"), std::runtime_error);
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto link = *blue_ent.get<CommandLink>();
+            link.sender_entity_id = 999999999ULL;
+            blue_ent.set<CommandLink>(link);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("sender_entity_id"), std::runtime_error);
     }
 
 } // TEST_SUITE

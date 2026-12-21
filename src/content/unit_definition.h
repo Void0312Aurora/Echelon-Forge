@@ -8,6 +8,7 @@
 #include "components/basic/common.h"
 #include "components/combat/health.h"
 #include "components/command/command_link.h"
+#include "components/systems/data_link.h"
 #include "components/physics/performance.h"
 #include "components/combat/scoring.h"
 #include "components/systems/sensor.h"
@@ -279,6 +280,9 @@ struct UnitDefinition {
     int data_link_network_id;
     int data_link_max_reports_per_update = 16;
     int data_link_max_messages_per_update = -1;
+    // Optional DataLink EW / terrain-LOS configuration parsed from "data_link" object (#389).
+    bool has_data_link_config = false;
+    DataLink data_link_config{};
 
     bool has_missile_tuning = false;
     MissileTuningDefinition missile_tuning;
