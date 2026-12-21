@@ -7,6 +7,10 @@ from python.tasking_contracts.common.decision_registry import (
     PolicyRegistration,
     PolicyRegistry,
 )
+from python.tasking_contracts.common.scripted_capability import (
+    parse_scripted_capability,
+    resolve_scripted_model_id,
+)
 
 
 class _StubPolicy:
@@ -132,3 +136,35 @@ def test_registry_create_for_fails_closed_on_missing_or_ambiguous_identity() -> 
     assert registry.create_for(
         domain="air", role_id="autopilot_controller", policy_version="2"
     ).marker == ""
+
+
+def test_capability_manifest_accepts_empty_deferred_claims_for_resolved_surface() -> None:
+    manifest = parse_scripted_capability(
+        {
+            "scripted_capability": {
+                "version": "scripted_capability.v1",
+                "domain": "air",
+                "label": "playable",
+                "model_id": "air.execution.phase_scripted",
+                "role_id": "autopilot_controller",
+                "lifecycle": "reset_decide_close",
+                "evidence_refs": ["test:acceptance"],
+                "deferred_claims": [],
+            }
+        }
+    )
+    assert manifest.deferred_claims == ()
+    assert (
+        resolve_scripted_model_id(
+            manifest,
+            expected_domain="air",
+            expected_role_id="autopilot_controller",
+        )
+        == "air.execution.phase_scripted"
+    )
+    with pytest.raises(ValueError, match="does not match"):
+        resolve_scripted_model_id(
+            manifest,
+            expected_domain="naval",
+            expected_role_id="autopilot_controller",
+        )

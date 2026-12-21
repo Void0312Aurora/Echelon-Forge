@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -20,10 +21,13 @@ from python.experiment.input_lock_artifacts import (
 from python.experiment.resolved_input_lock import (
     InputLockError,
     ResolvedInputLock,
+    assert_run_receipt_input_lock_binding,
+    assert_run_receipt_input_lock_path,
     build_resolved_input_lock,
     canonical_json_bytes,
     load_resolved_input_lock_path,
 )
+from tests.support.run_receipt_qualification import build_run_receipt
 
 
 def _candidate(*, seed=239, **kwargs):
@@ -202,3 +206,48 @@ def test_unjoined_projection_reader_keeps_experiment_owner_error(tmp_path, statu
 def test_unjoined_projection_reader_keeps_experiment_path_error():
     with pytest.raises(InputLockError):
         load_resolved_input_lock_path("invalid\x00path")
+
+
+def _receipt_envelope(resolved_input_lock_digest: str) -> dict:
+    vector = json.loads(
+        (
+            Path(__file__).resolve().parents[2]
+            / "tests/architecture/composition/fixtures/run_receipt.v1.json"
+        ).read_text(encoding="utf-8")
+    )
+    payload = json.loads(vector["canonical_envelope_json"])["payload"]
+    payload["inputs"]["artifacts"]["resolved_input_lock"] = resolved_input_lock_digest
+    return build_run_receipt(**payload)
+
+
+def test_receipt_input_lock_binding_accepts_maintained_envelope(tmp_path):
+    candidate = _candidate()
+    projection = tmp_path / "resolved.json"
+    payload = tmp_path / "input-lock.json"
+    receipt_path = tmp_path / "receipt.json"
+    write_resolved_input_lock_artifacts(
+        candidate, projection_path=projection, native_input_lock_path=payload
+    )
+    loaded = load_resolved_input_lock_path(projection)
+    receipt = _receipt_envelope(candidate.digest)
+    assert assert_run_receipt_input_lock_binding(loaded, receipt) is None
+    receipt_path.write_bytes(canonical_json_bytes(receipt))
+    assert assert_run_receipt_input_lock_path(loaded, receipt_path) is None
+
+
+def test_receipt_input_lock_binding_rejects_digest_mismatch(tmp_path):
+    candidate = _candidate()
+    projection = tmp_path / "resolved.json"
+    payload = tmp_path / "input-lock.json"
+    write_resolved_input_lock_artifacts(
+        candidate, projection_path=projection, native_input_lock_path=payload
+    )
+    loaded = load_resolved_input_lock_path(projection)
+    with pytest.raises(InputLockError, match="receipt_input_binding_mismatch"):
+        assert_run_receipt_input_lock_binding(loaded, _receipt_envelope("0" * 64))
+
+
+def test_receipt_input_lock_binding_rejects_invalid_receipt_envelope():
+    candidate = _candidate()
+    with pytest.raises(InputLockError, match="receipt_invalid"):
+        assert_run_receipt_input_lock_binding(candidate, {"payload": {}})
