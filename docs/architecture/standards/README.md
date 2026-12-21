@@ -40,7 +40,7 @@ The accepted [Policy observation/action decision (#238)](../../decisions/policy_
 
 ## Specialized Architecture Proposals and Owner Decisions
 
-- [Spectator Presentation & Diagnostic Boundaries (#492)](spectator_presentation_boundary_adr.md) ([中文](spectator_presentation_boundary_adr.zh.md)) — proposed logical separation, current/target view and time semantics, availability and incremental work packages; documentation only, not a runtime cutover.
+- [Spectator Presentation & Diagnostic Boundaries (#492)](spectator_presentation_boundary_adr.md) ([中文](spectator_presentation_boundary_adr.zh.md)) — accepted logical separation of spectator presentation, view/time scope, availability-aware summaries, and opt-in developer diagnostics (S1–S6 implemented in `examples/viz/`).
 - [Typed Mechanism Ports ADR (#229)](typed_mechanism_ports_adr.md) ([中文](typed_mechanism_ports_adr.zh.md))
 - [Platform Blueprint Assembly ADR (#236)](platform_blueprint_assembly_adr.md) ([中文](platform_blueprint_assembly_adr.zh.md))
 - [Force Package Composition ADR (#237)](force_package_composition_adr.md) ([中文](force_package_composition_adr.zh.md))

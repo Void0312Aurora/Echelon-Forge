@@ -56,6 +56,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--fixed_action", type=str, default=None)
     parser.add_argument("--zero_randomization", action="store_true")
+    parser.add_argument(
+        "--diagnostics",
+        action="store_true",
+        help="Enable opt-in developer diagnostic controller/reward logging (also configurable via EF_VIZ_DIAGNOSTICS=1).",
+    )
     return parser
 
 

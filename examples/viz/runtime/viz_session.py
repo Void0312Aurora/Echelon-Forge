@@ -19,7 +19,6 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
-from gym_envs.universal_env_parts.actions import half_to_unit
 from python.tasking_contracts.common.mission_defs import (
     COMMAND_NAME_TO_CODE,
     CRUISE_PHASE_NAMES,
@@ -27,16 +26,6 @@ from python.tasking_contracts.common.mission_defs import (
     TAKEOFF_PHASE_NAMES,
     normalize_phase_name,
 )
-from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
-from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
-from python.tasking_contracts.common.scripted_capability import (
-    parse_scripted_capability,
-    resolve_scripted_model_id,
-)
-from python.tasking_contracts.air.execution.landing import ScriptedLandingController
-from python.tasking_contracts.air.execution.stable_flight import ScriptedStableFlightController
-from python.tasking_contracts.air.execution.takeoff import ScriptedTakeoffController
-
 from examples.viz.runtime.environment_overlays import build_environment_overlay_payload
 from examples.viz.runtime.geodetic_frame import resolve_scenario_geodetic_frame
 from examples.viz.runtime.illumination import resolve_scenario_illumination
@@ -80,6 +69,11 @@ def _downsample_visual(visual: np.ndarray, factor: int) -> np.ndarray:
 
 def _scripted_model_id_for_scenario(path: str) -> str:
     """Resolve the Air scripted model declared by a viz scenario when present."""
+    from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
+    from python.tasking_contracts.common.scripted_capability import (
+        parse_scripted_capability,
+        resolve_scripted_model_id,
+    )
 
     scenario_path = os.path.abspath(path)
     with open(scenario_path, "r", encoding="utf-8") as handle:
@@ -109,8 +103,21 @@ NAVAL_TASKING_PROFILE_ALIASES = {"naval", "navy", "maritime"}
 # Versioned wire contracts. Bump when a consumer-visible field changes shape
 # or meaning so old/new frontends and replay tooling can negotiate; additive
 # fields do not require a bump.
-VIZ_STATE_FRAME_CONTRACT_VERSION = "examples.viz.state_frame.v1"
+# v2 promotes nullable unavailable telemetry fields (pitch/roll/speed/ias/hp/max_hp:
+# number | null), explicit source_capabilities, and monotonic session_id identity
+# while frontend consumers retain explicit read compatibility for legacy v1 frames.
+VIZ_STATE_FRAME_CONTRACT_VERSION = "examples.viz.state_frame.v2"
 VIZ_MAP_SETUP_CONTRACT_VERSION = "examples.viz.map_setup.v1"
+
+_FALLBACK_SESSION_ID_LOCK = threading.Lock()
+_FALLBACK_SESSION_ID_COUNTER = 0
+
+
+def _allocate_fallback_session_id() -> int:
+    global _FALLBACK_SESSION_ID_COUNTER
+    with _FALLBACK_SESSION_ID_LOCK:
+        _FALLBACK_SESSION_ID_COUNTER += 1
+        return _FALLBACK_SESSION_ID_COUNTER
 DEFAULT_C2_TASK_SEQUENCE = [
     "TASK_SCRAMBLE",
     "TASK_CAP",
@@ -239,12 +246,12 @@ def _air_facade_replay_units(frame, scenario_data: dict) -> list[dict]:
                 "y": float(position[1]),
                 "z": float(position[2]),
                 "heading": heading,
-                "pitch": 0.0,
-                "roll": 0.0,
-                "speed": 0.0,
-                "ias": 0.0,
-                "hp": 100.0,
-                "max_hp": 100.0,
+                "pitch": None,
+                "roll": None,
+                "speed": None,
+                "ias": None,
+                "hp": None,
+                "max_hp": None,
                 "active": True,
                 "is_active": True,
                 "mission_phase": str(phases),
@@ -725,21 +732,30 @@ class _ScriptedPolicy:
         self._active_mode = None
         self._air_model = None
         if mode == "takeoff":
+            from python.tasking_contracts.air.execution.takeoff import ScriptedTakeoffController
+
             self.ctrl = ScriptedTakeoffController(action_dim=action_dim, dt=dt)
             self.takeoff_ctrl = self.ctrl
             self.stable_ctrl = None
             self.landing_ctrl = None
         elif mode == "stable_flight":
+            from python.tasking_contracts.air.execution.stable_flight import ScriptedStableFlightController
+
             self.ctrl = ScriptedStableFlightController(action_dim=action_dim, dt=dt)
             self.takeoff_ctrl = None
             self.stable_ctrl = self.ctrl
             self.landing_ctrl = None
         elif mode == "landing_ils":
+            from python.tasking_contracts.air.execution.landing import ScriptedLandingController
+
             self.ctrl = ScriptedLandingController(action_dim=action_dim, dt=dt)
             self.takeoff_ctrl = None
             self.stable_ctrl = None
             self.landing_ctrl = None
         elif mode == "takeoff_cruise_landing":
+            from python.tasking_contracts.air.execution.model import AIR_SCRIPTED_EXECUTION_MODEL_ID
+            from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
+
             self._air_model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
                 domain="air",
                 role_id="autopilot_controller",
@@ -912,21 +928,64 @@ def _cooperative_action_wrapper_kwargs(train_config: dict | None) -> dict | None
     if not isinstance(train_config, dict):
         return None
     from python.rl.runtime.simulation_provider import resolve_execution_wrapper_spec
+
     _wrapper_class, wrapper_kwargs = resolve_execution_wrapper_spec(train_config)
     if wrapper_kwargs is None:
         return None
     return dict(wrapper_kwargs)
 
 
+def _source_capabilities_descriptor(
+    source_kind: str,
+    *,
+    kinematics: bool,
+    health: bool,
+    ew: bool,
+    weapons: bool,
+    sensor_rings: str,
+    datalinks: str,
+    tracks: str,
+    weapons_overlay: str,
+) -> dict:
+    return {
+        "source_kind": str(source_kind),
+        "telemetry": {
+            "position": True,
+            "kinematics": bool(kinematics),
+            "health": bool(health),
+            "ew": bool(ew),
+            "weapons": bool(weapons),
+        },
+        "overlays": {
+            "sensor_rings": str(sensor_rings),
+            "datalinks": str(datalinks),
+            "tracks": str(tracks),
+            "weapons": str(weapons_overlay),
+        },
+    }
+
+
 class VizSession:
-    def __init__(self, args: Namespace, socketio, *, status_callback=None) -> None:
+    def __init__(
+        self,
+        args: Namespace,
+        socketio,
+        *,
+        status_callback=None,
+        session_id: int | None = None,
+    ) -> None:
         self.args = args
         fixed_action = normalize_fixed_action(getattr(args, "fixed_action", None))
         if fixed_action is not None:
             setattr(self.args, "fixed_action", fixed_action)
         self.socketio = socketio
         self.status_callback = status_callback
+        self.session_id = int(session_id) if session_id is not None else _allocate_fallback_session_id()
         self.scenario = str(getattr(args, "scenario", ""))
+        self.diagnostics_enabled = bool(
+            getattr(args, "diagnostics", False)
+            or os.environ.get("EF_VIZ_DIAGNOSTICS", "").strip().lower() in {"1", "true", "yes", "on"}
+        )
         self.simulation_running = False
         self.simulation_paused = False
         # Thread-safe stop signal: set from request handlers, honored by the
@@ -1040,6 +1099,7 @@ class VizSession:
 
     def status_payload(self) -> dict:
         payload = {
+            "session_id": int(self.session_id),
             "scenario": str(self.scenario),
             "mode": str(getattr(self.args, "mode", "") or "live"),
             "replay": str(getattr(self.args, "replay", "") or ""),
@@ -1100,6 +1160,7 @@ class VizSession:
         zones = scenario_data.get("environment", {}).get("zones", []) if isinstance(scenario_data, dict) else []
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": build_environment_overlay_payload(scenario_data),
             "illumination": resolve_scenario_illumination(scenario_data, sim=None),
@@ -1116,10 +1177,22 @@ class VizSession:
             units = list(raw_frame.get("units", []))
             payload = {
                 "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                "session_id": int(self.session_id),
                 "tick": float(raw_frame.get("sim_time_s", raw_frame.get("tick", 0.0))),
                 "units": units,
                 "mission_status": None,
                 "tactical": self._csg_tactical_overlays(units),
+                "source_capabilities": _source_capabilities_descriptor(
+                    "native_spectator",
+                    kinematics=True,
+                    health=True,
+                    ew=False,
+                    weapons=False,
+                    sensor_rings="unsupported",
+                    datalinks="unsupported",
+                    tracks="unsupported",
+                    weapons_overlay="unsupported",
+                ),
                 "spectator": {"native": True, "agent_free": True},
             }
             self.last_state_frame = payload
@@ -1186,6 +1259,7 @@ class VizSession:
         environment_overlays = build_environment_overlay_payload(scenario_data)
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": environment_overlays,
             "illumination": resolve_scenario_illumination(scenario_data, sim=None),
@@ -1203,10 +1277,22 @@ class VizSession:
             units = list(raw.get("units", [])) if isinstance(raw, dict) else []
             return {
                 "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                "session_id": int(self.session_id),
                 "tick": float(raw.get("sim_time_s", raw.get("tick", idx))),
                 "units": units,
                 "mission_status": None,
                 "tactical": self._csg_tactical_overlays(units),
+                "source_capabilities": _source_capabilities_descriptor(
+                    "recorded_csg",
+                    kinematics=True,
+                    health=True,
+                    ew=False,
+                    weapons=False,
+                    sensor_rings="unsupported",
+                    datalinks="unsupported",
+                    tracks="unsupported",
+                    weapons_overlay="unsupported",
+                ),
                 "replay": {
                     "schema": str(artifact.get("schema")),
                     "frame": int(idx),
@@ -1276,12 +1362,14 @@ class VizSession:
             zones = []
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": build_environment_overlay_payload(scenario_data),
             "illumination": resolve_scenario_illumination(scenario_data, sim=None),
             "geodetic_frame": resolve_scenario_geodetic_frame(scenario_data, sim=None),
         }
         self.nav_data = None
+        self.last_state_frame = None
         self.socketio.emit("map_setup", self.map_data)
         self.socketio.emit("speed_update", {"value": float(self.sim_speed)})
         replay_session.start()
@@ -1299,24 +1387,35 @@ class VizSession:
                 self._notify_status()
                 break
             units = _air_facade_replay_units(frame, scenario_data)
-            self.socketio.emit(
-                "state_update",
-                {
-                    "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
-                    "tick": float(frame.sim_time_s[0]) if frame.sim_time_s else float(frame.step_index),
-                    "units": units,
-                    "mission_status": None,
-                    "tactical": self._csg_tactical_overlays(units),
-                    "replay": {
-                        "schema": receipt.schema_version,
-                        "frame": int(replay_session.frame_index),
-                        "frame_count": int(receipt.steps),
-                        "seed": int(receipt.seed),
-                        "digest": receipt.digest,
-                        "status": replay_session.status,
-                    },
+            payload = {
+                "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                "session_id": int(self.session_id),
+                "tick": float(frame.sim_time_s[0]) if frame.sim_time_s else float(frame.step_index),
+                "units": units,
+                "mission_status": None,
+                "tactical": self._csg_tactical_overlays(units),
+                "source_capabilities": _source_capabilities_descriptor(
+                    "recorded_air_facade",
+                    kinematics=False,
+                    health=False,
+                    ew=False,
+                    weapons=False,
+                    sensor_rings="unsupported",
+                    datalinks="unsupported",
+                    tracks="unsupported",
+                    weapons_overlay="unsupported",
+                ),
+                "replay": {
+                    "schema": receipt.schema_version,
+                    "frame": int(replay_session.frame_index),
+                    "frame_count": int(receipt.steps),
+                    "seed": int(receipt.seed),
+                    "digest": receipt.digest,
+                    "status": replay_session.status,
                 },
-            )
+            }
+            self.last_state_frame = payload
+            self.socketio.emit("state_update", payload)
             if replay_session.status == replay_session.COMPLETED:
                 self.simulation_running = False
                 self.simulation_paused = True
@@ -1376,6 +1475,7 @@ class VizSession:
                     print(f"Loading PPO model from {model_path}...")
                     algo_name = str(getattr(args, "algo", "auto")).strip()
                     from python.rl.runtime.simulation_provider import load_execution_policy
+
                     self.model = load_execution_policy(
                         model_path,
                         algo_name=algo_name,
@@ -1394,6 +1494,7 @@ class VizSession:
 
         if train_config is not None and not leader_mode and not cooperative_mode:
             from python.rl.runtime.simulation_provider import resolve_execution_wrapper_spec
+
             wrapper_class, wrapper_kwargs = resolve_execution_wrapper_spec(train_config)
             if wrapper_kwargs is not None:
                 wrapper_kwargs = dict(wrapper_kwargs)
@@ -1481,6 +1582,7 @@ class VizSession:
             if not isinstance(runtime_cfg, dict):
                 runtime_cfg = {}
             from python.rl.runtime.simulation_provider import create_single_backend
+
             self.env = create_single_backend(
                 backend_id="world_batch",
                 scenario_path=args.scenario,
@@ -1533,6 +1635,7 @@ class VizSession:
                 f"visual_update_interval={visual_update_interval})"
             )
             from python.rl.runtime.simulation_provider import create_cooperative_backend
+
             self.env = create_cooperative_backend(
                 backend_id="world_batch",
                 scenario_path=args.scenario,
@@ -2031,6 +2134,7 @@ class VizSession:
         geodetic_frame = resolve_scenario_geodetic_frame(scenario_data, sim=sim_env.sim)
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": environment_overlays,
             "illumination": illumination,
@@ -2456,6 +2560,8 @@ class VizSession:
                             if isinstance(act_for_display, np.ndarray):
                                 act_flat = np.asarray(act_for_display, dtype=np.float32).reshape(-1)
                                 if sim_env.action_mode == "full" and act_flat.size >= 9:
+                                    from gym_envs.universal_env_parts.actions import half_to_unit
+
                                     rud_cmd = float(act_flat[2])
                                     thr_cmd = float(act_flat[3])
                                     brake_cmd = float(half_to_unit(float(max(act_flat[7], act_flat[8]))))
@@ -2469,7 +2575,7 @@ class VizSession:
                             if inst_now is not None:
                                 wind_str = f"{float(inst_now.wind_speed):.2f}@{float(inst_now.wind_dir):.1f}"
 
-                            if sim_time + 1.0e-6 >= episode_debug_next_t:
+                            if self.diagnostics_enabled and sim_time + 1.0e-6 >= episode_debug_next_t:
                                 cross_str = "n/a" if runway_cross_m is None else f"{float(runway_cross_m):.1f}"
                                 onrw_str = "n/a" if on_runway_geom is None else str(int(float(on_runway_geom) > 0.5))
                                 thr_str = "n/a" if thr_cmd is None else f"{thr_cmd:.2f}"
@@ -2528,6 +2634,7 @@ class VizSession:
                                         "x": float(u["x"]),
                                         "y": float(u["y"]),
                                         "range_m": float(radar_range_m),
+                                        "provenance": "configured_cue",
                                     }
                                 )
 
@@ -2613,10 +2720,22 @@ class VizSession:
 
                 state = {
                     "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                    "session_id": int(self.session_id),
                     "tick": sim_time,
                     "units": units_data,
                     "mission_status": _capture_mission_status(sim_time),
                     "tactical": tactical_overlays,
+                    "source_capabilities": _source_capabilities_descriptor(
+                        "live_env",
+                        kinematics=True,
+                        health=True,
+                        ew=True,
+                        weapons=True,
+                        sensor_rings="configured_cue",
+                        datalinks="configured_cue",
+                        tracks="observed",
+                        weapons_overlay="truth",
+                    ),
                 }
 
                 self.socketio.emit("state_update", state)
@@ -2628,23 +2747,24 @@ class VizSession:
                         if isinstance(info, dict):
                             term_reason = info.get("termination_reason")
                             reward_terms = info.get("reward_terms")
-                    except Exception:
+                    except (AttributeError, TypeError, ValueError):
                         term_reason = None
                         reward_terms = None
-                    if isinstance(term_reason, str) and term_reason:
-                        print(
-                            "Episode Done. "
-                            f"Return: {self.episode_return:.2f} | Reason: {term_reason} | "
-                            f"MaxIAS: {episode_max_ias:.1f} | MaxGS: {episode_max_gs:.1f} | MaxAGL: {episode_max_agl:.1f} | "
-                            f"RewardTerms: {_format_reward_terms(reward_terms)}"
-                        )
-                    else:
-                        print(
-                            "Episode Done. "
-                            f"Return: {self.episode_return:.2f} | MaxIAS: {episode_max_ias:.1f} | "
-                            f"MaxGS: {episode_max_gs:.1f} | MaxAGL: {episode_max_agl:.1f} | "
-                            f"RewardTerms: {_format_reward_terms(reward_terms)}"
-                        )
+                    if self.diagnostics_enabled:
+                        if isinstance(term_reason, str) and term_reason:
+                            print(
+                                "Episode Done. "
+                                f"Return: {self.episode_return:.2f} | Reason: {term_reason} | "
+                                f"MaxIAS: {episode_max_ias:.1f} | MaxGS: {episode_max_gs:.1f} | MaxAGL: {episode_max_agl:.1f} | "
+                                f"RewardTerms: {_format_reward_terms(reward_terms)}"
+                            )
+                        else:
+                            print(
+                                "Episode Done. "
+                                f"Return: {self.episode_return:.2f} | MaxIAS: {episode_max_ias:.1f} | "
+                                f"MaxGS: {episode_max_gs:.1f} | MaxAGL: {episode_max_agl:.1f} | "
+                                f"RewardTerms: {_format_reward_terms(reward_terms)}"
+                            )
                     if getattr(args, "pause_on_done", False):
                         self.simulation_paused = True
                         print("Simulation paused on terminal state (--pause_on_done).")

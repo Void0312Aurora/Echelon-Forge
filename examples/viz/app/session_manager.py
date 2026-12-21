@@ -23,6 +23,10 @@ class SessionManager:
         # Bumped on every scene-geometry (re)load; part of the cache key so
         # frontends refetch even across bundles with colliding declared ids.
         self._scene_geometry_generation = 0
+        # Bumped on every session creation/replacement so frontends can isolate
+        # sample caches, history cursors, and selection across reused unit IDs
+        # without resetting on same-session map_setup re-emissions (ADR D4).
+        self._session_generation = 0
         self._tasks: list = []
         # Serializes session transitions (load/stop/shutdown): concurrent
         # threaded socket handlers must never race two replacements.
@@ -132,7 +136,13 @@ class SessionManager:
                 "retry once it stops instead of running two sessions"
             )
 
-        session = VizSession(base, self.socketio, status_callback=self.emit_status)
+        self._session_generation += 1
+        session = VizSession(
+            base,
+            self.socketio,
+            status_callback=self.emit_status,
+            session_id=self._session_generation,
+        )
         self.session = session
         task = self.socketio.start_background_task(session.run_loop)
         self._tasks.append(task)

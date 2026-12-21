@@ -10,7 +10,18 @@
 // is why payload shapes carry an index signature.
 
 /**
- * One unit entry in a state frame (`examples.viz.state_frame.v1`).
+ * Source capability descriptor attached to `examples.viz.state_frame.v2`.
+ * @typedef {Object} SourceCapabilities
+ * @property {string} source_kind
+ * @property {{kinematics: boolean, health: boolean, ew: boolean, weapons: boolean}} telemetry
+ * @property {{sensor_rings: string, datalinks: string, tracks: string, weapons: string}} overlays
+ */
+
+/**
+ * One unit entry in a state frame (`examples.viz.state_frame.v2`, with read
+ * compatibility for legacy `examples.viz.state_frame.v1` numeric frames).
+ * Unavailable telemetry fields (`pitch`, `roll`, `speed`, `ias`, `hp`, `max_hp`)
+ * are explicitly `null` when unsupported or absent from a source (ADR D3).
  * @typedef {Object} UnitData
  * @property {number} id
  * @property {string} name
@@ -22,31 +33,34 @@
  * @property {number} y  North, meters.
  * @property {number} z  Up, meters.
  * @property {number} heading  Degrees, NAV convention (0=north, CW).
- * @property {number} pitch
- * @property {number} roll
- * @property {number} speed
- * @property {number} hp
- * @property {number} max_hp
- * @property {number} [ias]
+ * @property {number|null} [pitch]
+ * @property {number|null} [roll]
+ * @property {number|null} [speed]
+ * @property {number|null} [hp]
+ * @property {number|null} [max_hp]
+ * @property {number|null} [ias]
  * @property {string} [service_profile]
  * @property {number} [attacker_id]
  * @property {number} [target_id]
- * @property {number} [ammo]
- * @property {number} [fuel_kg]
- * @property {number} [chaff]
- * @property {number} [flare]
- * @property {boolean} [jammer_active]
- * @property {boolean} [rwr_active]
+ * @property {number|null} [ammo]
+ * @property {number|null} [fuel_kg]
+ * @property {number|null} [chaff]
+ * @property {number|null} [flare]
+ * @property {boolean|null} [jammer_active]
+ * @property {boolean|null} [rwr_active]
  */
 
 /**
- * Socket `state_update` payload.
+ * Socket `state_update` payload (`examples.viz.state_frame.v2`, reading legacy
+ * `examples.viz.state_frame.v1` frames compatibly).
  * @typedef {Object} StateFrame
- * @property {string} [contract_version]  `examples.viz.state_frame.v1`.
+ * @property {'examples.viz.state_frame.v2'|'examples.viz.state_frame.v1'|string} [contract_version]
+ * @property {number} [session_id]  Monotonic backend session generation for source-reset isolation.
  * @property {number} tick  Simulation time, seconds.
  * @property {UnitData[]} units
- * @property {Object<string, *>} [mission_status]
- * @property {{sensor_rings: *[], datalinks: *[], tracks: *[]}} [tactical]
+ * @property {Object<string, *>|null} [mission_status]
+ * @property {{sensor_rings: *[], datalinks: *[], tracks: *[], weapons?: *[]}} [tactical]
+ * @property {SourceCapabilities} [source_capabilities]
  */
 
 /**
@@ -63,6 +77,7 @@
  * Socket `map_setup` payload (`examples.viz.map_setup.v1`).
  * @typedef {Object} MapSetupPayload
  * @property {string} [contract_version]
+ * @property {number} [session_id]
  * @property {Array<Object<string, *>>} zones
  * @property {Object<string, *>|null} [environment_overlays]
  * @property {IlluminationPayload} [illumination]

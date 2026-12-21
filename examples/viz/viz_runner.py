@@ -141,6 +141,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Override world yaw and wind randomization to zero for deterministic debugging.",
     )
+    parser.add_argument(
+        "--diagnostics",
+        action="store_true",
+        help="Enable opt-in developer diagnostic controller/reward logging (also configurable via EF_VIZ_DIAGNOSTICS=1).",
+    )
     return parser
 
 
