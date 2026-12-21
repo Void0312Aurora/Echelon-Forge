@@ -366,10 +366,14 @@ class RuntimeFacadeAdapter:
         if domain_profile is None and pipeline_phase_policy is None:
             self.facade = ef_py.RuntimeFacade(self._world_count)
         else:
-            self.facade = ef_py.RuntimeFacade(
+            self.facade = ef_py.RuntimeFacade.create_development_composition(
                 self._world_count,
-                domain_profile=domain_profile,
-                pipeline_phase_policy=pipeline_phase_policy,
+                domain_profile="all" if domain_profile is None else domain_profile,
+                pipeline_phase_policy=(
+                    "semantic_causal_phases"
+                    if pipeline_phase_policy is None
+                    else pipeline_phase_policy
+                ),
             )
         self._capabilities_facade_id: int | None = None
         self._capabilities: RuntimeFacadeAdapterCapabilities | None = None

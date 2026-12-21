@@ -211,6 +211,18 @@ std::string RuntimeFacadeNativeBranch::pipeline_phase_policy() const {
         runtime::systems::pipeline_phase_policy_name(state_->kernel->pipeline_phase_policy()));
 }
 
+std::string RuntimeFacadeNativeBranch::composition_certification_status() const {
+    if (!valid()) {
+        return {};
+    }
+    if (state_->kernel->domain_mask() == runtime::systems::ContributionDomain::All &&
+        state_->kernel->pipeline_phase_policy() ==
+            runtime::systems::PipelinePhasePolicy::SemanticCausalPhases) {
+        return "certified_maintained";
+    }
+    return "uncertified_development";
+}
+
 SimulationKernel &runtime::facade::testing::RuntimeFacadeTestAccess::native_branch_kernel(
     RuntimeFacadeNativeBranch &branch) {
     if (!branch.valid()) {

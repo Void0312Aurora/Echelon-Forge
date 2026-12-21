@@ -147,18 +147,64 @@ def test_maintained_facade_proxy_composition_contract_positive_negative_and_miss
     from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
     from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
 
-    # 1. Native RuntimeFacade exposes admitted composition settings and fails closed on invalid input.
+    # 1. Native RuntimeFacade distinguishes omission from explicit empty plan (R5-02),
+    #    explicitly demarcates certified vs uncertified development compositions (R5-03),
+    #    and fails closed on invalid or contradicting inputs.
     default_facade = ef_py.RuntimeFacade(1)
     assert default_facade.domain_profile() == "all"
     assert default_facade.pipeline_phase_policy() == "semantic_causal_phases"
+    assert default_facade.composition_certification_status() == "certified_maintained"
+    assert default_facade.export_composition_evidence().available
 
-    subset_facade = ef_py.RuntimeFacade(
+    # Explicit empty plan must never silently select the default plan.
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, "")
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, "", domain_profile="core,ground")
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, domain_profile="")
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, pipeline_phase_policy="")
+
+    # Combining an explicit closed plan with development composition overrides fails closed.
+    default_plan_path = (
+        REPO_ROOT
+        / "tests"
+        / "architecture"
+        / "composition"
+        / "fixtures"
+        / "default_resolved_execution_plan.v1.json"
+    )
+    default_plan_json = default_plan_path.read_text(encoding="utf-8")
+    certified_from_plan = ef_py.RuntimeFacade(1, default_plan_json)
+    assert certified_from_plan.composition_certification_status() == "certified_maintained"
+    assert certified_from_plan.export_composition_evidence().available
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, default_plan_json, domain_profile="core,air")
+    with pytest.raises((ValueError, RuntimeError)):
+        ef_py.RuntimeFacade(1, default_plan_json, pipeline_phase_policy="legacy")
+
+    subset_facade = ef_py.RuntimeFacade.create_development_composition(
         1,
         domain_profile="core,ground",
         pipeline_phase_policy="legacy",
     )
     assert subset_facade.domain_profile() == "core,ground"
     assert subset_facade.pipeline_phase_policy() == "legacy_registration_order"
+    assert subset_facade.composition_certification_status() == "uncertified_development"
+    subset_ev = subset_facade.export_composition_evidence()
+    assert not subset_ev.available
+    assert subset_ev.error_code == "composition_evidence.uncertified_development_composition"
+
+    legacy_full_facade = ef_py.RuntimeFacade.create_development_composition(
+        1,
+        domain_profile="all",
+        pipeline_phase_policy="legacy",
+    )
+    assert legacy_full_facade.composition_certification_status() == "uncertified_development"
+    legacy_ev = legacy_full_facade.export_composition_evidence()
+    assert not legacy_ev.available
+    assert legacy_ev.error_code == "composition_evidence.uncertified_development_composition"
 
     with pytest.raises((ValueError, RuntimeError)):
         ef_py.RuntimeFacade(1, domain_profile="core,nonexistent")

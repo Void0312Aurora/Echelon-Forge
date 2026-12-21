@@ -166,11 +166,11 @@ def test_native_episode_seed_is_an_owner_fact_preserved_by_forks(seed: int) -> N
 
 
 @pytest.mark.parametrize(
-    ("domain_profile", "phase_policy", "expected_domain", "expected_policy", "is_subset"),
+    ("domain_profile", "phase_policy", "expected_domain", "expected_policy"),
     [
-        ("core,air,ew", "legacy", "core,air,ew", "legacy_registration_order", True),
-        ("core,ground", "semantic", "core,ground", "semantic_causal_phases", True),
-        ("all", "legacy", "all", "legacy_registration_order", False),
+        ("core,air,ew", "legacy", "core,air,ew", "legacy_registration_order"),
+        ("core,ground", "semantic", "core,ground", "semantic_causal_phases"),
+        ("all", "legacy", "all", "legacy_registration_order"),
     ],
 )
 def test_native_branch_preserves_admitted_composition_across_fork_checkpoint_and_nested_fork(
@@ -178,22 +178,19 @@ def test_native_branch_preserves_admitted_composition_across_fork_checkpoint_and
     phase_policy: str,
     expected_domain: str,
     expected_policy: str,
-    is_subset: bool,
 ) -> None:
-    facade = ef_py.RuntimeFacade(
+    facade = ef_py.RuntimeFacade.create_development_composition(
         1,
         domain_profile=domain_profile,
         pipeline_phase_policy=phase_policy,
     )
     assert facade.domain_profile() == expected_domain
     assert facade.pipeline_phase_policy() == expected_policy
+    assert facade.composition_certification_status() == "uncertified_development"
 
     evidence = facade.export_composition_evidence()
-    if is_subset:
-        assert not evidence.available
-        assert evidence.error_code == "composition_evidence.runtime_identity_mismatch"
-    else:
-        assert evidence.available
+    assert not evidence.available
+    assert evidence.error_code == "composition_evidence.uncertified_development_composition"
 
     setup = ef_py.BatchWorldSetupRequest()
     setup.seeds = [19]
@@ -213,18 +210,21 @@ def test_native_branch_preserves_admitted_composition_across_fork_checkpoint_and
     assert child is not None
     assert child.domain_profile() == expected_domain
     assert child.pipeline_phase_policy() == expected_policy
+    assert child.composition_certification_status() == "uncertified_development"
     assert _facts_tuple(child.snapshot_facts()) == _facts_tuple(facade.native_snapshot_facts())
 
     checkpoint = child.checkpoint()
     assert checkpoint is not None
     assert checkpoint.domain_profile() == expected_domain
     assert checkpoint.pipeline_phase_policy() == expected_policy
+    assert checkpoint.composition_certification_status() == "uncertified_development"
     assert _facts_tuple(checkpoint.snapshot_facts()) == _facts_tuple(child.snapshot_facts())
 
     nested = checkpoint.fork_native_branch("b" * 64, 3)
     assert nested is not None
     assert nested.domain_profile() == expected_domain
     assert nested.pipeline_phase_policy() == expected_policy
+    assert nested.composition_certification_status() == "uncertified_development"
     assert _facts_tuple(nested.snapshot_facts()) == _facts_tuple(checkpoint.snapshot_facts())
 
     for _ in range(3):

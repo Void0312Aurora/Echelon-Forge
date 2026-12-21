@@ -2,6 +2,7 @@
 #include "core/engine/parallel_for_index.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "core/engine/testing/world_batch_runtime_test_access.h"
+#include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 #include "runtime/contracts/platform_capability_contracts.h"
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
@@ -1147,35 +1148,33 @@ TEST_SUITE("world_batch_runtime") {
             const char *expected_policy;
             runtime::systems::ContributionDomain expected_mask;
             runtime::systems::PipelinePhasePolicy expected_phase_policy;
-            bool is_subset;
         };
         const CompositionCase cases[] = {
             {"core,air,ew", "legacy", "core,air,ew", "legacy_registration_order",
              runtime::systems::ContributionDomain::Core |
                  runtime::systems::ContributionDomain::Air |
                  runtime::systems::ContributionDomain::EW,
-             runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder, true},
+             runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder},
             {"core,ground", "semantic", "core,ground", "semantic_causal_phases",
              runtime::systems::ContributionDomain::Core |
                  runtime::systems::ContributionDomain::Ground,
-             runtime::systems::PipelinePhasePolicy::SemanticCausalPhases, true},
+             runtime::systems::PipelinePhasePolicy::SemanticCausalPhases},
             {"all", "legacy", "all", "legacy_registration_order",
              runtime::systems::ContributionDomain::All,
-             runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder, false},
+             runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder},
         };
 
         for (const auto &cfg : cases) {
-            RuntimeFacade facade(1, "", cfg.domain_spec, cfg.policy_spec);
+            RuntimeFacade facade =
+                RuntimeFacade::create_development_composition(1, cfg.domain_spec, cfg.policy_spec);
             CHECK(facade.domain_profile() == cfg.expected_domain);
             CHECK(facade.pipeline_phase_policy() == cfg.expected_policy);
+            CHECK(facade.composition_certification_status() == "uncertified_development");
 
             const auto evidence = facade.export_composition_evidence();
-            if (cfg.is_subset) {
-                CHECK_FALSE(evidence.available);
-                CHECK(evidence.error_code == "composition_evidence.runtime_identity_mismatch");
-            } else {
-                CHECK(evidence.available);
-            }
+            CHECK_FALSE(evidence.available);
+            CHECK(evidence.error_code ==
+                  "composition_evidence.uncertified_development_composition");
 
             BatchWorldSetupRequest setup{};
             setup.seeds = {19};
@@ -1204,6 +1203,7 @@ TEST_SUITE("world_batch_runtime") {
                 REQUIRE(branch.valid());
                 CHECK(branch.domain_profile() == cfg.expected_domain);
                 CHECK(branch.pipeline_phase_policy() == cfg.expected_policy);
+                CHECK(branch.composition_certification_status() == "uncertified_development");
                 auto &branch_kernel =
                     runtime::facade::testing::RuntimeFacadeTestAccess::native_branch_kernel(branch);
                 CHECK(branch_kernel.domain_mask() == cfg.expected_mask);
@@ -1238,6 +1238,52 @@ TEST_SUITE("world_batch_runtime") {
                 CHECK(nested->snapshot_facts() == parent_facts);
             }
         }
+    }
+
+    TEST_CASE("RuntimeFacade distinguishes omission from explicit empty plan and closes "
+              "certified vs uncertified development boundaries") {
+        // Default construction and explicit certified default plan both produce certified
+        // admission.
+        RuntimeFacade default_facade(1);
+        CHECK(default_facade.composition_certification_status() == "certified_maintained");
+        CHECK(default_facade.export_composition_evidence().available);
+        auto certified_branch = default_facade.fork_native_branch(0, std::string(64, 'c'), 1);
+        REQUIRE(certified_branch != nullptr);
+        CHECK(certified_branch->composition_certification_status() == "certified_maintained");
+
+        RuntimeFacade explicit_plan_facade(
+            1, std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson));
+        CHECK(explicit_plan_facade.composition_certification_status() == "certified_maintained");
+        CHECK(explicit_plan_facade.export_composition_evidence().available);
+
+        // Explicit empty plan must NEVER silently select the default plan (R5-02).
+        CHECK_THROWS_AS(RuntimeFacade(1, std::string{}), std::invalid_argument);
+        CHECK_THROWS_AS(RuntimeFacade::create_development_composition(1, "", "semantic"),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(RuntimeFacade::create_development_composition(1, "all", ""),
+                        std::invalid_argument);
+
+        // Exact baseline options on create_development_composition delegate to certified admission.
+        RuntimeFacade baseline_dev =
+            RuntimeFacade::create_development_composition(1, "all", "semantic");
+        CHECK(baseline_dev.composition_certification_status() == "certified_maintained");
+        CHECK(baseline_dev.export_composition_evidence().available);
+
+        // Both domain subsets AND full-graph alternate phase policies are uncertified_development
+        // and cannot present certified v1 composition evidence (R5-03).
+        RuntimeFacade subset_dev =
+            RuntimeFacade::create_development_composition(1, "core,air", "semantic");
+        CHECK(subset_dev.composition_certification_status() == "uncertified_development");
+        const auto subset_ev = subset_dev.export_composition_evidence();
+        CHECK_FALSE(subset_ev.available);
+        CHECK(subset_ev.error_code == "composition_evidence.uncertified_development_composition");
+
+        RuntimeFacade legacy_full_dev =
+            RuntimeFacade::create_development_composition(1, "all", "legacy");
+        CHECK(legacy_full_dev.composition_certification_status() == "uncertified_development");
+        const auto legacy_ev = legacy_full_dev.export_composition_evidence();
+        CHECK_FALSE(legacy_ev.available);
+        CHECK(legacy_ev.error_code == "composition_evidence.uncertified_development_composition");
     }
 
 } // TEST_SUITE("world_batch_runtime")

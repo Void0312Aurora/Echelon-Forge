@@ -21,8 +21,15 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
   public:
     explicit RuntimeFacade(std::size_t world_count = 0);
     RuntimeFacade(std::size_t world_count, std::string resolved_execution_plan_json);
-    RuntimeFacade(std::size_t world_count, std::string resolved_execution_plan_json,
-                  std::string domain_profile, std::string pipeline_phase_policy);
+    // Explicitly demarcated development composition path (#392, #391).
+    // Non-baseline domain masks or alternate pipeline phase policies construct
+    // an uncertified development facade (admitted_composition unset,
+    // composition_certification_status() == "uncertified_development",
+    // export_composition_evidence() fail-closed). Exact baseline options
+    // ("all", "semantic_causal_phases") delegate to the certified default path.
+    [[nodiscard]] static RuntimeFacade
+    create_development_composition(std::size_t world_count, std::string domain_profile,
+                                   std::string pipeline_phase_policy = "semantic_causal_phases");
     explicit RuntimeFacade(const RuntimeBatchConfig &config);
     RuntimeFacade(RuntimeFacade &&) noexcept;
     RuntimeFacade &operator=(RuntimeFacade &&) noexcept;
@@ -34,6 +41,7 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     RuntimeBatchConfig batch_config() const noexcept;
     [[nodiscard]] std::string domain_profile() const;
     [[nodiscard]] std::string pipeline_phase_policy() const;
+    [[nodiscard]] std::string composition_certification_status() const;
     [[nodiscard]] RuntimeBatchFailureStatus batch_failure_status() const;
     RuntimeCapabilities capabilities() const noexcept;
     [[nodiscard]] RuntimeCompositionEvidenceResult export_composition_evidence() const;
@@ -122,6 +130,9 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     RuntimeWindowResult run_window(const RuntimeWindowRequest &request);
 
   private:
+    struct DevelopmentCompositionTag {};
+    RuntimeFacade(DevelopmentCompositionTag, std::size_t world_count, std::string domain_profile,
+                  std::string pipeline_phase_policy);
     friend class runtime::facade::testing::RuntimeFacadeTestAccess;
     RecentEngagementEvents export_recent_engagement_events_for_world(std::size_t world_index) const;
     std::vector<WorldBatchVisualBindingCompatibilityScene>

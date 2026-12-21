@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,30 +29,49 @@ void bind_runtime_facade(nb::module_ &m) {
                std::optional<std::string> resolved_execution_plan_json,
                std::optional<std::string> domain_profile,
                std::optional<std::string> pipeline_phase_policy) {
-                const bool has_plan = resolved_execution_plan_json.has_value() &&
-                                      !resolved_execution_plan_json->empty();
-                const bool has_comp =
+                const bool has_plan_arg = resolved_execution_plan_json.has_value();
+                const bool has_dev_arg =
                     domain_profile.has_value() || pipeline_phase_policy.has_value();
-                if (!has_comp) {
-                    if (has_plan) {
-                        new (self)
-                            RuntimeFacade(world_count, std::move(*resolved_execution_plan_json));
-                    } else {
-                        new (self) RuntimeFacade(world_count);
+                if (has_plan_arg) {
+                    if (resolved_execution_plan_json->empty()) {
+                        throw std::invalid_argument(
+                            "resolved_execution_plan_json must not be empty; omit the argument "
+                            "to select the certified default plan");
                     }
+                    if (has_dev_arg) {
+                        throw std::invalid_argument(
+                            "explicit closed execution plan cannot be combined with development "
+                            "composition overrides; omit resolved_execution_plan_json or call "
+                            "RuntimeFacade.create_development_composition");
+                    }
+                    new (self) RuntimeFacade(world_count, std::move(*resolved_execution_plan_json));
                     return;
                 }
-                new (self) RuntimeFacade(
-                    world_count,
-                    has_plan ? std::move(*resolved_execution_plan_json) : std::string{},
-                    domain_profile.value_or(""), pipeline_phase_policy.value_or(""));
+                if (!has_dev_arg) {
+                    new (self) RuntimeFacade(world_count);
+                    return;
+                }
+                if (domain_profile.has_value() && domain_profile->empty()) {
+                    throw std::invalid_argument("domain_profile must not be empty");
+                }
+                if (pipeline_phase_policy.has_value() && pipeline_phase_policy->empty()) {
+                    throw std::invalid_argument("pipeline_phase_policy must not be empty");
+                }
+                new (self) RuntimeFacade(RuntimeFacade::create_development_composition(
+                    world_count, domain_profile.value_or("all"),
+                    pipeline_phase_policy.value_or("semantic_causal_phases")));
             },
             nb::arg("world_count") = 0, nb::arg("resolved_execution_plan_json") = nb::none(),
             nb::arg("domain_profile") = nb::none(), nb::arg("pipeline_phase_policy") = nb::none())
         .def(nb::init<const RuntimeBatchConfig &>(), nb::arg("config"))
+        .def_static("create_development_composition",
+                    &RuntimeFacade::create_development_composition, nb::arg("world_count"),
+                    nb::arg("domain_profile") = "all",
+                    nb::arg("pipeline_phase_policy") = "semantic_causal_phases")
         .def("batch_config", &RuntimeFacade::batch_config)
         .def("domain_profile", &RuntimeFacade::domain_profile)
         .def("pipeline_phase_policy", &RuntimeFacade::pipeline_phase_policy)
+        .def("composition_certification_status", &RuntimeFacade::composition_certification_status)
         .def("batch_failure_status", &RuntimeFacade::batch_failure_status)
         .def("capabilities", &RuntimeFacade::capabilities)
         .def("export_composition_evidence", &RuntimeFacade::export_composition_evidence)
