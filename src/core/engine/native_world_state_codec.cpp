@@ -12,7 +12,7 @@
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
 #include "runtime/contracts/platform_capability_contracts.h"
-#include "runtime/contracts/runtime_composition_projection_contract.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <flecs/addons/json.h>
 #include <nlohmann/json.hpp>
@@ -498,8 +498,7 @@ nlohmann::json encode_warhead_profile_full(const WarheadProfile &warhead) {
 }
 
 std::string warhead_profile_content_sha256(const WarheadProfile &warhead) {
-    return runtime::projection_contracts::canonical_sha256_hex(
-        encode_warhead_profile_full(warhead).dump());
+    return echelon_forge::kernel::sha256_hex(encode_warhead_profile_full(warhead).dump());
 }
 
 bool decode_warhead_profile_legacy(const nlohmann::json &warhead, WarheadProfile *out) {
@@ -597,7 +596,7 @@ nlohmann::json encode_fuze_profile(const FuzeProfile &fuze) {
 }
 
 std::string fuze_profile_content_sha256(const FuzeProfile &fuze) {
-    return runtime::projection_contracts::canonical_sha256_hex(encode_fuze_profile(fuze).dump());
+    return echelon_forge::kernel::sha256_hex(encode_fuze_profile(fuze).dump());
 }
 
 bool decode_fuze_profile(const nlohmann::json &fuze, FuzeProfile *out) {
@@ -1308,7 +1307,7 @@ nlohmann::json encode_hitbox_config(const HitboxConfig &config) {
 std::string hitbox_config_content_sha256(const HitboxConfig &config) {
     nlohmann::json canonical = encode_hitbox_config(config);
     canonical["structural_topology_profile"] = config.structural_topology_profile;
-    return runtime::projection_contracts::canonical_sha256_hex(canonical.dump());
+    return echelon_forge::kernel::sha256_hex(canonical.dump());
 }
 
 bool decode_hitbox_config(const nlohmann::json &encoded, HitboxConfig *config) {
@@ -2042,7 +2041,7 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                             {"schema", "catalog-ref.v1"},
                             {"unit_name", ref->catalog_unit_name},
                             {"content_sha256",
-                             runtime::projection_contracts::canonical_sha256_hex(
+                             echelon_forge::kernel::sha256_hex(
                                  encode_aircraft_vulnerability(*ref->profile).dump())}};
                     } else {
                         component_value = {
@@ -2176,7 +2175,7 @@ static bool decode_aircraft_vulnerability_ref(const nlohmann::json &decoded_valu
                 return false;
             }
             auto shared = unit_factory->resolve_catalog_aircraft_vulnerability(unit_name);
-            if (!shared || runtime::projection_contracts::canonical_sha256_hex(
+            if (!shared || echelon_forge::kernel::sha256_hex(
                                encode_aircraft_vulnerability(*shared).dump()) != expected_sha256) {
                 return false;
             }
