@@ -134,6 +134,48 @@ path to a diagnostic. See the [JSON header](<include/echelon_forge/kernel/json.h
 and [lifecycle header](<include/echelon_forge/kernel/lifecycle.h>) for the specific
 borrow and callback boundaries.
 
+## Factory, plan and session concurrency
+
+Synchronization follows the existing ownership boundaries; shared ownership is
+not shared synchronization:
+
+- **Catalog:** The owner serializes registration, freeze, moves and destruction
+  against readers. After freeze, copied declaration metadata is immutable.
+  Freezing does not freeze the actual `ProviderFactory` object: its live
+  declaration is checked against the retained snapshot when preparing and
+  executing a plan. The factory declaration must remain stable, including all
+  offered service types.
+- **Prepared plan:** Copies share immutable plan data and retain the selected
+  factory objects independently of the catalog's lifetime. Distinct copies may
+  be used to create independent sessions; moving or assigning one handle still
+  requires ordinary caller synchronization against access to that handle. The
+  plan is not a factory clone, a worker pool or a cross-session lock.
+- **Shared factory:** Multiple plans, sessions or catalogs may refer to the same
+  factory. The caller/factory owner must externally serialize those uses, or the
+  factory must support overlapping `declaration()` and `construct()` calls and
+  synchronize its own mutable state. A `const declaration()` method alone is not
+  such a guarantee. Metadata mutation checks detect contract drift; they are
+  not race detection or permission for concurrent writes. Shared external state
+  touched by construction, effects or services needs its own owner coordination.
+- **Session:** The session's recursive mutex serializes its own control and
+  synchronous service-query operations, including callbacks. Other sessions
+  have different mutexes; `realize()` has no existing session to lock. Same-session
+  control serialization therefore provides no cross-session factory guarantee.
+  The [lifecycle tests](<tests/test_lifecycle.cpp>) exercise callback reentrancy,
+  wrapper lifetime and same-session control serialization, not arbitrary
+  factory thread safety.
+- **Wrappers and borrows:** Keep wrappers and borrowed storage alive for every
+  operation. In-flight same-thread callbacks may move/destroy their public
+  session wrapper under the documented lifetime protection; this does not allow
+  unsynchronized moves/destruction from another thread. A returned service
+  pointer has no reader lease. Finish service use at the owner barrier before
+  replacement/stop; a validity check is not protection against concurrent
+  retirement or a promise that the service implementation is thread-safe.
+
+No global lock, installed-SDK/cross-release ABI guarantee or automatic service
+thread-safety is implied. A source consumer that shares factories chooses and
+enforces its own external serialization or factory-local synchronization.
+
 ## Standalone configuration
 
 Use CMake 3.20 or newer and a C++20 compiler. The standalone

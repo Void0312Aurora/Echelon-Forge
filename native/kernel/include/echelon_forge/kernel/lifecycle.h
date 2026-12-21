@@ -133,6 +133,11 @@ struct FactoryDeclaration {
     std::string identity_bytes;
     std::vector<ServiceDeclaration> offers;
 };
+// Plans retain the actual factory object, not a clone. Its identity and complete
+// offered key/native-type set must match the registered snapshot (order ignored).
+// Shared ownership does not synchronize calls: if sessions share a factory, its
+// owner serializes use or the factory supports concurrent declaration()/construct()
+// calls and synchronizes their shared external state.
 class ProviderFactory {
   public:
     virtual ~ProviderFactory() = default;
@@ -141,6 +146,8 @@ class ProviderFactory {
     construct(ConstructionContext &context) = 0;
 };
 
+// Registration/freeze and catalog lifetime are owner-synchronized. Freeze makes
+// metadata immutable; it neither freezes nor locks the retained factory objects.
 class FactoryCatalog {
   public:
     FactoryCatalog();
@@ -206,6 +213,8 @@ struct LifecyclePlan {
 
 // Only successful structural preparation can create this immutable snapshot.
 // Copies share the snapshot and factory ownership, independently of the catalog.
+// Distinct copies can feed independent sessions; those sessions have no common
+// lock. The factory owner supplies any required cross-session synchronization.
 class PreparedLifecyclePlan {
   public:
     PreparedLifecyclePlan(const PreparedLifecyclePlan &) noexcept = default;
@@ -227,6 +236,9 @@ class PreparedLifecyclePlan {
 [[nodiscard]] Result<PreparedLifecyclePlan> prepare_lifecycle(LifecyclePlan plan,
                                                               const FactoryCatalog &catalog);
 
+// Each session serializes its own control/query operations. It does not lock a
+// shared factory across other sessions or protect active use of returned services.
+// The caller synchronizes wrapper moves/destruction with other-thread access.
 class CompositionSession {
   public:
     CompositionSession() = delete;
