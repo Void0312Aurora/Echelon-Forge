@@ -98,6 +98,42 @@ Runtime retains serialized DTOs, schema/profile identity, admission, its exact
 scope/service vocabulary, provider thunks, native publication and simulation
 truth. The foundation does not discover or include those owners.
 
+## Results, exceptions and API preconditions
+
+`Result<T>` and `Status` represent an operation's documented validation or
+lifecycle failure, not a universal exception boundary. A successful result owns
+its value; a failed result owns its `Diagnostic`. Inspect `ok()` or the explicit
+Boolean conversion before accessing that alternative. Calling `value()` on a
+failure or `error()` on a success throws `std::bad_variant_access`; it does not
+return a second diagnostic. A moved-from payload has its own type's moved-from
+state even when the result still selects success. The existing
+[Result tests](<tests/test_result.cpp>) exercise checked access, move-only values
+and failure-preserving assignment.
+
+| Boundary | Existing failure behavior |
+| --- | --- |
+| Declarations, references, ordering, structural JSON and integer identity | Return the documented validation diagnostics. A `Result` return does not translate every allocation, standard-library or backend exception. The file reader instead uses a Boolean for its documented read failures. |
+| Factory declaration during registration or lifecycle checking | Callback exceptions are translated to the relevant catalog/lifecycle diagnostic. Metadata validation and diagnostic construction can themselves allocate. |
+| Provider construction and effect commit | Callback exceptions are translated to construction/commit failures. The existing guards compensate staged effects and candidates before an unsuccessful realization or replacement exits. |
+| `realize()` and `replace_suffix()` | Catch exceptions inside their transaction boundaries and attempt to return a construction-failure diagnostic. Setup outside a catch and creating that diagnostic can still throw. This is not guaranteed recovery from allocation failure. |
+| `noexcept` operations and callbacks | Exceptions must not escape. In particular `query_service()`, effect rollback/dispose and destructors must honor their no-throw contracts; an escaping exception terminates rather than becoming a `Result`. |
+
+Only the final prepared publication swap is allocation-free/no-throw; these
+contracts do not make preparation, lookup, staging or diagnostic formatting
+allocation-free. The exception policy does not widen the rollback guarantee to
+irreversible external effects or create a whole-world transaction. A factory
+must still transfer compensatable effects through the construction context and
+meet the handover contract before overlapping publication.
+
+Access preconditions remain distinct from input validation. A `JsonCursor` is a
+borrow: its document storage must remain alive and unchanged, and a moved-from
+document may only be destroyed or assigned another document. A
+`BorrowedService<T>` is also non-owning: check it before access and quiesce users
+before lifecycle changes. Violating a lifetime precondition is not a supported
+path to a diagnostic. See the [JSON header](<include/echelon_forge/kernel/json.h>)
+and [lifecycle header](<include/echelon_forge/kernel/lifecycle.h>) for the specific
+borrow and callback boundaries.
+
 ## Standalone configuration
 
 Use CMake 3.20 or newer and a C++20 compiler. The standalone
