@@ -184,7 +184,8 @@ supplemental reader、实际测试身份及结果、重开问题修复、旧 pro
   [本次整改证据](https://github.com/Void0312Aurora/Echelon-Forge/blob/k4/review-evidence/local-qualification-b6337d7/P1-CORRECTION.md)
   提供精确执行结果。不主张普遍无泄漏，不屏蔽诊断、不恢复缓存、不新增 backend。
 - 该历史检查点的托管资格验证及两项修正审阅尚开放，后续已由上述精确 main 资格验证及裁决关闭。
-  完整 extracted-sdist 编译安装、K5–K7 义务仍开放，#558 保持开放。
+  完整 extracted-sdist 编译安装及 K5–K7 义务是该历史 K4 检查点的未完成项，不是当前 K5／K6
+  状态；上文已接受的 K5、K6 结果取代这些检查点待办。当前 K7 与 #558 仍保持开放。
 
 ### 此前的 K4 本地交付证据（历史；当前范围以上述对账为准）
 
@@ -442,6 +443,13 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   345 项已接受 K6 字段明细也逐项保留原始引用及候选 pass／skip／复用绑定，与原 ledger 的
   1,074 项字段分开。被选中但跳过的 witness 不计作候选通过；Windows 上 GCC 专用
   standalone-header witness 保留缺少编译器的明确 skip，以及分别标识的精确 main Linux 证据。
+  另行记录的候选
+  [Linux standalone／语言／Authority 补充](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7885563976)
+  和 [Linux full-host／安装补充](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7887064959)
+  提供候选通过见证，不改写该 Windows skip。full-host 选集覆盖原始具名要求的 85/88；与独立
+  standalone 补充合并后，Linux 见证覆盖为 88/88。该要求集与已接受 K6 的七个 owner、88 个
+  函数清单是不同证据总体。这些本地观测及直接构建的候选 wheel 不是 resulting-main、
+  canonical-sdist 派生 wheel 或托管资格验证。
   选定的五轮配对 fresh／incremental build 和体积测量、独立 terrain-point body，以及
   public／profile／quarantine／Viz／scenario 窄补测已在本地完成。pre-K6→候选的构建比较
   同时跨越 K6 和本次修复；不利 build／size 观测仍明确保留，命令完成或样本范围重叠不等于

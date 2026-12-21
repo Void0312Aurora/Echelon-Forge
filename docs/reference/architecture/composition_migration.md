@@ -244,8 +244,10 @@ stack tree, not to the subsequent documentation-only review update.
   suppression, cache restoration or new backend is made.
 - Fresh exact-revision hosted qualification and review of both corrections
   were open at that checkpoint and were subsequently resolved by the accepted
-  exact-main qualification above. Full extracted-sdist build/install and K5–K7
-  obligations remain open. Keep #558 open.
+  exact-main qualification above. The full extracted-sdist build/install and
+  K5–K7 obligations were still open at that historical K4 checkpoint, not a
+  current K5/K6 status. The accepted K5 and K6 results above supersede those
+  outstanding checkpoint items; K7 and #558 remain open.
 
 ### Prior K4 local delivery evidence (historical, superseded for current scope)
 
@@ -621,6 +623,15 @@ their closure from a K4 summary.
   fields. A selected but skipped witness is not a candidate pass; in particular,
   the GCC-specific standalone-header witness on Windows retains its explicit
   missing-compiler skip and separately identified exact-main Linux evidence.
+  The separately recorded candidate
+  [Linux standalone/language/Authority supplement](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7885563976)
+  and [Linux full-host/installed supplement](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7887064959)
+  add candidate pass witnesses without rewriting that Windows skip. The full-host
+  selection supplies 85/88 original named requirements; together with the distinct
+  standalone supplement, Linux witness coverage is 88/88. That requirement set
+  is separate from the accepted-K6 seven-owner inventory of 88 functions. These
+  local observations and the direct candidate wheel are not resulting-main,
+  canonical-sdist-derived wheel or hosted qualification.
   The selected five-pair fresh/incremental build and size campaign, separate
   terrain-point body and narrow public/profile/quarantine/Viz/scenario supplements
   have completed locally. The pre-K6-to-candidate build comparison spans K6 and
