@@ -30,6 +30,7 @@ enum class DuplicateKeyPolicy { reject };
 
 struct ParseOptions {
     DuplicateKeyPolicy duplicate_keys = DuplicateKeyPolicy::reject;
+    // Unset budgets do not impose a default input ceiling.
     std::optional<std::size_t> max_bytes;
     // Root value has depth zero; each object-member/array-element value adds one.
     // Empty root containers therefore fit a zero depth budget. Keys add no depth.
