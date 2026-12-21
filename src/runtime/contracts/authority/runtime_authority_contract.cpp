@@ -621,7 +621,7 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
 
 namespace {
 ValidationResult validate_resolved_execution_plan_json_impl(std::string_view plan_json,
-                                                           std::string *resolved_manifest) {
+                                                            std::string *resolved_manifest) {
     if (plan_json.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(plan_json)) {
         return invalid("plan.noncanonical_payload",
                        "BOM or non-canonical numeric token is forbidden");
