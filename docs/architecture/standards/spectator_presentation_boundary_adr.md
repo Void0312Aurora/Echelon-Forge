@@ -21,9 +21,11 @@ different purpose, even when both consumers use the same simulation source.
 Implementation slices S1–S6 are now integrated into `examples/viz/`:
 - **S1** (`selectors.js`): pure stowed-unit classification, explicit scope
   descriptors, perspective visibility/projection, and selection validation.
-- **S2** (`presentation.js`, `viz_session.py`): availability-aware telemetry
-  and force-balance summaries plus additive `source_capabilities` metadata on
-  `examples.viz.state_frame.v1` (omitted Air replay speed/HP remain `null` -> `—`).
+- **S2** (`presentation.js`, `viz_session.py`, `types.js`, `session.js`): availability-aware telemetry
+  and force-balance summaries, explicit wire promotion to `examples.viz.state_frame.v2`
+  (nullable `pitch`/`roll`/`speed`/`ias`/`hp`/`max_hp: number | null`, `source_capabilities`,
+  and monotonic `session_id` per ADR D3/D4) with explicit frontend read compatibility for
+  legacy `examples.viz.state_frame.v1` frames (omitted Air replay speed/HP remain `null` -> `—`).
 - **S3** (`frame-sampling.js`): pure data-only 2D/3D visual motion sampling
   decoupled from Three.js/WebGL initialization.
 - **S4** (`selectors.js`, `tactical-map.js`, `spectator.js`): coherent

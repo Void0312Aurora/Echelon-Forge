@@ -188,10 +188,11 @@ export function projectUnitForPerspective(unit, state, perspective) {
 
 /**
  * Resolve focused unit selection across state updates and resets without
- * silently rebinding to a hidden or unrelated entity.
+ * silently rebinding to a hidden or unrelated entity (including across
+ * source/session replacements with reused numeric IDs).
  * @param {any} currentFocusedId
  * @param {any[]} units
- * @param {{ preferredFocusName?: string, perspective?: string, state?: any }} [options]
+ * @param {{ preferredFocusName?: string, perspective?: string, state?: any, sourceChanged?: boolean }} [options]
  */
 export function resolveSelectionAfterUpdate(currentFocusedId, units, options = {}) {
     const list = Array.isArray(units) ? units.filter(Boolean) : [];
@@ -205,7 +206,7 @@ export function resolveSelectionAfterUpdate(currentFocusedId, units, options = {
         || getUnitPerspectiveVisibilityForMode(u, state, perspective).visible
     );
 
-    if (currentFocusedId !== null && currentFocusedId !== undefined) {
+    if (!options.sourceChanged && currentFocusedId !== null && currentFocusedId !== undefined) {
         const current = list.find((u) => Number(u.id) === Number(currentFocusedId));
         if (current && isSelectable(current)) {
             return current;

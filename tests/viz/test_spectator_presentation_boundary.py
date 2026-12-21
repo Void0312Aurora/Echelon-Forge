@@ -298,6 +298,67 @@ assert.equal('vizDebug' in win, false);
 assert.equal(diagnostics.attachVizDiagnostics(win, {{ ok: 1 }}, {{ search: '?debug=1' }}), true);
 assert.equal(win.vizDebug.ok, 1);
 assert.equal(Object.isFrozen(win.vizDebug), true);
+
+// R5-06: wire contract version v2 + legacy v1 compatibility
+assert.equal(sampling.STATE_FRAME_CONTRACT_VERSION, 'examples.viz.state_frame.v2');
+assert.equal(sampling.isSupportedStateFrameVersion('examples.viz.state_frame.v2'), true);
+assert.equal(sampling.isSupportedStateFrameVersion('examples.viz.state_frame.v1'), true);
+assert.equal(sampling.isSupportedStateFrameVersion(undefined), true);
+assert.equal(sampling.isSupportedStateFrameVersion('examples.viz.state_frame.v99'), false);
+
+// R5-07: source/session replacement isolates cached samples and selection on reused numeric IDs
+assert.deepEqual(sampling.reconcileSourceSession(null, 1), {{ sessionChanged: false, nextSessionId: '1' }});
+assert.deepEqual(sampling.reconcileSourceSession('1', 1), {{ sessionChanged: false, nextSessionId: '1' }});
+assert.deepEqual(sampling.reconcileSourceSession('1', 2), {{ sessionChanged: true, nextSessionId: '2' }});
+assert.deepEqual(sampling.reconcileSourceSession('2', undefined), {{ sessionChanged: false, nextSessionId: '2' }});
+
+const isoSamples = new Map();
+sampling.ingestFrameSamples(
+  isoSamples,
+  [{{ id: 101, name: 'SourceA-Alpha', x: 100, y: 0, z: 1000, heading: 90, speed: 200 }}],
+  1000,
+  {{ running: true, paused: false }},
+  {{ sourceKey: 1 }}
+);
+assert.equal(isoSamples.get(101).visualSamples.length, 1);
+// Same-source frame accumulates samples and keeps selection
+sampling.ingestFrameSamples(
+  isoSamples,
+  [{{ id: 101, name: 'SourceA-Alpha', x: 200, y: 0, z: 1000, heading: 90, speed: 200 }}],
+  1050,
+  {{ running: true, paused: false }},
+  {{ sourceKey: 1 }}
+);
+assert.equal(isoSamples.get(101).visualSamples.length, 2);
+// Replacement source reuses numeric id 101: old samples MUST NOT coexist
+const sourceBUnits = [
+  {{ id: 202, name: 'SourceB-Leader', x: 5000, y: 0, z: 2000, heading: 180, speed: 150 }},
+  {{ id: 101, name: 'SourceB-Reused', x: 9000, y: 0, z: 2000, heading: 270, speed: 150 }},
+];
+sampling.ingestFrameSamples(
+  isoSamples,
+  sourceBUnits,
+  1100,
+  {{ running: true, paused: false }},
+  {{ sourceKey: 2 }}
+);
+assert.equal(isoSamples.get(101).visualSamples.length, 1);
+assert.equal(isoSamples.get(101).visualSamples[0].x, 9000);
+assert.equal(isoSamples.get(101).visualSamples[0].name, 'SourceB-Reused');
+// Old focusedId=101 must not silently bind to reused id 101 on source replacement
+const reselected = selectors.resolveSelectionAfterUpdate(101, sourceBUnits, {{
+  preferredFocusName: 'SourceB-Leader',
+  perspective: 'GOD',
+  sourceChanged: true,
+}});
+assert.equal(reselected.id, 202);
+// Same-source update keeps current selection even when preferredFocusName differs
+const kept = selectors.resolveSelectionAfterUpdate(101, sourceBUnits, {{
+  preferredFocusName: 'SourceB-Leader',
+  perspective: 'GOD',
+  sourceChanged: false,
+}});
+assert.equal(kept.id, 101);
 """
     proc = subprocess.run(
         [node_bin, "--input-type=module", "-e", script],
@@ -417,10 +478,98 @@ def test_session_manager_host_integration_native_spectator_and_recorded_profiles
     air_socket._pending_task.run()
     air_states = [p for ev, p in air_socket.events if ev == "state_update"]
     assert len(air_states) == 3
+    assert air_states[0]["contract_version"] == "examples.viz.state_frame.v2"
+    assert isinstance(air_states[0]["session_id"], int) and air_states[0]["session_id"] >= 1
     assert air_states[0]["source_capabilities"]["source_kind"] == "recorded_air_facade"
     assert air_states[0]["source_capabilities"]["telemetry"]["health"] is False
     for unit in air_states[0]["units"]:
         assert unit["speed"] is None
         assert unit["hp"] is None
     assert air_session.last_error == ""
+
+    # 4. Active-session replacement (without stop_current / unload) increments session_id
+    #    monotonically across status_payload, map_setup, and state_update (R5-07).
+    air_socket.state_count = 0
+    air_socket.events.clear()
+    first_session_id = air_session.session_id
+    replaced_session = air_mgr.load_profile(
+        "examples/viz/profiles/naval_csg_s0_ford_vs_fujian_replay.json"
+    )
+    assert replaced_session.session_id > first_session_id
+    assert air_mgr.status_payload()["session"]["session_id"] == replaced_session.session_id
+    replaced_session.start()
+    air_socket._pending_task.run()
+    rep_setups = [p for ev, p in air_socket.events if ev == "map_setup"]
+    rep_states = [p for ev, p in air_socket.events if ev == "state_update"]
+    assert len(rep_setups) == 1
+    assert rep_setups[0]["session_id"] == replaced_session.session_id
+    assert len(rep_states) >= 1
+    assert rep_states[0]["contract_version"] == "examples.viz.state_frame.v2"
+    assert rep_states[0]["session_id"] == replaced_session.session_id
     air_mgr.stop_current()
+
+
+def test_diagnostics_cli_flag_accepted_by_maintained_parsers_and_plumbed_to_session(monkeypatch) -> None:
+    """R5-05: Documented --diagnostics CLI flag is accepted by both server.py and viz_runner.py."""
+    from examples.viz.app.server import build_arg_parser as build_server_parser
+    from examples.viz.app.session_manager import SessionManager
+    from examples.viz.runtime.viz_session import VizSession
+    from examples.viz.viz_runner import build_arg_parser as build_runner_parser
+
+    monkeypatch.delenv("EF_VIZ_DIAGNOSTICS", raising=False)
+
+    class _DummySocket:
+        def emit(self, *_args, **_kwargs):
+            return None
+
+        def sleep(self, *_args, **_kwargs):
+            return None
+
+        def start_background_task(self, _fn):
+            class _DoneTask:
+                def is_alive(self) -> bool:
+                    return False
+
+            return _DoneTask()
+
+    server_default = build_server_parser().parse_args([])
+    assert server_default.diagnostics is False
+    server_diag = build_server_parser().parse_args(["--diagnostics"])
+    assert server_diag.diagnostics is True
+
+    mgr_default = SessionManager(_DummySocket(), default_args=server_default)
+    sess_default = mgr_default.load_session("dummy.json")
+    assert sess_default.diagnostics_enabled is False
+    mgr_default.stop_current()
+
+    mgr_diag = SessionManager(_DummySocket(), default_args=server_diag)
+    sess_diag = mgr_diag.load_session("dummy.json")
+    assert sess_diag.diagnostics_enabled is True
+    mgr_diag.stop_current()
+
+    runner_default = build_runner_parser().parse_args(["--scenario", "dummy.json"])
+    assert runner_default.diagnostics is False
+    assert VizSession(runner_default, _DummySocket()).diagnostics_enabled is False
+
+    runner_diag = build_runner_parser().parse_args(["--scenario", "dummy.json", "--diagnostics"])
+    assert runner_diag.diagnostics is True
+    assert VizSession(runner_diag, _DummySocket()).diagnostics_enabled is True
+
+
+def test_state_frame_v2_wire_contract_and_types_js_are_aligned() -> None:
+    """R5-06: Producer wire version, types.js JSDoc declarations, and nullable fields stay reconciled."""
+    from examples.viz.runtime.viz_session import VIZ_STATE_FRAME_CONTRACT_VERSION
+
+    assert VIZ_STATE_FRAME_CONTRACT_VERSION == "examples.viz.state_frame.v2"
+    types_src = (REPO_ROOT / "examples" / "viz" / "web_viz" / "static" / "js" / "types.js").read_text(
+        encoding="utf-8"
+    )
+    assert "examples.viz.state_frame.v2" in types_src
+    assert "examples.viz.state_frame.v1" in types_src
+    assert "@typedef {Object} SourceCapabilities" in types_src
+    assert "@property {number} [session_id]" in types_src
+    assert "@property {SourceCapabilities} [source_capabilities]" in types_src
+    for field in ("pitch", "roll", "speed", "hp", "max_hp", "ias"):
+        assert f"@property {{number|null}} [{field}]" in types_src, (
+            f"types.js must declare nullable unavailable telemetry field {field}"
+        )

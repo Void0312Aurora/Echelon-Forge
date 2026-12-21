@@ -103,8 +103,21 @@ NAVAL_TASKING_PROFILE_ALIASES = {"naval", "navy", "maritime"}
 # Versioned wire contracts. Bump when a consumer-visible field changes shape
 # or meaning so old/new frontends and replay tooling can negotiate; additive
 # fields do not require a bump.
-VIZ_STATE_FRAME_CONTRACT_VERSION = "examples.viz.state_frame.v1"
+# v2 promotes nullable unavailable telemetry fields (pitch/roll/speed/ias/hp/max_hp:
+# number | null), explicit source_capabilities, and monotonic session_id identity
+# while frontend consumers retain explicit read compatibility for legacy v1 frames.
+VIZ_STATE_FRAME_CONTRACT_VERSION = "examples.viz.state_frame.v2"
 VIZ_MAP_SETUP_CONTRACT_VERSION = "examples.viz.map_setup.v1"
+
+_FALLBACK_SESSION_ID_LOCK = threading.Lock()
+_FALLBACK_SESSION_ID_COUNTER = 0
+
+
+def _allocate_fallback_session_id() -> int:
+    global _FALLBACK_SESSION_ID_COUNTER
+    with _FALLBACK_SESSION_ID_LOCK:
+        _FALLBACK_SESSION_ID_COUNTER += 1
+        return _FALLBACK_SESSION_ID_COUNTER
 DEFAULT_C2_TASK_SEQUENCE = [
     "TASK_SCRAMBLE",
     "TASK_CAP",
@@ -953,13 +966,21 @@ def _source_capabilities_descriptor(
 
 
 class VizSession:
-    def __init__(self, args: Namespace, socketio, *, status_callback=None) -> None:
+    def __init__(
+        self,
+        args: Namespace,
+        socketio,
+        *,
+        status_callback=None,
+        session_id: int | None = None,
+    ) -> None:
         self.args = args
         fixed_action = normalize_fixed_action(getattr(args, "fixed_action", None))
         if fixed_action is not None:
             setattr(self.args, "fixed_action", fixed_action)
         self.socketio = socketio
         self.status_callback = status_callback
+        self.session_id = int(session_id) if session_id is not None else _allocate_fallback_session_id()
         self.scenario = str(getattr(args, "scenario", ""))
         self.diagnostics_enabled = bool(
             getattr(args, "diagnostics", False)
@@ -1078,6 +1099,7 @@ class VizSession:
 
     def status_payload(self) -> dict:
         payload = {
+            "session_id": int(self.session_id),
             "scenario": str(self.scenario),
             "mode": str(getattr(self.args, "mode", "") or "live"),
             "replay": str(getattr(self.args, "replay", "") or ""),
@@ -1138,6 +1160,7 @@ class VizSession:
         zones = scenario_data.get("environment", {}).get("zones", []) if isinstance(scenario_data, dict) else []
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": build_environment_overlay_payload(scenario_data),
             "illumination": resolve_scenario_illumination(scenario_data, sim=None),
@@ -1154,6 +1177,7 @@ class VizSession:
             units = list(raw_frame.get("units", []))
             payload = {
                 "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                "session_id": int(self.session_id),
                 "tick": float(raw_frame.get("sim_time_s", raw_frame.get("tick", 0.0))),
                 "units": units,
                 "mission_status": None,
@@ -1235,6 +1259,7 @@ class VizSession:
         environment_overlays = build_environment_overlay_payload(scenario_data)
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": environment_overlays,
             "illumination": resolve_scenario_illumination(scenario_data, sim=None),
@@ -1252,6 +1277,7 @@ class VizSession:
             units = list(raw.get("units", [])) if isinstance(raw, dict) else []
             return {
                 "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                "session_id": int(self.session_id),
                 "tick": float(raw.get("sim_time_s", raw.get("tick", idx))),
                 "units": units,
                 "mission_status": None,
@@ -1336,12 +1362,14 @@ class VizSession:
             zones = []
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": build_environment_overlay_payload(scenario_data),
             "illumination": resolve_scenario_illumination(scenario_data, sim=None),
             "geodetic_frame": resolve_scenario_geodetic_frame(scenario_data, sim=None),
         }
         self.nav_data = None
+        self.last_state_frame = None
         self.socketio.emit("map_setup", self.map_data)
         self.socketio.emit("speed_update", {"value": float(self.sim_speed)})
         replay_session.start()
@@ -1359,35 +1387,35 @@ class VizSession:
                 self._notify_status()
                 break
             units = _air_facade_replay_units(frame, scenario_data)
-            self.socketio.emit(
-                "state_update",
-                {
-                    "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
-                    "tick": float(frame.sim_time_s[0]) if frame.sim_time_s else float(frame.step_index),
-                    "units": units,
-                    "mission_status": None,
-                    "tactical": self._csg_tactical_overlays(units),
-                    "source_capabilities": _source_capabilities_descriptor(
-                        "recorded_air_facade",
-                        kinematics=False,
-                        health=False,
-                        ew=False,
-                        weapons=False,
-                        sensor_rings="unsupported",
-                        datalinks="unsupported",
-                        tracks="unsupported",
-                        weapons_overlay="unsupported",
-                    ),
-                    "replay": {
-                        "schema": receipt.schema_version,
-                        "frame": int(replay_session.frame_index),
-                        "frame_count": int(receipt.steps),
-                        "seed": int(receipt.seed),
-                        "digest": receipt.digest,
-                        "status": replay_session.status,
-                    },
+            payload = {
+                "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                "session_id": int(self.session_id),
+                "tick": float(frame.sim_time_s[0]) if frame.sim_time_s else float(frame.step_index),
+                "units": units,
+                "mission_status": None,
+                "tactical": self._csg_tactical_overlays(units),
+                "source_capabilities": _source_capabilities_descriptor(
+                    "recorded_air_facade",
+                    kinematics=False,
+                    health=False,
+                    ew=False,
+                    weapons=False,
+                    sensor_rings="unsupported",
+                    datalinks="unsupported",
+                    tracks="unsupported",
+                    weapons_overlay="unsupported",
+                ),
+                "replay": {
+                    "schema": receipt.schema_version,
+                    "frame": int(replay_session.frame_index),
+                    "frame_count": int(receipt.steps),
+                    "seed": int(receipt.seed),
+                    "digest": receipt.digest,
+                    "status": replay_session.status,
                 },
-            )
+            }
+            self.last_state_frame = payload
+            self.socketio.emit("state_update", payload)
             if replay_session.status == replay_session.COMPLETED:
                 self.simulation_running = False
                 self.simulation_paused = True
@@ -2106,6 +2134,7 @@ class VizSession:
         geodetic_frame = resolve_scenario_geodetic_frame(scenario_data, sim=sim_env.sim)
         self.map_data = {
             "contract_version": VIZ_MAP_SETUP_CONTRACT_VERSION,
+            "session_id": int(self.session_id),
             "zones": zones,
             "environment_overlays": environment_overlays,
             "illumination": illumination,
@@ -2691,6 +2720,7 @@ class VizSession:
 
                 state = {
                     "contract_version": VIZ_STATE_FRAME_CONTRACT_VERSION,
+                    "session_id": int(self.session_id),
                     "tick": sim_time,
                     "units": units_data,
                     "mission_status": _capture_mission_status(sim_time),

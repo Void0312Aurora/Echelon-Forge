@@ -17,6 +17,42 @@ const BLENDABLE_NUMERIC_FIELDS = [
     'x', 'y', 'z', 'pitch', 'roll', 'speed', 'ias', 'throttle', 'hp', 'max_hp',
 ];
 
+export const STATE_FRAME_CONTRACT_VERSION = 'examples.viz.state_frame.v2';
+export const SUPPORTED_STATE_FRAME_VERSIONS = Object.freeze([
+    'examples.viz.state_frame.v2',
+    'examples.viz.state_frame.v1',
+]);
+
+/**
+ * Check whether an incoming state_update contract_version is supported
+ * (v2 nullable telemetry + legacy v1 compatibility).
+ * @param {any} version
+ */
+export function isSupportedStateFrameVersion(version) {
+    return version === undefined || SUPPORTED_STATE_FRAME_VERSIONS.includes(String(version));
+}
+
+/**
+ * Normalize a source/session identity token and detect session replacement
+ * without triggering spurious resets on legacy unkeyed frames or same-session updates.
+ * @param {string|number|null|undefined} currentSessionId
+ * @param {string|number|null|undefined} incomingSessionId
+ * @returns {{ sessionChanged: boolean, nextSessionId: string|null }}
+ */
+export function reconcileSourceSession(currentSessionId, incomingSessionId) {
+    const current = (currentSessionId === null || currentSessionId === undefined || currentSessionId === '')
+        ? null : String(currentSessionId);
+    const incoming = (incomingSessionId === null || incomingSessionId === undefined || incomingSessionId === '')
+        ? null : String(incomingSessionId);
+    if (incoming === null) {
+        return { sessionChanged: false, nextSessionId: current };
+    }
+    if (current !== null && incoming !== current) {
+        return { sessionChanged: true, nextSessionId: incoming };
+    }
+    return { sessionChanged: false, nextSessionId: incoming };
+}
+
 /**
  * Linearly blend two sequential unit state samples while respecting missing
  * numeric fields (missing values stay absent rather than coercing to 0).
@@ -160,13 +196,30 @@ export function sampleUnitMotion(record, nowMs, controlState, smoothedFrameInter
 
 /**
  * Ingest a full state frame into a pure data-only Map<number, record>,
- * removing units absent from the frame. Works without Three.js or WebGL.
+ * removing units absent from the frame and isolating cached samples across
+ * source/session replacements even when numeric unit IDs are reused (ADR D4).
+ * Works without Three.js or WebGL.
  * @param {Map<number, any>} sampleMap
  * @param {any[]} units
  * @param {number} sampleAtMs
- * @param {{ running?: boolean, paused?: boolean }} [controlState]
+ * @param {{ running?: boolean, paused?: boolean, sessionId?: string|number|null }} [controlState]
+ * @param {{ sourceKey?: string|number|null, reset?: boolean }} [options]
  */
-export function ingestFrameSamples(sampleMap, units, sampleAtMs, controlState = {}) {
+export function ingestFrameSamples(sampleMap, units, sampleAtMs, controlState = {}, options = {}) {
+    const rawSourceKey = options?.sourceKey !== undefined ? options.sourceKey : controlState?.sessionId;
+    const sourceKey = (rawSourceKey === null || rawSourceKey === undefined || rawSourceKey === '')
+        ? null : String(rawSourceKey);
+    if (options?.reset) {
+        sampleMap.clear();
+    } else if (sourceKey !== null) {
+        for (const existing of sampleMap.values()) {
+            if (existing?.sourceKey !== null && existing?.sourceKey !== undefined && existing.sourceKey !== sourceKey) {
+                sampleMap.clear();
+                break;
+            }
+        }
+    }
+
     const activeIds = new Set();
     const list = Array.isArray(units) ? units : [];
     for (const uData of list) {
@@ -175,8 +228,17 @@ export function ingestFrameSamples(sampleMap, units, sampleAtMs, controlState = 
         activeIds.add(id);
         let record = sampleMap.get(id);
         if (!record) {
-            record = { id, isNew: true, data: uData, visualSamples: [], renderData: { ...uData } };
+            record = {
+                id,
+                sourceKey,
+                isNew: true,
+                data: uData,
+                visualSamples: [],
+                renderData: { ...uData },
+            };
             sampleMap.set(id, record);
+        } else if (sourceKey !== null && (record.sourceKey === null || record.sourceKey === undefined)) {
+            record.sourceKey = sourceKey;
         }
         pushUnitVisualSample(record, uData, sampleAtMs, controlState);
         record.isNew = false;

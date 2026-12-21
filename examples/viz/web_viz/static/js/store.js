@@ -80,6 +80,7 @@ export const vizState = {
     vizAssetRegistryList: [],
     currentScenario: '',
     currentProfile: '',
+    activeSessionId: null,
     sessionReady: false,
     currentProfileUiDefaults: null,
     appliedProfileUiDefaultsKey: '',

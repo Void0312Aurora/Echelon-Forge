@@ -19,7 +19,7 @@ Last verified: `2026-12-13`
 
 S1–S6 实现切片现已集成至 `examples/viz/`：
 - **S1**（`selectors.js`）：纯函数化的收纳单位判定、显式视角范围描述、阵营可见性／投影与选择校验。
-- **S2**（`presentation.js`、`viz_session.py`）：可用性感知的遥测与兵力汇总，并在 `examples.viz.state_frame.v1` 增量附带 `source_capabilities` 元数据（缺失的 Air 回放速度／生命值保持 `null` -> `—`）。
+- **S2**（`presentation.js`、`viz_session.py`、`types.js`、`session.js`）：可用性感知的遥测与兵力汇总，按 ADR D3/D4 显式将线协议升级至 `examples.viz.state_frame.v2`（可空遥测字段 `pitch`/`roll`/`speed`/`ias`/`hp`/`max_hp: number | null`、`source_capabilities` 与单调递增的 `session_id`），并在前端保留对历史 `examples.viz.state_frame.v1` 帧的兼容读取（缺失的 Air 回放速度／生命值保持 `null` -> `—`）。
 - **S3**（`frame-sampling.js`）：与 Three.js／WebGL 解耦的纯数据 2D／3D 运动采样共享层。
 - **S4**（`selectors.js`、`tactical-map.js`、`spectator.js`）：观测目标在构图、绘制、拾取、标牌与详情间保持统一投影坐标与显式视角范围语义，同时保留 PR #394 保守武器门控。
 - **S5**（`history-model.js`）：与 DOM／渲染解耦的历史环形缓冲与来源标注（`reported` vs `inferred`）事件派生。

@@ -425,3 +425,162 @@ def test_observed_contact_and_unavailable_telemetry_rendering_in_browser(spectat
             }""")
         finally:
             page.close()
+
+
+def test_source_replacement_clears_cached_samples_history_and_selection_in_browser(spectator_browser) -> None:
+    """R5-06/R5-07: Active-session replacement clears samples, cursor, and reused-ID selection in Chromium."""
+    js_dir = WEB_VIZ / "static/js"
+    modules = {
+        name: (js_dir / name).read_text(encoding="utf-8")
+        for name in (
+            "session.js", "frame-sampling.js", "selectors.js", "spectator.js",
+            "history-model.js", "presentation.js", "store.js", "config.js", "utils.js",
+        )
+    }
+    modules.update({
+        "dom.js": """
+            const noopEl = () => ({ value: '', innerText: '', textContent: '', innerHTML: '', disabled: false, style: {}, classList: { toggle() {}, add() {}, remove() {} }, addEventListener() {}, replaceChildren() {}, appendChild() {}, setAttribute() {}, querySelectorAll: () => [] });
+            export const dom = new Proxy({}, { get: (t, p) => (t[p] ||= noopEl()) });
+        """,
+        "i18n.js": "export const i18n = (k, f) => f || k; export const formatSpeedButton = v => `${v}x`;",
+        "layers.js": "export const applyTacticalLayerSnapshot = () => {}; export const captureActiveWorkspaceLayers = () => {}; export const mergeTacticalLayerSnapshot = (a, b) => ({ ...a, ...b }); export const workspaceLayerDefaults = () => ({});",
+        "symbology.js": "export const tacticalWorkspaceDefinitions = {};",
+        "layout.js": "export const refreshAutoLayout = () => {};",
+        "tactical-map.js": """
+            import { vizState } from 'store.js';
+            export const requestTacticalDraw = () => {};
+            export const resetTacticalMapState = () => { vizState.tacticalTrailHistory.clear(); };
+            export const updateTacticalTrailHistory = () => {};
+        """,
+        "scene3d.js": """
+            import { vizState } from 'store.js';
+            export const applyAssetRegistry = () => {};
+            export const applyMapSetup = () => {};
+            export const applyNavSetup = () => {};
+            export const clearMapGroup = () => {};
+            export const clearNavGroup = () => {};
+            export const clearUnitVisuals = () => { vizState.units.clear(); };
+            export const frameFocusedUnitIn3D = () => {};
+            export const getOrSpawnUnit = (u) => {
+                if (!vizState.units.has(u.id)) vizState.units.set(u.id, { id: u.id, data: u });
+                return vizState.units.get(u.id);
+            };
+            export const removeUnitVisual = (id) => { vizState.units.delete(id); };
+            export const updateUnit = (obj, u) => { obj.data = u; };
+        """,
+        "scene-geometry.js": "export const ensureSceneGeometry = () => {};",
+        "illumination.js": "export const applyIllumination = () => {};",
+        "ui-shell.js": """
+            export const clearErrorBanner = () => {};
+            export const renderAssetRegistryOptions = () => {};
+            export const renderMissionStatus = () => {};
+            export const renderProfileOptions = () => {};
+            export const renderScenarioOptions = () => {};
+            export const renderUnitList = () => {};
+            export const resetTelemetryDisplay = () => {};
+            export const showErrorBanner = () => {};
+            export const syncRunControl = () => {};
+            export const updateFocusedTelemetry = () => {};
+            export const updatePresentationModeUI = () => {};
+            export const updateSessionLabelText = () => {};
+            export const updateSimTimeDisplay = () => {};
+            export const updateTacticalLayerButtons = () => {};
+            export const updateTacticalWorkspaceUI = () => {};
+        """,
+    })
+    import_map = {"imports": {
+        name: "data:text/javascript;base64," + base64.b64encode(
+            source.replace("from './", "from '").encode("utf-8")
+        ).decode("ascii")
+        for name, source in modules.items()
+    }}
+    with spectator_browser.new_context(viewport={"width": 1000, "height": 700}) as context:
+        page = context.new_page()
+        try:
+            page.set_content('<script type="importmap">' + json.dumps(import_map) + "</script>")
+            page.evaluate("""async () => {
+                const handlers = new Map();
+                window.io = () => ({
+                    on(event, fn) { handlers.set(event, fn); },
+                    emit() {},
+                });
+                const warnings = [];
+                const origWarn = console.warn.bind(console);
+                console.warn = (...args) => { warnings.push(args.join(' ')); return origWarn(...args); };
+
+                const { vizState: state } = await import('store.js');
+                const { initSession } = await import('session.js');
+                const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+                initSession();
+
+                // 1. Source A (session_id=1) with unit id=101; focus 101 and move history cursor.
+                handlers.get('viz_app_status')({
+                    loaded: true,
+                    session: { session_id: 1, scenario: 'source_a.json', ready: true, running: true, paused: false, error: '' },
+                });
+                handlers.get('state_update')({
+                    contract_version: 'examples.viz.state_frame.v2',
+                    session_id: 1,
+                    tick: 10.0,
+                    units: [{ id: 101, name: 'SourceA-Alpha', side: 'Blue', type: 'Aircraft', x: 100, y: 0, z: 1000, heading: 90, speed: 200, hp: 100, max_hp: 100 }],
+                });
+                state.focusedId = 101;
+                state.spectator.scrubbing = true;
+                state.spectator.replayIndex = 0;
+                check(state.unitSamples.get(101).visualSamples.length === 1, 'Source A initial sample missing');
+                check(state.spectator.frames.length === 1, 'Source A history frame missing');
+
+                // Same-session map_setup re-emission must NOT clear active samples or focus.
+                handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', session_id: 1, zones: [] });
+                check(state.unitSamples.get(101).visualSamples.length === 1, 'same-session map_setup cleared samples');
+                check(state.focusedId === 101, 'same-session map_setup cleared focus');
+
+                // 2. Active-session replacement to Source B (session_id=2) WITHOUT loaded=false unload.
+                handlers.get('viz_app_status')({
+                    loaded: true,
+                    session: { session_id: 2, scenario: 'source_b.json', ready: true, running: true, paused: false, error: '' },
+                    profile: { path: 'profile_b', ui_defaults: { focus_unit: 'SourceB-Leader' } },
+                });
+                check(state.unitSamples.size === 0, 'active-session replacement did not clear old sample cache');
+                check(state.focusedId === null, 'active-session replacement did not clear old selection');
+                check(state.spectator.frames.length === 0 && !state.spectator.scrubbing, 'active-session replacement did not reset history cursor');
+
+                handlers.get('state_update')({
+                    contract_version: 'examples.viz.state_frame.v2',
+                    session_id: 2,
+                    tick: 1.0,
+                    units: [
+                        { id: 202, name: 'SourceB-Leader', side: 'Red', type: 'Ship', x: 5000, y: 0, z: 0, heading: 180, speed: null, hp: null, max_hp: null },
+                        { id: 101, name: 'SourceB-Reused', side: 'Red', type: 'Ship', x: 9000, y: 0, z: 0, heading: 270, speed: null, hp: null, max_hp: null },
+                    ],
+                });
+                check(state.unitSamples.get(101).visualSamples.length === 1, 'reused id 101 retained Source A samples');
+                check(state.unitSamples.get(101).visualSamples[0].x === 9000, 'reused id 101 sample coordinates wrong');
+                check(state.focusedId === 202, `expected selection to bind to SourceB-Leader (202), got ${state.focusedId}`);
+                check(state.spectator.frames.length === 1 && state.spectator.frames[0].tick === 1.0, 'history retained Source A frames');
+
+                // 3. Same-session frame 2 preserves selection and accumulates samples (including legacy v1 read compatibility).
+                handlers.get('state_update')({
+                    contract_version: 'examples.viz.state_frame.v1',
+                    session_id: 2,
+                    tick: 2.0,
+                    units: [
+                        { id: 202, name: 'SourceB-Leader', side: 'Red', type: 'Ship', x: 5020, y: 0, z: 0, heading: 180, speed: 10, hp: 100, max_hp: 100 },
+                        { id: 101, name: 'SourceB-Reused', side: 'Red', type: 'Ship', x: 9020, y: 0, z: 0, heading: 270, speed: 10, hp: 100, max_hp: 100 },
+                    ],
+                });
+                check(state.unitSamples.get(101).visualSamples.length === 2, 'same-session update did not accumulate samples');
+                check(state.focusedId === 202, 'same-session update dropped selection');
+                check(warnings.length === 0, `unexpected version warnings for v2/v1: ${JSON.stringify(warnings)}`);
+
+                // Unknown wire version warns once.
+                handlers.get('state_update')({
+                    contract_version: 'examples.viz.state_frame.v99',
+                    session_id: 2,
+                    tick: 3.0,
+                    units: [],
+                });
+                check(warnings.length === 1 && warnings[0].includes('v99'), 'unknown wire version did not warn');
+            }""")
+        finally:
+            page.close()

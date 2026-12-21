@@ -33,7 +33,11 @@ import {
     updateUnit,
 } from './scene3d.js';
 import { ensureSceneGeometry } from './scene-geometry.js';
-import { ingestFrameSamples } from './frame-sampling.js';
+import {
+    SUPPORTED_STATE_FRAME_VERSIONS,
+    ingestFrameSamples,
+    reconcileSourceSession,
+} from './frame-sampling.js';
 import {
     projectUnitForPerspective,
     resolveSelectionAfterUpdate,
@@ -65,19 +69,25 @@ let socket = null;
 // silent. Additive changes keep the same version string.
 const warnedContractVersions = new Set();
 function checkContractVersion(channel, received, expected) {
-    if (received === undefined || received === expected) return;
+    if (received === undefined) return;
+    const allowed = Array.isArray(expected) ? expected : [expected];
+    if (allowed.includes(received)) return;
     const key = `${channel}:${received}`;
     if (warnedContractVersions.has(key)) return;
     warnedContractVersions.add(key);
     console.warn(
         `viz ${channel} contract version mismatch: got ${JSON.stringify(received)}, `
-        + `frontend expects ${expected}; rendering best-effort`,
+        + `frontend expects ${allowed.join(' or ')}; rendering best-effort`,
     );
 }
 
 export function resetVizScene() {
     clearUnitVisuals();
     vizState.unitSamples.clear();
+    vizState.focusedId = null;
+    vizState.chaseTargetPrev = null;
+    vizState.lastTacticalState = null;
+    vizState.lastStateFrameAt = null;
     clearNavGroup();
     clearMapGroup();
     vizState.simTime = 0;
@@ -85,6 +95,18 @@ export function resetVizScene() {
     resetTelemetryDisplay();
     renderMissionStatus(null);
     resetTacticalMapState();
+}
+
+export function syncActiveSourceSession(incomingSessionId) {
+    const { sessionChanged, nextSessionId } = reconcileSourceSession(
+        vizState.activeSessionId,
+        incomingSessionId,
+    );
+    if (sessionChanged) {
+        resetVizScene();
+    }
+    vizState.activeSessionId = nextSessionId;
+    return sessionChanged;
 }
 
 // --- Run controls ---
@@ -230,6 +252,7 @@ export function updateSessionButtonState(appStatus) {
 
     if (!loaded) {
         resetVizScene();
+        vizState.activeSessionId = null;
         updateSessionLabelText();
         dom.btnReload.disabled = true;
         dom.btnStop.disabled = true;
@@ -241,6 +264,7 @@ export function updateSessionButtonState(appStatus) {
         return;
     }
 
+    syncActiveSourceSession(session?.session_id);
     updateSessionLabelText();
     dom.btnLoad.disabled = false;
     dom.btnReload.disabled = false;
@@ -331,7 +355,9 @@ export function initSession() {
         checkContractVersion('map_setup', data?.contract_version, 'examples.viz.map_setup.v1');
         const zones = Array.isArray(data?.zones) ? data.zones : [];
         console.log(`Map setup received: ${zones.length} zones`);
-        resetSpectatorState();
+        if (!syncActiveSourceSession(data?.session_id)) {
+            resetSpectatorState();
+        }
         applyNavSetup([]);
         vizState.environmentOverlays = data.environment_overlays || null;
         applyIllumination(data?.illumination);
@@ -345,7 +371,8 @@ export function initSession() {
     });
 
     socket.on('state_update', (state) => {
-        checkContractVersion('state_update', state?.contract_version, 'examples.viz.state_frame.v1');
+        checkContractVersion('state_update', state?.contract_version, SUPPORTED_STATE_FRAME_VERSIONS);
+        const sessionChanged = syncActiveSourceSession(state?.session_id);
         const frameAt = performance.now();
         if (vizState.lastStateFrameAt !== null) {
             const interval = Math.max(1.0, frameAt - vizState.lastStateFrameAt);
@@ -357,12 +384,13 @@ export function initSession() {
         renderMissionStatus(state.mission_status);
         updateTacticalTrailHistory(state.units);
 
-        const hadUnitsBefore = vizState.units.size > 0;
+        const hadUnitsBefore = !sessionChanged && vizState.units.size > 0;
         const activeIds = ingestFrameSamples(
             vizState.unitSamples,
             state.units,
             frameAt,
-            vizState.sessionControlState
+            vizState.sessionControlState,
+            { sourceKey: vizState.activeSessionId, reset: sessionChanged }
         );
 
         state.units.forEach(uData => {
@@ -396,6 +424,7 @@ export function initSession() {
                     preferredFocusName,
                     perspective: vizState.spectator.perspective,
                     state,
+                    sourceChanged: sessionChanged,
                 }
             );
             if (chosenData) {
