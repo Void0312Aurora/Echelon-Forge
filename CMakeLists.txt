@@ -1069,6 +1069,8 @@ set(EF_TEST_SOURCES
     src/tests/test_air_perception_qualification.cpp
     src/tests/test_reference_physics_execution.cpp
     src/tests/test_data_link_c2_ew.cpp
+    src/tests/test_modular_domain_manifests.cpp
+    src/tests/test_semantic_pipeline_phases.cpp
     src/tests/test_track_manager_system.cpp
     src/tests/test_kalman_seeker.cpp
     src/tests/test_structural_failure_system.cpp

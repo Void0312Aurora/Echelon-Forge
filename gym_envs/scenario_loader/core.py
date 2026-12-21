@@ -27,6 +27,7 @@ from .loading import (
     align_task_only_mission_shell_with_task_order as _align_task_only_mission_shell_with_task_order_impl,
     apply_compiled_runtime_metadata as _apply_compiled_runtime_metadata_impl,
     begin_loaded_world as _begin_loaded_world_impl,
+    create_kernel_for_scenario as _create_kernel_for_scenario_impl,
     finalize_loaded_world as _finalize_loaded_world_impl,
     get_active_roster_member as _get_active_roster_member_impl,
     get_active_roster_refs as _get_active_roster_refs_impl,
@@ -38,6 +39,7 @@ from .loading import (
     mission_cmd_has_valid_runtime_waypoint_cache as _mission_cmd_has_valid_runtime_waypoint_cache_impl,
     normalize_mission_command_dict as _normalize_mission_command_dict_impl,
     prepare_load_seed as _prepare_load_seed_impl,
+    resolve_scenario_composition_options as _resolve_scenario_composition_options_impl,
     set_randomization_overrides as _set_randomization_overrides_impl,
     task_order_spec as _task_order_spec_impl,
 )
@@ -334,6 +336,14 @@ class ScenarioLoader:
 
     def set_randomization_overrides(self, overrides: dict | None) -> None:
         _set_randomization_overrides_impl(self, overrides)
+
+    @staticmethod
+    def resolve_composition_options(scenario_data: dict | None) -> tuple[str, str]:
+        return _resolve_scenario_composition_options_impl(scenario_data)
+
+    @staticmethod
+    def create_kernel_for_scenario(scenario_data: dict | None):
+        return _create_kernel_for_scenario_impl(scenario_data)
 
     def load_scenario(self, json_path, seed=42):
         return _load_scenario_impl(self, json_path, seed=seed)

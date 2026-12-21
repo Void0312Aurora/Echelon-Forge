@@ -1,9 +1,23 @@
 #include "interfaces/python/bindings_core_detail.h"
 
+#include <string>
+
 void bind_core_simulation_kernel(nb::module_ &m) {
     m.attr("DEFAULT_TIME_STEP_S") = SimulationKernel::kDefaultTimeStepS;
     nb::class_<SimulationKernel> simulation_kernel(m, "SimulationKernel");
     simulation_kernel.def(nb::init<>());
+    simulation_kernel.def(
+        "__init__",
+        [](SimulationKernel *self, const std::string &domain_profile,
+           const std::string &pipeline_phase_policy) {
+            SimulationKernelCompositionOptions options{};
+            options.domain_mask = runtime::systems::parse_contribution_domain_mask(domain_profile);
+            options.phase_policy =
+                runtime::systems::parse_pipeline_phase_policy(pipeline_phase_policy);
+            new (self) SimulationKernel(options);
+        },
+        nb::arg("domain_profile") = "all", nb::arg("pipeline_phase_policy") = "semantic",
+        "Construct a SimulationKernel with explicit domain profile and pipeline phase policy");
 
     // Maintained SimulationKernel API surface unless a narrower guard marker
     // below explicitly quarantines a diagnostics-only or legacy binding.

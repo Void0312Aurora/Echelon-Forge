@@ -50,6 +50,19 @@ void bind_simulation_kernel_maintained_surface(nb::class_<SimulationKernel> &ker
              "Get the fixed time step in seconds")
         .def("set_time_step", &SimulationKernel::set_time_step,
              "Set the fixed time step in seconds")
+        .def(
+            "domain_profile",
+            [](const SimulationKernel &self) {
+                return runtime::systems::contribution_domain_mask_name(self.domain_mask());
+            },
+            "Return the canonical domain profile active in this kernel")
+        .def(
+            "pipeline_phase_policy",
+            [](const SimulationKernel &self) {
+                return std::string(
+                    runtime::systems::pipeline_phase_policy_name(self.pipeline_phase_policy()));
+            },
+            "Return the canonical Flecs pipeline phase policy active in this kernel")
         .def("shutdown", &SimulationKernel::shutdown, "Release simulation kernel resources")
         .def(
             "load_unit_definitions",

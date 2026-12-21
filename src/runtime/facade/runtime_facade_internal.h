@@ -26,11 +26,19 @@ struct RuntimeFacadeHostContext {
     std::string binding_version = "native.v1";
 };
 
+enum class RuntimeCompositionCertificationStatus : std::uint8_t {
+    CertifiedMaintained = 0,
+    UncertifiedDevelopment = 1,
+};
+
 struct RuntimeFacadeIdentity {
     runtime::backend_provider::WorldBatchBackendProviderIdentity backend_identity;
     // A projection of the immutable, owner-admitted closed plan, not a second
-    // execution authority. Realized world hashes must still match at export.
+    // execution authority. Unset (nullptr) for uncertified development
+    // compositions so an uncertified facade never carries certified plan anchors.
     std::shared_ptr<const RuntimeCompositionEvidence> admitted_composition;
+    RuntimeCompositionCertificationStatus certification_status =
+        RuntimeCompositionCertificationStatus::CertifiedMaintained;
     RuntimeFacadeHostContext host_context;
     // Backend/world generations may restart after a world is destroyed. This
     // facade-owned incarnation makes shrink/regrow evidence identities ABA-safe.

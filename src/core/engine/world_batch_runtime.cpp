@@ -212,12 +212,27 @@ std::function<std::jthread(std::function<void()>)>
 std::function<void()> WorldBatchRuntime::mutation_hook_for_test_{};
 
 WorldBatchRuntime::WorldBatchRuntime(size_t world_count)
+    : WorldBatchRuntime(world_count, SimulationKernelCompositionOptions{}) {}
+
+WorldBatchRuntime::WorldBatchRuntime(size_t world_count,
+                                     SimulationKernelCompositionOptions composition_options)
     : WorldBatchRuntime(
           world_count,
-          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)) {}
+          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson),
+          composition_options) {}
 
 WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json)
-    : resolved_execution_plan_json_(std::move(resolved_execution_plan_json)) {
+    : WorldBatchRuntime(world_count, std::move(resolved_execution_plan_json),
+                        SimulationKernelCompositionOptions{}) {}
+
+WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json,
+                                     SimulationKernelCompositionOptions composition_options)
+    : resolved_execution_plan_json_(std::move(resolved_execution_plan_json)),
+      composition_options_{
+          .domain_mask =
+              composition_options.domain_mask | runtime::systems::ContributionDomain::Core,
+          .phase_policy = composition_options.phase_policy,
+      } {
     const auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
         resolved_execution_plan_json_);
     if (!manifest) {
@@ -226,6 +241,12 @@ WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_ex
     if (!runtime::engine::admit_builtin_execution_profile(manifest.value(), &execution_profile_)) {
         throw std::invalid_argument(
             "closed plan does not select an exact native owner composition");
+    }
+    if (execution_profile_ !=
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility &&
+        composition_options_.domain_mask != runtime::systems::ContributionDomain::All) {
+        throw std::invalid_argument(
+            "domain-scoped composition is supported only for the DefaultCompatibility profile");
     }
     resize(world_count);
 }
@@ -238,7 +259,8 @@ void WorldBatchRuntime::resize(size_t world_count) {
     } else if (world_count > existing_count) {
         worlds_.reserve(world_count);
         for (size_t i = existing_count; i < world_count; ++i) {
-            worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_));
+            worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
+                                                                 composition_options_));
         }
     }
 }
