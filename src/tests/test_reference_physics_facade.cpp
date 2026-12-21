@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "core/engine/world_batch_runtime.h"
 #include "models/core/default_unit_factory.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 #include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
@@ -12,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -223,6 +225,53 @@ TEST_SUITE("reference_physics_facade") {
             plan = Json::parse(reference_plan());
             plan["input_bindings"]["profile_projection_sha256"] = std::string(64, '0');
             CHECK_THROWS_AS(RuntimeFacade(world_count, plan.dump()), std::invalid_argument);
+        }
+    }
+
+    TEST_CASE("facade and batch preserve closed plan rejection exception messages") {
+        const auto default_plan = Json::parse(generated::kDefaultResolvedExecutionPlanJson);
+        const auto reference = Json::parse(reference_plan());
+        for (const auto &plan : {default_plan, reference}) {
+            for (std::size_t world_count : {0u, 1u}) {
+                const auto check_rejection = [world_count](const Json &rejected,
+                                                           const char *message) {
+                    const auto bytes = rejected.dump();
+                    CHECK_THROWS_WITH_AS(RuntimeFacade(world_count, bytes), message,
+                                         std::invalid_argument);
+                    CHECK_THROWS_WITH_AS(WorldBatchRuntime(world_count, bytes), message,
+                                         std::invalid_argument);
+                };
+
+                auto rejected = plan;
+                auto envelope = Json::parse(plan.at("authority_envelope_json").get<std::string>());
+                envelope.erase("signatures");
+                rejected.at("authority_envelope_json") = envelope.dump();
+                check_rejection(rejected,
+                                "authority.envelope_fields:envelope fields are not exact");
+
+                rejected = plan;
+                rejected.at("authority_payload_bytes").at("backend").at("provider_id") = "";
+                envelope = Json::parse(plan.at("authority_envelope_json").get<std::string>());
+                envelope.at("payload") = rejected.at("authority_payload_bytes");
+                rejected.at("authority_envelope_json") = envelope.dump();
+                check_rejection(rejected,
+                                "authority.payload_type:execution plan backend is not typed");
+
+                rejected = plan;
+                envelope = Json::parse(plan.at("authority_envelope_json").get<std::string>());
+                envelope.at("payload_sha256") = std::string(64, '0');
+                rejected.at("authority_envelope_json") = envelope.dump();
+                check_rejection(rejected, "authority.digest:detached digest mismatch");
+
+                rejected = plan;
+                rejected.at("canonical_json") = "{}";
+                check_rejection(rejected, "plan.noncanonical_payload:canonical_json does not match "
+                                          "the closed plan payload");
+
+                rejected = plan;
+                rejected.at("plan_sha256") = std::string(64, '0');
+                check_rejection(rejected, "plan.digest:closed plan digest mismatch");
+            }
         }
     }
 

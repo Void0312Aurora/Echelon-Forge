@@ -147,8 +147,14 @@ held 残余不得削弱默认 producer/native 路径，也不会因未来使用�
 随之退休。历史测量不会重新封存为新一轮验证，维护树不另建日期归档副本。
 
 维护中的原生 composition test 在 `EF_COMPOSITION_PARITY_REPORT_PATH` 指定输出路径时，
-生成 `echelon_forge.runtime_host_batch_native_probe.v2`。该 native-only 报告记录既有
-重复性 workload 与实测成本，不声称重新完成 Python/native 聚合测量或预算判定。
+生成 `echelon_forge.runtime_host_batch_native_probe.v3`。该 native-only 报告将两 world 的
+action／window 见证与真实 32-world 测量工作负载的 `measurement_semantic` 分开：使用相同
+seed、setup、单 worker、3 次 warmup step、无显式 pilot action 的 20 次测量 step 和 5 次
+reset。丢弃计时的 preflight 在正式测量之前运行；两次执行必须对齐 setup 后、warmup 后、
+step 后及每次 reset 前后全部 32 个运动／health 投影观测。仅 reset 比较省去 entity ID，
+因为 reset 会改变 incarnation。观测采集在计时区域之外。跨版本成本结论须先比较这些完整
+投影值，小型见证本身不证明实测 workload 等价。原 v2 报告及其限制保持不变。这不等于
+完整状态／传感器等价证明、重新完成 Python/native 聚合测量或预算判定。
 
 修改本基线需要相关 owner、由当前生产者生成的 composition evidence、
 Runtime producer/native vertical conformance、聚焦 native/Python test 与 documentation/link validation。
