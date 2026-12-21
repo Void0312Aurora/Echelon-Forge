@@ -44,17 +44,27 @@ tree 为 `c52d6c5e3a0b4514c7d0ab47bba027d17949c7fa`。两个正常消费者及�
 记录 smoke 9/9、coverage 1/1、CUDA 编译链接 1/1 成功，满足 K6 有界实施的 K5 final-main 前置；
 这不代表 GPU 运行、K6 验收、K7 或 RFC 关闭。
 
-K6 仍是冻结账本规定的全树、退役、持久化支持与分发闭合阶段；下文跨阶段条目的
-未完成 K6 职责继续有效，K5 裁决不等于这些条目完整通过。准备及本地实施与 K6 独立资格、
-后续精确集成验证仍是不同层次。K7 成本和最终迁移验收仍独立，#558 保持开放。
+**检查点：K6 已接受并集成；完整 K7 已获实施许可。**
+[维护者裁决](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7866038586)
+接受 #591/#592/#593/#595/#596/#597 顺序集成，main 为
+`d15139661defa72722f06596f8a63c8f55469472`，tree
+`7c89dc8ae10ccf58c0a6f831b1f178af1c870e42`。
+[已发布闭合证据](https://github.com/Void0312Aurora/Echelon-Forge/tree/338dfe8f3b4ed20131bbeb48c8f903ba68429a88/evidence/k6)
+及精确 main 的 [smoke](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50478222496)、
+[coverage](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50478222572)、
+[CUDA 编译链接](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/50478248139)
+关闭下文较早检查点的独立／最终集成条件，完成 job 分别为 10/10、1/1、1/1；不代表 CUDA 运行资格。
+K6 勾选依据该明确裁决，而非本次自验收。全部冻结 family、问题、保留处置及 supplemental
+population 仍为 K7 基线。K7 成本、实测缺陷修复的独立审阅及精确 resulting-main 验证、
+最终 RFC 验收仍分别成立，#558 保持开放。
 
 [K6 有界实施／资格进展记录](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7838616887)
 保留原候选整树相等的分层提取、未变的冻结输入及剩余七个具体端点的源码切换。
 源码覆盖不等于整个责任族通过。记录按实际版本区分 Linux native、authoring、清洁安装 wheel
-证据及此前失败。当时开放的 Windows 工作仅由下列本地实测更新；顺序审阅与集成验证仍独立。
-进展记录本身不勾选 K6 checkbox。
+证据及此前失败。当时开放的 Windows 工作先由下列本地实测补充，再由上述明确 K6 裁决闭合；
+不是进展记录本身授予勾选。
 
-**K6 本地实现检查点（2026-12-18）。**
+**历史 K6 本地实现检查点（2026-12-18）。**
 `8c5f308878adaa74df652eb82fc3752ab565812b`、tree
 `c33adde7479801cc948788fd00c3276edcdd0398` 的实现覆盖此前七个未解决的具体端点。
 冻结对账仍为 **90 accepted-prior + 42 implemented-unqualified**，不是 132 个新获接受的
@@ -174,7 +184,8 @@ supplemental reader、实际测试身份及结果、重开问题修复、旧 pro
   [本次整改证据](https://github.com/Void0312Aurora/Echelon-Forge/blob/k4/review-evidence/local-qualification-b6337d7/P1-CORRECTION.md)
   提供精确执行结果。不主张普遍无泄漏，不屏蔽诊断、不恢复缓存、不新增 backend。
 - 该历史检查点的托管资格验证及两项修正审阅尚开放，后续已由上述精确 main 资格验证及裁决关闭。
-  完整 extracted-sdist 编译安装、K5–K7 义务仍开放，#558 保持开放。
+  完整 extracted-sdist 编译安装及 K5–K7 义务是该历史 K4 检查点的未完成项，不是当前 K5／K6
+  状态；上文已接受的 K5、K6 结果取代这些检查点待办。当前 K7 与 #558 仍保持开放。
 
 ### 此前的 K4 本地交付证据（历史；当前范围以上述对账为准）
 
@@ -265,7 +276,7 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   静默绕过 timestamp projection。
   上述早期本地测试使用同一 provisioned K4 native 产物；后续 K5 裁决记录独立审阅的资格验证，
   最终 main 验证仍为独立条件。
-- [ ] **Experiment 邻接结构机制。**
+- [x] **Experiment 邻接结构机制（K6 范围已接受）。**
   完成 [Experiment](../../../python/experiment/) 剩余 branch/trace/projection/stage
   结构、type-exact comparison 与匹配 Git revision 机制迁移。保留 lineage/state transition、
   kind-specific framing、owner 错误处理与独立验证。验收实际 caller 和 trace/session/report/
@@ -273,15 +284,15 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   lookup 现与 reference session 共用 private keyed mechanics；owner state map 仍为唯一可变 branch
   存储，trace parent 使用共用绑定，capture/replay 与 allocation 前 duplicate 检查保持。138 项
   source-only branch/session/trace 用例（含独立 allocation 前重复控制）前后通过；
-  native/installed 本地执行现记录于上方，独立审阅及最终集成资格仍开放。
-- [ ] **Mechanism／Force／CSG 通用索引、引用与 cycle 机制。**
+  native/installed 本地执行记录于上方，独立审阅及最终集成条件已由上述 K6 裁决闭合。
+- [x] **Mechanism／Force／CSG 通用索引、引用与 cycle 机制（K6 范围已接受）。**
   迁移 [ports](../../../python/mechanisms/ports.py) 和
   [Force package](../../../python/scenario/force_package.py) 中匹配机制。
   共用 selected-edge DFS/cycle facts 时保留 root-reachable 分析和 scoped occurrence；
   不把 Kahn residual 当 SCC，也不去重重复 child instance。保留 typed port legality、
   独立 native admission、weak issuing receipt、seal、qualification-only 边界。
   验收物理/native parity、独立负向和精确产物，不启用生产执行。
-- [ ] **World/content 元数据与 native content preflight。**
+- [x] **World/content 元数据与 native content preflight（K6 范围已接受）。**
   完成 [content](../../../python/content/) 和
   [Environment substrate](../../../python/scenario/environment_substrate/) 的 Catalog、
   Manifest、reference/provenance/projection、blueprint/capability/loadout、native hardpoint
@@ -301,7 +312,7 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   mapping occurrence 使用共用 exact-reference 与 kind binding。成功 occurrence 的 coverage
   与 constraint 顺序仍由 owner 持有，missing/wrong-kind 不占用 slot。Content identity 调用方
   共用 raw-byte hash。中性 owner 用例保留 public identity 与 private seal；上方本地
-  native/安装检查点补充执行证据，退役审查及最终集成资格仍开放。
+  native/安装检查点补充历史执行证据，退役审查及最终集成条件已由上述 K6 裁决闭合。
   既有 Environment resource inventory、checksum 与 preview reader 共用 raw file byte facts
   及 portable lexical path facts。严格路径解析、regular-file policy、失败映射与长度准入仍由
   各 owner 保留。不新增 reader population 或 generator 支持；历史 reader 与 generator 的
@@ -315,7 +326,7 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   identity 与 owner ordinal 投影到 native 共用 immutable index，保留既有 early validation、
   first-error phase 与全部 owner constraint。上方按真实版本记录 fresh native 构建及回归证据，
   不以此代替独立审阅或最终集成。
-- [ ] **Environment finite profile 与 generator 版本切换。**
+- [x] **Environment finite profile 与 generator 版本切换（K6 范围已接受）。**
   在 [generator](../../../python/scenario/environment_substrate/generator.py) 实装既定
   finite-only 编码与显式版本切换，先盘点 persisted population。比较完整 request seed、
   六位小数几何、manifest、provenance、projection 与 lock，finite 输入也在比较内。
@@ -327,31 +338,31 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   seed、geometry、provenance、identity 变化；既有 static projection 字节不变，无 projection
   profile 的 generated fixture 仍拒绝。lock 对照将中性文档作为测试 metadata，不新增产品路径。
   新增七项版本／字节／finite 控制通过，既有 Environment 用例保留；上方安装检查点现执行
-  当前 owner module，独立批准及最终集成资格仍开放。
-- [ ] **Policy v1 reader 结束支持。**
+  当前 owner module，独立批准及最终集成条件已由上述 K6 裁决闭合。
+- [x] **Policy v1 reader 结束支持（K6 范围已接受）。**
   同步处理 [registry](../../../python/tasking_contracts/common/decision_registry.py) 的
   已知消费者、adapter/alias exports、已接受 [Policy 裁决](../../decisions/policy_observation_action_contract_adr.md)
   及中文配套支持说明，完成后删旧 reader。正常领域 registry 和运行行为保留；未知外部
   用户不是永久兼容义务。本地退役候选移除四个旧 reader/alias export，将原九项 reader-specific
   用例对应到当前 identity/owner 路径和旧 wire 格式表面缺失。101 项 registry/Policy contract
   与九项通用 runtime lifecycle 测试前后通过，当前 registry/admission/runtime 实现未改变；
-  本地完整 owner 与安装证据补充上述历史局部结果，独立／最终集成资格仍开放；开销评估属于
+  本地完整 owner 与安装证据补充上述历史局部结果，独立／最终集成条件已由 K6 裁决闭合；开销评估属于
   K7，不是尚未实现的 reader 迁移。
 
 ### Arnis 退役与有界持久化 reader 切换
 
-- [ ] **Arnis 生产工具链退役。**
+- [x] **Arnis 生产工具链退役（K6 范围已接受）。**
   历史 bootstrap/build/pins/patch/export/CLI 及 Python 生产 importer 已退役，
   见 [保留的工件证据](../../systems/environment/frozen_arnis_fixture_evidence.zh.md)。
   保留历史输入、来源权利、attribution 与必要证据，不新增 Arnis 输入或宽化集成。
-  generator 退役与下列三个 owner reader 是独立义务；整体闭合仍需分别提供独立证据。
+  generator 退役与下列三个 owner reader 是独立义务；上述 K6 裁决已分别确认独立证据条件。
   命名 Chicago/Eastern 源码证据将全部 31 个原始文件 pin、checksum envelope 绑定到同一份
   已验证字节快照。通用测试 importer 和序列化合成 bundle writer 已退役，受控内存数学及
   原件来源断言保留；仅摘要校验仍采用流式读取。可移植路径组件检查在两个
   平台上均于路径解析前拒绝 Windows 数据流、设备名与名称规范化别名。
   这些检查保留源码证据，不构成通用生产 reader API；独立 fixed owner 端点及分发检查见下文
   与上方本地实现检查点。
-- [ ] **Native Environment 冻结资源 reader。**
+- [x] **Native Environment 冻结资源 reader（K6 范围已接受）。**
   将精确命名的冻结 population 迁至 Environment-owned decoded-data／fixed-resource
   入口，再删旧 bundle-schema decoder。保留 native interpolation、terrain、LOS、vector/
   overlay、失败 candidate、原子状态语义。验收原始 bytes/hash/provenance、实际 native
@@ -361,8 +372,8 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   overlay 独立提交，失败 candidate 保留 active state。通用 bundle/vector decoder 已退役；
   编译态 test-only table probe、typed candidate 负向及仅源码测试的合成 cells 已具备。
   上方按实际 Linux／Windows 版本记录本地 native／table、清洁生产 wheel 排除与生命周期证据；
-  独立批准及最终精确集成资格仍开放。
-- [ ] **Ground 冻结资源 reader 与独立 oracle。**
+  独立批准及最终精确集成条件已由上述 K6 裁决闭合。
+- [x] **Ground 冻结资源 reader 与独立 oracle（K6 范围已接受）。**
   将已支持 fixture map、native probe/env bounds、proxy、curriculum readback 迁到
   Ground-owned frozen-data 入口。保留原始 raster/overlay、独立预期、quarantine、
   diagnostic-only 限制；不以生产 helper 等式替换 oracle，不暗示新增维护中 Ground runtime。
@@ -372,18 +383,18 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   vector 解码和 memmap 重新打开已退役，独立数学与有序 26-case population 保持。
   固定 bounds 缺失抛出 owner ProbeError，不回退任意宽范围。上述 Linux authoring 回执使用明确
   标识的 fresh native build 验证 reset/step、acceptance matrix、curriculum 与 replay；上方本地
-  检查点补充 Windows native 与安装分发证据，最终独立／集成证据仍是勾选前提。
-- [ ] **Viz 冻结场景 reader。**
+  检查点补充 Windows native 与安装分发证据，最终独立／集成条件已由上述 K6 裁决闭合。
+- [x] **Viz 冻结场景 reader（K6 范围已接受）。**
   实际 Chicago normal profile 转用选定 fixed scene snapshot，删除运行期对退休 tools
   decoder 的依赖。验收完整 geometry/profile/transport parity、held/source 绑定与原子替换，
   保留 display-only/no-release 语义；不批准通用 World 格式或把源真值移入展示。
   固定 Chicago snapshot 与真实 normal-profile/session caller 现已实装；既有独立完整 payload、
-  detached read 和失败替换控制留在维护中的 authoring 选集。本地结果不将该未勾选验收条目
-  转成新格式批准。
+  detached read 和失败替换控制留在维护中的 authoring 选集。本地结果本身不授予接受；
+  后续 K6 裁决接受该 fixed-reader 切换，不批准通用 World 格式。
 
-## 剩余闭合 TODO——2 个单元
+## 闭合 gate——K6 已接受，K7 仍开放
 
-- [ ] **全树退役、包装与持久化支持闭合——K6。**
+- [x] **全树退役、包装与持久化支持闭合——K6。**
   各实施切换完成后逐项核对所有责任族和 supplemental population 的实际 caller、动态／
   序列化引用、includes/imports、lazy exports/`__all__`、generated pins、CMake/install、
   workflow/test selector、EN/ZH 文档，删无实际义务的过渡体。
@@ -392,8 +403,8 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   fallback；DDG51 独立 attribution 保留。归档或 wheel 成功不是 sdist 闭合。精简 Linux producer
   向两个 wheel workflow 提供同一份未经改写、严格校验的 backend sdist；两端分别核对 Git
   revision/tree 与归档 SHA-256，再从新鲜解包目录构建，核对全部安装源码／资源与 native pair，
-   并由仓库外 runtime consumer 消费。上方本地实现检查点现记录 Linux 与 Windows 真实产物执行；
-   独立／最终集成资格仍开放。不为适配 Windows checkout 改写或豁免 executable mode。
+    并由仓库外 runtime consumer 消费。上方本地实现检查点记录 Linux 与 Windows 真实产物执行；
+    后续独立／最终集成条件已由 K6 裁决闭合。不为适配 Windows checkout 改写或豁免 executable mode。
   基线盘点发现 31 个 tracked 文档记录未进入源码归档；两份已打包的研究配置明确引用其中
   一份缺失的历史记录。核查维护中的发布规范、资源安装规则、文档及源码与安装产物的
   验收边界后，未发现针对这两份文件的明确安装后使用承诺。据维护者裁决将其界定为仅限
@@ -418,6 +429,31 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
   memory、native init/fork/teardown、process/import、build time、binary size。
   显式 warmup，至少五次独立 warm run，报告 median/range。已披露 12–14% init/fork
   成本增加须评估，不预设接受。列出 failure、skip、未执行项，取得实际迁移验收。
+  当前 K7 观测不等于接受：精确 main 的 standalone／安装消费及回归证据按冻结字段与具名
+  witness 对账，不以绿色总数代替。同机 pre-K3／pre-K6／d151 矩阵发现提取前重复验证
+  closed plan。有界候选每次调用完整验证并提取一次，保留原准入诊断，不新增缓存或未检查
+  路径；static/shared 资格和配对成本／资源观测与未修改 d151 分别标识。K7 验收前仍须独立
+  审阅及精确 resulting-main 验证；不设通用数值阈值，也不预设历史 12–14% 样本可获接受。
+  候选本地受影响回归与直接构建 production wheel 的安装消费者已完成；这既不是候选远端
+  CI，也不是从候选 sdist 派生的 wheel。相对 pre-K3 仍不利的 timing／allocation 观测继续
+  明列为评估项，相对未修改 d151 的成本下降不等于这些残余观测已经解决。
+  Matrix 注册／resolve 与正常 prefab 成本也保留绝对时间差和观测范围；候选 Python 源码
+  未变不代表分开重复的测量构成配对提速证明。冻结 ledger 具名 witness、已接受 K6 的七个
+  owner 函数清单、历史节点处置及 supplemental population 字段保持为分别标识的证据集。
+  345 项已接受 K6 字段明细也逐项保留原始引用及候选 pass／skip／复用绑定，与原 ledger 的
+  1,074 项字段分开。被选中但跳过的 witness 不计作候选通过；Windows 上 GCC 专用
+  standalone-header witness 保留缺少编译器的明确 skip，以及分别标识的精确 main Linux 证据。
+  另行记录的候选
+  [Linux standalone／语言／Authority 补充](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7885563976)
+  和 [Linux full-host／安装补充](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7887064959)
+  提供候选通过见证，不改写该 Windows skip。full-host 选集覆盖原始具名要求的 85/88；与独立
+  standalone 补充合并后，Linux 见证覆盖为 88/88。该要求集与已接受 K6 的七个 owner、88 个
+  函数清单是不同证据总体。这些本地观测及直接构建的候选 wheel 不是 resulting-main、
+  canonical-sdist 派生 wheel 或托管资格验证。
+  选定的五轮配对 fresh／incremental build 和体积测量、独立 terrain-point body，以及
+  public／profile／quarantine／Viz／scenario 窄补测已在本地完成。pre-K6→候选的构建比较
+  同时跨越 K6 和本次修复；不利 build／size 观测仍明确保留，命令完成或样本范围重叠不等于
+  豁免。这仍不是 resulting-main 或候选 canonical source distribution 资格验证。
 
 ## 顺序与每片完成规则
 
@@ -425,7 +461,7 @@ Python 消费者仍接受重新密封的非法顺序／owner 输入，且此前�
 engine metadata、中立 producer 切换和 Cordis 生产链退役。K5 已按 Experiment 先、Scenario 后的顺序
 集成两个共同层上的独立正常消费者；修复后 main 的前置资格已在上文记录，不是待实施项。
 World/Environment/reader 单元按各自 owner 依赖推进，不自动排到全部 producer 工作之后；
-K6 仍需逐项证据与精确集成验证，K7 保持后续独立阶段，不以计划替代实施证据。
+K6 已经上述明确裁决关闭；K7 保持独立 gate，不以计划替代实施证据。
 
 每个 checkbox 必须把真实消费者与旧实现退役共同审阅，明示仍支持的持久化合同或已批准
 版本切换，运行完整受影响 owner 选集及独立负向。比较完整前后 node 身份／结果与 artifact
