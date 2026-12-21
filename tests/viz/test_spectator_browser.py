@@ -510,10 +510,11 @@ def test_source_replacement_clears_cached_samples_history_and_selection_in_brows
 
                 const { vizState: state } = await import('store.js');
                 const { initSession } = await import('session.js');
+                const { jumpToReplayIndex } = await import('spectator.js');
                 const check = (ok, msg) => { if (!ok) throw new Error(msg); };
                 initSession();
 
-                // 1. Source A (session_id=1) with unit id=101; focus 101 and move history cursor.
+                // 1. Source A (session_id=1) with 2 frames + HP-drop event; focus 101 and scrub to frame 0.
                 handlers.get('viz_app_status')({
                     loaded: true,
                     session: { session_id: 1, scenario: 'source_a.json', ready: true, running: true, paused: false, error: '' },
@@ -524,16 +525,27 @@ def test_source_replacement_clears_cached_samples_history_and_selection_in_brows
                     tick: 10.0,
                     units: [{ id: 101, name: 'SourceA-Alpha', side: 'Blue', type: 'Aircraft', x: 100, y: 0, z: 1000, heading: 90, speed: 200, hp: 100, max_hp: 100 }],
                 });
+                handlers.get('state_update')({
+                    contract_version: 'examples.viz.state_frame.v2',
+                    session_id: 1,
+                    tick: 20.0,
+                    units: [{ id: 101, name: 'SourceA-Alpha', side: 'Blue', type: 'Aircraft', x: 200, y: 0, z: 1000, heading: 90, speed: 200, hp: 80, max_hp: 100 }],
+                });
                 state.focusedId = 101;
-                state.spectator.scrubbing = true;
-                state.spectator.replayIndex = 0;
-                check(state.unitSamples.get(101).visualSamples.length === 1, 'Source A initial sample missing');
-                check(state.spectator.frames.length === 1, 'Source A history frame missing');
+                jumpToReplayIndex(0);
+                check(state.unitSamples.get(101).visualSamples.length === 2, 'Source A samples missing');
+                check(state.spectator.frames.length === 2, 'Source A history frames missing');
+                check(state.spectator.events.length === 1, 'Source A history event missing');
+                check(state.spectator.replayIndex === 0 && state.spectator.scrubbing === true, 'Source A preview cursor not active');
 
-                // Same-session map_setup re-emission must NOT clear active samples or focus.
+                // Same-session map_setup re-emission (connect -> emit_cached_setup) must preserve
+                // cached samples, focus, AND active history frames/events/preview cursor.
                 handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', session_id: 1, zones: [] });
-                check(state.unitSamples.get(101).visualSamples.length === 1, 'same-session map_setup cleared samples');
+                check(state.unitSamples.get(101).visualSamples.length === 2, 'same-session map_setup cleared samples');
                 check(state.focusedId === 101, 'same-session map_setup cleared focus');
+                check(state.spectator.frames.length === 2, 'same-session map_setup cleared history frames');
+                check(state.spectator.events.length === 1, 'same-session map_setup cleared history events');
+                check(state.spectator.replayIndex === 0 && state.spectator.scrubbing === true, 'same-session map_setup reset preview cursor');
 
                 // 2. Active-session replacement to Source B (session_id=2) WITHOUT loaded=false unload.
                 handlers.get('viz_app_status')({
@@ -543,7 +555,13 @@ def test_source_replacement_clears_cached_samples_history_and_selection_in_brows
                 });
                 check(state.unitSamples.size === 0, 'active-session replacement did not clear old sample cache');
                 check(state.focusedId === null, 'active-session replacement did not clear old selection');
-                check(state.spectator.frames.length === 0 && !state.spectator.scrubbing, 'active-session replacement did not reset history cursor');
+                check(
+                    state.spectator.frames.length === 0
+                    && state.spectator.events.length === 0
+                    && state.spectator.replayIndex === -1
+                    && !state.spectator.scrubbing,
+                    'active-session replacement did not reset history frames, events, and cursor',
+                );
 
                 handlers.get('state_update')({
                     contract_version: 'examples.viz.state_frame.v2',
@@ -571,13 +589,44 @@ def test_source_replacement_clears_cached_samples_history_and_selection_in_brows
                 });
                 check(state.unitSamples.get(101).visualSamples.length === 2, 'same-session update did not accumulate samples');
                 check(state.focusedId === 202, 'same-session update dropped selection');
+                jumpToReplayIndex(0);
+                check(state.spectator.frames.length === 2 && state.spectator.replayIndex === 0 && state.spectator.scrubbing === true, 'Source B preview state invalid');
+
+                // Same-session map_setup preserves Source B history/cursor too.
+                handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', session_id: 2, zones: [] });
+                check(state.spectator.frames.length === 2 && state.spectator.replayIndex === 0 && state.spectator.scrubbing === true, 'same-session map_setup cleared Source B history');
+
+                // 4. Source replacement arriving FIRST via map_setup (session_id=3, no prior status/unload) clears everything.
+                handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', session_id: 3, zones: [] });
+                check(state.activeSessionId === '3', 'map_setup replacement did not adopt session 3');
+                check(state.unitSamples.size === 0, 'map_setup replacement did not clear sample cache');
+                check(state.focusedId === null, 'map_setup replacement did not clear selection');
+                check(
+                    state.spectator.frames.length === 0
+                    && state.spectator.events.length === 0
+                    && state.spectator.replayIndex === -1
+                    && !state.spectator.scrubbing,
+                    'map_setup replacement did not reset history/cursor',
+                );
                 check(warnings.length === 0, `unexpected version warnings for v2/v1: ${JSON.stringify(warnings)}`);
+
+                // 5. Explicit stop/unload lifecycle (loaded=false) clears active state cleanly.
+                handlers.get('state_update')({
+                    contract_version: 'examples.viz.state_frame.v2',
+                    session_id: 3,
+                    tick: 3.0,
+                    units: [{ id: 303, name: 'SourceC-1', side: 'Blue', type: 'Ship', x: 50, y: 0, z: 0, heading: 0, speed: 5, hp: 100, max_hp: 100 }],
+                });
+                check(state.spectator.frames.length === 1 && state.focusedId === 303, 'Source C frame did not register');
+                handlers.get('viz_app_status')({ loaded: false, session: null });
+                check(state.activeSessionId === null && state.unitSamples.size === 0 && state.focusedId === null, 'unload did not clear session/samples/selection');
+                check(state.spectator.frames.length === 0 && state.spectator.replayIndex === -1 && !state.spectator.scrubbing, 'unload did not clear history/cursor');
 
                 // Unknown wire version warns once.
                 handlers.get('state_update')({
                     contract_version: 'examples.viz.state_frame.v99',
-                    session_id: 2,
-                    tick: 3.0,
+                    session_id: 3,
+                    tick: 4.0,
                     units: [],
                 });
                 check(warnings.length === 1 && warnings[0].includes('v99'), 'unknown wire version did not warn');

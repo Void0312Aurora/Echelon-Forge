@@ -355,9 +355,10 @@ export function initSession() {
         checkContractVersion('map_setup', data?.contract_version, 'examples.viz.map_setup.v1');
         const zones = Array.isArray(data?.zones) ? data.zones : [];
         console.log(`Map setup received: ${zones.length} zones`);
-        if (!syncActiveSourceSession(data?.session_id)) {
-            resetSpectatorState();
-        }
+        // Same-session map_setup re-emission (e.g. connect -> emit_cached_setup)
+        // must preserve active history/preview state; real source replacement
+        // triggers a full scene + spectator reset inside syncActiveSourceSession.
+        syncActiveSourceSession(data?.session_id);
         applyNavSetup([]);
         vizState.environmentOverlays = data.environment_overlays || null;
         applyIllumination(data?.illumination);

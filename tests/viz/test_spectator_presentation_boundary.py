@@ -573,3 +573,262 @@ def test_state_frame_v2_wire_contract_and_types_js_are_aligned() -> None:
         assert f"@property {{number|null}} [{field}]" in types_src, (
             f"types.js must declare nullable unavailable telemetry field {field}"
         )
+
+
+def test_session_js_same_session_setup_preserves_history_and_replacement_resets(tmp_path) -> None:
+    """R5-07: Real session.js preserves history/preview cursor on same-session map_setup
+    re-emission (e.g. connect -> emit_cached_setup), while clearing samples, history/cursor,
+    and selection on real source replacement (via viz_app_status or map_setup) and on stop/unload."""
+    node_bin = shutil.which("node")
+    assert node_bin is not None, "node runtime is required to verify session.js lifecycle semantics"
+
+    js_dir = REPO_ROOT / "examples" / "viz" / "web_viz" / "static" / "js"
+    (tmp_path / "package.json").write_text('{"type":"module"}\n', encoding="utf-8")
+    for name in (
+        "session.js",
+        "frame-sampling.js",
+        "selectors.js",
+        "spectator.js",
+        "history-model.js",
+        "presentation.js",
+        "store.js",
+        "config.js",
+        "utils.js",
+    ):
+        (tmp_path / name).write_text((js_dir / name).read_text(encoding="utf-8"), encoding="utf-8")
+
+    stubs = {
+        "dom.js": """
+const noopEl = () => ({
+  value: '', innerText: '', textContent: '', innerHTML: '', disabled: false,
+  style: {}, dataset: {}, title: '',
+  classList: { toggle() {}, add() {}, remove() {} },
+  addEventListener() {}, replaceChildren() {}, appendChild() {}, append() {},
+  setAttribute() {}, querySelectorAll: () => [],
+});
+export const dom = new Proxy({}, { get: (t, p) => (t[p] ||= noopEl()) });
+""",
+        "i18n.js": "export const i18n = (k, f) => f || k; export const formatSpeedButton = v => `${v}x`;\n",
+        "layers.js": (
+            "export const applyTacticalLayerSnapshot = () => {};\n"
+            "export const captureActiveWorkspaceLayers = () => {};\n"
+            "export const mergeTacticalLayerSnapshot = (a, b) => ({ ...a, ...b });\n"
+            "export const workspaceLayerDefaults = () => ({});\n"
+        ),
+        "symbology.js": "export const tacticalWorkspaceDefinitions = {};\n",
+        "layout.js": "export const refreshAutoLayout = () => {};\n",
+        "tactical-map.js": (
+            "import { vizState } from './store.js';\n"
+            "export const requestTacticalDraw = () => {};\n"
+            "export const resetTacticalMapState = () => { vizState.tacticalTrailHistory.clear(); };\n"
+            "export const updateTacticalTrailHistory = () => {};\n"
+        ),
+        "scene3d.js": (
+            "import { vizState } from './store.js';\n"
+            "export const applyAssetRegistry = () => {};\n"
+            "export const applyMapSetup = () => {};\n"
+            "export const applyNavSetup = () => {};\n"
+            "export const clearMapGroup = () => {};\n"
+            "export const clearNavGroup = () => {};\n"
+            "export const clearUnitVisuals = () => { vizState.units.clear(); };\n"
+            "export const frameFocusedUnitIn3D = () => {};\n"
+            "export const getOrSpawnUnit = (u) => {\n"
+            "  if (!vizState.units.has(u.id)) vizState.units.set(u.id, { id: u.id, data: u });\n"
+            "  return vizState.units.get(u.id);\n"
+            "};\n"
+            "export const removeUnitVisual = (id) => { vizState.units.delete(id); };\n"
+            "export const updateUnit = (obj, u) => { obj.data = u; };\n"
+        ),
+        "scene-geometry.js": "export const ensureSceneGeometry = () => {};\n",
+        "illumination.js": "export const applyIllumination = () => {};\n",
+        "ui-shell.js": (
+            "export const clearErrorBanner = () => {};\n"
+            "export const renderAssetRegistryOptions = () => {};\n"
+            "export const renderMissionStatus = () => {};\n"
+            "export const renderProfileOptions = () => {};\n"
+            "export const renderScenarioOptions = () => {};\n"
+            "export const renderUnitList = () => {};\n"
+            "export const resetTelemetryDisplay = () => {};\n"
+            "export const showErrorBanner = () => {};\n"
+            "export const syncRunControl = () => {};\n"
+            "export const updateFocusedTelemetry = () => {};\n"
+            "export const updatePresentationModeUI = () => {};\n"
+            "export const updateSessionLabelText = () => {};\n"
+            "export const updateSimTimeDisplay = () => {};\n"
+            "export const updateTacticalLayerButtons = () => {};\n"
+            "export const updateTacticalWorkspaceUI = () => {};\n"
+        ),
+    }
+    for name, src in stubs.items():
+        (tmp_path / name).write_text(src, encoding="utf-8")
+
+    runner = tmp_path / "run_session_lifecycle_check.mjs"
+    runner.write_text(
+        """
+import assert from 'node:assert/strict';
+
+const noopEl = () => ({
+  value: '', innerText: '', textContent: '', innerHTML: '', disabled: false,
+  style: {}, dataset: {}, title: '',
+  classList: { toggle() {}, add() {}, remove() {} },
+  addEventListener() {}, replaceChildren() {}, appendChild() {}, append() {},
+  setAttribute() {}, querySelectorAll: () => [],
+});
+globalThis.window = globalThis;
+globalThis.document = { createElement: () => noopEl(), querySelectorAll: () => [] };
+const handlers = new Map();
+globalThis.io = () => ({ on(ev, fn) { handlers.set(ev, fn); }, emit() {} });
+const warnings = [];
+console.warn = (...args) => warnings.push(args.join(' '));
+
+const { vizState } = await import('./store.js');
+const { initSession } = await import('./session.js');
+const { jumpToReplayIndex } = await import('./spectator.js');
+
+initSession();
+
+// 1. Source A (session_id=1): accumulate 2 frames + 1 event, focus unit 101, scrub to frame 0.
+handlers.get('viz_app_status')({
+  loaded: true,
+  session: { session_id: 1, scenario: 'source_a.json', ready: true, running: true, paused: false, error: '' },
+});
+handlers.get('state_update')({
+  contract_version: 'examples.viz.state_frame.v2',
+  session_id: 1,
+  tick: 10.0,
+  units: [{ id: 101, name: 'SourceA-Alpha', side: 'Blue', type: 'Aircraft', x: 100, y: 0, z: 1000, heading: 90, speed: 200, hp: 100, max_hp: 100 }],
+});
+handlers.get('state_update')({
+  contract_version: 'examples.viz.state_frame.v2',
+  session_id: 1,
+  tick: 20.0,
+  units: [{ id: 101, name: 'SourceA-Alpha', side: 'Blue', type: 'Aircraft', x: 200, y: 0, z: 1000, heading: 90, speed: 200, hp: 80, max_hp: 100 }],
+});
+vizState.focusedId = 101;
+jumpToReplayIndex(0);
+assert.equal(vizState.unitSamples.get(101).visualSamples.length, 2);
+assert.equal(vizState.spectator.frames.length, 2);
+assert.equal(vizState.spectator.events.length, 1);
+assert.equal(vizState.spectator.replayIndex, 0);
+assert.equal(vizState.spectator.scrubbing, true);
+
+// 2. Same-session map_setup re-emission (connect -> emit_cached_setup) MUST preserve
+//    samples, focus, history frames/events, preview cursor, and scrubbing state.
+handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', session_id: 1, zones: [] });
+assert.equal(vizState.unitSamples.get(101).visualSamples.length, 2);
+assert.equal(vizState.focusedId, 101);
+assert.equal(vizState.spectator.frames.length, 2);
+assert.equal(vizState.spectator.events.length, 1);
+assert.equal(vizState.spectator.replayIndex, 0);
+assert.equal(vizState.spectator.scrubbing, true);
+
+// 3. Real active-session replacement via viz_app_status (session_id=2, NO unload) clears
+//    samples, selection, history frames/events, and preview cursor.
+handlers.get('viz_app_status')({
+  loaded: true,
+  session: { session_id: 2, scenario: 'source_b.json', ready: true, running: true, paused: false, error: '' },
+  profile: { path: 'profile_b', ui_defaults: { focus_unit: 'SourceB-Leader' } },
+});
+assert.equal(vizState.activeSessionId, '2');
+assert.equal(vizState.unitSamples.size, 0);
+assert.equal(vizState.focusedId, null);
+assert.equal(vizState.spectator.frames.length, 0);
+assert.equal(vizState.spectator.events.length, 0);
+assert.equal(vizState.spectator.replayIndex, -1);
+assert.equal(vizState.spectator.scrubbing, false);
+
+// 4. Source B (session_id=2) with reused unit id 101 + legacy v1 frame compatibility:
+handlers.get('state_update')({
+  contract_version: 'examples.viz.state_frame.v2',
+  session_id: 2,
+  tick: 1.0,
+  units: [
+    { id: 202, name: 'SourceB-Leader', side: 'Red', type: 'Ship', x: 5000, y: 0, z: 0, heading: 180, speed: null, hp: null, max_hp: null },
+    { id: 101, name: 'SourceB-Reused', side: 'Red', type: 'Ship', x: 9000, y: 0, z: 0, heading: 270, speed: null, hp: null, max_hp: null },
+  ],
+});
+handlers.get('state_update')({
+  contract_version: 'examples.viz.state_frame.v1',
+  session_id: 2,
+  tick: 2.0,
+  units: [
+    { id: 202, name: 'SourceB-Leader', side: 'Red', type: 'Ship', x: 5020, y: 0, z: 0, heading: 180, speed: 10, hp: 100, max_hp: 100 },
+    { id: 101, name: 'SourceB-Reused', side: 'Red', type: 'Ship', x: 9020, y: 0, z: 0, heading: 270, speed: 10, hp: 100, max_hp: 100 },
+  ],
+});
+assert.equal(vizState.focusedId, 202);
+assert.equal(vizState.unitSamples.get(101).visualSamples.length, 2);
+assert.equal(vizState.unitSamples.get(101).visualSamples[0].x, 9000);
+jumpToReplayIndex(0);
+assert.equal(vizState.spectator.frames.length, 2);
+assert.equal(vizState.spectator.replayIndex, 0);
+assert.equal(vizState.spectator.scrubbing, true);
+
+// Same-session map_setup on session 2 also preserves history/cursor/samples/selection.
+handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', session_id: 2, zones: [] });
+assert.equal(vizState.spectator.frames.length, 2);
+assert.equal(vizState.spectator.replayIndex, 0);
+assert.equal(vizState.spectator.scrubbing, true);
+assert.equal(vizState.focusedId, 202);
+assert.equal(vizState.unitSamples.get(101).visualSamples.length, 2);
+
+// 5. Real active-session replacement arriving FIRST via map_setup (session_id=3, NO unload)
+//    also clears old samples, history/events/cursor, and selection cleanly.
+handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', session_id: 3, zones: [] });
+assert.equal(vizState.activeSessionId, '3');
+assert.equal(vizState.unitSamples.size, 0);
+assert.equal(vizState.focusedId, null);
+assert.equal(vizState.spectator.frames.length, 0);
+assert.equal(vizState.spectator.events.length, 0);
+assert.equal(vizState.spectator.replayIndex, -1);
+assert.equal(vizState.spectator.scrubbing, false);
+
+// 6. Valid existing stop/unload lifecycle (loaded=false) and legacy unkeyed v1 compatibility.
+handlers.get('state_update')({
+  contract_version: 'examples.viz.state_frame.v2',
+  session_id: 3,
+  tick: 5.0,
+  units: [{ id: 303, name: 'SourceC-1', side: 'Blue', type: 'Ship', x: 100, y: 0, z: 0, heading: 0, speed: 5, hp: 100, max_hp: 100 }],
+});
+assert.equal(vizState.spectator.frames.length, 1);
+handlers.get('viz_app_status')({ loaded: false, session: null });
+assert.equal(vizState.activeSessionId, null);
+assert.equal(vizState.unitSamples.size, 0);
+assert.equal(vizState.focusedId, null);
+assert.equal(vizState.spectator.frames.length, 0);
+assert.equal(vizState.spectator.replayIndex, -1);
+assert.equal(vizState.spectator.scrubbing, false);
+
+// Legacy unkeyed v1 stream: same-source map_setup preserves history/preview, unload clears it.
+handlers.get('state_update')({
+  contract_version: 'examples.viz.state_frame.v1',
+  tick: 1.0,
+  units: [{ id: 404, name: 'Legacy-1', side: 'Blue', type: 'Ship', x: 0, y: 0, z: 0, heading: 0, speed: 5, hp: 100, max_hp: 100 }],
+});
+handlers.get('state_update')({
+  contract_version: 'examples.viz.state_frame.v1',
+  tick: 2.0,
+  units: [{ id: 404, name: 'Legacy-1', side: 'Blue', type: 'Ship', x: 10, y: 0, z: 0, heading: 0, speed: 5, hp: 90, max_hp: 100 }],
+});
+jumpToReplayIndex(0);
+handlers.get('map_setup')({ contract_version: 'examples.viz.map_setup.v1', zones: [] });
+assert.equal(vizState.spectator.frames.length, 2);
+assert.equal(vizState.spectator.replayIndex, 0);
+assert.equal(vizState.spectator.scrubbing, true);
+assert.equal(vizState.focusedId, 404);
+handlers.get('viz_app_status')({ loaded: false, session: null });
+assert.equal(vizState.spectator.frames.length, 0);
+assert.equal(vizState.spectator.replayIndex, -1);
+assert.equal(vizState.spectator.scrubbing, false);
+assert.equal(warnings.length, 0);
+""",
+        encoding="utf-8",
+    )
+
+    proc = subprocess.run(
+        [node_bin, str(runner)],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, f"Node session.js lifecycle check failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
