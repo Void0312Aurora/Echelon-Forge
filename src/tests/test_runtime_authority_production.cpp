@@ -39,6 +39,98 @@ TEST_SUITE("runtime_authority_production") {
         CHECK(runtime::authority_contracts::validate_resolved_execution_plan_json(
                   reference_plan.dump())
                   .valid);
+        for (const auto &plan : {default_plan, reference_plan}) {
+            const auto manifest =
+                runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
+                    plan.dump());
+            REQUIRE(manifest);
+            CHECK(manifest.value() ==
+                  plan.at("authority_payload_bytes").at("resolved_manifest").dump());
+        }
+    }
+
+    TEST_CASE("validated plan extraction retains complete admission diagnostics") {
+        const auto plan = read_authority_fixture("default_resolved_execution_plan.v1.json");
+        auto owner_substitution = plan;
+        owner_substitution.at("input_bindings").at("catalog_lock_sha256") = std::string(64, '0');
+        const std::string rejected[] = {
+            "{",
+            "{}",
+            "\xef\xbb\xbf{}",
+            R"({"number":-0})",
+            plan.dump() + " ",
+            std::string(R"({"pl\u0061n_id":"discarded",)") + plan.dump().substr(1),
+            owner_substitution.dump(),
+        };
+        for (const auto &bytes : rejected) {
+            CAPTURE(bytes);
+            const auto validation =
+                runtime::authority_contracts::validate_resolved_execution_plan_json(bytes);
+            const auto manifest =
+                runtime::authority_contracts::resolved_manifest_from_execution_plan_json(bytes);
+            REQUIRE_FALSE(validation.valid);
+            REQUIRE_FALSE(manifest);
+            CHECK(manifest.error().code == validation.code);
+            CHECK(manifest.error().detail == validation.detail);
+        }
+    }
+
+    TEST_CASE("late and nested closed plan failures retain specified diagnostics") {
+        const auto default_plan = read_authority_fixture("default_resolved_execution_plan.v1.json");
+        const auto reference_plan = read_authority_fixture(
+            "mechanism_reference_execution_plan.v1.json", "/tests/fixtures/mechanisms/");
+        for (const auto &plan : {default_plan, reference_plan}) {
+            const auto check_rejection = [](const nlohmann::json &rejected, const char *code,
+                                            const char *detail) {
+                const auto bytes = rejected.dump();
+                const auto validation =
+                    runtime::authority_contracts::validate_resolved_execution_plan_json(bytes);
+                REQUIRE_FALSE(validation.valid);
+                CHECK(validation.code == code);
+                CHECK(validation.detail == detail);
+                const auto manifest =
+                    runtime::authority_contracts::resolved_manifest_from_execution_plan_json(bytes);
+                REQUIRE_FALSE(manifest);
+                CHECK(manifest.error().code == code);
+                CHECK(manifest.error().detail == detail);
+            };
+
+            auto rejected = plan;
+            auto envelope =
+                nlohmann::json::parse(plan.at("authority_envelope_json").get<std::string>());
+            envelope.erase("signatures");
+            rejected.at("authority_envelope_json") = envelope.dump();
+            check_rejection(rejected, "authority.envelope_fields", "envelope fields are not exact");
+
+            rejected = plan;
+            rejected.at("authority_payload_bytes").at("backend").at("provider_id") = "";
+            envelope = nlohmann::json::parse(plan.at("authority_envelope_json").get<std::string>());
+            envelope.at("payload") = rejected.at("authority_payload_bytes");
+            rejected.at("authority_envelope_json") = envelope.dump();
+            check_rejection(rejected, "authority.payload_type",
+                            "execution plan backend is not typed");
+
+            rejected = plan;
+            envelope = nlohmann::json::parse(plan.at("authority_envelope_json").get<std::string>());
+            envelope.at("payload_sha256") = std::string(64, '0');
+            rejected.at("authority_envelope_json") = envelope.dump();
+            check_rejection(rejected, "authority.digest", "detached digest mismatch");
+
+            rejected = plan;
+            rejected.at("owner_join").at("backend_implementation_version") = "9.9.9";
+            check_rejection(
+                rejected, "plan.owner_binding",
+                "input bindings or owner join disagree with the embedded resolved plan");
+
+            rejected = plan;
+            rejected.at("canonical_json") = "{}";
+            check_rejection(rejected, "plan.noncanonical_payload",
+                            "canonical_json does not match the closed plan payload");
+
+            rejected = plan;
+            rejected.at("plan_sha256") = std::string(64, '0');
+            check_rejection(rejected, "plan.digest", "closed plan digest mismatch");
+        }
     }
 
     TEST_CASE("production direct execution authority rejects fully resealed owner substitutions") {

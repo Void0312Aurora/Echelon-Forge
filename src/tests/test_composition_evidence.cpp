@@ -393,7 +393,7 @@ Json run_native_semantic_parity_workload() {
     };
 }
 
-Json run_native_batch_measurement() {
+Json run_native_batch_measurement(Json &semantic) {
     trim_process_allocator();
     const std::uint64_t rss_before = current_rss_bytes();
     const std::uint64_t peak_rss_before = peak_rss_bytes();
@@ -414,15 +414,27 @@ Json run_native_batch_measurement() {
     }
     const std::uint64_t rss_after_setup = current_rss_bytes();
 
+    std::vector<WorldEntityRef> refs;
+    refs.reserve(kParityMeasurementWorldCount);
+    for (std::size_t world = 0; world < kParityMeasurementWorldCount; ++world) {
+        refs.push_back({.world_index = world, .entity_id = setup.entity_ids[world]});
+    }
+    const Json initial = parity_observations_json(facade->get_agent_observations_batch(refs));
     for (std::size_t step = 0; step < kParityWarmupSteps; ++step) {
         facade->step_batch();
     }
+    const Json warmup = parity_observations_json(facade->get_agent_observations_batch(refs));
     const SteadyClock::time_point step_start = SteadyClock::now();
     for (std::size_t step = 0; step < kParityMeasurementSteps; ++step) {
         facade->step_batch();
     }
     const double step_total_ms = elapsed_ms(step_start);
     const std::uint64_t rss_after_steps = current_rss_bytes();
+    const Json stepped = parity_observations_json(facade->get_agent_observations_batch(refs));
+    const auto composition = facade->export_composition_evidence();
+    if (!composition.available) {
+        throw std::runtime_error("measured native workload has no composition evidence");
+    }
 
     const auto refs_for_setup = [&setup]() {
         std::vector<WorldEntityRef> refs;
@@ -438,6 +450,7 @@ Json run_native_batch_measurement() {
     std::vector<WorldEntityRef> reset_refs = refs_for_setup();
     const Json representative_reset_state =
         parity_state_without_entity_ids(facade->get_agent_observations_batch(reset_refs));
+    Json resets = Json::array();
     double reset_total_ms = 0.0;
     for (std::size_t iteration = 0; iteration < kParityResetIterations; ++iteration) {
         if (iteration != 0) {
@@ -457,13 +470,18 @@ Json run_native_batch_measurement() {
                     "native parity repeated reset did not receive the representative workload");
             }
         }
+        const Json before_reset =
+            parity_state_without_entity_ids(facade->get_agent_observations_batch(reset_refs));
         const SteadyClock::time_point reset_start = SteadyClock::now();
         facade->reset_batch();
         reset_total_ms += elapsed_ms(reset_start);
-        if (!parity_reset_cleared_entities(facade->get_agent_observations_batch(reset_refs))) {
+        const auto cleared = facade->get_agent_observations_batch(reset_refs);
+        if (!parity_reset_cleared_entities(cleared)) {
             throw std::runtime_error(
                 "native parity reset did not clear the representative workload");
         }
+        resets.push_back(
+            {{"before", before_reset}, {"after", parity_state_without_entity_ids(cleared)}});
     }
     const std::uint64_t rss_after_resets = current_rss_bytes();
 
@@ -492,6 +510,14 @@ Json run_native_batch_measurement() {
         rss_after_teardown >= rss_before ? rss_after_teardown - rss_before : 0;
     const std::uint64_t peak_rss_delta = peak_rss_after - peak_rss_before;
 
+    semantic = {
+        {"composition", parity_composition_json(composition.evidence)},
+        {"initial_observations", initial},
+        {"post_warmup_observations", warmup},
+        {"post_step_observations", stepped},
+        {"reset_observations", resets},
+        {"explicit_pilot_actions", Json::array()},
+    };
     return {
         {"cold_construct_ms", cold_construct_ms},
         {"warm_construct_ms", warm_construct_ms},
@@ -764,7 +790,20 @@ TEST_CASE("shrink and regrow cannot reproduce an old composition incarnation") {
 }
 
 TEST_CASE("default CPU-exact native host and batch parity probe") {
-    const Json metrics = run_native_batch_measurement();
+    Json preflight;
+    (void)run_native_batch_measurement(preflight);
+    Json measurement_semantic;
+    const Json metrics = run_native_batch_measurement(measurement_semantic);
+    REQUIRE(measurement_semantic == preflight);
+    CHECK(measurement_semantic.at("initial_observations").size() == kParityMeasurementWorldCount);
+    CHECK(measurement_semantic.at("post_warmup_observations").size() ==
+          kParityMeasurementWorldCount);
+    CHECK(measurement_semantic.at("post_step_observations").size() == kParityMeasurementWorldCount);
+    REQUIRE(measurement_semantic.at("reset_observations").size() == kParityResetIterations);
+    for (const auto &reset : measurement_semantic.at("reset_observations")) {
+        CHECK(reset.at("before").size() == kParityMeasurementWorldCount);
+        CHECK(reset.at("after").size() == kParityMeasurementWorldCount);
+    }
     const Json first = run_native_semantic_parity_workload();
     const Json second = run_native_semantic_parity_workload();
     REQUIRE(first == second);
@@ -792,7 +831,7 @@ TEST_CASE("default CPU-exact native host and batch parity probe") {
     CHECK(composition.at("world_count").get<std::size_t>() == kParitySemanticWorldCount);
 
     const Json report = {
-        {"schema_version", "echelon_forge.runtime_host_batch_native_probe.v2"},
+        {"schema_version", "echelon_forge.runtime_host_batch_native_probe.v3"},
         {"host_id", "native_cpp_direct"},
         {"runtime_owner",
          {
@@ -820,6 +859,7 @@ TEST_CASE("default CPU-exact native host and batch parity probe") {
              {"time_step_s", kParityTimeStepS},
          }},
         {"semantic", first},
+        {"measurement_semantic", measurement_semantic},
         {"metrics", metrics},
     };
 

@@ -424,8 +424,10 @@ target_include_directories(ef_runtime_authority_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(ef_runtime_authority_contracts PUBLIC cxx_std_20)
-target_link_libraries(ef_runtime_authority_contracts PRIVATE
+target_link_libraries(ef_runtime_authority_contracts PUBLIC
     EchelonForge::kernel
+)
+target_link_libraries(ef_runtime_authority_contracts PRIVATE
     EchelonForge::kernel_json
     ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
@@ -953,8 +955,10 @@ target_compile_features(ef_runtime_authority_qualification_contracts PUBLIC cxx_
 target_compile_definitions(ef_runtime_authority_qualification_contracts PRIVATE
     EF_RUNTIME_AUTHORITY_QUALIFICATION
 )
-target_link_libraries(ef_runtime_authority_qualification_contracts PRIVATE
+target_link_libraries(ef_runtime_authority_qualification_contracts PUBLIC
     EchelonForge::kernel
+)
+target_link_libraries(ef_runtime_authority_qualification_contracts PRIVATE
     EchelonForge::kernel_json
     ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json

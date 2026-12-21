@@ -179,10 +179,20 @@ The unused aggregate schemas retired with those assets; old measurements are not
 re-sealed as new validation. The maintained tree keeps no dated archive copies.
 
 The maintained native composition test emits
-`echelon_forge.runtime_host_batch_native_probe.v2` when
+`echelon_forge.runtime_host_batch_native_probe.v3` when
 `EF_COMPOSITION_PARITY_REPORT_PATH` selects an output path. This native-only
-report records the existing repeatability workload and measured costs; it does
-not claim a newly measured Python/native aggregate or a budget verdict.
+report retains the two-world action/window witness separately from
+`measurement_semantic`, the actual 32-world measurement workload: the same seeds,
+setup, single worker, three warmup steps, 20 measured steps without explicit pilot
+actions, and five reset cycles. A discarded preflight precedes the measured run;
+both must match all 32 projected kinematic/health observations at setup, after
+warmup and stepping, and before/after each reset. Only reset comparisons omit
+entity IDs because reset changes incarnations. Observation capture stays outside
+timed regions. Cross-revision comparisons must compare these full values before
+drawing cost conclusions; the smaller witness alone does not establish parity
+for the measured workload. Prior v2 reports retain that limitation unchanged.
+This is not a full-state/sensor equivalence proof, newly measured Python/native
+aggregate, or a budget verdict.
 
 Changes to this baseline require the relevant owner, current producer-generated
 composition evidence, Runtime producer/native vertical conformance, focused native/Python

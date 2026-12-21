@@ -470,7 +470,7 @@ TEST_SUITE("runtime_authority_unicode") {
         CHECK(authority_result.valid);
 
         const auto resolved = authority::resolved_manifest_from_execution_plan_json(plan_bytes);
-        REQUIRE(resolved.has_value());
-        CHECK(Json::parse(*resolved) == plan.at("owner_inputs").at("resolved_manifest"));
+        REQUIRE(resolved);
+        CHECK(Json::parse(resolved.value()) == plan.at("owner_inputs").at("resolved_manifest"));
     }
 }

@@ -619,7 +619,9 @@ ValidationResult validate_authority_envelope_json(std::string_view envelope_json
 } // namespace qualification
 #endif
 
-ValidationResult validate_resolved_execution_plan_json(std::string_view plan_json) {
+namespace {
+ValidationResult validate_resolved_execution_plan_json_impl(std::string_view plan_json,
+                                                            std::string *resolved_manifest) {
     if (plan_json.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(plan_json)) {
         return invalid("plan.noncanonical_payload",
                        "BOM or non-canonical numeric token is forbidden");
@@ -901,22 +903,29 @@ ValidationResult validate_resolved_execution_plan_json(std::string_view plan_jso
         plan.at("plan_sha256").get<std::string>()) {
         return invalid("plan.digest", "closed plan digest mismatch");
     }
+    if (resolved_manifest) {
+        *resolved_manifest = resolved.dump();
+    }
     return ValidationResult{true, {}, {}};
+}
+} // namespace
+
+ValidationResult validate_resolved_execution_plan_json(std::string_view plan_json) {
+    return validate_resolved_execution_plan_json_impl(plan_json, nullptr);
 }
 
 std::string resolved_execution_plan_sha256_hex(std::string_view canonical_payload_bytes) {
     return echelon_forge::kernel::sha256_hex(canonical_payload_bytes);
 }
 
-std::optional<std::string> resolved_manifest_from_execution_plan_json(std::string_view plan_json) {
-    const auto result = validate_resolved_execution_plan_json(plan_json);
-    if (!result.valid) return std::nullopt;
-    try {
-        const auto plan = Json::parse(plan_json.begin(), plan_json.end());
-        return plan.at("authority_payload_bytes").at("resolved_manifest").dump();
-    } catch (const Json::exception &) {
-        return std::nullopt;
+kernel::Result<std::string> resolved_manifest_from_execution_plan_json(std::string_view plan_json) {
+    std::string manifest;
+    auto result = validate_resolved_execution_plan_json_impl(plan_json, &manifest);
+    if (!result.valid) {
+        return kernel::Result<std::string>::failure(
+            {std::move(result.code), {}, {}, std::move(result.detail)});
     }
+    return kernel::Result<std::string>::success(std::move(manifest));
 }
 
 } // namespace runtime::authority_contracts

@@ -17,18 +17,14 @@
 namespace {
 std::shared_ptr<const RuntimeCompositionEvidence>
 admit_composition_identity(const std::string &plan_json) {
-    const auto validation =
-        runtime::authority_contracts::validate_resolved_execution_plan_json(plan_json);
-    if (!validation.valid) {
-        throw std::invalid_argument(validation.code + ":" + validation.detail);
-    }
     const auto manifest_json =
         runtime::authority_contracts::resolved_manifest_from_execution_plan_json(plan_json);
     if (!manifest_json) {
-        throw std::invalid_argument("closed execution plan has no resolved manifest");
+        throw std::invalid_argument(manifest_json.error().code + ":" +
+                                    manifest_json.error().detail);
     }
     runtime::composition_contracts::BuiltinExecutionProfile profile;
-    if (!runtime::engine::admit_builtin_execution_profile(*manifest_json, &profile)) {
+    if (!runtime::engine::admit_builtin_execution_profile(manifest_json.value(), &profile)) {
         throw std::invalid_argument(
             "closed execution plan does not select an exact owner manifest");
     }

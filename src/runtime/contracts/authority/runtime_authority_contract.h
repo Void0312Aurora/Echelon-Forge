@@ -1,5 +1,7 @@
 #pragma once
 
+#include "echelon_forge/kernel/result.h"
+
 #include <string>
 #include <string_view>
 #include <optional>
@@ -45,7 +47,10 @@ validate_authority_envelope_json(std::string_view envelope_json,
 [[nodiscard]] std::string
 resolved_execution_plan_sha256_hex(std::string_view canonical_payload_bytes);
 
-[[nodiscard]] std::optional<std::string>
+// Performs the same complete admission as validation and returns the manifest
+// from that parse. Failure retains the validator's exact code/detail; callers
+// must not validate the same bytes again just to extract the admitted value.
+[[nodiscard]] echelon_forge::kernel::Result<std::string>
 resolved_manifest_from_execution_plan_json(std::string_view plan_json);
 
 } // namespace runtime::authority_contracts
