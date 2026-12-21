@@ -1,5 +1,7 @@
 """Exercise real Git candidate and selected-result behavior without native setup."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -7,16 +9,27 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tools.runners.ci_impact import (
     CandidateError, candidate_identity, check_kernel_rows, check_prose, check_results,
-    git, make_plan, require_current_pr, selected_jobs,
+    git, main, make_plan, read_current_pr_metadata, require_current_pr, selected_jobs,
 )
 
 
 PROSE = "docs/README.md"
 STANDARD = "docs/architecture/standards/runtime_composition_baseline.md"
-STANDARD_TEXT = "# Accepted standard\n\n## Current Verification And Historical Evidence\nHistorical status.\n\n## RFC\nRequired contract.\n"
+STANDARD_ZH = "docs/architecture/standards/runtime_composition_baseline.zh.md"
+# The real standard's apparent history section includes a protected current
+# acceptance condition. No section-heading/prose-token rule may exempt it.
+STANDARD_TEXT = ("# Accepted standard\n\n## Current Verification And Historical Evidence\nHistorical status.\n"
+                 "Changes to this baseline require the relevant owner, current producer-generated\n"
+                 "composition evidence, Runtime producer/native vertical conformance, focused native/Python\n"
+                 "tests, and documentation/link validation.\n\n## RFC\nRequired contract.\n")
+STANDARD_ZH_TEXT = ("# 标准\n\n## 当前验证与历史证据\n历史记录。\n"
+                    "修改本基线需要相关 owner、由当前生产者生成的 composition evidence、\n"
+                    "Runtime producer/native vertical conformance、聚焦 native/Python test 与 documentation/link validation。\n")
+REPOSITORY = "fixture/ci"
 
 
 class ImpactTest(unittest.TestCase):
@@ -30,6 +43,7 @@ class ImpactTest(unittest.TestCase):
         git(self.repo, "config", "core.fileMode", "true")
         self.write(PROSE, "# Navigation\n\n[target](../code.py)\n")
         self.write(STANDARD, STANDARD_TEXT)
+        self.write(STANDARD_ZH, STANDARD_ZH_TEXT)
         self.write("docs/frozen/README.md", "Pinned fixture evidence\n")
         self.write("code.py", "value = 1\n")
         self.commit("base")
@@ -65,24 +79,61 @@ class ImpactTest(unittest.TestCase):
         git(self.repo, "update-ref", "refs/pull/42/head", head)
         git(self.repo, "remote", "add", "origin", str(self.repo))
         git(self.repo, "merge", "--no-ff", "--no-edit", "topic")
-        return {"number": 42, "pull_request": {"draft": False, "base": {"sha": self.base, "ref": "base"},
-                                               "head": {"sha": head}}}
+        git(self.repo, "update-ref", "refs/pull/42/merge", self.sha())
+        return {"number": 42, "repository": {"full_name": REPOSITORY},
+                "pull_request": {"number": 42, "state": "open", "draft": False,
+                                 "base": {"sha": self.base, "ref": "base", "repo": {"full_name": REPOSITORY}},
+                                 "head": {"sha": head}}}
 
     def plan(self, event):
         return make_plan(self.repo, "pull_request", event, self.sha())
 
-    def test_navigation_and_historical_update_on_advanced_base(self):
+    def test_navigation_update_on_advanced_base(self):
         self.write(PROSE, "# New navigation\n\n[target](../code.py)\n")
-        self.write(STANDARD, STANDARD_TEXT.replace("Historical status.", "Updated evidence."))
         event = self.merge(advance_base=True)
         plan = self.plan(event)
         self.assertEqual(plan["selected"], ["prose"])
-        self.assertEqual(plan["prose_paths"], sorted([PROSE, STANDARD]))
+        self.assertEqual(plan["prose_paths"], [PROSE])
         self.assertEqual(check_prose(self.repo, plan), [])
-        require_current_pr(self.repo, plan["candidate"])
-        git(self.repo, "update-ref", "refs/heads/base", self.sha())
-        with self.assertRaisesRegex(CandidateError, "advanced"):
+        with patch("tools.runners.ci_impact.read_current_pr_metadata", return_value=event["pull_request"]):
             require_current_pr(self.repo, plan["candidate"])
+            git(self.repo, "update-ref", "refs/heads/base", self.sha())
+            with self.assertRaisesRegex(CandidateError, "advanced"):
+                require_current_pr(self.repo, plan["candidate"])
+
+    def test_retargeted_base_fails_even_when_all_original_refs_still_match(self):
+        self.write(PROSE, "# Edited navigation\n")
+        event = self.merge()
+        plan = self.plan(event)
+        git(self.repo, "update-ref", "refs/heads/alternate", self.base)
+        # Retarget metadata, not old base/head/merge refs (which still match).
+        metadata = json.loads(json.dumps(event["pull_request"]))
+        metadata["base"]["ref"] = "alternate"
+        with patch("tools.runners.ci_impact.read_current_pr_metadata", return_value=metadata):
+            with self.assertRaisesRegex(CandidateError, "target or candidate has changed"):
+                require_current_pr(self.repo, plan["candidate"])
+
+    def test_stale_merge_ref_fails_even_when_base_and_head_match(self):
+        self.write(PROSE, "# Edited navigation\n")
+        event = self.merge()
+        plan = self.plan(event)
+        git(self.repo, "update-ref", "refs/pull/42/merge", self.base)
+        with patch("tools.runners.ci_impact.read_current_pr_metadata", return_value=event["pull_request"]):
+            with self.assertRaisesRegex(CandidateError, "advanced"):
+                require_current_pr(self.repo, plan["candidate"])
+
+    def test_live_pr_metadata_unavailable_or_closed_cannot_pass(self):
+        self.write(PROSE, "# Edited navigation\n")
+        event = self.merge()
+        plan = self.plan(event)
+        metadata = event["pull_request"]
+        with patch("tools.runners.ci_impact.read_current_pr_metadata", side_effect=CandidateError("unavailable")):
+            with self.assertRaisesRegex(CandidateError, "unavailable"):
+                require_current_pr(self.repo, plan["candidate"])
+        metadata["state"] = "closed"
+        with patch("tools.runners.ci_impact.read_current_pr_metadata", return_value=metadata):
+            with self.assertRaisesRegex(CandidateError, "target or candidate has changed"):
+                require_current_pr(self.repo, plan["candidate"])
 
     def test_mixed_change_is_full(self):
         self.write(PROSE, "# Edited navigation\n")
@@ -97,8 +148,18 @@ class ImpactTest(unittest.TestCase):
         self.write(STANDARD, STANDARD_TEXT.replace("Required contract.", "Different contract."))
         self.assertEqual(self.plan(self.merge())["scope"], "all")
 
-    def test_missing_historical_boundary_is_full(self):
-        self.write(STANDARD, STANDARD_TEXT.replace("## RFC\n", "### RFC\n"))
+    def test_current_acceptance_inside_apparent_historical_section_is_full(self):
+        self.write(STANDARD, STANDARD_TEXT.replace("composition evidence, Runtime producer/native vertical conformance, focused native/Python\n"
+                                                   "tests, and documentation/link validation.", "documentation/link validation only."))
+        self.assertEqual(self.plan(self.merge())["scope"], "all")
+
+    def test_chinese_standard_historical_section_is_full(self):
+        self.write(STANDARD_ZH, STANDARD_ZH_TEXT.replace("Runtime producer/native vertical conformance、聚焦 native/Python test 与 documentation/link validation。",
+                                                         "仅 documentation/link validation。"))
+        self.assertEqual(self.plan(self.merge())["scope"], "all")
+
+    def test_history_only_edit_in_normative_document_is_also_full(self):
+        self.write(STANDARD, STANDARD_TEXT.replace("Historical status.", "Updated evidence."))
         self.assertEqual(self.plan(self.merge())["scope"], "all")
 
     def test_renamed_path_is_full(self):
@@ -158,8 +219,9 @@ class ImpactTest(unittest.TestCase):
         event = self.merge()
         plan = self.plan(event)
         git(self.repo, "update-ref", "refs/pull/42/head", self.sha())
-        with self.assertRaisesRegex(CandidateError, "advanced"):
-            require_current_pr(self.repo, plan["candidate"])
+        with patch("tools.runners.ci_impact.read_current_pr_metadata", return_value=event["pull_request"]):
+            with self.assertRaisesRegex(CandidateError, "advanced"):
+                require_current_pr(self.repo, plan["candidate"])
         event["pull_request"]["draft"] = True
         with self.assertRaisesRegex(CandidateError, "draft"):
             self.plan(event)
@@ -188,28 +250,37 @@ class ImpactTest(unittest.TestCase):
                            PYTHONPATH=str(Path(__file__).resolve().parents[2]))
 
         def cli(mode):
-            return subprocess.run([sys.executable, "-B", "-m", "tools.runners.ci_impact", mode],
-                                  cwd=self.repo, env=environment, capture_output=True, text=True)
+            # Execute the real CLI entry point and real Git fixture; replace only
+            # the hosted metadata transport so no token/network is needed locally.
+            before = Path.cwd()
+            stdout = StringIO()
+            try:
+                os.chdir(self.repo)
+                with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", ["ci_impact", mode]), \
+                     patch("tools.runners.ci_impact.read_current_pr_metadata", return_value=event["pull_request"]), redirect_stdout(stdout):
+                    return main(), stdout.getvalue()
+            finally:
+                os.chdir(before)
 
-        result = cli("plan")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        status, output = cli("plan")
+        self.assertEqual(status, 0, output)
         serialized = output_file.read_text(encoding="utf-8").removeprefix("plan=").strip()
         plan = json.loads(serialized)
         self.assertEqual(plan["selected"], ["prose"])
         environment["SMOKE_PLAN"] = serialized
-        result = cli("prose")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        status, output = cli("prose")
+        self.assertEqual(status, 0, output)
         needs = {job: {"result": "success" if job in {"impact", "prose"} else "skipped"}
                  for job in selected_jobs("all") + ["impact", "prose"]}
         needs["impact"]["outputs"] = {"plan": serialized}
         environment["SMOKE_RESULTS"] = json.dumps(needs)
         environment["KERNEL_ROW_EVIDENCE"] = str(self.repo / "no-kernel-evidence")
-        result = cli("gate")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("not selected / not evaluated", result.stdout)
+        status, output = cli("gate")
+        self.assertEqual(status, 0, output)
+        self.assertIn("not selected / not evaluated", output)
         needs["prose"]["result"] = "skipped"
         environment["SMOKE_RESULTS"] = json.dumps(needs)
-        self.assertNotEqual(cli("gate").returncode, 0)
+        self.assertNotEqual(cli("gate")[0], 0)
 
     def test_push_and_existing_manual_scopes(self):
         sha = self.sha()
@@ -221,6 +292,35 @@ class ImpactTest(unittest.TestCase):
             self.assertIn("source-archive", plan["selected"])
         with self.assertRaises(CandidateError):
             make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "prose"}}, sha)
+
+
+class MetadataTest(unittest.TestCase):
+    def test_missing_credential_or_mismatched_repository_fails_without_network(self):
+        candidate = {"repository": REPOSITORY, "number": 42}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPOSITORY}, clear=True):
+            with self.assertRaisesRegex(CandidateError, "credential unavailable"):
+                read_current_pr_metadata(candidate)
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "different/repo", "CI_PR_TOKEN": "fixture"}, clear=True):
+            with self.assertRaisesRegex(CandidateError, "does not match"):
+                read_current_pr_metadata(candidate)
+
+    def test_metadata_transport_is_exact_and_read_only(self):
+        from urllib.error import HTTPError
+        candidate = {"repository": REPOSITORY, "number": 42}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPOSITORY, "CI_PR_TOKEN": "fixture"}, clear=True), \
+             patch("tools.runners.ci_impact.build_opener") as opener:
+            opened = opener.return_value.open
+            opened.return_value.__enter__.return_value.read.return_value = b'{"number": 42}'
+            self.assertEqual(read_current_pr_metadata(candidate), {"number": 42})
+            request = opened.call_args.args[0]
+            self.assertEqual(request.get_full_url(), "https://api.github.com/repos/fixture/ci/pulls/42")
+            self.assertEqual(request.get_method(), "GET")
+            self.assertEqual(request.headers["Authorization"], "Bearer fixture")
+            handler = opener.call_args.args[0]()
+            self.assertIsNone(handler.redirect_request(request, None, 302, "", {}, "https://invalid.example/"))
+            opened.side_effect = HTTPError(request.get_full_url(), 403, "Forbidden", {}, None)
+            with self.assertRaisesRegex(CandidateError, "metadata unavailable"):
+                read_current_pr_metadata(candidate)
 
 
 class ResultsTest(unittest.TestCase):

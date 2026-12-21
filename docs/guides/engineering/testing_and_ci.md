@@ -98,17 +98,18 @@ package or install is needed.
 `ci-smoke.yml` selects an exact tested candidate with the stdlib
 `python -B -m tools.runners.ci_impact plan` entry point. The initial reduction is
 intentionally narrow: in-place regular-file edits to the audited human-facing
-navigation, overview, engineering guide and composition implementation references,
-plus only the separately headed historical-evidence sections of the English and
-Chinese Runtime Composition Baseline (all bytes outside those sections must be
-unchanged). The scope is defined in that selector. Its owner audit found no
-maintained machine consumer of those document contents: the standards' path
-appears in a human-readable registry error message; the full source archive
-inventory still observes tracked document bytes. Protected specialized material,
-other normative sections, machine-read or pinned inputs, packaging/build/CI,
-code and test changes, additions, deletions, moves, type/mode changes, mixed or
-unclassifiable changes retain full smoke. No file-extension-wide exclusion is
-used. Revisit this footprint if actual document consumers change.
+navigation, overview, engineering guide and composition implementation references.
+The scope is defined in that selector. Its owner audit found no maintained
+machine consumer of those document contents; the full source archive inventory
+still observes tracked document bytes. Protected specialized material and every
+normative standard retain full smoke, even edits under apparent historical
+headings (for example, both Runtime Composition Baseline evidence sections also
+contain current acceptance requirements). Machine-read or pinned inputs,
+packaging/build/CI, code and test changes, additions, deletions, moves, type/mode
+changes, mixed or unclassifiable changes also retain full smoke. No
+file-extension-wide exclusion is used. Revisit this footprint if actual
+document consumers change. Owner prose review is still necessary; it is not a
+machine proof that a standard change is safely non-normative.
 
 The `smoke / impact decision` job records the event, base/head, actual tested
 merge commit/tree, reason and selected jobs. Both the merge-base-to-PR-head and
@@ -135,9 +136,14 @@ unchanged. No branch-rule/required-context migration is implied by this check.
 Draft conversion cancels the active PR smoke run; ready, synchronization and
 PR edits (including retargeting the base) establish a fresh candidate. Title/body
 edits also revalidate because a skipped same-context check must not override a
-failed result. The PR base/head refs must still match the event both at
-selection and at aggregation; a base advance after a result completes does not
-make that historical result current. A main advance may not itself emit a
+failed result. Both selection and aggregation require current read-only GitHub
+PR metadata (open, not draft, exact repository, target branch, base/head SHA)
+and live base/head/merge refs matching the event and tested commit. Checking
+only the former base ref would miss retargeting when both branches point to
+identical commits. Unavailable or inconsistent metadata or refs fail the
+decision/gate; the two jobs use only ephemeral contents/pull-request read
+permissions. A base advance after a result completes does not make that
+historical result current. A main advance may not itself emit a
 smoke-triggering event: the owner must refresh the candidate (for example,
 synchronize/update the branch or convert to draft and back to ready) and
 require its actual aggregate before acceptance. Retrying an old stale run is

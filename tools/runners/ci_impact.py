@@ -13,7 +13,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.error import URLError
 from urllib.parse import unquote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 # These living navigation/reference/engineering pages are read by developers,
@@ -27,14 +29,6 @@ PROSE_PATHS = frozenset({
     "docs/reference/architecture/composition_migration.md",
     "docs/reference/architecture/composition_migration.zh.md",
 })
-# These two normative standards have a separate, non-normative evidence section.
-# No change elsewhere in either standard is eligible for reduced validation.
-HISTORICAL_SECTIONS = {
-    "docs/architecture/standards/runtime_composition_baseline.md":
-        b"## Current Verification And Historical Evidence",
-    "docs/architecture/standards/runtime_composition_baseline.zh.md":
-        "## 当前验证与历史证据".encode(),
-}
 MANUAL_SCOPES = {"all", "windows-qualification", "kernel-and-configured-tests"}
 
 
@@ -86,35 +80,67 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         number = event["number"]
         if type(number) is not int or number <= 0:
             raise CandidateError("invalid pull request number")
-        identity.update(base=base, head=head, base_ref=base_ref, number=number)
+        repository = event["repository"]["full_name"]
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+                or any(part in {".", ".."} for part in repository.split("/"))
+                or pr["base"]["repo"]["full_name"].casefold() != repository.casefold()):
+            raise CandidateError("invalid PR repository identity")
+        identity.update(base=base, head=head, base_ref=base_ref, number=number, repository=repository)
     elif event_name not in {"push", "workflow_dispatch"}:
         raise CandidateError(f"unsupported event: {event_name!r}")
     return identity
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # The short-lived workflow token belongs only to the exact GitHub API.
+        return None
+
+
+def read_current_pr_metadata(identity: dict) -> dict:
+    """Read the live PR target using the job's scoped, ephemeral read token."""
+    repo_name = identity["repository"]
+    if repo_name.casefold() != os.environ.get("GITHUB_REPOSITORY", "").casefold():
+        raise CandidateError("PR event repository does not match the workflow repository")
+    token = os.environ.get("CI_PR_TOKEN")
+    if not token:
+        raise CandidateError("live PR metadata credential unavailable")
+    url = f"https://api.github.com/repos/{repo_name}/pulls/{identity['number']}"
+    request = Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                                   "User-Agent": "echelon-forge-ci-identity"})
+    try:
+        with build_opener(_NoRedirect).open(request, timeout=15) as response:
+            metadata = json.load(response)
+    except (URLError, OSError, ValueError):
+        # Never expose authentication headers, response bodies or redirected paths.
+        raise CandidateError("live PR metadata unavailable") from None
+    if not isinstance(metadata, dict):
+        raise CandidateError("live PR metadata invalid")
+    return metadata
+
+
 def require_current_pr(repo: Path, identity: dict) -> None:
-    """Reject stale PR runs, including old runs retried after a base advance."""
+    """Reject stale/retargeted/closed/draft PRs, even if old refs still match."""
     if identity["event"] != "pull_request":
         return
+    try:
+        current_pr = read_current_pr_metadata(identity)
+        if (current_pr["number"] != identity["number"] or current_pr["state"] != "open"
+                or current_pr["draft"] is not False
+                or current_pr["base"]["repo"]["full_name"].casefold() != identity["repository"].casefold()
+                or "refs/heads/" + current_pr["base"]["ref"] != identity["base_ref"]
+                or current_pr["base"]["sha"] != identity["base"]
+                or current_pr["head"]["sha"] != identity["head"]):
+            raise CandidateError("live PR target or candidate has changed; validate the current merge candidate")
+    except (KeyError, AttributeError, TypeError):
+        raise CandidateError("live PR metadata incomplete") from None
     base_ref = identity["base_ref"]
     head_ref = f"refs/pull/{identity['number']}/head"
-    refs = git(repo, "ls-remote", "--exit-code", "--refs", "origin", base_ref, head_ref)
+    merge_ref = f"refs/pull/{identity['number']}/merge"
+    refs = git(repo, "ls-remote", "--exit-code", "--refs", "origin", base_ref, head_ref, merge_ref)
     current = dict(line.decode().split("\t")[::-1] for line in refs.splitlines())
-    if current != {base_ref: identity["base"], head_ref: identity["head"]}:
-        raise CandidateError("PR base or head has advanced; validate the current merge candidate")
-
-
-def outside_historical_section(blob: bytes, heading: bytes) -> tuple[bytes, bytes]:
-    """Preserve every byte outside the one separately headed evidence section."""
-    lines = blob.splitlines(keepends=True)
-    starts = [i for i, line in enumerate(lines) if line.rstrip(b"\r\n") == heading]
-    if len(starts) != 1:
-        raise CandidateError("cannot establish unique historical evidence section")
-    section = starts[0]
-    ends = [i for i in range(section + 1, len(lines)) if lines[i].startswith(b"## ")]
-    if not ends:
-        raise CandidateError("cannot establish historical evidence section boundary")
-    return b"".join(lines[:section + 1]), b"".join(lines[ends[0]:])
+    if current != {base_ref: identity["base"], head_ref: identity["head"], merge_ref: identity["commit"]}:
+        raise CandidateError("PR base, head or merge ref has advanced; validate the current merge candidate")
 
 
 def changed_entries(repo: Path, before: str, after: str) -> list[tuple[str, ...]]:
@@ -148,20 +174,16 @@ def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
         for old_mode, new_mode, old_blob, new_blob, status, path in proposed + integrated:
             if (old_mode, new_mode, status) != ("100644", "100644", "M"):
                 return [], "change is not an in-place regular-file edit"
-            if path not in PROSE_PATHS and path not in HISTORICAL_SECTIONS:
+            if path not in PROSE_PATHS:
                 return [], "change outside the audited human-facing documentation footprint"
             old = git(repo, "cat-file", "blob", old_blob)
             new = git(repo, "cat-file", "blob", new_blob)
             if any("\0" in blob.decode("utf-8") for blob in (old, new)):
                 return [], "non-text input in documentation footprint"
-            if path in HISTORICAL_SECTIONS:
-                heading = HISTORICAL_SECTIONS[path]
-                if outside_historical_section(old, heading) != outside_historical_section(new, heading):
-                    return [], "normative standard changed outside its historical evidence section"
             paths.add(path)
         if not integrated or not proposed:
             return [], "empty proposed or integrated comparison"
-        return sorted(paths), "only audited in-place documentation/evidence edits"
+        return sorted(paths), "only audited in-place human-facing documentation edits"
     except (subprocess.CalledProcessError, UnicodeError, CandidateError):
         return [], "comparison unavailable or ambiguous; retain full smoke"
 
@@ -218,7 +240,7 @@ def check_prose(repo: Path, plan: dict) -> list[str]:
     errors = []
     tree_paths = set(git(repo, "ls-tree", "-r", "-t", "--name-only", "-z", commit).decode().split("\0"))
     for path in plan["prose_paths"]:
-        if path not in PROSE_PATHS and path not in HISTORICAL_SECTIONS:
+        if path not in PROSE_PATHS:
             raise CandidateError("prose verification received an unaudited path")
         result = subprocess.run(["git", "-C", str(repo), "diff", "--check", base, commit, "--", path],
                                 capture_output=True, text=True)
@@ -286,7 +308,6 @@ def verify_plan_candidate(repo: Path, plan: dict, event_name: str, event: dict, 
     actual = candidate_identity(repo, event_name, event, sha)
     if plan["candidate"] != actual:
         raise CandidateError("plan identity does not match this checkout/event")
-    require_current_pr(repo, actual)
 
 
 def main() -> int:
@@ -319,6 +340,7 @@ def main() -> int:
             return 1
         plan = json.loads(needs["impact"]["outputs"]["plan"])
         verify_plan_candidate(repo, plan, event_name, event, sha)
+        require_current_pr(repo, plan["candidate"])
         errors = check_results(plan, needs)
         kernel_errors = check_kernel_rows(plan, Path(os.environ["KERNEL_ROW_EVIDENCE"]))
         errors.extend(kernel_errors)
