@@ -15,6 +15,7 @@
 #include "components/command/legacy_command_bridge.h"
 #include "components/command/pilot_action.h"
 #include "components/systems/ew.h"
+#include "components/systems/rcs_aspect.h"
 #include "components/systems/sensor.h"
 #include "components/domains/naval/combat/weapon_naval.h"
 #include "core/interfaces/sensor_model.h"
@@ -812,4 +813,108 @@ TEST_CASE("released decoy positions advance exactly once with velocity and lifet
         for (const auto &initial : released)
             CHECK_FALSE(lease.world().entity(initial.id).is_alive());
     }
+}
+
+TEST_CASE("smooth aspect and elevation RCS helper anchors cardinal aspects without step jumps") {
+    RCSProfile rcs{};
+    rcs.frontal_rcs = 1.0;
+    rcs.side_rcs = 10.0;
+    rcs.rear_rcs = 4.0;
+    rcs.dorsal_rcs = 16.0;
+    rcs.ventral_rcs = 12.0;
+
+    const Transform target{0.0, 0.0, 5000.0, 0.0, 0.0, 0.0}; // Heading north (+Y)
+    const Transform front_obs{0.0, 1000.0, 5000.0, 0.0, 0.0, 0.0};
+    const Transform side_obs{1000.0, 0.0, 5000.0, 0.0, 0.0, 0.0};
+    const Transform rear_obs{0.0, -1000.0, 5000.0, 0.0, 0.0, 0.0};
+    const Transform above_obs{0.0, 0.0, 6000.0, 0.0, 0.0, 0.0};
+    const Transform below_obs{0.0, 0.0, 4000.0, 0.0, 0.0, 0.0};
+
+    CHECK(rcs_aspect::compute_aspect_rcs_m2(&rcs, target, front_obs) == doctest::Approx(1.0));
+    CHECK(rcs_aspect::compute_aspect_rcs_m2(&rcs, target, side_obs) == doctest::Approx(10.0));
+    CHECK(rcs_aspect::compute_aspect_rcs_m2(&rcs, target, rear_obs) == doctest::Approx(4.0));
+    CHECK(rcs_aspect::compute_aspect_rcs_m2(&rcs, target, above_obs) == doctest::Approx(16.0));
+    CHECK(rcs_aspect::compute_aspect_rcs_m2(&rcs, target, below_obs) == doctest::Approx(12.0));
+
+    // Smooth continuity across legacy 45 deg boundary (no step jump).
+    const double r44 = rcs_aspect::compute_aspect_rcs_m2(
+        &rcs, target,
+        {1000.0 * std::sin(44.0 * 3.141592653589793 / 180.0),
+         1000.0 * std::cos(44.0 * 3.141592653589793 / 180.0), 5000.0, 0.0, 0.0, 0.0});
+    const double r46 = rcs_aspect::compute_aspect_rcs_m2(
+        &rcs, target,
+        {1000.0 * std::sin(46.0 * 3.141592653589793 / 180.0),
+         1000.0 * std::cos(46.0 * 3.141592653589793 / 180.0), 5000.0, 0.0, 0.0, 0.0});
+    CHECK(std::abs(r46 - r44) < 0.5);
+    CHECK(r44 > 1.0);
+    CHECK(r46 < 10.0);
+}
+
+TEST_CASE("configured EW decoy kinematics apply drag wind drift for chaff and drag gravity for "
+          "flares") {
+    SimulationKernel kernel;
+    kernel.reset(332);
+    kernel.set_time_step(0.1);
+    kernel.set_wind(20.0, 270.0, 0.0); // Wind blowing from west (270 deg) -> +X eastward
+    auto owner = kernel.spawn_unit(Side::Blue, "Aircraft", 0, 0, 3000, 0, 0, 0, 0, 200, 0);
+    REQUIRE(owner.is_valid());
+    {
+        auto lease = kernel.acquire_world_lease();
+        Countermeasures cm{};
+        cm.chaff_count = 1;
+        cm.flare_count = 1;
+        cm.release_interval = 10.0;
+        cm.chaff_lifetime_s = 10.0;
+        cm.flare_lifetime_s = 10.0;
+        cm.chaff_drag_coeff_per_s = 2.0;
+        cm.chaff_wind_coupling = 1.0;
+        cm.flare_drag_coeff_per_s = 0.5;
+        cm.flare_gravity_mps2 = 9.80665;
+        lease.world().entity(owner.id()).set<Countermeasures>(cm);
+    }
+    PilotAction action{};
+    action.active = action.program_chaff = action.program_flare = true;
+    kernel.set_pilot_action(owner.id(), action);
+    kernel.step();
+    action.program_chaff = action.program_flare = false;
+    kernel.set_pilot_action(owner.id(), action);
+
+    ecs_entity_t chaff_id = 0;
+    ecs_entity_t flare_id = 0;
+    double flare_z0 = 0.0;
+    double chaff_vy0 = 0.0;
+    {
+        auto lease = kernel.acquire_world_lease();
+        lease.world().each(
+            [&](flecs::entity e, const Decoy &d, const Transform &t, const Velocity &v) {
+                if (d.kind == DecoyKind::Chaff) {
+                    chaff_id = e.id();
+                    chaff_vy0 = v.vy;
+                } else {
+                    flare_id = e.id();
+                    flare_z0 = t.z;
+                }
+            });
+    }
+    REQUIRE(chaff_id != 0);
+    REQUIRE(flare_id != 0);
+
+    for (int i = 0; i < 15; ++i) {
+        kernel.step();
+    }
+
+    auto lease = kernel.acquire_world_lease();
+    const auto *chaff_v = lease.world().entity(chaff_id).get<Velocity>();
+    const auto *flare_t = lease.world().entity(flare_id).get<Transform>();
+    const auto *flare_v = lease.world().entity(flare_id).get<Velocity>();
+    REQUIRE(chaff_v != nullptr);
+    REQUIRE(flare_t != nullptr);
+    REQUIRE(flare_v != nullptr);
+    // Chaff decelerates rapidly along parent heading (+Y) and drifts with wind along +X.
+    CHECK(chaff_v->vy < chaff_vy0 * 0.25);
+    CHECK(chaff_v->vx > 10.0);
+    // Flare drops under gravity and slows horizontally under drag.
+    CHECK(flare_t->z < flare_z0 - 5.0);
+    CHECK(flare_v->vz < -5.0);
+    CHECK(flare_v->vy < 180.0);
 }

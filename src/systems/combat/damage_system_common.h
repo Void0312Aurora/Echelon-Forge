@@ -18,6 +18,7 @@
 #include "components/physics/dynamics.h"
 #include "components/physics/forces.h"
 #include "components/systems/ew.h"
+#include "components/systems/rcs_aspect.h"
 #include "core/interfaces/engagement_effects_event_builder.h"
 #include "core/interfaces/engagement_event_recorder.h"
 #include "core/interfaces/effects_model.h"
@@ -95,37 +96,7 @@ inline bool damage_has_proximity_min_local_point(const Missile &missile);
 inline double damage_target_rcs_from_aspect(const RCSProfile *rcs,
                                             const Transform &target_transform,
                                             const Transform &observer_transform) {
-    if (!rcs) {
-        return 5.0;
-    }
-
-    constexpr double kPi = 3.14159265358979323846;
-    const double los_math_deg = std::atan2(observer_transform.y - target_transform.y,
-                                           observer_transform.x - target_transform.x) *
-                                180.0 / kPi;
-    double los_nav_deg = 90.0 - los_math_deg;
-    while (los_nav_deg < 0.0) {
-        los_nav_deg += 360.0;
-    }
-    while (los_nav_deg >= 360.0) {
-        los_nav_deg -= 360.0;
-    }
-    double aspect_deg = los_nav_deg - target_transform.heading;
-    while (aspect_deg > 180.0) {
-        aspect_deg -= 360.0;
-    }
-    while (aspect_deg < -180.0) {
-        aspect_deg += 360.0;
-    }
-
-    const double aspect_abs = std::abs(aspect_deg);
-    if (aspect_abs <= 45.0) {
-        return std::max(1.0e-6, rcs->frontal_rcs);
-    }
-    if (aspect_abs >= 135.0) {
-        return std::max(1.0e-6, rcs->rear_rcs);
-    }
-    return std::max(1.0e-6, rcs->side_rcs);
+    return rcs_aspect::compute_aspect_rcs_m2(rcs, target_transform, observer_transform);
 }
 
 inline double damage_target_projected_size_signature(const HitboxConfig *hitboxes) {
