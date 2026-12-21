@@ -376,8 +376,7 @@ void WorldBatchRuntime::record_world_failure(size_t index,
         refresh_batch_health_from_worlds();
         return;
     }
-    batch_healthy_ = false;
-    batch_failure_ = std::move(failure);
+    record_batch_failure(std::move(failure));
 }
 
 void WorldBatchRuntime::finalize_world_step_batch(std::vector<std::exception_ptr> &worker_failures,
@@ -425,6 +424,16 @@ void WorldBatchRuntime::refresh_batch_health_from_worlds() const noexcept {
 
 void WorldBatchRuntime::ensure_world_healthy(size_t index) const {
     (void)checked_world(index);
+    if (batch_requires_host_recreate()) {
+        throw std::logic_error(
+            "WorldBatchRuntime host is failed-closed due to an unfinished native pipeline; "
+            "recreate the host process");
+    }
+    if (global_batch_failure_) {
+        throw std::logic_error(
+            "WorldBatchRuntime batch is failed-closed with an unlocalized global failure; call "
+            "reset_batch before retrying");
+    }
     if (world_healthy_[index] == 0) {
         if (worlds_[index]->has_unfinished_native_pipeline()) {
             throw std::logic_error(
@@ -438,7 +447,7 @@ void WorldBatchRuntime::ensure_world_healthy(size_t index) const {
 
 bool WorldBatchRuntime::world_healthy(size_t index) const {
     (void)checked_world(index);
-    return world_healthy_[index] != 0;
+    return !global_batch_failure_ && world_healthy_[index] != 0;
 }
 
 std::string WorldBatchRuntime::world_failure_reason(size_t index) const {
@@ -457,10 +466,15 @@ std::string WorldBatchRuntime::world_failure_reason(size_t index) const {
 
 void WorldBatchRuntime::reset_world(size_t index, uint32_t seed) {
     auto &world = checked_world(index);
-    if (world.has_unfinished_native_pipeline()) {
+    if (batch_requires_host_recreate() || world.has_unfinished_native_pipeline()) {
         throw std::logic_error(
             "WorldBatchRuntime reset_world cannot recover an unfinished native pipeline; "
             "recreate the host process");
+    }
+    if (global_batch_failure_) {
+        throw std::logic_error(
+            "WorldBatchRuntime reset_world cannot recover an unlocalized global batch failure; "
+            "call reset_batch before retrying");
     }
     try {
         world.reset(seed);

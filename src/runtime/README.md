@@ -81,9 +81,10 @@ New mainline capabilities should first take the form of a facade request/result,
 ## WorldBatchRuntime Fault Isolation Boundary (#429)
 
 - **Fail-closed batch fence:** Maintained batch entry points (`step_batch`, `step_worlds`, batch command/observation queries, `composition_diagnostics`) remain fail-closed whenever any world in the generation is unhealthy; partial batch continuation is never implicit.
-- **Explicit per-world inspection and recovery:** Callers may inspect `world_healthy(i)` / `world_failure_reason(i)`, advance unaffected healthy siblings explicitly through `step_world_isolated(i)`, and recover failed worlds individually via `reset_world(i, seed)` (restoring batch health once all worlds recover and no global dispatch failure is active).
+- **Explicit per-world inspection and recovery (localized faults only):** When faults are localized to specific worlds (no unlocalized global failure and no terminal native-pipeline condition), callers may inspect `world_healthy(i)` / `world_failure_reason(i)`, advance unaffected healthy siblings explicitly through `step_world_isolated(i)`, and recover failed worlds individually via `reset_world(i, seed)` (restoring batch health once all worlds recover).
+- **Unlocalized global failure fence:** When a batch-level or worker-dispatch operation throws without establishing per-world health (`global_batch_failure_`), `world_healthy(i)` reports unhealthy and both `step_world_isolated(i)` and `reset_world(i, seed)` fail closed until a full `reset_batch()` restores the entire batch.
 - **Deterministic concurrent bookkeeping:** Parallel worker step failures are captured into independently addressable per-world slots and aggregated serially after worker join in ascending world-index order; `batch_failure_reason()` deterministically selects the lowest-index failing world unless a global dispatch error occurred.
-- **Terminal native-pipeline fence:** Any world with an unfinished native Flecs callback/pipeline (`has_unfinished_native_pipeline()`) remains terminal for both `reset_world()` and `reset_batch()` (`batch_requires_host_recreate() == true`) and requires host process recreation.
+- **Terminal native-pipeline fence:** Any world with an unfinished native Flecs callback/pipeline (`has_unfinished_native_pipeline()`) makes the entire host unrecoverable (`batch_requires_host_recreate() == true`); `step_world_isolated()`, `reset_world()`, and `reset_batch()` all fail closed across every sibling world until host process recreation.
 
 ## Compatibility Shell Sunset Inventory (#429)
 

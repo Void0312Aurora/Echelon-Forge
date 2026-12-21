@@ -73,9 +73,10 @@ authority 和新安装包验证。增加通用设施不引入新的
 ## WorldBatchRuntime 故障隔离边界（#429）
 
 - **批量入口保持 fail-closed 事务围栏**：任一 world 进入不健康状态后，维护中的批量入口（`step_batch`、`step_worlds`、批量命令/观测查询、`composition_diagnostics` 等）保持 fail-closed，绝不隐式继续部分批次。
-- **显式单 world 检查、隔离步进与定点恢复**：调用方可通过 `world_healthy(i)` / `world_failure_reason(i)` 检查受影响 world，通过 `step_world_isolated(i)` 显式推进健康兄弟 world，并通过 `reset_world(i, seed)` 单独重置故障 world（当所有 world 恢复且无全局调度故障时恢复整批健康状态）。
+- **显式单 world 检查、隔离步进与定点恢复（仅限局部故障）**：仅当故障可明确归因于特定 world（无未定位全局故障且无终态原生管线异常）时，调用方可通过 `world_healthy(i)` / `world_failure_reason(i)` 检查受影响 world，通过 `step_world_isolated(i)` 显式推进健康兄弟 world，并通过 `reset_world(i, seed)` 单独重置故障 world（全部恢复后整批恢复健康）。
+- **未定位全局故障围栏**：当批次级或工作线程调度操作抛错导致单 world 健康状态不可判定（`global_batch_failure_`）时，`world_healthy(i)` 统一报告不健康，`step_world_isolated(i)` 与 `reset_world(i, seed)` 均 fail-closed，必须通过完整 `reset_batch()` 恢复整批状态。
 - **并发故障确定性归并**：多线程 worker 步进异常先写入各自独立的 per-world 槽位，待全部 worker 线程 join 后在调用线程按 world 索引升序串行归并；除全局调度错误外，`batch_failure_reason()` 确定性选取最小索引故障 world。
-- **未完成原生管线宿主重建围栏**：任一 world 存在未完成的 Flecs 回调/原生管线（`has_unfinished_native_pipeline()`）时，`reset_world()` 与 `reset_batch()` 均 fail-closed（`batch_requires_host_recreate() == true`），必须重建宿主进程。
+- **未完成原生管线宿主重建围栏**：任一 world 存在未完成的 Flecs 回调/原生管线（`has_unfinished_native_pipeline()`）即触发全宿主不可恢复状态（`batch_requires_host_recreate() == true`）；对全部兄弟 world 的 `step_world_isolated()`、`reset_world()` 与 `reset_batch()` 均 fail-closed，必须重建宿主进程。
 
 ## 兼容壳日落清单（#429）
 

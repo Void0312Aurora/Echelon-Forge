@@ -1463,8 +1463,57 @@ TEST_SUITE("world_batch_runtime") {
             CHECK_FALSE(runtime.world_healthy(0));
             CHECK_FALSE(runtime.world_healthy(1));
             CHECK(runtime.world_healthy(2));
-            CHECK_THROWS_AS(runtime.reset_world(1, 200), std::logic_error);
+            auto world_time = [&](size_t idx) {
+                auto lease = runtime.world_raw_quarantine(idx).acquire_world_lease();
+                return static_cast<double>(
+                    ecs_get_world_info(lease.world().c_ptr())->world_time_total);
+            };
+            const double w2_t_before = world_time(2);
+            // Terminal host failure must reject ALL sibling operations (not only world 1).
+            CHECK_THROWS_AS(runtime.step_world_isolated(2), std::logic_error);
+            CHECK(world_time(2) == doctest::Approx(w2_t_before));
+            CHECK_THROWS_AS(runtime.reset_world(2, 202), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(0, 200), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(1, 201), std::logic_error);
             CHECK_THROWS_AS(runtime.reset_batch({201, 202, 203}), std::logic_error);
+        }
+
+        // Unlocalized global batch failure (unknown per-world health) must block isolated
+        // sibling stepping and single-world reset until a full reset_batch() restores the batch.
+        {
+            WorldBatchRuntime runtime(2);
+            runtime.set_worker_threads(2);
+            runtime.reset_batch({51, 52});
+            REQUIRE(runtime.batch_healthy());
+            REQUIRE(runtime.world_healthy(0));
+            REQUIRE(runtime.world_healthy(1));
+
+            // Inject a worker-dispatch failure in step_batch() so global_batch_failure_ is set
+            // while individual world_healthy_ slots were not individually faulted.
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(
+                runtime, [](std::function<void()>) -> std::jthread {
+                    throw std::runtime_error("injected_global_dispatch_fault");
+                });
+            CHECK_THROWS_AS(runtime.step_batch(), std::runtime_error);
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(runtime, {});
+
+            CHECK_FALSE(runtime.batch_healthy());
+            CHECK_FALSE(runtime.batch_requires_host_recreate());
+            CHECK(runtime.batch_failure_reason().find("injected_global_dispatch_fault") !=
+                  std::string::npos);
+            CHECK_FALSE(runtime.world_healthy(0));
+            CHECK_FALSE(runtime.world_healthy(1));
+            CHECK_THROWS_AS(runtime.step_world_isolated(0), std::logic_error);
+            CHECK_THROWS_AS(runtime.step_world_isolated(1), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(0, 61), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(1, 62), std::logic_error);
+
+            // Full reset_batch() clears the global failure and restores healthy stepping.
+            CHECK_NOTHROW(runtime.reset_batch({61, 62}));
+            CHECK(runtime.batch_healthy());
+            CHECK(runtime.world_healthy(0));
+            CHECK(runtime.world_healthy(1));
+            CHECK_NOTHROW(runtime.step_world_isolated(1));
         }
     }
 
