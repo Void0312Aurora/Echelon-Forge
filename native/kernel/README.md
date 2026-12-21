@@ -48,6 +48,8 @@ The concrete public contracts are:
   encoding, domain prefixes and admission remain caller-owned; a digest is not authenticity.
 - [file_bytes.h](<include/echelon_forge/kernel/file_bytes.h>): the relocated
   existing size-checked regular-file byte read and exact resolved-child check.
+  Containment ignores trailing separators and supports filesystem roots while
+  retaining other exact spelling distinctions. File-kind/size errors fail the read.
   Path choice/resolution, pin comparison, diagnostics and admission stay
   caller-owned. It does not guarantee
   atomic filesystem selection or authenticate a payload.
