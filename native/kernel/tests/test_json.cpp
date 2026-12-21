@@ -138,6 +138,26 @@ TEST_SUITE("kernel_json") {
         CHECK(nul.value().path() == nul_path);
     }
 
+    TEST_CASE(
+        "valid scalar lookup names retain missing-field diagnostics including empty and NUL") {
+        const auto document = kernel::parse_json("{}");
+        REQUIRE(document);
+        const std::array<std::string_view, 4> names = {"", std::string_view("\0", 1),
+                                                       "\xF0\x90\x80\x80", "\xF4\x8F\xBF\xBF"};
+        const std::array<std::string, 4> paths = {
+            R"($[""])", R"($["\u0000"])", "$[\"\xF0\x90\x80\x80\"]", "$[\"\xF4\x8F\xBF\xBF\"]"};
+        const auto issues = kernel::exact_object(document.value().root(), names);
+        REQUIRE(issues.size() == names.size());
+        for (std::size_t index = 0; index < names.size(); ++index) {
+            const auto missing = document.value().root().member(names[index]);
+            REQUIRE_FALSE(missing);
+            CHECK(missing.error().code == "kernel.json.missing_field");
+            CHECK(missing.error().subject == names[index]);
+            CHECK(missing.error().path == paths[index]);
+            CHECK(issues[index] == missing.error());
+        }
+    }
+
     TEST_CASE("number kinds preserve lexical floating spelling and integer signedness") {
         auto parsed = kernel::parse_json(
             R"([-0,0,-1,1,1.0,1e0,-0.0,-9223372036854775808,9223372036854775807,9223372036854775808,18446744073709551615])");

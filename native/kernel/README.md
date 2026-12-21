@@ -205,6 +205,41 @@ duplicate rejection and its first source-path diagnostic when changing internal
 bookkeeping. Existing byte/depth and nested-reader cases are in the
 [JSON tests](<tests/test_json.cpp>).
 
+## JSON integer/UTF-16 canonicalization input contract
+
+`parse_json()` preserves structural signed, unsigned and floating number kinds;
+it does not choose a domain number profile. `canonical_json_integer_utf16()` is
+a narrower, recursive **value** emitter over its cursor: null, Boolean, string,
+arrays and objects, with each integer in `[-9007199254740991,
+9007199254740991]`. It sorts decoded object keys by UTF-16 code units, keeps array
+order and preserves Unicode scalar values without normalization. It is not a
+fractional/binary64 renderer. A structural floating value fails with
+`kernel.identity.noninteger_number`; a signed/unsigned value outside the stated
+range fails with `kernel.identity.number_out_of_range`; diagnostics carry the
+original cursor path and no partial string is returned. Recursive traversal and
+output construction can use stack and allocate; no implicit default depth or
+allocation-failure diagnostic is added to the emitter. Successful parsing alone
+does not establish that arbitrary nesting fits the emitter's call stack. Owners
+must select ingress bounds suitable for both parsing and subsequent traversal;
+the bounded regression cases are not an unlimited-depth guarantee.
+
+Parsing loses source token spelling. In particular, structural parsing can
+accept a leading UTF-8 BOM and `-0` as a numeric zero, and accepts floating
+spellings such as `1.0` and `1e0` as floating values. The owning Authority
+ingress rejects BOM and lexical negative zero before parsing and performs its
+own number checks; a generic cursor cannot recover those original tokens.
+Do not move those owner checks into the domain-neutral parser or claim that a
+parse-then-canonicalize round trip proves they were performed.
+
+`JsonCursor::member()` and `exact_object()` require lookup/required names to be
+well-formed UTF-8 encoding Unicode scalars; empty strings and embedded NUL are
+valid names. Member names produced from parsed JSON satisfy that requirement.
+Malformed byte strings are outside the API precondition, not a promised
+`Result` diagnostic. Their JSON quoting is for paths, not validation. Retain the
+existing UTF-8 structural member order separately from the canonical emitter's
+UTF-16 key order. The exact bytes and failure paths are covered by the
+[identity tests](<tests/test_identity.cpp>) and [JSON tests](<tests/test_json.cpp>).
+
 ## Standalone configuration
 
 Use CMake 3.20 or newer and a C++20 compiler. The standalone
