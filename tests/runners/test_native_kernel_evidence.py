@@ -122,6 +122,54 @@ class NativeKernelEvidenceTest(unittest.TestCase):
         self.assertEqual(summary["checkout"], {"commit": "a" * 40, "tree": "b" * 40})
         self.assertEqual(summary["builds"][self.build.name]["evidence"], "unavailable")
 
+    def test_msvc_auxiliary_toolchain_identity_fields_are_optional(self) -> None:
+        self._fixture("Release")
+        # CMake File API toolchains-v1 allows id/version to be omitted. A
+        # Visual Studio resource toolchain may provide only the compiler path.
+        # Exercise the full collector with that shape and a partially known
+        # auxiliary toolchain; the MSVC CXX identity must remain present.
+        self._json("toolchains.json", {"toolchains": [
+            {"language": "CXX", "compiler": {"id": "MSVC", "version": "19.44.0"}},
+            {"language": "RC", "compiler": {"path": "C:/Private/runner/rc.exe"}},
+            {"language": "ASM_MASM", "compiler": {"id": "MSVC", "path": "C:/Private/runner/ml64.exe"}},
+        ]})
+        record = evidence._collect_build(self.build, self.repo, "Release")
+        self.assertEqual(record["toolchains"], [
+            {"language": "CXX", "compiler_id": "MSVC", "compiler_version": "19.44.0"},
+            {"language": "RC", "compiler_id": None, "compiler_version": None},
+            {"language": "ASM_MASM", "compiler_id": "MSVC", "compiler_version": None},
+        ])
+        self.assertNotIn("Private/runner", json.dumps(record))
+
+    def test_missing_primary_compiler_identity_still_fails_closed(self) -> None:
+        self._fixture("Release")
+        (self.results / "checkout.txt").write_text("a" * 40 + "\n" + "b" * 40 + "\n", encoding="utf-8")
+        for compiler, field in (({"version": "19.44.0"}, "id"), ({"id": "MSVC"}, "version")):
+            with self.subTest(field=field):
+                self._json("toolchains.json", {"toolchains": [{"language": "CXX", "compiler": compiler}]})
+                with mock.patch("sys.argv", ["collector", "--build", str(self.build), "--results", str(self.results),
+                                             "--prior-status", "success"]):
+                    self.assertEqual(evidence.main(), 1)
+                summary = json.loads((self.results / "kernel-build-evidence.json").read_text(encoding="utf-8"))
+                self.assertEqual(summary["builds"][self.build.name], {
+                    "evidence": "unavailable", "reason": "KeyError",
+                    "missing_field": f"toolchains.CXX.compiler.{field}",
+                })
+        with self.assertRaises(KeyError) as ctx:
+            evidence._toolchain_records([{"language": "RC", "compiler": {}}])
+        self.assertEqual(ctx.exception.args, ("toolchains.CXX",))
+
+    def test_key_error_diagnostic_never_emits_arbitrary_record_keys(self) -> None:
+        (self.results / "checkout.txt").write_text("a" * 40 + "\n" + "b" * 40 + "\n", encoding="utf-8")
+        for key, expected in (("jsonFile", "jsonFile"), ("C:/Private/runner/unknown-target", "<unclassified-key>")):
+            with self.subTest(key=key), mock.patch.object(evidence, "_collect_build", side_effect=KeyError(key)), mock.patch(
+                "sys.argv", ["collector", "--build", str(self.build), "--results", str(self.results), "--prior-status", "success"]
+            ):
+                self.assertEqual(evidence.main(), 1)
+                summary = json.loads((self.results / "kernel-build-evidence.json").read_text(encoding="utf-8"))
+                self.assertEqual(summary["builds"][self.build.name]["missing_field"], expected)
+                self.assertNotIn("Private/runner", json.dumps(summary))
+
     def test_failed_row_retains_available_evidence_and_distinguishes_missing_configuration(self) -> None:
         self._fixture("Release")
         (self.results / "checkout.txt").write_text("a" * 40 + "\n" + "b" * 40 + "\n", encoding="utf-8")

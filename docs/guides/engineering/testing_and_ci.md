@@ -83,14 +83,18 @@ Each matrix job retains `checkout.txt`, its separate JUnit reports and a
 behavioral tests, outside-tree source consumer and selected conformance probe.
 The record uses the existing generated kernel boundary/compile-options manifests,
 CMake File API configured include/link groups, compiler identity, observed pinned
-Git revisions and local generated install-rule counts. Known source/build roots
-are replaced by public relative labels; external paths and arbitrary flag values
+Git revisions and local generated install-rule counts. C++ compiler ID/version
+are required for Kernel identity; unavailable optional auxiliary toolchain
+fields (e.g. a Windows resource compiler) are recorded as `null`. Known
+source/build roots are replaced by public relative labels; external paths and arbitrary flag values
 are omitted. It does not publish raw compiler commands, full caches, or environment
 data. Configured properties/link fragments are not execution receipts: read the
 actual build steps and individual JUnit outcomes (including expected-failure
 probes) separately. Missing generated evidence fails collection, including on a
 previously successful row. A failed/cancelled row can retain partial evidence;
-its missing configurations and failures do not qualify it.
+its missing configurations and failures do not qualify it. Missing-key
+diagnostics identify only allowlisted generated-record schema fields, never
+arbitrary keys or paths.
 
 The standalone matrix remains the independent Linux/Windows × JSON-off/on
 foundation check. Dedicated sanitizer or extra kernel coverage trends may be

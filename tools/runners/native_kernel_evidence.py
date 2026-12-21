@@ -28,6 +28,15 @@ _MANIFEST_FIELDS = {
     "interface_compile_options",
 }
 _SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
+# Only fixed generated-record schema keys may appear in diagnostic receipts.
+# A KeyError may instead contain an arbitrary target id or a private path.
+_DIAGNOSTIC_KEYS = {
+    "reply", "codemodel-v2", "toolchains-v1", "jsonFile", "configurations",
+    "name", "toolchains", "paths", "source", "targets", "id", "type", "build",
+    "EF_KERNEL_WITH_JSON", "language", "compiler", "version", "role", "fragment",
+    "path", "toolchains.CXX", "toolchains.CXX.compiler.id",
+    "toolchains.CXX.compiler.version",
+}
 
 
 def _safe_path(value: str, roots: dict[str, Path]) -> str:
@@ -138,6 +147,36 @@ def _safe_metadata(value: str) -> str:
     return value if re.fullmatch(r"[-A-Za-z0-9_.+ ]*", value) else "<omitted-value>"
 
 
+def _toolchain_records(toolchains: list[dict]) -> list[dict]:
+    records = []
+    for item in toolchains:
+        language = item["language"]
+        compiler = item["compiler"]
+        record = {"language": _safe_metadata(language)}
+        # CMake File API toolchains-v1 compiler id and version are optional
+        # members; in particular an auxiliary Windows resource compiler may
+        # expose only a path. Preserve a real CXX identity for Kernel evidence
+        # but explicitly record unavailable auxiliary metadata rather than
+        # inventing an identity or publishing the raw path.
+        for field in ("id", "version"):
+            value = compiler.get(field)
+            if value is None or value == "":
+                if language == "CXX":
+                    raise KeyError(f"toolchains.CXX.compiler.{field}")
+                record[f"compiler_{field}"] = None
+            elif not isinstance(value, str):
+                raise ValueError("invalid compiler identity metadata")
+            else:
+                safe_value = _safe_metadata(value)
+                if language == "CXX" and safe_value == "<omitted-value>":
+                    raise ValueError("invalid CXX compiler identity metadata")
+                record[f"compiler_{field}"] = safe_value
+        records.append(record)
+    if not any(record["language"] == "CXX" for record in records):
+        raise KeyError("toolchains.CXX")
+    return records
+
+
 def _collect_build(build: Path, repo: Path, requested: str) -> dict:
     reply = build / ".cmake/api/v1/reply"
     indexes = sorted(reply.glob("index-*.json"))
@@ -193,8 +232,7 @@ def _collect_build(build: Path, repo: Path, requested: str) -> dict:
     return {
         "configuration": config["name"],
         "configure": {key: _safe_metadata(cache[key]) for key in _CACHE_FIELDS if key in cache},
-        "toolchains": [{"language": item["language"], "compiler_id": _safe_metadata(item["compiler"]["id"]),
-                        "compiler_version": _safe_metadata(item["compiler"]["version"])} for item in toolchains],
+        "toolchains": _toolchain_records(toolchains),
         "observed_dependency_revisions": pins,
         "configured_targets": targets,
     }
@@ -223,6 +261,9 @@ def main() -> int:
             # Partial/failed configurations are not reported as complete. Avoid
             # emitting exception messages that may include private runner paths.
             data = {"evidence": "unavailable", "reason": type(error).__name__}
+            if isinstance(error, KeyError):
+                key = error.args[0] if error.args else None
+                data["missing_field"] = key if isinstance(key, str) and key in _DIAGNOSTIC_KEYS else "<unclassified-key>"
             incomplete = True
         summary["builds"][build.name] = data
     (args.results / "kernel-build-evidence.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
