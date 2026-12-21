@@ -73,3 +73,25 @@ WP0 文档口径：
 - ground command 现在已有维护中的 static task metadata owner slice；route movement、terrain、sensing、fires、damage 与 combat command 语义仍 held。
 
 新代码应 include 具体头文件，不应继续依赖 `components/physics/action.h`。
+
+## `legacy_command_bridge.h` 消费者盘点与分阶段退场计划
+
+截至 #390 审计，直接依赖 `src/components/command/legacy_command_bridge.h` 的 C++ 消费者清单如下：
+
+| 消费者 | 使用的桥接函数 | 退场前置条件 | 目标阶段 |
+| --- | --- | --- | --- |
+| `src/systems/systems/ew_system.h` | `resolve_jammer_command`（仅消费 `PilotAction`）、`resolve_compatibility_countermeasure_command` | 清理 `ActionCommand` 干扰弹回退，并将 `resolve_jammer_command` 移入强类型 EW 命令头 | 阶段 1 |
+| `src/tests/test_air_ew_decoy.cpp` | `resolve_jammer_command` | 随 `resolve_jammer_command` 迁出 `legacy_command_bridge.h` 同步切换 | 阶段 1 |
+| `src/systems/systems/logistics_system.h` | `resolved_compatibility_jettison_tanks` | 确认全部调用方改为 `PilotAction::jettison_emergency` 后移除 `ActionCommand::jettison_tanks` 回退 | 阶段 1 |
+| `src/systems/systems/data_link_system.cpp` | `resolve_compatibility_message_command` | 引入强类型 `DataLinkTransmitRequest` 组件替代 `ActionCommand::send_msg`/`msg_*` | 阶段 2 |
+| `src/systems/domains/naval/embarked_air_ops_system.h` | `set_compatibility_autopilot_movement_command`、`deactivate_compatibility_movement_command` | 下游舰载直升机控制不再读取 `MovementCommand` 镜像后改为直接写入 `MissionCommandControlState` | 阶段 2 |
+| `src/systems/systems/command_link_system.h` | `refresh_optional_compatibility_autopilot_movement_command_from_control_state`、`refresh_optional_compatibility_lagged_command_mirror_from_control_state` | 下游彻底移除 `MovementCommand`/`LaggedCommand` 镜像读取后清理镜像回写 | 阶段 3 |
+| `src/systems/core/operation_system.h` | `make_compatibility_control_state_seed`、`refresh_compatibility_typed_air_control_from_legacy_action`、`refresh_optional_compatibility_*` | 场景与回放基线不再依赖 `ActionCommand`/`MovementCommand` 镜像同步后退场 | 阶段 3 |
+| `src/core/engine/simulation_kernel_command_api.cpp` | `set_compatibility_autopilot_control_target`、`set_quarantined_compatibility_stick_movement_command`、`refresh_compatibility_typed_air_control_from_action_command` | 外部与 Python 调用方完成迁移后退场旧命令兼容入口 | 阶段 4 |
+| `src/interfaces/python/bindings_core_kernel_legacy.cpp` | `set_compatibility_autopilot_movement_command`、`deactivate_compatibility_movement_command` | 随阶段 4 一并退场隔离中的 Python 调试写入缝 | 阶段 4 |
+
+分阶段退场检查清单：
+1. **阶段 1（低风险强类型面）：** 将已只消费 `PilotAction` 的 `resolve_jammer_command` 迁出桥接层，并移除干扰弹与抛副油箱对 `ActionCommand` 的回退。
+2. **阶段 2（独立强类型命令组件）：** 引入数据链发送请求组件，并将舰载直升机自动驾控直接迁至 `MissionCommandControlState`。
+3. **阶段 3（移除镜像回写）：** 停止在 `operation_system.h` 与 `command_link_system.h` 中向 `MovementCommand`/`LaggedCommand` 回写镜像，确保 `ef_test_all` 与 `architecture_guard_suite.json` 全绿。
+4. **阶段 4（内核与绑定退场）：** 移除 `simulation_kernel_command_api.cpp` 与 `bindings_core_kernel_legacy.cpp` 中的隔离兼容入口，最终删除 `legacy_command_bridge.h`。
