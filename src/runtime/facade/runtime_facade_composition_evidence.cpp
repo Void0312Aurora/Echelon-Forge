@@ -25,7 +25,18 @@ constexpr std::array<std::string_view, 5> kScopeNames = {"application", "backend
 } // namespace
 
 RuntimeCompositionEvidenceResult RuntimeFacade::export_composition_evidence() const {
-    if (runtime_ == nullptr || identity_ == nullptr || !identity_->admitted_composition) {
+    if (runtime_ == nullptr || identity_ == nullptr) {
+        return unavailable("composition_evidence.runtime_unavailable",
+                           "facade runtime identity is not available");
+    }
+    if (identity_->certification_status ==
+        RuntimeCompositionCertificationStatus::UncertifiedDevelopment) {
+        return unavailable("composition_evidence.uncertified_development_composition",
+                           "uncertified development composition (" + domain_profile() + ", " +
+                               pipeline_phase_policy() +
+                               ") is not eligible for certified maintained composition evidence");
+    }
+    if (!identity_->admitted_composition) {
         return unavailable("composition_evidence.runtime_unavailable",
                            "facade runtime identity is not available");
     }

@@ -13,8 +13,13 @@ from python.scenario.compiler import (
     _build_lnav_runtime_config,
     _clone_runtime_mission_command,
     _normalize_runtime_mission_command,
+    extract_declared_scenario_composition_options,
+    format_domain_profile,
     invalidate_runtime_waypoint_cache,
     materialize_runtime_waypoint_cache,
+    normalize_pipeline_phase_policy,
+    parse_domain_profile_tokens,
+    resolve_scenario_composition_options,
     rotate_ils_beacon_templates,
 )
 from python.scenario import runtime as scenario_runtime
@@ -82,7 +87,7 @@ def align_task_only_mission_shell_with_task_order(loader) -> None:
         return
     try:
         command_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         command_code = 0
     if command_code not in (0, 1, 2):
         return
@@ -94,14 +99,14 @@ def align_task_only_mission_shell_with_task_order(loader) -> None:
             loader.mission_cmd["target_altitude"] = float(
                 task_cfg.get("target_altitude_m", loader.mission_cmd.get("target_altitude", 0.0))
             )
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             pass
     if "target_speed_mps" in task_cfg:
         try:
             loader.mission_cmd["target_speed"] = float(
                 task_cfg.get("target_speed_mps", loader.mission_cmd.get("target_speed", 0.0))
             )
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             pass
 
 
@@ -117,7 +122,59 @@ def prepare_load_seed(loader, seed=42) -> int:
     return seed
 
 
+_parse_domain_profile_tokens = parse_domain_profile_tokens
+_format_domain_profile = format_domain_profile
+_normalize_phase_policy = normalize_pipeline_phase_policy
+_extract_raw_scenario_composition_fields = extract_declared_scenario_composition_options
+
+
+def create_kernel_for_scenario(scenario_data: dict | None):
+    """Construct an ef_py.SimulationKernel matching a scenario's composition options."""
+    import ef_py
+
+    domain_profile, phase_policy = resolve_scenario_composition_options(scenario_data)
+    return ef_py.SimulationKernel(
+        domain_profile=domain_profile,
+        pipeline_phase_policy=phase_policy,
+    )
+
+
+def validate_scenario_composition_for_runtime(scenario_data: dict | None, runtime) -> None:
+    """Fail closed when a scenario declares domains/policy unsupported or unverifiable by runtime."""
+    declared_domain, declared_phase = extract_declared_scenario_composition_options(scenario_data)
+    if declared_domain is not None:
+        domain_getter = getattr(runtime, "domain_profile", None)
+        if not callable(domain_getter):
+            raise RuntimeError(
+                f"scenario explicitly declares domain_profile {declared_domain!r}, "
+                "but bound runtime does not expose domain_profile() for verification"
+            )
+        active_domain = domain_getter()
+        required_tokens = parse_domain_profile_tokens(declared_domain)
+        active_tokens = parse_domain_profile_tokens(active_domain)
+        missing = sorted(required_tokens - active_tokens)
+        if missing:
+            raise ValueError(
+                f"scenario requires domain_profile {declared_domain!r}, but bound runtime "
+                f"provides {active_domain!r} (missing: {', '.join(missing)})"
+            )
+    if declared_phase is not None:
+        phase_getter = getattr(runtime, "pipeline_phase_policy", None)
+        if not callable(phase_getter):
+            raise RuntimeError(
+                f"scenario explicitly declares pipeline_phase_policy {declared_phase!r}, "
+                "but bound runtime does not expose pipeline_phase_policy() for verification"
+            )
+        active_phase = normalize_pipeline_phase_policy(phase_getter())
+        if active_phase != declared_phase:
+            raise ValueError(
+                f"scenario requires pipeline_phase_policy {declared_phase!r}, but bound runtime "
+                f"uses {active_phase!r}"
+            )
+
+
 def begin_loaded_world(loader, *, scenario_data: dict) -> None:
+    validate_scenario_composition_for_runtime(scenario_data, getattr(loader, "sim", None))
     if loader._compiled_runtime_metadata is None and isinstance(loader._compiled_scenario, CompiledScenario):
         loader._compiled_runtime_metadata = loader._compiled_scenario.runtime_metadata
     loader.scenario_data = scenario_data
@@ -273,7 +330,7 @@ def finalize_loaded_world(
             loader.mission_cmd["target_heading"] = float(loader.mission_cmd.get("target_heading", 0.0)) + float(
                 loader.world_yaw_deg
             )
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             pass
         loader.mission_cmd["target_heading"] = float(loader.mission_cmd.get("target_heading", 0.0)) % 360.0
 
@@ -287,7 +344,7 @@ def finalize_loaded_world(
         loader.prev_alt = truth.z
         try:
             loader._air_combat_reward_prev_missiles = int(getattr(truth, "missiles_remaining", -1))
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             loader._air_combat_reward_prev_missiles = None
         loader._air_combat_c2_roe_initial_missiles = loader._air_combat_reward_prev_missiles
         loader._waypoint_leg_origin_x = float(getattr(truth, "x", 0.0))
@@ -295,7 +352,7 @@ def finalize_loaded_world(
         try:
             inst0 = initial_inst if initial_inst is not None else get_policy_instrument_state(loader)
             loader.prev_speed = float(inst0.ias)
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             loader.prev_speed = truth.speed
     if loader._compiled_runtime_metadata is not None:
         loader.ils_beacons = rotate_ils_beacon_templates(

@@ -261,9 +261,12 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/world_batch_runtime.cpp
     src/core/engine/default_executable_composition_graph.cpp
     src/core/engine/system_contribution_registry.cpp
+    src/systems/combat/damage_system_common.cpp
     src/systems/systems/data_link_system.cpp
+    src/systems/systems/track_manager_system.cpp
     src/systems/physics/reference_physics_systems.cpp
     src/core/engine/state_transfer_component_reflection.cpp
+    src/core/engine/legacy_snapshot_migrator.cpp
     src/core/engine/native_world_state_codec.cpp
     src/core/engine/native_scenario_settings_codec.cpp
     src/runtime/providers/default_simulation_provider_catalog.cpp
@@ -1065,6 +1068,9 @@ set(EF_TEST_SOURCES
     src/tests/test_world_cv_alpha_beta_tracker.cpp
     src/tests/test_air_perception_qualification.cpp
     src/tests/test_reference_physics_execution.cpp
+    src/tests/test_data_link_c2_ew.cpp
+    src/tests/test_modular_domain_manifests.cpp
+    src/tests/test_semantic_pipeline_phases.cpp
     src/tests/test_track_manager_system.cpp
     src/tests/test_kalman_seeker.cpp
     src/tests/test_structural_failure_system.cpp

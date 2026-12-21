@@ -35,7 +35,7 @@ def reset_air_combat_event_action_state(loader: Any) -> None:
         try:
             if hasattr(loader, name):
                 delattr(loader, name)
-        except Exception:
+        except (AttributeError, TypeError):
             pass
 
 
@@ -58,7 +58,7 @@ def apply_air_combat_event_action_gate(
     if not air_combat_event_action_contract_present(loader):
         try:
             loader._last_air_combat_event_action_info = None
-        except Exception:
+        except (AttributeError, TypeError):
             pass
         return action, None
 
@@ -105,7 +105,7 @@ def apply_air_combat_event_action_gate(
 
     try:
         loader._last_air_combat_event_action_info = dict(info)
-    except Exception:
+    except (AttributeError, TypeError):
         pass
     return gated.astype(np.float32, copy=False), info
 
@@ -129,7 +129,7 @@ def finalize_air_combat_event_action_info(
 
     try:
         loader._last_air_combat_event_action_info = dict(info)
-    except Exception:
+    except (AttributeError, TypeError):
         pass
     return info
 
@@ -303,7 +303,7 @@ def _target_track_present(truth: Any, target_id: int) -> bool:
         try:
             if int(getattr(track, "id", 0) or 0) == int(target_id):
                 return True
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             continue
     return False
 
@@ -311,7 +311,7 @@ def _target_track_present(truth: Any, target_id: int) -> bool:
 def _missiles_remaining(truth: Any) -> int | None:
     try:
         value = int(getattr(truth, "missiles_remaining", -1))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return None
     return value if value >= 0 else None
 
@@ -323,7 +323,7 @@ def _observed_release_count(loader: Any, truth: Any) -> int:
     initial_missiles = getattr(loader, "_air_combat_event_action_initial_missiles", None)
     try:
         initial_missiles = int(initial_missiles)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         initial_missiles = int(current_missiles)
     if initial_missiles < int(current_missiles):
         initial_missiles = int(current_missiles)
@@ -349,7 +349,7 @@ def _as_bool(value: Any, default: bool) -> bool:
 def _set_loader_attr(loader: Any, name: str, value: Any) -> None:
     try:
         setattr(loader, name, value)
-    except Exception:
+    except (AttributeError, TypeError):
         pass
 
 

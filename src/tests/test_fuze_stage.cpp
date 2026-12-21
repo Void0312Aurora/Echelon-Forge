@@ -1,10 +1,13 @@
 #include "components/domains/air/combat/damage_air.h"
 #include "components/domains/ground/combat/damage_ground.h"
 #include "core/engine/simulation_kernel_engagement_event_store.h"
+#include "core/interfaces/effects_model.h"
 #include "systems/combat/damage_system_common.h"
 #include "systems/system_contribution_registry.h"
 
 #include <doctest/doctest.h>
+
+#include <memory>
 
 namespace {
 struct ObservedDefaultEffects final : IEffectsModel {
@@ -55,10 +58,12 @@ struct FuzeStageFixture {
         missile.active = true;
         missile.launch_time = 0.0;
         missile.rng_state = 123;
-        missile.fuze_profile.type = type;
-        missile.fuze_profile.delay_s = delay;
-        missile.fuze_profile.reliability = reliability;
-        missile.fuze_profile.trigger_radius_m = 0.25;
+        FuzeProfile fuze{};
+        fuze.type = type;
+        fuze.delay_s = delay;
+        fuze.reliability = reliability;
+        fuze.trigger_radius_m = 0.25;
+        missile.set_fuze_profile_override(std::move(fuze));
         missile.fuse_distance = 10.0;
         missile.damage = 10.0;
         munition = world.entity().set<Transform>(pose).set<Missile>(missile);

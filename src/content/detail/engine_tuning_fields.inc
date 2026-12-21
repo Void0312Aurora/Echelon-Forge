@@ -93,5 +93,6 @@ EF_ENGINE_TUNING_FIELD(double, thrust_sigma_exponent, 1.0)
 EF_ENGINE_TUNING_FIELD(double, thrust_theta_exponent, 0.0)
 EF_ENGINE_TUNING_FIELD(double, tsfc_mil_kg_per_nh, 0.10)
 EF_ENGINE_TUNING_FIELD(double, tsfc_ab_kg_per_nh, 0.25)
+EF_ENGINE_TUNING_FIELD(double, tau_thrust_lag_s, -1.0)
 
 #undef EF_ENGINE_TUNING_FIELD

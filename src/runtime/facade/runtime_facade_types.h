@@ -112,6 +112,9 @@ class EF_RUNTIME_FACADE_API RuntimeFacadeNativeBranch {
     ~RuntimeFacadeNativeBranch();
 
     [[nodiscard]] bool valid() const noexcept;
+    [[nodiscard]] std::string domain_profile() const;
+    [[nodiscard]] std::string pipeline_phase_policy() const;
+    [[nodiscard]] std::string composition_certification_status() const;
     [[nodiscard]] RuntimeNativeSnapshotFacts snapshot_facts() const;
     [[nodiscard]] bool step_pilot_actions(const std::vector<WorldPilotActionAssignment> &actions);
     [[nodiscard]] ObservationBatchPacket

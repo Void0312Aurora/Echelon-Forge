@@ -7,7 +7,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "components/physics/instruments.h"
@@ -42,7 +41,10 @@ struct WorldCompositionDiagnostics {
 class WorldBatchRuntime {
   public:
     explicit WorldBatchRuntime(size_t world_count = 0);
+    WorldBatchRuntime(size_t world_count, SimulationKernelCompositionOptions composition_options);
     WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json);
+    WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json,
+                      SimulationKernelCompositionOptions composition_options);
     WorldBatchRuntime(const WorldBatchRuntime &) = delete;
     WorldBatchRuntime &operator=(const WorldBatchRuntime &) = delete;
     WorldBatchRuntime(WorldBatchRuntime &&) noexcept = default;
@@ -50,17 +52,39 @@ class WorldBatchRuntime {
     ~WorldBatchRuntime() = default;
 
     size_t world_count() const noexcept { return worlds_.size(); }
+    [[nodiscard]] runtime::systems::ContributionDomain domain_mask() const noexcept {
+        return composition_options_.domain_mask;
+    }
+    [[nodiscard]] runtime::systems::PipelinePhasePolicy pipeline_phase_policy() const noexcept {
+        return composition_options_.phase_policy;
+    }
     void resize(size_t world_count);
     void set_worker_threads(size_t worker_threads) noexcept { worker_threads_ = worker_threads; }
     size_t worker_threads() const noexcept { return worker_threads_; }
     size_t effective_worker_threads() const noexcept;
 
-    // A state-mutating batch failure fail-closes this runtime generation. Raw
-    // quarantine access remains available for diagnostics, but maintained batch
-    // operations reject retries until reset_batch completes successfully. An
-    // unfinished native pipeline requires host process recreation instead.
+    // A state-mutating batch or world failure fail-closes maintained batch entry
+    // points for this runtime generation; partial batch continuation is never
+    // implicit. Raw quarantine access remains available for diagnostics.
+    // Callers may either recover the entire generation via reset_batch, or
+    // recover failed worlds individually via reset_world (restoring batch health
+    // once all failed worlds recover and no global dispatch fault is active).
+    // While a sibling world is failed-closed, healthy worlds remain explicitly
+    // runnable only through step_world_isolated(). An unfinished native pipeline
+    // remains terminal for both reset_world and reset_batch and requires host
+    // process recreation instead.
     [[nodiscard]] bool batch_healthy() const noexcept { return batch_healthy_; }
     [[nodiscard]] std::string batch_failure_reason() const;
+    // Per-world fault isolation (#429): inspect failed worlds, explicitly step
+    // healthy siblings without implicit batch continuation, and recover
+    // individual worlds without resetting healthy siblings. Concurrent worker
+    // failures are captured per world and aggregated serially after worker join
+    // in ascending world-index order; batch_failure_reason() deterministically
+    // selects the lowest-index failing world unless a global dispatch error occurred.
+    [[nodiscard]] bool world_healthy(size_t index) const;
+    [[nodiscard]] std::string world_failure_reason(size_t index) const;
+    void reset_world(size_t index, uint32_t seed = 42);
+    void step_world_isolated(size_t index);
     // An unfinished Flecs callback scope is terminal for its host process.
     // This diagnostic remains readable through the failed-generation fence.
     [[nodiscard]] bool batch_requires_host_recreate() const;
@@ -167,13 +191,17 @@ class WorldBatchRuntime {
                                                       int downsample, bool use_gpu = false) const;
 
   private:
-    friend class WorldBatchRuntimeTestAccess;
     void execute_for_index(size_t task_count, size_t requested_threads,
                            std::function<void(size_t)> fn) const;
     void parallel_for_index(size_t task_count, size_t requested_threads,
                             std::function<void(size_t)> fn) const;
     void ensure_batch_healthy() const;
+    void ensure_world_healthy(size_t index) const;
     void record_batch_failure(std::exception_ptr failure) const noexcept;
+    void record_world_failure(size_t index, std::exception_ptr failure) const noexcept;
+    void finalize_world_step_batch(std::vector<std::exception_ptr> &worker_failures,
+                                   std::exception_ptr dispatch_failure) const;
+    void refresh_batch_health_from_worlds() const noexcept;
     size_t resolve_worker_threads(size_t task_count) const noexcept;
     static InstrumentState safe_get_instrument_state(const SimulationKernel &world,
                                                      uint64_t entity_id);
@@ -183,14 +211,18 @@ class WorldBatchRuntime {
     // Retained owner-admitted selection; grow/shrink never silently restores
     // the default composition for newly materialized worlds.
     std::string resolved_execution_plan_json_;
+    SimulationKernelCompositionOptions composition_options_{};
     runtime::composition_contracts::BuiltinExecutionProfile execution_profile_ =
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility;
     std::vector<std::unique_ptr<SimulationKernel>> worlds_;
     size_t worker_threads_ = 1;
     mutable bool batch_healthy_ = true;
+    mutable bool global_batch_failure_ = false;
     mutable std::exception_ptr batch_failure_;
+    // Byte-addressed health flags (never std::vector<bool>) to guarantee
+    // independently addressable per-world slots; mutated only on the caller
+    // thread after workers join.
+    mutable std::vector<std::uint8_t> world_healthy_;
+    mutable std::vector<std::exception_ptr> world_failures_;
     std::uint64_t batch_generation_ = 1;
-    // Private native test seam; static storage avoids changing object layout.
-    static std::function<std::jthread(std::function<void()>)> worker_thread_factory_for_test_;
-    static std::function<void()> mutation_hook_for_test_;
 };

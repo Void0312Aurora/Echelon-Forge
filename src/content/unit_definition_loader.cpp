@@ -797,6 +797,20 @@ bool parse_ground_infantry_posture_json(const nlohmann::json &src,
         !parse_one("prone", &parsed.prone)) {
         return false;
     }
+    if (src.contains("max_speed_mps")) {
+        if (!src["max_speed_mps"].is_number()) {
+            if (error) *error = "ground_infantry_posture.max_speed_mps must be a number";
+            return false;
+        }
+        const double max_speed_mps = src["max_speed_mps"].get<double>();
+        if (!ground_infantry_max_speed_authored_valid(max_speed_mps)) {
+            if (error) {
+                *error = "ground_infantry_posture.max_speed_mps must be finite and positive";
+            }
+            return false;
+        }
+        parsed.max_speed_mps = max_speed_mps;
+    }
     *out_posture = parsed;
     return true;
 }
@@ -1836,14 +1850,115 @@ bool parse_missile_definition_json_fields(const nlohmann::json &entry, UnitDefin
     return true;
 }
 
-void parse_command_link_json_fields(const nlohmann::json &entry, UnitDefinition &def) {
+bool validate_and_parse_link_ew_json_fields(const nlohmann::json &obj, const char *section,
+                                            bool &enable_terrain_los, bool &enable_jamming_sinr,
+                                            double &tx_power_watts, double &sinr_threshold_db,
+                                            double &receiver_noise_floor_watts,
+                                            std::string *error) {
+    for (const auto &[key, target] : std::array<std::pair<const char *, bool *>, 2>{
+             {{"enable_terrain_los", &enable_terrain_los},
+              {"enable_jamming_sinr", &enable_jamming_sinr}}}) {
+        if (!obj.contains(key)) {
+            continue;
+        }
+        const auto &value = obj.at(key);
+        if (!value.is_boolean()) {
+            if (error) {
+                *error = std::string(section) + "." + key + " must be a boolean when authored";
+            }
+            return false;
+        }
+        *target = value.get<bool>();
+    }
+    const auto parse_double = [&](const char *key, double &target, const auto &predicate,
+                                  const char *constraint) {
+        if (!obj.contains(key)) {
+            return true;
+        }
+        const auto &value = obj.at(key);
+        if (value.is_number()) {
+            const double parsed = value.get<double>();
+            if (std::isfinite(parsed) && predicate(parsed)) {
+                target = parsed;
+                return true;
+            }
+        }
+        if (error) {
+            *error = std::string(section) + "." + key + " must be " + constraint + " when authored";
+        }
+        return false;
+    };
+    if (!parse_double(
+            "tx_power_watts", tx_power_watts, [](double v) { return v > 0.0; },
+            "finite and greater than 0")) {
+        return false;
+    }
+    if (!parse_double(
+            "sinr_threshold_db", sinr_threshold_db, [](double) { return true; }, "finite")) {
+        return false;
+    }
+    if (!parse_double(
+            "receiver_noise_floor_watts", receiver_noise_floor_watts,
+            [](double v) { return v > 0.0; }, "finite and greater than 0")) {
+        return false;
+    }
+    return true;
+}
+
+bool parse_command_link_json_fields(const nlohmann::json &entry, UnitDefinition &def,
+                                    std::string *error) {
     def.command_link = {0.0, 0.0};
     if (entry.contains("command_link")) {
+        if (!entry["command_link"].is_object()) {
+            if (error) *error = "command_link must be a JSON object when authored";
+            return false;
+        }
         def.has_command_link = true;
         const auto &link = entry["command_link"];
         def.command_link.latency_s = link.value("latency_s", def.command_link.latency_s);
         def.command_link.drop_prob = link.value("drop_prob", def.command_link.drop_prob);
+        if (!validate_and_parse_link_ew_json_fields(
+                link, "command_link", def.command_link.enable_terrain_los,
+                def.command_link.enable_jamming_sinr, def.command_link.tx_power_watts,
+                def.command_link.sinr_threshold_db, def.command_link.receiver_noise_floor_watts,
+                error)) {
+            return false;
+        }
     }
+    return true;
+}
+
+bool parse_data_link_config_json_fields(const nlohmann::json &entry, UnitDefinition &def,
+                                        std::string *error) {
+    def.has_data_link_config = false;
+    def.data_link_config = DataLink{};
+    def.data_link_config.max_range_km = 500.0;
+    if (entry.contains("data_link")) {
+        if (!entry["data_link"].is_object()) {
+            if (error) *error = "data_link must be a JSON object when authored";
+            return false;
+        }
+        def.has_data_link = true;
+        def.has_data_link_config = true;
+        const auto &dl = entry["data_link"];
+        if (dl.contains("max_range_km")) {
+            const auto &v = dl.at("max_range_km");
+            const double parsed = v.is_number() ? v.get<double>() : -1.0;
+            if (!(v.is_number() && std::isfinite(parsed) && parsed > 0.0)) {
+                if (error) *error = "data_link.max_range_km must be finite and greater than 0";
+                return false;
+            }
+            def.data_link_config.max_range_km = parsed;
+        }
+        if (!validate_and_parse_link_ew_json_fields(
+                dl, "data_link", def.data_link_config.enable_terrain_los,
+                def.data_link_config.enable_jamming_sinr, def.data_link_config.tx_power_watts,
+                def.data_link_config.sinr_threshold_db,
+                def.data_link_config.receiver_noise_floor_watts, error)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool validate_countermeasure_json_fields(const nlohmann::json &cms, std::string *error) {
@@ -1866,7 +1981,61 @@ bool validate_countermeasure_json_fields(const nlohmann::json &cms, std::string 
         }
         return false;
     }
+    for (const char *key :
+         {"chaff_drag_coeff_per_s", "flare_drag_coeff_per_s", "flare_gravity_mps2"}) {
+        if (!cms.contains(key)) {
+            continue;
+        }
+        const auto &value = cms.at(key);
+        const double parsed = value.is_number() ? value.get<double>() : -1.0;
+        if (value.is_number() && std::isfinite(parsed) && parsed >= 0.0) {
+            continue;
+        }
+        if (error) {
+            *error = std::string("countermeasures.") + key +
+                     " must be finite and greater than or equal to 0 when authored";
+        }
+        return false;
+    }
+    if (cms.contains("chaff_wind_coupling")) {
+        const auto &value = cms.at("chaff_wind_coupling");
+        const double parsed = value.is_number() ? value.get<double>() : -1.0;
+        if (!(value.is_number() && std::isfinite(parsed) && parsed >= 0.0 && parsed <= 1.0)) {
+            if (error) {
+                *error = "countermeasures.chaff_wind_coupling must be finite and in [0, 1] when "
+                         "authored";
+            }
+            return false;
+        }
+    }
     return true;
+}
+
+bool parse_jammer_bandwidth_mode_value(const nlohmann::json &value, JammerBandwidthMode &out) {
+    if (value.is_string()) {
+        const std::string text = value.get<std::string>();
+        if (text == "LegacyCoverageFraction" || text == "legacy_coverage_fraction") {
+            out = JammerBandwidthMode::LegacyCoverageFraction;
+            return true;
+        }
+        if (text == "FixedTotalPowerPSD" || text == "fixed_total_power_psd") {
+            out = JammerBandwidthMode::FixedTotalPowerPSD;
+            return true;
+        }
+        return false;
+    }
+    if (value.is_number_integer() && !value.is_boolean()) {
+        const int code = value.get<int>();
+        if (code == static_cast<int>(JammerBandwidthMode::LegacyCoverageFraction)) {
+            out = JammerBandwidthMode::LegacyCoverageFraction;
+            return true;
+        }
+        if (code == static_cast<int>(JammerBandwidthMode::FixedTotalPowerPSD)) {
+            out = JammerBandwidthMode::FixedTotalPowerPSD;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool validate_jammer_json_fields(const nlohmann::json &jammer, std::string *error) {
@@ -1904,6 +2073,23 @@ bool validate_jammer_json_fields(const nlohmann::json &jammer, std::string *erro
     }
     if (!validate_number("drfm_range_offset_m", [](double) { return true; }, "finite")) {
         return false;
+    }
+    if (!validate_number(
+            "escort_cone_half_angle_deg",
+            [](double value) { return value >= 0.0 && value <= 180.0; },
+            "finite and in [0, 180]")) {
+        return false;
+    }
+    if (jammer.contains("bandwidth_mode")) {
+        JammerBandwidthMode parsed_mode = JammerBandwidthMode::LegacyCoverageFraction;
+        if (!parse_jammer_bandwidth_mode_value(jammer.at("bandwidth_mode"), parsed_mode)) {
+            if (error) {
+                *error =
+                    "jammer.bandwidth_mode must be 'LegacyCoverageFraction'/'FixedTotalPowerPSD' "
+                    "(or integer 0/1) when authored";
+            }
+            return false;
+        }
     }
     if (jammer.contains("max_continuous_transmit_s") || jammer.contains("cooldown_s")) {
         if (!jammer.contains("max_continuous_transmit_s")) {
@@ -1961,6 +2147,13 @@ bool parse_electronic_warfare_json_fields(const nlohmann::json &entry, UnitDefin
         def.jammer_data.max_continuous_transmit_s =
             jammer.value("max_continuous_transmit_s", def.jammer_data.max_continuous_transmit_s);
         def.jammer_data.cooldown_s = jammer.value("cooldown_s", def.jammer_data.cooldown_s);
+        if (jammer.contains("bandwidth_mode")) {
+            JammerBandwidthMode parsed_mode = def.jammer_data.bandwidth_mode;
+            (void)parse_jammer_bandwidth_mode_value(jammer.at("bandwidth_mode"), parsed_mode);
+            def.jammer_data.bandwidth_mode = parsed_mode;
+        }
+        def.jammer_data.escort_cone_half_angle_deg =
+            jammer.value("escort_cone_half_angle_deg", def.jammer_data.escort_cone_half_angle_deg);
         const std::string jammer_type = jammer.value("type", "NoiseBarrage");
         if (jammer_type == "NoiseSpot") {
             def.jammer_data.type = JammingType::NoiseSpot;
@@ -1994,6 +2187,14 @@ bool parse_electronic_warfare_json_fields(const nlohmann::json &entry, UnitDefin
             cms.value("chaff_lifetime_s", def.cms_data.chaff_lifetime_s);
         def.cms_data.flare_lifetime_s =
             cms.value("flare_lifetime_s", def.cms_data.flare_lifetime_s);
+        def.cms_data.chaff_drag_coeff_per_s =
+            cms.value("chaff_drag_coeff_per_s", def.cms_data.chaff_drag_coeff_per_s);
+        def.cms_data.chaff_wind_coupling =
+            cms.value("chaff_wind_coupling", def.cms_data.chaff_wind_coupling);
+        def.cms_data.flare_drag_coeff_per_s =
+            cms.value("flare_drag_coeff_per_s", def.cms_data.flare_drag_coeff_per_s);
+        def.cms_data.flare_gravity_mps2 =
+            cms.value("flare_gravity_mps2", def.cms_data.flare_gravity_mps2);
     }
     // An absent expendable signature/lifetime resolves to the historical
     // engineering default. Present values were validated above and are retained.
@@ -2122,8 +2323,36 @@ bool parse_unit_json(
     }
 
     def.name = entry.value("name", type_str);
-    def.has_ground_infantry_capability = entry.value("ground_infantry_capability", false);
+    def.has_ground_infantry_capability = false;
     def.ground_infantry_posture = {};
+    double capability_max_speed_mps = 0.0;
+    if (entry.contains("ground_infantry_capability")) {
+        const auto &cap_json = entry["ground_infantry_capability"];
+        if (cap_json.is_boolean()) {
+            def.has_ground_infantry_capability = cap_json.get<bool>();
+        } else if (cap_json.is_object()) {
+            def.has_ground_infantry_capability = cap_json.value("enabled", true);
+            if (cap_json.contains("max_speed_mps")) {
+                if (!cap_json["max_speed_mps"].is_number()) {
+                    if (error) {
+                        *error = "ground_infantry_capability.max_speed_mps must be a number";
+                    }
+                    return false;
+                }
+                capability_max_speed_mps = cap_json["max_speed_mps"].get<double>();
+                if (!ground_infantry_max_speed_authored_valid(capability_max_speed_mps)) {
+                    if (error) {
+                        *error =
+                            "ground_infantry_capability.max_speed_mps must be finite and positive";
+                    }
+                    return false;
+                }
+            }
+        } else {
+            if (error) *error = "ground_infantry_capability must be a boolean or object";
+            return false;
+        }
+    }
     def.has_ground_infantry_endurance = false;
     def.ground_infantry_endurance = {};
     if (entry.contains("ground_infantry_endurance")) {
@@ -2138,6 +2367,9 @@ bool parse_unit_json(
                                                 &def.ground_infantry_posture, error)) {
             return false;
         }
+    }
+    if (capability_max_speed_mps > 0.0 && def.ground_infantry_posture.max_speed_mps == 0.0) {
+        def.ground_infantry_posture.max_speed_mps = capability_max_speed_mps;
     }
     // Table-driven purely-mechanical direct top-level scalar reads
     // (content/detail/unit_definition_direct_fields.inc, I61 / T11 slice 4
@@ -2235,13 +2467,18 @@ bool parse_unit_json(
     }
 
     def.has_command_link = entry.value("has_command_link", false);
-    parse_command_link_json_fields(entry, def);
+    if (!parse_command_link_json_fields(entry, def, error)) {
+        return false;
+    }
 
     def.has_data_link = entry.value("has_data_link", false);
 #define EF_UNIT_DIRECT_EARLY_FIELD(cpp_type, name, default_value)
 #define EF_UNIT_DIRECT_DATA_LINK_FIELD(cpp_type, name, default_value)                              \
     def.name = entry.value(#name, default_value);
 #include "content/detail/unit_definition_direct_fields.inc"
+    if (!parse_data_link_config_json_fields(entry, def, error)) {
+        return false;
+    }
     // Keep the EW suite edge available for the factory's deferred materialize
     // lookup.  The reference remains unresolved until spawn, but the parsed
     // name must survive the content pass so native EW components can be

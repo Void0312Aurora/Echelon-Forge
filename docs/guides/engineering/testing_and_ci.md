@@ -79,6 +79,28 @@ and run the source-only composition tests. JSON rows build a separate read-only
 falls back to an application build artifact or establishes Python deepcopy or
 native mutable-path behavior.
 
+Each matrix job retains `checkout.txt`, its separate JUnit reports and a
+`kernel-build-evidence.json` configure record for the dependency-free core,
+behavioral tests, outside-tree source consumer and selected conformance probe.
+The record uses the existing generated kernel boundary/compile-options manifests,
+CMake File API configured include/link groups, compiler identity, observed pinned
+Git revisions and local generated install-rule counts. C++ compiler ID/version
+are required for Kernel identity; unavailable optional auxiliary toolchain
+fields (e.g. a Windows resource compiler) are recorded as `null`. Known
+source/build roots are replaced by public relative labels; external paths and arbitrary flag values
+are omitted. It does not publish raw compiler commands, full caches, or environment
+data. Configured properties/link fragments are not execution receipts: read the
+actual build steps and individual JUnit outcomes (including expected-failure
+probes) separately. Missing generated evidence fails collection, including on a
+previously successful row. A failed/cancelled row can retain partial evidence;
+its missing configurations and failures do not qualify it. Missing-key
+diagnostics identify only allowlisted generated-record schema fields, never
+arbitrary keys or paths.
+
+The standalone matrix remains the independent Linux/Windows × JSON-off/on
+foundation check. Dedicated sanitizer or extra kernel coverage trends may be
+considered separately for optional/nightly use, not additional routine PR gates.
+
 Core rows require the independent builtin-only Node identity oracle (no npm
 install or production-JavaScript import). Outside CI, absent Node skips only the
 three oracle gates, not the literal Python cases; set
@@ -128,8 +150,10 @@ which was not executed.
 prerequisites to succeed, and records unselected jobs as not evaluated. The
 four independent kernel rows retain their existing results and require a
 completion record in each existing verification artifact tied to the tested
-commit/tree. Missing, skipped, failed or cancelled selected jobs do not satisfy
-the aggregate. A skipped check alone is not acceptance of that lane. The overall
+commit/tree. The row writes this record only after the generated evidence
+collector and all preceding required steps succeed; the artifact upload still
+retains partial evidence on failure. Missing, skipped, failed or cancelled
+selected jobs do not satisfy the aggregate. A skipped check alone is not acceptance of that lane. The overall
 result is smoke-only; the separate Coverage and CUDA workflow triggers are
 unchanged. No branch-rule/required-context migration is implied by this check.
 
@@ -442,6 +466,13 @@ native checks, not the hosted job's artifact publication or the parallel wheel
 qualification. For the full hosted qualification, dispatch that workflow with
 `scope=windows-qualification` and require both Windows jobs and their aggregate
 to pass.
+The standalone `ef_kernel_test` and `ef_kernel_json_test` executables register
+`kernel_core` and `kernel_json` with fast/nightly labels, not qualification.
+Neither qualification CTest selection nor the producer/fault/binding/authoring
+checks below consumes those executables. Their redundant build is omitted here;
+the actual kernel libraries still build as dependencies of integrated targets.
+The independent kernel matrix, Linux release, fast and nightly builds retain
+all their existing kernel obligations and selectors.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -453,7 +484,6 @@ cmake -S . -B build-windows-qualification -A x64 `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 cmake --build build-windows-qualification --config Release --parallel 2 `
   --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
-  ef_kernel_test ef_kernel_json_test `
   ef_composition_evidence_test ef_runtime_composition_conformance_test `
   ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
   ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe ef_environment_fixture_data_probe

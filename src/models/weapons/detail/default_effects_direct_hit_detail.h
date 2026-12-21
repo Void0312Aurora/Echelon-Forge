@@ -29,7 +29,7 @@ void apply_default_effects_direct_hitboxes(DefaultEffectsScratch &scratch,
                     const double exposure_scale =
                         component_projected_exposure_scale(local_imp, component);
                     const double orientation_weight = warhead_orientation_pattern_weight(
-                        missile.warhead_profile, local_imp, component_box,
+                        missile.warhead_profile(), local_imp, component_box,
                         warhead_orientation_frame);
                     const WarheadSpatialSample spatial_sample =
                         sample_warhead_spatial_effect(missile, component_box, 0.0, 1.0, 1.0,
@@ -45,8 +45,8 @@ void apply_default_effects_direct_hitboxes(DefaultEffectsScratch &scratch,
                         scratch, direct_mechanism_scale, direct_mechanism_scale, armor_scale,
                         exposure_scale, spatial_sample, mechanism_load);
 
-                    const double component_scale =
-                        resolve_default_effects_component_scale(missile.warhead_profile, component);
+                    const double component_scale = resolve_default_effects_component_scale(
+                        missile.warhead_profile(), component);
                     scratch.sampled_component_threshold_scale =
                         std::max(scratch.sampled_component_threshold_scale, component_scale);
                     ComponentMechanismLoadRow *component_row = record_default_effects_component_hit(
@@ -60,7 +60,8 @@ void apply_default_effects_direct_hitboxes(DefaultEffectsScratch &scratch,
                                         component.redundancy_group, &component, component_row);
                     spdlog::info("   - component {}:{} Status: {:.2f} component_scale={:.2f}",
                                  component.name.empty() ? component.system : component.name,
-                                 component.system, sys_health->systems[component.system],
+                                 component.system,
+                                 sys_health->get_system_health(component.system, 0.0),
                                  component_scale);
                 }
             }
@@ -75,7 +76,7 @@ void apply_default_effects_direct_hitboxes(DefaultEffectsScratch &scratch,
                 WarheadMechanismLoadEvidence mechanism_load{};
                 if (structured_air_target) {
                     const double orientation_weight = warhead_orientation_pattern_weight(
-                        missile.warhead_profile, local_imp, box, warhead_orientation_frame);
+                        missile.warhead_profile(), local_imp, box, warhead_orientation_frame);
                     const WarheadSpatialSample spatial_sample = sample_warhead_spatial_effect(
                         missile, box, 0.0, 1.0, 1.0, orientation_weight, exposure_scale, true);
                     mechanism_load = with_surface_incidence(
@@ -110,7 +111,7 @@ void apply_default_effects_direct_hitboxes(DefaultEffectsScratch &scratch,
                     }
                     const double component_scale =
                         structured_air_target
-                            ? component_mechanism_threshold_scale(missile.warhead_profile, system)
+                            ? component_mechanism_threshold_scale(missile.warhead_profile(), system)
                             : 1.0;
                     scratch.sampled_component_threshold_scale =
                         std::max(scratch.sampled_component_threshold_scale, component_scale);
@@ -119,7 +120,7 @@ void apply_default_effects_direct_hitboxes(DefaultEffectsScratch &scratch,
                     apply_system_effect(system, direct_system_severity, direct_mechanism_scale,
                                         component_scale, true, mechanism_load);
                     spdlog::info("   - {} Status: {:.2f} component_scale={:.2f}", system,
-                                 sys_health->systems[system], component_scale);
+                                 sys_health->get_system_health(system, 0.0), component_scale);
                 }
             }
         }

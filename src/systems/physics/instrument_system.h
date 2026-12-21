@@ -255,9 +255,17 @@ inline void register_instrument_system(flecs::world &ecs) {
                     const ecs_world_info_t *world_info = ecs_get_world_info(it.world().c_ptr());
                     const double countermeasure_snapshot_time_s =
                         world_info ? static_cast<double>(world_info->world_time_total) : -1.0;
-                    inst[i].set_countermeasure_snapshot_producer(
-                        CountermeasureSnapshotProducer::InstrumentProjection,
-                        countermeasure_snapshot_time_s);
+                    const bool released_this_tick =
+                        inst[i].countermeasure_snapshot_stage ==
+                            static_cast<int>(
+                                CountermeasureSnapshotProducer::CountermeasureReleaseProjection) &&
+                        std::abs(inst[i].countermeasure_snapshot_time_s -
+                                 countermeasure_snapshot_time_s) <= 1.0e-9;
+                    if (!released_this_tick) {
+                        inst[i].set_countermeasure_snapshot_producer(
+                            CountermeasureSnapshotProducer::InstrumentProjection,
+                            countermeasure_snapshot_time_s);
+                    }
 
                     const Countermeasures *countermeasures = it.entity(i).get<Countermeasures>();
                     if (countermeasures) {

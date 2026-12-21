@@ -18,6 +18,7 @@
 #include <exception>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 
@@ -205,19 +206,71 @@ uint64_t spawn_from_request(SimulationKernel &world, const WorldSpawnRequest &re
     return entity.id();
 }
 
+std::function<std::jthread(std::function<void()>)> g_worker_thread_factory_hook{};
+std::function<void()> g_mutation_hook{};
+
+void collect_broadphase_key_entities(const std::vector<std::unique_ptr<SimulationKernel>> &worlds,
+                                     std::vector<WorldBatchInteractionEntity> &entities,
+                                     std::vector<std::vector<uint64_t>> &ids_by_world,
+                                     double &max_entity_radius_m,
+                                     std::size_t &max_entities_per_world) {
+    for (std::size_t world_index = 0; world_index < worlds.size(); ++world_index) {
+        const auto &world = *worlds[world_index];
+        auto world_lease = world.acquire_world_lease();
+        auto query = world_lease.world().query<const KeyEntity, const Transform>();
+        int local_index = 0;
+        query.each([&](flecs::entity entity, const KeyEntity &key, const Transform &transform) {
+            WorldBatchInteractionEntity packed{};
+            packed.world_index = static_cast<int>(world_index);
+            packed.local_index = local_index++;
+            packed.x = transform.x;
+            packed.y = transform.y;
+            packed.z = transform.z;
+            packed.bounding_radius_m = entity_bounding_radius_m(entity, key.type);
+            max_entity_radius_m = std::max(max_entity_radius_m, packed.bounding_radius_m);
+            entities.push_back(packed);
+            ids_by_world[world_index].push_back(entity.id());
+        });
+        max_entities_per_world = std::max(max_entities_per_world, ids_by_world[world_index].size());
+    }
+}
+
 } // namespace
 
-std::function<std::jthread(std::function<void()>)>
-    WorldBatchRuntime::worker_thread_factory_for_test_{};
-std::function<void()> WorldBatchRuntime::mutation_hook_for_test_{};
+namespace runtime::engine::detail::world_batch_test_seam {
+
+void set_worker_thread_factory(std::function<std::jthread(std::function<void()>)> factory) {
+    g_worker_thread_factory_hook = std::move(factory);
+}
+
+void set_mutation_hook(std::function<void()> hook) {
+    g_mutation_hook = std::move(hook);
+}
+
+} // namespace runtime::engine::detail::world_batch_test_seam
 
 WorldBatchRuntime::WorldBatchRuntime(size_t world_count)
+    : WorldBatchRuntime(world_count, SimulationKernelCompositionOptions{}) {}
+
+WorldBatchRuntime::WorldBatchRuntime(size_t world_count,
+                                     SimulationKernelCompositionOptions composition_options)
     : WorldBatchRuntime(
           world_count,
-          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)) {}
+          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson),
+          composition_options) {}
 
 WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json)
-    : resolved_execution_plan_json_(std::move(resolved_execution_plan_json)) {
+    : WorldBatchRuntime(world_count, std::move(resolved_execution_plan_json),
+                        SimulationKernelCompositionOptions{}) {}
+
+WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_execution_plan_json,
+                                     SimulationKernelCompositionOptions composition_options)
+    : resolved_execution_plan_json_(std::move(resolved_execution_plan_json)),
+      composition_options_{
+          .domain_mask =
+              composition_options.domain_mask | runtime::systems::ContributionDomain::Core,
+          .phase_policy = composition_options.phase_policy,
+      } {
     const auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
         resolved_execution_plan_json_);
     if (!manifest) {
@@ -227,6 +280,12 @@ WorldBatchRuntime::WorldBatchRuntime(size_t world_count, std::string resolved_ex
         throw std::invalid_argument(
             "closed plan does not select an exact native owner composition");
     }
+    if (execution_profile_ !=
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility &&
+        composition_options_.domain_mask != runtime::systems::ContributionDomain::All) {
+        throw std::invalid_argument(
+            "domain-scoped composition is supported only for the DefaultCompatibility profile");
+    }
     resize(world_count);
 }
 
@@ -235,10 +294,17 @@ void WorldBatchRuntime::resize(size_t world_count) {
     const size_t existing_count = worlds_.size();
     if (world_count < existing_count) {
         worlds_.resize(world_count);
+        world_healthy_.resize(world_count);
+        world_failures_.resize(world_count);
     } else if (world_count > existing_count) {
         worlds_.reserve(world_count);
+        world_healthy_.reserve(world_count);
+        world_failures_.reserve(world_count);
         for (size_t i = existing_count; i < world_count; ++i) {
-            worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_));
+            worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
+                                                                 composition_options_));
+            world_healthy_.push_back(1);
+            world_failures_.push_back(nullptr);
         }
     }
 }
@@ -298,7 +364,138 @@ size_t WorldBatchRuntime::effective_worker_threads() const noexcept {
 
 void WorldBatchRuntime::record_batch_failure(std::exception_ptr failure) const noexcept {
     batch_healthy_ = false;
+    global_batch_failure_ = true;
     batch_failure_ = std::move(failure);
+}
+
+void WorldBatchRuntime::record_world_failure(size_t index,
+                                             std::exception_ptr failure) const noexcept {
+    if (index < world_healthy_.size()) {
+        world_healthy_[index] = 0;
+        world_failures_[index] = std::move(failure);
+        refresh_batch_health_from_worlds();
+        return;
+    }
+    record_batch_failure(std::move(failure));
+}
+
+void WorldBatchRuntime::finalize_world_step_batch(std::vector<std::exception_ptr> &worker_failures,
+                                                  std::exception_ptr dispatch_failure) const {
+    // Runs strictly on the caller thread after all worker threads have joined.
+    // Aggregate per-world failures in deterministic ascending world-index order
+    // so every affected world retains its own record and batch_failure_ selects
+    // the lowest-index failing world deterministically.
+    std::exception_ptr first_world_failure = nullptr;
+    const size_t limit = std::min(worker_failures.size(), world_healthy_.size());
+    for (size_t i = 0; i < limit; ++i) {
+        if (worker_failures[i] != nullptr) {
+            world_healthy_[i] = 0;
+            world_failures_[i] = std::move(worker_failures[i]);
+            if (first_world_failure == nullptr) {
+                first_world_failure = world_failures_[i];
+            }
+        }
+    }
+    if (dispatch_failure != nullptr) {
+        record_batch_failure(dispatch_failure);
+        std::rethrow_exception(dispatch_failure);
+    }
+    if (first_world_failure != nullptr) {
+        refresh_batch_health_from_worlds();
+        std::rethrow_exception(first_world_failure);
+    }
+}
+
+void WorldBatchRuntime::refresh_batch_health_from_worlds() const noexcept {
+    if (global_batch_failure_) {
+        batch_healthy_ = false;
+        return;
+    }
+    for (size_t i = 0; i < world_healthy_.size(); ++i) {
+        if (world_healthy_[i] == 0) {
+            batch_healthy_ = false;
+            batch_failure_ = world_failures_[i];
+            return;
+        }
+    }
+    batch_healthy_ = true;
+    batch_failure_ = nullptr;
+}
+
+void WorldBatchRuntime::ensure_world_healthy(size_t index) const {
+    (void)checked_world(index);
+    if (batch_requires_host_recreate()) {
+        throw std::logic_error(
+            "WorldBatchRuntime host is failed-closed due to an unfinished native pipeline; "
+            "recreate the host process");
+    }
+    if (global_batch_failure_) {
+        throw std::logic_error(
+            "WorldBatchRuntime batch is failed-closed with an unlocalized global failure; call "
+            "reset_batch before retrying");
+    }
+    if (world_healthy_[index] == 0) {
+        if (worlds_[index]->has_unfinished_native_pipeline()) {
+            throw std::logic_error(
+                "WorldBatchRuntime world is failed-closed; recreate the host process");
+        }
+        throw std::logic_error(
+            "WorldBatchRuntime world is failed-closed; call reset_world or reset_batch before "
+            "retrying");
+    }
+}
+
+bool WorldBatchRuntime::world_healthy(size_t index) const {
+    (void)checked_world(index);
+    return !global_batch_failure_ && world_healthy_[index] != 0;
+}
+
+std::string WorldBatchRuntime::world_failure_reason(size_t index) const {
+    (void)checked_world(index);
+    if (world_healthy_[index] != 0 || world_failures_[index] == nullptr) {
+        return {};
+    }
+    try {
+        std::rethrow_exception(world_failures_[index]);
+    } catch (const std::exception &error) {
+        return error.what();
+    } catch (...) {
+        return "non-standard world operation failure";
+    }
+}
+
+void WorldBatchRuntime::reset_world(size_t index, uint32_t seed) {
+    auto &world = checked_world(index);
+    if (batch_requires_host_recreate() || world.has_unfinished_native_pipeline()) {
+        throw std::logic_error(
+            "WorldBatchRuntime reset_world cannot recover an unfinished native pipeline; "
+            "recreate the host process");
+    }
+    if (global_batch_failure_) {
+        throw std::logic_error(
+            "WorldBatchRuntime reset_world cannot recover an unlocalized global batch failure; "
+            "call reset_batch before retrying");
+    }
+    try {
+        world.reset(seed);
+        world_healthy_[index] = 1;
+        world_failures_[index] = nullptr;
+        refresh_batch_health_from_worlds();
+    } catch (...) {
+        record_world_failure(index, std::current_exception());
+        throw;
+    }
+}
+
+void WorldBatchRuntime::step_world_isolated(size_t index) {
+    ensure_world_healthy(index);
+    auto &world = checked_world(index);
+    try {
+        world.step();
+    } catch (...) {
+        record_world_failure(index, std::current_exception());
+        throw;
+    }
 }
 
 void WorldBatchRuntime::ensure_batch_healthy() const {
@@ -362,9 +559,9 @@ void WorldBatchRuntime::parallel_for_index(size_t task_count, size_t requested_t
 
 void WorldBatchRuntime::execute_for_index(size_t task_count, size_t requested_threads,
                                           std::function<void(size_t)> fn) const {
-    if (worker_thread_factory_for_test_) {
+    if (g_worker_thread_factory_hook) {
         runtime::detail::parallel_for_index(task_count, requested_threads, std::move(fn),
-                                            worker_thread_factory_for_test_);
+                                            g_worker_thread_factory_hook);
     } else {
         runtime::detail::parallel_for_index(task_count, requested_threads, std::move(fn));
     }
@@ -377,12 +574,12 @@ WorldBatchRuntime::spawn_unit_from_world_spawn_request(const WorldSpawnRequest &
     auto &world = checked_world(world_index);
     try {
         const auto entity_id = spawn_from_request(world, request);
-        if (mutation_hook_for_test_) {
-            mutation_hook_for_test_();
+        if (g_mutation_hook) {
+            g_mutation_hook();
         }
         return entity_id;
     } catch (...) {
-        record_batch_failure(std::current_exception());
+        record_world_failure(world_index, std::current_exception());
         throw;
     }
 }
@@ -400,22 +597,22 @@ WorldBatchRuntime::spawn_typed_platform_unit(const TypedPlatformSpawnRequest &re
         // Kernel preflight only; post-reservation errors are materialization faults.
         throw;
     } catch (...) {
-        record_batch_failure(std::current_exception());
+        record_world_failure(world_index, std::current_exception());
         throw;
     }
     try {
         if (entity.is_valid() && request.is_agent && !world.has_command_link(entity.id())) {
             world.set_command_link(entity.id(), 0.0, 0.0);
         }
-        if (mutation_hook_for_test_) {
-            mutation_hook_for_test_();
+        if (g_mutation_hook) {
+            g_mutation_hook();
         }
         return entity.id();
     } catch (const PlatformSpawnAdmissionError &error) {
-        record_batch_failure(std::current_exception());
+        record_world_failure(world_index, std::current_exception());
         std::throw_with_nested(std::runtime_error(error.what()));
     } catch (...) {
-        record_batch_failure(std::current_exception());
+        record_world_failure(world_index, std::current_exception());
         throw;
     }
 }
@@ -492,8 +689,8 @@ bool WorldBatchRuntime::try_set_entity_kinematics(const WorldEntityRef &ref,
             .pitch = state.pitch,
             .roll = state.roll,
         });
-        if (mutation_hook_for_test_) {
-            mutation_hook_for_test_();
+        if (g_mutation_hook) {
+            g_mutation_hook();
         }
         entity.set<Velocity>(Velocity{
             .vx = state.vx,
@@ -501,7 +698,7 @@ bool WorldBatchRuntime::try_set_entity_kinematics(const WorldEntityRef &ref,
             .vz = state.vz,
         });
     } catch (...) {
-        record_batch_failure(std::current_exception());
+        record_world_failure(world_index, std::current_exception());
         throw;
     }
     return true;
@@ -531,25 +728,65 @@ void WorldBatchRuntime::reset_batch(const std::vector<uint32_t> &seeds) {
         });
         ++batch_generation_;
         batch_healthy_ = true;
+        global_batch_failure_ = false;
         batch_failure_ = nullptr;
+        std::fill(world_healthy_.begin(), world_healthy_.end(), std::uint8_t{1});
+        std::fill(world_failures_.begin(), world_failures_.end(), nullptr);
     } catch (...) {
         record_batch_failure(std::current_exception());
         throw;
     }
 }
 
+namespace {
+struct WorldStepFailedSignal {};
+} // namespace
+
 void WorldBatchRuntime::step_batch() {
-    parallel_for_index(worlds_.size(), worker_threads_, [&](size_t i) { worlds_[i]->step(); });
+    ensure_batch_healthy();
+    std::vector<std::exception_ptr> worker_failures(worlds_.size(), nullptr);
+    std::exception_ptr dispatch_failure = nullptr;
+    try {
+        execute_for_index(worlds_.size(), worker_threads_, [&](size_t i) {
+            try {
+                worlds_[i]->step();
+            } catch (...) {
+                worker_failures[i] = std::current_exception();
+                throw WorldStepFailedSignal{};
+            }
+        });
+    } catch (const WorldStepFailedSignal &) {
+        // World-scoped step failure(s) were recorded into worker_failures[].
+    } catch (...) {
+        dispatch_failure = std::current_exception();
+    }
+    finalize_world_step_batch(worker_failures, std::move(dispatch_failure));
 }
 
 void WorldBatchRuntime::step_worlds(const std::vector<uint64_t> &world_indices) {
     if (world_indices.empty()) {
         return;
     }
+    ensure_batch_healthy();
     validate_unique_world_indices(worlds_.size(), world_indices, "step_worlds");
-    parallel_for_index(world_indices.size(), worker_threads_, [&](size_t i) {
-        checked_world(static_cast<size_t>(world_indices[i])).step();
-    });
+    std::vector<std::exception_ptr> worker_failures(worlds_.size(), nullptr);
+    std::exception_ptr dispatch_failure = nullptr;
+    try {
+        execute_for_index(world_indices.size(), worker_threads_, [&](size_t i) {
+            const size_t world_index = static_cast<size_t>(world_indices[i]);
+            try {
+                checked_world(world_index).step();
+            } catch (...) {
+                worker_failures[world_index] = std::current_exception();
+                throw WorldStepFailedSignal{};
+            }
+        });
+    } catch (const WorldStepFailedSignal &) {
+        // World-scoped step failure(s) were recorded into worker_failures[].
+    } catch (...) {
+        dispatch_failure = std::current_exception();
+    }
+    finalize_world_step_batch(worker_failures, std::move(dispatch_failure));
 }
 
 bool WorldBatchRuntime::load_database(const std::string &path) {
@@ -707,13 +944,13 @@ std::vector<uint64_t> WorldBatchRuntime::apply_world_layout(
                 continue;
             }
             out.push_back(spawn_from_request(world, request));
-            if (mutation_hook_for_test_) {
-                mutation_hook_for_test_();
+            if (g_mutation_hook) {
+                g_mutation_hook();
             }
         }
         return out;
     } catch (...) {
-        record_batch_failure(std::current_exception());
+        record_world_failure(world_index, std::current_exception());
         throw;
     }
 }
@@ -1028,25 +1265,8 @@ WorldBatchRuntime::get_sensor_candidate_ids_batch(const std::vector<WorldEntityR
     double range_hint_m = 5000.0;
     double max_entity_radius_m = 0.0;
     std::size_t max_entities_per_world = 0;
-    for (std::size_t world_index = 0; world_index < worlds_.size(); ++world_index) {
-        const auto &world = checked_world(world_index);
-        auto world_lease = world.acquire_world_lease();
-        auto query = world_lease.world().query<const KeyEntity, const Transform>();
-        int local_index = 0;
-        query.each([&](flecs::entity entity, const KeyEntity &key, const Transform &transform) {
-            WorldBatchInteractionEntity packed{};
-            packed.world_index = static_cast<int>(world_index);
-            packed.local_index = local_index++;
-            packed.x = transform.x;
-            packed.y = transform.y;
-            packed.z = transform.z;
-            packed.bounding_radius_m = entity_bounding_radius_m(entity, key.type);
-            max_entity_radius_m = std::max(max_entity_radius_m, packed.bounding_radius_m);
-            entities.push_back(packed);
-            ids_by_world[world_index].push_back(entity.id());
-        });
-        max_entities_per_world = std::max(max_entities_per_world, ids_by_world[world_index].size());
-    }
+    collect_broadphase_key_entities(worlds_, entities, ids_by_world, max_entity_radius_m,
+                                    max_entities_per_world);
 
     for (const auto &ref : refs) {
         WorldBatchInteractionQuery query{};
@@ -1090,25 +1310,8 @@ WorldBatchRuntime::get_visual_candidate_ids_batch(const std::vector<WorldEntityR
     const double range_hint_m = std::max(1000.0, range_m);
     double max_entity_radius_m = 0.0;
     std::size_t max_entities_per_world = 0;
-    for (std::size_t world_index = 0; world_index < worlds_.size(); ++world_index) {
-        const auto &world = checked_world(world_index);
-        auto world_lease = world.acquire_world_lease();
-        auto query = world_lease.world().query<const KeyEntity, const Transform>();
-        int local_index = 0;
-        query.each([&](flecs::entity entity, const KeyEntity &key, const Transform &transform) {
-            WorldBatchInteractionEntity packed{};
-            packed.world_index = static_cast<int>(world_index);
-            packed.local_index = local_index++;
-            packed.x = transform.x;
-            packed.y = transform.y;
-            packed.z = transform.z;
-            packed.bounding_radius_m = entity_bounding_radius_m(entity, key.type);
-            max_entity_radius_m = std::max(max_entity_radius_m, packed.bounding_radius_m);
-            entities.push_back(packed);
-            ids_by_world[world_index].push_back(entity.id());
-        });
-        max_entities_per_world = std::max(max_entities_per_world, ids_by_world[world_index].size());
-    }
+    collect_broadphase_key_entities(worlds_, entities, ids_by_world, max_entity_radius_m,
+                                    max_entities_per_world);
 
     for (const auto &ref : refs) {
         WorldBatchInteractionQuery query{};

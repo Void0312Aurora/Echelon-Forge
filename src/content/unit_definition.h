@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "components/basic/common.h"
 #include "components/combat/health.h"
 #include "components/command/command_link.h"
+#include "components/systems/data_link.h"
 #include "components/physics/performance.h"
 #include "components/combat/scoring.h"
 #include "components/systems/sensor.h"
@@ -243,8 +245,10 @@ struct UnitDefinition {
     // GroundInfantryCapability. Zero (unauthored) fails closed in consumers.
     GroundInfantryCapability ground_infantry_posture{};
     HitboxConfig damage_model;
+    std::shared_ptr<const HitboxConfig> shared_damage_model;
     bool has_aircraft_vulnerability = false;
     AircraftVulnerabilityProfile aircraft_vulnerability;
+    std::shared_ptr<const AircraftVulnerabilityProfile> shared_aircraft_vulnerability;
 
     // Legacy Inline Components (Backwards Compat)
     Health health;
@@ -279,6 +283,9 @@ struct UnitDefinition {
     int data_link_network_id;
     int data_link_max_reports_per_update = 16;
     int data_link_max_messages_per_update = -1;
+    // Optional DataLink EW / terrain-LOS configuration parsed from "data_link" object (#389).
+    bool has_data_link_config = false;
+    DataLink data_link_config{};
 
     bool has_missile_tuning = false;
     MissileTuningDefinition missile_tuning;

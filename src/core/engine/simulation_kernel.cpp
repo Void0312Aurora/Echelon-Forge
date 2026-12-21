@@ -55,17 +55,27 @@ void require_fixed_builtin_physics_environment() {
 }
 } // namespace
 
-SimulationKernel::SimulationKernel()
+SimulationKernel::SimulationKernel() : SimulationKernel(SimulationKernelCompositionOptions{}) {}
+
+SimulationKernel::SimulationKernel(SimulationKernelCompositionOptions options)
     : SimulationKernel(
-          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson)) {}
+          std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson), options) {}
 
 SimulationKernel::SimulationKernel(std::string resolved_manifest_json)
-    : SimulationKernel(std::move(resolved_manifest_json), {}) {}
+    : SimulationKernel(std::move(resolved_manifest_json), {},
+                       SimulationKernelCompositionOptions{}) {}
+
+SimulationKernel::SimulationKernel(std::string resolved_manifest_json,
+                                   SimulationKernelCompositionOptions options)
+    : SimulationKernel(std::move(resolved_manifest_json), {}, options) {}
 
 SimulationKernel::SimulationKernel(
     std::string resolved_manifest_json,
     std::vector<std::shared_ptr<runtime::composition::RuntimeFactory>>
-        additional_provider_factories) {
+        additional_provider_factories,
+    SimulationKernelCompositionOptions options)
+    : domain_mask_(options.domain_mask | runtime::systems::ContributionDomain::Core),
+      phase_policy_(options.phase_policy) {
     require_fixed_builtin_physics_environment();
     if (auto manifest = runtime::authority_contracts::resolved_manifest_from_execution_plan_json(
             resolved_manifest_json)) {
@@ -79,6 +89,11 @@ SimulationKernel::SimulationKernel(
                                  error.subject + ":" + error.detail);
     }
     execution_profile_ = admission.value();
+    if (execution_profile_ != runtime::systems::BuiltinExecutionProfile::DefaultCompatibility &&
+        domain_mask_ != runtime::systems::ContributionDomain::All) {
+        throw std::invalid_argument(
+            "domain-scoped composition is supported only for the DefaultCompatibility profile");
+    }
     register_components_and_systems();
     auto composition = runtime::providers::build_default_simulation_composition(
         *this, ecs, missile_tuning_, rng, resolved_manifest_json, additional_provider_factories);
@@ -590,6 +605,31 @@ void SimulationKernel::set_maritime_state(double sea_state, double wave_heading_
     world_state_mutated_ = true;
     if (IEnvironmentModel *model = environment_model()) {
         model->set_maritime_state(sea_state, wave_heading_deg, wave_period_s);
+    }
+}
+
+void SimulationKernel::set_maritime_thermocline(double sonic_layer_depth_m,
+                                                double thermocline_loss_db) {
+    if (!IEnvironmentModel::is_valid_maritime_thermocline(sonic_layer_depth_m,
+                                                          thermocline_loss_db)) {
+        throw std::invalid_argument(
+            "set_maritime_thermocline requires finite sonic_layer_depth_m > 0 and "
+            "thermocline_loss_db >= 0");
+    }
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("set_maritime_thermocline");
+    world_state_mutated_ = true;
+    if (IEnvironmentModel *model = environment_model()) {
+        model->set_maritime_thermocline(sonic_layer_depth_m, thermocline_loss_db);
+    }
+}
+
+void SimulationKernel::clear_maritime_thermocline() {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("clear_maritime_thermocline");
+    world_state_mutated_ = true;
+    if (IEnvironmentModel *model = environment_model()) {
+        model->clear_maritime_thermocline();
     }
 }
 

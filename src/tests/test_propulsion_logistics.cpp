@@ -496,4 +496,73 @@ TEST_SUITE("propulsion_logistics") {
         CHECK(receiver.get<ResupplyState>()->partner_entity_id == provider.id());
         CHECK(receiver.get<ResupplyState>()->kind == ResupplyKind::NavalUnderway);
     }
+
+    TEST_CASE("propulsion transient matches closed-form targets across supported timesteps and "
+              "optional thrust lag calibration") {
+        EngineTuning default_tuning = flight_dynamics::default_engine_tuning();
+        default_tuning.mil_thrust_n = kMilThrust;
+        default_tuning.ab_thrust_n = kAbThrust;
+        const flight_dynamics::PropulsionTransientResponseTargets targets{};
+
+        // Compare deterministic traces across supported timesteps (0.05..0.5 s)
+        // for both idle-to-MIL and MIL-to-AB throttle steps.
+        double min_mil_t90 = 1.0e9;
+        double max_mil_t90 = 0.0;
+        for (const double dt : {0.05, 0.1, 0.2, 0.5}) {
+            CAPTURE(dt);
+            const auto mil = flight_dynamics::measure_propulsion_step_transient(
+                default_tuning, 0.0, default_tuning.throttle_ab_threshold, dt, 40.0, false);
+            CHECK(mil.time_to_10_pct_s > 0.0);
+            CHECK(mil.time_to_90_pct_s > mil.time_to_10_pct_s);
+            CHECK(mil.rise_time_10_90_s <= targets.mil_rise_time_10_90_max_s);
+            CHECK(mil.time_to_90_pct_s <= targets.mil_time_to_90_pct_max_s);
+            CHECK(mil.settling_time_95_s > 0.0);
+            CHECK(mil.settling_time_95_s <= targets.mil_settling_95_max_s);
+            CHECK(mil.max_overshoot_fraction <= targets.max_overshoot_fraction);
+            CHECK(mil.steady_state_error_fraction <= targets.max_steady_state_error_fraction);
+            min_mil_t90 = std::min(min_mil_t90, mil.time_to_90_pct_s);
+            max_mil_t90 = std::max(max_mil_t90, mil.time_to_90_pct_s);
+
+            const auto ab = flight_dynamics::measure_propulsion_step_transient(
+                default_tuning, default_tuning.throttle_ab_threshold, 1.0, dt, 25.0, true);
+            CHECK(ab.time_to_90_pct_s > 0.0);
+            CHECK(ab.time_to_90_pct_s <= targets.ab_time_to_90_pct_max_s);
+            CHECK(ab.settling_time_95_s > 0.0);
+            CHECK(ab.settling_time_95_s <= targets.ab_settling_95_max_s);
+            CHECK(ab.max_overshoot_fraction <= targets.max_overshoot_fraction);
+            CHECK(ab.steady_state_error_fraction <= targets.max_steady_state_error_fraction);
+        }
+        // Timestep sensitivity across 10x dt sweep remains bounded.
+        const double mil_dt_rel_spread = (max_mil_t90 - min_mil_t90) / max_mil_t90;
+        CHECK(mil_dt_rel_spread <= targets.max_dt_sensitivity_fraction);
+
+        // Verify continuous vs discrete closed-form convergence at fine dt.
+        EngineTuning no_deadband = default_tuning;
+        no_deadband.throttle_idle_bias = 0.0;
+        const double fine_dt = 0.01;
+        const double probe_t = 5.0;
+        const int probe_n = static_cast<int>(std::llround(probe_t / fine_dt));
+        const double continuous_val = flight_dynamics::closed_form_two_stage_step_response(
+            probe_t, no_deadband.tau_spool_up_s, no_deadband.tau_spool_up_s);
+        const double discrete_val = flight_dynamics::closed_form_discrete_cascaded_step_response(
+            probe_n, fine_dt, no_deadband.tau_spool_up_s);
+        CHECK(discrete_val == doctest::Approx(continuous_val).epsilon(0.01));
+
+        // Explicit single-stage (tau_thrust_lag_s = 0.0) and fast combustion lag
+        // (tau_thrust_lag_s = 0.3) accelerate MIL response while preserving steady-state rating.
+        EngineTuning single_stage = default_tuning;
+        single_stage.tau_thrust_lag_s = 0.0;
+        EngineTuning fast_combustor = default_tuning;
+        fast_combustor.tau_thrust_lag_s = 0.3;
+        const auto m_cascaded = flight_dynamics::measure_propulsion_step_transient(
+            default_tuning, 0.0, default_tuning.throttle_ab_threshold, 0.05, 40.0, false);
+        const auto m_single = flight_dynamics::measure_propulsion_step_transient(
+            single_stage, 0.0, single_stage.throttle_ab_threshold, 0.05, 40.0, false);
+        const auto m_fast = flight_dynamics::measure_propulsion_step_transient(
+            fast_combustor, 0.0, fast_combustor.throttle_ab_threshold, 0.05, 40.0, false);
+        CHECK(m_single.time_to_90_pct_s < m_fast.time_to_90_pct_s);
+        CHECK(m_fast.time_to_90_pct_s < m_cascaded.time_to_90_pct_s);
+        CHECK(m_single.steady_state_error_fraction <= targets.max_steady_state_error_fraction);
+        CHECK(m_fast.steady_state_error_fraction <= targets.max_steady_state_error_fraction);
+    }
 } // TEST_SUITE

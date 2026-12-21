@@ -81,7 +81,7 @@ def _read_naval_screen_reference_motion(loader: Any, entity_id: int) -> tuple[An
     try:
         ref_pos = runtime_view.get_unit_position(int(entity_id))
         ref_vel = runtime_view.get_unit_velocity(int(entity_id))
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
     if ref_pos is None or ref_vel is None or len(ref_pos) < 2 or len(ref_vel) < 2:
         return None
@@ -102,7 +102,7 @@ def _prefer_last_active_naval_screen_reference(
             motion = _read_naval_screen_reference_motion(loader, last_reference_entity_id)
             if motion is not None:
                 return int(last_reference_entity_id), motion
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         pass
     return int(reference_entity_id), _read_naval_screen_reference_motion(loader, reference_entity_id)
 
@@ -143,13 +143,13 @@ def compute_naval_screen_station_hold(loader: Any, *, truth: Any = None) -> dict
             return None
         if int(getattr(task, "coordination_mode", 0)) != int(getattr(ef_py.CoordinationMode, "Screen")):
             return None
-    except Exception:
+    except (AttributeError, TypeError, ValueError):
         return None
 
     member = None
     try:
         member = loader.get_active_roster_member(entity_id=loader.agent_id)
-    except Exception:
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
         member = None
     if member is None:
         return None
@@ -169,7 +169,7 @@ def compute_naval_screen_station_hold(loader: Any, *, truth: Any = None) -> dict
 
     try:
         own_truth = truth if truth is not None else loader.get_policy_agent_observation(loader.agent_id)
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
 
     if own_truth is None:

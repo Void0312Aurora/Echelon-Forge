@@ -33,7 +33,7 @@ def normalize_action(action, *, action_space, action_mode: str) -> np.ndarray:
         )
     try:
         action = np.clip(action, action_space.low, action_space.high)
-    except Exception:
+    except (AttributeError, TypeError, ValueError):
         pass
     return action.astype(np.float32, copy=False)
 

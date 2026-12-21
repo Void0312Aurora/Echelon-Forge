@@ -14,13 +14,13 @@ select_default_effects_air_domain_target(flecs::entity target_entity) {
     const KeyEntity *key = target_entity.get<KeyEntity>();
     const bool structured_damage_target =
         key && (key->type == UnitType::Aircraft || key->type == UnitType::C2Node) &&
-        target_entity.get<HitboxConfig>() != nullptr &&
+        resolve_hitbox_config(target_entity) != nullptr &&
         target_entity.get<SystemHealth>() != nullptr &&
         target_entity.get<PlatformDamageState>() != nullptr;
     return DefaultEffectsAirDomainTargetSelection{
         .structured_damage_target = structured_damage_target,
         .aircraft_damage = target_entity.get_mut<AircraftDamageState>(),
-        .aircraft_vulnerability = target_entity.get<AircraftVulnerabilityProfile>(),
+        .aircraft_vulnerability = resolve_aircraft_vulnerability_profile(target_entity),
     };
 }
 
@@ -316,7 +316,7 @@ inline bool resolve_default_effects_air_domain_consequences(
         WarheadMechanismLoadEvidence vulnerability_effect_mechanism_load =
             resolve_default_effects_vulnerability_mechanism_load(scratch, direct_structure_hit);
         const VulnerabilityAdjustment vulnerability_adjustment = make_vulnerability_adjustment(
-            missile.warhead_profile, aircraft_vulnerability, local_imp, closure_mps,
+            missile.warhead_profile(), aircraft_vulnerability, local_imp, closure_mps,
             scratch.spatial_effect_scale, direct_structure_hit,
             &vulnerability_effect_mechanism_load);
         scratch.sampled_vulnerability_adjustment = vulnerability_adjustment;

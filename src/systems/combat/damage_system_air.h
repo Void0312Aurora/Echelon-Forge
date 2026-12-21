@@ -307,50 +307,44 @@ inline void consume_pending_component_dependency_effects(ComponentDamageState &c
     pending.resize(write_index);
 }
 
-inline bool component_damage_key_is_fire_suppression(const std::string &key) {
-    return damage_dependency_system_is_fire_suppression(key);
+inline void apply_component_fire_suppression_aggregate_to_aircraft(
+    const ComponentDamageState::AggregateSummary &aggregates, AircraftDamageState &aircraft) {
+    if (aggregates.has(ComponentDamageAggregateSlot::FireSuppressionNamed)) {
+        aircraft.fire_suppression_integrity =
+            std::min(aircraft.fire_suppression_integrity,
+                     aggregates.get(ComponentDamageAggregateSlot::FireSuppressionNamed));
+    }
+}
+
+inline void
+derive_aircraft_fire_suppression_from_component_state(ComponentDamageState &component_damage,
+                                                      AircraftDamageState &aircraft) {
+    // Early exit: most aircraft (F-16, Su-35, MQ-9, MH-60R) have no fire
+    // suppression components. Skip aggregate consultation when none exist.
+    if (!component_damage.has_fire_suppression_components) {
+        return;
+    }
+    if (!component_damage.subsystem_aggregates.valid) {
+        recompute_component_damage_aggregates(component_damage);
+    }
+    apply_component_fire_suppression_aggregate_to_aircraft(component_damage.subsystem_aggregates,
+                                                           aircraft);
 }
 
 inline void
 derive_aircraft_fire_suppression_from_component_state(const ComponentDamageState &component_damage,
                                                       AircraftDamageState &aircraft) {
-    // Early exit: most aircraft (F-16, Su-35, MQ-9, MH-60R) have no fire
-    // suppression components.  Skip the two hash-map scans when it is known
-    // at spawn time that no suppression component exists.
     if (!component_damage.has_fire_suppression_components) {
         return;
     }
-
-    bool saw_suppression_component = false;
-    double suppression_availability = 1.0;
-
-    for (const auto &[group_key, availability] : component_damage.redundancy_group_availability) {
-        if (!component_damage_key_is_fire_suppression(group_key)) {
-            continue;
-        }
-        saw_suppression_component = true;
-        suppression_availability =
-            std::min(suppression_availability, std::clamp(availability, 0.0, 1.0));
+    if (component_damage.subsystem_aggregates.valid) {
+        apply_component_fire_suppression_aggregate_to_aircraft(
+            component_damage.subsystem_aggregates, aircraft);
+        return;
     }
-
-    for (const auto &[component_key, integrity] : component_damage.component_integrity) {
-        const auto group_it = component_damage.component_redundancy_group.find(component_key);
-        if (group_it != component_damage.component_redundancy_group.end() &&
-            component_damage_key_is_fire_suppression(group_it->second)) {
-            continue;
-        }
-        if (!component_damage_key_is_fire_suppression(component_key)) {
-            continue;
-        }
-        saw_suppression_component = true;
-        suppression_availability =
-            std::min(suppression_availability, std::clamp(integrity, 0.0, 1.0));
-    }
-
-    if (saw_suppression_component) {
-        aircraft.fire_suppression_integrity =
-            std::min(aircraft.fire_suppression_integrity, suppression_availability);
-    }
+    const ComponentDamageState::AggregateSummary summary =
+        compute_component_damage_aggregates(component_damage);
+    apply_component_fire_suppression_aggregate_to_aircraft(summary, aircraft);
 }
 
 inline bool

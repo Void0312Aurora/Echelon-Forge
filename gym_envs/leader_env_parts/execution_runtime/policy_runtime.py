@@ -88,7 +88,7 @@ def close_execution_runtime(runtime: Any, *, active_runtime: Any | None = None) 
         try:
             runtime.close()
             return
-        except Exception:
+        except Exception:  # Boundary rationale (#430): best-effort resource teardown across heterogeneous policy runtimes
             pass
 
 
@@ -103,13 +103,12 @@ def configure_execution_runtime(env: Any) -> None:
 
 
 def exec_policy_reset(env: Any, obs: dict) -> None:
-    if hasattr(env._exec_policy, "reset"):
+    reset_fn = getattr(env._exec_policy, "reset", None)
+    if callable(reset_fn):
         try:
-            env._exec_policy.reset(obs, episode_seed=getattr(env, "_scripted_episode_seed", None))
+            reset_fn(obs, episode_seed=getattr(env, "_scripted_episode_seed", None))
         except TypeError:
-            env._exec_policy.reset(obs)
-        except Exception:
-            pass
+            reset_fn(obs)
 
 
 def current_leader_window_state(env: Any):
@@ -117,7 +116,7 @@ def current_leader_window_state(env: Any):
     if runtime is not None and hasattr(runtime, "decision_state"):
         try:
             state = runtime.decision_state()
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             state = None
         if state is not None:
             return state
@@ -155,7 +154,7 @@ def current_runtime_last_state(env: Any):
     if runtime is not None and hasattr(runtime, "get_last_state"):
         try:
             return runtime.get_last_state()
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             return None, None
     return None, None
 
@@ -165,12 +164,12 @@ def capture_execution_runtime_state(env: Any):
     if inst_now is None:
         try:
             inst_now = env.unwrapped.sim.get_instrument_state(env.unwrapped.agent_id)
-        except Exception:
+        except (AttributeError, RuntimeError):
             inst_now = None
     if truth_now is None:
         try:
             truth_now = env.unwrapped.sim.get_agent_observation(env.unwrapped.agent_id)
-        except Exception:
+        except (AttributeError, RuntimeError):
             truth_now = None
     return inst_now, truth_now
 
@@ -243,8 +242,9 @@ def sync_bridge_from_loader(env: Any) -> None:
     if bool(getattr(env, "_defer_kernel_command_sync", False)):
         env._kernel_command_sync_dirty = True
         return
-    try:
-        env._bridge.sync_to_kernel(loader)
-    except Exception:
-        pass
+    env._kernel_command_sync_dirty = True
+    sync_bridge = getattr(env._bridge, "sync_to_kernel", None)
+    if not callable(sync_bridge):
+        raise RuntimeError("leader command bridge must expose sync_to_kernel(loader)")
+    sync_bridge(loader)
     env._kernel_command_sync_dirty = False

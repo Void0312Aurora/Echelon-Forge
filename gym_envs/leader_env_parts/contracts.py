@@ -20,12 +20,12 @@ def clone_assign_field(out: Any, name: str, value: Any) -> None:
         return
     except TypeError:
         pass
-    except Exception:
+    except (AttributeError, ValueError, OverflowError):
         return
 
     try:
         field_type = type(getattr(out, name))
-    except Exception:
+    except AttributeError:
         return
 
     if getattr(field_type, "__module__", "") != "ef_py":
@@ -33,12 +33,12 @@ def clone_assign_field(out: Any, name: str, value: Any) -> None:
 
     try:
         coerced = field_type(int(value))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return
 
     try:
         setattr(out, name, coerced)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         pass
 
 
@@ -48,7 +48,7 @@ def clone_bound_contract(source: Any, out: Any, field_names: tuple[str, ...]) ->
     for name in field_names:
         try:
             clone_assign_field(out, name, getattr(source, name))
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             pass
     return out
 

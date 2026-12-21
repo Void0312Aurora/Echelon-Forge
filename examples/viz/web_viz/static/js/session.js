@@ -33,11 +33,19 @@ import {
     updateUnit,
 } from './scene3d.js';
 import { ensureSceneGeometry } from './scene-geometry.js';
+import {
+    SUPPORTED_STATE_FRAME_VERSIONS,
+    ingestFrameSamples,
+    reconcileSourceSession,
+} from './frame-sampling.js';
+import {
+    projectUnitForPerspective,
+    resolveSelectionAfterUpdate,
+} from './selectors.js';
 import { recordSpectatorFrame, resetSpectatorState } from './spectator.js';
 import { applyIllumination } from './illumination.js';
 import {
     clearErrorBanner,
-    isStowedInventoryUnit,
     renderAssetRegistryOptions,
     renderMissionStatus,
     renderProfileOptions,
@@ -61,24 +69,44 @@ let socket = null;
 // silent. Additive changes keep the same version string.
 const warnedContractVersions = new Set();
 function checkContractVersion(channel, received, expected) {
-    if (received === undefined || received === expected) return;
+    if (received === undefined) return;
+    const allowed = Array.isArray(expected) ? expected : [expected];
+    if (allowed.includes(received)) return;
     const key = `${channel}:${received}`;
     if (warnedContractVersions.has(key)) return;
     warnedContractVersions.add(key);
     console.warn(
         `viz ${channel} contract version mismatch: got ${JSON.stringify(received)}, `
-        + `frontend expects ${expected}; rendering best-effort`,
+        + `frontend expects ${allowed.join(' or ')}; rendering best-effort`,
     );
 }
 
 export function resetVizScene() {
     clearUnitVisuals();
+    vizState.unitSamples.clear();
+    vizState.focusedId = null;
+    vizState.chaseTargetPrev = null;
+    vizState.lastTacticalState = null;
+    vizState.lastStateFrameAt = null;
     clearNavGroup();
     clearMapGroup();
     vizState.simTime = 0;
+    resetSpectatorState();
     resetTelemetryDisplay();
     renderMissionStatus(null);
     resetTacticalMapState();
+}
+
+export function syncActiveSourceSession(incomingSessionId) {
+    const { sessionChanged, nextSessionId } = reconcileSourceSession(
+        vizState.activeSessionId,
+        incomingSessionId,
+    );
+    if (sessionChanged) {
+        resetVizScene();
+    }
+    vizState.activeSessionId = nextSessionId;
+    return sessionChanged;
 }
 
 // --- Run controls ---
@@ -224,6 +252,7 @@ export function updateSessionButtonState(appStatus) {
 
     if (!loaded) {
         resetVizScene();
+        vizState.activeSessionId = null;
         updateSessionLabelText();
         dom.btnReload.disabled = true;
         dom.btnStop.disabled = true;
@@ -235,6 +264,7 @@ export function updateSessionButtonState(appStatus) {
         return;
     }
 
+    syncActiveSourceSession(session?.session_id);
     updateSessionLabelText();
     dom.btnLoad.disabled = false;
     dom.btnReload.disabled = false;
@@ -325,7 +355,10 @@ export function initSession() {
         checkContractVersion('map_setup', data?.contract_version, 'examples.viz.map_setup.v1');
         const zones = Array.isArray(data?.zones) ? data.zones : [];
         console.log(`Map setup received: ${zones.length} zones`);
-        resetSpectatorState();
+        // Same-session map_setup re-emission (e.g. connect -> emit_cached_setup)
+        // must preserve active history/preview state; real source replacement
+        // triggers a full scene + spectator reset inside syncActiveSourceSession.
+        syncActiveSourceSession(data?.session_id);
         applyNavSetup([]);
         vizState.environmentOverlays = data.environment_overlays || null;
         applyIllumination(data?.illumination);
@@ -339,7 +372,8 @@ export function initSession() {
     });
 
     socket.on('state_update', (state) => {
-        checkContractVersion('state_update', state?.contract_version, 'examples.viz.state_frame.v1');
+        checkContractVersion('state_update', state?.contract_version, SUPPORTED_STATE_FRAME_VERSIONS);
+        const sessionChanged = syncActiveSourceSession(state?.session_id);
         const frameAt = performance.now();
         if (vizState.lastStateFrameAt !== null) {
             const interval = Math.max(1.0, frameAt - vizState.lastStateFrameAt);
@@ -351,16 +385,24 @@ export function initSession() {
         renderMissionStatus(state.mission_status);
         updateTacticalTrailHistory(state.units);
 
-        const hadUnitsBefore = vizState.units.size > 0;
-        const activeIds = new Set();
+        const hadUnitsBefore = !sessionChanged && vizState.units.size > 0;
+        const activeIds = ingestFrameSamples(
+            vizState.unitSamples,
+            state.units,
+            frameAt,
+            vizState.sessionControlState,
+            { sourceKey: vizState.activeSessionId, reset: sessionChanged }
+        );
 
         state.units.forEach(uData => {
-            activeIds.add(uData.id);
             const uObj = getOrSpawnUnit(uData);
             updateUnit(uObj, uData, frameAt);
 
             if (uData.id === vizState.focusedId) {
-                updateFocusedTelemetry(uData);
+                const projected = projectUnitForPerspective(uData, state, vizState.spectator.perspective);
+                updateFocusedTelemetry(projected || uData, {
+                    capabilities: state?.source_capabilities || null,
+                });
             }
         });
 
@@ -375,19 +417,26 @@ export function initSession() {
             }
         });
         const preferredFocusName = String(vizState.currentProfileUiDefaults?.focus_unit || '').trim().toLowerCase();
-        if ((!hadUnitsBefore || vizState.focusedId === null) && vizState.units.size > 0) {
-            const allUnits = Array.from(vizState.units.values());
-            const preferred = preferredFocusName
-                ? allUnits.find((u) => String(u?.data?.name || '').trim().toLowerCase() === preferredFocusName)
-                : null;
-            const firstActive = allUnits.find((u) => !isStowedInventoryUnit(u?.data));
-            const chosen = preferred || (vizState.focusedId !== null ? vizState.units.get(vizState.focusedId) : null) || firstActive || allUnits[0];
-            if (chosen) {
-                if (vizState.focusedId !== chosen.id) {
-                    vizState.focusedId = chosen.id;
+        if ((!hadUnitsBefore || vizState.focusedId === null || !activeIds.has(vizState.focusedId)) && vizState.units.size > 0) {
+            const chosenData = resolveSelectionAfterUpdate(
+                vizState.focusedId,
+                state.units,
+                {
+                    preferredFocusName,
+                    perspective: vizState.spectator.perspective,
+                    state,
+                    sourceChanged: sessionChanged,
+                }
+            );
+            if (chosenData) {
+                if (vizState.focusedId !== chosenData.id) {
+                    vizState.focusedId = chosenData.id;
                     vizState.chaseTargetPrev = null;
                 }
-                updateFocusedTelemetry(chosen.data);
+                const projected = projectUnitForPerspective(chosenData, state, vizState.spectator.perspective);
+                updateFocusedTelemetry(projected || chosenData, {
+                    capabilities: state?.source_capabilities || null,
+                });
                 if (vizState.presentationMode === '3D') {
                     frameFocusedUnitIn3D();
                 }

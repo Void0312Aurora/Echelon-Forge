@@ -1,13 +1,16 @@
 #include <doctest/doctest.h>
 
 #include "components/basic/common.h"
+#include "components/command/command_link.h"
 #include "components/physics/control_law.h"
 #include "components/physics/dynamics.h"
 #include "components/physics/forces.h"
 #include "components/systems/logistics.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/systems/sensor.h"
+#include "components/systems/track_management.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
+#include "core/engine/legacy_snapshot_migrator.h"
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
@@ -208,7 +211,7 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(runtime::contracts::serialize_native_scenario_settings(target) == settings);
     }
 
-    TEST_CASE("Missile v5 preserves nondefault guidance estimator tracker and diagnostic state") {
+    TEST_CASE("Missile v6 preserves nondefault guidance estimator tracker and diagnostic state") {
         SimulationKernel source;
         SimulationKernel target;
         source.reset(71);
@@ -217,7 +220,7 @@ TEST_SUITE("native_world_state_codec") {
         auto before =
             nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
         const auto &payload = missile_payload(before);
-        CHECK(payload.at("schema") == "missile-runtime.v5");
+        CHECK(payload.at("schema") == "missile-runtime.v6");
         for (const char *field : missile_v5_fields)
             CHECK(payload.contains(field));
         CHECK(payload.at("pn_los_rate_source") == 1);
@@ -276,26 +279,46 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(runtime::contracts::serialize_native_world_state(target) == encoded);
     }
 
-    TEST_CASE("historical Missile v3 and v4 import with explicit guidance defaults") {
+    TEST_CASE("historical Missile v3, v4, and v5 import with explicit guidance and ref defaults") {
         SimulationKernel source;
         source.reset(71);
         install_missile(source, nondefault_missile());
         auto current =
             nlohmann::json::parse(runtime::contracts::serialize_native_world_state(source));
-        for (const int version : {3, 4}) {
+        auto flatten_v6_profiles_to_legacy = [](nlohmann::json &payload) {
+            auto wh_flat = payload.at("warhead_profile").at("payload");
+            for (const char *extra :
+                 {"fragment_angular_distribution", "fragment_polar_concentration",
+                  "fragment_isotropic_fraction", "fragment_azimuthal_modulation",
+                  "fragment_azimuthal_lobes", "fragment_azimuthal_phase_deg",
+                  "continuous_rod_spatial_model", "continuous_rod_band_half_angle_deg",
+                  "continuous_rod_azimuthal_samples", "continuous_rod_polar_samples",
+                  "continuous_rod_azimuthal_phase_deg", "projection_curve_floor_effect_scale",
+                  "projection_near_field_floor_enabled"}) {
+                wh_flat.erase(extra);
+            }
+            payload["warhead_profile"] = std::move(wh_flat);
+            payload["fuze_profile"] = payload.at("fuze_profile").at("payload");
+        };
+        for (const int version : {3, 4, 5}) {
             CAPTURE(version);
             auto legacy = current;
             auto &payload = missile_payload(legacy);
             payload["schema"] = "missile-runtime.v" + std::to_string(version);
-            for (const char *field : missile_v5_fields)
-                REQUIRE(payload.erase(field) == 1);
+            flatten_v6_profiles_to_legacy(payload);
+            if (version < 5) {
+                for (const char *field : missile_v5_fields)
+                    REQUIRE(payload.erase(field) == 1);
+            }
             if (version == 3) {
                 payload.erase("seeker_decoy_rejection");
                 payload.erase("seeker_resolution_cell_m");
                 payload.erase("evaluated_decoy_serials");
             }
             // Historical counts are frozen independently of the new encoder.
-            CHECK(payload.size() == (version == 3 ? 136 : 139));
+            const std::size_t expected_legacy_size =
+                version == 3 ? 136 : (version == 4 ? 139 : missile_payload(current).size());
+            CHECK(payload.size() == expected_legacy_size);
             SimulationKernel target;
             target.reset(72);
             REQUIRE(
@@ -311,8 +334,10 @@ TEST_SUITE("native_world_state_codec") {
             auto default_world =
                 nlohmann::json::parse(runtime::contracts::serialize_native_world_state(defaults));
             const auto &default_payload = missile_payload(default_world);
-            for (const char *field : missile_v5_fields) {
-                expected_missile[field] = default_payload.at(field);
+            if (version < 5) {
+                for (const char *field : missile_v5_fields) {
+                    expected_missile[field] = default_payload.at(field);
+                }
             }
             if (version == 3) {
                 for (const char *field : {"seeker_decoy_rejection", "seeker_resolution_cell_m",
@@ -325,18 +350,24 @@ TEST_SUITE("native_world_state_codec") {
                 auto lease = target.acquire_world_lease();
                 const auto *restored = lease.world().lookup("CodecMissile").get<Missile>();
                 REQUIRE(restored != nullptr);
-                CHECK(restored->pn_los_rate_source == 0);
-                CHECK(restored->target_kinematics_estimator == 0);
-                CHECK(restored->capture_guidance_mode == 1);
-                CHECK(std::isnan(restored->target_tracker_alpha));
-                CHECK_FALSE(restored->world_cva_target_tracker.position_valid);
-                CHECK(restored->world_cva_target_tracker.measurement_history_count == 0);
+                if (version < 5) {
+                    CHECK(restored->pn_los_rate_source == 0);
+                    CHECK(restored->target_kinematics_estimator == 0);
+                    CHECK(restored->capture_guidance_mode == 1);
+                    CHECK(std::isnan(restored->target_tracker_alpha));
+                    CHECK_FALSE(restored->world_cva_target_tracker.position_valid);
+                    CHECK(restored->world_cva_target_tracker.measurement_history_count == 0);
+                } else {
+                    CHECK(restored->pn_los_rate_source == 1);
+                    CHECK(restored->target_kinematics_estimator == 2);
+                    CHECK(restored->capture_guidance_mode == 0);
+                }
                 CHECK(restored->seeker_decoy_rejection == (version == 3 ? 1.0 : 0.625));
             }
         }
     }
 
-    TEST_CASE("malformed Missile v5 and mixed legacy shapes reject without world mutation") {
+    TEST_CASE("malformed Missile v6 and mixed legacy shapes reject without world mutation") {
         SimulationKernel source;
         SimulationKernel target;
         source.reset(71);
@@ -361,8 +392,20 @@ TEST_SUITE("native_world_state_codec") {
             p.erase("target_tracker_alpha");
             p["typo"] = bits(0.73);
         });
-        reject([](auto &p) { p["schema"] = 5; });
-        reject([](auto &p) { p["schema"] = "missile-runtime.v6"; });
+        reject([](auto &p) { p["schema"] = 6; });
+        reject([](auto &p) { p["schema"] = "missile-runtime.v7"; });
+        reject([](auto &p) { p["warhead_profile"] = p.at("warhead_profile").at("payload"); });
+        reject([](auto &p) { p["fuze_profile"] = p.at("fuze_profile").at("payload"); });
+        reject([](auto &p) {
+            p["warhead_profile"] = {{"schema", "catalog-ref.v1"},
+                                    {"unit_name", "Missing_Missile_Unit"},
+                                    {"content_sha256", std::string(64, 'a')}};
+        });
+        reject([](auto &p) {
+            p["fuze_profile"] = {{"schema", "catalog-ref.v1"},
+                                 {"unit_name", "Missing_Missile_Unit"},
+                                 {"content_sha256", "not-a-sha256"}};
+        });
         reject([](auto &p) { p["target_tracker_alpha"] = 0.73; });
         reject([](auto &p) { p["target_tracker_alpha"] = "not-f64-bits"; });
         reject([](auto &p) { p["target_measurement_fresh"] = 1; });
@@ -386,6 +429,7 @@ TEST_SUITE("native_world_state_codec") {
         });
         reject([](auto &p) { p["guidance_acceleration_diagnostics"]["pn"].push_back(bits(0.0)); });
         reject([](auto &p) { p["guidance_acceleration_diagnostics"].erase("postclamp"); });
+        reject([](auto &p) { p["schema"] = "missile-runtime.v5"; });
         for (const char *schema : {"missile-runtime.v3", "missile-runtime.v4"}) {
             reject([&](auto &p) { p["schema"] = schema; });
             reject([&](auto &p) {
@@ -417,7 +461,13 @@ TEST_SUITE("native_world_state_codec") {
                 REQUIRE(sensor != nullptr);
                 // Supply fresh native seeker detections each tick, not a stale
                 // default aircraft scan held for the entire short fork horizon.
+                // Narrow the seeker angular noise from the 1.0 deg wide-beam
+                // aircraft default (which produces ~2.5 km/s apparent cross-range
+                // steps over a single 0.05 s interval at 5 km and can trip the
+                // 2000 m/s tracker kinematic gate) while keeping nonzero noise so
+                // stochastic RNG transfer across the fork remains covered.
                 sensor->scan_period = 0.0;
+                sensor->bearing_noise_std = 0.1;
             }
             for (int i = 0; i < 4; ++i)
                 facade.step_batch();
@@ -765,6 +815,240 @@ TEST_SUITE("native_world_state_codec") {
         source.set_contact_list(blue.id(), {track});
         CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(source),
                         std::runtime_error);
+    }
+
+    TEST_CASE("world serialization remaps provenance_entity_id and sender_entity_id across "
+              "non-identical entity ids and enforces invalid-reference rules") {
+        using json = nlohmann::json;
+        SimulationKernel source;
+        source.reset(311);
+        // Shift source entity ids so live entity ids differ from a fresh target kernel.
+        for (int i = 0; i < 7; ++i) {
+            const auto dummy = source.spawn_unit(Side::Neutral, "Aircraft", 0.0, 0.0, 1000.0, 0.0,
+                                                 0.0, 0.0, 0.0, 100.0, 0.0);
+            REQUIRE(dummy.is_valid());
+            auto lease = source.acquire_world_lease();
+            lease.world().entity(dummy.id()).destruct();
+        }
+
+        const auto hq = source.spawn_unit(Side::Blue, "Aircraft", -1000.0, 0.0, 5000.0, 0.0, 0.0,
+                                          0.0, 0.0, 180.0, 0.0);
+        const auto blue = source.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 3000.0, 0.0, 0.0, 0.0,
+                                            0.0, 200.0, 0.0);
+        const auto target_a = source.spawn_unit(Side::Red, "Aircraft", 0.0, 12000.0, 3000.0, 180.0,
+                                                0.0, 0.0, 0.0, -200.0, 0.0);
+        const auto target_b = source.spawn_unit(Side::Red, "Aircraft", 4000.0, 14000.0, 3000.0,
+                                                180.0, 0.0, 0.0, 0.0, -200.0, 0.0);
+        const auto ephemeral = source.spawn_unit(Side::Red, "Aircraft", -4000.0, 14000.0, 3000.0,
+                                                 180.0, 0.0, 0.0, 0.0, -200.0, 0.0);
+        REQUIRE(hq.is_valid());
+        REQUIRE(blue.is_valid());
+        REQUIRE(target_a.is_valid());
+        REQUIRE(target_b.is_valid());
+        REQUIRE(ephemeral.is_valid());
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto world = lease.world();
+            world.entity(hq.id()).set_name("R501_HQ");
+            world.entity(blue.id()).set_name("R501_Blue");
+            world.entity(target_a.id()).set_name("R501_TargetA");
+            world.entity(target_b.id()).set_name("R501_TargetB");
+
+            CommandLink link{};
+            link.enable_terrain_los = true;
+            link.enable_jamming_sinr = true;
+            link.sender_entity_id = hq.id();
+            world.entity(blue.id()).set<CommandLink>(link);
+
+            TrackDatabase db{};
+            db.kinematic_association_enabled = true;
+            db.independent_iff_nctr_enabled = true;
+            SystemTrack confirmed{};
+            confirmed.track_id = 1;
+            confirmed.entity_id = 0;
+            confirmed.provenance_entity_id = target_a.id();
+            SystemTrack expired_track{};
+            expired_track.track_id = 2;
+            expired_track.entity_id = 0;
+            expired_track.provenance_entity_id = ephemeral.id();
+            db.tracks = {confirmed, expired_track};
+
+            SystemTrack tentative{};
+            tentative.track_id = 3;
+            tentative.entity_id = 0;
+            tentative.provenance_entity_id = target_b.id();
+            db.tentative_tracks = {tentative};
+            world.entity(blue.id()).set<TrackDatabase>(db);
+
+            world.entity(ephemeral.id()).destruct();
+        }
+
+        const std::string serialized = runtime::contracts::serialize_native_world_state(source);
+        const auto parsed = json::parse(serialized);
+        bool saw_remapped_sender = false;
+        bool saw_remapped_provenance_a = false;
+        bool saw_remapped_provenance_b = false;
+        bool saw_cleared_expired_provenance = false;
+        for (const auto &entity : parsed.at("results")) {
+            if (entity.value("name", "") != "R501_Blue") {
+                continue;
+            }
+            const auto &components = entity.at("components");
+            const auto &link_json = components.at("CommandLink");
+            REQUIRE(link_json.at("sender_entity_id").is_object());
+            CHECK(link_json.at("sender_entity_id").at("$entity") == "R501_HQ");
+            saw_remapped_sender = true;
+
+            const auto &db_json = components.at("TrackDatabase");
+            REQUIRE(db_json.at("tracks").size() == 2);
+            REQUIRE(db_json.at("tracks")[0].at("provenance_entity_id").is_object());
+            CHECK(db_json.at("tracks")[0].at("provenance_entity_id").at("$entity") ==
+                  "R501_TargetA");
+            saw_remapped_provenance_a = true;
+            CHECK(db_json.at("tracks")[1].at("provenance_entity_id") == 0);
+            saw_cleared_expired_provenance = true;
+
+            REQUIRE(db_json.at("tentative_tracks").size() == 1);
+            REQUIRE(db_json.at("tentative_tracks")[0].at("provenance_entity_id").is_object());
+            CHECK(db_json.at("tentative_tracks")[0].at("provenance_entity_id").at("$entity") ==
+                  "R501_TargetB");
+            saw_remapped_provenance_b = true;
+        }
+        CHECK(saw_remapped_sender);
+        CHECK(saw_remapped_provenance_a);
+        CHECK(saw_remapped_provenance_b);
+        CHECK(saw_cleared_expired_provenance);
+
+        SimulationKernel target;
+        target.reset(911);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(serialized)));
+        {
+            auto lease = target.acquire_world_lease();
+            auto world = lease.world();
+            const auto r_hq = world.lookup("R501_HQ");
+            const auto r_blue = world.lookup("R501_Blue");
+            const auto r_ta = world.lookup("R501_TargetA");
+            const auto r_tb = world.lookup("R501_TargetB");
+            REQUIRE(r_hq.is_alive());
+            REQUIRE(r_blue.is_alive());
+            REQUIRE(r_ta.is_alive());
+            REQUIRE(r_tb.is_alive());
+
+            // Verify source and destination entity ids actually differ so rebinding is proven.
+            CHECK(r_hq.id() != hq.id());
+            CHECK(r_ta.id() != target_a.id());
+            CHECK(r_tb.id() != target_b.id());
+
+            const auto *restored_link = r_blue.get<CommandLink>();
+            const auto *restored_db = r_blue.get<TrackDatabase>();
+            REQUIRE(restored_link != nullptr);
+            REQUIRE(restored_db != nullptr);
+            CHECK(restored_link->sender_entity_id == r_hq.id());
+            REQUIRE(restored_db->tracks.size() == 2);
+            CHECK(restored_db->tracks[0].provenance_entity_id == r_ta.id());
+            CHECK(restored_db->tracks[1].provenance_entity_id == 0);
+            REQUIRE(restored_db->tentative_tracks.size() == 1);
+            CHECK(restored_db->tentative_tracks[0].provenance_entity_id == r_tb.id());
+        }
+
+        // Reject live non-SimObject escapes and out-of-range fabricated ids for both fields.
+        std::uint64_t non_sim_id = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            non_sim_id = lease.world().entity().id();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto db = *blue_ent.get<TrackDatabase>();
+            db.tracks[0].provenance_entity_id = non_sim_id;
+            blue_ent.set<TrackDatabase>(db);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("provenance_entity_id"), std::runtime_error);
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto db = *blue_ent.get<TrackDatabase>();
+            db.tracks[0].provenance_entity_id = 999999999ULL;
+            blue_ent.set<TrackDatabase>(db);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("provenance_entity_id"), std::runtime_error);
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto db = *blue_ent.get<TrackDatabase>();
+            db.tracks[0].provenance_entity_id = target_a.id();
+            blue_ent.set<TrackDatabase>(db);
+
+            auto link = *blue_ent.get<CommandLink>();
+            link.sender_entity_id = non_sim_id;
+            blue_ent.set<CommandLink>(link);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("sender_entity_id"), std::runtime_error);
+
+        {
+            auto lease = source.acquire_world_lease();
+            auto blue_ent = lease.world().entity(blue.id());
+            auto link = *blue_ent.get<CommandLink>();
+            link.sender_entity_id = 999999999ULL;
+            blue_ent.set<CommandLink>(link);
+        }
+        CHECK_THROWS_WITH_AS((void)runtime::contracts::serialize_native_world_state(source),
+                             doctest::Contains("sender_entity_id"), std::runtime_error);
+    }
+
+    TEST_CASE("legacy_snapshot_migrator normalizes N-1 sensor reflection and opt-in rollback "
+              "pre-image preserves live world on rejected payloads") {
+        using json = nlohmann::json;
+        json legacy_doc = {{"results", json::array({{{"components",
+                                                      {{"Sensor",
+                                                        {{"enforce_radar_horizon", true},
+                                                         {"enable_ducting", false},
+                                                         {"sea_clutter_enabled", true},
+                                                         {"bearing_only", false}}}}}}})}};
+        REQUIRE(
+            runtime::contracts::legacy_snapshot_migrator::normalize_legacy_ecs_sensors(legacy_doc));
+        const auto &migrated_sensor = legacy_doc.at("results").at(0).at("components").at("Sensor");
+        CHECK_FALSE(migrated_sensor.contains("enforce_radar_horizon"));
+        CHECK(migrated_sensor.at("enable_ducting").get<bool>() == true);
+        CHECK(migrated_sensor.at("sea_clutter_enabled").get<bool>() == false);
+        CHECK(migrated_sensor.at("bearing_only").get<bool>() == true);
+
+        json mixed_rf_doc = {{"results", json::array({{{"components",
+                                                        {{"Sensor",
+                                                          {{"enforce_radar_horizon", true},
+                                                           {"enable_ducting", false},
+                                                           {"sea_clutter_enabled", true},
+                                                           {"bearing_only", false},
+                                                           {"rf_eirp_watts", 1000.0}}}}}}})}};
+        CHECK_FALSE(runtime::contracts::legacy_snapshot_migrator::normalize_legacy_ecs_sensors(
+            mixed_rf_doc));
+
+        // Default restore (no pre-image overhead) leaves the live world intact when validation
+        // fails.
+        SimulationKernel kernel;
+        kernel.reset(314);
+        const auto unit = kernel.spawn_unit(Side::Blue, "Aircraft", 100.0, 200.0, 1500.0, 45.0, 0.0,
+                                            0.0, 100.0, 100.0, 0.0);
+        REQUIRE(unit.is_valid());
+        const std::string baseline = runtime::contracts::serialize_native_world_state(kernel);
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(kernel, to_bytes("{invalid")));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(kernel)) ==
+              json::parse(baseline));
+
+        // Opt-in rollback pre-image path restores valid payloads and rejects malformed ones
+        // cleanly.
+        runtime::contracts::WorldRestoreOptions rollback_opts{};
+        rollback_opts.capture_rollback_preimage = true;
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(kernel, to_bytes("{invalid"),
+                                                                   rollback_opts));
+        CHECK(runtime::contracts::restore_native_world_state(kernel, to_bytes(baseline),
+                                                             rollback_opts));
+        CHECK(json::parse(runtime::contracts::serialize_native_world_state(kernel)) ==
+              json::parse(baseline));
     }
 
 } // TEST_SUITE

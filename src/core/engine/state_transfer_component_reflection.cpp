@@ -2,6 +2,7 @@
 
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
+#include "components/combat/common/damage_common.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/combat/health.h"
 #include "components/combat/scoring.h"
@@ -132,7 +133,11 @@ void register_nested_value_reflection(flecs::world &ecs) {
         .member<double>("measured_vr")
         .member<int>("sensor_type")
         .member<bool>("local_sensor_hit")
-        .member<double>("timestamp");
+        .member<double>("timestamp")
+        .member<bool>("iff_response_received")
+        .member<bool>("iff_friendly_confirmed")
+        .member<bool>("nctr_evidence_present")
+        .member<int>("nctr_suggested_class");
     ecs.component<EmitterDetection>()
         .member<std::uint64_t>("source_id")
         .member<double>("bearing_deg")
@@ -184,7 +189,10 @@ void register_nested_value_reflection(flecs::world &ecs) {
         .member<double>("alpha_beta_alpha")
         .member<double>("alpha_beta_beta")
         .member<bool>("iff_known")
-        .member<double>("classification_confidence");
+        .member<double>("classification_confidence")
+        .member<std::int32_t>("id_state", 1, offsetof(SystemTrack, id_state))
+        .member<int>("nctr_observations")
+        .member<std::uint64_t>("provenance_entity_id");
 
     ecs.component<std::vector<CommPacket>>().opaque(vector_support<CommPacket>);
 
@@ -203,7 +211,8 @@ void register_ground_combat_reflection(flecs::world &ecs) {
     ecs.component<GroundInfantryCapability>()
         .member<GroundInfantryPostureGeometry>("stand")
         .member<GroundInfantryPostureGeometry>("crouch")
-        .member<GroundInfantryPostureGeometry>("prone");
+        .member<GroundInfantryPostureGeometry>("prone")
+        .member<double>("max_speed_mps");
     ecs.component<GroundWeapon>()
         .member<std::int32_t>("weapon_type", 1, offsetof(GroundWeapon, weapon_type))
         .member<int>("ammunition")
@@ -424,7 +433,8 @@ void register_remaining_scalar_reflection(flecs::world &ecs) {
         .member<double>("thrust_sigma_exponent")
         .member<double>("thrust_theta_exponent")
         .member<double>("tsfc_mil_kg_per_nh")
-        .member<double>("tsfc_ab_kg_per_nh");
+        .member<double>("tsfc_ab_kg_per_nh")
+        .member<double>("tau_thrust_lag_s");
     ecs.component<ControlLawState>()
         .member<double>("stick_roll_filt")
         .member<double>("stick_pitch_filt")
@@ -740,7 +750,15 @@ void register_command_scalar_reflection(flecs::world &ecs) {
         .member<double>("target_speed")
         .member<double>("target_altitude")
         .member<bool>("active");
-    ecs.component<CommandLink>().member<double>("latency_s").member<double>("drop_prob");
+    ecs.component<CommandLink>()
+        .member<double>("latency_s")
+        .member<double>("drop_prob")
+        .member<bool>("enable_terrain_los")
+        .member<bool>("enable_jamming_sinr")
+        .member<double>("tx_power_watts")
+        .member<double>("sinr_threshold_db")
+        .member<double>("receiver_noise_floor_watts")
+        .member<std::uint64_t>("sender_entity_id");
 
     ecs.component<MissionCommandTypedAirControlState>()
         .member<double>("throttle_command")
@@ -973,7 +991,9 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<double>("max_continuous_transmit_s")
         .member<double>("cooldown_s")
         .member<double>("transmit_elapsed_s")
-        .member<double>("cooldown_until_time_s");
+        .member<double>("cooldown_until_time_s")
+        .member<std::int32_t>("bandwidth_mode", 1, offsetof(Jammer, bandwidth_mode))
+        .member<double>("escort_cone_half_angle_deg");
     ecs.component<Countermeasures>()
         .member<int>("chaff_count")
         .member<int>("flare_count")
@@ -985,16 +1005,26 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<double>("chaff_rcs_m2")
         .member<double>("flare_ir_intensity")
         .member<double>("chaff_lifetime_s")
-        .member<double>("flare_lifetime_s");
+        .member<double>("flare_lifetime_s")
+        .member<double>("chaff_drag_coeff_per_s")
+        .member<double>("chaff_wind_coupling")
+        .member<double>("flare_drag_coeff_per_s")
+        .member<double>("flare_gravity_mps2");
     ecs.component<Decoy>()
         .member<std::int32_t>("kind", 1, offsetof(Decoy, kind))
         .member<std::uint64_t>("owner_id")
         .member<double>("release_time_s")
-        .member<double>("signature");
+        .member<double>("signature")
+        .member<double>("drag_coeff_per_s")
+        .member<double>("wind_coupling")
+        .member<double>("gravity_mps2");
     ecs.component<RCSProfile>()
         .member<double>("frontal_rcs")
         .member<double>("side_rcs")
-        .member<double>("rear_rcs");
+        .member<double>("rear_rcs")
+        .member<double>("dorsal_rcs")
+        .member<double>("ventral_rcs")
+        .member<bool>("use_legacy_step_bands");
     ecs.component<FuelSystem>()
         .member<double>("internal_fuel_kg")
         .member<double>("max_internal_fuel_kg")
@@ -1035,7 +1065,12 @@ void register_resource_scalar_reflection(flecs::world &ecs) {
         .member<std::uint64_t>("reports_sent_total")
         .member<std::uint64_t>("messages_sent_total")
         .member<std::uint64_t>("reports_dropped_total")
-        .member<std::uint64_t>("messages_dropped_total");
+        .member<std::uint64_t>("messages_dropped_total")
+        .member<bool>("enable_terrain_los")
+        .member<bool>("enable_jamming_sinr")
+        .member<double>("tx_power_watts")
+        .member<double>("sinr_threshold_db")
+        .member<double>("receiver_noise_floor_watts");
 }
 
 void register_sensor_and_queue_reflection(flecs::world &ecs) {
@@ -1101,7 +1136,14 @@ void register_sensor_and_queue_reflection(flecs::world &ecs) {
         .member<std::vector<SystemTrack>>("tracks")
         .member<std::vector<SystemTrack>>("tentative_tracks")
         .member<double>("fusion_radius_m")
-        .member<int>("max_tracks");
+        .member<int>("max_tracks")
+        .member<bool>("kinematic_association_enabled")
+        .member<bool>("independent_iff_nctr_enabled")
+        .member<double>("association_gate_mahalanobis_sq")
+        .member<double>("association_pos_sigma_m")
+        .member<double>("nctr_max_range_m")
+        .member<int>("nctr_confirm_observations")
+        .member<std::uint64_t>("next_local_track_id");
 
     ecs.component<Sensor>()
         .member<double>("max_range")
@@ -1325,4 +1367,11 @@ void register_state_transfer_component_reflection(flecs::world &ecs) {
     register_instrument_reflection(ecs);
     register_air_tuning_reflection(ecs);
     register_aircraft_baseline_reflection(ecs);
+    // Reserve distinct process-wide Flecs C++ component ids for unmanifested
+    // combat profile and immutable-handle components (#427) in deterministic
+    // order so lazy first-use across distinct worlds can never alias
+    // AircraftVulnerabilityProfile with AircraftVulnerabilityProfileRef.
+    ecs.component<AircraftVulnerabilityProfile>();
+    ecs.component<HitboxConfigRef>();
+    ecs.component<AircraftVulnerabilityProfileRef>();
 }

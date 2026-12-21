@@ -64,6 +64,23 @@ admit_composition_identity(const std::string &plan_json) {
     anchors.stage_contract_version = manifest.at("contract_versions").at("stage");
     return std::make_shared<const RuntimeCompositionEvidence>(std::move(anchors));
 }
+
+void verify_certified_realized_identities(const RuntimeFacadeIdentity &identity,
+                                          const IWorldBatchBackend &backend) {
+    if (!identity.admitted_composition) {
+        throw std::logic_error("certified facade is missing admitted composition anchors");
+    }
+    const auto &anchors = *identity.admitted_composition;
+    const runtime::backend::Diagnostics diagnostics = backend.diagnostics();
+    for (const auto &world : diagnostics.world_compositions) {
+        if (world.requested_manifest_sha256 != anchors.requested_manifest_sha256 ||
+            world.resolved_manifest_sha256 != anchors.resolved_manifest_sha256 ||
+            world.executable_graph_sha256 != anchors.executable_graph_sha256) {
+            throw std::logic_error(
+                "realized world identity does not match the admitted certified plan anchor");
+        }
+    }
+}
 } // namespace
 
 RuntimeFacade::RuntimeFacade(std::size_t world_count)
@@ -73,6 +90,12 @@ RuntimeFacade::RuntimeFacade(std::size_t world_count)
 
 RuntimeFacade::RuntimeFacade(std::size_t world_count, std::string resolved_execution_plan_json)
     : identity_(std::make_shared<RuntimeFacadeIdentity>()) {
+    if (resolved_execution_plan_json.empty()) {
+        throw std::invalid_argument(
+            "resolved_execution_plan_json must not be empty; use the default constructor for the "
+            "certified default plan");
+    }
+    identity_->certification_status = RuntimeCompositionCertificationStatus::CertifiedMaintained;
     identity_->admitted_composition = admit_composition_identity(resolved_execution_plan_json);
     runtime::backend_provider::WorldBatchBackendProviderMaterialization materialized =
         runtime::backend_provider::materialize_default_world_batch_backend(
@@ -81,8 +104,47 @@ RuntimeFacade::RuntimeFacade(std::size_t world_count, std::string resolved_execu
         throw std::runtime_error(materialized.error.code + "@" + materialized.error.subject + ": " +
                                  materialized.error.detail);
     }
+    verify_certified_realized_identities(*identity_, *materialized.backend);
     identity_->backend_identity = std::move(materialized.identity);
     runtime_ = std::move(materialized.backend);
+}
+
+RuntimeFacade::RuntimeFacade(DevelopmentCompositionTag, std::size_t world_count,
+                             std::string domain_profile, std::string pipeline_phase_policy)
+    : identity_(std::make_shared<RuntimeFacadeIdentity>()) {
+    identity_->certification_status = RuntimeCompositionCertificationStatus::UncertifiedDevelopment;
+    identity_->admitted_composition = nullptr;
+    const std::string bootstrap_plan_json(
+        runtime::contracts::generated::kDefaultResolvedExecutionPlanJson);
+    runtime::backend_provider::WorldBatchBackendProviderMaterialization materialized =
+        runtime::backend_provider::materialize_default_world_batch_backend(
+            world_count, bootstrap_plan_json, domain_profile, pipeline_phase_policy);
+    if (!materialized) {
+        throw std::runtime_error(materialized.error.code + "@" + materialized.error.subject + ": " +
+                                 materialized.error.detail);
+    }
+    identity_->backend_identity = std::move(materialized.identity);
+    runtime_ = std::move(materialized.backend);
+}
+
+RuntimeFacade RuntimeFacade::create_development_composition(std::size_t world_count,
+                                                            std::string domain_profile,
+                                                            std::string pipeline_phase_policy) {
+    if (domain_profile.empty()) {
+        throw std::invalid_argument("domain_profile must not be empty");
+    }
+    if (pipeline_phase_policy.empty()) {
+        throw std::invalid_argument("pipeline_phase_policy must not be empty");
+    }
+    const auto mask = runtime::systems::parse_contribution_domain_mask(domain_profile);
+    const auto policy = runtime::systems::parse_pipeline_phase_policy(pipeline_phase_policy);
+    if (mask == runtime::systems::ContributionDomain::All &&
+        policy == runtime::systems::PipelinePhasePolicy::SemanticCausalPhases) {
+        return RuntimeFacade(world_count);
+    }
+    return RuntimeFacade(DevelopmentCompositionTag{}, world_count,
+                         runtime::systems::contribution_domain_mask_name(mask),
+                         std::string(runtime::systems::pipeline_phase_policy_name(policy)));
 }
 
 RuntimeFacade::RuntimeFacade(const RuntimeBatchConfig &config) : RuntimeFacade(config.world_count) {

@@ -170,31 +170,29 @@ build_debug_effects_damage_event_record(const DebugEffectsDamageEventRecordInput
     effects.missile_axis_up = input.missile_axis[2];
     effects.quality = 1.0;
     effects.confidence = 1.0;
-    effects.effect_family = warhead_effect_family(input.synthetic_missile.warhead_profile);
+    const auto &warhead = input.synthetic_missile.warhead_profile();
+    const auto &fuze = input.synthetic_missile.fuze_profile();
+    effects.effect_family = warhead_effect_family(warhead);
     if (input.use_profiled_warhead_fields) {
-        effects.warhead_mass_kg = std::isfinite(input.synthetic_missile.warhead_profile.mass_kg)
-                                      ? input.synthetic_missile.warhead_profile.mass_kg
-                                      : 0.0;
-        effects.warhead_lethal_radius_m =
-            std::isfinite(input.synthetic_missile.warhead_profile.lethal_radius_m)
-                ? input.synthetic_missile.warhead_profile.lethal_radius_m
-                : input.fuse_distance_m;
-        effects.warhead_profile_synthetic = input.synthetic_missile.warhead_profile.synthetic;
-        effects.damage_scalar_synthetic =
-            input.synthetic_missile.warhead_profile.damage_scalar_synthetic;
+        effects.warhead_mass_kg = std::isfinite(warhead.mass_kg) ? warhead.mass_kg : 0.0;
+        effects.warhead_lethal_radius_m = std::isfinite(warhead.lethal_radius_m)
+                                              ? warhead.lethal_radius_m
+                                              : input.fuse_distance_m;
+        effects.warhead_profile_synthetic = warhead.synthetic;
+        effects.damage_scalar_synthetic = warhead.damage_scalar_synthetic;
     } else {
         effects.warhead_lethal_radius_m = input.fuse_distance_m;
         effects.warhead_profile_synthetic = true;
         effects.damage_scalar_synthetic = true;
     }
-    effects.fuze_type = fuze_profile_type(input.synthetic_missile.fuze_profile);
-    effects.fuze_trigger_radius_m = input.synthetic_missile.fuze_profile.trigger_radius_m;
-    effects.fuze_delay_s = input.synthetic_missile.fuze_profile.delay_s;
-    effects.fuze_reliability = input.synthetic_missile.fuze_profile.reliability;
-    effects.fuze_profile_synthetic = input.synthetic_missile.fuze_profile.synthetic;
+    effects.fuze_type = fuze_profile_type(fuze);
+    effects.fuze_trigger_radius_m = fuze.trigger_radius_m;
+    effects.fuze_delay_s = fuze.delay_s;
+    effects.fuze_reliability = fuze.reliability;
+    effects.fuze_profile_synthetic = fuze.synthetic;
     effects.fuze_signature_source = "debug";
     effects.fuze_signature_scale = 1.0;
-    effects.fuze_effective_reliability = input.synthetic_missile.fuze_profile.reliability;
+    effects.fuze_effective_reliability = fuze.reliability;
     engagement_events::apply_effects_result_fields(effects, input.effects_result);
     return event_record;
 }
@@ -250,10 +248,10 @@ bool SimulationKernel::debug_apply_proximity_hit(uint64_t attacker_id, uint64_t 
     synthetic.max_flight_time_s = 30.0;
     synthetic.nav_gain = 3.0;
     synthetic.active = true;
-    synthetic.warhead_profile =
-        make_synthetic_warhead_profile(damage, fuse_distance, "debug_synthetic_warhead");
-    synthetic.fuze_profile =
-        make_synthetic_fuze_profile(fuse_distance, "debug_synthetic_fuze_distance");
+    synthetic.set_warhead_profile_override(
+        make_synthetic_warhead_profile(damage, fuse_distance, "debug_synthetic_warhead"));
+    synthetic.set_fuze_profile_override(
+        make_synthetic_fuze_profile(fuse_distance, "debug_synthetic_fuze_distance"));
     synthetic.rng_state =
         make_debug_synthetic_missile_seed(ecs, rng, attacker, target, seed_sim_time, 0.0, 0.0, 0.0);
     synthetic.proximity_min_dist_m = 0.0;
@@ -264,7 +262,7 @@ bool SimulationKernel::debug_apply_proximity_hit(uint64_t attacker_id, uint64_t 
     const bool structured_air_target =
         target_key &&
         (target_key->type == UnitType::Aircraft || target_key->type == UnitType::C2Node) &&
-        target.get<HitboxConfig>() != nullptr && target.get<SystemHealth>() != nullptr &&
+        resolve_hitbox_config(target) != nullptr && target.get<SystemHealth>() != nullptr &&
         target.get<PlatformDamageState>() != nullptr;
 
     const Transform impact_transform = local_body_point_to_world_transform(
@@ -355,10 +353,10 @@ bool SimulationKernel::debug_apply_local_proximity_hit(uint64_t attacker_id, uin
     synthetic.max_flight_time_s = 30.0;
     synthetic.nav_gain = 3.0;
     synthetic.active = true;
-    synthetic.warhead_profile =
-        make_synthetic_warhead_profile(damage, fuse_distance, "debug_synthetic_warhead");
-    synthetic.fuze_profile =
-        make_synthetic_fuze_profile(fuse_distance, "debug_synthetic_fuze_distance");
+    synthetic.set_warhead_profile_override(
+        make_synthetic_warhead_profile(damage, fuse_distance, "debug_synthetic_warhead"));
+    synthetic.set_fuze_profile_override(
+        make_synthetic_fuze_profile(fuse_distance, "debug_synthetic_fuze_distance"));
     synthetic.rng_state = make_debug_synthetic_missile_seed(
         ecs, rng, attacker, target, seed_sim_time, local_forward_m, local_right_m, local_up_m);
     synthetic.proximity_min_dist_m = 0.0;
@@ -503,9 +501,9 @@ bool SimulationKernel::debug_apply_profiled_local_proximity_hit_with_velocity_an
     synthetic.max_flight_time_s = 30.0;
     synthetic.nav_gain = 3.0;
     synthetic.active = true;
-    synthetic.warhead_profile = resolved_profile;
-    synthetic.fuze_profile =
-        make_synthetic_fuze_profile(fuse_distance, "debug_profiled_fuze_distance");
+    synthetic.set_warhead_profile_override(resolved_profile);
+    synthetic.set_fuze_profile_override(
+        make_synthetic_fuze_profile(fuse_distance, "debug_profiled_fuze_distance"));
     synthetic.rng_state = make_debug_synthetic_missile_seed(
         ecs, rng, attacker, target, seed_sim_time, local_forward_m, local_right_m, local_up_m);
     synthetic.proximity_min_dist_m = 0.0;

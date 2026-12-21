@@ -77,6 +77,13 @@ struct Detection {
     int sensor_type;            // Originating sensor type
     bool local_sensor_hit;      // True when produced by local sensor model
     double timestamp;           // Simulation time
+    // Explicit opt-in identification evidence carried by an observation (#387).
+    // Ordinary detections leave these false/Unknown and must never be promoted
+    // to positive identification solely by repeated observation.
+    bool iff_response_received = false;
+    bool iff_friendly_confirmed = false;
+    bool nctr_evidence_present = false;
+    int nctr_suggested_class = 0; // TrackClass code (0=Unknown, 1=Friendly, 2=Hostile, 3=Neutral)
 };
 
 struct ContactList {

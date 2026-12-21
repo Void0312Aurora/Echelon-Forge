@@ -1115,8 +1115,29 @@ flecs::entity SimulationKernelWeaponReleaseService::fire_missile(uint64_t attack
     missile.guidance_induced_drag_k_mach_values = resolved_tuning.induced_drag_k_mach_values;
     missile.use_kalman_seeker = resolved_tuning.use_kalman_seeker;
     missile.active = true;
-    missile.warhead_profile = missile_warhead_profile;
-    missile.fuze_profile = missile_fuze_profile;
+    const std::string catalog_weapon_name =
+        (!use_naval_vls && resolved_launch_definition.has_value() &&
+         resolved_launch_definition->weapon_definition != nullptr)
+            ? resolved_launch_definition->weapon_definition->name
+            : std::string{};
+    if (!catalog_weapon_name.empty()) {
+        const auto catalog_warhead =
+            unit_factory_.resolve_catalog_warhead_profile(catalog_weapon_name);
+        if (catalog_warhead && warhead_profiles_equal(*catalog_warhead, missile_warhead_profile)) {
+            missile.bind_catalog_warhead_profile(catalog_weapon_name, catalog_warhead);
+        } else {
+            missile.set_warhead_profile_override(missile_warhead_profile);
+        }
+        const auto catalog_fuze = unit_factory_.resolve_catalog_fuze_profile(catalog_weapon_name);
+        if (catalog_fuze && fuze_profiles_equal(*catalog_fuze, missile_fuze_profile)) {
+            missile.bind_catalog_fuze_profile(catalog_weapon_name, catalog_fuze);
+        } else {
+            missile.set_fuze_profile_override(missile_fuze_profile);
+        }
+    } else {
+        missile.set_warhead_profile_override(missile_warhead_profile);
+        missile.set_fuze_profile_override(missile_fuze_profile);
+    }
     missile.rng_state = missile_seed;
     missile.proximity_min_dist_m = std::numeric_limits<double>::infinity();
     missile.proximity_min_time_s = std::numeric_limits<double>::quiet_NaN();
