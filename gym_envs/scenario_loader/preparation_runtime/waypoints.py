@@ -42,7 +42,7 @@ def parse_waypoints(loader) -> None:
             return default
         try:
             return float(x)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return default
 
     default_alt = _f(mc.get("target_altitude", 0.0), 0.0) or 0.0

@@ -19,11 +19,13 @@
 
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <functional>
-#include <stdexcept>
 #include <limits>
-#include <type_traits>
+#include <mutex>
+#include <stdexcept>
 #include <tuple>
+#include <type_traits>
 
 static_assert(!std::is_polymorphic_v<WorldBatchRuntime>,
               "WorldBatchRuntime compatibility ABI must remain non-polymorphic");
@@ -1284,6 +1286,235 @@ TEST_SUITE("world_batch_runtime") {
         const auto legacy_ev = legacy_full_dev.export_composition_evidence();
         CHECK_FALSE(legacy_ev.available);
         CHECK(legacy_ev.error_code == "composition_evidence.uncertified_development_composition");
+    }
+
+    TEST_CASE("per-world fault isolation allows healthy sibling stepping and single-world reset") {
+        WorldBatchRuntime runtime(2);
+        runtime.reset_batch({11, 22});
+        REQUIRE(runtime.batch_healthy());
+        REQUIRE(runtime.world_healthy(0));
+        REQUIRE(runtime.world_healthy(1));
+
+        WorldSpawnRequest req0{};
+        req0.world_index = 0;
+        req0.side = Side::Blue;
+        req0.type_name = "Aircraft";
+        req0.z = 1000.0;
+        req0.vx = 200.0;
+        const auto id0 = runtime.spawn_unit_from_world_spawn_request(req0);
+        REQUIRE(id0 != 0);
+
+        WorldSpawnRequest req1 = req0;
+        req1.world_index = 1;
+        const auto id1 = runtime.spawn_unit_from_world_spawn_request(req1);
+        REQUIRE(id1 != 0);
+
+        // Inject a deterministic failure scoped to world 0.
+        WorldBatchRuntimeTestAccess::set_mutation_hook(
+            runtime, []() { throw std::runtime_error("injected_world0_fault"); });
+        WorldEntityKinematics kin{};
+        kin.z = 1200.0;
+        kin.vx = 200.0;
+        CHECK_THROWS_AS(runtime.try_set_entity_kinematics({0, id0}, kin), std::runtime_error);
+        WorldBatchRuntimeTestAccess::set_mutation_hook(runtime, {});
+
+        // World 0 is failed-closed, while sibling world 1 remains healthy and can step in
+        // isolation.
+        CHECK_FALSE(runtime.world_healthy(0));
+        CHECK(runtime.world_failure_reason(0).find("injected_world0_fault") != std::string::npos);
+        CHECK(runtime.world_healthy(1));
+        CHECK(runtime.world_failure_reason(1).empty());
+        CHECK_FALSE(runtime.batch_healthy());
+
+        auto world_time = [&](size_t idx) {
+            auto lease = runtime.world_raw_quarantine(idx).acquire_world_lease();
+            return static_cast<double>(ecs_get_world_info(lease.world().c_ptr())->world_time_total);
+        };
+
+        CHECK_THROWS_AS(runtime.step_world_isolated(0), std::logic_error);
+        const double w1_t_before = world_time(1);
+        CHECK_NOTHROW(runtime.step_world_isolated(1));
+        CHECK(world_time(1) > w1_t_before);
+
+        // Resetting only world 0 restores world 0 and batch health without resetting world 1.
+        const double w1_t_after_step = world_time(1);
+        CHECK_NOTHROW(runtime.reset_world(0, 101));
+        CHECK(runtime.world_healthy(0));
+        CHECK(runtime.world_failure_reason(0).empty());
+        CHECK(runtime.world_healthy(1));
+        CHECK(runtime.batch_healthy());
+        CHECK(world_time(1) == doctest::Approx(w1_t_after_step));
+    }
+
+    TEST_CASE("concurrent multi-worker world failures record both faults deterministically without "
+              "data races") {
+        // Repeat multiple rounds with a 2-worker rendezvous barrier to exercise
+        // simultaneous worker exception capture across distinct OS threads.
+        for (int round = 0; round < 6; ++round) {
+            WorldBatchRuntime runtime(3);
+            runtime.set_worker_threads(3);
+            runtime.reset_batch({11, 22, 33});
+
+            auto world_time = [&](size_t idx) {
+                auto lease = runtime.world_raw_quarantine(idx).acquire_world_lease();
+                return static_cast<double>(
+                    ecs_get_world_info(lease.world().c_ptr())->world_time_total);
+            };
+
+            // Worlds 0 and 1 execute on the two spawned worker threads while
+            // world 2 executes on the caller thread and stays healthy.
+            runtime.world_raw_quarantine(0).begin_exact_stage_trace_frame();
+            runtime.world_raw_quarantine(1).begin_exact_stage_trace_frame();
+
+            std::mutex barrier_mutex;
+            std::condition_variable barrier_cv;
+            int arrived = 0;
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(
+                runtime, [&](std::function<void()> task) -> std::jthread {
+                    return std::jthread([&, task = std::move(task)] {
+                        {
+                            std::unique_lock<std::mutex> lock(barrier_mutex);
+                            ++arrived;
+                            if (arrived >= 2) {
+                                barrier_cv.notify_all();
+                            } else {
+                                barrier_cv.wait(lock, [&] { return arrived >= 2; });
+                            }
+                        }
+                        task();
+                    });
+                });
+
+            if (round % 2 == 0) {
+                CHECK_THROWS_AS(runtime.step_batch(), std::logic_error);
+            } else {
+                // Non-ascending order must still select world 0 deterministically.
+                CHECK_THROWS_AS(runtime.step_worlds({2, 1, 0}), std::logic_error);
+            }
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(runtime, {});
+
+            CHECK(arrived == 2);
+            CHECK_FALSE(runtime.batch_healthy());
+            CHECK_FALSE(runtime.batch_requires_host_recreate());
+
+            // Both failing workers must have independent failure records, while
+            // sibling world 2 remains healthy and advanced.
+            CHECK_FALSE(runtime.world_healthy(0));
+            CHECK_FALSE(runtime.world_healthy(1));
+            CHECK(runtime.world_healthy(2));
+            CHECK(runtime.world_failure_reason(0).find("exact-stage trace frame") !=
+                  std::string::npos);
+            CHECK(runtime.world_failure_reason(1).find("exact-stage trace frame") !=
+                  std::string::npos);
+            CHECK(runtime.world_failure_reason(2).empty());
+            CHECK(runtime.batch_failure_reason() == runtime.world_failure_reason(0));
+            CHECK(world_time(2) > 0.0);
+
+            // Maintained batch entry points remain fail-closed; healthy sibling
+            // world 2 can still advance explicitly via step_world_isolated().
+            CHECK_THROWS_AS(runtime.step_batch(), std::logic_error);
+            const double w2_before_iso = world_time(2);
+            CHECK_NOTHROW(runtime.step_world_isolated(2));
+            CHECK(world_time(2) > w2_before_iso);
+
+            runtime.world_raw_quarantine(0).end_exact_stage_trace_frame();
+            runtime.world_raw_quarantine(1).end_exact_stage_trace_frame();
+
+            // Resetting only world 0 promotes world 1's failure as batch_failure_.
+            CHECK_NOTHROW(runtime.reset_world(0, 101));
+            CHECK(runtime.world_healthy(0));
+            CHECK_FALSE(runtime.world_healthy(1));
+            CHECK_FALSE(runtime.batch_healthy());
+            CHECK(runtime.batch_failure_reason() == runtime.world_failure_reason(1));
+
+            // Resetting world 1 restores full batch health without resetting world 2.
+            const double w2_after_iso = world_time(2);
+            CHECK_NOTHROW(runtime.reset_world(1, 102));
+            CHECK(runtime.world_healthy(1));
+            CHECK(runtime.batch_healthy());
+            CHECK(runtime.batch_failure_reason().empty());
+            CHECK(world_time(2) == doctest::Approx(w2_after_iso));
+        }
+
+        // Preserve unfinished-native-pipeline host-recreation fence under concurrent failure.
+        {
+            WorldBatchRuntime runtime(3);
+            runtime.set_worker_threads(3);
+            runtime.reset_batch({41, 42, 43});
+
+            struct PairedDeferScope {
+                SimulationKernel &kernel;
+                explicit PairedDeferScope(SimulationKernel &value) : kernel(value) {
+                    auto lease = kernel.acquire_world_lease();
+                    lease.world().defer_begin();
+                }
+                ~PairedDeferScope() {
+                    auto lease = kernel.acquire_world_lease();
+                    lease.world().defer_end();
+                }
+            } deferred(runtime.world_raw_quarantine(1));
+
+            runtime.world_raw_quarantine(0).begin_exact_stage_trace_frame();
+            CHECK_THROWS_AS(runtime.step_batch(), std::logic_error);
+            runtime.world_raw_quarantine(0).end_exact_stage_trace_frame();
+
+            CHECK_FALSE(runtime.batch_healthy());
+            CHECK(runtime.batch_requires_host_recreate());
+            CHECK_FALSE(runtime.world_healthy(0));
+            CHECK_FALSE(runtime.world_healthy(1));
+            CHECK(runtime.world_healthy(2));
+            auto world_time = [&](size_t idx) {
+                auto lease = runtime.world_raw_quarantine(idx).acquire_world_lease();
+                return static_cast<double>(
+                    ecs_get_world_info(lease.world().c_ptr())->world_time_total);
+            };
+            const double w2_t_before = world_time(2);
+            // Terminal host failure must reject ALL sibling operations (not only world 1).
+            CHECK_THROWS_AS(runtime.step_world_isolated(2), std::logic_error);
+            CHECK(world_time(2) == doctest::Approx(w2_t_before));
+            CHECK_THROWS_AS(runtime.reset_world(2, 202), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(0, 200), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(1, 201), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_batch({201, 202, 203}), std::logic_error);
+        }
+
+        // Unlocalized global batch failure (unknown per-world health) must block isolated
+        // sibling stepping and single-world reset until a full reset_batch() restores the batch.
+        {
+            WorldBatchRuntime runtime(2);
+            runtime.set_worker_threads(2);
+            runtime.reset_batch({51, 52});
+            REQUIRE(runtime.batch_healthy());
+            REQUIRE(runtime.world_healthy(0));
+            REQUIRE(runtime.world_healthy(1));
+
+            // Inject a worker-dispatch failure in step_batch() so global_batch_failure_ is set
+            // while individual world_healthy_ slots were not individually faulted.
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(
+                runtime, [](std::function<void()>) -> std::jthread {
+                    throw std::runtime_error("injected_global_dispatch_fault");
+                });
+            CHECK_THROWS_AS(runtime.step_batch(), std::runtime_error);
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(runtime, {});
+
+            CHECK_FALSE(runtime.batch_healthy());
+            CHECK_FALSE(runtime.batch_requires_host_recreate());
+            CHECK(runtime.batch_failure_reason().find("injected_global_dispatch_fault") !=
+                  std::string::npos);
+            CHECK_FALSE(runtime.world_healthy(0));
+            CHECK_FALSE(runtime.world_healthy(1));
+            CHECK_THROWS_AS(runtime.step_world_isolated(0), std::logic_error);
+            CHECK_THROWS_AS(runtime.step_world_isolated(1), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(0, 61), std::logic_error);
+            CHECK_THROWS_AS(runtime.reset_world(1, 62), std::logic_error);
+
+            // Full reset_batch() clears the global failure and restores healthy stepping.
+            CHECK_NOTHROW(runtime.reset_batch({61, 62}));
+            CHECK(runtime.batch_healthy());
+            CHECK(runtime.world_healthy(0));
+            CHECK(runtime.world_healthy(1));
+            CHECK_NOTHROW(runtime.step_world_isolated(1));
+        }
     }
 
 } // TEST_SUITE("world_batch_runtime")

@@ -43,7 +43,7 @@ def _is_naval_profile(loader: Any) -> bool:
 def _cfg_float(cfg: dict[str, Any], name: str, default: float) -> float:
     try:
         return float(cfg.get(name, default))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return float(default)
 
 
@@ -102,7 +102,7 @@ def _entity_position(sim: Any, entity_id: int) -> tuple[float, float] | None:
         return None
     try:
         pos = observation_view.support_unit_position(sim, int(entity_id))
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
     if pos is None or len(pos) < 2:
         return None
@@ -126,7 +126,7 @@ def _support_entity_ids(loader: Any) -> list[int]:
             reference_id = int(getattr(member, "reference_entity_id", 0) or 0)
             if reference_id == agent_id or not bool(getattr(member, "is_agent", True)):
                 out.append(entity_id)
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             continue
     return out
 
@@ -137,7 +137,7 @@ def _support_has_target_track(sim: Any, support_ids: list[int], target_id: int) 
     for entity_id in support_ids:
         try:
             obs = observation_view.support_agent_observation(sim, int(entity_id))
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             continue
         if _target_track(obs, target_id) is not None:
             return True
@@ -150,7 +150,7 @@ def _support_has_shared_target_track(sim: Any, support_ids: list[int], target_id
     for entity_id in support_ids:
         try:
             obs = observation_view.support_agent_observation(sim, int(entity_id))
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             continue
         track = _target_track(obs, target_id)
         if track is None:
@@ -158,7 +158,7 @@ def _support_has_shared_target_track(sim: Any, support_ids: list[int], target_id
         try:
             if int(getattr(track, "source", 0)) == 3:
                 return True
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             continue
     return False
 
@@ -171,13 +171,13 @@ def _support_received_target_report(sim: Any, support_ids: list[int], target_id:
     for entity_id in support_ids:
         try:
             messages = list(observation_view.support_unit_messages(sim, int(entity_id)))
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             continue
         for msg in messages:
             try:
                 if int(getattr(msg, "entity_ref", 0)) == int(target_id):
                     return True
-            except Exception:
+            except (AttributeError, TypeError, ValueError, OverflowError):
                 continue
     return False
 
@@ -232,7 +232,7 @@ def _station_reward_terms(loader: Any, sim: Any, truth: Any, cfg: dict[str, Any]
     if recovery_weight > 0.0 and last_station_error is not None:
         try:
             progress_m = max(0.0, float(last_station_error) - float(station_error_m))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             progress_m = 0.0
         progress_norm_m = max(1.0, _cfg_float(cfg, "naval_station_recovery_progress_norm_m", 100.0))
         progress_clip = max(0.0, _cfg_float(cfg, "naval_station_recovery_progress_clip", 1.0))

@@ -46,7 +46,7 @@ def _remove_reward_terms(reward: float, breakdown: dict | None, term_names: set[
             continue
         try:
             adjusted_reward -= float(next_rb.pop(term_name))
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             next_rb.pop(term_name, None)
     return adjusted_reward, next_rb
 
@@ -157,7 +157,7 @@ def _compute_compiled_reward_breakdown(
             bool(had_post_waypoint_transition_before),
             float(phase_transition_bonus),
         )
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
     return safe_json_dict_loads(str(reward_breakdown_json))
 
@@ -658,7 +658,7 @@ def compute_full_step(loader, obs, sim, steps, max_steps, *, truth=None, inst_st
     if inst_obj is None:
         try:
             inst_obj = sim.get_instrument_state(loader.agent_id)
-        except Exception:
+        except (AttributeError, RuntimeError):
             inst_obj = None
 
     step_eval = _resolve_step_evaluation(loader, inst, inst_obj, truth, steps, max_steps, step_evaluation)

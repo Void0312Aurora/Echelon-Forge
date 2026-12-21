@@ -45,10 +45,11 @@ def randomize_mission(loader):
     wp_templates = rand_cfg.get("waypoint_templates", None)
     if route_generated or not isinstance(wp_templates, list) or not wp_templates:
         return
-    try:
-        idx = int(loader.rng.randint(0, len(wp_templates)))
-    except Exception:
+    rng = getattr(loader, "rng", None)
+    if rng is None or not hasattr(rng, "randint"):
         idx = 0
+    else:
+        idx = int(rng.randint(0, len(wp_templates)))
     chosen = wp_templates[idx]
     if not isinstance(chosen, list) or not chosen:
         return

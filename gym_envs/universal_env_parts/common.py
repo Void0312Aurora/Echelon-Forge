@@ -29,7 +29,7 @@ def configure_sim_log_level() -> None:
     level = str(os.environ.get("CMO_SIM_LOG_LEVEL", "warn")).strip().lower() or "warn"
     try:
         ef_py.set_log_level(level)
-    except Exception:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         pass
 
 

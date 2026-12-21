@@ -48,14 +48,14 @@ def _combat_target_snapshot(loader, truth):
     if sim is not None and hasattr(sim, "is_unit_active"):
         try:
             target_active = bool(observation_view.unit_active(sim, int(target_id)))
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             target_active = False
     if sim is not None and hasattr(sim, "get_unit_health"):
         try:
             health = observation_view.unit_health(sim, int(target_id))
             if isinstance(health, list) and health:
                 target_health = float(health[0])
-        except Exception:
+        except (AttributeError, IndexError, RuntimeError, TypeError, ValueError):
             target_health = 0.0
     for track in observation_view.contacts(truth) or []:
         try:
@@ -63,7 +63,7 @@ def _combat_target_snapshot(loader, truth):
                 continue
             target_range_m = float(getattr(track, "range", 0.0))
             break
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             continue
 
     combat_target_state = combat_entity_terminal_state(loader, sim, int(target_id))
@@ -177,12 +177,12 @@ def compile_conditional_objectives(loader):
                 else:
                     try:
                         compiled_cond.target_value = float(tgt)
-                    except Exception:
+                    except (TypeError, ValueError, OverflowError):
                         compiled_cond.target_value = 0.0
             else:
                 try:
                     compiled_cond.target_value = float(tgt)
-                except Exception:
+                except (TypeError, ValueError, OverflowError):
                     compiled_cond.target_value = 0.0
             conds.append(compiled_cond)
         spec.conditions = conds
@@ -196,7 +196,7 @@ def build_objective_shaping_config(cfg: dict, *, required: bool = False):
         return None
     try:
         shaping = ef_py.ObjectiveShapingConfig()
-    except Exception as exc:
+    except Exception as exc:  # Boundary rationale (#430): non-swallowing diagnostic wrapper; re-raises binding context
         raise _objective_shaping_binding_error(exc) from exc
     shaping.runway_cross_penalty_weight = float(cfg.get("success_runway_cross_penalty_weight", 0.0))
     shaping.runway_cross_deadband_m = float(cfg.get("success_runway_cross_deadband_m", 0.0))

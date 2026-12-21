@@ -87,7 +87,7 @@ def align_task_only_mission_shell_with_task_order(loader) -> None:
         return
     try:
         command_code = int(loader.mission_cmd.get("command_code", 0))
-    except Exception:
+    except (AttributeError, TypeError, ValueError, OverflowError):
         command_code = 0
     if command_code not in (0, 1, 2):
         return
@@ -99,14 +99,14 @@ def align_task_only_mission_shell_with_task_order(loader) -> None:
             loader.mission_cmd["target_altitude"] = float(
                 task_cfg.get("target_altitude_m", loader.mission_cmd.get("target_altitude", 0.0))
             )
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             pass
     if "target_speed_mps" in task_cfg:
         try:
             loader.mission_cmd["target_speed"] = float(
                 task_cfg.get("target_speed_mps", loader.mission_cmd.get("target_speed", 0.0))
             )
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             pass
 
 
@@ -330,7 +330,7 @@ def finalize_loaded_world(
             loader.mission_cmd["target_heading"] = float(loader.mission_cmd.get("target_heading", 0.0)) + float(
                 loader.world_yaw_deg
             )
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             pass
         loader.mission_cmd["target_heading"] = float(loader.mission_cmd.get("target_heading", 0.0)) % 360.0
 
@@ -344,7 +344,7 @@ def finalize_loaded_world(
         loader.prev_alt = truth.z
         try:
             loader._air_combat_reward_prev_missiles = int(getattr(truth, "missiles_remaining", -1))
-        except Exception:
+        except (AttributeError, TypeError, ValueError, OverflowError):
             loader._air_combat_reward_prev_missiles = None
         loader._air_combat_c2_roe_initial_missiles = loader._air_combat_reward_prev_missiles
         loader._waypoint_leg_origin_x = float(getattr(truth, "x", 0.0))
@@ -352,7 +352,7 @@ def finalize_loaded_world(
         try:
             inst0 = initial_inst if initial_inst is not None else get_policy_instrument_state(loader)
             loader.prev_speed = float(inst0.ias)
-        except Exception:
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             loader.prev_speed = truth.speed
     if loader._compiled_runtime_metadata is not None:
         loader.ils_beacons = rotate_ils_beacon_templates(

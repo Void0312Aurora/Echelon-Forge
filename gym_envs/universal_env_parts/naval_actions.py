@@ -148,7 +148,7 @@ def reset_naval_station_action_state(loader: Any) -> None:
     ):
         try:
             delattr(loader, attr_name)
-        except Exception:
+        except (AttributeError, TypeError):
             pass
 
 
