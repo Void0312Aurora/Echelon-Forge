@@ -21,7 +21,7 @@ evidence remain where their owners and real consumers need them.
 | Architecture | [System topology and live gates](architecture/overview.md) |
 | Specifications | [Release and dependencies](specifications/engineering/release_and_dependency_policy.md) ([中文](specifications/engineering/release_and_dependency_policy.zh.md)), [worktree and path policy](specifications/engineering/worktree_and_path_policy.md) ([中文](specifications/engineering/worktree_and_path_policy.zh.md)), [binding registration order](specifications/python/binding_registration_order.md) ([中文](specifications/python/binding_registration_order.zh.md); proposed) |
 | Decisions | [Policy observation/action admission (#238)](decisions/policy_observation_action_contract_adr.md) ([中文](decisions/policy_observation_action_contract_adr.zh.md); accepted) |
-| Reference | [Code navigation by developer task](reference/architecture/code_navigation.md) ([中文](reference/architecture/code_navigation.zh.md)), [composition migration status and TODO](reference/architecture/composition_migration.md) ([中文](reference/architecture/composition_migration.zh.md)) |
+| Reference | [Code navigation by developer task](reference/architecture/code_navigation.md) ([中文](reference/architecture/code_navigation.zh.md)), [composition implementation reference](reference/architecture/composition_migration.md) ([中文](reference/architecture/composition_migration.zh.md)) |
 | Guides | [Testing and CI](guides/engineering/testing_and_ci.md), [worktree setup and repair](guides/engineering/worktree_setup_and_repair.md) ([中文](guides/engineering/worktree_setup_and_repair.zh.md)) |
 
 Types come first and topics second. Add tutorials or explanations only for an

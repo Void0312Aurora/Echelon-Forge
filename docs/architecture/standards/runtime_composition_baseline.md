@@ -161,8 +161,9 @@ Node authority oracle remains test-only, and native Authority qualification
 cannot replace production admission. Serialized historical host tokens and
 fixture values remain unchanged where required by existing contracts.
 
-These implementation locations do not by themselves establish K4 acceptance or
-new production admission; see the open [migration TODO](../../reference/architecture/composition_migration.md).
+These implementation locations do not by themselves grant new production
+admission. The [implementation reference](../../reference/architecture/composition_migration.md)
+links the accepted migration disposition in #558 separately from the current owner contracts.
 
 The aggregate host-parity and migration-closure generators retired in #356.
 Their former Windows measurements, budget, semantic reference, and sealed closure

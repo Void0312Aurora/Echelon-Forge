@@ -19,7 +19,7 @@
 | Architecture | [系统拓扑与现行门禁](architecture/overview.md) |
 | Specifications | [发布与依赖](specifications/engineering/release_and_dependency_policy.zh.md)（[English](specifications/engineering/release_and_dependency_policy.md)）、[worktree 与路径策略](specifications/engineering/worktree_and_path_policy.zh.md)（[English](specifications/engineering/worktree_and_path_policy.md)）、[binding 注册顺序](specifications/python/binding_registration_order.zh.md)（[English](specifications/python/binding_registration_order.md)；proposed） |
 | Decisions | [Policy 观测/动作接纳（#238）](decisions/policy_observation_action_contract_adr.zh.md)（[English](decisions/policy_observation_action_contract_adr.md)；accepted） |
-| Reference | [按开发任务定位代码](reference/architecture/code_navigation.zh.md)（[English](reference/architecture/code_navigation.md)）、[组合迁移状态与 TODO](reference/architecture/composition_migration.zh.md)（[English](reference/architecture/composition_migration.md)） |
+| Reference | [按开发任务定位代码](reference/architecture/code_navigation.zh.md)（[English](reference/architecture/code_navigation.md)）、[组合实现参考](reference/architecture/composition_migration.zh.md)（[English](reference/architecture/composition_migration.md)） |
 | Guides | [测试与 CI](guides/engineering/testing_and_ci.md)、[worktree 创建与修复](guides/engineering/worktree_setup_and_repair.zh.md)（[English](guides/engineering/worktree_setup_and_repair.md)） |
 
 第一层是类型，第二层是主题。仅为独立读者任务新增 tutorial/explanation；不创建空分类、

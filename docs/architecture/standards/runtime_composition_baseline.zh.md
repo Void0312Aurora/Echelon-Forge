@@ -132,7 +132,8 @@ held 残余不得削弱默认 producer/native 路径，也不会因未来使用�
 独立 Node authority oracle 仅留测试域，native Authority qualification 不代替生产 admission。
 按照既有合同要求保留历史序列化 host token 与 fixture 值。
 
-上述实装入口本身不等于 K4 验收，也不授予新生产准入，参见开放的[迁移 TODO](../../reference/architecture/composition_migration.zh.md)。
+上述实装入口本身不授予新生产准入。[实现参考](../../reference/architecture/composition_migration.zh.md)
+分别关联 #558 的已接受迁移裁决及现行 owner 合同。
 
 聚合 host-parity 与 migration-closure 生成器已在 #356 退休。原 Windows 测量、预算、
 语义参考及封存 closure 按原字节保存在 Git 历史提交

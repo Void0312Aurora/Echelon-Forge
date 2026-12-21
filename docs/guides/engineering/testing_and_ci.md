@@ -367,13 +367,20 @@ cmo_python -m ruff check .
 ### Windows Qualification (PowerShell)
 
 Use an installed Visual Studio / Build Tools with Desktop development with C++,
-an x64 Windows SDK, CMake, and an x64 MSVC Developer PowerShell. Let CMake discover
+an x64 Windows SDK, CMake, Python 3.12, Node.js 22 (for the independent Authority
+oracle), and an x64 MSVC Developer PowerShell. Let CMake discover
 the installed Visual Studio generator rather than requiring a particular major
 version. This is the multi-config Visual Studio path, not Ninja: build and CTest
 both select `Release`.
+Run from the repository root in a fresh shell without inherited `PYTHONPATH`.
 Use a fresh build directory when verifying the target closure, so old executable
-files cannot conceal an omitted target. The target list and separate fault gate
-below follow the `windows-native-qualification` job in `.github/workflows/ci-smoke.yml`.
+files cannot conceal an omitted target. The build and test selections below
+follow the `windows-native-qualification` job in `.github/workflows/ci-smoke.yml`;
+check each command's exit status before proceeding. They reproduce the local
+native checks, not the hosted job's artifact publication or the parallel wheel
+qualification. For the full hosted qualification, dispatch that workflow with
+`scope=windows-qualification` and require both Windows jobs and their aggregate
+to pass.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -398,6 +405,10 @@ node --test tests/composition/authority_oracle.test.mjs
 ctest --test-dir build-windows-qualification -C Release -L qualification --show-only=json-v1
 ctest --test-dir build-windows-qualification -C Release -L qualification --output-on-failure --no-tests=error
 
+# Current and historical Authority contracts carry the fast label, not qualification.
+ctest --test-dir build-windows-qualification -C Release `
+  -R '^runtime_authority_contract(_production)?$' --output-on-failure --no-tests=error
+
 # Actual stdlib producer → native conformance (not inferred from fixtures).
 $env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path
 & $python -m pytest -q --confcutdir=tests/architecture `
@@ -408,6 +419,7 @@ $env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path
 $env:PYTHONPATH = Join-Path $env:CMO_BUILD_DIR 'Release'
 & $python -m pytest -q --confcutdir=tests/architecture `
   tests/architecture/composition/test_native_failure_qualification.py
+Remove-Item Env:PYTHONPATH
 
 # True cold import, combined registry consumers, and unsupported reinitialization.
 New-Item -ItemType Directory -Force verification-results | Out-Null
@@ -416,6 +428,11 @@ New-Item -ItemType Directory -Force verification-results | Out-Null
 & $python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics
 & $python -I -B tests/runtime/bindings/binding_lifecycle_probe.py --repo-build --module ef_py_diagnostics --removal-only
 & $python -m pytest -q tests/experiment/test_native_pilot.py tests/experiment/test_runtime_candidate.py tests/experiment/test_external_candidate_capability.py
+
+# Maintained authoring qualification is a separate required native selection.
+& $python tools/runners/run_pytest_suite.py `
+  --suite tests/smoke/ci_authoring_qualification_suite.json `
+  --pytest-args -ra -m 'not static_check' --junitxml=verification-results/authoring-qualification.xml
 ```
 
 `EF_FETCHCONTENT_REVALIDATE_PINS=OFF` requires CMake 3.27 or newer; CI uses it to
