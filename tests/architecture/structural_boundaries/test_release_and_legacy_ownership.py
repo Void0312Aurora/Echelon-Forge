@@ -45,7 +45,7 @@ def _assert_kernel_smart_pointer_inventory(source: str) -> None:
     # exact token type; no smart-pointer member is skipped or exempted by name.
     assert _kernel_smart_pointer_members(source) == [
         ("unique_ptr", "runtime::providers::DefaultSimulationComposition", "composition_"),
-        ("shared_ptr", "constvoid", "native_snapshot_incarnation_"),
+        ("shared_ptr", "conststd::uint64_t", "native_snapshot_incarnation_"),
     ]
 
 
