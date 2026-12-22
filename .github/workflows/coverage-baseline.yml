@@ -20,15 +20,42 @@ on:
 
 # Instrumented coverage builds are intentionally limited to main, the nightly
 # schedule, and manual dispatch. The PR event keeps a skipped check for legacy
-# branch-protection compatibility without compiling coverage for every PR.
+# branch-protection compatibility. An ordinary main push that positively selects
+# audited prose-only work omits coverage; scheduled and manual runs stay full.
 concurrency:
-  group: coverage-baseline-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: coverage-baseline-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  impact:
+    name: coverage / impact decision
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.select.outputs.coverage_required }}
+    steps:
+      - name: Checkout the exact integrated candidate
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Select coverage using the same integrated-candidate decision
+        id: select
+        run: python -B -m tools.runners.ci_impact coverage-plan
+
   coverage-baseline:
     name: nightly / coverage baseline
-    if: github.event_name != 'pull_request'
+    needs: [impact]
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.required != 'false'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

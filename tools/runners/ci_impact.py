@@ -1,7 +1,7 @@
 """Conservative smoke orchestration for an exact GitHub workflow candidate.
 
 Only a small, owner-reviewed, human-facing documentation footprint is eligible
-for reduced PR validation. This is not a source/test dependency catalogue.
+for reduced PR and integrated-main validation. This is not a source/test dependency catalogue.
 """
 
 from __future__ import annotations
@@ -86,7 +86,19 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
                 or pr["base"]["repo"]["full_name"].casefold() != repository.casefold()):
             raise CandidateError("invalid PR repository identity")
         identity.update(base=base, head=head, base_ref=base_ref, number=number, repository=repository)
-    elif event_name not in {"push", "workflow_dispatch"}:
+    elif event_name == "push":
+        # Compare the actual net integrated tree, not a PR result or the event's
+        # bounded commit/file lists. An absent comparison permits only full work.
+        before, after, ref = event.get("before"), event.get("after"), event.get("ref")
+        valid_before = isinstance(before, str) and re.fullmatch(r"[0-9a-f]{40}", before) and before != "0" * 40
+        if isinstance(after, str) and re.fullmatch(r"[0-9a-f]{40}", after) and after != commit:
+            raise CandidateError("push after SHA differs from tested commit")
+        normal_push = (after == commit and ref in {"refs/heads/main", "refs/heads/master"}
+                       and all(event.get(flag) is False for flag in ("forced", "created", "deleted"))) if isinstance(ref, str) else False
+        identity.update(base=before if valid_before else None,
+                        ref=ref if isinstance(ref, str) and ref in {"refs/heads/main", "refs/heads/master"} else None,
+                        normal_push=normal_push)
+    elif event_name not in {"schedule", "workflow_dispatch"}:
         raise CandidateError(f"unsupported event: {event_name!r}")
     return identity
 
@@ -162,16 +174,13 @@ def changed_entries(repo: Path, before: str, after: str) -> list[tuple[str, ...]
     return entries
 
 
-def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
-    """A positive narrow proof over both proposed and integrated changes."""
-    try:
-        bases = git(repo, "merge-base", "--all", identity["base"], identity["head"]).decode().splitlines()
-        if len(bases) != 1:
-            return [], "no unique PR comparison base"
-        proposed = changed_entries(repo, bases[0], identity["head"])
-        integrated = changed_entries(repo, identity["base"], identity["commit"])
-        paths = set()
-        for old_mode, new_mode, old_blob, new_blob, status, path in proposed + integrated:
+def audited_prose_paths(repo: Path, *comparisons: list[tuple[str, ...]]) -> tuple[list[str], str]:
+    """Require positive, nonempty, audited in-place text edits in each comparison."""
+    if not comparisons or any(not entries for entries in comparisons):
+        return [], "empty change comparison"
+    paths = set()
+    for entries in comparisons:
+        for old_mode, new_mode, old_blob, new_blob, status, path in entries:
             if (old_mode, new_mode, status) != ("100644", "100644", "M"):
                 return [], "change is not an in-place regular-file edit"
             if path not in PROSE_PATHS:
@@ -181,9 +190,29 @@ def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
             if any("\0" in blob.decode("utf-8") for blob in (old, new)):
                 return [], "non-text input in documentation footprint"
             paths.add(path)
-        if not integrated or not proposed:
-            return [], "empty proposed or integrated comparison"
-        return sorted(paths), "only audited in-place human-facing documentation edits"
+    return sorted(paths), "only audited in-place human-facing documentation edits"
+
+
+def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
+    """Positive narrow proof from the exact candidate's real Git comparisons."""
+    try:
+        if identity["event"] == "push":
+            base, commit = identity.get("base"), identity["commit"]
+            if not identity["normal_push"] or not base:
+                return [], "push is not a positively identified ordinary main update"
+            if git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
+                return [], "push comparison requires complete history"
+            # A valid non-forced update must descend from the exact prior commit.
+            if git(repo, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip() != base:
+                return [], "push base is not an exact commit"
+            git(repo, "merge-base", "--is-ancestor", base, commit)
+            return audited_prose_paths(repo, changed_entries(repo, base, commit))
+        bases = git(repo, "merge-base", "--all", identity["base"], identity["head"]).decode().splitlines()
+        if len(bases) != 1:
+            return [], "no unique PR comparison base"
+        proposed = changed_entries(repo, bases[0], identity["head"])
+        integrated = changed_entries(repo, identity["base"], identity["commit"])
+        return audited_prose_paths(repo, proposed, integrated)
     except (subprocess.CalledProcessError, UnicodeError, CandidateError):
         return [], "comparison unavailable or ambiguous; retain full smoke"
 
@@ -192,8 +221,8 @@ def make_plan(repo: Path, event_name: str, event: dict, expected_sha: str) -> di
     identity = candidate_identity(repo, event_name, event, expected_sha)
     paths = []
     scope = "all"
-    reason = "normal main push retains full smoke"
-    if event_name == "pull_request":
+    reason = "scheduled full smoke"
+    if event_name in {"pull_request", "push"}:
         paths, reason = prose_paths(repo, identity)
         if paths:
             scope = "prose"
@@ -316,12 +345,19 @@ def main() -> int:
     event_name = os.environ["GITHUB_EVENT_NAME"]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     sha = os.environ["GITHUB_SHA"]
-    if mode == "plan":
+    if mode in {"plan", "coverage-plan"}:
+        if mode == "coverage-plan" and event_name != "push":
+            raise CandidateError("coverage impact selection is for ordinary pushes only")
         plan = make_plan(repo, event_name, event, sha)
         require_current_pr(repo, plan["candidate"])
         summary(["### Smoke selection", f"`{json.dumps(plan, sort_keys=True)}`"])
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
             stream.write(f"plan={json.dumps(plan)}\n")
+            if mode == "coverage-plan":
+                required = plan["scope"] != "prose"
+                stream.write(f"coverage_required={str(required).lower()}\n")
+                summary(["Coverage baseline: selected (full)" if required
+                         else "Coverage baseline: not selected / not evaluated (audited prose-only push)"])
         return 0
     if mode == "prose":
         plan = json.loads(os.environ["SMOKE_PLAN"])

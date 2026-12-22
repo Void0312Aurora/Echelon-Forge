@@ -282,6 +282,103 @@ class ImpactTest(unittest.TestCase):
         environment["SMOKE_RESULTS"] = json.dumps(needs)
         self.assertNotEqual(cli("gate")[0], 0)
 
+    def push_event(self, **overrides):
+        return {"before": self.base, "after": self.sha(), "ref": "refs/heads/main",
+                "forced": False, "created": False, "deleted": False, **overrides}
+
+    def test_integrated_prose_merge_and_multicommit_push(self):
+        self.write(PROSE, "# Updated navigation\n\n[target](../code.py)\n")
+        self.commit("first prose edit")
+        self.write(PROSE, "# Second navigation edit\n\n[target](../code.py)\n")
+        self.merge()
+        plan = make_plan(self.repo, "push", self.push_event(), self.sha())
+        self.assertEqual(plan["scope"], "prose")
+        self.assertEqual(plan["candidate"]["base"], self.base)
+        self.assertEqual(plan["prose_paths"], [PROSE])
+        self.assertEqual(check_prose(self.repo, plan), [])
+
+    def test_integrated_push_includes_earlier_nonprose_commit(self):
+        self.write("code.py", "value = 2\n")
+        self.commit("earlier code change")
+        self.write(PROSE, "# Final prose edit\n")
+        self.commit("last commit is prose")
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["scope"], "all")
+        # A net pure prose update from the intermediate revision can be selected,
+        # but a multi-commit push must compare the original before SHA.
+        intermediate = git(self.repo, "rev-parse", "HEAD^1").decode().strip()
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(before=intermediate), self.sha())["scope"], "prose")
+
+    def test_integrated_push_unknown_or_nonnormal_events_are_full(self):
+        self.write(PROSE, "# Edited navigation\n")
+        self.commit("prose")
+        variants = [{"before": "0" * 40}, {"before": "a" * 40}, {"before": None},
+                    {"forced": True}, {"created": True}, {"deleted": True},
+                    {"forced": None}, {"ref": "refs/heads/topic"}, {"after": None},
+                    {"before": self.sha()}]
+        for override in variants:
+            with self.subTest(override=override):
+                self.assertEqual(make_plan(self.repo, "push", self.push_event(**override), self.sha())["scope"], "all")
+        with self.assertRaises(CandidateError):
+            make_plan(self.repo, "push", self.push_event(after=self.base), self.sha())
+
+    def test_integrated_push_nonancestor_and_shallow_are_full(self):
+        self.write(PROSE, "# New navigation\n")
+        self.commit("prose")
+        head = self.sha()
+        git(self.repo, "checkout", "-b", "other", self.base)
+        self.write(PROSE, "# Other navigation\n")
+        self.commit("unrelated sibling")
+        unrelated = self.sha()
+        git(self.repo, "checkout", "topic")
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(before=unrelated), head)["scope"], "all")
+        with TemporaryDirectory() as tmp:
+            shallow = Path(tmp) / "shallow"
+            git(self.repo, "clone", "--branch", "topic", "--depth", "1", self.repo.as_uri(), str(shallow))
+            self.assertEqual(make_plan(shallow, "push", self.push_event(), head)["scope"], "all")
+
+    def test_integrated_push_rename_delete_mode_and_normative_changes_are_full(self):
+        for changes in ("rename", "delete", "mode", "standard", "binary"):
+            with self.subTest(changes=changes):
+                git(self.repo, "reset", "--hard", self.base)
+                if changes == "rename":
+                    git(self.repo, "mv", PROSE, "docs/README.zh.md")
+                elif changes == "delete":
+                    git(self.repo, "rm", PROSE)
+                elif changes == "mode":
+                    git(self.repo, "update-index", "--chmod=+x", PROSE)
+                    git(self.repo, "commit", "-m", "mode")
+                elif changes == "standard":
+                    self.write(STANDARD, STANDARD_TEXT + "New normative sentence.\n")
+                else:
+                    (self.repo / PROSE).write_bytes(b"binary\x00")
+                if changes != "mode":
+                    self.commit(changes)
+                self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["scope"], "all")
+
+    def test_coverage_push_cli_reuses_smoke_plan_and_scheduled_full(self):
+        self.write(PROSE, "# New navigation\n")
+        self.commit("prose")
+        event_file = self.repo / "event.json"
+        output_file = self.repo / "output.txt"
+        before = Path.cwd()
+        try:
+            os.chdir(self.repo)
+            for override, required in (({}, "false"), ({"forced": True}, "true")):
+                event = self.push_event(**override)
+                event_file.write_text(json.dumps(event), encoding="utf-8")
+                output_file.write_text("", encoding="utf-8")
+                environment = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.sha(),
+                                   GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output_file),
+                                   GITHUB_STEP_SUMMARY=str(self.repo / "summary.md"))
+                with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", ["ci_impact", "coverage-plan"]), redirect_stdout(StringIO()):
+                    self.assertEqual(main(), 0)
+                outputs = dict(line.split("=", 1) for line in output_file.read_text().splitlines())
+                self.assertEqual(outputs["coverage_required"], required)
+                self.assertEqual(json.loads(outputs["plan"]), make_plan(self.repo, "push", event, self.sha()))
+        finally:
+            os.chdir(before)
+        self.assertEqual(make_plan(self.repo, "schedule", {"schedule": "37 4 * * 0"}, self.sha())["scope"], "all")
+
     def test_push_and_existing_manual_scopes(self):
         sha = self.sha()
         self.assertEqual(make_plan(self.repo, "push", {}, sha)["scope"], "all")

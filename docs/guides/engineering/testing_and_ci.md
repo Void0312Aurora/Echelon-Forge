@@ -161,8 +161,9 @@ commit/tree. The row writes this record only after the generated evidence
 collector and all preceding required steps succeed; the artifact upload still
 retains partial evidence on failure. Missing, skipped, failed or cancelled
 selected jobs do not satisfy the aggregate. A skipped check alone is not acceptance of that lane. The overall
-result is smoke-only; the separate Coverage and CUDA workflow triggers are
-unchanged. No branch-rule/required-context migration is implied by this check.
+result is smoke-only; the Coverage workflow independently uses the same
+integrated-push selector below and CUDA triggers remain unchanged. No
+branch-rule/required-context migration is implied by this check.
 
 Draft conversion cancels the active PR smoke run; ready, synchronization and
 PR edits (including retargeting the base) establish a fresh candidate. Title/body
@@ -178,10 +179,34 @@ historical result current. A main advance may not itself emit a
 smoke-triggering event: the owner must refresh the candidate (for example,
 synchronize/update the branch or convert to draft and back to ready) and
 require its actual aggregate before acceptance. Retrying an old stale run is
-insufficient. These read-only checks do not lock refs or change repository merge settings. Main
-push retains the existing full smoke selection; Coverage's PR skip, main,
-nightly and manual behavior is unchanged. Full manual dispatch remains
-available to widen verification; partial manual dispatch proves only that scope.
+insufficient. These read-only checks do not lock refs or change repository merge
+settings.
+
+### Integrated main selection and full regression
+
+For ordinary updates to main/master, the decision compares the actual push
+`before` commit against the exact checked-out `after` commit/tree, including all
+commits in the update. It never substitutes previous PR evidence or a truncated
+file list. Only a nonempty net in-place text change within the same audited
+human-facing footprint selects focused documentation. A new/deleted/forced
+ref, missing comparison, non-ancestor base, shallow history, mixed or other
+unclassified change retains full smoke (a mismatched tested SHA fails).
+The focused check uses complete history for multi-commit comparisons.
+
+The separate Coverage workflow retains its PR skip and existing push trigger;
+for a push it computes the same decision with the shared selector, and skips
+its instrumented build only on positively identified prose. An unavailable
+comparison retains full coverage; a decision failure is not a passing coverage
+result. Nightly scheduled coverage and manual coverage remain full. Full smoke
+also runs weekly (Sunday 04:37 UTC) and is available on demand with `scope=all`;
+partial manual dispatch proves only that scope. Release/milestone qualification
+continues to require explicit full validation of the exact revision.
+
+Concurrent PR updates still cancel stale PR work. Non-PR smoke and coverage
+runs are isolated per run so a subsequent prose push cannot cancel an earlier
+full code-change, scheduled, or manual qualification. This can increase work
+for successive full pushes; do not treat a later prose check as qualification
+of a previous unverified candidate.
 
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
 corrected branch with `scope=windows-qualification`. This runs the native and
