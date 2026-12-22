@@ -641,7 +641,25 @@ TEST_SUITE("reference_physics_admission") {
         const auto fresh = runtime.read_room_temperature(ref, "kelvin");
         CHECK(fresh.publication_index() == 2);
         REQUIRE(fresh.source_publication_interval_seconds().has_value());
-        CHECK(*fresh.source_publication_interval_seconds() == runtime.world_time_step(0));
+        // SimulationKernel::step converts the configured double into Flecs'
+        // actual ecs_ftime_t execution interval. The readout must retain the
+        // committed native fact exactly, not substitute the nominal double.
+        const auto configured_dt = runtime.world_time_step(0);
+        CHECK(*fresh.source_publication_interval_seconds() ==
+              static_cast<double>(static_cast<ecs_ftime_t>(configured_dt)));
+        CHECK(*fresh.source_publication_interval_seconds() == doctest::Approx(configured_dt));
+        {
+            auto lease = kernel.acquire_world_lease();
+            const auto *published = lease.world().entity(room).get<reference::ThermalState>();
+            REQUIRE(published != nullptr);
+            CHECK(fresh.source_publication_interval_seconds() ==
+                  published->last_publication_interval_seconds);
+        }
+        // A new configured interval is not a new publication. The retained
+        // and newly requested projections still describe the same source.
+        kernel.set_time_step(0.25);
+        CHECK(runtime.read_room_temperature(ref, "kelvin").source_publication_interval_seconds() ==
+              fresh.source_publication_interval_seconds());
         CHECK_FALSE(celsius.source_publication_interval_seconds().has_value());
         CHECK(fresh.identity_digest() == kelvin.identity_digest());
         CHECK(runtime.room_temperature_readout_is_current(fresh));
