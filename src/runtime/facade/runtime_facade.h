@@ -52,6 +52,14 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
 
     [[nodiscard]] RuntimeNativeSnapshotFacts
     native_snapshot_facts(std::size_t world_index = 0) const;
+    // As with the existing native branch API, serialize owner operations.
+    // The expectation is local to the source epoch, not a historical snapshot.
+    [[nodiscard]] RuntimeNativeSnapshotExpectation
+    native_snapshot_expectation(std::size_t world_index = 0) const;
+    [[nodiscard]] RuntimeNativeBranchForkResult
+    fork_native_branch_if_current(std::size_t world_index,
+                                  const RuntimeNativeSnapshotExpectation &expected,
+                                  std::string intervention_digest, std::uint64_t horizon = 1);
     [[nodiscard]] std::unique_ptr<RuntimeFacadeNativeBranch>
     fork_native_branch(std::size_t world_index, std::string intervention_digest,
                        std::uint64_t horizon = 1);

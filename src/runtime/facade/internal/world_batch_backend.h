@@ -264,6 +264,15 @@ class IWorldBatchBackend {
     virtual RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t) const {
         throw std::logic_error("selected backend does not expose native identity facts");
     }
+    virtual RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t) const {
+        throw std::logic_error("selected backend does not expose native snapshot expectations");
+    }
+    virtual RuntimeNativeBranchForkResult
+    fork_native_branch_if_current(std::size_t, const RuntimeNativeSnapshotExpectation &,
+                                  std::string, std::uint64_t) {
+        return {.status = RuntimeNativeBranchForkStatus::SourceRejected,
+                .diagnostic = "selected backend does not expose native child branches"};
+    }
     virtual std::unique_ptr<RuntimeFacadeNativeBranch> fork_native_branch(std::size_t, std::string,
                                                                           std::uint64_t) {
         throw std::logic_error("selected backend does not expose native child branches");

@@ -1734,6 +1734,29 @@ static bool identity_covers_serials(const nlohmann::json &document,
     return true;
 }
 
+namespace {
+void ensure_world_transfer_admitted(
+    runtime::composition_contracts::BuiltinExecutionProfile profile) {
+    if (profile != runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        throw std::runtime_error("reference_physics.native_state_transfer_not_admitted");
+    }
+}
+} // namespace
+
+std::unique_lock<std::recursive_mutex>
+NativeWorldStateCodec::acquire_snapshot_operation(SimulationKernel &kernel) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_snapshot_operation");
+    return lock;
+}
+
+std::weak_ptr<const void> NativeWorldStateCodec::snapshot_incarnation(SimulationKernel &kernel) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_snapshot_incarnation");
+    ensure_world_transfer_admitted(kernel.execution_profile_);
+    return kernel.native_snapshot_incarnation_;
+}
+
 std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_world");
@@ -1741,10 +1764,7 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
 }
 
 std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel) {
-    if (kernel.execution_profile_ !=
-        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
-        throw std::runtime_error("reference_physics.native_state_transfer_not_admitted");
-    }
+    ensure_world_transfer_admitted(kernel.execution_profile_);
     // Register transfer reflection lazily so the ordinary simulation path
     // keeps its stable entity-id allocation. State-transfer admission owns
     // this additional Flecs schema surface and is the first path that needs
@@ -2431,6 +2451,10 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                 return false;
             }
         }
+        // All read-only preflight succeeded. Even a byte-identical world
+        // restore replaces the owner incarnation. A partial failed transfer
+        // cannot keep advertising an earlier identity.
+        kernel.native_snapshot_incarnation_ = std::make_shared<const std::uint8_t>(0);
         kernel.ecs.delete_with<SimObject>();
         std::vector<flecs::entity> entities;
         entities.reserve(document.at("results").size());

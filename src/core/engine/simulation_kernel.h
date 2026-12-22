@@ -462,4 +462,8 @@ class SimulationKernel {
     bool state_transfer_reflection_registered_ = false;
     bool exact_stage_trace_frame_active_ = false;
     bool shutdown_complete_ = false;
+    // Only the native state-transfer codec reads this identity. The token
+    // owns no world resources; replacement retires expectations even when
+    // a reset or world restore reconstructs byte-identical state.
+    std::shared_ptr<const void> native_snapshot_incarnation_;
 };

@@ -140,6 +140,7 @@ void SimulationKernel::shutdown() {
         return;
     }
     shutdown_complete_ = true;
+    native_snapshot_incarnation_.reset();
 
     if (exact_stage_trace_frame_active_) {
         ecs_frame_end(ecs.c_ptr());
@@ -217,6 +218,9 @@ void SimulationKernel::reset(unsigned int seed) {
             "SimulationKernel::reset cannot recover an unfinished native pipeline; "
             "recreate the host process");
     }
+    // Retire prior expectations at the episode mutation boundary, after
+    // native preflight. This also covers world setup/layout resets.
+    native_snapshot_incarnation_ = std::make_shared<const std::uint8_t>(0);
     if (IEngagementEventStore *store = engagement_event_store()) {
         store->clear();
     }

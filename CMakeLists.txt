@@ -1291,6 +1291,7 @@ add_executable(ef_composition_evidence_test
     src/tests/test_composition_evidence.cpp
     src/tests/test_mechanism_reference_composition.cpp
     src/tests/test_reference_physics_facade.cpp
+    src/tests/test_native_snapshot_expectation.cpp
 )
 if (UNIX AND NOT APPLE)
     target_link_libraries(ef_composition_evidence_test PRIVATE

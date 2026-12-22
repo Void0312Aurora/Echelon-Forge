@@ -11,6 +11,16 @@ std::unique_ptr<RuntimeFacadeNativeBranch>
 make_runtime_facade_native_branch(SimulationKernel &source, std::uint64_t step,
                                   std::string intervention_digest, std::uint64_t horizon);
 
+// Same codec-backed owner paths used by the maintained branch facade.
+RuntimeNativeSnapshotFacts read_runtime_native_snapshot_facts(SimulationKernel &source,
+                                                               std::uint64_t step);
+RuntimeNativeSnapshotExpectation read_runtime_native_snapshot_expectation(SimulationKernel &source,
+                                                                           std::uint64_t step);
+std::optional<RuntimeNativeBranchForkResult> check_runtime_native_snapshot_expectation(
+    SimulationKernel &source, std::uint64_t step,
+    const RuntimeNativeSnapshotExpectation &expected, const std::string &intervention_digest,
+    std::uint64_t horizon);
+
 // CPU reference adapter. Composition preserves WorldBatchRuntime's existing
 // layout/compatibility ABI and makes all translation into the semantic backend
 // contract explicit at one internal boundary.
@@ -37,6 +47,10 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     export_state(const runtime::backend::ExportRequest &request) const override;
     runtime::backend::Diagnostics diagnostics() const override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
+    RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t world_index) const override;
+    RuntimeNativeBranchForkResult fork_native_branch_if_current(
+        std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected,
+        std::string intervention_digest, std::uint64_t horizon) override;
     std::unique_ptr<RuntimeFacadeNativeBranch> fork_native_branch(std::size_t world_index,
                                                                   std::string intervention_digest,
                                                                   std::uint64_t horizon) override;
