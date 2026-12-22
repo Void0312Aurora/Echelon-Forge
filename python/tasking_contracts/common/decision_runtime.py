@@ -414,7 +414,7 @@ class DecisionRuntimeRoster:
         ):
             raise DecisionRuntimeMemberReferenceError("decision_runtime.member_scope_mismatch")
         if (
-            not agent.spec.active
+            agent.spec.active is not True
             or agent.status != DECISION_RUNTIME_STATUS_RUNNING
             or agent._member_reset_active
             or agent._member_reset_epoch is None
@@ -451,6 +451,14 @@ class DecisionRuntimeRoster:
         """Existing lookup; scoped references additionally require live owner proof."""
         if isinstance(agent_id, DecisionRuntimeMemberRef):
             expected = agent_id
+            if (
+                not isinstance(expected._owner, ReferenceType)
+                or not isinstance(expected._agent, ReferenceType)
+                or type(expected.agent_id) is not str
+                or type(expected.reset_index) is not int
+                or expected.reset_index <= 0
+            ):
+                raise DecisionRuntimeMemberReferenceError("decision_runtime.member_reference_kind")
             if expected._owner() is not self:
                 raise DecisionRuntimeMemberReferenceError("decision_runtime.member_owner_mismatch")
             agent = self._agents.get(expected.agent_id)

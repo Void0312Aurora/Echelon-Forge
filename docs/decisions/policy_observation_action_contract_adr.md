@@ -208,7 +208,8 @@ does not retain either owner or grant permission. It is not serializable.
 
 The binding retires the inert reset epoch before calling its real owner
 model, including a direct reset, and publishes a new epoch only after a
-successful open reset. The agent retires its expectation before its own
+successful open reset at a stable boundary; synchronous nested resets of the
+same binding are rejected. The agent retires its expectation before its own
 reset or transition away from running; no reference is issued during a
 reset, after failure, or after direct binding reset until the scheduler
 completes its own reset. Close (including failure) retires it as well.

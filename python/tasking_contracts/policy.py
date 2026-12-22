@@ -524,6 +524,7 @@ class PolicyRuntimeBinding:
         # One inert owner-issued identity per completed reset. This is not
         # model state, a persistent identifier, or an exclusive owner lease.
         self._completed_reset_epoch: object | None = None
+        self._reset_active = False
         self.bounds = frozen_bounds
         self.timing = timing
         self.optional_defaults = frozen_defaults
@@ -687,20 +688,23 @@ class PolicyRuntimeBinding:
 
     def _current_reset_epoch(self) -> object | None:
         """Private owner seam for a live scheduler assignment lookup."""
-        return None if self._closed else self._completed_reset_epoch
+        return None if self._closed or self._reset_active else self._completed_reset_epoch
 
     def reset(self, *, context: Any) -> None:
         self._require_open()
+        if self._reset_active:
+            raise RuntimeError("policy.runtime_binding_reset_in_progress")
         # Reset replaces the usable assignment epoch even with the same seed.
-        # A failure after mutation cannot certify the previous epoch.
+        # A failure after mutation cannot certify the previous epoch, and a
+        # nested request cannot publish an epoch during the outer callback.
         self._completed_reset_epoch = None
+        self._reset_active = True
         try:
             self.model.reset(context=context)
-        except BaseException:
-            self._completed_reset_epoch = None
-            raise
-        if not self._closed:
-            self._completed_reset_epoch = object()
+            if not self._closed:
+                self._completed_reset_epoch = object()
+        finally:
+            self._reset_active = False
 
     def decide(self, *, observation: Any, context: Any, dt: float) -> Any:
         self._require_open()

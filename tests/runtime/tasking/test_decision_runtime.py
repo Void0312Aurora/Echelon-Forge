@@ -640,6 +640,7 @@ def test_member_reference_requires_explicit_admitted_policy_role_scope_and_activ
         ("ordinary-record", "unspecified", True, "member_scope_mismatch"),
         ("other-policy", "record-read", True, "member_scope_mismatch"),
         ("ordinary-record", "record-read", False, "member_not_live"),
+        ("ordinary-record", "record-read", "true", "member_not_live"),
     ):
         spec = DecisionRuntimeAgentSpec(
             "record-agent", policy_id, "laboratory", "record-reader",
@@ -693,3 +694,41 @@ def test_member_reference_does_not_retain_roster_or_agent():
     same_name.reset()
     with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_owner_mismatch"):
         DecisionRuntimeRoster([same_name]).agent(expected)
+
+
+def test_member_reference_direct_outer_binding_reset_cannot_admit_nested_scheduler_reset():
+    agent, model, binding = _record_runtime()
+    roster = DecisionRuntimeRoster([agent])
+    agent.reset()
+    expected = roster.capture_member(agent.spec.agent_id)
+    seen = []
+
+    def during_owner_reset():
+        # The unsupported nested reset must fail before an inner owner callback
+        # can accidentally publish a token while the outer reset is still active.
+        with pytest.raises(RuntimeError, match="binding_reset_in_progress"):
+            agent.reset()
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+            roster.capture_member(agent.spec.agent_id)
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+            roster.agent(expected)
+        seen.append("guarded")
+
+    model.on_reset = during_owner_reset
+    binding.reset(context={})
+    assert seen == ["guarded"]
+    assert model.events == ["reset", "reset"]
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.capture_member(agent.spec.agent_id)
+    model.on_reset = lambda: None
+    agent.reset()
+    assert roster.agent(roster.capture_member(agent.spec.agent_id)) is agent
+
+
+def test_member_reference_malformed_expectation_rejects_before_owner_lookup():
+    agent, _, _ = _record_runtime()
+    roster = DecisionRuntimeRoster([agent])
+    agent.reset()
+    malformed = DecisionRuntimeMemberRef(agent.spec.agent_id, 1, None, None, object())
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_reference_kind"):
+        roster.agent(malformed)

@@ -120,7 +120,7 @@ agent、真实 binding 当前完成 reset 的 token 与 agent 在自己成功 re
 时观察到的 token 一致。引用不持有 roster/model，不授予权限、不可序列化。
 
 binding 在调用真实 owner reset 前使旧 token 失效（包括直接 reset），成功且
-仍开放时才签发新 token。agent 自己的 reset 前或退出 running 时使期望失效；
+仍开放、退出 reset 边界后才签发新 token；同一 binding 内嵌 reset 显式拒绝。agent 自己的 reset 前或退出 running 时使期望失效；
 reset 正在进行、失败、直接 binding reset 而尚未重新完成 agent reset、
 close/关闭失败均不能签发或继续使用旧引用。已接纳 binding 的 spec/model
 替代显式不支持，需新建并接纳 agent；旧非 binding 模型的属性写入、字符串
