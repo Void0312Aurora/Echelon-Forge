@@ -38,14 +38,15 @@ enum class RuntimeCompositionCertificationStatus : std::uint8_t {
 issue_native_runtime_incarnation();
 
 // A bounded owner record for ONE actual selected room and active world episode.
-// The request sequence is assigned at the existing step admission boundary. A
-// successful terminal result keeps the actual owner-produced publication, not
-// a value reconstructed from the sequence number or a detached digest.
+// The internal attempt sequence is reserved at the existing step boundary.
+// Public request/result admission is only at successful completion with the
+// actual owner-produced publication, not a value reconstructed from the
+// sequence number or a detached digest.
 struct RuntimeSelectedRoomEpisode {
     echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef episode;
     echelon_forge::runtime_contracts::v1::RuntimeEntityRef source;
     std::uint64_t composition_incarnation;
-    std::uint64_t request_sequence = 0;
+    std::uint64_t attempt_sequence = 0;
     struct Completion {
         echelon_forge::runtime_contracts::v1::RuntimeResultRef result;
         runtime::mechanisms::reference_physics::RoomTemperatureReadout readout;

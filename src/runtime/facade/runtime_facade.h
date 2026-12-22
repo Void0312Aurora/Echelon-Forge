@@ -59,6 +59,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
 
     // One published native owner; values are neither permissions nor snapshots.
+    // Currentness checks are caller-serialized owner operations, not active
+    // leases or access to retained runtime storage.
     [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
     runtime_incarnation_ref() const;
     [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeWorldRef
@@ -73,7 +75,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
 
     // Selected ordinary-room episode, on one actual single-world facade.
     // Selection does not advance or grant access to the world. Existing step_batch
-    // admits/completes the tracked request; only its latest exact publication is current.
+    // tracks internal attempts; it admits the public request/result together only
+    // after successful exact publication. Only the latest completion is current.
     [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef
     runtime_episode_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout);
     [[nodiscard]] bool runtime_episode_ref_is_current(
