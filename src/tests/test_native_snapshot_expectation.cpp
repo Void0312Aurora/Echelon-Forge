@@ -109,8 +109,9 @@ TEST_SUITE("NativeSnapshotExpectation") {
     }
 
     TEST_CASE("public runtime world identity is distinct from transfer or batch availability") {
-        RuntimeFacade reference(1, std::string(runtime::contracts::generated::
-                                                  kMechanismReferenceResolvedExecutionPlanJson));
+        RuntimeFacade reference(
+            1, std::string(
+                   runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
         const auto world = reference.runtime_world_ref();
         CHECK(world.well_formed());
         CHECK(reference.runtime_world_ref_is_current(world));

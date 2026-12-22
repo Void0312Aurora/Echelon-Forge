@@ -1,5 +1,7 @@
 #pragma once
 
+#include <echelon_forge/runtime_contracts/runtime_identity.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -66,8 +68,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     [[nodiscard]] bool runtime_world_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const;
     // Entity scope is the admitted ordinary room only, not generic entity access.
-    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEntityRef
-    runtime_entity_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEntityRef runtime_entity_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
     [[nodiscard]] bool runtime_entity_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const;
 

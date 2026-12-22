@@ -242,8 +242,8 @@ bool RuntimeFacade::runtime_entity_ref_is_current(
     try {
         // Full generation-bearing local Flecs id plus actual non-zero stable
         // spawn serial avoids reusing a public entity on allocator rollover.
-        const auto readout = read_room_temperature(
-            WorldEntityRef{.world_index = expected.world.world_slot, .entity_id = expected.entity_id});
+        const auto readout = read_room_temperature(WorldEntityRef{
+            .world_index = expected.world.world_slot, .entity_id = expected.entity_id});
         return readout.source_entity_serial() == expected.entity_generation;
     } catch (const std::exception &) {
         return false;

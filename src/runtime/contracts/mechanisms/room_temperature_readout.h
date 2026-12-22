@@ -23,7 +23,9 @@ class RoomTemperatureReadout {
   public:
     [[nodiscard]] WorldEntityRef ref() const noexcept { return ref_; }
     // Actual admitted spawn serial (within this owner lifetime), not an artifact digest.
-    [[nodiscard]] std::uint64_t source_entity_serial() const noexcept { return source_entity_serial_; }
+    [[nodiscard]] std::uint64_t source_entity_serial() const noexcept {
+        return source_entity_serial_;
+    }
     [[nodiscard]] const std::string &binding_id() const noexcept { return binding_id_; }
     [[nodiscard]] const std::string &graph_identity_digest() const noexcept {
         return graph_identity_digest_;
@@ -47,7 +49,8 @@ class RoomTemperatureReadout {
     // No inverse from an arbitrary scalar or aggregate is admitted.
     [[nodiscard]] RoomTemperatureReadout reproject(const std::string &unit) const {
         if (unit != "kelvin" && unit != "celsius") {
-            throw std::invalid_argument("room temperature readout supports only kelvin and celsius");
+            throw std::invalid_argument(
+                "room temperature readout supports only kelvin and celsius");
         }
         auto projected = *this;
         projected.unit_ = unit;
@@ -59,8 +62,7 @@ class RoomTemperatureReadout {
     friend class ::WorldBatchRuntime;
 
     RoomTemperatureReadout(WorldEntityRef ref, std::uint64_t source_entity_serial,
-                           std::string binding_id,
-                           std::string graph_identity_digest,
+                           std::string binding_id, std::string graph_identity_digest,
                            std::string parameter_overrides_sha256, std::string identity_digest,
                            std::uint64_t publication_index, double source_kelvin,
                            std::optional<double> source_publication_interval_seconds,
@@ -78,7 +80,8 @@ class RoomTemperatureReadout {
         return !owner_epoch_.expired() && !other.owner_epoch_.expired() &&
                !owner_epoch_.owner_before(other.owner_epoch_) &&
                !other.owner_epoch_.owner_before(owner_epoch_) &&
-               ref_.world_index == other.ref_.world_index && ref_.entity_id == other.ref_.entity_id &&
+               ref_.world_index == other.ref_.world_index &&
+               ref_.entity_id == other.ref_.entity_id &&
                source_entity_serial_ == other.source_entity_serial_ &&
                binding_id_ == other.binding_id_ &&
                graph_identity_digest_ == other.graph_identity_digest_ &&
