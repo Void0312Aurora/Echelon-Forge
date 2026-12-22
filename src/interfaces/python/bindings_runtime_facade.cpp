@@ -94,6 +94,13 @@ void bind_runtime_facade(nb::module_ &m) {
              nb::arg("expected"))
         .def("admit_backend_request", &RuntimeFacade::admit_backend_request, nb::arg("request"))
         .def("admit_fidelity_request", &RuntimeFacade::admit_fidelity_request, nb::arg("request"))
+        .def("runtime_incarnation_ref", &RuntimeFacade::runtime_incarnation_ref)
+        .def("runtime_world_ref", &RuntimeFacade::runtime_world_ref, nb::arg("world_index") = 0)
+        .def("runtime_world_ref_is_current", &RuntimeFacade::runtime_world_ref_is_current,
+             nb::arg("expected"))
+        .def("runtime_entity_ref", &RuntimeFacade::runtime_entity_ref, nb::arg("readout"))
+        .def("runtime_entity_ref_is_current", &RuntimeFacade::runtime_entity_ref_is_current,
+             nb::arg("expected"))
         .def("native_snapshot_facts", &RuntimeFacade::native_snapshot_facts,
              nb::arg("world_index") = 0)
         .def("native_snapshot_expectation", &RuntimeFacade::native_snapshot_expectation,

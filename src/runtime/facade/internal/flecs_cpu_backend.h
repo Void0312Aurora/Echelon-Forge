@@ -53,6 +53,7 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const override;
     bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const override;
+    std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t world_index) const override;
     RuntimeNativeSnapshotCheckResult validate_native_snapshot_expectation(

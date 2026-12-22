@@ -101,6 +101,10 @@ struct SimulationKernelCompositionOptions {
         runtime::systems::PipelinePhasePolicy::SemanticCausalPhases;
 };
 
+// One monotonic generation allocator for the maintained native host image.
+// Values are never reused or derived from object addresses or source artifacts.
+[[nodiscard]] std::uint64_t next_native_runtime_lifecycle_generation();
+
 class SimulationKernel {
   public:
     static constexpr double kDefaultTimeStepS = 1.0 / 60.0;
@@ -220,6 +224,7 @@ class SimulationKernel {
     [[nodiscard]] std::string requested_composition_sha256() const;
     [[nodiscard]] std::string resolved_composition_sha256() const;
     [[nodiscard]] std::uint64_t world_composition_generation() const noexcept;
+    [[nodiscard]] std::uint64_t native_runtime_world_generation() const;
     [[nodiscard]] std::array<std::uint64_t, 5> composition_scope_generations() const noexcept;
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
     [[nodiscard]] runtime::systems::ContributionDomain domain_mask() const noexcept {
@@ -473,5 +478,5 @@ class SimulationKernel {
     // The native state-transfer codec and detached room readout use this
     // owner epoch. It owns no world resources; replacement retires expectations even when
     // a reset or world restore reconstructs byte-identical state.
-    std::shared_ptr<const void> native_snapshot_incarnation_;
+    std::shared_ptr<const std::uint64_t> native_snapshot_incarnation_;
 };

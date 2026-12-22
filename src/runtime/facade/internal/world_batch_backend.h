@@ -273,6 +273,10 @@ class IWorldBatchBackend {
     // their own engine state and return a child owner with an independent
     // state-transfer resource; a missing implementation fails closed at the
     // facade boundary.
+    virtual std::uint64_t native_runtime_world_generation(std::size_t) const {
+        throw std::logic_error("selected backend does not expose native runtime world identity");
+    }
+
     virtual RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t) const {
         throw std::logic_error("selected backend does not expose native identity facts");
     }

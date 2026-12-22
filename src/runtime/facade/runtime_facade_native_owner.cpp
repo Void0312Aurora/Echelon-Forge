@@ -309,6 +309,8 @@ std::optional<RuntimeNativeBranchForkResult> check_runtime_native_snapshot_expec
 struct RuntimeFacadeNativeBranch::ConstructionKey {};
 
 struct RuntimeFacadeNativeBranch::State {
+    echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef incarnation =
+        issue_native_runtime_incarnation();
     std::shared_ptr<SimulationKernel> kernel;
     std::uint64_t step = 0;
     std::uint64_t remaining_steps = 0;
@@ -374,6 +376,26 @@ RuntimeNativeSnapshotFacts RuntimeFacadeNativeBranch::snapshot_facts() const {
         return read_runtime_native_snapshot_facts(*state_->kernel, state_->step);
     } catch (...) {
         return {};
+    }
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeWorldRef
+RuntimeFacadeNativeBranch::runtime_world_ref() const {
+    if (!valid()) {
+        throw std::logic_error("native branch source is unavailable");
+    }
+    return {state_->incarnation, 0, state_->kernel->native_runtime_world_generation()};
+}
+
+bool RuntimeFacadeNativeBranch::runtime_world_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const {
+    if (!expected.well_formed()) {
+        return false;
+    }
+    try {
+        return runtime_world_ref() == expected;
+    } catch (const std::exception &) {
+        return false;
     }
 }
 

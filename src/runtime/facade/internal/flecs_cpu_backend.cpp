@@ -296,6 +296,11 @@ bool FlecsCpuBackend::room_temperature_readout_is_current(
     return runtime_.room_temperature_readout_is_current(readout);
 }
 
+std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world_index) const {
+    ensure_native_branch_source_healthy();
+    return runtime_.world_raw_quarantine(world_index).native_runtime_world_generation();
+}
+
 RuntimeNativeSnapshotFacts FlecsCpuBackend::native_snapshot_facts(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     if (world_index >= runtime_.world_count()) {

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <echelon_forge/runtime_contracts/runtime_identity.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -166,6 +168,11 @@ class EF_RUNTIME_FACADE_API RuntimeFacadeNativeBranch {
     [[nodiscard]] std::string pipeline_phase_policy() const;
     [[nodiscard]] std::string composition_certification_status() const;
     [[nodiscard]] RuntimeNativeSnapshotFacts snapshot_facts() const;
+    // Public values identify the actual local owner, not state freshness.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeWorldRef runtime_world_ref() const;
+    [[nodiscard]] bool runtime_world_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const;
+
     [[nodiscard]] RuntimeNativeSnapshotExpectation snapshot_expectation() const;
     [[nodiscard]] RuntimeNativeSnapshotCheckResult
     validate_snapshot_expectation(const RuntimeNativeSnapshotExpectation &expected) const;

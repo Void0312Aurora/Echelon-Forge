@@ -31,7 +31,14 @@ enum class RuntimeCompositionCertificationStatus : std::uint8_t {
     UncertifiedDevelopment = 1,
 };
 
+// Both facade and native branch are distinct published owners within the same
+// maintained host implementation image. Detached values have no authority.
+[[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
+issue_native_runtime_incarnation();
+
 struct RuntimeFacadeIdentity {
+    echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef runtime_incarnation =
+        issue_native_runtime_incarnation();
     runtime::backend_provider::WorldBatchBackendProviderIdentity backend_identity;
     // A projection of the immutable, owner-admitted closed plan, not a second
     // execution authority. Unset (nullptr) for uncertified development

@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <memory>
+#include <random>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -82,6 +84,26 @@ void verify_certified_realized_identities(const RuntimeFacadeIdentity &identity,
     }
 }
 } // namespace
+
+echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef issue_native_runtime_incarnation() {
+    namespace rtc = echelon_forge::runtime_contracts::v1;
+    // Distinguish maintained host instances without deriving identity from
+    // data, memory addresses, or the selected configuration. Not a secret,
+    // authentication mechanism, or cross-process registry.
+    static const rtc::RuntimeHostIdentity host = [] {
+        std::random_device source;
+        std::uniform_int_distribution<std::uint64_t> distribution;
+        const auto make_identity = [&] {
+            rtc::RuntimeIdentity128 identity;
+            do {
+                identity = {distribution(source), distribution(source)};
+            } while (!identity.well_formed());
+            return identity;
+        };
+        return rtc::RuntimeHostIdentity{make_identity(), make_identity()};
+    }();
+    return {host, next_native_runtime_lifecycle_generation()};
+}
 
 RuntimeFacade::RuntimeFacade(std::size_t world_count)
     : RuntimeFacade(world_count,
@@ -168,6 +190,64 @@ RuntimeFacade::read_room_temperature(const WorldEntityRef &ref, const std::strin
 bool RuntimeFacade::room_temperature_readout_is_current(
     const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
     return runtime_ && runtime_->room_temperature_readout_is_current(readout);
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
+RuntimeFacade::runtime_incarnation_ref() const {
+    if (!runtime_ || !identity_) {
+        throw std::logic_error("runtime facade owner is unavailable");
+    }
+    // A failed batch cannot certify a live incarnation.
+    if (!runtime_->failure_status().healthy) {
+        throw std::logic_error("runtime facade owner is failed-closed");
+    }
+    return identity_->runtime_incarnation;
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeWorldRef
+RuntimeFacade::runtime_world_ref(std::size_t world_index) const {
+    return {runtime_incarnation_ref(), static_cast<std::uint64_t>(world_index),
+            runtime_->native_runtime_world_generation(world_index)};
+}
+
+bool RuntimeFacade::runtime_world_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const {
+    if (!expected.well_formed() || expected.world_slot > std::numeric_limits<std::size_t>::max()) {
+        return false;
+    }
+    try {
+        return runtime_world_ref(static_cast<std::size_t>(expected.world_slot)) == expected;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeEntityRef RuntimeFacade::runtime_entity_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    // Validate the actual W2 publication before lifting it into this native
+    // owner. Facade callers serialize operations with lifecycle mutations.
+    if (!room_temperature_readout_is_current(readout)) {
+        throw std::invalid_argument("public room entity requires a current admitted readout");
+    }
+    const auto ref = readout.ref();
+    return {runtime_world_ref(static_cast<std::size_t>(ref.world_index)), ref.entity_id,
+            readout.source_entity_serial()};
+}
+
+bool RuntimeFacade::runtime_entity_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const {
+    if (!expected.well_formed() || !runtime_world_ref_is_current(expected.world)) {
+        return false;
+    }
+    try {
+        // Full generation-bearing local Flecs id plus actual non-zero stable
+        // spawn serial avoids reusing a public entity on allocator rollover.
+        const auto readout = read_room_temperature(
+            WorldEntityRef{.world_index = expected.world.world_slot, .entity_id = expected.entity_id});
+        return readout.source_entity_serial() == expected.entity_generation;
+    } catch (const std::exception &) {
+        return false;
+    }
 }
 
 RuntimeNativeSnapshotFacts RuntimeFacade::native_snapshot_facts(std::size_t world_index) const {
