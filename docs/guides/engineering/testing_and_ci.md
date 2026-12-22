@@ -244,7 +244,7 @@ selection rules above. Re-running an old failed job tests its original commit, n
 a new fix; record the selected ref and actual run head when validating a
 corrected commit.
 
-### Explicit Linux release cache experiment
+### Linux compiler-cache qualification and controlled rollout
 
 For an affected Linux release-only follow-up or compiler performance
 experiment, use a manual `scope=linux-release`. This selects the existing
@@ -254,32 +254,82 @@ evaluated. It is **not** full qualification or a way to narrow an ordinary
 PR/main push. Other manual scopes retain their previous native validation
 obligations, and default `scope=all` still requires full qualification.
 
-The new `compiler_cache=true` workflow-dispatch input is accepted only with
-`scope=linux-release`. It enables an experimental GCC/ccache launcher for the
-Linux checkout build, not for the independent source-archive consumer or the
-clean production wheel. A small isolated C/C++ CMake/Ninja fixture must show
-cold misses, clean-build warm hits, and correct incremental rebuilding after a
-header edit before the native build can use the cache. Direct mode and relaxed
-checks are disabled; the compiler is identified by content. Only the compiler
-cache directory is retained, separated by toolchain/image, settings, build
-configuration and candidate. No build tree, package, dependency checkout or
-test result is restored. The existing checkout build still configures, builds,
-links and runs all its tests; archive identity and installed-wheel verification
-are unchanged. Windows, CUDA, and Coverage cache policy are unchanged.
+Two independent Boolean inputs, both false by default, are accepted only
+with `scope=linux-release`:
 
-Use the same reviewed revision first for a non-cache control
-(`compiler_cache=false`), then an enabled cold run and a warm run. Compare the
-native compile step, net Linux job duration (including restore/save and the
-probe), actual cache counters, and retained verification results. For a
-subsequent localized code edit, also measure the cross-revision hit rate; a
-same-revision hit alone is insufficient to justify routine rollout.
-`compiler-cache-probe.json` and `compiler-cache-stats.tsv` are retained with
-Linux verification artifacts. If a requested experiment fails to prove the
-cache behavior, it fails explicitly rather than implying cached correctness.
-Do not enable the launcher in ordinary PR/main qualification until the
-experiment is independently accepted. The existing MSVC/Ninja localized
-dependency-replay limitation documented in the root CMake configuration
-requires separate Windows evidence.
+- `compiler_cache`: the existing experimental Linux checkout compiler
+  launcher, including the configured native test build.
+- `wheel_compiler_cache`: the isolated production wheel built by pip from
+  the verified canonical source archive. The wheel build tree, wheelhouse,
+  and installed-consumer environment remain clean and independent of the
+  checkout build. The launcher is passed to the PEP 517 backend using
+  `CMAKE_ARGS`; verify the resulting CMake configuration and product
+  source compilation, not just a successful compiler identification probe.
+
+Each enabled build runs an isolated GCC/C/C++ CMake/Ninja probe. A clean
+cold build must miss twice, a clean warm build must hit twice, a localized
+source change committed to a temporary Git repository must hit the unchanged
+translation unit and miss the changed one, and shared-header and compiler-flag
+changes must miss both. The resulting executables must behave as expected.
+Direct mode and relaxed checks are disabled; compiler identity is checked by
+content and preprocessing is rerun. The actual product build must also show
+cacheable compilation under the selected launcher. Only compiler-cache
+entries are retained: no configuration, build tree, dependency checkout, source
+archive, wheel, or test result is restored.
+
+The versioned key separates checkout, wheel, instrumented coverage and CUDA
+host profiles. Its policy fingerprint binds runner image/architecture,
+compiler and toolchain bytes/version, Python ABI, strict configuration,
+and tracked Git build-control files (not untracked CMake outputs from
+earlier builds). The exact candidate SHA is appended to a configuration
+prefix, whose compatible earlier snapshots may seed a new revision. Ordinary
+PRs use the normal `pull_request` cache scope: they may restore trusted
+base/default-branch snapshots but their saved entries are scoped to the PR
+merge ref and are not a seed for the main branch or other PRs. Main pushes and
+scheduled runs can seed the main scope. Save only after successful build and
+verification. A failed ordinary restore is logged and its directory discarded
+before compiling; a manual cache experiment cannot treat a cache-service
+error as a successful trial.
+
+After independently accepting hosted evidence for each profile, maintainers
+can enable `EF_LINUX_CHECKOUT_COMPILER_CACHE=true` and/or
+`EF_LINUX_WHEEL_COMPILER_CACHE=true` as repository Actions variables. Both
+are opt-in; missing/false variables keep existing ordinary PR/main behavior,
+and manual trials still follow their explicit inputs. No scheduling, tests,
+test selection, archive identity, or installed-wheel checks are reduced.
+
+For each profile, first compare a non-cache control with a cold enabled run
+and a clean warm run at the same reviewed revision. Confirm the cold run's
+restore receipt (a prefix hit is not cold; use a new namespace or remove the
+specific experiment snapshot before claiming a cold run). Then run at a new
+revision changing a localized implementation and at a subsequent revision
+changing a shared header; use the same configuration prefix and check the
+restored key, actual hit/miss counts and unchanged build configuration.
+Compare compile duration, total Linux job duration (including probe,
+restore/save), retained test outcomes, wheel identity receipts and the
+installed-consumer behavior. Do not infer qualification or speedup from
+fixture results or a same-revision warm hit alone. The checkout and wheel
+`*-probe.json`, `*-restore.json`, `*-stats.tsv` and `*-build.json` files
+are retained with Linux verification artifacts. Wheel counters include
+configure-time calls, so the wheel build receipt also measures product
+sources separately via ccache's statistics log.
+
+Coverage and CUDA remain separate explicit experiments, not routinely
+enabled. Dispatch `coverage-baseline.yml` with `compiler_cache=true` for the
+Debug/instrumented GCC build. The probe checks `.gcno` restoration, executable
+link/run, fresh `.gcda` generation and gcov results on every phase; verify the
+actual coverage notes and the maintained full coverage reports/tests before
+accepting rollout. Dispatch `ci-cuda-compile.yml` with
+`host_compiler_cache=true` to test the pinned GCC host C/C++ toolchain only.
+The NVCC path is deliberately not cached; this trial still performs all
+existing CUDA compile/link and test checks. A device-cache trial requires its
+own NVCC/toolkit/architecture/ABI namespace, actual device compilation
+counters and cold/warm/cross-revision source/header-change validation, in
+addition to the existing compile/link checks. Host-only evidence cannot
+establish device-cache correctness. Separate coverage and CUDA evidence
+artifacts record the profile's probes, build counters and restore identity.
+The existing MSVC/Ninja localized dependency-replay limitation documented
+in the root CMake configuration requires separate Windows evidence.
 
 The explicit Linux release and Windows qualification manual scopes additionally
 retain `configured-impact-evidence.json` from the configured CMake File API
