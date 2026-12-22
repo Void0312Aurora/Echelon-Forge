@@ -93,8 +93,9 @@ mask、phase policy。scope-local incarnation、generation 和 Flecs id
 独立，未承诺转移任意 provider 状态或 manifest metadata。任何不一致均
 拒绝该 child，而不是发布非完整的 owner。继续拒绝原有不支持的
 MechanismReferenceV1 world transfer 和不可重现的 scenario settings。
-本轮无新的历史 restore、Python guarded fork 或调度能力，不扩大
-原有 profile/resource admission。重新导出有额外验证开销，不构成新的
+Python 还公开同一现有 guarded fork，返回原生结果的只读 status/diagnostic，
+通过一次性的 `take_branch()` 获取独立 child；拒绝或已取出的结果没有 child。
+不引入新的历史 restore 或调度能力，不扩大原有 profile/resource admission。重新导出有额外验证开销，不构成新的
 性能资格声明。
 
 ## 生成 detail 布局

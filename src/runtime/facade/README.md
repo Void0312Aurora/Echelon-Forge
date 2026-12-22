@@ -94,7 +94,7 @@ publication, or a release ABI, and no new such owner is inferred.
 
 ## Native snapshot expectations (#545 W1/W5)
 
-The maintained native C++ CPU facade and its native branches expose an optional
+The maintained native C++/Python CPU facade and its native branches expose an optional
 owner-checked path for **existing** branch creation. Read
 `native_snapshot_expectation(world_index)` (or
 `RuntimeFacadeNativeBranch::snapshot_expectation()`) and pass that expectation
@@ -136,7 +136,10 @@ to the live kernel incarnation; it never retains the kernel.
   wrong/retired owner checks run before full serialization, and matching
   owners must also pass the actual settings codec admission. A legitimate
   expectation can be reused only while its supported state and owner
-  incarnation remain current.
+  incarnation remain current. Python exposes the same guarded operation,
+  returning the native result's read-only status/diagnostic and a one-time
+  `take_branch()` for the independently owned child; a refusal or already
+  consumed result has no child.
 - The exact native capture and compare-to-clone operation share the kernel's
   existing recursive composition lifecycle lock. Facade/branch calls must
   still be externally serialized and must not re-enter an active operation
@@ -155,8 +158,8 @@ to the live kernel incarnation; it never retains the kernel.
 - Capture uses the same codecs as the maintained clone, so unsupported
   dependencies (in particular MechanismReferenceV1 world transfer, including
   an empty world, and non-reproducible scenario settings) remain rejected.
-  No additional reference admission, historical restore API, Python guarded
-  branch operation or new backend is introduced. The guarded path may serialize the source
+  No additional reference admission, historical restore API or new backend
+  is introduced. The guarded path may serialize the source
   again during the existing clone; no new performance qualification is claimed.
 
 Focused ordinary-empty-world tests are included in
