@@ -93,3 +93,29 @@ TEST_CASE("native reader refuses noncanonical, unexpected or out-of-range passiv
     CHECK(decoded.value() == zero);
     CHECK_FALSE(std::get<v1::RuntimeResultRef>(decoded.value()).well_formed());
 }
+
+
+TEST_CASE("native source projection is independently pinned and strictly typed") {
+    using echelon_forge::kernel::sha256_hex;
+    const std::string kind = "runtime_identity_128";
+    const std::string source = R"({"low":9007199254740993, "high":18446744073709551615})";
+    auto projected = artifact::project_runtime_identity_source(source, kind, sha256_hex(source));
+    REQUIRE(projected.ok());
+    const auto expected = artifact::project_runtime_identity_artifact(v1::RuntimeIdentity128{
+        std::numeric_limits<std::uint64_t>::max(), 9007199254740993ULL});
+    REQUIRE(expected.ok());
+    CHECK(projected.value().canonical_bytes == expected.value().canonical_bytes);
+    CHECK(projected.value().sha256 == expected.value().sha256);
+    CHECK_FALSE(artifact::project_runtime_identity_source(source, kind, std::string(64, '0')).ok());
+    CHECK_FALSE(artifact::project_runtime_identity_source(source, "unsupported", sha256_hex(source)).ok());
+    for (const auto *bad : {
+             R"({"high":1,"low":-1})", R"({"high":1,"low":18446744073709551616})",
+             R"({"high":1,"low":1.0})", R"({"high":1,"low":1e0})", R"({"high":1,"low":"2"})",
+             R"({"high":1,"low":true})", R"({"high":1,"high":2,"low":3})",
+             R"({"low":1})", R"({"high":1,"low":2,"extra":3})"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(artifact::project_runtime_identity_source(bad, kind, sha256_hex(bad)).ok());
+    }
+    const std::string oversized(artifact::kMaxArtifactBytes + 1, ' ');
+    CHECK_FALSE(artifact::project_runtime_identity_source(oversized, kind, sha256_hex(oversized)).ok());
+}

@@ -413,9 +413,12 @@ target_include_directories(ef_runtime_identity_artifacts PRIVATE
 target_compile_features(ef_runtime_identity_artifacts PUBLIC cxx_std_20)
 target_link_libraries(ef_runtime_identity_artifacts PUBLIC
     ef_runtime_contracts
-    EchelonForge::kernel_json
+    EchelonForge::kernel
 )
-target_link_libraries(ef_runtime_identity_artifacts PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(ef_runtime_identity_artifacts PRIVATE
+    EchelonForge::kernel_json
+    nlohmann_json::nlohmann_json
+)
 
 add_executable(ef_runtime_identity_artifact_check
     src/tools/runtime_identity_artifact_check.cpp

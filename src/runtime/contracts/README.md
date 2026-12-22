@@ -111,3 +111,11 @@ maintained contracts keep their current lifecycle unless a later reviewed
 P3/P5 decision explicitly names their successor and adapter/retirement gates.
 When adding domain-specific fields, prefer `common` plus explicit domain slices
 over widening shared contracts with air-, naval-, or ground-only semantics.
+
+
+The passive adapter also projects independently pinned bare JSON integer-token
+source values through the same shape visitor. The native maintenance tool
+emits canonical ASCII bytes; the existing Python staged publisher can consume
+and independently validate that output. Kernel JSON construction remains
+private to the adapter; only neutral Kernel/DTO requirements are public.
+This does not change runtime identity meaning or the public DTO target.

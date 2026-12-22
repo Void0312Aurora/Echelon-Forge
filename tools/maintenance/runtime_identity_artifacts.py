@@ -43,16 +43,26 @@ def produce_identity_artifacts(
     *,
     kind: str,
     expected_source_sha256: str,
+    projected_payload_path: Path | None = None,
 ) -> str:
-    """Publish the canonical pair from one explicitly pinned input snapshot."""
+    """Publish from a pinned input; optionally consume an independently produced payload.
+
+    The source's expected hash and selected kind establish the expected value
+    and canonical payload. A supplied native projection must match that value
+    and exact canonical bytes before the existing staged publisher is called.
+    """
     _digest_bytes(expected_source_sha256)
-    # Do not use the source as either destination, including aliases.
-    for name in (PAYLOAD_NAME, DIGEST_NAME):
-        target = output_dir / name
-        if source_path.resolve() == target.resolve() or (
-            source_path.exists() and target.exists() and source_path.samefile(target)
-        ):
-            raise ValueError("identity artifact paths must not alias the source")
+    # Do not use either independently selected input as a destination.
+    inputs = [source_path]
+    if projected_payload_path is not None:
+        inputs.append(projected_payload_path)
+    for input_path in inputs:
+        for name in (PAYLOAD_NAME, DIGEST_NAME):
+            target = output_dir / name
+            if input_path.resolve() == target.resolve() or (
+                input_path.exists() and target.exists() and input_path.samefile(target)
+            ):
+                raise ValueError("identity artifact paths must not alias the source or projected payload")
     raw = source_path.read_bytes()
     if not matches_raw_bytes(raw, sha256=expected_source_sha256):
         raise RuntimeIdentityProjectionError("identity source does not match expected bytes")
@@ -61,6 +71,14 @@ def produce_identity_artifacts(
     except (ValueError, RecursionError) as exc:
         raise RuntimeIdentityProjectionError("identity source is not valid UTF-8/JSON") from exc
     payload, digest = project_runtime_identity(kind, value)
+    if projected_payload_path is not None:
+        # Consume exactly the verified candidate bytes, not a later path read.
+        candidate = projected_payload_path.read_bytes()
+        if candidate != payload:
+            raise RuntimeIdentityProjectionError(
+                "projected identity payload does not match pinned source and selected kind"
+            )
+        payload = candidate
     # Reuse the existing bounded local staged publisher; no concurrent-writer
     # or crash-consistent transaction guarantee is introduced.
     publish_products(output_dir, {PAYLOAD_NAME: payload, DIGEST_NAME: _digest_bytes(digest)})
@@ -89,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     produce.add_argument("--source-sha256", required=True)
     produce.add_argument("--kind", required=True)
     produce.add_argument("--out", type=Path, required=True)
+    produce.add_argument(
+        "--projected-payload", type=Path,
+        help="publish externally projected bytes only if they match the pinned input exactly",
+    )
     check = commands.add_parser("check", help="check canonical files against independent expectations")
     check.add_argument("--artifact-dir", type=Path, required=True)
     check.add_argument("--kind", required=True)
@@ -97,7 +119,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "produce":
             digest = produce_identity_artifacts(
-                args.source, args.out, kind=args.kind, expected_source_sha256=args.source_sha256
+                args.source, args.out, kind=args.kind, expected_source_sha256=args.source_sha256,
+                projected_payload_path=args.projected_payload,
             )
             print(json.dumps({
                 "status": "produced", "kind": args.kind, "source_sha256": args.source_sha256,

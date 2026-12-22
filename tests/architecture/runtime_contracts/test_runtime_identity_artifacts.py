@@ -146,6 +146,46 @@ def test_actual_cli_handoff_requires_independently_selected_digest(tmp_path):
     assert _command(*check_args, "--sha256", expected).returncode != 0
 
 
+def test_producer_accepts_independently_projected_payload_and_cli(tmp_path):
+    source, artifacts, digest = _produce(tmp_path)
+    projection = tmp_path / "projected.json"
+    projection.write_bytes((artifacts / PAYLOAD_NAME).read_bytes())
+    new_out = tmp_path / "external"
+    source_pin = hashlib.sha256(source.read_bytes()).hexdigest()
+    result = _command(
+        "produce", "--source", str(source), "--source-sha256", source_pin,
+        "--out", str(new_out), "--kind", _KIND, "--projected-payload", str(projection),
+    )
+    assert result.returncode == 0, result.stderr
+    assert (new_out / PAYLOAD_NAME).read_bytes() == projection.read_bytes()
+    assert check_identity_artifacts(new_out, expected_kind=_KIND, expected_sha256=digest) == _VALUE
+
+
+@pytest.mark.parametrize("alternate", [
+    b"", b"{}", b'{"kind":"runtime_identity_128","schema_version":"wrong","value":{"high":"1","low":"2"}}',
+])
+def test_projected_payload_mismatch_never_replaces_pair(tmp_path, alternate):
+    source, artifacts, digest = _produce(tmp_path)
+    projection = tmp_path / "projected.json"
+    projection.write_bytes(alternate)
+    with pytest.raises(RuntimeIdentityProjectionError, match="does not match pinned source"):
+        produce_identity_artifacts(
+            source, artifacts, kind=_KIND, expected_source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+            projected_payload_path=projection,
+        )
+    assert check_identity_artifacts(artifacts, expected_kind=_KIND, expected_sha256=digest) == _VALUE
+
+
+def test_projected_payload_cannot_alias_destination(tmp_path):
+    source, artifacts, digest = _produce(tmp_path)
+    with pytest.raises(ValueError, match="alias"):
+        produce_identity_artifacts(
+            source, artifacts, kind=_KIND, expected_source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+            projected_payload_path=artifacts / PAYLOAD_NAME,
+        )
+    assert check_identity_artifacts(artifacts, expected_kind=_KIND, expected_sha256=digest) == _VALUE
+
+
 def _native_named_values(output: str) -> dict:
     source = {}
     for line in output.splitlines():

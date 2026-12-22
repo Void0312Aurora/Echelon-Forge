@@ -31,6 +31,12 @@ struct IdentityArtifact {
 [[nodiscard]] kernel::Result<IdentityArtifact>
 project_runtime_identity_artifact(const PassiveIdentityValue &value);
 
+// Explicitly selected, pinned authoring JSON (bare value object with exact
+// integer tokens, not the artifact envelope). No runtime lookup or validity.
+[[nodiscard]] kernel::Result<IdentityArtifact>
+project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
+                                std::string_view expected_source_sha256);
+
 [[nodiscard]] kernel::Result<PassiveIdentityValue>
 read_runtime_identity_artifact(std::string_view bytes, std::string_view expected_kind,
                                std::string_view expected_sha256);

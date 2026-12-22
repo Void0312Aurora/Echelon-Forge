@@ -107,3 +107,37 @@ runtime application targets. The CTest `runtime_identity_artifacts` and
 `runtime_identity_artifact_handoff` selections qualify full-width values,
 canonical encoding, all eight shape digests and the real Python-to-native file
 handoff against the proposed profile.
+
+
+#### Native authoring and independent publication
+
+The same maintenance checker target also provides `project-source`. It reads
+a pinned bare JSON value graph (the same integer-token input shape accepted
+by the Python authoring tool), returns exact canonical artifact bytes on
+stdout, and uses the existing uint64 DTO shape visitor and Kernel typed
+integer reader. Source input is bounded to 4096 bytes and 16 levels in
+the standalone native path; these are maintenance ingress limits, not a
+change to the artifact profile. No artifact envelope or decimal-string
+input is accepted as source. Projection does not grant validity.
+
+For a POSIX shell (on Windows capture process stdout as bytes, not with a
+text-encoding redirect):
+
+```sh
+ef_runtime_identity_artifact_check project-source identity-source.json \
+  runtime_identity_128 "$SOURCE_SHA256" > native-identity.json
+
+python -m tools.maintenance.runtime_identity_artifacts produce \
+  --source identity-source.json --source-sha256 "$SOURCE_SHA256" \
+  --kind runtime_identity_128 --projected-payload native-identity.json \
+  --out identity-artifact
+```
+
+The existing publisher independently checks the pinned source, selected kind
+and exact canonical projection, then stages the supplied immutable projected
+bytes with the detached digest. A mismatch does not replace an existing pair.
+The source or candidate projection cannot alias the output files. The normal
+`check` command and native file checker consume the published pair unchanged.
+This qualifies both directions for the local maintenance profile, not a
+native runtime publisher, external trust, cross-release ABI or an admission
+decision.

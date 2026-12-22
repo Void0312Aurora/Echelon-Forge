@@ -316,6 +316,24 @@ Result<std::int64_t> read_int64(const JsonCursor &cursor) {
     return Result<std::int64_t>::success(value.get<std::int64_t>());
 }
 
+Result<std::uint64_t> read_uint64(const JsonCursor &cursor) {
+    const auto &value = json_value(cursor.value_);
+    if (cursor.kind() == JsonKind::unsigned_integer) {
+        return Result<std::uint64_t>::success(value.get<std::uint64_t>());
+    }
+    if (cursor.kind() != JsonKind::signed_integer) {
+        return Result<std::uint64_t>::failure(type_error(cursor.path(), "integer"));
+    }
+    const auto number = value.get<std::int64_t>();
+    if (number < 0) {
+        return Result<std::uint64_t>::failure({"kernel.json.number_out_of_range",
+                                              std::string(cursor.path()),
+                                              {},
+                                              "negative integer cannot be read as uint64"});
+    }
+    return Result<std::uint64_t>::success(static_cast<std::uint64_t>(number));
+}
+
 Result<std::vector<std::string>> read_string_array(const JsonCursor &cursor) {
     if (cursor.kind() != JsonKind::array) {
         return Result<std::vector<std::string>>::failure(type_error(cursor.path(), "array"));

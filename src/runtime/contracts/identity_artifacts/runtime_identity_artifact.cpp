@@ -113,8 +113,19 @@ template <typename T> Json encode_value(const T &value) {
     }
 }
 
-template <typename T> kernel::Status decode_value(const Cursor &cursor, T &value) {
+enum class WordEncoding { decimal_text, integer_token };
+
+template <typename T>
+kernel::Status decode_value(const Cursor &cursor, T &value, WordEncoding encoding) {
     if constexpr (std::is_same_v<T, std::uint64_t>) {
+        if (encoding == WordEncoding::integer_token) {
+            auto number = kernel::read_uint64(cursor);
+            if (!number) {
+                return kernel::Status::failure(number.error());
+            }
+            value = number.value();
+            return kernel::Status::success();
+        }
         auto text_result = kernel::read_string(cursor);
         if (!text_result) {
             return kernel::Status::failure(text_result.error());
@@ -155,7 +166,7 @@ template <typename T> kernel::Status decode_value(const Cursor &cursor, T &value
                 error = child.error();
                 return;
             }
-            auto decoded = decode_value(child.value(), field);
+            auto decoded = decode_value(child.value(), field, encoding);
             if (!decoded) {
                 error = decoded.error();
             }
@@ -167,9 +178,9 @@ template <typename T> kernel::Status decode_value(const Cursor &cursor, T &value
     return kernel::Status::success();
 }
 
-template <typename T> ValueResult decode_identity(const Cursor &cursor) {
+template <typename T> ValueResult decode_identity(const Cursor &cursor, WordEncoding encoding) {
     T value{};
-    auto decoded = decode_value(cursor, value);
+    auto decoded = decode_value(cursor, value, encoding);
     if (!decoded) {
         return ValueResult::failure(decoded.error());
     }
@@ -178,10 +189,10 @@ template <typename T> ValueResult decode_identity(const Cursor &cursor) {
 
 template <typename... Types>
 ValueResult select_value(const Cursor &cursor, std::string_view kind,
-                         const std::variant<Types...> *) {
+                         WordEncoding encoding, const std::variant<Types...> *) {
     std::optional<ValueResult> result;
     // Every variant kind has exactly one owner and one generated field list.
-    ((kind == Shape<Types>::kind ? (result.emplace(decode_identity<Types>(cursor)), void())
+    ((kind == Shape<Types>::kind ? (result.emplace(decode_identity<Types>(cursor, encoding)), void())
                                 : void()),
      ...);
     if (!result) {
@@ -215,6 +226,28 @@ kernel::Result<IdentityArtifact> project_runtime_identity_artifact(const Passive
     return ArtifactResult::success({std::move(encoded).value(), std::move(digest)});
 }
 
+kernel::Result<IdentityArtifact>
+project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
+                                std::string_view expected_source_sha256) {
+    if (bytes.size() > kMaxArtifactBytes || kernel::sha256_hex(bytes) != expected_source_sha256) {
+        return ArtifactResult::failure(issue("identity_source.bytes_mismatch", "$",
+                                             "source does not match expected exact bytes"));
+    }
+    kernel::ParseOptions options;
+    options.max_bytes = kMaxArtifactBytes;
+    options.max_depth = 16;
+    auto parsed = kernel::parse_json(bytes, options);
+    if (!parsed) {
+        return ArtifactResult::failure(parsed.error());
+    }
+    auto decoded = select_value(parsed.value().root(), expected_kind, WordEncoding::integer_token,
+                                static_cast<const PassiveIdentityValue *>(nullptr));
+    if (!decoded) {
+        return ArtifactResult::failure(decoded.error());
+    }
+    return project_runtime_identity_artifact(decoded.value());
+}
+
 kernel::Result<PassiveIdentityValue>
 read_runtime_identity_artifact(std::string_view bytes, std::string_view expected_kind,
                                std::string_view expected_sha256) {
@@ -240,7 +273,7 @@ read_runtime_identity_artifact(std::string_view bytes, std::string_view expected
         return ValueResult::failure(issue("identity_artifact.profile_mismatch", "$",
                                           "artifact version or kind mismatch"));
     }
-    auto decoded = select_value(root.member("value").value(), expected_kind,
+    auto decoded = select_value(root.member("value").value(), expected_kind, WordEncoding::decimal_text,
                                 static_cast<const PassiveIdentityValue *>(nullptr));
     if (!decoded) {
         return decoded;

@@ -43,8 +43,31 @@ bool is_digest(std::string_view text) {
 } // namespace
 
 int main(int argc, char **argv) {
+    if (argc == 5 && std::string_view(argv[1]) == "project-source") {
+        const std::string_view expected_sha256(argv[4]);
+        if (!is_digest(expected_sha256)) {
+            std::cerr << "expected source digest must be lowercase SHA-256 text\n";
+            return 1;
+        }
+        const auto bytes = read_bounded(std::filesystem::path(argv[2]), artifact::kMaxArtifactBytes);
+        if (!bytes) {
+            std::cerr << "cannot read bounded identity source bytes\n";
+            return 1;
+        }
+        auto result = artifact::project_runtime_identity_source(*bytes, argv[3], expected_sha256);
+        if (!result) {
+            std::cerr << result.error().code << " at " << result.error().path << '\n';
+            return 1;
+        }
+        // The payload is exact ASCII with no newline; use the existing
+        // staged Python publisher for file-pair publication.
+        std::cout << result.value().canonical_bytes;
+        std::cout.flush();
+        return std::cout ? 0 : 1;
+    }
     if (argc != 4) {
-        std::cerr << "usage: ef_runtime_identity_artifact_check <directory> <kind> <sha256>\n";
+        std::cerr << "usage: ef_runtime_identity_artifact_check <directory> <kind> <sha256>\n"
+                     "       ef_runtime_identity_artifact_check project-source <source> <kind> <source-sha256>\n";
         return 2;
     }
     const auto directory = std::filesystem::path(argv[1]);

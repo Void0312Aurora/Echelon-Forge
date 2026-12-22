@@ -1,4 +1,4 @@
-"""Actual Python authoring -> standalone native static consumer qualification."""
+"""Actual bidirectional Python/native static artifact handoff qualification."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from tools.maintenance.runtime_identity_artifacts import (  # noqa: E402
     DIGEST_NAME,
     PAYLOAD_NAME,
+    check_identity_artifacts,
     produce_identity_artifacts,
 )
 
@@ -54,6 +55,33 @@ def main(executable: str) -> None:
             result = subprocess.run(command, check=False, capture_output=True, timeout=15)
             assert result.returncode == 0, result.stderr
             assert b"verified passive identity artifact" in result.stdout
+            # The independently pinned bare, full-width JSON input is now
+            # actually projected by the native tool. A real Python publisher
+            # consumes the exact native bytes after independently validating
+            # the same source and kind; the normal Python reader reads the pair.
+            project_command = [
+                executable, "project-source", str(source), kind, hashlib.sha256(raw).hexdigest(),
+            ]
+            native = subprocess.run(project_command, check=False, capture_output=True, timeout=15)
+            assert native.returncode == 0, native.stderr
+            assert native.stdout == (out / PAYLOAD_NAME).read_bytes()
+            projection = root / f"{kind}.native.json"
+            projection.write_bytes(native.stdout)
+            native_out = root / f"{kind}-native"
+            native_digest = produce_identity_artifacts(
+                source, native_out, kind=kind, expected_source_sha256=hashlib.sha256(raw).hexdigest(),
+                projected_payload_path=projection,
+            )
+            assert native_digest == expected
+            assert (native_out / PAYLOAD_NAME).read_bytes() == native.stdout
+            assert check_identity_artifacts(
+                native_out, expected_kind=kind, expected_sha256=expected,
+            ) == value
+            wrong = subprocess.run(
+                [*project_command[:-1], "0" * 64], check=False, capture_output=True, timeout=15,
+            )
+            assert wrong.returncode != 0 and not wrong.stdout
+
             # The detached ref and payload are independently checked against
             # the original externally selected digest, not a local override.
             sidecar = out / DIGEST_NAME
@@ -63,7 +91,8 @@ def main(executable: str) -> None:
             payload = out / PAYLOAD_NAME
             payload.write_bytes(payload.read_bytes() + b"\n")
             assert subprocess.run(command, check=False, capture_output=True, timeout=15).returncode != 0
-    print("8/8 passive Python-produced pairs native-checked; 16 refusal cases")
+    print("8/8 passive Python-produced pairs native-checked; 8/8 native-produced payloads "
+          "published and read in Python; 24 refusal cases")
 
 
 if __name__ == "__main__":
