@@ -101,6 +101,9 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("validate_native_snapshot_expectation",
              &RuntimeFacade::validate_native_snapshot_expectation, nb::arg("world_index"),
              nb::arg("expected"))
+        .def("fork_native_branch_if_current", &RuntimeFacade::fork_native_branch_if_current,
+             nb::arg("world_index"), nb::arg("expected"), nb::arg("intervention_digest"),
+             nb::arg("horizon") = 1)
         .def(
             "fork_native_branch",
             [](RuntimeFacade &self, std::size_t world_index, std::string intervention_digest,

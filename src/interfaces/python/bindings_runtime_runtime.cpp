@@ -38,6 +38,24 @@ void bind_runtime_runtime(nb::module_ &m) {
         .def_ro("diagnostic", &RuntimeNativeSnapshotCheckResult::diagnostic)
         .def("current", &RuntimeNativeSnapshotCheckResult::current);
 
+    nb::enum_<RuntimeNativeBranchForkStatus>(m, "RuntimeNativeBranchForkStatus")
+        .value("Forked", RuntimeNativeBranchForkStatus::Forked)
+        .value("RetiredExpectation", RuntimeNativeBranchForkStatus::RetiredExpectation)
+        .value("WrongOwner", RuntimeNativeBranchForkStatus::WrongOwner)
+        .value("StaleState", RuntimeNativeBranchForkStatus::StaleState)
+        .value("SourceRejected", RuntimeNativeBranchForkStatus::SourceRejected)
+        .value("InvalidRequest", RuntimeNativeBranchForkStatus::InvalidRequest)
+        .value("CloneFailed", RuntimeNativeBranchForkStatus::CloneFailed);
+    // The existing move-only result owns the unpublished child. Transfer it
+    // explicitly at most once; a refused or consumed result has no child.
+    nb::class_<RuntimeNativeBranchForkResult>(m, "RuntimeNativeBranchForkResult")
+        .def_ro("status", &RuntimeNativeBranchForkResult::status)
+        .def_ro("diagnostic", &RuntimeNativeBranchForkResult::diagnostic)
+        .def(
+            "take_branch",
+            [](RuntimeNativeBranchForkResult &result) { return result.branch.release(); },
+            nb::rv_policy::take_ownership);
+
     nb::class_<RuntimeFacadeNativeBranch>(m, "RuntimeFacadeNativeBranch")
         .def("valid", &RuntimeFacadeNativeBranch::valid)
         .def("domain_profile", &RuntimeFacadeNativeBranch::domain_profile)
@@ -48,6 +66,9 @@ void bind_runtime_runtime(nb::module_ &m) {
         .def("snapshot_expectation", &RuntimeFacadeNativeBranch::snapshot_expectation)
         .def("validate_snapshot_expectation",
              &RuntimeFacadeNativeBranch::validate_snapshot_expectation, nb::arg("expected"))
+        .def("fork_native_branch_if_current",
+             &RuntimeFacadeNativeBranch::fork_native_branch_if_current, nb::arg("expected"),
+             nb::arg("intervention_digest"), nb::arg("horizon"))
         .def("step_pilot_actions", &RuntimeFacadeNativeBranch::step_pilot_actions,
              nb::arg("actions"))
         .def("read_observation_packet", &RuntimeFacadeNativeBranch::read_observation_packet,
