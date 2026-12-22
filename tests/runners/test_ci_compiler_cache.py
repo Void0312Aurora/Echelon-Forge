@@ -4,9 +4,11 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tools.runners.ci_compiler_cache import (
-    actual_counts, build_contract_fingerprint, cache_stats, require_counts, source_cache_counts, write_fixture,
+    STRICT_CONFIG, actual_counts, build_contract_fingerprint, cache_stats, require_counts,
+    source_cache_counts, verify_configuration, write_fixture,
 )
 
 
@@ -29,6 +31,17 @@ class CompilerCacheProbeTest(unittest.TestCase):
         for counts in (dict(warm, direct_cache_hit=1), dict(cold, cache_miss=0)):
             with self.subTest(counts=counts), self.assertRaises(ValueError):
                 actual_counts(counts)
+
+    def test_strict_configuration_rejects_environment_or_system_overrides(self):
+        with patch("tools.runners.ci_compiler_cache.output",
+                   side_effect=lambda args, env: STRICT_CONFIG[args[-1]]):
+            verify_configuration("ccache", {})
+        for field in STRICT_CONFIG:
+            with self.subTest(field=field), patch(
+                "tools.runners.ci_compiler_cache.output",
+                side_effect=lambda args, env: "unexpected" if args[-1] == field else STRICT_CONFIG[args[-1]],
+            ), self.assertRaisesRegex(ValueError, field):
+                verify_configuration("ccache", {})
 
     def test_namespace_tracks_policy_not_generated_or_local_source_changes(self):
         with TemporaryDirectory() as tmp:

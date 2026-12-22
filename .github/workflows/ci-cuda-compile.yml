@@ -24,6 +24,10 @@ on:
       - "src/runtime/contracts/cuda_resident_*"
       - "src/tests/test_cuda_resident_*"
       - "CMakeLists.txt"
+      - ".github/workflows/ci-cuda-compile.yml"
+      - ".github/actions/linux-compiler-cache/**"
+      - "tools/runners/ci_compiler_cache.py"
+      - "tests/runners/test_ci_compiler_cache.py"
   pull_request:
     types:
       - opened
@@ -37,6 +41,10 @@ on:
       - "src/runtime/contracts/cuda_resident_*"
       - "src/tests/test_cuda_resident_*"
       - "CMakeLists.txt"
+      - ".github/workflows/ci-cuda-compile.yml"
+      - ".github/actions/linux-compiler-cache/**"
+      - "tools/runners/ci_compiler_cache.py"
+      - "tests/runners/test_ci_compiler_cache.py"
   workflow_dispatch:
     inputs:
       host_compiler_cache:

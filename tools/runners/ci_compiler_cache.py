@@ -26,6 +26,18 @@ STRICT_CONFIG = {
     "direct_mode": "false",
     "sloppiness": "",
     "run_second_cpp": "true",
+    "hash_dir": "true",
+    "ignore_options": "",
+    "ignore_headers_in_manifest": "",
+    "depend_mode": "false",
+    "inode_cache": "false",
+    "base_dir": "",
+    "remote_storage": "",
+    "remote_only": "false",
+    "prefix_command": "",
+    "prefix_command_cpp": "",
+    "disable": "false",
+    "stats": "true",
 }
 
 
