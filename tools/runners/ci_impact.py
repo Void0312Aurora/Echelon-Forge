@@ -1,0 +1,367 @@
+"""Conservative smoke orchestration for an exact GitHub workflow candidate.
+
+Only a small, owner-reviewed, human-facing documentation footprint is eligible
+for reduced PR validation. This is not a source/test dependency catalogue.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import posixpath
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.error import URLError
+from urllib.parse import unquote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+# These living navigation/reference/engineering pages are read by developers,
+# not parsed by maintained build, runtime, or validation owners. The tracked
+# sdist inventory still includes their bytes; prose selection qualifies no sdist.
+PROSE_PATHS = frozenset({
+    "docs/README.md",
+    "docs/README.zh.md",
+    "docs/architecture/overview.md",
+    "docs/guides/engineering/testing_and_ci.md",
+    "docs/reference/architecture/composition_migration.md",
+    "docs/reference/architecture/composition_migration.zh.md",
+})
+MANUAL_SCOPES = {"all", "windows-qualification", "kernel-and-configured-tests"}
+
+
+class CandidateError(ValueError):
+    """The candidate or evidence cannot be established reliably."""
+
+
+def git(repo: Path, *args: str) -> bytes:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True,
+    ).stdout
+
+
+def selected_jobs(scope: str) -> list[str]:
+    if scope == "prose":
+        return ["prose"]
+    if scope not in MANUAL_SCOPES:
+        raise CandidateError(f"unknown validation scope: {scope!r}")
+    jobs = ["source-archive"]
+    if scope != "windows-qualification":
+        jobs += ["native-kernel", "build-and-test"]
+    if scope != "kernel-and-configured-tests":
+        jobs += ["windows-native-qualification", "windows-wheel-qualification", "windows-qualification"]
+    if scope == "all":
+        jobs.append("fast")
+    return sorted(jobs)
+
+
+def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: str) -> dict:
+    commit = git(repo, "rev-parse", "HEAD").decode().strip()
+    tree = git(repo, "rev-parse", "HEAD^{tree}").decode().strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_sha) or commit != expected_sha:
+        raise CandidateError("checkout does not match the event candidate SHA")
+    identity = {"event": event_name, "commit": commit, "tree": tree}
+    if event_name == "pull_request":
+        pr = event["pull_request"]
+        if pr["draft"]:
+            raise CandidateError("draft PR cannot establish merge eligibility")
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+            raise CandidateError("missing exact PR base/head identity")
+        # Read actual commit headers, including when a downstream checkout is shallow.
+        raw_headers = git(repo, "cat-file", "commit", commit).split(b"\n\n", 1)[0].splitlines()
+        parents = [line[7:].decode() for line in raw_headers if line.startswith(b"parent ")]
+        if parents != [base, head]:
+            raise CandidateError("tested merge commit has different PR base/head parents")
+        base_ref = "refs/heads/" + pr["base"]["ref"]
+        git(repo, "check-ref-format", base_ref)
+        number = event["number"]
+        if type(number) is not int or number <= 0:
+            raise CandidateError("invalid pull request number")
+        repository = event["repository"]["full_name"]
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+                or any(part in {".", ".."} for part in repository.split("/"))
+                or pr["base"]["repo"]["full_name"].casefold() != repository.casefold()):
+            raise CandidateError("invalid PR repository identity")
+        identity.update(base=base, head=head, base_ref=base_ref, number=number, repository=repository)
+    elif event_name not in {"push", "workflow_dispatch"}:
+        raise CandidateError(f"unsupported event: {event_name!r}")
+    return identity
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # The short-lived workflow token belongs only to the exact GitHub API.
+        return None
+
+
+def read_current_pr_metadata(identity: dict) -> dict:
+    """Read the live PR target using the job's scoped, ephemeral read token."""
+    repo_name = identity["repository"]
+    if repo_name.casefold() != os.environ.get("GITHUB_REPOSITORY", "").casefold():
+        raise CandidateError("PR event repository does not match the workflow repository")
+    token = os.environ.get("CI_PR_TOKEN")
+    if not token:
+        raise CandidateError("live PR metadata credential unavailable")
+    url = f"https://api.github.com/repos/{repo_name}/pulls/{identity['number']}"
+    request = Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                                   "User-Agent": "echelon-forge-ci-identity"})
+    try:
+        with build_opener(_NoRedirect).open(request, timeout=15) as response:
+            metadata = json.load(response)
+    except (URLError, OSError, ValueError):
+        # Never expose authentication headers, response bodies or redirected paths.
+        raise CandidateError("live PR metadata unavailable") from None
+    if not isinstance(metadata, dict):
+        raise CandidateError("live PR metadata invalid")
+    return metadata
+
+
+def require_current_pr(repo: Path, identity: dict) -> None:
+    """Reject stale/retargeted/closed/draft PRs, even if old refs still match."""
+    if identity["event"] != "pull_request":
+        return
+    try:
+        current_pr = read_current_pr_metadata(identity)
+        if (current_pr["number"] != identity["number"] or current_pr["state"] != "open"
+                or current_pr["draft"] is not False
+                or current_pr["base"]["repo"]["full_name"].casefold() != identity["repository"].casefold()
+                or "refs/heads/" + current_pr["base"]["ref"] != identity["base_ref"]
+                or current_pr["base"]["sha"] != identity["base"]
+                or current_pr["head"]["sha"] != identity["head"]):
+            raise CandidateError("live PR target or candidate has changed; validate the current merge candidate")
+    except (KeyError, AttributeError, TypeError):
+        raise CandidateError("live PR metadata incomplete") from None
+    base_ref = identity["base_ref"]
+    head_ref = f"refs/pull/{identity['number']}/head"
+    merge_ref = f"refs/pull/{identity['number']}/merge"
+    refs = git(repo, "ls-remote", "--exit-code", "--refs", "origin", base_ref, head_ref, merge_ref)
+    current = dict(line.decode().split("\t")[::-1] for line in refs.splitlines())
+    if current != {base_ref: identity["base"], head_ref: identity["head"], merge_ref: identity["commit"]}:
+        raise CandidateError("PR base, head or merge ref has advanced; validate the current merge candidate")
+
+
+def changed_entries(repo: Path, before: str, after: str) -> list[tuple[str, ...]]:
+    # No rename detection: both old and new paths must be considered. A move
+    # becomes a deletion/addition, neither of which qualifies for this first slice.
+    raw = git(repo, "diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff",
+              "--no-textconv", "--ignore-submodules=none", before, after, "--")
+    if not raw:
+        return []
+    parts = raw.decode().split("\0")
+    if parts.pop() != "" or len(parts) % 2:
+        raise CandidateError("incomplete Git diff record")
+    entries = []
+    for metadata, path in zip(parts[::2], parts[1::2]):
+        fields = metadata.removeprefix(":").split()
+        if not metadata.startswith(":") or len(fields) != 5:
+            raise CandidateError("unexpected Git diff record")
+        entries.append((*fields, path))
+    return entries
+
+
+def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
+    """A positive narrow proof over both proposed and integrated changes."""
+    try:
+        bases = git(repo, "merge-base", "--all", identity["base"], identity["head"]).decode().splitlines()
+        if len(bases) != 1:
+            return [], "no unique PR comparison base"
+        proposed = changed_entries(repo, bases[0], identity["head"])
+        integrated = changed_entries(repo, identity["base"], identity["commit"])
+        paths = set()
+        for old_mode, new_mode, old_blob, new_blob, status, path in proposed + integrated:
+            if (old_mode, new_mode, status) != ("100644", "100644", "M"):
+                return [], "change is not an in-place regular-file edit"
+            if path not in PROSE_PATHS:
+                return [], "change outside the audited human-facing documentation footprint"
+            old = git(repo, "cat-file", "blob", old_blob)
+            new = git(repo, "cat-file", "blob", new_blob)
+            if any("\0" in blob.decode("utf-8") for blob in (old, new)):
+                return [], "non-text input in documentation footprint"
+            paths.add(path)
+        if not integrated or not proposed:
+            return [], "empty proposed or integrated comparison"
+        return sorted(paths), "only audited in-place human-facing documentation edits"
+    except (subprocess.CalledProcessError, UnicodeError, CandidateError):
+        return [], "comparison unavailable or ambiguous; retain full smoke"
+
+
+def make_plan(repo: Path, event_name: str, event: dict, expected_sha: str) -> dict:
+    identity = candidate_identity(repo, event_name, event, expected_sha)
+    paths = []
+    scope = "all"
+    reason = "normal main push retains full smoke"
+    if event_name == "pull_request":
+        paths, reason = prose_paths(repo, identity)
+        if paths:
+            scope = "prose"
+    elif event_name == "workflow_dispatch":
+        scope = event.get("inputs", {}).get("scope", "all")
+        if scope not in MANUAL_SCOPES:
+            raise CandidateError(f"unknown manual scope: {scope!r}")
+        reason = "explicit existing manual scope"
+    return {
+        "candidate": identity, "scope": scope, "reason": reason,
+        "selected": selected_jobs(scope), "prose_paths": paths,
+    }
+
+
+FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
+INLINE_LINK = re.compile(r"\]\(\s*(?:<([^>\n]+)>|([^\s()]+))(?:\s+[^)]*)?\s*\)")
+REFERENCE_LINK = re.compile(r"^\s{0,3}\[[^\]\n]+\]:\s*(?:<([^>\n]+)>|([^\s]+))")
+
+
+def markdown_targets(text: str) -> tuple[list[str], bool]:
+    """Bounded inline/reference path check; not a general Markdown renderer."""
+    fence = None
+    targets = []
+    for line in text.splitlines():
+        match = FENCE.match(line)
+        if fence:
+            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
+                fence = None
+            continue
+        if match:
+            fence = match[1]
+            continue
+        for pattern in (INLINE_LINK, REFERENCE_LINK):
+            targets.extend(m[1] or m[2] for m in pattern.finditer(line))
+    return targets, fence is None
+
+
+def check_prose(repo: Path, plan: dict) -> list[str]:
+    if plan["scope"] != "prose" or not plan["prose_paths"]:
+        raise CandidateError("no selected prose verification scope")
+    commit = plan["candidate"]["commit"]
+    base = plan["candidate"]["base"]
+    # Existing owner review still checks contract meaning and instructions.
+    errors = []
+    tree_paths = set(git(repo, "ls-tree", "-r", "-t", "--name-only", "-z", commit).decode().split("\0"))
+    for path in plan["prose_paths"]:
+        if path not in PROSE_PATHS:
+            raise CandidateError("prose verification received an unaudited path")
+        result = subprocess.run(["git", "-C", str(repo), "diff", "--check", base, commit, "--", path],
+                                capture_output=True, text=True)
+        if result.returncode:
+            errors.append(f"{path}: git diff --check failed: {result.stdout.strip()}")
+        blob = git(repo, "show", f"{commit}:{path}")
+        targets, balanced = markdown_targets(blob.decode("utf-8"))
+        if not balanced:
+            errors.append(f"{path}: unclosed fenced code block")
+        for target in targets:
+            parsed = urlsplit(target)
+            if parsed.scheme or parsed.netloc or not parsed.path:
+                continue  # external URLs and fragment-only links are not resolved here
+            raw = unquote(parsed.path)
+            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), raw))
+            if raw.startswith("/") or resolved.startswith("../") or resolved not in tree_paths:
+                errors.append(f"{path}: missing repository link target {target!r}")
+    return errors
+
+
+def check_results(plan: dict, needs: dict) -> list[str]:
+    """Require exact selected results; no omitted, skipped, or cancelled pass."""
+    selected = set(selected_jobs(plan["scope"]))
+    if plan["selected"] != sorted(selected):
+        raise CandidateError("invalid selected job plan")
+    expected = set(selected_jobs("all")) | {"prose", "impact"}
+    errors = []
+    if set(needs) != expected:
+        errors.append("result set does not exactly match smoke dependencies")
+    for job in sorted(expected):
+        expected_result = "success" if job in selected or job == "impact" else "skipped"
+        result = needs.get(job, {}).get("result")
+        if result != expected_result:
+            errors.append(f"{job}: expected {expected_result}, got {result!r}")
+    return errors
+
+
+
+def check_kernel_rows(plan: dict, directory: Path) -> list[str]:
+    """The aggregate needs-result is supplemented by every required matrix row."""
+    if "native-kernel" not in plan["selected"]:
+        return []
+    expected = [plan["candidate"]["commit"], plan["candidate"]["tree"]]
+    errors = []
+    for os_name in ("ubuntu-latest", "windows-latest"):
+        for json_mode in ("OFF", "ON"):
+            row = directory / f"kernel-verification-{os_name}-json-{json_mode}" / "completed.txt"
+            try:
+                actual = row.read_text(encoding="utf-8-sig").splitlines()
+            except (OSError, UnicodeError):
+                actual = []
+            if actual != expected:
+                errors.append(f"kernel {os_name} / JSON {json_mode}: missing or mismatched completion receipt")
+    return errors
+
+def summary(lines: list[str]) -> None:
+    text = "\n".join(lines) + "\n"
+    print(text, end="")
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as stream:
+            stream.write(text)
+
+
+def verify_plan_candidate(repo: Path, plan: dict, event_name: str, event: dict, sha: str) -> None:
+    actual = candidate_identity(repo, event_name, event, sha)
+    if plan["candidate"] != actual:
+        raise CandidateError("plan identity does not match this checkout/event")
+
+
+def main() -> int:
+    mode, = sys.argv[1:]
+    repo = Path.cwd()
+    event_name = os.environ["GITHUB_EVENT_NAME"]
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    sha = os.environ["GITHUB_SHA"]
+    if mode == "plan":
+        plan = make_plan(repo, event_name, event, sha)
+        require_current_pr(repo, plan["candidate"])
+        summary(["### Smoke selection", f"`{json.dumps(plan, sort_keys=True)}`"])
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            stream.write(f"plan={json.dumps(plan)}\n")
+        return 0
+    if mode == "prose":
+        plan = json.loads(os.environ["SMOKE_PLAN"])
+        verify_plan_candidate(repo, plan, event_name, event, sha)
+        errors = check_prose(repo, plan)
+        summary(["### Focused documentation check", *[f"- `{path}`" for path in plan["prose_paths"]],
+                 "Repository-local path links, UTF-8, fences and diff whitespace; non-local links and anchors are not evaluated.",
+                 "Embedded instructions/contract meaning require owner review. No build, package or runtime validation performed.",
+                 *(errors or ["Focused checks passed."])])
+        return int(bool(errors))
+    if mode == "gate":
+        needs = json.loads(os.environ["SMOKE_RESULTS"])
+        if needs.get("impact", {}).get("result") != "success":
+            summary(["### Smoke result — no trustworthy selection", *[f"- `{job}`: `{entry['result']}`"
+                      for job, entry in sorted(needs.items())]])
+            return 1
+        plan = json.loads(needs["impact"]["outputs"]["plan"])
+        verify_plan_candidate(repo, plan, event_name, event, sha)
+        require_current_pr(repo, plan["candidate"])
+        errors = check_results(plan, needs)
+        kernel_errors = check_kernel_rows(plan, Path(os.environ["KERNEL_ROW_EVIDENCE"]))
+        errors.extend(kernel_errors)
+        selected = set(plan["selected"]) | {"impact"}
+        kernel_summary = []
+        if "native-kernel" in selected:
+            kernel_summary.append(f"- Kernel exact-candidate completion receipts: {4 - len(kernel_errors)}/4")
+        summary(["### Smoke result", f"Candidate: `{json.dumps(plan['candidate'], sort_keys=True)}`",
+                 f"Scope: **{plan['scope']}** — {plan['reason']}",
+                 *[f"- `{job}`: {'selected' if job in selected else 'not selected / not evaluated'}; result `{value['result']}`"
+                   for job, value in sorted(needs.items())],
+                 *kernel_summary,
+                 "Coverage and CUDA have independent workflow scopes; this result does not qualify their unexecuted work.",
+                 *(errors or ["All selected smoke jobs succeeded; unselected scope is not qualified."])])
+        return int(bool(errors))
+    raise CandidateError(f"unknown mode: {mode!r}")
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (CandidateError, subprocess.CalledProcessError, KeyError, ValueError, OSError) as exc:
+        summary([f"Cannot establish smoke validation: {exc}"])
+        raise SystemExit(1) from exc

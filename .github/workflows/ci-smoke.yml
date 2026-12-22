@@ -9,6 +9,7 @@ on:
     types:
       - opened
       - reopened
+      - edited
       - synchronize
       - ready_for_review
       - converted_to_draft
@@ -24,17 +25,65 @@ on:
           - kernel-and-configured-tests
 
 # Keep one active run per PR. Converting a PR back to Draft cancels the
-# previous expensive run; Ready for review starts a fresh full validation.
+# previous expensive run; Ready for review selects a fresh exact candidate.
 concurrency:
   group: ci-smoke-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  impact:
+    name: smoke / impact decision
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+    steps:
+      - name: Checkout the event candidate
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify the scheduling and result contracts
+        run: python -B -m unittest tests.runners.test_ci_impact
+      - name: Select the smoke scope
+        id: select
+        env:
+          CI_PR_TOKEN: ${{ github.token }}
+        run: python -B -m tools.runners.ci_impact plan
+
+  prose:
+    name: smoke / focused documentation
+    needs: [impact]
+    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'prose')
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the event candidate and comparison base
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify selected documentation paths
+        env:
+          SMOKE_PLAN: ${{ needs.impact.outputs.plan }}
+        run: python -B -m tools.runners.ci_impact prose
+
   native-kernel:
     name: kernel / ${{ matrix.os }} / JSON ${{ matrix.json }}
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: [impact]
+    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'native-kernel')
     strategy:
       fail-fast: false
       matrix:
@@ -190,6 +239,12 @@ jobs:
             --build "$env:RUNNER_TEMP/kernel-consumer-build" --build "$env:RUNNER_TEMP/$probeBuild"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Record completed kernel matrix row
+        shell: pwsh
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload kernel verification results
         if: always()
         uses: actions/upload-artifact@v4
@@ -200,8 +255,8 @@ jobs:
 
   source-archive:
     name: distribution / verified source archive
-    # The two consumers together cover all manual dispatch scopes.
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [impact]
+    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'source-archive')
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -234,9 +289,8 @@ jobs:
 
   fast:
     name: fast / native labels and runner metadata
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope == 'all') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: [impact]
+    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'fast')
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -264,9 +318,8 @@ jobs:
 
   windows-native-qualification:
     name: qualification / Windows native and contracts
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: [impact]
+    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'windows-native-qualification')
     runs-on: windows-latest
     timeout-minutes: 40
 
@@ -414,10 +467,8 @@ jobs:
 
   windows-wheel-qualification:
     name: qualification / Windows production wheel
-    needs: [source-archive]
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: [impact, source-archive]
+    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'windows-wheel-qualification')
     runs-on: windows-latest
     timeout-minutes: 40
 
@@ -566,11 +617,10 @@ jobs:
   # a failed nor a skipped child is sufficient when Windows qualification is selected.
   windows-qualification:
     name: qualification / Windows native
-    needs: [windows-native-qualification, windows-wheel-qualification]
+    needs: [impact, windows-native-qualification, windows-wheel-qualification]
     if: >-
-      always() &&
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'kernel-and-configured-tests') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      always() && needs.impact.result == 'success' &&
+      contains(fromJSON(needs.impact.outputs.plan).selected, 'windows-qualification')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -585,10 +635,8 @@ jobs:
 
   build-and-test:
     name: release / Linux facade and wheel
-    needs: [source-archive]
-    if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.scope != 'windows-qualification') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: [impact, source-archive]
+    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'build-and-test')
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -913,3 +961,35 @@ jobs:
           name: release-verification-results
           path: verification-results
           if-no-files-found: warn
+
+  validation:
+    name: smoke / selected validation
+    needs: [impact, prose, native-kernel, source-archive, fast, windows-native-qualification, windows-wheel-qualification, windows-qualification, build-and-test]
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the event candidate
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Retrieve selected kernel row evidence
+        if: >-
+          needs.impact.result == 'success' && needs.native-kernel.result == 'success' &&
+          contains(fromJSON(needs.impact.outputs.plan).selected, 'native-kernel')
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kernel-verification-*
+          path: ${{ runner.temp }}/kernel-row-evidence
+      - name: Require the current candidate and all selected jobs
+        if: always()
+        env:
+          CI_PR_TOKEN: ${{ github.token }}
+          KERNEL_ROW_EVIDENCE: ${{ runner.temp }}/kernel-row-evidence
+          SMOKE_RESULTS: ${{ toJSON(needs) }}
+        run: python -B -m tools.runners.ci_impact gate

@@ -55,9 +55,10 @@ selected contract handler initializes its native runtime at execution time.
 
 ## 1. Five CI Lanes
 
-CI execution is selected directly by workflow commands and configured CTest
-labels. Inspect those sources when auditing CI; no separate workflow/job
-manifest is maintained. Existing GitHub check display names remain compatible:
+CI execution is selected by the smoke impact decision, workflow commands and
+configured CTest labels. Inspect those sources when auditing CI; no separate
+per-test scheduling or dependency catalogue is maintained. Existing GitHub
+check display names remain compatible:
 
 | Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
 | --- | --- | --- | --- | --- | --- |
@@ -114,6 +115,67 @@ generator. The independent test-only Node Authority oracle is
 `node --test tests/composition/authority_oracle.test.mjs`; no npm production
 package or install is needed.
 
+### Ordinary PR selection and evidence
+
+`ci-smoke.yml` selects an exact tested candidate with the stdlib
+`python -B -m tools.runners.ci_impact plan` entry point. The initial reduction is
+intentionally narrow: in-place regular-file edits to the audited human-facing
+navigation, overview, engineering guide and composition implementation references.
+The scope is defined in that selector. Its owner audit found no maintained
+machine consumer of those document contents; the full source archive inventory
+still observes tracked document bytes. Protected specialized material and every
+normative standard retain full smoke, even edits under apparent historical
+headings (for example, both Runtime Composition Baseline evidence sections also
+contain current acceptance requirements). Machine-read or pinned inputs,
+packaging/build/CI, code and test changes, additions, deletions, moves, type/mode
+changes, mixed or unclassifiable changes also retain full smoke. No
+file-extension-wide exclusion is used. Revisit this footprint if actual
+document consumers change. Owner prose review is still necessary; it is not a
+machine proof that a standard change is safely non-normative.
+
+The `smoke / impact decision` job records the event, base/head, actual tested
+merge commit/tree, reason and selected jobs. Both the merge-base-to-PR-head and
+base-to-tested-merge comparisons must positively establish prose eligibility;
+missing comparison history retains full smoke, and mismatched merge identity
+fails the decision. A fresh ordinary prose-only PR uses `smoke / focused
+documentation`: UTF-8 decoding, bounded inline/reference repository-path link
+checks, balanced code fences and Git diff whitespace checks. External URLs,
+heading anchors and fenced examples are not evaluated by the link check. The
+owner must still review navigation, semantic/contract accuracy and executable
+instructions against real code/workflow consumers. A passing scope never
+qualifies a Native build, distribution archive, wheel, coverage, or CUDA work
+which was not executed.
+
+`smoke / selected validation` requires all selected jobs and their existing
+prerequisites to succeed, and records unselected jobs as not evaluated. The
+four independent kernel rows retain their existing results and require a
+completion record in each existing verification artifact tied to the tested
+commit/tree. The row writes this record only after the generated evidence
+collector and all preceding required steps succeed; the artifact upload still
+retains partial evidence on failure. Missing, skipped, failed or cancelled
+selected jobs do not satisfy the aggregate. A skipped check alone is not acceptance of that lane. The overall
+result is smoke-only; the separate Coverage and CUDA workflow triggers are
+unchanged. No branch-rule/required-context migration is implied by this check.
+
+Draft conversion cancels the active PR smoke run; ready, synchronization and
+PR edits (including retargeting the base) establish a fresh candidate. Title/body
+edits also revalidate because a skipped same-context check must not override a
+failed result. Both selection and aggregation require current read-only GitHub
+PR metadata (open, not draft, exact repository, target branch, base/head SHA)
+and live base/head/merge refs matching the event and tested commit. Checking
+only the former base ref would miss retargeting when both branches point to
+identical commits. Unavailable or inconsistent metadata or refs fail the
+decision/gate; the two jobs use only ephemeral contents/pull-request read
+permissions. A base advance after a result completes does not make that
+historical result current. A main advance may not itself emit a
+smoke-triggering event: the owner must refresh the candidate (for example,
+synchronize/update the branch or convert to draft and back to ready) and
+require its actual aggregate before acceptance. Retrying an old stale run is
+insufficient. These read-only checks do not lock refs or change repository merge settings. Main
+push retains the existing full smoke selection; Coverage's PR skip, main,
+nightly and manual behavior is unchanged. Full manual dispatch remains
+available to widen verification; partial manual dispatch proves only that scope.
+
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
 corrected branch with `scope=windows-qualification`. This runs the native and
 production-wheel Windows jobs independently, in parallel when runners are
@@ -125,9 +187,10 @@ artifacts. The kernel matrix, fast and Linux release jobs are skipped. Use
 CTest validation: it runs the four kernel matrix jobs and the existing Linux
 release job that owns the configured inventory and regression tests, while
 skipping fast and Windows qualification. The default `scope=all` retains the full
-manual workflow, and normal PR/push selection is unchanged. Re-running an old
-failed job tests its original commit, not a new fix; record the selected ref and
-actual run head when validating a corrected commit.
+manual workflow; ordinary PR selection follows the decision above and main push
+retains full smoke. Re-running an old failed job tests its original commit, not
+a new fix; record the selected ref and actual run head when validating a
+corrected commit.
 
 ## 2. Maintained Test and Check Entry Points
 

@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tools.runners.ci_impact import selected_jobs
+
 from python.testing.suite_manifest import (
     load_contract_suite_manifest,
     load_pytest_suite_manifest,
@@ -177,7 +179,8 @@ def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> N
         source = workflow.split(f"\n  {job}:\n", 1)[1]
         if next_job:
             source = source.split(f"\n  {next_job}:\n", 1)[0]
-        assert "needs: [source-archive]" in source
+        dependencies = source.split("    needs: [", 1)[1].split("]", 1)[0]
+        assert "source-archive" in {item.strip() for item in dependencies.split(",")}
         assert "actions/download-artifact@v4" in source
         assert "name: verified-source-archive" in source
         assert "tests.architecture.build_system.sdist_wheel_stage" in source
@@ -196,10 +199,10 @@ def test_source_archive_producer_covers_all_consumer_dispatch_scopes() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
     source = workflow.split("\n  source-archive:\n", 1)[1].split("\n  fast:\n", 1)[0]
-    guard = source.split("runs-on:", 1)[0]
-    assert "github.event.pull_request.draft == false" in guard
-    assert "inputs.scope" not in guard
-    assert "needs:" not in guard
+    for scope in ("all", "windows-qualification", "kernel-and-configured-tests"):
+        selected = selected_jobs(scope)
+        assert "source-archive" in selected
+        assert {"windows-wheel-qualification", "build-and-test"}.intersection(selected)
     assert "tests.architecture.build_system.sdist_wheel_stage" in source
     assert "actions/upload-artifact@v4" in source
     assert "name: verified-source-archive" in source
