@@ -297,6 +297,69 @@ class ImpactTest(unittest.TestCase):
         self.assertEqual(plan["prose_paths"], [PROSE])
         self.assertEqual(check_prose(self.repo, plan), [])
 
+    def test_integrated_push_cli_gate_roundtrip_with_shallow_checkout(self):
+        self.write(PROSE, "# First navigation edit\n\n[target](../code.py)\n")
+        self.commit("first prose edit")
+        intermediate = self.sha()
+        self.write(PROSE, "# Final navigation edit\n\n[target](../code.py)\n")
+        self.merge()
+        event = self.push_event()
+        with TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            shallow = scratch / "gate-checkout"
+            git(self.repo, "clone", "--branch", "main", "--depth", "1", self.repo.as_uri(), str(shallow))
+            self.assertEqual(git(shallow, "rev-parse", "--is-shallow-repository").strip(), b"true")
+            event_file = scratch / "event.json"
+            output_file = scratch / "outputs"
+            event_file.write_text(json.dumps(event), encoding="utf-8")
+            environment = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.sha(),
+                               GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output_file),
+                               GITHUB_STEP_SUMMARY=str(scratch / "summary.md"),
+                               PYTHONPATH=str(Path(__file__).resolve().parents[2]),
+                               KERNEL_ROW_EVIDENCE=str(scratch / "no-kernel-evidence"))
+
+            def cli(mode, checkout):
+                return subprocess.run([sys.executable, "-B", "-m", "tools.runners.ci_impact", mode],
+                                      cwd=checkout, env=environment, text=True, capture_output=True)
+
+            result = cli("plan", self.repo)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            serialized = output_file.read_text(encoding="utf-8").removeprefix("plan=").strip()
+            plan = json.loads(serialized)
+            self.assertEqual(plan["selected"], ["prose"])
+            self.assertEqual(plan["candidate"]["base"], self.base)
+            environment["SMOKE_PLAN"] = serialized
+            result = cli("prose", self.repo)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            needs = {job: {"result": "success" if job in {"impact", "prose"} else "skipped"}
+                     for job in selected_jobs("all") + ["impact", "prose"]}
+            needs["impact"]["outputs"] = {"plan": serialized}
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("not selected / not evaluated", result.stdout)
+
+            # Same HEAD/tree but a different push comparison base is not the
+            # candidate that produced this plan. Reject without reclassifying.
+            event_file.write_text(json.dumps({**event, "before": intermediate}), encoding="utf-8")
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("plan identity does not match", result.stdout)
+            event_file.write_text(json.dumps(event), encoding="utf-8")
+
+            # Selected work must succeed: both skipped and absent results fail.
+            needs["prose"]["result"] = "skipped"
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("prose: expected success, got 'skipped'", result.stdout)
+            del needs["prose"]
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("result set does not exactly match smoke dependencies", result.stdout)
+            self.assertIn("prose: expected success, got None", result.stdout)
+
     def test_integrated_push_includes_earlier_nonprose_commit(self):
         self.write("code.py", "value = 2\n")
         self.commit("earlier code change")

@@ -219,8 +219,8 @@ artifacts. The kernel matrix, fast and Linux release jobs are skipped. Use
 CTest validation: it runs the four kernel matrix jobs and the existing Linux
 release job that owns the configured inventory and regression tests, while
 skipping fast and Windows qualification. The default `scope=all` retains the full
-manual workflow; ordinary PR selection follows the decision above and main push
-retains full smoke. Re-running an old failed job tests its original commit, not
+manual workflow; ordinary PRs and main pushes follow their respective candidate
+selection rules above. Re-running an old failed job tests its original commit, not
 a new fix; record the selected ref and actual run head when validating a
 corrected commit.
 
