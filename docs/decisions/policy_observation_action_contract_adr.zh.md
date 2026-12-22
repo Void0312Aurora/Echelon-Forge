@@ -109,6 +109,28 @@ callback 前拒绝。binding 不允许复制或序列化以转移状态；替换
 owner 部分操作恢复，也不会收回已返回给独立持有者的输出。既有评估 cadence、hold 有效性、
 endpoint 权威及非 binding model 的 close／失败语义均保持不变。
 
+### 当前 roster 成员身份与有效性（A1-05 / P4 限定 owner）
+
+`DecisionRuntimeRoster.agent(id)` 保留既有字符串查询；
+`capture_member(id)` 由实际 roster 发放 `DecisionRuntimeMemberRef`，
+并通过同一个 `agent(reference)` owner 查询来核验。仅针对 active、running、
+构造时由已接纳 `PolicyRuntimeBinding` 支持并具有明确匹配 Policy ID、
+role/scope、且已完成 agent reset 的成员。核验 roster 弱身份、实际安装的
+agent、真实 binding 当前完成 reset 的 token 与 agent 在自己成功 reset
+时观察到的 token 一致。引用不持有 roster/model，不授予权限、不可序列化。
+
+binding 在调用真实 owner reset 前使旧 token 失效（包括直接 reset），成功且
+仍开放时才签发新 token。agent 自己的 reset 前或退出 running 时使期望失效；
+reset 正在进行、失败、直接 binding reset 而尚未重新完成 agent reset、
+close/关闭失败均不能签发或继续使用旧引用。已接纳 binding 的 spec/model
+替代显式不支持，需新建并接纳 agent；旧非 binding 模型的属性写入、字符串
+查询契约保持。另一 roster 即便装有同一 agent 也不具备原引用的 issuer 身份。
+
+该限定 owner 查询需遵守原同步外层串行契约，不是访问租约、对已交付输出
+撤权、并发同步或普遍 authority/assignment registry。它不选定 native
+host/boot/episode/request/result 的实际 authority，不赋予 P3 detached
+公共身份 shape live validity，也不能宣称所有公共作用域或生命周期迁移已验收。
+
 ## 历史 v1 兼容桥（实现已退役；资格验证历史）（#295）
 
 本节及后续 consumer 清单记录 RFC 前的迁移状态，仅作为资格验证历史保留。2026-12-04 已批准的方向和当前源码优先：规范 Policy descriptor 不含 categories/kind；Registry 根据 Policy 身份和 owner 约束解析；AgentRuntime report 只记录 Policy 身份；AgentRole 使用不含实现类型的 `policy_ref.id`。[已获接受的 K5 集成实现](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7805247566) 删除此前残留的 v1 reader 和 schema/status/adapter alias；K5 审阅未发现 tracked 序列化 v1 文档或调用该 reader 的维护中 runtime caller。原九项 reader 测试已对照当前 registry/descriptor 及旧格式表面缺失进行处置。这记录实现范围获接受，不代替独立的最终 main 或 K6 保留支持／分发验证，也不代表 K7 成本验收；以下历史说明不代表现行支持。

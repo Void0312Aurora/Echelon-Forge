@@ -13,6 +13,8 @@ from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_STATUS_RUNNING,
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
+    DecisionRuntimeMemberRef,
+    DecisionRuntimeMemberReferenceError,
     DecisionRuntimeRoster,
 )
 from python.tasking_contracts.policy import (
@@ -488,3 +490,206 @@ def test_legacy_status_query_and_assignment_retain_the_existing_contract():
     assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
     agent.status = DECISION_RUNTIME_STATUS_RUNNING
     assert agent.status == DECISION_RUNTIME_STATUS_RUNNING
+
+
+# P4 actual owner-scoped membership: inert record reader only, no domain
+# invocation or inferred authorization from the detached reference.
+def test_member_reference_resolves_only_at_its_actual_roster_and_reset():
+    agent, model, binding = _record_runtime()
+    roster = DecisionRuntimeRoster([agent])
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.capture_member(agent.spec.agent_id)
+    agent.reset(episode_seed=17)
+    expected = roster.capture_member(agent.spec.agent_id)
+    assert isinstance(expected, DecisionRuntimeMemberRef)
+    assert expected.reset_index == agent.reset_index
+    assert roster.agent(expected) is roster.agent(agent.spec.agent_id) is agent
+    assert model.events == ["reset"]
+    # Equal value declarations and even the same member installed in a second
+    # roster are not the issuer of the first roster's expectation.
+    twin, _, _ = _record_runtime()
+    twin.reset(episode_seed=17)
+    foreign = DecisionRuntimeRoster([twin])
+    alias = DecisionRuntimeRoster([agent])
+    for other in (foreign, alias):
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_owner_mismatch"):
+            other.agent(expected)
+    assert alias.agent(alias.capture_member(agent.spec.agent_id)) is agent
+
+    # Adding a distinct member is independent, not a roster-global generation.
+    assert roster.agent(expected) is agent
+    other_agent, _, _ = _record_runtime(bound=False)
+    other_agent.spec = DecisionRuntimeAgentSpec(
+        "legacy-reader", "ordinary-record", "laboratory", "record-reader",
+        authority_scope="record-read",
+    )
+    roster.add(other_agent)
+    assert roster.agent(expected) is agent
+    agent.reset(episode_seed=17)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+        roster.agent(expected)
+    assert roster.agent(roster.capture_member(agent.spec.agent_id)) is agent
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_reference_kind"):
+        roster.capture_member(expected)
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_member_reference_direct_binding_reset_requires_actual_scheduler_reset(failure):
+    agent, model, binding = _record_runtime()
+    roster = DecisionRuntimeRoster([agent])
+    agent.reset()
+    expected = roster.capture_member(agent.spec.agent_id)
+
+    def callback():
+        # The actual binding has retired its prior epoch before entering reset.
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+            roster.agent(expected)
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+            roster.capture_member(agent.spec.agent_id)
+        if failure:
+            raise RuntimeError("ordinary record reset failed")
+
+    model.on_reset = callback
+    if failure:
+        with pytest.raises(RuntimeError, match="ordinary record reset failed"):
+            binding.reset(context={})
+    else:
+        binding.reset(context={})
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.agent(expected)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.capture_member(agent.spec.agent_id)
+    model.on_reset = lambda: None
+    agent.reset()
+    assert roster.agent(roster.capture_member(agent.spec.agent_id)) is agent
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+        roster.agent(expected)
+
+
+def test_member_reference_failed_scheduler_reset_does_not_reissue_previous_epoch():
+    agent, model, _ = _record_runtime()
+    roster = DecisionRuntimeRoster([agent])
+    agent.reset()
+    expected = roster.capture_member(agent.spec.agent_id)
+
+    def callback():
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+            roster.capture_member(agent.spec.agent_id)
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+            roster.agent(expected)
+        raise RuntimeError("ordinary record reset failure")
+
+    model.on_reset = callback
+    with pytest.raises(RuntimeError, match="ordinary record reset failure"):
+        agent.reset()
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.capture_member(agent.spec.agent_id)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.agent(expected)
+    model.on_reset = lambda: None
+    agent.reset()
+    assert roster.agent(roster.capture_member(agent.spec.agent_id)) is agent
+
+
+@pytest.mark.parametrize("ending", ["terminate", "direct_close", "failed_close", "owner_close"])
+def test_member_reference_no_access_after_actual_assignment_lifecycle_ends(ending):
+    agent, model, binding = _record_runtime()
+    roster = DecisionRuntimeRoster([agent])
+    agent.reset()
+    expect = roster.capture_member(agent.spec.agent_id)
+
+    def during_close():
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+            roster.agent(expect)
+        if ending == "failed_close":
+            raise RuntimeError("ordinary disposal failed")
+
+    model.on_close = during_close
+    if ending == "terminate":
+        agent.terminate()
+        # Compatibility setter cannot manufacture a new live assignment.
+        agent.status = DECISION_RUNTIME_STATUS_RUNNING
+    elif ending == "direct_close":
+        binding.close()
+    elif ending == "owner_close":
+        agent.close()
+    else:
+        with pytest.raises(RuntimeError, match="ordinary disposal failed"):
+            agent.close()
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.agent(expect)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.capture_member(agent.spec.agent_id)
+    if ending == "terminate":
+        agent.reset()
+        assert roster.agent(roster.capture_member(agent.spec.agent_id)) is agent
+
+
+def test_member_reference_requires_explicit_admitted_policy_role_scope_and_active_member():
+    legacy, _, _ = _record_runtime(bound=False)
+    legacy.reset()
+    roster = DecisionRuntimeRoster([legacy])
+    assert roster.agent(legacy.spec.agent_id) is legacy
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_binding_unsupported"):
+        roster.capture_member(legacy.spec.agent_id)
+
+    agent, _, binding = _record_runtime()
+    # Historical unspecified scope and policy ID remain available through
+    # legacy scheduling, but are not sufficient for a live member reference.
+    for policy_id, scope, active, error in (
+        ("ordinary-record", "unspecified", True, "member_scope_mismatch"),
+        ("other-policy", "record-read", True, "member_scope_mismatch"),
+        ("ordinary-record", "record-read", False, "member_not_live"),
+    ):
+        spec = DecisionRuntimeAgentSpec(
+            "record-agent", policy_id, "laboratory", "record-reader",
+            authority_scope=scope, active=active,
+        )
+        owner = DecisionRuntimeAgent(spec, binding)
+        owner.reset()
+        another = DecisionRuntimeRoster([owner])
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match=error):
+            another.capture_member("record-agent")
+        assert another.agent("record-agent") is owner
+
+
+def test_member_reference_bound_assignment_replacement_refuses_but_legacy_setters_remain():
+    agent, _, _ = _record_runtime()
+    agent.reset()
+    roster = DecisionRuntimeRoster([agent])
+    expected = roster.capture_member(agent.spec.agent_id)
+    other, _, _ = _record_runtime()
+    with pytest.raises(AttributeError, match="assignment_replacement_unsupported"):
+        agent.model = other.model
+    with pytest.raises(AttributeError, match="assignment_replacement_unsupported"):
+        agent.spec = DecisionRuntimeAgentSpec(
+            "record-agent", "ordinary-record", "laboratory", "new-role",
+            authority_scope="record-read",
+        )
+    assert roster.agent(expected) is agent
+    legacy, _, _ = _record_runtime(bound=False)
+    legacy.model = _InertRecordModel()
+    legacy.spec = other.spec
+    assert legacy.spec is other.spec
+
+
+def test_member_reference_does_not_retain_roster_or_agent():
+    import gc
+    import pickle
+    from weakref import ref as weak_ref
+
+    agent, _, _ = _record_runtime()
+    roster = DecisionRuntimeRoster([agent])
+    agent.reset()
+    expected = roster.capture_member(agent.spec.agent_id)
+    owner_ref, agent_ref = weak_ref(roster), weak_ref(agent)
+    with pytest.raises(TypeError, match="not transferable"):
+        pickle.dumps(expected)
+    del roster, agent
+    gc.collect()
+    assert owner_ref() is None
+    assert agent_ref() is None
+    same_name, _, _ = _record_runtime()
+    same_name.reset()
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_owner_mismatch"):
+        DecisionRuntimeRoster([same_name]).agent(expected)

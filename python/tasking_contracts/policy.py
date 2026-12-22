@@ -521,6 +521,9 @@ class PolicyRuntimeBinding:
         self._model = model
         self._checkpoint_resource_pin = resource_pin
         self._closed = False
+        # One inert owner-issued identity per completed reset. This is not
+        # model state, a persistent identifier, or an exclusive owner lease.
+        self._completed_reset_epoch: object | None = None
         self.bounds = frozen_bounds
         self.timing = timing
         self.optional_defaults = frozen_defaults
@@ -682,9 +685,22 @@ class PolicyRuntimeBinding:
             raise TypeError("policy action extractor is required for non-sequence owner actions")
         return action
 
+    def _current_reset_epoch(self) -> object | None:
+        """Private owner seam for a live scheduler assignment lookup."""
+        return None if self._closed else self._completed_reset_epoch
+
     def reset(self, *, context: Any) -> None:
         self._require_open()
-        self.model.reset(context=context)
+        # Reset replaces the usable assignment epoch even with the same seed.
+        # A failure after mutation cannot certify the previous epoch.
+        self._completed_reset_epoch = None
+        try:
+            self.model.reset(context=context)
+        except BaseException:
+            self._completed_reset_epoch = None
+            raise
+        if not self._closed:
+            self._completed_reset_epoch = object()
 
     def decide(self, *, observation: Any, context: Any, dt: float) -> Any:
         self._require_open()
@@ -763,6 +779,7 @@ class PolicyRuntimeBinding:
         if self._closed:
             return
         self._closed = True
+        self._completed_reset_epoch = None
         self.model.close()
 
 

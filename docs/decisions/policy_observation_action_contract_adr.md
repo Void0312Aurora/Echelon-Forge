@@ -193,6 +193,39 @@ to independent holders. The existing evaluation cadence, hold validity
 and endpoint authority remain unchanged, and non-binding models retain
 their original close/failure semantics.
 
+### Current roster member identity and validity (A1-05 / P4 bounded owner)
+
+A roster's existing `agent(id)` remains the legacy member lookup. The
+same owner may issue a `DecisionRuntimeMemberRef` through
+`capture_member(id)` and consume it through `agent(reference)`. This
+scope is restricted to an active, running member constructed with an
+admitted `PolicyRuntimeBinding`, an explicit matching Policy ID,
+role and authority scope, and a completed reset through that agent.
+The roster compares its own weak identity and exact installed agent,
+then requires the actual Policy binding's reset epoch to be identical
+to the epoch observed by the agent at its completed reset. The reference
+does not retain either owner or grant permission. It is not serializable.
+
+The binding retires the inert reset epoch before calling its real owner
+model, including a direct reset, and publishes a new epoch only after a
+successful open reset. The agent retires its expectation before its own
+reset or transition away from running; no reference is issued during a
+reset, after failure, or after direct binding reset until the scheduler
+completes its own reset. Close (including failure) retires it as well.
+Existing admitted binding assignment spec/model replacement is explicitly
+unsupported; it requires constructing and admitting another agent. The
+legacy non-binding model setters and string lookup retain their original
+behavior but cannot manufacture this scoped reference. The comparison is
+at a synchronous externally serialized owner lookup, not a reader lease,
+revocation of previously returned values, generic thread safety or a
+new authority/assignment registry. The same agent installed in another
+roster does not make a reference from the first roster valid there.
+
+This is one actual supported Agency-owner validity contract. It does not
+select a native host/boot/episode/request/result authority, assign live
+meaning to public detached P3 identity shapes, or claim all public
+reference scopes and supported lifecycle transfers have been qualified.
+
 ## Historical v1 compatibility bridge (retired implementation; qualification history) (#295)
 
 The material in this section and the consumer inventory that follows records
