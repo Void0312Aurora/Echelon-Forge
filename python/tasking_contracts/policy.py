@@ -654,6 +654,20 @@ class PolicyRuntimeBinding:
         """The independently selected pin, when a resource was consumed."""
         return self._checkpoint_resource_pin
 
+    def _admitted_checkpoint_resource_pins(self) -> tuple[ContentPin, ContentPin] | None:
+        """The exact static selection consumed by this open binding, not live state.
+
+        The resource constructor verified both raw-byte identities before the
+        owner loading seam. Other construction paths do not prove descriptor
+        selection. Callers must separately validate the current assignment.
+        """
+        self._require_open()
+        descriptor_pin = self._checkpoint_resource_pin
+        checkpoint = self.admission.checkpoint
+        if descriptor_pin is None or checkpoint is None:
+            return None
+        return descriptor_pin, ContentPin(descriptor_pin.profile, checkpoint.artifact_sha256)
+
     @property
     def closed(self) -> bool:
         return self._closed

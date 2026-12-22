@@ -252,6 +252,20 @@ then requires the actual Policy binding's reset epoch to be identical
 to the epoch observed by the agent at its completed reset. The reference
 does not retain either owner or grant permission. It is not serializable.
 
+For a resource-aware lookup the same `agent(reference)` accepts both
+`expected_checkpoint_descriptor_pin` and
+`expected_checkpoint_artifact_pin`, independently selected `ContentPin`
+values. Both expectations are required together; string lookup cannot
+request this check. After current roster/assignment validation the actual
+open binding's retained descriptor pin and admitted checkpoint body digest
+are matched exactly (profile and digest). Only a binding constructed from
+the verified resource supports this query; a raw-artifact or direct-model
+binding does not prove descriptor selection. A mismatch rejects the lookup
+without loading, reading files, changing the member or invoking owner
+callbacks. This verifies the consumed static resource at the point of the
+live member lookup, not the current availability of external files,
+publisher trust, the mutable model state, or World-to-Policy state transfer.
+
 The binding retires the inert reset epoch before calling its real owner
 model, including a direct reset, and publishes a new epoch only after a
 successful open reset at a stable boundary; synchronous nested resets of the

@@ -14,6 +14,8 @@ from math import isfinite
 from typing import Any, Mapping, Sequence
 from weakref import ReferenceType, ref
 
+from python.composition.declarations import ContentPin
+
 from .decision_registry import Policy, PolicyRegistry
 from ..policy import PolicyRuntimeBinding
 
@@ -505,8 +507,36 @@ class DecisionRuntimeRoster:
             _epoch=epoch,
         )
 
-    def agent(self, agent_id: str | DecisionRuntimeMemberRef) -> DecisionRuntimeAgent:
-        """Existing lookup; scoped references additionally require live owner proof."""
+    def agent(
+        self,
+        agent_id: str | DecisionRuntimeMemberRef,
+        *,
+        expected_checkpoint_descriptor_pin: ContentPin | None = None,
+        expected_checkpoint_artifact_pin: ContentPin | None = None,
+    ) -> DecisionRuntimeAgent:
+        """Resolve a current member and, when supplied, its exact resource selection.
+
+        Both independent checkpoint pins are required together and only with
+        an issued member reference. This point-in-time check uses the existing
+        binding and does not reload a resource, grant access, transfer state,
+        or extend validity beyond the lookup.
+        """
+        resource_expected = (
+            expected_checkpoint_descriptor_pin is not None
+            or expected_checkpoint_artifact_pin is not None
+        )
+        if resource_expected:
+            if not isinstance(agent_id, DecisionRuntimeMemberRef):
+                raise DecisionRuntimeMemberReferenceError(
+                    "decision_runtime.member_resource_reference_required"
+                )
+            if not (
+                type(expected_checkpoint_descriptor_pin) is ContentPin
+                and type(expected_checkpoint_artifact_pin) is ContentPin
+            ):
+                raise DecisionRuntimeMemberReferenceError(
+                    "decision_runtime.member_resource_expectation_invalid"
+                )
         if isinstance(agent_id, DecisionRuntimeMemberRef):
             expected = agent_id
             if (
@@ -528,6 +558,22 @@ class DecisionRuntimeRoster:
                 or agent.spec.agent_id != expected.agent_id
             ):
                 raise DecisionRuntimeMemberReferenceError("decision_runtime.member_stale")
+            if resource_expected:
+                # _live_member_epoch has required and validated the actual
+                # PolicyRuntimeBinding, not a detached/reconstructed receipt.
+                pins = agent.model._admitted_checkpoint_resource_pins()
+                if pins is None:
+                    raise DecisionRuntimeMemberReferenceError(
+                        "decision_runtime.member_resource_unsupported"
+                    )
+                if pins[0] != expected_checkpoint_descriptor_pin:
+                    raise DecisionRuntimeMemberReferenceError(
+                        "decision_runtime.member_resource_descriptor_pin_mismatch"
+                    )
+                if pins[1] != expected_checkpoint_artifact_pin:
+                    raise DecisionRuntimeMemberReferenceError(
+                        "decision_runtime.member_resource_artifact_pin_mismatch"
+                    )
             return agent
         try:
             return self._agents[str(agent_id)]

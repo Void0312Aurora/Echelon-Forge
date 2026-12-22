@@ -16,6 +16,12 @@ import pytest
 from python.composition.declarations import ContentPin, DeclarationKey
 from python.tasking_contracts import policy as owner
 from python.tasking_contracts import policy_checkpoint_resource as resources
+from python.tasking_contracts.common.decision_runtime import (
+    DecisionRuntimeAgent,
+    DecisionRuntimeAgentSpec,
+    DecisionRuntimeMemberReferenceError,
+    DecisionRuntimeRoster,
+)
 from python.tasking_contracts.policy import (
     ActionContract,
     AgentBinding,
@@ -625,3 +631,118 @@ def test_owner_close_enters_terminal_state_before_synchronous_callback():
     )
     runtime.close()
     assert runtime.closed and events == ["close"]
+
+def _record_roster(entry="resource"):
+    policy, admission, binding, pin, resource = _runtime_inputs()
+    events = []
+
+    def load(value):
+        assert value == OPAQUE
+        events.append("load")
+        return _InertRecordOwner(events)
+
+    kwargs = {"bounds": ((0, 1),), "timing": "window"}
+    if entry == "resource":
+        runtime = PolicyRuntimeBinding.from_checkpoint_resource(
+            policy, admission, resource, expected_descriptor_pin=pin, expected_binding=binding,
+            owner_loader=load, **kwargs,
+        )
+    elif entry == "artifact":
+        runtime = PolicyRuntimeBinding.from_checkpoint_artifact(
+            policy, admission, OPAQUE, owner_loader=load, **kwargs,
+        )
+    else:
+        runtime = PolicyRuntimeBinding(policy, admission, _InertRecordOwner(events), **kwargs)
+    agent = DecisionRuntimeAgent(
+        DecisionRuntimeAgentSpec(
+            agent_id="record", policy_id=policy.policy_id,
+            domain="neutral", role_id=binding.role_id,
+            authority_scope="record-read",
+        ),
+        runtime,
+    )
+    roster = DecisionRuntimeRoster([agent])
+    roster.reset(episode_seed=1)
+    return roster, agent, events, {
+        "expected_checkpoint_descriptor_pin": pin,
+        "expected_checkpoint_artifact_pin": _pin(OPAQUE),
+    }
+
+
+def test_live_record_member_lookup_consumes_both_independent_resource_pins(monkeypatch):
+    roster, agent, events, expected = _record_roster()
+    member = roster.capture_member(agent.spec.agent_id)
+
+    def no_reverification(*args, **kwargs):
+        pytest.fail("live lookup must not reopen or reload the verified resource")
+
+    monkeypatch.setattr(resources, "verify_checkpoint_resource", no_reverification)
+    monkeypatch.setattr(owner, "load_policy_checkpoint", no_reverification)
+    before = events[:]
+    assert roster.agent(member, **expected) is agent
+    assert roster.agent(agent.spec.agent_id) is agent
+    assert roster.agent(member) is agent
+    assert events == before
+
+    # Identical metadata/bytes in a separately admitted owner cannot stand in
+    # for the live member of this roster.
+    alias = DecisionRuntimeRoster([agent])
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_owner_mismatch"):
+        alias.agent(member, **expected)
+    roster.reset(episode_seed=1)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+        roster.agent(member, **expected)
+    fresh = roster.capture_member(agent.spec.agent_id)
+    assert roster.agent(fresh, **expected) is agent
+    agent.model.close()
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.agent(fresh, **expected)
+
+
+@pytest.mark.parametrize(
+    ("field", "mismatch", "code"),
+    [
+        ("expected_checkpoint_descriptor_pin",
+         _pin(json.dumps(_metadata().as_dict(), indent=2).encode("utf-8")),
+         "member_resource_descriptor_pin_mismatch"),
+        ("expected_checkpoint_artifact_pin", _pin(b"different ordinary bytes"),
+         "member_resource_artifact_pin_mismatch"),
+        ("expected_checkpoint_descriptor_pin",
+         ContentPin("other.v1", _pin(_encode(_metadata().as_dict())).digest),
+         "member_resource_descriptor_pin_mismatch"),
+        ("expected_checkpoint_artifact_pin", ContentPin("other.v1", _pin(OPAQUE).digest),
+         "member_resource_artifact_pin_mismatch"),
+        ("expected_checkpoint_descriptor_pin", None, "member_resource_expectation_invalid"),
+        ("expected_checkpoint_artifact_pin", None, "member_resource_expectation_invalid"),
+        ("expected_checkpoint_artifact_pin", _sha(OPAQUE), "member_resource_expectation_invalid"),
+    ],
+)
+def test_live_record_lookup_refuses_mismatched_or_incomplete_resource_selection(field, mismatch, code):
+    roster, agent, events, expected = _record_roster()
+    member = roster.capture_member(agent.spec.agent_id)
+    before = events[:]
+    wrong = dict(expected, **{field: mismatch})
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match=code):
+        roster.agent(member, **wrong)
+    assert events == before
+    assert roster.agent(member, **expected) is agent
+
+
+@pytest.mark.parametrize("entry", ["artifact", "direct"])
+def test_live_record_lookup_refuses_unproved_resource_selection(entry):
+    roster, agent, events, expected = _record_roster(entry)
+    member = roster.capture_member(agent.spec.agent_id)
+    before = events[:]
+    assert roster.agent(member) is agent
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_resource_unsupported"):
+        roster.agent(member, **expected)
+    assert events == before
+
+
+def test_live_record_pin_selection_cannot_use_unchecked_string_lookup():
+    roster, agent, events, expected = _record_roster()
+    before = events[:]
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_resource_reference_required"):
+        roster.agent(agent.spec.agent_id, **expected)
+    assert roster.agent(agent.spec.agent_id) is agent
+    assert events == before

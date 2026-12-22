@@ -152,6 +152,16 @@ role/scope、且已完成 agent reset 的成员。核验 roster 弱身份、实�
 agent、真实 binding 当前完成 reset 的 token 与 agent 在自己成功 reset
 时观察到的 token 一致。引用不持有 roster/model，不授予权限、不可序列化。
 
+同一个 `agent(reference)` 在资源感知查询时可附带独立选中的
+`expected_checkpoint_descriptor_pin` 和 `expected_checkpoint_artifact_pin`
+两个 `ContentPin`；必须成对提供，字符串查询不得请求该检查。
+实际 roster/assignment 有效性通过后，按 profile 与 digest 精确核验实际开放
+binding 保留的 descriptor pin 与接纳的 checkpoint body digest。只有通过已验证
+resource 构造的 binding 支持此查询；raw-artifact 或 direct-model 路径没有
+descriptor 选择证明。不匹配则拒绝查询，不重新加载、不读文件、不改变成员、
+不调用 owner callback。这只在当前 live member 查询时验证已消费的静态资源，
+不保证外部文件当前可用、发布者可信、可变模型状态或 World 到 Policy 的状态转移。
+
 binding 在调用真实 owner reset 前使旧 token 失效（包括直接 reset），成功且
 仍开放、退出 reset 边界后才签发新 token；同一 binding 内嵌 reset 显式拒绝。agent 自己的 reset 前或退出 running 时使期望失效；
 reset 正在进行、失败、直接 binding reset 而尚未重新完成 agent reset、
