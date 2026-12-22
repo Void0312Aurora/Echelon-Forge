@@ -1026,6 +1026,108 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(runtime.scope_generation(contracts::CompositionScope::episode) == 3);
     }
 
+    TEST_CASE("live scope expectations guard the actual owner rebuild transaction") {
+        Trace trace;
+        CatalogBundle bundle(trace);
+        auto runtime = realize(make_resolved(), bundle.catalog);
+        auto other = realize(make_resolved(), bundle.catalog);
+        using Scope = contracts::CompositionScope;
+        const auto application = runtime.capture_scope(Scope::application);
+        const auto world = runtime.capture_scope(Scope::world);
+        const auto episode = runtime.capture_scope(Scope::episode);
+        REQUIRE(application);
+        REQUIRE(world);
+        REQUIRE(episode);
+        CHECK(world->scope() == Scope::world);
+        CHECK(world->generation() == runtime.scope_generation(Scope::world));
+        CHECK_FALSE(runtime.capture_scope(static_cast<Scope>(255)));
+        CHECK(other.scope_generation(Scope::world) == world->generation());
+        const auto wrong = other.validate_scope(*world);
+        REQUIRE_FALSE(wrong.ok());
+        CHECK(wrong.error().code == composition::kErrorScopeOwnerMismatch);
+        const auto wrong_rebuild = other.rebuild_scope(*world, "world_rebuild");
+        REQUIRE_FALSE(wrong_rebuild.ok());
+        CHECK(wrong_rebuild.error().code == composition::kErrorScopeOwnerMismatch);
+        CHECK(other.scope_generation(Scope::world) == world->generation());
+
+        // A rejected barrier or failed construction does not consume a current
+        // expectation, even if the failure occurred after staging started.
+        CHECK_FALSE(runtime.rebuild_scope(*world, "mid_step").ok());
+        REQUIRE(runtime.validate_scope(*world).ok());
+        bundle.factory("provider.episode")->fail_next_construction();
+        CHECK_FALSE(runtime.rebuild_scope(*world, "world_rebuild").ok());
+        REQUIRE(runtime.validate_scope(*world).ok());
+        REQUIRE(runtime.validate_scope(*episode).ok());
+
+        auto moved = std::move(runtime);
+        CHECK_FALSE(runtime.capture_scope(Scope::world));
+        REQUIRE_FALSE(runtime.validate_scope(*world).ok());
+        REQUIRE(moved.validate_scope(*world).ok());
+        REQUIRE(moved.rebuild_scope(*world, "world_rebuild").ok());
+        CHECK(moved.validate_scope(*application).ok());
+        const auto stale = moved.validate_scope(*world);
+        REQUIRE_FALSE(stale.ok());
+        CHECK(stale.error().code == composition::kErrorScopeGenerationStale);
+        const auto stale_child = moved.validate_scope(*episode);
+        REQUIRE_FALSE(stale_child.ok());
+        CHECK(stale_child.error().code == composition::kErrorScopeGenerationStale);
+
+        // Stale replacement authorization fails before a candidate is lowered
+        // and before generation, identity or the current borrow are changed.
+        const auto new_world = moved.capture_scope(Scope::world);
+        const auto new_episode = moved.capture_scope(Scope::episode);
+        REQUIRE(new_world);
+        REQUIRE(new_episode);
+        const auto resolved_hash = moved.resolved_manifest_sha256();
+        CatalogBundle replacement_bundle(trace);
+        const auto rejected = moved.rebuild_scope(*world, "world_rebuild",
+                                                  make_resolved(), replacement_bundle.catalog);
+        REQUIRE_FALSE(rejected.ok());
+        CHECK(rejected.error().code == composition::kErrorScopeGenerationStale);
+        CHECK(moved.resolved_manifest_sha256() == resolved_hash);
+        REQUIRE(moved.validate_scope(*new_world).ok());
+        REQUIRE(moved.validate_scope(*new_episode).ok());
+
+        REQUIRE(moved.rebuild_scope(*new_episode, "episode_end",
+                                    make_resolved(), replacement_bundle.catalog).ok());
+        CHECK(moved.validate_scope(*new_world).ok());
+        CHECK_FALSE(moved.validate_scope(*new_episode).ok());
+        moved.stop();
+        CHECK_FALSE(moved.capture_scope(Scope::application));
+        const auto stopped = moved.validate_scope(*application);
+        REQUIRE_FALSE(stopped.ok());
+        CHECK(stopped.error().code == composition::kErrorRuntimeShutdown);
+        const auto stopped_rebuild = moved.rebuild_scope(*application, "world_rebuild");
+        REQUIRE_FALSE(stopped_rebuild.ok());
+        CHECK(stopped_rebuild.error().code == composition::kErrorRuntimeShutdown);
+    }
+
+    TEST_CASE("one scope expectation cannot authorize two serialized rebuilds") {
+        Trace trace;
+        CatalogBundle bundle(trace);
+        auto runtime = realize(make_resolved(), bundle.catalog);
+        const auto expected = runtime.capture_scope(contracts::CompositionScope::world);
+        REQUIRE(expected);
+        std::optional<kernel::Status> first_status;
+        std::optional<kernel::Status> second_status;
+        std::thread first([&] {
+            first_status = runtime.rebuild_scope(*expected, "world_rebuild");
+        });
+        std::thread second([&] {
+            second_status = runtime.rebuild_scope(*expected, "world_rebuild");
+        });
+        first.join();
+        second.join();
+        REQUIRE(first_status);
+        REQUIRE(second_status);
+        CHECK(first_status->ok() != second_status->ok());
+        const auto &failure = first_status->ok() ? *second_status : *first_status;
+        REQUIRE_FALSE(failure.ok());
+        CHECK(failure.error().code == composition::kErrorScopeGenerationStale);
+        CHECK(runtime.scope_generation(contracts::CompositionScope::world) ==
+              expected->generation() + 1);
+    }
+
     TEST_CASE("scope rebuild fails closed for providers requiring process restart") {
         Trace trace;
         CatalogBundle bundle(trace);

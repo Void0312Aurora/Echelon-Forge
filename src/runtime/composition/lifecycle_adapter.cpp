@@ -340,10 +340,32 @@ struct RuntimeComposition::Impl {
         return *active;
     }
 
+    // Caller holds mutex. The kernel's published generation remains the sole
+    // source of freshness; no separate counter survives or races publication.
+    [[nodiscard]] kernel::Status validate_expectation(const ScopeExpectation &expected) const {
+        if (!session || !session->frozen()) {
+            return fail(kErrorRuntimeShutdown, {}, "composition runtime is not live");
+        }
+        if (expected.owner_.lock().get() != this) {
+            return fail(kErrorScopeOwnerMismatch, std::string(contracts::to_string(expected.scope_)),
+                        "scope expectation was not issued by this runtime owner");
+        }
+        const auto generation = session->generation(contracts::to_string(expected.scope_));
+        if (!generation) {
+            return kernel::Status::failure(runtime_lifecycle_error(generation.error()));
+        }
+        if (generation.value() != expected.generation_) {
+            return fail(kErrorScopeGenerationStale,
+                        std::string(contracts::to_string(expected.scope_)),
+                        "scope generation has changed");
+        }
+        return kernel::Status::success();
+    }
+
     [[nodiscard]] kernel::Status
     rebuild(contracts::CompositionScope scope, std::string_view barrier,
             std::optional<contracts::ResolvedSimulationComposition> replacement,
-            const kernel::FactoryCatalog *catalog) {
+            const kernel::FactoryCatalog *catalog, const ScopeExpectation *expected) {
         std::lock_guard lock(mutex);
         if (!session || session->stopped()) {
             return fail(kErrorRuntimeShutdown, {}, "composition runtime is stopped");
@@ -362,6 +384,12 @@ struct RuntimeComposition::Impl {
         if (!contracts::is_valid_scope(scope)) {
             return fail(contracts::kErrorInvalidScopePolicy, "$.scope",
                         "scope is outside the v1 scope domain");
+        }
+        if (expected) {
+            auto validity = validate_expectation(*expected);
+            if (!validity) {
+                return validity;
+            }
         }
         operation = true;
         struct ClearOperation {
@@ -462,6 +490,28 @@ RuntimeComposition::scope_generation(contracts::CompositionScope scope) const no
     const auto generation = owner->session->generation(contracts::to_string(scope));
     return generation ? generation.value() : 0;
 }
+std::optional<RuntimeComposition::ScopeExpectation>
+RuntimeComposition::capture_scope(contracts::CompositionScope scope) const {
+    const auto owner = impl_;
+    auto lock = lock_operation(owner);
+    if (!owner || !owner->session || !owner->session->frozen() ||
+        !contracts::is_valid_scope(scope)) {
+        return std::nullopt;
+    }
+    const auto generation = owner->session->generation(contracts::to_string(scope));
+    if (!generation) {
+        return std::nullopt;
+    }
+    return ScopeExpectation(owner, scope, generation.value());
+}
+
+kernel::Status RuntimeComposition::validate_scope(const ScopeExpectation &expected) const {
+    const auto owner = impl_;
+    auto lock = lock_operation(owner);
+    return owner ? owner->validate_expectation(expected)
+                 : fail(kErrorRuntimeShutdown, {}, "composition runtime is stopped");
+}
+
 std::string RuntimeComposition::requested_manifest_sha256() const {
     const auto owner = impl_;
     auto lock = lock_operation(owner);
@@ -473,14 +523,15 @@ std::string RuntimeComposition::resolved_manifest_sha256() const {
     return owner ? owner->visible_snapshot().resolved.resolved_manifest_sha256 : std::string{};
 }
 
-kernel::Status RuntimeComposition::rebuild_scope(contracts::CompositionScope scope,
-                                                 std::string_view barrier) {
-    const auto owner = impl_;
+kernel::Status RuntimeComposition::rebuild_owned(
+    const std::shared_ptr<Impl> &owner, contracts::CompositionScope scope,
+    std::string_view barrier, std::optional<contracts::ResolvedSimulationComposition> replacement,
+    const kernel::FactoryCatalog *catalog, const ScopeExpectation *expected) {
     if (!owner) {
         return fail(kErrorRuntimeShutdown, {}, "composition runtime is stopped");
     }
     try {
-        return owner->rebuild(scope, barrier, std::nullopt, nullptr);
+        return owner->rebuild(scope, barrier, std::move(replacement), catalog, expected);
     } catch (const std::exception &exception) {
         return fail(kErrorProviderConstructionFailed, std::string(contracts::to_string(scope)),
                     exception.what());
@@ -489,25 +540,34 @@ kernel::Status RuntimeComposition::rebuild_scope(contracts::CompositionScope sco
                     "unknown exception");
     }
 }
+
+kernel::Status RuntimeComposition::rebuild_scope(contracts::CompositionScope scope,
+                                                 std::string_view barrier) {
+    const auto owner = impl_;
+    return rebuild_owned(owner, scope, barrier, std::nullopt, nullptr, nullptr);
+}
+
 kernel::Status
 RuntimeComposition::rebuild_scope(contracts::CompositionScope scope, std::string_view barrier,
                                   contracts::ResolvedSimulationComposition replacement,
                                   const kernel::FactoryCatalog &catalog) {
     const auto owner = impl_;
-    if (!owner) {
-        return fail(kErrorRuntimeShutdown, {}, "composition runtime is stopped");
-    }
-    try {
-        // Impl serializes lowering, the active owner snapshot and publication;
-        // it rejects nested callbacks before entering the candidate catalog.
-        return owner->rebuild(scope, barrier, std::move(replacement), &catalog);
-    } catch (const std::exception &exception) {
-        return fail(kErrorProviderConstructionFailed, std::string(contracts::to_string(scope)),
-                    exception.what());
-    } catch (...) {
-        return fail(kErrorProviderConstructionFailed, std::string(contracts::to_string(scope)),
-                    "unknown exception");
-    }
+    return rebuild_owned(owner, scope, barrier, std::move(replacement), &catalog, nullptr);
+}
+
+kernel::Status RuntimeComposition::rebuild_scope(const ScopeExpectation &expected,
+                                                 std::string_view barrier) {
+    const auto owner = impl_;
+    return rebuild_owned(owner, expected.scope_, barrier, std::nullopt, nullptr, &expected);
+}
+
+kernel::Status
+RuntimeComposition::rebuild_scope(const ScopeExpectation &expected, std::string_view barrier,
+                                  contracts::ResolvedSimulationComposition replacement,
+                                  const kernel::FactoryCatalog &catalog) {
+    const auto owner = impl_;
+    return rebuild_owned(owner, expected.scope_, barrier, std::move(replacement), &catalog,
+                         &expected);
 }
 void RuntimeComposition::stop() noexcept {
     const auto owner = impl_;

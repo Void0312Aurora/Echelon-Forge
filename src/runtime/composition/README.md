@@ -66,6 +66,17 @@ staged immutable Runtime snapshot is selected by the kernel's published scope
 generation; no owner-maintained generation is advanced. Owner operations retain
 shared lifetime and serialize domain queries/rebuild/stop, including callbacks.
 
+For delayed owner lifecycle requests, `capture_scope(scope)` issues a
+non-owning `ScopeExpectation` from the actual live kernel generation.
+`validate_scope` checks it at the time of the query; guarded `rebuild_scope`
+overloads validate and rebuild under the same owner operation lock. A foreign
+owner or replaced scope is rejected before construction; a rejected or rolled
+back rebuild preserves the expectation. Descendant expectations expire when
+their ancestor is rebuilt; unaffected scopes and moved owner wrappers retain
+their identity. Stop invalidates all expectations. This is an in-process
+expectation, not a persisted identity or a reader lease. Existing synchronous
+rebuild overloads retain their admitted barrier/restart policy.
+
 ## Native integration
 
 [`runtime/providers`](../providers/README.md) binds concrete engine/model

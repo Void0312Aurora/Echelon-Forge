@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -22,7 +23,30 @@ validate_resolved_composition(const composition_contracts::ResolvedSimulationCom
 // session is the sole owner of factories, instances, effects, typed borrows,
 // transactional replacement, generations and reverse teardown.
 class RuntimeComposition {
+    struct Impl;
+
   public:
+    // A non-owning, owner-issued expectation for one live scope incarnation.
+    // Not a persistent identity, reader lease, or authority over other scopes.
+    class ScopeExpectation {
+      public:
+        [[nodiscard]] composition_contracts::CompositionScope scope() const noexcept {
+            return scope_;
+        }
+        [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+
+      private:
+        friend class RuntimeComposition;
+        friend struct Impl;
+        ScopeExpectation(const std::shared_ptr<Impl> &owner,
+                         composition_contracts::CompositionScope scope,
+                         std::uint64_t generation) noexcept
+            : owner_(owner), scope_(scope), generation_(generation) {}
+        std::weak_ptr<Impl> owner_;
+        composition_contracts::CompositionScope scope_;
+        std::uint64_t generation_;
+    };
+
     RuntimeComposition() = delete;
     ~RuntimeComposition();
     RuntimeComposition(const RuntimeComposition &) = delete;
@@ -35,6 +59,11 @@ class RuntimeComposition {
     [[nodiscard]] std::size_t provider_count() const noexcept;
     [[nodiscard]] std::uint64_t
     scope_generation(composition_contracts::CompositionScope scope) const noexcept;
+    // Read the live kernel generation under the runtime owner's operation lock.
+    [[nodiscard]] std::optional<ScopeExpectation>
+    capture_scope(composition_contracts::CompositionScope scope) const;
+    [[nodiscard]] echelon_forge::kernel::Status
+    validate_scope(const ScopeExpectation &expected) const;
     [[nodiscard]] std::string requested_manifest_sha256() const;
     [[nodiscard]] std::string resolved_manifest_sha256() const;
 
@@ -66,10 +95,17 @@ class RuntimeComposition {
     rebuild_scope(composition_contracts::CompositionScope scope, std::string_view barrier,
                   composition_contracts::ResolvedSimulationComposition replacement,
                   const echelon_forge::kernel::FactoryCatalog &catalog);
+    // Compare and rebuild in the same serialized owner operation. A successful
+    // validation made separately is not permission to perform a later rebuild.
+    [[nodiscard]] echelon_forge::kernel::Status
+    rebuild_scope(const ScopeExpectation &expected, std::string_view barrier);
+    [[nodiscard]] echelon_forge::kernel::Status
+    rebuild_scope(const ScopeExpectation &expected, std::string_view barrier,
+                  composition_contracts::ResolvedSimulationComposition replacement,
+                  const echelon_forge::kernel::FactoryCatalog &catalog);
     void stop() noexcept;
 
   private:
-    struct Impl;
     friend echelon_forge::kernel::Result<RuntimeComposition>
     realize_runtime_composition(composition_contracts::ResolvedSimulationComposition,
                                 const echelon_forge::kernel::FactoryCatalog &);
@@ -78,6 +114,13 @@ class RuntimeComposition {
     [[nodiscard]] std::shared_ptr<echelon_forge::kernel::CompositionSession> borrow_session() const;
     [[nodiscard]] static std::unique_lock<std::recursive_mutex>
     lock_operation(const std::shared_ptr<Impl> &owner);
+
+    [[nodiscard]] static echelon_forge::kernel::Status
+    rebuild_owned(const std::shared_ptr<Impl> &owner,
+                  composition_contracts::CompositionScope scope, std::string_view barrier,
+                  std::optional<composition_contracts::ResolvedSimulationComposition> replacement,
+                  const echelon_forge::kernel::FactoryCatalog *catalog,
+                  const ScopeExpectation *expected);
 
     // Operations keep a local owner reference before entering user callbacks.
     // A callback can move/destroy the public wrapper, not its active operation.
