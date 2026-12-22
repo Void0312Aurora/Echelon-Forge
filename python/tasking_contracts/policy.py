@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import math
 import string
 from typing import Any, Callable, Mapping, Protocol, Sequence, TYPE_CHECKING, runtime_checkable
+from weakref import WeakValueDictionary
 
 from python.composition.byte_facts import raw_sha256
 from python.composition.declarations import ContentPin
@@ -511,6 +512,12 @@ class PolicyRuntimeBinding:
     wrapper. Closing is terminal; this is not a process-isolation mechanism.
     """
 
+    # Non-owning census of actual wrappers, used only to refuse destructive
+    # roster maintenance when a known binding shares the same model object.
+    # It never issues identity, admission or exclusivity and preserves the
+    # preexisting ability to construct/operate multiple wrappers.
+    _known_bindings: WeakValueDictionary[int, PolicyRuntimeBinding] = WeakValueDictionary()
+
     def __init__(
         self,
         policy: PolicyDescriptor,
@@ -567,6 +574,11 @@ class PolicyRuntimeBinding:
         # model state, a persistent identifier, or an exclusive owner lease.
         self._completed_reset_epoch: object | None = None
         self._reset_active = False
+        self._lifecycle_used = False
+        self._decision_depth = 0
+        # Existing scheduler wrappers, not a lease or a separate owner registry.
+        # A scoped replacement cannot dispose a binding shared by known wrappers.
+        self._scheduler_owners: WeakValueDictionary[int, Any] = WeakValueDictionary()
         self.bounds = frozen_bounds
         self.timing = timing
         self.optional_defaults = frozen_defaults
@@ -577,6 +589,13 @@ class PolicyRuntimeBinding:
         self._action_values = self._default_action_values if action_values is None else action_values
         self._action_authorizer = action_authorizer
         self._action_projector = (lambda value: value) if action_projector is None else action_projector
+        PolicyRuntimeBinding._known_bindings[id(self)] = self
+
+    def _has_known_model_alias(self) -> bool:
+        return any(
+            other is not self and other._model is self._model
+            for other in tuple(PolicyRuntimeBinding._known_bindings.values())
+        )
 
     @staticmethod
     def _validate_binding_inputs(
@@ -754,6 +773,7 @@ class PolicyRuntimeBinding:
         # A failure after mutation cannot certify the previous epoch, and a
         # nested request cannot publish an epoch during the outer callback.
         self._completed_reset_epoch = None
+        self._lifecycle_used = True
         self._reset_active = True
         try:
             self.model.reset(context=context)
@@ -786,7 +806,20 @@ class PolicyRuntimeBinding:
         check_assignment: Callable[[], None] | None = None,
     ) -> Any:
         self._require_open()
+        self._lifecycle_used = True
+        self._decision_depth += 1
+        try:
+            return self._decide_owner_impl(
+                observation=observation, context=context, dt=dt,
+                check_assignment=check_assignment,
+            )
+        finally:
+            self._decision_depth -= 1
 
+    def _decide_owner_impl(
+        self, *, observation: Any, context: Any, dt: float,
+        check_assignment: Callable[[], None] | None,
+    ) -> Any:
         def check_source_context() -> None:
             if check_assignment is not None:
                 check_assignment()
