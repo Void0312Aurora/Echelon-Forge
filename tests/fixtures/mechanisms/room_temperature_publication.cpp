@@ -228,10 +228,9 @@ void verify_readout_cadence_and_publication() {
     require(advance_one_minute(rooms, {20.0, 20.0}, kRoomProperties),
             "second source publication rejected");
     const auto refreshed = read_room_display("building-a", rooms);
-    require(refreshed && refreshed->source == retained->source &&
-                refreshed->minute == 2 && refreshed->room_c == Temperatures{15.5, 22.0} &&
-                refreshed->mean_c == 18.75 && retained->minute == 0 &&
-                retained->room_c == Temperatures{12.0, 28.0},
+    require(refreshed && refreshed->source == retained->source && refreshed->minute == 2 &&
+                refreshed->room_c == Temperatures{15.5, 22.0} && refreshed->mean_c == 18.75 &&
+                retained->minute == 0 && retained->room_c == Temperatures{12.0, 28.0},
             "readout freshness or retained observation isolation lost");
 }
 
@@ -239,8 +238,7 @@ void verify_readout_cadence_and_publication() {
 
 int main(int argc, char **argv) {
     try {
-        const bool readout_only =
-            argc == 2 && std::string_view(argv[1]) == "--readout-contracts";
+        const bool readout_only = argc == 2 && std::string_view(argv[1]) == "--readout-contracts";
         if (argc != 1 && !readout_only) {
             throw std::runtime_error("usage: room-temperature [--readout-contracts]");
         }

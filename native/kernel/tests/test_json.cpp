@@ -143,8 +143,8 @@ TEST_SUITE("kernel_json") {
             R"([-0,0,1,9223372036854775808,18446744073709551615,-1,1.0,1e0,true,"1",18446744073709551616])");
         REQUIRE(parsed);
         const auto root = parsed.value().root();
-        const std::array<std::uint64_t, 5> expected{
-            0, 0, 1, 9223372036854775808ULL, std::numeric_limits<std::uint64_t>::max()};
+        const std::array<std::uint64_t, 5> expected{0, 0, 1, 9223372036854775808ULL,
+                                                    std::numeric_limits<std::uint64_t>::max()};
         for (std::size_t index = 0; index < expected.size(); ++index) {
             const auto value = kernel::read_uint64(root.element(index).value());
             REQUIRE(value);
@@ -155,8 +155,8 @@ TEST_SUITE("kernel_json") {
             const auto value = kernel::read_uint64(root.element(index).value());
             REQUIRE_FALSE(value);
             CHECK(value.error().path == "$[" + std::to_string(index) + "]");
-            CHECK(value.error().code == (index == 5 ? "kernel.json.number_out_of_range"
-                                                   : "kernel.json.invalid_type"));
+            CHECK(value.error().code ==
+                  (index == 5 ? "kernel.json.number_out_of_range" : "kernel.json.invalid_type"));
         }
     }
 

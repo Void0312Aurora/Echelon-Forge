@@ -22,7 +22,7 @@ std::optional<std::string> read_bounded(const std::filesystem::path &path, std::
     }
     std::vector<std::uint8_t> bytes;
     if (!echelon_forge::kernel::read_size_checked_file_bytes(path, static_cast<std::size_t>(size),
-                                                           bytes)) {
+                                                             bytes)) {
         return std::nullopt;
     }
     return std::string(bytes.begin(), bytes.end());
@@ -49,7 +49,8 @@ int main(int argc, char **argv) {
             std::cerr << "expected source digest must be lowercase SHA-256 text\n";
             return 1;
         }
-        const auto bytes = read_bounded(std::filesystem::path(argv[2]), artifact::kMaxArtifactBytes);
+        const auto bytes =
+            read_bounded(std::filesystem::path(argv[2]), artifact::kMaxArtifactBytes);
         if (!bytes) {
             std::cerr << "cannot read bounded identity source bytes\n";
             return 1;
@@ -67,7 +68,8 @@ int main(int argc, char **argv) {
     }
     if (argc != 4) {
         std::cerr << "usage: ef_runtime_identity_artifact_check <directory> <kind> <sha256>\n"
-                     "       ef_runtime_identity_artifact_check project-source <source> <kind> <source-sha256>\n";
+                     "       ef_runtime_identity_artifact_check project-source <source> <kind> "
+                     "<source-sha256>\n";
         return 2;
     }
     const auto directory = std::filesystem::path(argv[1]);
