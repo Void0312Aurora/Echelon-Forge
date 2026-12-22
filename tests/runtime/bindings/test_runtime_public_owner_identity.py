@@ -47,6 +47,12 @@ def test_public_runtime_room_identity_checks_actual_admitted_source() -> None:
     assert entity.world.incarnation != second.runtime_world_ref().incarnation
     assert first.runtime_entity_ref_is_current(entity)
     assert not second.runtime_entity_ref_is_current(entity)
+    # A successful owner-currentness check does not grant a raw access lease
+    # or replace the actual owner-produced readout used for issuance.
+    with pytest.raises(TypeError):
+        first.read_room_temperature(entity)
+    with pytest.raises(TypeError):
+        first.runtime_entity_ref(entity)
     with pytest.raises(ValueError):
         first.runtime_entity_ref(other_readout)
     # Value projections are read-only copies, not caller-issued identities.
@@ -130,6 +136,9 @@ def test_selected_native_room_episode_request_result_exact_publication() -> None
     assert first.runtime_episode_ref(current) == episode
     assert first.runtime_request_ref_is_current(request)
     assert first.runtime_result_ref_is_current(result)
+    # A detached current result identifies the receipt; it is not source truth.
+    with pytest.raises(TypeError):
+        first.runtime_result_ref(result)
     assert not second.runtime_request_ref_is_current(request)
     assert not second.runtime_result_ref_is_current(result)
     assert second.runtime_result_ref(other) != result
