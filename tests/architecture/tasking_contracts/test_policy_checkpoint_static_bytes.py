@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from typing import Any
 
 import pytest
@@ -98,3 +99,101 @@ def test_static_resource_reread_of_released_view_has_existing_bytes_invalid_diag
         load_policy_checkpoint(
             _descriptor(), artifact, owner_loader=unexpected_owner_loader
         )
+
+
+def test_static_declaration_round_trip_preserves_exact_persisted_fields() -> None:
+    original = _descriptor()
+    exported = json.loads(json.dumps(original.as_dict()))
+    assert tuple(exported) == (
+        "schema_version", "checkpoint_ref", "artifact_sha256", "policy_id",
+        "policy_version", "observation_view_ref", "observation_major", "observation_minor",
+        "action_interface_ref", "action_major", "action_minor", "owner_ref",
+    )
+    restored = PolicyCheckpoint.from_dict(exported)
+    assert restored == original and restored is not original
+    assert restored.as_dict() == exported
+    assert list(restored.as_dict()) == list(exported)
+    exported["owner_ref"] = "different-laboratory-record-owner"
+    exported["checkpoint_ref"] = "artifact://laboratory/other-record"
+    exported["policy_version"] = "2"
+    replacement = PolicyCheckpoint.from_dict(exported)
+    assert original == restored and restored != replacement
+    assert replacement.as_dict() == exported
+
+
+@pytest.mark.parametrize("missing", ["schema_version", "owner_ref", "artifact_sha256"])
+def test_static_metadata_reader_rejects_missing_required_field(missing: str) -> None:
+    metadata = _descriptor().as_dict()
+    del metadata[missing]
+    with pytest.raises(ValueError) as error:
+        PolicyCheckpoint.from_dict(metadata)
+    assert str(error.value) == (
+        f"policy.checkpoint_metadata_fields_invalid:missing=['{missing}'],unexpected=[]"
+    )
+
+
+def test_static_metadata_reader_rejects_unknown_fields() -> None:
+    metadata = _descriptor().as_dict()
+    metadata["unknown_metadata"] = "ordinary additional data"
+    with pytest.raises(ValueError) as error:
+        PolicyCheckpoint.from_dict(metadata)
+    assert str(error.value) == (
+        "policy.checkpoint_metadata_fields_invalid:missing=[],unexpected=['unknown_metadata']"
+    )
+
+
+@pytest.mark.parametrize(
+    ("metadata", "diagnostic"),
+    [([], "object_invalid"), ({1: "ordinary record"}, "key_invalid")],
+)
+def test_static_metadata_reader_rejects_invalid_mapping_shape(
+    metadata: Any, diagnostic: str
+) -> None:
+    with pytest.raises(ValueError, match=rf"^policy\.checkpoint_metadata_{diagnostic}$"):
+        PolicyCheckpoint.from_dict(metadata)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "diagnostic"),
+    [
+        (
+            "schema_version", "ordinary.unsupported.v2",
+            "unsupported policy checkpoint schema version",
+        ),
+        ("owner_ref", "", "owner_ref must be a non-empty string"),
+        ("action_minor", True, "action_minor must be a non-negative integer"),
+        ("observation_major", -1, "observation_major must be a non-negative integer"),
+        (
+            "artifact_sha256", "invalid-digest",
+            "artifact_sha256 must be a 64-character hexadecimal digest",
+        ),
+    ],
+)
+def test_static_metadata_reader_reuses_existing_field_validation(
+    field: str, value: object, diagnostic: str
+) -> None:
+    metadata = _descriptor().as_dict()
+    metadata[field] = value
+    with pytest.raises(ValueError, match=rf"^{diagnostic}$"):
+        PolicyCheckpoint.from_dict(metadata)
+
+
+def test_static_metadata_and_bytes_can_be_read_without_a_consumer_callback() -> None:
+    checkpoint = PolicyCheckpoint.from_dict(_descriptor().as_dict())
+    raw = bytearray(_RESOURCE)
+    verified = checkpoint.verified_artifact_bytes(memoryview(raw))
+    assert type(verified) is bytes and verified == _RESOURCE
+    raw[0] = ord("X")
+    assert verified == _RESOURCE
+    with pytest.raises(
+        PolicyCheckpointLoadError, match=r"^policy\.checkpoint_artifact_digest_mismatch:"
+    ):
+        checkpoint.verified_artifact_bytes(raw)
+
+
+def test_static_bytes_reader_rejects_non_bytes_without_a_consumer_callback() -> None:
+    checkpoint = _descriptor()
+    with pytest.raises(
+        PolicyCheckpointLoadError, match=r"^policy\.checkpoint_artifact_bytes_invalid$"
+    ):
+        checkpoint.verified_artifact_bytes(object())
