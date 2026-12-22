@@ -38,6 +38,21 @@ source pin 对整体原始文件测量，不将重序列化 graph 声称为独�
 重新编译当前定义并拒绝过期的源文件清单、不兼容元数据、变化或缺失的产物字节，
 验证过程不重写产物。
 
+已验证的不可变室温产物也可直接交给既有 header 维护 owner，使用以下两个命令：
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check --check-room-header
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --room-header-out /tmp/room-identity.inc
+```
+
+二者首先独立验证所选 receipt/product，然后使用既有 generated-header literal 格式化设施
+消费同一份已验不可变 JSON 字节、选定 identity 和 digest；验证后不重新读取产物或再次编译。
+它们比较仓库现有 generated header 中指定位置的 room id、digest 和 JSON 三项常量的精确字节，
+拒绝缺失、位置错误或重复的声明及混用换行符。第一个命令只读检查 room 区块；第二个命令将这三项
+常量直接渲染至**新的** review fragment 文件，拒绝覆盖既有文件。
+成功结果与既有 header 的 room 区块逐字节相同（保留 LF/CRLF），不改写仓库 header 或其他定义。
+该流程不验收 header 其余内容、不生成新的组合 header、也不建立原生导入准入，原有完整生成／`--check` 独立保留。
+
 源文件清单只测量维护时刻明确选定的仓库文件，不代表完整依赖／环境锁、
 当前解释器的可信证明、签名、原生导入准入或运行时有效性。
 在稳定 checkout 中串行执行生成与维护命令；本地维护产物不替换原有组合 header 工作流，

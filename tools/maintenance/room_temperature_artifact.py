@@ -6,6 +6,7 @@ native admission or source-attestation mechanism.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from python.composition.byte_facts import (
@@ -107,14 +108,24 @@ def publish_room_artifact(out: Path) -> None:
     publish_products(out, {PRODUCT: body, RECEIPT: _receipt(declaration, body, source_facts)})
 
 
-def check_room_artifact(out: Path) -> None:
+@dataclass(frozen=True)
+class VerifiedRoomArtifact:
+    """Selected immutable static identity bytes, not native/import authority."""
+
+    graph_id: str
+    digest: str
+    data: bytes
+
+
+def read_verified_room_artifact(out: Path) -> VerifiedRoomArtifact:
     """Read the selected static files and refuse stale or incompatible products.
 
     Recompile independently of the published files using the existing owner.
     All selection metadata, source paths, compatibility and expected bytes
     come from this maintenance reader, never from an artifact-provided path.
     The receipt and body are read once; the checked immutable body is the
-    bytes compared against the freshly generated identity product.
+    bytes compared against the freshly generated identity product and returned
+    to the static maintenance consumer, without reopening the path.
     """
     source_facts = _sources()
     actual_receipt = (out / RECEIPT).read_bytes()
@@ -134,3 +145,9 @@ def check_room_artifact(out: Path) -> None:
         raise ValueError("room definition product byte identity mismatch")
     if actual_body != expected_body:
         raise ValueError("room definition product is not the current compiler identity")
+    return VerifiedRoomArtifact(graph_id=_GRAPH_ID, digest=pin.digest, data=actual_body)
+
+
+def check_room_artifact(out: Path) -> None:
+    """Compatibility check-only entry point for the existing maintenance mode."""
+    read_verified_room_artifact(out)

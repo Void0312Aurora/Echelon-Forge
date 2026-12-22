@@ -49,6 +49,28 @@ recompiles the current definition without using the published files as inputs,
 and refuses obsolete source inventory, incompatible metadata, and changed or
 missing product bytes. It never rewrites an artifact during checking.
 
+The checked immutable room product can also be handed directly to the existing
+header maintenance owner. The two further commands are:
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check --check-room-header
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --room-header-out /tmp/room-identity.inc
+```
+
+Both independently verify the selected receipt/product first, then consume the
+same returned immutable JSON body, selected identity and digest using the
+existing generated-header literal formatter. No product reread or second graph
+compilation occurs after verification. They compare the exact room constants
+(id, digest, JSON) at the existing checked-in header's generated position,
+rejecting missing, misplaced or duplicated room declarations and nonuniform
+line endings. The first is a read-only room-block check; the second writes only
+that rendered three-constant block to a **new** review-fragment file. It refuses
+to overwrite any existing file. A successful fragment is byte-identical to the
+current header's room block, including its LF/CRLF convention; the checked-in
+header and all other definitions stay untouched. Neither qualifies the rest of
+the header, emits a new combined header, or establishes native import/admission.
+The original combined header generation and full `--check` remain separate.
+
 The source inventory measures the named repository source files at maintenance
 time; it is not a full dependency/environment lock or an attestation of the
 executing interpreter, signature, native import/admission, or runtime validity.
