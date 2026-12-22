@@ -30,3 +30,13 @@ python -S -B -m tools.maintenance.runtime_composition_artifacts check
 Schema 与原生元数据受版本控制；原生构建／运行时不调用 Python 或 Node 生成。
 CLI 执行仓库 I/O，纯 owner 不导入 CLI。另见
 [composition owner](../simulation/composition/) 和[维护说明](../../tools/maintenance/README.zh.md)。
+
+### 公开身份投影（待审阅的 v1 提案）
+
+[身份投影](runtime_identity_projection.py) 实现八种公开身份 DTO 的单一版本化
+JSON 及分离摘要提案，输入为结构化整数值而非原生对象内存。
+闭合字段和无符号十进制文本保留 uint64 精度；Composition 负责 canonical v2
+JSON 和原始字节 SHA-256。读取者显式提供预期 kind 和独立选定摘要。
+
+产物版本、owner 及发布范围仍需批准。本实现不代表原生 producer、已有调用者迁移、
+跨版本 ABI、活动引用有效性或运行时准入。

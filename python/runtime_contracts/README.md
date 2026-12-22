@@ -34,3 +34,16 @@ Schemas and native metadata are checked in; native builds/runtime do not invoke
 Python or Node generation. The CLI performs repository I/O; pure owner modules
 do not import it. See the [composition owner](../simulation/composition/) and
 [maintenance instructions](../../tools/maintenance/README.md).
+
+### Public identity projection (reviewable v1 proposal)
+
+The passive [identity projection](runtime_identity_projection.py) implements
+the proposed singular versioned JSON shape and detached digest for all eight
+public identity DTO shapes. It consumes structured integer values, not native
+memory. Exact closed field names and unsigned decimal text preserve uint64
+precision; composition owns canonical v2 JSON and raw-byte SHA-256 mechanics.
+Expected kind and independently selected digest are explicit reader inputs.
+
+This implementation is pending approval of its artifact version/owner and
+publication scope. It does not establish a native producer, existing caller
+cutover, cross-release ABI, live-reference validity, or runtime admission.
