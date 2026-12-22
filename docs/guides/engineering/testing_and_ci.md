@@ -224,6 +224,57 @@ selection rules above. Re-running an old failed job tests its original commit, n
 a new fix; record the selected ref and actual run head when validating a
 corrected commit.
 
+### Explicit Linux release cache experiment
+
+For an affected Linux release-only follow-up or compiler performance
+experiment, use a manual `scope=linux-release`. This selects the existing
+canonical source archive and Linux release worker plus the impact and result
+checks; the standalone Kernel matrix, Fast and Windows lanes are not
+evaluated. It is **not** full qualification or a way to narrow an ordinary
+PR/main push. Other manual scopes and default `scope=all` are unchanged.
+
+The new `compiler_cache=true` workflow-dispatch input is accepted only with
+`scope=linux-release`. It enables an experimental GCC/ccache launcher for the
+Linux checkout build, not for the independent source-archive consumer or the
+clean production wheel. A small isolated C/C++ CMake/Ninja fixture must show
+cold misses, clean-build warm hits, and correct incremental rebuilding after a
+header edit before the native build can use the cache. Direct mode and relaxed
+checks are disabled; the compiler is identified by content. Only the compiler
+cache directory is retained, separated by toolchain/image, settings, build
+configuration and candidate. No build tree, package, dependency checkout or
+test result is restored. The existing checkout build still configures, builds,
+links and runs all its tests; archive identity and installed-wheel verification
+are unchanged. Windows, CUDA, and Coverage cache policy are unchanged.
+
+Use the same reviewed revision first for a non-cache control
+(`compiler_cache=false`), then an enabled cold run and a warm run. Compare the
+native compile step, net Linux job duration (including restore/save and the
+probe), actual cache counters, and retained verification results. For a
+subsequent localized code edit, also measure the cross-revision hit rate; a
+same-revision hit alone is insufficient to justify routine rollout.
+`compiler-cache-probe.json` and `compiler-cache-stats.tsv` are retained with
+Linux verification artifacts. If a requested experiment fails to prove the
+cache behavior, it fails explicitly rather than implying cached correctness.
+Do not enable the launcher in ordinary PR/main qualification until the
+experiment is independently accepted. The existing MSVC/Ninja localized
+dependency-replay limitation documented in the root CMake configuration
+requires separate Windows evidence.
+
+The explicit Linux release and Windows qualification manual scopes additionally
+retain `configured-impact-evidence.json` from the configured CMake File API
+and CTest inventory. It records the actual declared tracked source ownership,
+build-target dependencies, and directly associated test executable targets for
+that exact checkout/configuration. It does not retain command arguments or
+absolute runner paths. Generated/external/untracked sources and unresolved
+relationships are made distinguishable, not interpreted as unaffected.
+This is an audit input, not a second dependency registry or a selector: declared
+sources do not include the complete preprocessor/header dependency closure,
+CMake build-order edges do not establish distribution/runtime consumer closure,
+and a configuration does not qualify other platforms. Compare configuration
+evidence and complementary compiler dependency/consumer evidence before
+proposing any localized Native scheduling reduction. No routine PR/main
+validation reduction is activated by these manual evidence scopes.
+
 ## 2. Maintained Test and Check Entry Points
 
 - **`tests/smoke/ci_smoke_suite.json`** — Explicit file/node-ID pytest gate executed via `tools/runners/run_pytest_suite.py`. Fails fast on missing paths.
