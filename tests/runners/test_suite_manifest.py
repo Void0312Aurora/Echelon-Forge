@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 
@@ -124,6 +125,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/architecture/tasking_contracts/test_policy_checkpoint_resource.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_artifacts.py",
+        "tests/runtime/bindings/test_runtime_public_owner_identity.py",
         "tests/content/test_presentation_resource.py",
         "tests/content/test_presentation_resource_authoring.py",
         "tests/architecture/mechanisms/test_ground_effects_qualification.py",
@@ -153,6 +155,44 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         assert f"--suite {suite_path}" in step
         assert "--junitxml=verification-results/authoring-qualification.xml" in step
         assert "ef_environment_fixture_data_probe" in job_source.split(step, 1)[0]
+
+
+def test_public_native_owner_identity_is_selected_only_in_shared_qualification() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    identity_path = "tests/runtime/bindings/test_runtime_public_owner_identity.py"
+    physics_path = "tests/runtime/bindings/test_reference_physics_facade_bindings.py"
+    authoring = load_pytest_suite_manifest(
+        repo_root / "tests/smoke/ci_authoring_qualification_suite.json", repo_root
+    )
+    smoke = load_pytest_suite_manifest(
+        repo_root / "tests/smoke/ci_smoke_suite.json", repo_root
+    )
+
+    # Compare resolved paths so an overlapping directory/file/node-ID selector
+    # (or differently spelled path) cannot re-execute these cases on Linux.
+    case_files = [(repo_root / path).resolve() for path in (identity_path, physics_path)]
+    for manifest, selected_path in ((authoring, identity_path), (smoke, physics_path)):
+        selectors = []
+        for entry in manifest.entries:
+            check_path = Path(entry.check_path).resolve()
+            if any(check_path == path or check_path in path.parents for path in case_files):
+                selectors.append(entry.raw)
+        assert selectors == [selected_path]
+
+    required_cases = {
+        "test_public_runtime_room_identity_checks_actual_admitted_source",
+        "test_selected_native_room_episode_request_result_exact_publication",
+        "test_selected_native_room_episode_refuses_other_sources_and_retired_scope",
+        "test_selected_native_room_episode_failed_step_cannot_publish_result",
+    }
+
+    def function_names(path: str) -> list[str]:
+        tree = ast.parse((repo_root / path).read_text(encoding="utf-8"))
+        return [node.name for node in tree.body if isinstance(node, ast.FunctionDef)]
+
+    identity_definitions = function_names(identity_path)
+    assert all(identity_definitions.count(case) == 1 for case in required_cases)
+    assert required_cases.isdisjoint(function_names(physics_path))
 
 
 def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() -> None:

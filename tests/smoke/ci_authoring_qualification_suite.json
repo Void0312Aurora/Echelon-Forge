@@ -74,6 +74,7 @@
     "tests/architecture/tasking_contracts/test_policy_checkpoint_resource.py",
     "tests/runtime/bindings/test_scoped_owner_resource_bindings.py",
     "tests/runtime/bindings/test_room_temperature_policy_observation.py",
+    "tests/runtime/bindings/test_runtime_public_owner_identity.py",
     "tests/runtime/bindings/test_room_result_resource_integration.py",
     "tests/runtime/bindings/test_neutral_record_transfer.py",
     "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
