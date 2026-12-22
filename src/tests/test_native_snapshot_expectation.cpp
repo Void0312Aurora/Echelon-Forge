@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "components/basic/tags.h"
 #include "core/engine/native_world_state_codec.h"
 #include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
@@ -117,6 +118,51 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
         CHECK(runtime::contracts::serialize_native_scenario_settings(saved) == settings);
         CHECK(runtime::contracts::serialize_native_scenario_settings(kernel) == settings);
+    }
+
+    TEST_CASE("native verified transfer preserves named inert record logical identity") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        // Materialize the existing transfer reflection before any inert data,
+        // then keep one source-local non-SimObject entity outside the
+        // transferable closure. No simulation model or behavior is involved.
+        (void)runtime::contracts::serialize_native_world_state(source);
+        std::uint64_t source_id = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("neutral_local_only");
+            source_id = lease.world().entity("neutral_transfer_record").add<SimObject>().id();
+        }
+        const auto world = runtime::contracts::serialize_native_world_state(source);
+        const auto expected = facade.native_snapshot_expectation();
+        auto outcome = checked_fork(facade, 0, expected);
+        REQUIRE(outcome.status == ForkStatus::Forked);
+        REQUIRE(outcome.branch);
+        auto &child = RuntimeFacadeTestAccess::native_branch_kernel(*outcome.branch);
+        CHECK(runtime::contracts::serialize_native_world_state(child) == world);
+        std::uint64_t child_id = 0;
+        {
+            auto lease = child.acquire_world_lease();
+            const auto record = lease.world().lookup("neutral_transfer_record");
+            REQUIRE(record.is_alive());
+            CHECK(record.has<SimObject>());
+            CHECK_FALSE(lease.world().lookup("neutral_local_only").is_alive());
+            child_id = record.id();
+        }
+        // The logical record does not depend on a local allocator sequence.
+        CHECK(source_id != 0);
+        CHECK(child_id != 0);
+        CHECK(child_id != source_id);
+        {
+            auto lease = source.acquire_world_lease();
+            CHECK(lease.world().entity(source_id).has<SimObject>());
+            CHECK(lease.world().lookup("neutral_local_only").is_alive());
+        }
+        CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
+        auto saved = outcome.branch->checkpoint();
+        REQUIRE(saved);
+        auto &restored = RuntimeFacadeTestAccess::native_branch_kernel(*saved);
+        CHECK(runtime::contracts::serialize_native_world_state(restored) == world);
     }
 
     TEST_CASE("fresh native expectation is scoped to its live world and branch owner") {
