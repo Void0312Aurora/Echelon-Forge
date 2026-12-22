@@ -305,8 +305,8 @@ RuntimeNativeSnapshotFacts FlecsCpuBackend::native_snapshot_facts(std::size_t wo
     return read_runtime_native_snapshot_facts(world, native_step_sequences_[world_index]);
 }
 
-RuntimeNativeSnapshotExpectation FlecsCpuBackend::native_snapshot_expectation(
-    std::size_t world_index) const {
+RuntimeNativeSnapshotExpectation
+FlecsCpuBackend::native_snapshot_expectation(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     if (world_index >= runtime_.world_count()) {
         throw std::out_of_range("native snapshot expectation world index out of range");
@@ -345,7 +345,8 @@ RuntimeNativeBranchForkResult FlecsCpuBackend::fork_native_branch_if_current(
         auto operation =
             runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(world);
         if (auto rejection = check_runtime_native_snapshot_expectation(
-                world, native_step_sequences_[world_index], expected, intervention_digest, horizon)) {
+                world, native_step_sequences_[world_index], expected, intervention_digest,
+                horizon)) {
             return std::move(*rejection);
         }
         auto branch = fork_native_branch(world_index, std::move(intervention_digest), horizon);

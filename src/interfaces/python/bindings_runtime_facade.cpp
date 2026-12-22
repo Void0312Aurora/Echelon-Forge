@@ -27,10 +27,12 @@ void bind_runtime_facade(nb::module_ &m) {
         .def_prop_ro("ref", &RoomTemperatureReadout::ref)
         .def_prop_ro("binding_id", &RoomTemperatureReadout::binding_id)
         .def_prop_ro("graph_identity_digest", &RoomTemperatureReadout::graph_identity_digest)
-        .def_prop_ro("parameter_overrides_sha256", &RoomTemperatureReadout::parameter_overrides_sha256)
+        .def_prop_ro("parameter_overrides_sha256",
+                     &RoomTemperatureReadout::parameter_overrides_sha256)
         .def_prop_ro("identity_digest", &RoomTemperatureReadout::identity_digest)
         .def_prop_ro("publication_index", &RoomTemperatureReadout::publication_index)
-        .def_prop_ro("source_temperature_kelvin", &RoomTemperatureReadout::source_temperature_kelvin)
+        .def_prop_ro("source_temperature_kelvin",
+                     &RoomTemperatureReadout::source_temperature_kelvin)
         .def_prop_ro("source_publication_interval_seconds",
                      &RoomTemperatureReadout::source_publication_interval_seconds)
         .def_prop_ro("unit", &RoomTemperatureReadout::unit)
@@ -139,8 +141,8 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("apply_world_setup", &RuntimeFacade::apply_world_setup, nb::arg("request"))
         .def("apply_world_layout", &RuntimeFacade::apply_world_layout, nb::arg("request"))
         .def("world_time_step", &RuntimeFacade::world_time_step, nb::arg("world_index"))
-        .def("read_room_temperature", &RuntimeFacade::read_room_temperature,
-             nb::arg("ref"), nb::arg("unit") = "kelvin")
+        .def("read_room_temperature", &RuntimeFacade::read_room_temperature, nb::arg("ref"),
+             nb::arg("unit") = "kelvin")
         .def("room_temperature_readout_is_current",
              &RuntimeFacade::room_temperature_readout_is_current, nb::arg("readout"))
         .def("get_sensor_candidate_ids_batch", &RuntimeFacade::get_sensor_candidate_ids_batch,

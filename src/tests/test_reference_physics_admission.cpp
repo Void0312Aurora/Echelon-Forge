@@ -150,7 +150,8 @@ TEST_SUITE("reference_physics_admission") {
         descriptor.compiled_definition_artifact = room_artifact();
         DefaultUnitFactory owner(std::string(), true);
         auto plan = owner.resolve_platform_spawn_plan_for_type_name("ReferencePhysicsBody");
-        plan.source_request_kind = std::string(platform::kPlatformSpawnRequestKindTypedPlatformRequest);
+        plan.source_request_kind =
+            std::string(platform::kPlatformSpawnRequestKindTypedPlatformRequest);
         plan.materialization_strategy =
             std::string(platform::kPlatformMaterializationStrategyResolvedSpawnBridge);
         plan.type_name_projection_preserved = false;
@@ -201,26 +202,50 @@ TEST_SUITE("reference_physics_admission") {
                 std::string(platform::kPlatformMaterializationStrategyFactoryProjection);
             auto without_artifact = typed.resolved_spawn_plan;
             without_artifact.mechanism_bindings.front().compiled_definition_artifact.reset();
-            REQUIRE(platform::validate_resolved_platform_spawn_plan_structure(without_artifact).valid);
-            const auto validation =
-                platform::validate_resolved_platform_spawn_plan_structure(typed.resolved_spawn_plan);
+            REQUIRE(
+                platform::validate_resolved_platform_spawn_plan_structure(without_artifact).valid);
+            const auto validation = platform::validate_resolved_platform_spawn_plan_structure(
+                typed.resolved_spawn_plan);
             CHECK_FALSE(validation.valid);
             CHECK(validation.rejection_reason ==
                   platform::kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding);
             REQUIRE(validation.errors.size() == 1);
-            CHECK(validation.errors.front() == "compiled definition artifact requires maintained typed setup");
+            CHECK(validation.errors.front() ==
+                  "compiled definition artifact requires maintained typed setup");
         }
-        SUBCASE("wrong key namespace") { artifact.key_namespace = "unknown"; }
-        SUBCASE("wrong exact key") { artifact.local_id = "other"; }
-        SUBCASE("wrong exact version") { artifact.exact_version = "2"; }
-        SUBCASE("wrong kind") { artifact.kind = "other"; }
-        SUBCASE("wrong product owner") { artifact.owner_ref = "other"; }
-        SUBCASE("wrong media type") { artifact.media_type = "text/plain"; }
-        SUBCASE("wrong format version") { artifact.format_version = "2"; }
-        SUBCASE("wrong digest profile") { artifact.digest_profile = "other"; }
-        SUBCASE("wrong claimed pin") { artifact.digest = std::string(64, 'a'); }
-        SUBCASE("changed bytes with original pin") { artifact.data.push_back(' '); }
-        SUBCASE("empty bytes cannot fall back to header") { artifact.data.clear(); }
+        SUBCASE("wrong key namespace") {
+            artifact.key_namespace = "unknown";
+        }
+        SUBCASE("wrong exact key") {
+            artifact.local_id = "other";
+        }
+        SUBCASE("wrong exact version") {
+            artifact.exact_version = "2";
+        }
+        SUBCASE("wrong kind") {
+            artifact.kind = "other";
+        }
+        SUBCASE("wrong product owner") {
+            artifact.owner_ref = "other";
+        }
+        SUBCASE("wrong media type") {
+            artifact.media_type = "text/plain";
+        }
+        SUBCASE("wrong format version") {
+            artifact.format_version = "2";
+        }
+        SUBCASE("wrong digest profile") {
+            artifact.digest_profile = "other";
+        }
+        SUBCASE("wrong claimed pin") {
+            artifact.digest = std::string(64, 'a');
+        }
+        SUBCASE("changed bytes with original pin") {
+            artifact.data.push_back(' ');
+        }
+        SUBCASE("empty bytes cannot fall back to header") {
+            artifact.data.clear();
+        }
         SUBCASE("self-consistent alternate bytes and pin are not selected") {
             artifact.data.push_back(' ');
             artifact.digest = sha(artifact.data);
@@ -694,8 +719,7 @@ TEST_SUITE("reference_physics_admission") {
         }
         CHECK_THROWS(runtime.step_batch());
         CHECK_FALSE(runtime.batch_healthy());
-        CHECK_THROWS_AS((void)runtime.read_room_temperature({0, room}, "kelvin"),
-                        std::logic_error);
+        CHECK_THROWS_AS((void)runtime.read_room_temperature({0, room}, "kelvin"), std::logic_error);
         CHECK_THROWS_AS((void)runtime.room_temperature_readout_is_current(source),
                         std::logic_error);
         CHECK(source.publication_index() == 0);
@@ -713,8 +737,9 @@ TEST_SUITE("reference_physics_admission") {
         REQUIRE(initial_id != 0);
         REQUIRE(other_id != 0);
         const auto initial = first.read_room_temperature({0, initial_id}, "kelvin");
-        CHECK(initial.source_temperature_kelvin() ==
-              independent.read_room_temperature({0, other_id}, "kelvin").source_temperature_kelvin());
+        CHECK(
+            initial.source_temperature_kelvin() ==
+            independent.read_room_temperature({0, other_id}, "kelvin").source_temperature_kelvin());
         CHECK_FALSE(independent.room_temperature_readout_is_current(initial));
         CHECK(first.room_temperature_readout_is_current(initial));
 
@@ -729,8 +754,7 @@ TEST_SUITE("reference_physics_admission") {
 
         CHECK_THROWS_AS((void)first.read_room_temperature({1, replacement}, "kelvin"),
                         std::invalid_argument);
-        CHECK_THROWS_AS((void)first.read_room_temperature({0, 0}, "kelvin"),
-                        std::invalid_argument);
+        CHECK_THROWS_AS((void)first.read_room_temperature({0, 0}, "kelvin"), std::invalid_argument);
         WorldBatchRuntime baseline(1);
         CHECK_THROWS_AS((void)baseline.read_room_temperature({0, replacement}, "kelvin"),
                         std::invalid_argument);

@@ -220,7 +220,8 @@ TEST_SUITE("reference_physics_execution") {
         CHECK(rig.environment.sampled_positions.size() == 2);
     }
 
-    TEST_CASE("W3 invalid typed thermal candidate window preserves every committed publication fact") {
+    TEST_CASE(
+        "W3 invalid typed thermal candidate window preserves every committed publication fact") {
         ReferenceRig rig;
         const auto first = rig.room(0.0);
         const auto second = rig.room(100.0);
@@ -231,7 +232,9 @@ TEST_SUITE("reference_physics_execution") {
         REQUIRE(before_first.last_publication_interval_seconds.has_value());
         REQUIRE(before_second.last_publication_interval_seconds.has_value());
         bool wrong_interval = false;
-        SUBCASE("candidate refers to a competing interval") { wrong_interval = true; }
+        SUBCASE("candidate refers to a competing interval") {
+            wrong_interval = true;
+        }
         SUBCASE("candidate refers to a different source temperature at same version") {}
         const auto invalid_phase =
             rig.world.entity("ReferenceW3ConflictingCandidatePhase")
@@ -257,11 +260,11 @@ TEST_SUITE("reference_physics_execution") {
         REQUIRE(rig.world.progress(60.0));
         REQUIRE(rig.failure().failed);
         CHECK(rig.failure().failed_entity_id == second.id());
-        CHECK(rig.failure().reason.find(wrong_interval ? "publication window" :
-                                                        "state changed after sampling") !=
-              std::string::npos);
-        for (const auto &pair : {std::pair{first, before_first},
-                                 std::pair{second, before_second}}) {
+        CHECK(rig.failure().reason.find(wrong_interval
+                                            ? "publication window"
+                                            : "state changed after sampling") != std::string::npos);
+        for (const auto &pair :
+             {std::pair{first, before_first}, std::pair{second, before_second}}) {
             const auto &current = *pair.first.get<reference::ThermalState>();
             CHECK(current.temperature_k == pair.second.temperature_k);
             CHECK(current.publication_index == pair.second.publication_index);
@@ -302,8 +305,8 @@ TEST_SUITE("reference_physics_execution") {
         CHECK(rig.failure().failed_entity_id == second.id());
         CHECK(rig.failure().reason.find("thermal integration has a competing candidate") !=
               std::string::npos);
-        for (const auto &pair : {std::pair{first, before_first},
-                                 std::pair{second, before_second}}) {
+        for (const auto &pair :
+             {std::pair{first, before_first}, std::pair{second, before_second}}) {
             const auto &state = *pair.first.get<reference::ThermalState>();
             CHECK(state.temperature_k == pair.second.temperature_k);
             CHECK(state.publication_index == pair.second.publication_index);

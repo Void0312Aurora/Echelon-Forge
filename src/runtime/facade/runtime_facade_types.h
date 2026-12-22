@@ -110,7 +110,8 @@ class RuntimeNativeSnapshotExpectation {
     RuntimeNativeSnapshotExpectation(const RuntimeNativeSnapshotExpectation &) = default;
     RuntimeNativeSnapshotExpectation(RuntimeNativeSnapshotExpectation &&) noexcept = default;
     RuntimeNativeSnapshotExpectation &operator=(const RuntimeNativeSnapshotExpectation &) = default;
-    RuntimeNativeSnapshotExpectation &operator=(RuntimeNativeSnapshotExpectation &&) noexcept = default;
+    RuntimeNativeSnapshotExpectation &
+    operator=(RuntimeNativeSnapshotExpectation &&) noexcept = default;
     [[nodiscard]] const RuntimeNativeSnapshotFacts &facts() const noexcept { return facts_; }
 
   private:

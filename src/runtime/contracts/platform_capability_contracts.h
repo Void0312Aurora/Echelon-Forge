@@ -458,7 +458,8 @@ validate_resolved_platform_spawn_plan_structure(const ResolvedPlatformSpawnPlan 
             // Legacy projection must never silently discard the supplied bytes.
             if (binding.compiled_definition_artifact &&
                 (plan.source_request_kind != kPlatformSpawnRequestKindTypedPlatformRequest ||
-                 plan.materialization_strategy != kPlatformMaterializationStrategyResolvedSpawnBridge ||
+                 plan.materialization_strategy !=
+                     kPlatformMaterializationStrategyResolvedSpawnBridge ||
                  plan.type_name_projection_preserved)) {
                 result.reject(
                     std::string(kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding));

@@ -233,19 +233,23 @@ project_runtime_identity_artifact(const PassiveIdentityValue &value) {
 kernel::Result<IdentityArtifact>
 project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
                                 std::string_view expected_source_sha256) {
-    return project_runtime_identity_source(bytes, expected_kind, kSchemaVersion,
-                                           {std::string(kDigestProfile), std::string(expected_source_sha256)});
+    return project_runtime_identity_source(
+        bytes, expected_kind, kSchemaVersion,
+        {std::string(kDigestProfile), std::string(expected_source_sha256)});
 }
 
 kernel::Result<IdentityArtifact>
 project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
                                 std::string_view expected_schema_version,
                                 const kernel::ContentPin &expected_source_pin) {
-    if (expected_schema_version != kSchemaVersion || expected_source_pin.profile != kDigestProfile) {
-        return ArtifactResult::failure(issue("identity_source.profile_mismatch", "$",
-                                             "unsupported artifact version or source digest profile"));
+    if (expected_schema_version != kSchemaVersion ||
+        expected_source_pin.profile != kDigestProfile) {
+        return ArtifactResult::failure(
+            issue("identity_source.profile_mismatch", "$",
+                  "unsupported artifact version or source digest profile"));
     }
-    if (bytes.size() > kMaxArtifactBytes || kernel::sha256_hex(bytes) != expected_source_pin.digest) {
+    if (bytes.size() > kMaxArtifactBytes ||
+        kernel::sha256_hex(bytes) != expected_source_pin.digest) {
         return ArtifactResult::failure(issue("identity_source.bytes_mismatch", "$",
                                              "source does not match expected exact bytes"));
     }

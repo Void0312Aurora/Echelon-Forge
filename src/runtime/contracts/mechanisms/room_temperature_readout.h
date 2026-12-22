@@ -45,7 +45,8 @@ class RoomTemperatureReadout {
     // No inverse from an arbitrary scalar or aggregate is admitted.
     [[nodiscard]] RoomTemperatureReadout reproject(const std::string &unit) const {
         if (unit != "kelvin" && unit != "celsius") {
-            throw std::invalid_argument("room temperature readout supports only kelvin and celsius");
+            throw std::invalid_argument(
+                "room temperature readout supports only kelvin and celsius");
         }
         auto projected = *this;
         projected.unit_ = unit;
@@ -74,8 +75,8 @@ class RoomTemperatureReadout {
         return !owner_epoch_.expired() && !other.owner_epoch_.expired() &&
                !owner_epoch_.owner_before(other.owner_epoch_) &&
                !other.owner_epoch_.owner_before(owner_epoch_) &&
-               ref_.world_index == other.ref_.world_index && ref_.entity_id == other.ref_.entity_id &&
-               binding_id_ == other.binding_id_ &&
+               ref_.world_index == other.ref_.world_index &&
+               ref_.entity_id == other.ref_.entity_id && binding_id_ == other.binding_id_ &&
                graph_identity_digest_ == other.graph_identity_digest_ &&
                parameter_overrides_sha256_ == other.parameter_overrides_sha256_ &&
                identity_digest_ == other.identity_digest_ &&
