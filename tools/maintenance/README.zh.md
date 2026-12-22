@@ -56,6 +56,17 @@ python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir
 成功结果与既有 header 的 room 区块逐字节相同（保留 LF/CRLF），不改写仓库 header 或其他定义。
 该流程不验收 header 其余内容、不生成新的组合 header、也不建立原生导入准入，原有完整生成／`--check` 独立保留。
 
+对于已明确选用的既有原生室温 reference owner，调用者亦可将分离的产物交入既有 typed
+spawn plan：`read_verified_room_artifact(path).to_native_artifact(ef_py)` 构造可选的
+`MechanismBindingDescriptor.compiled_definition_artifact` DTO，复制原始不可变字节、精确选择、
+pin 与格式；它不导入 `ef_py`、不发起 spawn，也不授予准入。既有
+`DefaultUnitFactory::admit_spawn_plan` 在 preflight 中独立要求室温 key/version、
+compiled-definition kind、owner、media/format/profile 和固定的原生室温 digest，再对传入
+字节检查精确相等性和既有封闭原生包契约。拒绝的显式 artifact 不会回退至 embedded graph。
+无 artifact 的原路径及其 binding identity 不变。只有 maintained typed setup plan 接受该可选
+DTO；旧 type-name projection 与 content-face identity mapping 显式拒绝而不是丢弃它。
+其他定义和默认 profile 不准入此交接；它既非外部分发格式，也非解释器或原生 owner 的替代。
+
 源文件清单只测量维护时刻明确选定的仓库文件，不代表完整依赖／环境锁、
 当前解释器的可信证明、签名、原生导入准入或运行时有效性。
 在稳定 checkout 中串行执行生成与维护命令；本地维护产物不替换原有组合 header 工作流，

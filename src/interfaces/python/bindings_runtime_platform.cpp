@@ -1,5 +1,7 @@
 #include "interfaces/python/bindings_runtime_detail.h"
 
+#include <nanobind/stl/optional.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -22,6 +24,24 @@ void bind_runtime_platform(nb::module_ &m) {
     capability_bundle_class.def_rw(#name, &runtime::platform_capabilities::CapabilityBundle::name);
 #include "runtime/contracts/detail/platform/capability_bundle.inc"
 
+    using CompiledDefinitionArtifact = runtime::platform_capabilities::CompiledDefinitionArtifact;
+    nb::class_<CompiledDefinitionArtifact>(m, "CompiledDefinitionArtifact")
+        .def(nb::init<>())
+        .def_rw("key_namespace", &CompiledDefinitionArtifact::key_namespace)
+        .def_rw("local_id", &CompiledDefinitionArtifact::local_id)
+        .def_rw("exact_version", &CompiledDefinitionArtifact::exact_version)
+        .def_rw("kind", &CompiledDefinitionArtifact::kind)
+        .def_rw("owner_ref", &CompiledDefinitionArtifact::owner_ref)
+        .def_rw("media_type", &CompiledDefinitionArtifact::media_type)
+        .def_rw("format_version", &CompiledDefinitionArtifact::format_version)
+        .def_rw("digest_profile", &CompiledDefinitionArtifact::digest_profile)
+        .def_rw("digest", &CompiledDefinitionArtifact::digest)
+        .def_prop_rw("data", [](const CompiledDefinitionArtifact &artifact) {
+            return nb::bytes(artifact.data.data(), artifact.data.size());
+        }, [](CompiledDefinitionArtifact &artifact, nb::bytes data) {
+            artifact.data.assign(data.c_str(), data.size());
+        });
+
     nb::class_<runtime::platform_capabilities::MechanismBindingDescriptor> mechanism_binding_class(
         m, "MechanismBindingDescriptor");
     mechanism_binding_class.def(nb::init<>())
@@ -37,7 +57,9 @@ void bind_runtime_platform(nb::module_ &m) {
             "parameter_overrides_sha256",
             &runtime::platform_capabilities::MechanismBindingDescriptor::parameter_overrides_sha256)
         .def_rw("identity_digest",
-                &runtime::platform_capabilities::MechanismBindingDescriptor::identity_digest);
+                &runtime::platform_capabilities::MechanismBindingDescriptor::identity_digest)
+        .def_rw("compiled_definition_artifact",
+                &runtime::platform_capabilities::MechanismBindingDescriptor::compiled_definition_artifact);
 
     nb::class_<runtime::platform_capabilities::ResolvedPlatformSpawnPlan>
         resolved_platform_spawn_plan_class(m, "ResolvedPlatformSpawnPlan");

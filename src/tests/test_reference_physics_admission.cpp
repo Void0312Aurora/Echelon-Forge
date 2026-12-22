@@ -62,6 +62,21 @@ binding(std::string_view graph_id = reference::kRoomGraphId,
     return result;
 }
 
+platform::CompiledDefinitionArtifact room_artifact() {
+    platform::CompiledDefinitionArtifact result;
+    result.key_namespace = "reference_physics";
+    result.local_id = "room_temperature";
+    result.exact_version = "1";
+    result.kind = "static.compiled_definition";
+    result.owner_ref = "python.mechanisms.reference_physics.room_temperature_graph";
+    result.media_type = "application/json";
+    result.format_version = "reference-physics-graph-identity.v1";
+    result.digest_profile = "raw-file-sha256.v1";
+    result.digest = reference::kRoomGraphSha256;
+    result.data = reference::kRoomGraphJson;
+    return result;
+}
+
 TypedPlatformSpawnRequest request(SimulationKernel &kernel,
                                   platform::MechanismBindingDescriptor descriptor = binding()) {
     TypedPlatformSpawnRequest result;
@@ -128,6 +143,109 @@ TEST_SUITE("reference_physics_admission") {
         const SpawnParams placement{Side::Blue, 0, 0, 0, 0, 0, 0, 0, 0, 0};
         CHECK_THROWS_AS(different_owner.spawn(isolated, admitted, placement),
                         PlatformSpawnAdmissionError);
+    }
+
+    TEST_CASE("ordinary room artifact is admitted by the existing owner and retained immutably") {
+        auto descriptor = binding();
+        descriptor.compiled_definition_artifact = room_artifact();
+        DefaultUnitFactory owner(std::string(), true);
+        auto plan = owner.resolve_platform_spawn_plan_for_type_name("ReferencePhysicsBody");
+        plan.source_request_kind = std::string(platform::kPlatformSpawnRequestKindTypedPlatformRequest);
+        plan.materialization_strategy =
+            std::string(platform::kPlatformMaterializationStrategyResolvedSpawnBridge);
+        plan.type_name_projection_preserved = false;
+        plan.mechanism_bindings = {descriptor};
+        const auto admitted = owner.admit_spawn_plan(plan);
+        REQUIRE(admitted.reference_physics() != nullptr);
+        plan.mechanism_bindings.front().compiled_definition_artifact->data = "changed";
+        const auto &retained = admitted.plan().mechanism_bindings.front();
+        REQUIRE(retained.compiled_definition_artifact.has_value());
+        CHECK(retained.compiled_definition_artifact->data == reference::kRoomGraphJson);
+        CHECK(retained.identity_digest == binding().identity_digest);
+
+        SimulationKernel kernel(reference_manifest());
+        kernel.set_time_step(0.5);
+        auto typed = request(kernel, descriptor);
+        typed.side = Side::Neutral;
+        auto legacy = request(kernel);
+        legacy.side = Side::Neutral;
+        auto from_artifact = kernel.spawn_typed_platform_unit(typed);
+        auto from_header = kernel.spawn_typed_platform_unit(legacy);
+        REQUIRE(from_artifact.is_valid());
+        REQUIRE(from_header.is_valid());
+        REQUIRE(from_artifact.has<reference::ThermalState>());
+        REQUIRE(from_header.has<reference::ThermalState>());
+        CHECK(from_artifact.get<reference::ThermalState>()->publication_index == 0);
+        kernel.step();
+        CHECK(from_artifact.get<reference::ThermalState>()->publication_index == 1);
+        CHECK(from_artifact.get<reference::ThermalState>()->temperature_k ==
+              from_header.get<reference::ThermalState>()->temperature_k);
+        CHECK(from_artifact.get<reference::ThermalModel>()->identity_digest ==
+              from_header.get<reference::ThermalModel>()->identity_digest);
+    }
+
+    TEST_CASE("ordinary room artifact rejection precedes reservation and never falls back") {
+        SimulationKernel kernel(reference_manifest());
+        auto typed = request(kernel);
+        typed.side = Side::Neutral;
+        auto &descriptor = typed.resolved_spawn_plan.mechanism_bindings.front();
+        descriptor.compiled_definition_artifact = room_artifact();
+        auto &artifact = *descriptor.compiled_definition_artifact;
+        SUBCASE("legacy projection cannot use artifact ingress") {
+            typed.type_name_projection_preserved = true;
+            typed.capability_bundle.type_name_projection_preserved = true;
+            typed.resolved_spawn_plan.type_name_projection_preserved = true;
+            typed.resolved_spawn_plan.source_request_kind =
+                std::string(platform::kPlatformSpawnRequestKindTypeNameProjection);
+            typed.resolved_spawn_plan.materialization_strategy =
+                std::string(platform::kPlatformMaterializationStrategyFactoryProjection);
+            auto without_artifact = typed.resolved_spawn_plan;
+            without_artifact.mechanism_bindings.front().compiled_definition_artifact.reset();
+            REQUIRE(platform::validate_resolved_platform_spawn_plan_structure(without_artifact).valid);
+            const auto validation =
+                platform::validate_resolved_platform_spawn_plan_structure(typed.resolved_spawn_plan);
+            CHECK_FALSE(validation.valid);
+            CHECK(validation.rejection_reason ==
+                  platform::kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding);
+            REQUIRE(validation.errors.size() == 1);
+            CHECK(validation.errors.front() == "compiled definition artifact requires maintained typed setup");
+        }
+        SUBCASE("wrong key namespace") { artifact.key_namespace = "unknown"; }
+        SUBCASE("wrong exact key") { artifact.local_id = "other"; }
+        SUBCASE("wrong exact version") { artifact.exact_version = "2"; }
+        SUBCASE("wrong kind") { artifact.kind = "other"; }
+        SUBCASE("wrong product owner") { artifact.owner_ref = "other"; }
+        SUBCASE("wrong media type") { artifact.media_type = "text/plain"; }
+        SUBCASE("wrong format version") { artifact.format_version = "2"; }
+        SUBCASE("wrong digest profile") { artifact.digest_profile = "other"; }
+        SUBCASE("wrong claimed pin") { artifact.digest = std::string(64, 'a'); }
+        SUBCASE("changed bytes with original pin") { artifact.data.push_back(' '); }
+        SUBCASE("empty bytes cannot fall back to header") { artifact.data.clear(); }
+        SUBCASE("self-consistent alternate bytes and pin are not selected") {
+            artifact.data.push_back(' ');
+            artifact.digest = sha(artifact.data);
+            auto alternate = binding(reference::kRoomGraphId, artifact.digest);
+            alternate.compiled_definition_artifact = artifact;
+            descriptor = std::move(alternate);
+        }
+        SUBCASE("unsupported graph cannot claim the room artifact") {
+            auto alternate = binding("unknown.graph", reference::kRoomGraphSha256);
+            alternate.compiled_definition_artifact = artifact;
+            descriptor = std::move(alternate);
+        }
+        auto lease = kernel.acquire_world_lease();
+        const auto serial_before = lease.world().get<StableIdentityState>()->next_serial;
+        const auto reservation =
+            lease.world().lookup("__echelon_forge_transfer_reflection_spawn_reservation").id();
+        CHECK_THROWS_AS(kernel.spawn_typed_platform_unit(typed), PlatformSpawnAdmissionError);
+        CHECK(lease.world().get<StableIdentityState>()->next_serial == serial_before);
+        CHECK(lease.world().lookup("__echelon_forge_transfer_reflection_spawn_reservation").id() ==
+              reservation);
+        auto valid = binding();
+        valid.compiled_definition_artifact = room_artifact();
+        auto valid_request = request(kernel, valid);
+        valid_request.side = Side::Neutral;
+        CHECK(kernel.spawn_typed_platform_unit(valid_request).is_valid());
     }
 
     TEST_CASE("binding identity parameters and ambiguous footprints fail before reservation") {
