@@ -250,6 +250,26 @@ def test_stale_world_or_record_data_rejects_without_receiver_mutation():
     assert owner.is_current(new_owner_snapshot)
 
 
+def test_retired_world_owner_returns_precise_refusal_without_receiver_mutation():
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, source_owner = _source(world)
+    destination, receiver = _endpoint()
+
+    parent.reset_batch()
+    assert not parent.runtime_world_ref_is_current(world.world_ref)
+    with pytest.raises(NeutralRecordTransferError) as exc:
+        _transfer(world, source, destination)
+    assert exc.value.code == "neutral_record.world_ref_not_current"
+    assert source_owner.is_current(source.expected)
+    assert receiver.is_current(destination.expected)
+    parent.resize(0)
+    with pytest.raises(NeutralRecordTransferError) as exc:
+        _transfer(world, source, destination)
+    assert exc.value.code == "neutral_record.world_index_invalid"
+    assert receiver.is_current(destination.expected)
+
+
 @pytest.mark.parametrize(
     "case, error",
     [

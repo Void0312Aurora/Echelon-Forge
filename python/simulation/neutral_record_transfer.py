@@ -190,19 +190,21 @@ def _check_world(
             or not 0 <= world.world_index < native.world_count()
         ):
             raise NeutralRecordTransferError("neutral_record.world_index_invalid")
-        current_ref = native.runtime_world_ref(world.world_index)
-        check = lambda expected: native.validate_native_snapshot_expectation(  # noqa: E731
-            world.world_index, expected,
-        )
+        # The slot is a detached value; the issuer still has to confirm this
+        # exact expected ref. Avoid acquiring a new ref on a failed owner.
+        if world.world_ref.world_slot != world.world_index:
+            raise NeutralRecordTransferError("neutral_record.world_ref_not_current")
+
+        def check(expected):
+            return native.validate_native_snapshot_expectation(world.world_index, expected)
     elif type(native) is ef_py.RuntimeFacadeNativeBranch and world.world_index is None:
-        current_ref = native.runtime_world_ref()
         check = native.validate_snapshot_expectation
     else:
         raise NeutralRecordTransferError("neutral_record.world_owner_unsupported")
 
     # The public value must identify the selected owner/slot, not just *any*
     # current World on the same facade. Native state currentness is separate.
-    if current_ref != world.world_ref or not native.runtime_world_ref_is_current(world.world_ref):
+    if not native.runtime_world_ref_is_current(world.world_ref):
         raise NeutralRecordTransferError("neutral_record.world_ref_not_current")
     result = check(world.expectation)
     if not result.current():
