@@ -20,6 +20,24 @@ void bind_runtime_runtime(nb::module_ &m) {
         .def_ro("episode_seed", &RuntimeNativeSnapshotFacts::episode_seed)
         .def("well_formed", &RuntimeNativeSnapshotFacts::well_formed);
 
+    nb::class_<RuntimeNativeSnapshotExpectation>(m, "RuntimeNativeSnapshotExpectation")
+        // Return detached facts by value. The bound owner token has no
+        // public constructor, mutable state or serialization mechanism.
+        .def_prop_ro("facts", [](const RuntimeNativeSnapshotExpectation &expected) {
+            return expected.facts();
+        });
+    nb::enum_<RuntimeNativeSnapshotCheckStatus>(m, "RuntimeNativeSnapshotCheckStatus")
+        .value("Current", RuntimeNativeSnapshotCheckStatus::Current)
+        .value("RetiredExpectation", RuntimeNativeSnapshotCheckStatus::RetiredExpectation)
+        .value("WrongOwner", RuntimeNativeSnapshotCheckStatus::WrongOwner)
+        .value("StaleState", RuntimeNativeSnapshotCheckStatus::StaleState)
+        .value("SourceRejected", RuntimeNativeSnapshotCheckStatus::SourceRejected)
+        .value("InvalidRequest", RuntimeNativeSnapshotCheckStatus::InvalidRequest);
+    nb::class_<RuntimeNativeSnapshotCheckResult>(m, "RuntimeNativeSnapshotCheckResult")
+        .def_ro("status", &RuntimeNativeSnapshotCheckResult::status)
+        .def_ro("diagnostic", &RuntimeNativeSnapshotCheckResult::diagnostic)
+        .def("current", &RuntimeNativeSnapshotCheckResult::current);
+
     nb::class_<RuntimeFacadeNativeBranch>(m, "RuntimeFacadeNativeBranch")
         .def("valid", &RuntimeFacadeNativeBranch::valid)
         .def("domain_profile", &RuntimeFacadeNativeBranch::domain_profile)
@@ -27,6 +45,9 @@ void bind_runtime_runtime(nb::module_ &m) {
         .def("composition_certification_status",
              &RuntimeFacadeNativeBranch::composition_certification_status)
         .def("snapshot_facts", &RuntimeFacadeNativeBranch::snapshot_facts)
+        .def("snapshot_expectation", &RuntimeFacadeNativeBranch::snapshot_expectation)
+        .def("validate_snapshot_expectation",
+             &RuntimeFacadeNativeBranch::validate_snapshot_expectation, nb::arg("expected"))
         .def("step_pilot_actions", &RuntimeFacadeNativeBranch::step_pilot_actions,
              nb::arg("actions"))
         .def("read_observation_packet", &RuntimeFacadeNativeBranch::read_observation_packet,

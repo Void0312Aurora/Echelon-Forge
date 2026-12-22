@@ -96,6 +96,11 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("admit_fidelity_request", &RuntimeFacade::admit_fidelity_request, nb::arg("request"))
         .def("native_snapshot_facts", &RuntimeFacade::native_snapshot_facts,
              nb::arg("world_index") = 0)
+        .def("native_snapshot_expectation", &RuntimeFacade::native_snapshot_expectation,
+             nb::arg("world_index") = 0)
+        .def("validate_native_snapshot_expectation",
+             &RuntimeFacade::validate_native_snapshot_expectation, nb::arg("world_index"),
+             nb::arg("expected"))
         .def(
             "fork_native_branch",
             [](RuntimeFacade &self, std::size_t world_index, std::string intervention_digest,

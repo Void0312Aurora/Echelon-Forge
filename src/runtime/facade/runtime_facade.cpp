@@ -182,6 +182,15 @@ RuntimeFacade::native_snapshot_expectation(std::size_t world_index) const {
     return runtime_->native_snapshot_expectation(world_index);
 }
 
+RuntimeNativeSnapshotCheckResult RuntimeFacade::validate_native_snapshot_expectation(
+    std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const {
+    if (!runtime_) {
+        return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
+                .diagnostic = "native snapshot source facade is unavailable"};
+    }
+    return runtime_->validate_native_snapshot_expectation(world_index, expected);
+}
+
 RuntimeNativeBranchForkResult RuntimeFacade::fork_native_branch_if_current(
     std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected,
     std::string intervention_digest, std::uint64_t horizon) {

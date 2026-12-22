@@ -16,6 +16,9 @@ RuntimeNativeSnapshotFacts read_runtime_native_snapshot_facts(SimulationKernel &
                                                                std::uint64_t step);
 RuntimeNativeSnapshotExpectation read_runtime_native_snapshot_expectation(SimulationKernel &source,
                                                                            std::uint64_t step);
+RuntimeNativeSnapshotCheckResult validate_runtime_native_snapshot_expectation(
+    SimulationKernel &source, std::uint64_t step,
+    const RuntimeNativeSnapshotExpectation &expected);
 std::optional<RuntimeNativeBranchForkResult> check_runtime_native_snapshot_expectation(
     SimulationKernel &source, std::uint64_t step,
     const RuntimeNativeSnapshotExpectation &expected, const std::string &intervention_digest,
@@ -52,6 +55,8 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t world_index) const override;
+    RuntimeNativeSnapshotCheckResult validate_native_snapshot_expectation(
+        std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const override;
     RuntimeNativeBranchForkResult fork_native_branch_if_current(
         std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected,
         std::string intervention_digest, std::uint64_t horizon) override;
