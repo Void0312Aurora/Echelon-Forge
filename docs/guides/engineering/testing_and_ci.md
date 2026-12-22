@@ -117,6 +117,13 @@ package or install is needed.
 
 ### Ordinary PR selection and evidence
 
+When comparing CI cost, distinguish summed elapsed job time from end-to-end
+workflow time. Parallel jobs overlap, so their elapsed times can sum to much
+more than a contributor waits. Report the exact run and scope, distinguish
+queue time from execution time, and note runner allocation and cache effects
+when comparing runs. Summed job time is not a billing estimate; a deliberately
+unselected job has not been verified.
+
 `ci-smoke.yml` selects an exact tested candidate with the stdlib
 `python -B -m tools.runners.ci_impact plan` entry point. The initial reduction is
 intentionally narrow: in-place regular-file edits to the audited human-facing
