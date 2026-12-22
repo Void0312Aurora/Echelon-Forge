@@ -244,6 +244,60 @@ selection rules above. Re-running an old failed job tests its original commit, n
 a new fix; record the selected ref and actual run head when validating a
 corrected commit.
 
+### Explicit Windows build performance experiments
+
+Manual `scope=windows-qualification` can additionally set
+`windows_build_parallelism=2|3|4`. The default remains 2 for all ordinary CI
+and manual runs; this input is not a new routine scheduling or compiler policy.
+Each clean manual run measures actual configure/build and wheel build phases in
+`windows-configure.json`, `windows-native-build.json` and
+`windows-wheel-build.json` in the existing verification artifacts. Reports
+include return code, elapsed time, actual CMake configuration, commit/tree,
+runner image and requested worker count, logical CPUs, peak sampled **system-wide**
+physical memory use and average/peak sampled system CPU activity (not per-process
+RAM or exact process CPU accounting). Use the same commit/toolchain and repeated
+cold runs with 2, 3 and 4 workers; compare elapsed job/phase times, memory, CPU,
+queue delay and failures before proposing a routine default change. Normal
+Visual Studio native and standard isolated-wheel paths are preserved.
+
+The separately opt-in `windows_build_generator=ninja` uses x64 MSVC with Ninja
+Multi-Config for the native build (maintaining Release output/configuration
+layout) and Ninja for the independently built canonical sdist wheel.
+`windows_compiler_cache=true` requires that explicit experimental generator
+and manual scope. A no-cache Ninja run is available to distinguish generator
+effects from cache effects. **A successful Ninja experiment is not evidence of
+Visual Studio generator qualification**; the jobs report distinct
+`experiment / Windows MSVC Ninja` check names. The same full Windows test and
+installed-consumer checks still execute, but ordinary native qualification
+continues to use MSVC/Visual Studio. No alternate generator is selected by
+PR/main/schedule or full-default manual dispatch.
+
+For each cache-enabled worker, the pinned SHA256-verified MSVC sccache binary
+must first demonstrate cold misses, warm hits after deleting the entire fixture
+build directory, and dependency rebuilding after editing the shared C/C++
+header *without* deleting the warm build directory. English diagnostics are
+requested, but a locale setting alone is not proof against the existing
+localized `/showIncludes`/Ninja replay defect. This executable test uses the
+actual selected generator and fails closed if cached dependencies do not rebuild
+correctly; no relaxed dependency checks or automatic fallback mask the failure.
+The receipt also checks actual configured compilers/generator/launcher and
+meaningful real-product cache counters. Native and wheel compiler caches are
+separate, preprocessor direct mode must be reported disabled by the cache
+server, and only their compiler-cache
+directories are retained via Actions cache. No build/dependency tree, archive,
+wheel, or qualification result is restored. The wheel still builds from the
+verified archive, installs independently, and runs unchanged receipt and
+consumer tests.
+
+For a performance analysis, run the same commit/parallelism with Ninja and
+`windows_compiler_cache=false`, then cache-enabled cold and warm runs (inspect
+restore logs and actual hit/miss evidence; do not assume an initial cold cache).
+Repeat with a localized edit and a shared-header edit; verify no changed input
+is accepted from stale cache. Compare the two workers separately. Record runner,
+compiler/toolchain and dependency identity plus the current job and consumer
+results. A green experiment is not approval to turn it on for normal CI or
+supported Visual Studio builds.
+
 ### Linux compiler-cache qualification and controlled rollout
 
 For an affected Linux release-only follow-up or compiler performance

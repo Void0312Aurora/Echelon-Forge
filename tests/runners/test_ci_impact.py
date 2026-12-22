@@ -503,6 +503,36 @@ class ImpactTest(unittest.TestCase):
                 make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "wheel_compiler_cache": invalid}}, sha)
 
 
+    def test_windows_build_experiment_is_scoped_and_bound_to_event(self):
+        sha = self.sha()
+        request = {"inputs": {"scope": "windows-qualification",
+                              "windows_build_parallelism": "4",
+                              "windows_build_generator": "ninja",
+                              "windows_compiler_cache": "true"}}
+        plan = make_plan(self.repo, "workflow_dispatch", request, sha)
+        self.assertEqual(plan["selected"], selected_jobs("windows-qualification"))
+        self.assertEqual(plan["candidate"]["windows_build_parallelism"], "4")
+        self.assertEqual(plan["candidate"]["windows_build_generator"], "ninja")
+        self.assertTrue(plan["candidate"]["windows_compiler_cache"])
+        self.assertIn("not Visual Studio qualification", plan["reason"])
+        verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
+        for change in ({"windows_build_parallelism": "3"},
+                       {"windows_compiler_cache": "false"}):
+            changed = {"inputs": {**request["inputs"], **change}}
+            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
+                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
+        for change in ({"scope": "all"}, {"windows_build_generator": "visual-studio"},
+                       {"windows_build_parallelism": "10"}, {"windows_build_parallelism": True},
+                       {"windows_build_generator": "other"}, {"windows_compiler_cache": "yes"}):
+            with self.subTest(change=change), self.assertRaises(CandidateError):
+                make_plan(self.repo, "workflow_dispatch", {"inputs": {**request["inputs"], **change}}, sha)
+        default = make_plan(self.repo, "workflow_dispatch", {}, sha)
+        self.assertEqual(default["candidate"]["windows_build_parallelism"], "2")
+        self.assertEqual(default["candidate"]["windows_build_generator"], "visual-studio")
+        self.assertFalse(default["candidate"]["windows_compiler_cache"])
+        self.assertEqual(default["selected"], selected_jobs("all"))
+
+
 class MetadataTest(unittest.TestCase):
     def test_missing_credential_or_mismatched_repository_fails_without_network(self):
         candidate = {"repository": REPOSITORY, "number": 42}
