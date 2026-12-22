@@ -8,11 +8,11 @@ module does not import Gym/SB3 or depend on a particular implementation stack.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import hashlib
 import math
 import string
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
+from python.composition.byte_facts import raw_sha256
 from python.composition.values import freeze_metadata
 
 @runtime_checkable
@@ -182,17 +182,21 @@ def load_policy_checkpoint(
     deliberately does not deserialize frameworks, import model code, or create
     an action endpoint; ``owner_loader`` remains responsible for those domain
     operations and receives an immutable byte copy only after digest checking.
+    Inputs must be one of the declared byte types: bytes, bytearray or
+    memoryview. Other values are rejected rather than coerced with bytes().
     """
 
     if not isinstance(checkpoint, PolicyCheckpoint):
         raise TypeError("policy checkpoint loader requires PolicyCheckpoint")
     if not callable(owner_loader):
         raise TypeError("policy checkpoint owner_loader must be callable")
+    if not isinstance(artifact, (bytes, bytearray, memoryview)):
+        raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid")
     try:
         payload = bytes(artifact)
     except (TypeError, ValueError) as exc:
         raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid") from exc
-    digest = hashlib.sha256(payload).hexdigest()
+    digest = raw_sha256(payload)
     if digest != checkpoint.artifact_sha256:
         raise PolicyCheckpointLoadError(
             "policy.checkpoint_artifact_digest_mismatch:"
