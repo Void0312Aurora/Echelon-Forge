@@ -78,8 +78,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     [[nodiscard]] RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index = 0) const;
     [[nodiscard]] RuntimeNativeSnapshotCheckResult
-    validate_native_snapshot_expectation(
-        std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const;
+    validate_native_snapshot_expectation(std::size_t world_index,
+                                         const RuntimeNativeSnapshotExpectation &expected) const;
     [[nodiscard]] RuntimeNativeBranchForkResult
     fork_native_branch_if_current(std::size_t world_index,
                                   const RuntimeNativeSnapshotExpectation &expected,

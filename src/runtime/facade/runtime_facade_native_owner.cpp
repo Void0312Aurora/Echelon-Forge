@@ -203,9 +203,11 @@ bool RuntimeNativeSnapshotFacts::well_formed() const noexcept {
 class RuntimeNativeSnapshotExpectationAccess {
   public:
     static RuntimeNativeSnapshotExpectation capture(SimulationKernel &source, std::uint64_t step) {
-        auto operation = runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
+        auto operation =
+            runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
         RuntimeNativeSnapshotExpectation result;
-        result.incarnation_ = runtime::contracts::NativeWorldStateCodec::snapshot_incarnation(source);
+        result.incarnation_ =
+            runtime::contracts::NativeWorldStateCodec::snapshot_incarnation(source);
         result.facts_ = read_runtime_native_snapshot_facts(source, step);
         const auto clock = runtime::contracts::serialize_native_clock_state(source, step, step + 1);
         const auto settings = runtime::contracts::serialize_native_scenario_settings(source);
@@ -220,9 +222,9 @@ class RuntimeNativeSnapshotExpectationAccess {
         return result;
     }
 
-    static RuntimeNativeSnapshotCheckResult validate(
-        SimulationKernel &source, std::uint64_t step,
-        const RuntimeNativeSnapshotExpectation &expected) {
+    static RuntimeNativeSnapshotCheckResult
+    validate(SimulationKernel &source, std::uint64_t step,
+             const RuntimeNativeSnapshotExpectation &expected) {
         try {
             // Use the same owner and codec admission as a guarded fork, but
             // without creating a child or inventing a transfer request.
@@ -254,7 +256,7 @@ class RuntimeNativeSnapshotExpectationAccess {
 };
 
 RuntimeNativeSnapshotFacts read_runtime_native_snapshot_facts(SimulationKernel &source,
-                                                               std::uint64_t step) {
+                                                              std::uint64_t step) {
     auto operation = runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
     auto facts = snapshot_for(source, step);
     if (!facts.well_formed()) {
@@ -264,20 +266,19 @@ RuntimeNativeSnapshotFacts read_runtime_native_snapshot_facts(SimulationKernel &
 }
 
 RuntimeNativeSnapshotExpectation read_runtime_native_snapshot_expectation(SimulationKernel &source,
-                                                                           std::uint64_t step) {
+                                                                          std::uint64_t step) {
     return RuntimeNativeSnapshotExpectationAccess::capture(source, step);
 }
 
-RuntimeNativeSnapshotCheckResult validate_runtime_native_snapshot_expectation(
-    SimulationKernel &source, std::uint64_t step,
-    const RuntimeNativeSnapshotExpectation &expected) {
+RuntimeNativeSnapshotCheckResult
+validate_runtime_native_snapshot_expectation(SimulationKernel &source, std::uint64_t step,
+                                             const RuntimeNativeSnapshotExpectation &expected) {
     return RuntimeNativeSnapshotExpectationAccess::validate(source, step, expected);
 }
 
 std::optional<RuntimeNativeBranchForkResult> check_runtime_native_snapshot_expectation(
-    SimulationKernel &source, std::uint64_t step,
-    const RuntimeNativeSnapshotExpectation &expected, const std::string &intervention_digest,
-    std::uint64_t horizon) {
+    SimulationKernel &source, std::uint64_t step, const RuntimeNativeSnapshotExpectation &expected,
+    const std::string &intervention_digest, std::uint64_t horizon) {
     if (horizon == 0 || !lower_hex_sha256(intervention_digest)) {
         return RuntimeNativeBranchForkResult{
             .status = RuntimeNativeBranchForkStatus::InvalidRequest,
@@ -303,7 +304,8 @@ std::optional<RuntimeNativeBranchForkResult> check_runtime_native_snapshot_expec
         status = RuntimeNativeBranchForkStatus::InvalidRequest;
         break;
     }
-    return RuntimeNativeBranchForkResult{.status = status, .diagnostic = std::move(checked.diagnostic)};
+    return RuntimeNativeBranchForkResult{.status = status,
+                                         .diagnostic = std::move(checked.diagnostic)};
 }
 
 struct RuntimeFacadeNativeBranch::ConstructionKey {};
@@ -423,8 +425,8 @@ RuntimeNativeBranchForkResult RuntimeFacadeNativeBranch::fork_native_branch_if_c
                 .diagnostic = "native branch source is unavailable"};
     }
     try {
-        auto operation = runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(
-            *state_->kernel);
+        auto operation =
+            runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(*state_->kernel);
         if (auto rejection = check_runtime_native_snapshot_expectation(
                 *state_->kernel, state_->step, expected, intervention_digest, horizon)) {
             return std::move(*rejection);

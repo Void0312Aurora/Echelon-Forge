@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from tools.runners.ci_impact import (
     CandidateError, candidate_identity, check_kernel_rows, check_prose, check_results,
-    git, main, make_plan, read_current_pr_metadata, require_current_pr, selected_jobs,
+    git, main, make_plan, read_current_pr_metadata, require_current_pr, selected_jobs, verify_plan_candidate,
 )
 
 
@@ -445,13 +445,42 @@ class ImpactTest(unittest.TestCase):
     def test_push_and_existing_manual_scopes(self):
         sha = self.sha()
         self.assertEqual(make_plan(self.repo, "push", {}, sha)["scope"], "all")
-        for scope in ("all", "windows-qualification", "kernel-and-configured-tests"):
+        for scope in ("all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
             plan = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": scope}}, sha)
             self.assertEqual(plan["scope"], scope)
             self.assertEqual(plan["selected"], selected_jobs(scope))
             self.assertIn("source-archive", plan["selected"])
         with self.assertRaises(CandidateError):
             make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "prose"}}, sha)
+
+    def test_explicit_linux_release_scope_does_not_change_routine_selection(self):
+        self.write("code.py", "value = 2\n")
+        self.merge()
+        manual = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release"}}, self.sha())
+        self.assertEqual(manual["selected"], ["build-and-test", "source-archive"])
+        full = ["build-and-test", "fast", "native-kernel", "source-archive",
+                "windows-native-qualification", "windows-qualification", "windows-wheel-qualification"]
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["selected"], full)
+        self.assertEqual(make_plan(self.repo, "schedule", {}, self.sha())["selected"], full)
+        self.assertEqual(make_plan(self.repo, "workflow_dispatch", {}, self.sha())["selected"], full)
+
+    def test_manual_cache_experiment_is_scoped_and_bound_to_event(self):
+        sha = self.sha()
+        request = {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}
+        plan = make_plan(self.repo, "workflow_dispatch", request, sha)
+        self.assertTrue(plan["candidate"]["compiler_cache"])
+        verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
+        for changed in ({"inputs": {"scope": "linux-release", "compiler_cache": "false"}},
+                        {"inputs": {"scope": "all"}}):
+            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
+                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
+        with self.assertRaisesRegex(CandidateError, "plan scope does not match"):
+            verify_plan_candidate(self.repo, dict(plan, scope="all"), "workflow_dispatch", request, sha)
+        with self.assertRaisesRegex(CandidateError, "requires the explicit linux-release scope"):
+            make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "all", "compiler_cache": "true"}}, sha)
+        for invalid in (1, 0, "yes", None):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(CandidateError, "invalid compiler cache input"):
+                make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "compiler_cache": invalid}}, sha)
 
 
 class MetadataTest(unittest.TestCase):
@@ -491,12 +520,12 @@ class ResultsTest(unittest.TestCase):
         return plan, needs
 
     def test_all_valid_scopes(self):
-        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests"):
+        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
             plan, needs = self.results(scope)
             self.assertEqual(check_results(plan, needs), [])
 
     def test_selected_failure_cancel_skip_absence_never_passes(self):
-        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests"):
+        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
             for job in selected_jobs(scope) + ["impact"]:
                 for result in ("failure", "cancelled", "skipped", None):
                     plan, needs = self.results(scope)

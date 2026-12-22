@@ -139,9 +139,12 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(checked.status == CheckStatus::Current);
         CHECK(checked.diagnostic.empty());
         CHECK(facade.native_snapshot_facts() == expected.facts());
-        CHECK(other.validate_native_snapshot_expectation(0, expected).status == CheckStatus::WrongOwner);
-        CHECK(facade.validate_native_snapshot_expectation(1, expected).status == CheckStatus::WrongOwner);
-        CHECK(facade.validate_native_snapshot_expectation(9, expected).status == CheckStatus::InvalidRequest);
+        CHECK(other.validate_native_snapshot_expectation(0, expected).status ==
+              CheckStatus::WrongOwner);
+        CHECK(facade.validate_native_snapshot_expectation(1, expected).status ==
+              CheckStatus::WrongOwner);
+        CHECK(facade.validate_native_snapshot_expectation(9, expected).status ==
+              CheckStatus::InvalidRequest);
 
         // Rejecting another owner, a bad index, or merely querying does not
         // retire a still-current snapshot or make a transfer.
@@ -156,8 +159,9 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(facade.validate_native_snapshot_expectation(1, sibling).current());
 
         auto fresh = facade.native_snapshot_expectation();
-        RuntimeFacade reference(1, std::string(runtime::contracts::generated::
-                                                   kMechanismReferenceResolvedExecutionPlanJson));
+        RuntimeFacade reference(
+            1, std::string(
+                   runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
         const auto rejected = reference.validate_native_snapshot_expectation(0, fresh);
         CHECK(rejected.status == CheckStatus::SourceRejected);
         CHECK(rejected.diagnostic == "reference_physics.native_state_transfer_not_admitted");
@@ -169,10 +173,12 @@ TEST_SUITE("NativeSnapshotExpectation") {
 
         const auto live = facade.native_snapshot_expectation();
         RuntimeFacade moved = std::move(facade);
-        CHECK(facade.validate_native_snapshot_expectation(0, live).status == CheckStatus::SourceRejected);
+        CHECK(facade.validate_native_snapshot_expectation(0, live).status ==
+              CheckStatus::SourceRejected);
         CHECK(moved.validate_native_snapshot_expectation(0, live).current());
         RuntimeFacadeTestAccess::world_batch_runtime(moved).world_raw_quarantine(0).shutdown();
-        CHECK(moved.validate_native_snapshot_expectation(0, live).status == CheckStatus::SourceRejected);
+        CHECK(moved.validate_native_snapshot_expectation(0, live).status ==
+              CheckStatus::SourceRejected);
     }
 
     TEST_CASE("native fork and checkpoint publish verified actual neutral transfer closure") {
@@ -199,14 +205,17 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(runtime::contracts::serialize_native_rng_state(restored) == rng);
         CHECK(runtime::contracts::serialize_native_clock_state(restored, 1, 2) == clock);
         CHECK(runtime::contracts::serialize_native_scenario_settings(restored) == settings);
-        CHECK(restored.executable_composition_graph_sha256() == kernel.executable_composition_graph_sha256());
+        CHECK(restored.executable_composition_graph_sha256() ==
+              kernel.executable_composition_graph_sha256());
         CHECK(restored.domain_mask() == kernel.domain_mask());
         CHECK(restored.pipeline_phase_policy() == kernel.pipeline_phase_policy());
 
         const auto child_expected = child.branch->snapshot_expectation();
         CHECK(child.branch->validate_snapshot_expectation(child_expected).current());
-        CHECK(child.branch->validate_snapshot_expectation(expected).status == CheckStatus::WrongOwner);
-        CHECK(facade.validate_native_snapshot_expectation(0, child_expected).status == CheckStatus::WrongOwner);
+        CHECK(child.branch->validate_snapshot_expectation(expected).status ==
+              CheckStatus::WrongOwner);
+        CHECK(facade.validate_native_snapshot_expectation(0, child_expected).status ==
+              CheckStatus::WrongOwner);
         REQUIRE(facade.validate_native_snapshot_expectation(0, expected).current());
         auto checkpoint = child.branch->checkpoint();
         REQUIRE(checkpoint);
@@ -216,10 +225,12 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(runtime::contracts::serialize_native_clock_state(saved, 1, 2) == clock);
         CHECK(runtime::contracts::serialize_native_scenario_settings(saved) == settings);
         const auto saved_expected = checkpoint->snapshot_expectation();
-        CHECK(checkpoint->validate_snapshot_expectation(child_expected).status == CheckStatus::WrongOwner);
+        CHECK(checkpoint->validate_snapshot_expectation(child_expected).status ==
+              CheckStatus::WrongOwner);
         CHECK(checkpoint->validate_snapshot_expectation(saved_expected).current());
         restored.set_sun_direction(18.0, 24.0);
-        CHECK(child.branch->validate_snapshot_expectation(child_expected).status == CheckStatus::StaleState);
+        CHECK(child.branch->validate_snapshot_expectation(child_expected).status ==
+              CheckStatus::StaleState);
         CHECK(checkpoint->validate_snapshot_expectation(saved_expected).current());
         CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
         CHECK(runtime::contracts::serialize_native_scenario_settings(saved) == settings);
@@ -387,7 +398,8 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(rejected.branch == nullptr);
         facade.reset_batch();
         CHECK(checked_fork(facade, 0, expected).status == ForkStatus::RetiredExpectation);
-        CHECK(checked_fork(facade, 0, facade.native_snapshot_expectation()).status == ForkStatus::Forked);
+        CHECK(checked_fork(facade, 0, facade.native_snapshot_expectation()).status ==
+              ForkStatus::Forked);
     }
 
     TEST_CASE("invalid request, stopped owner and unadmitted dependency fail closed") {
@@ -400,8 +412,9 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(checked_fork(facade, 1, expected).status == ForkStatus::InvalidRequest);
         CHECK(checked_fork(facade, 0, expected).status == ForkStatus::Forked);
 
-        RuntimeFacade reference(1, std::string(runtime::contracts::generated::
-                                                  kMechanismReferenceResolvedExecutionPlanJson));
+        RuntimeFacade reference(
+            1, std::string(
+                   runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
         CHECK_THROWS((void)reference.native_snapshot_expectation());
         auto rejected = checked_fork(reference, 0, expected);
         CHECK(rejected.status == ForkStatus::SourceRejected);

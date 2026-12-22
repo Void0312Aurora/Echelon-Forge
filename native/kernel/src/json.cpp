@@ -327,9 +327,9 @@ Result<std::uint64_t> read_uint64(const JsonCursor &cursor) {
     const auto number = value.get<std::int64_t>();
     if (number < 0) {
         return Result<std::uint64_t>::failure({"kernel.json.number_out_of_range",
-                                              std::string(cursor.path()),
-                                              {},
-                                              "negative integer cannot be read as uint64"});
+                                               std::string(cursor.path()),
+                                               {},
+                                               "negative integer cannot be read as uint64"});
     }
     return Result<std::uint64_t>::success(static_cast<std::uint64_t>(number));
 }

@@ -188,12 +188,13 @@ template <typename T> ValueResult decode_identity(const Cursor &cursor, WordEnco
 }
 
 template <typename... Types>
-ValueResult select_value(const Cursor &cursor, std::string_view kind,
-                         WordEncoding encoding, const std::variant<Types...> *) {
+ValueResult select_value(const Cursor &cursor, std::string_view kind, WordEncoding encoding,
+                         const std::variant<Types...> *) {
     std::optional<ValueResult> result;
     // Every variant kind has exactly one owner and one generated field list.
-    ((kind == Shape<Types>::kind ? (result.emplace(decode_identity<Types>(cursor, encoding)), void())
-                                : void()),
+    ((kind == Shape<Types>::kind
+          ? (result.emplace(decode_identity<Types>(cursor, encoding)), void())
+          : void()),
      ...);
     if (!result) {
         return ValueResult::failure(issue("identity_artifact.unsupported_kind", "$.kind",
@@ -204,13 +205,16 @@ ValueResult select_value(const Cursor &cursor, std::string_view kind,
 
 } // namespace
 
-kernel::Result<IdentityArtifact> project_runtime_identity_artifact(const PassiveIdentityValue &value) {
-    const auto object = std::visit([](const auto &v) {
-        using T = std::remove_cvref_t<decltype(v)>;
-        return Json{{"schema_version", kSchemaVersion},
-                    {"kind", Shape<T>::kind},
-                    {"value", encode_value(v)}};
-    }, value);
+kernel::Result<IdentityArtifact>
+project_runtime_identity_artifact(const PassiveIdentityValue &value) {
+    const auto object = std::visit(
+        [](const auto &v) {
+            using T = std::remove_cvref_t<decltype(v)>;
+            return Json{{"schema_version", kSchemaVersion},
+                        {"kind", Shape<T>::kind},
+                        {"value", encode_value(v)}};
+        },
+        value);
     // The ordinary JSON object is only a construction aid. The existing
     // Kernel parser and canonical writer own the actual bytes and UTF-16
     // ordering; the private backend dump is never the artifact identity.
@@ -229,19 +233,23 @@ kernel::Result<IdentityArtifact> project_runtime_identity_artifact(const Passive
 kernel::Result<IdentityArtifact>
 project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
                                 std::string_view expected_source_sha256) {
-    return project_runtime_identity_source(bytes, expected_kind, kSchemaVersion,
-                                           {std::string(kDigestProfile), std::string(expected_source_sha256)});
+    return project_runtime_identity_source(
+        bytes, expected_kind, kSchemaVersion,
+        {std::string(kDigestProfile), std::string(expected_source_sha256)});
 }
 
 kernel::Result<IdentityArtifact>
 project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
                                 std::string_view expected_schema_version,
                                 const kernel::ContentPin &expected_source_pin) {
-    if (expected_schema_version != kSchemaVersion || expected_source_pin.profile != kDigestProfile) {
-        return ArtifactResult::failure(issue("identity_source.profile_mismatch", "$",
-                                             "unsupported artifact version or source digest profile"));
+    if (expected_schema_version != kSchemaVersion ||
+        expected_source_pin.profile != kDigestProfile) {
+        return ArtifactResult::failure(
+            issue("identity_source.profile_mismatch", "$",
+                  "unsupported artifact version or source digest profile"));
     }
-    if (bytes.size() > kMaxArtifactBytes || kernel::sha256_hex(bytes) != expected_source_pin.digest) {
+    if (bytes.size() > kMaxArtifactBytes ||
+        kernel::sha256_hex(bytes) != expected_source_pin.digest) {
         return ArtifactResult::failure(issue("identity_source.bytes_mismatch", "$",
                                              "source does not match expected exact bytes"));
     }
@@ -288,18 +296,19 @@ read_runtime_identity_artifact(std::string_view bytes, std::string_view expected
     auto version = kernel::read_string(root.member("schema_version").value());
     auto kind = kernel::read_string(root.member("kind").value());
     if (!version || !kind || version.value() != kSchemaVersion || kind.value() != expected_kind) {
-        return ValueResult::failure(issue("identity_artifact.profile_mismatch", "$",
-                                          "artifact version or kind mismatch"));
+        return ValueResult::failure(
+            issue("identity_artifact.profile_mismatch", "$", "artifact version or kind mismatch"));
     }
-    auto decoded = select_value(root.member("value").value(), expected_kind, WordEncoding::decimal_text,
-                                static_cast<const PassiveIdentityValue *>(nullptr));
+    auto decoded =
+        select_value(root.member("value").value(), expected_kind, WordEncoding::decimal_text,
+                     static_cast<const PassiveIdentityValue *>(nullptr));
     if (!decoded) {
         return decoded;
     }
     auto canonical = kernel::canonical_json_integer_utf16(root);
     if (!canonical || canonical.value() != bytes) {
-        return ValueResult::failure(issue("identity_artifact.noncanonical", "$",
-                                          "artifact bytes are not canonical"));
+        return ValueResult::failure(
+            issue("identity_artifact.noncanonical", "$", "artifact bytes are not canonical"));
     }
     return decoded;
 }

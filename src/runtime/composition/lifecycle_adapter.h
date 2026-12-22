@@ -98,8 +98,8 @@ class RuntimeComposition {
                   const echelon_forge::kernel::FactoryCatalog &catalog);
     // Compare and rebuild in the same serialized owner operation. A successful
     // validation made separately is not permission to perform a later rebuild.
-    [[nodiscard]] echelon_forge::kernel::Status
-    rebuild_scope(const ScopeExpectation &expected, std::string_view barrier);
+    [[nodiscard]] echelon_forge::kernel::Status rebuild_scope(const ScopeExpectation &expected,
+                                                              std::string_view barrier);
     [[nodiscard]] echelon_forge::kernel::Status
     rebuild_scope(const ScopeExpectation &expected, std::string_view barrier,
                   composition_contracts::ResolvedSimulationComposition replacement,
@@ -117,8 +117,8 @@ class RuntimeComposition {
     lock_operation(const std::shared_ptr<Impl> &owner);
 
     [[nodiscard]] static echelon_forge::kernel::Status
-    rebuild_owned(const std::shared_ptr<Impl> &owner,
-                  composition_contracts::CompositionScope scope, std::string_view barrier,
+    rebuild_owned(const std::shared_ptr<Impl> &owner, composition_contracts::CompositionScope scope,
+                  std::string_view barrier,
                   std::optional<composition_contracts::ResolvedSimulationComposition> replacement,
                   const echelon_forge::kernel::FactoryCatalog *catalog,
                   const ScopeExpectation *expected);

@@ -355,7 +355,8 @@ struct RuntimeComposition::Impl {
             return fail(kErrorRuntimeShutdown, {}, "composition runtime is stopping");
         }
         if (expected.owner_.lock().get() != this) {
-            return fail(kErrorScopeOwnerMismatch, std::string(contracts::to_string(expected.scope_)),
+            return fail(kErrorScopeOwnerMismatch,
+                        std::string(contracts::to_string(expected.scope_)),
                         "scope expectation was not issued by this runtime owner");
         }
         const auto generation = session->generation(contracts::to_string(expected.scope_));
@@ -532,8 +533,8 @@ std::string RuntimeComposition::resolved_manifest_sha256() const {
 }
 
 kernel::Status RuntimeComposition::rebuild_owned(
-    const std::shared_ptr<Impl> &owner, contracts::CompositionScope scope,
-    std::string_view barrier, std::optional<contracts::ResolvedSimulationComposition> replacement,
+    const std::shared_ptr<Impl> &owner, contracts::CompositionScope scope, std::string_view barrier,
+    std::optional<contracts::ResolvedSimulationComposition> replacement,
     const kernel::FactoryCatalog *catalog, const ScopeExpectation *expected) {
     if (!owner) {
         return fail(kErrorRuntimeShutdown, {}, "composition runtime is stopped");

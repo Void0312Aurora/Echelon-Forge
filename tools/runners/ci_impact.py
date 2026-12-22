@@ -29,7 +29,7 @@ PROSE_PATHS = frozenset({
     "docs/reference/architecture/composition_migration.md",
     "docs/reference/architecture/composition_migration.zh.md",
 })
-MANUAL_SCOPES = {"all", "windows-qualification", "kernel-and-configured-tests"}
+MANUAL_SCOPES = {"all", "windows-qualification", "kernel-and-configured-tests", "linux-release"}
 
 
 class CandidateError(ValueError):
@@ -47,6 +47,8 @@ def selected_jobs(scope: str) -> list[str]:
         return ["prose"]
     if scope not in MANUAL_SCOPES:
         raise CandidateError(f"unknown validation scope: {scope!r}")
+    if scope == "linux-release":
+        return ["build-and-test", "source-archive"]
     jobs = ["source-archive"]
     if scope != "windows-qualification":
         jobs += ["native-kernel", "build-and-test"]
@@ -98,7 +100,19 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         identity.update(base=before if valid_before else None,
                         ref=ref if isinstance(ref, str) and ref in {"refs/heads/main", "refs/heads/master"} else None,
                         normal_push=normal_push)
-    elif event_name not in {"schedule", "workflow_dispatch"}:
+    elif event_name == "workflow_dispatch":
+        inputs = event.get("inputs", {})
+        scope = inputs.get("scope", "all")
+        if scope not in MANUAL_SCOPES:
+            raise CandidateError(f"unknown manual scope: {scope!r}")
+        cache = inputs.get("compiler_cache", False)
+        if type(cache) is not bool and cache not in ("true", "false"):
+            raise CandidateError("invalid compiler cache input")
+        cache = cache is True or cache == "true"
+        if cache and scope != "linux-release":
+            raise CandidateError("compiler cache experiment requires the explicit linux-release scope")
+        identity.update(manual_scope=scope, compiler_cache=cache)
+    elif event_name != "schedule":
         raise CandidateError(f"unsupported event: {event_name!r}")
     return identity
 
@@ -227,10 +241,9 @@ def make_plan(repo: Path, event_name: str, event: dict, expected_sha: str) -> di
         if paths:
             scope = "prose"
     elif event_name == "workflow_dispatch":
-        scope = event.get("inputs", {}).get("scope", "all")
-        if scope not in MANUAL_SCOPES:
-            raise CandidateError(f"unknown manual scope: {scope!r}")
-        reason = "explicit existing manual scope"
+        scope = identity["manual_scope"]
+        reason = ("explicit Linux release compiler cache experiment" if identity["compiler_cache"]
+                  else "explicit manual scope")
     return {
         "candidate": identity, "scope": scope, "reason": reason,
         "selected": selected_jobs(scope), "prose_paths": paths,
@@ -337,6 +350,8 @@ def verify_plan_candidate(repo: Path, plan: dict, event_name: str, event: dict, 
     actual = candidate_identity(repo, event_name, event, sha)
     if plan["candidate"] != actual:
         raise CandidateError("plan identity does not match this checkout/event")
+    if event_name == "workflow_dispatch" and plan["scope"] != actual["manual_scope"]:
+        raise CandidateError("plan scope does not match this manual request")
 
 
 def main() -> int:

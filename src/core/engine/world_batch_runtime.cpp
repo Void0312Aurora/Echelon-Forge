@@ -626,7 +626,8 @@ WorldBatchRuntime::read_room_temperature(const WorldEntityRef &ref, const std::s
     const auto source =
         checked_world(static_cast<size_t>(ref.world_index)).capture_room_temperature_readout(ref);
     if (!source) {
-        throw std::invalid_argument("room temperature readout requires a live admitted ordinary room");
+        throw std::invalid_argument(
+            "room temperature readout requires a live admitted ordinary room");
     }
     return source->reproject(unit);
 }
