@@ -2,7 +2,7 @@
 
 `src/runtime/contracts` 保存 runtime/facade 与 lower-level runtime owner 之间共享的仓库内部维护 DTO，以及明确标识的兼容 DTO。这里的类型可被 facade、engine、Python bindings 和测试引用，但不持有 world state、ECS registry 或系统调度逻辑。P3-A 仅将裸 `WorldEntityRef` 身份前身列为过渡类型，不改变本目录中无关 command、tasking、composition、policy 或 evidence contract 的生命周期。
 
-P3-A public identity 家族位于 `include/echelon_forge/runtime_contracts/`，由独立的 `ef_runtime_contracts` target 负责。其 `v1` value contract 区分稳定 host identity 与 published incarnation，并携带各层所属作用域的 generation。它们仍是 same-build/in-process 类型，native bytes 不是 wire/storage format；P3-B 须提供唯一的 canonical JSON projection。当前已准入实际原生 facade 所有者（既有 static 与 shared backend 构建路径），为
+P3-A public identity 家族位于 `include/echelon_forge/runtime_contracts/`，由独立的 `ef_runtime_contracts` target 负责。其 `v1` value contract 区分稳定 host identity 与 published incarnation，并携带各层所属作用域的 generation。它们仍是 same-build/in-process 类型，native bytes 不是 wire/storage format；P3-B 的仓库内分离产物合同支持唯一的 v1 canonical JSON projection。当前已准入实际原生 facade 所有者（既有 static 与 shared backend 构建路径），为
 host/incarnation/world、ordinary-room entity、一个选定单 world 普通房间 episode
 及其最新成功完成的 request/result 提供实际发布与当前性核验，详见
 [native owner identity](../facade/README.zh.md#native-public-owner-identity-p4)。
@@ -77,12 +77,16 @@ kernel `Result<std::string>`；失败时保留相同 code/detail，全部检查�
 
 新增 engine-independent host/world/entity/episode/request/result identity 类型归属版本化 public target 及其既有 schema 家族。现有维护 contract 保持当前生命周期，除非后续经评审的 P3/P5 决定明确指定后继类型及 adapter/退役 gate。新增领域字段时，优先采用 `common` 加显式 domain slice，而不是把 air/naval/ground-only 语义扩进共享 contract。
 
-## 被动身份产物适配器
+## 被动身份产物适配器（P3-B）
 
-`identity_artifacts/` 的独立、不安装目标实现 P3-B 提案的八种值形状规范投影与
-读取，复用 Kernel JSON 与原始摘要所有者。唯一新增的使用者为独立维护检查器及
-定向资格测试。公开 DTO 目标依然无依赖；实际原生 facade owner 对 public identity 的有限准入不消费此被动适配器。产物摘要亦不构成 P4 有效性或运行时准入证明。
-
+`identity_artifacts/` 的独立、不安装目标 `ef_runtime_identity_artifacts` 拥有
+P3-B 已维护的八种值形状原生规范投影及字节读取，与 Runtime Python contract owner
+和仓库维护发布器协作，复用 Kernel JSON 与原始摘要所有者。支持格式为
+`ef.runtime-identity-projection.v1` 和基于完整精确规范产物字节的
+`raw-file-sha256.v1`。保留闭合 v1 字段及完整 uint64 十进制文本；
+拒绝其他版本或 profile，不从输入中选择新格式。维护 owner、文件对兼容及拒绝合同
+详见 [公开身份投影](../../../python/runtime_contracts/README.zh.md#公开身份投影p3-b-已维护的分离-v1-合同)。
+唯一使用者为独立维护检查器及定向资格测试。公开 DTO 目标依然无依赖；实际原生 facade owner 对 public identity 的有限准入不消费此被动适配器。产物摘要亦不构成 P4 有效性或运行时准入证明。
 
 该适配器还通过相同字段访问逻辑读取独立 pin 指定的 bare JSON 整数值；
 原生工具输出规范字节，既有 Python 暂存发布工具可独立核验后消费。Kernel JSON
@@ -95,4 +99,6 @@ profile 以及不一致的 pin、形状或规范字节。相同独立检查器�
 确切字节输出到 stdout，不重读文件或序列化；`project-source` 的显式选择重载在
 创作之前验证 version 与源 pin profile。既有 Python 维护发布器可直接消费经独立验证
 的原始字节，见 [显式选定的不可变分离产物交接](../../../python/runtime_contracts/README.zh.md#显式选定的不可变分离产物交接)。
-不包含 facade/engine 迁移、新的运行时身份 owner、运行时有效性或跨版本兼容保证。
+批准的发布范围仅为仓库内维护文件对。原生 facade 对 public identity DTO 的实际使用不消费
+该适配器，也不要求活动 owner 发布此类产物。产物路径不赋予 P4 有效性、活动权威、
+facade/engine 产物迁移、已安装 ABI/wire/storage 支持或跨版本兼容保证。

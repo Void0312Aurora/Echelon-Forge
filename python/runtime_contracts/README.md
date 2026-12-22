@@ -35,26 +35,52 @@ Python or Node generation. The CLI performs repository I/O; pure owner modules
 do not import it. See the [composition owner](../simulation/composition/) and
 [maintenance instructions](../../tools/maintenance/README.md).
 
-### Public identity projection (reviewable v1 proposal)
+### Public identity projection (P3-B maintained detached v1 contract)
 
-The passive [identity projection](runtime_identity_projection.py) implements
-the proposed singular versioned JSON shape and detached digest for all eight
-public identity DTO shapes. It consumes structured integer values, not native
-memory. Exact closed field names and unsigned decimal text preserve uint64
-precision; composition owns canonical v2 JSON and raw-byte SHA-256 mechanics.
-Expected kind and independently selected digest are explicit reader inputs.
+The supported P3-B scope is the repository-local **detached maintenance
+artifact**, not a release wire format or a live identity publisher. The single
+versioned canonical JSON projection has eight supported kinds:
+`runtime_identity_128`, `runtime_host_identity`, `runtime_incarnation_ref`,
+`runtime_world_ref`, `runtime_entity_ref`, `runtime_episode_ref`,
+`runtime_request_ref` and `runtime_result_ref`. The envelope has exactly
+`schema_version`, `kind` and `value`; nested fields are the closed v1 DTO
+shape, not native object memory. Every uint64 is unsigned canonical decimal
+text (including a passive zero), preserving full-width precision. Canonical
+v2 JSON yields compact ASCII bytes with no trailing newline.
 
-This implementation is pending approval of its artifact version/owner and
-publication scope. The same proposed profile is implemented natively by the
-separate non-installed adapter in `src/runtime/contracts/identity_artifacts`.
-Neither implementation is an existing runtime caller cutover, cross-release ABI,
-live-reference validity, or runtime admission.
+The ownership and dependency boundaries are:
+
+- The independent `ef_runtime_contracts` DTO owner and its existing
+  declarative schema own the same-build value shape. The Runtime contract
+  owners of this detached mapping are [runtime_identity_projection.py](runtime_identity_projection.py)
+  and the corresponding repository-internal native
+  [identity_artifacts adapter](../../src/runtime/contracts/README.md#passive-identity-artifact-adapter-p3-b).
+  Both implement the one frozen v1 mapping; the field list visitor and
+  schema parity checks guard against a second or silently widened format.
+- Composition canonical v2 JSON, `ContentPin`, raw-byte SHA-256 and the
+  corresponding Kernel JSON and byte primitives own the shared mechanisms;
+  neither decides Runtime identity semantics.
+- The existing repository maintenance CLI
+  [runtime_identity_artifacts.py](../../tools/maintenance/runtime_identity_artifacts.py)
+  owns file selection, independent verification and publication/republication
+  through the existing staged publisher. The native
+  `ef_runtime_identity_artifact_check` owns standalone native authoring and
+  the independent native read/check and exact-byte handoff, not file-pair
+  publication. The native adapter and checker remain non-installed;
+  the maintenance route does not establish an installed SDK/API contract.
+
+The actual native facade owners publish and check supported identities under
+[P4](../../src/runtime/facade/README.md#native-public-owner-identity-p4).
+Those are separate live-owner value/validity paths; they do not use this
+detached artifact route. Reading, hashing or projecting a value does not
+admit it to any runtime owner. This contract does not require those owners
+to export such artifacts.
 
 #### Local artifact handoff
 
 The repository maintenance tool
 [`runtime_identity_artifacts.py`](../../tools/maintenance/runtime_identity_artifacts.py)
-provides a real file-to-file producer and independent checker for this draft.
+provides the maintained file-to-file producer and independent checker.
 The author explicitly selects a JSON source of structured integer values and
 its expected raw SHA-256. `produce` publishes `identity.json` and
 `identity.sha256` using the existing serialized, staged local publisher.
@@ -84,8 +110,8 @@ python -m tools.maintenance.runtime_identity_artifacts check \
 
 The source JSON uses exact integer tokens, not decimal strings or floating
 point values; authoring clients must preserve uint64 precision. The emitted
-payload represents every uint64 as decimal text. This remains a reviewable
-proposal, not a release wire contract or a runtime admission interface.
+payload represents every uint64 as decimal text. The authoring source bytes
+are not a second identity encoding or a runtime admission interface.
 
 #### Native passive artifact consumer
 
@@ -105,19 +131,21 @@ The standalone maintainer checker never opens a runtime session or acquires
 a live reference. The native target is not installed or linked by existing
 runtime application targets. The CTest `runtime_identity_artifacts` and
 `runtime_identity_artifact_handoff` selections qualify full-width values,
-canonical encoding, all eight shape digests and the real Python-to-native file
-handoff against the proposed profile.
-
+canonical encoding, all eight shape digests, both authoring directions and
+selected exact-byte republication through the maintained profile.
 
 #### Native authoring and independent publication
 
 The same maintenance checker target also provides `project-source`. It reads
-a pinned bare JSON value graph (the same integer-token input shape accepted
-by the Python authoring tool), returns exact canonical artifact bytes on
-stdout, and uses the existing uint64 DTO shape visitor and Kernel typed
-integer reader. Source input is bounded to 4096 bytes and 16 levels in
+a pinned bare JSON value graph (the same value shape with uint64 integer
+tokens as in the Python authoring tool), returns exact canonical artifact
+bytes on stdout, and uses the existing uint64 DTO shape visitor and Kernel
+typed integer reader. Source input is bounded to 4096 bytes and 16 levels in
 the standalone native path; these are maintenance ingress limits, not a
-change to the artifact profile. No artifact envelope, decimal-string input or UTF-8 BOM is accepted as source. Projection does not grant validity.
+change to the artifact profile or a promise of identical acceptance of arbitrary
+source spellings/whitespace across authoring ingress. No artifact envelope,
+decimal-string input or UTF-8 BOM is accepted as source. Projection does not
+grant validity.
 
 For a POSIX shell (on Windows capture process stdout as bytes, not with a
 text-encoding redirect):
@@ -148,10 +176,12 @@ with `raw-file-sha256.v1`: SHA-256 of the complete canonical artifact bytes,
 not a hash of native memory, structured source JSON or decoded values. All
 eight identity shapes use the same format. The explicit selection comprises
 kind, artifact schema version and `ContentPin` (digest profile and digest).
-Unknown versions/profiles, wrong kinds or pins and noncanonical encodings are
-refused. The existing two-file pair is unchanged; the reader's independent
-selection is not taken from either file. Both reader implementations accept at
-most 4096 artifact bytes (all eight valid v1 shapes fit this bound).
+Unknown versions/profiles, wrong kinds or pins, malformed/duplicate/unknown
+fields, invalid uint64 text and noncanonical encodings are refused, without
+profile fallback, extra-field preservation or automatic conversion. The
+existing two-file pair is unchanged; the reader's independent selection is
+not taken from either file. Both reader implementations accept at most 4096
+artifact bytes (all eight valid v1 shapes fit this bound).
 
 An actual native reader can transfer the exact verified body to the existing
 staged maintenance publisher without source authoring or value reserialization:
@@ -167,16 +197,37 @@ python -m tools.maintenance.runtime_identity_artifacts republish \
   --verified-payload verified.json --out copied-artifact
 ```
 
-The independent Python publisher verifies the selected pair and compares the
-native output byte for byte before publishing the exact bytes with the detached
-pin. `produce` and `check` also accept explicit `--schema-version` and
-`--digest-profile`; omitted flags select the same v1/raw profile for existing
-commands. `read_identity_artifact_files` returns the selection, immutable
-body and deeply frozen detached value (or a mutable copy on request).
-`publish_identity_artifact_bytes` verifies the caller-supplied selected pin and
+The independent Python publisher verifies the selected pair, and if native
+reader output is supplied compares it byte for byte before publishing that
+exact body with the detached pin. Input paths cannot alias the output files.
+An incompatible selection, changed/missing pair, mismatched external body or
+noncanonical artifact is refused before replacing the destination pair.
+`read_identity_artifact_files` returns the selection, immutable body and
+deeply frozen detached value (or a mutable copy on request).
+`publish_identity_artifact_bytes` verifies caller-supplied selected pin and
 body independently before using the maintained staged publisher. It neither
 reopens a previously checked source path nor treats a caller's holder as
-admission. The maintainer publication path continues to require serialized
-writers. This local compatibility-qualified route establishes neither an
-approved public storage/ABI transition nor host-produced live identity,
-freshness or runtime authority.
+admission. The maintainer publication path requires serialized writers and
+retains the staged publisher's synchronous I/O rollback semantics; it does
+not promise crash-consistent or concurrent/distributed publication.
+
+#### Compatibility and limits of support
+
+Within this maintained scope, the existing v1 canonical bytes, digest spelling,
+pair filenames, default reader and producer behavior and legacy positional
+native checker/`project-source` forms remain compatible. Python
+`produce`, `check` and `republish` accept explicit schema/profile options;
+their omitted flags select the same v1/raw profile. The frozen v1 encoding cannot be redefined in place; changes to this closed
+mapping, version or digest profile require an explicit new compatibility
+decision and producer/reader qualification. Readers select the version
+explicitly or via the unchanged v1 default; they never infer it from an
+untrusted file or silently reinterpret another version as v1.
+
+This is deliberately a local maintenance compatibility commitment, not a
+cross-release wire/storage or durable distribution protocol, raw-memory ABI,
+installed SDK contract, authentication/authorization or provenance guarantee.
+Neither a content pin, immutable verified snapshot nor repeated verification
+supplies generation freshness, a lease, publication by a live host, or runtime
+authority. Live-owner production of detached artifacts or adoption beyond
+this maintained route requires its own explicit owner and compatibility
+decision; it is not a prerequisite imposed on the existing P4 live contract.
