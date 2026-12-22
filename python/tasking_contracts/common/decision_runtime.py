@@ -125,9 +125,20 @@ class DecisionRuntimeAgent:
         seed = "none" if self.episode_seed is None else str(self.episode_seed)
         return f"{self.spec.agent_id}:{self.spec.policy_id}:seed={seed}:reset={self.reset_index}"
 
+    @property
+    def status(self) -> str:
+        # Public status is live for this binding, rather than a stale report
+        # of the scheduler's last operation. There is no observer subscription.
+        self._sync_closed_binding()
+        return self._status
+
+    @status.setter
+    def status(self, value: str) -> None:
+        self._status = value
+
     def _mark_binding_closed(self) -> None:
         """Invalidate only the scheduler cache of a terminal Policy binding."""
-        self.status = DECISION_RUNTIME_STATUS_CLOSED
+        self._status = DECISION_RUNTIME_STATUS_CLOSED
         self._last_action = None
         self._has_action = False
 
@@ -142,7 +153,6 @@ class DecisionRuntimeAgent:
         return False
 
     def reset(self, *, context: Any = None, episode_seed: int | None = None) -> None:
-        self._sync_closed_binding()
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
             raise RuntimeError("decision runtime agent is closed and cannot be reset")
         self.reset_index += 1
@@ -184,7 +194,6 @@ class DecisionRuntimeAgent:
         context: Any = None,
         force_decide: bool = False,
     ) -> DecisionRuntimeStep:
-        self._sync_closed_binding()
         if self.status == DECISION_RUNTIME_STATUS_READY:
             raise RuntimeError("decision runtime agent must be reset before stepping")
         if self.status != DECISION_RUNTIME_STATUS_RUNNING:
@@ -270,14 +279,12 @@ class DecisionRuntimeAgent:
         return DecisionRuntimeStep(action=self._last_action, report=report)
 
     def terminate(self, *, reason: str = "") -> None:
-        self._sync_closed_binding()
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
             return
         self.status = DECISION_RUNTIME_STATUS_TERMINATED
         self.termination_reason = str(reason)
 
     def close(self) -> None:
-        self._sync_closed_binding()
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
             return
         if isinstance(self.model, PolicyRuntimeBinding):

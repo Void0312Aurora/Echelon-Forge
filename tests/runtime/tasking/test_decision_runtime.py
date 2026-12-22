@@ -435,3 +435,56 @@ def test_legacy_runtime_close_failure_retains_the_existing_retry_and_hold_contra
     agent.close()
     assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
     assert model.events == ["reset", "read", "close", "close"]
+
+def test_bound_runtime_status_query_observes_direct_close_and_clears_cache():
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+    assert agent.status == DECISION_RUNTIME_STATUS_RUNNING
+    binding.close()
+    # No intervening operation or observer notification; the public status
+    # query itself must see the actual terminal binding.
+    assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
+    assert agent._last_action is None and not agent._has_action
+    # Existing public status assignments remain accepted, but cannot conceal
+    # an independently observable terminal Policy binding.
+    agent.status = DECISION_RUNTIME_STATUS_RUNNING
+    _assert_record_terminal(agent)
+    assert model.events == ["reset", "read", "close"]
+
+
+@pytest.mark.parametrize("raise_in_preprocessing", [False, True])
+def test_bound_runtime_status_sync_after_synchronous_preprocessing_close(raise_in_preprocessing):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+    failure = RuntimeError("record version unavailable")
+
+    class ClosingVersion:
+        def __str__(self):
+            binding.close()
+            if raise_in_preprocessing:
+                raise failure
+            return "closed-record"
+
+    # A held request need not enter the owner. Closing during synchronous
+    # request preprocessing must still never publish the old output.
+    diagnostic = "record version unavailable" if raise_in_preprocessing else "not running: closed"
+    with pytest.raises(RuntimeError, match=diagnostic) as caught:
+        agent.step(observation={}, clock_s=2, observation_version=ClosingVersion())
+    if raise_in_preprocessing:
+        assert caught.value is failure
+    assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
+    _assert_record_terminal(agent)
+    assert model.events == ["reset", "read", "close"]
+
+
+def test_legacy_status_query_and_assignment_retain_the_existing_contract():
+    agent, model, _ = _record_runtime(bound=False)
+    _prime_record_cache(agent)
+    model.close()
+    assert agent.status == DECISION_RUNTIME_STATUS_RUNNING
+    held = agent.step(observation={}, clock_s=2)
+    assert held.report.action_source == DECISION_RUNTIME_ACTION_HELD
+    agent.status = DECISION_RUNTIME_STATUS_CLOSED
+    assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
+    agent.status = DECISION_RUNTIME_STATUS_RUNNING
+    assert agent.status == DECISION_RUNTIME_STATUS_RUNNING

@@ -181,8 +181,9 @@ terminal close contract in its own scheduling state. An agent-initiated
 close marks the agent closed and clears its held-output cache before
 delegating, so even a failing owner close leaves no scheduler-owned
 output to return. If the binding is closed directly, the agent observes
-that state at its next reset, step (including a held poll), terminate or
-close entry; this is not a callback subscription or concurrent revocation.
+that state on the next public status query or reset, step (including a
+held poll), terminate or close entry; this is not a callback subscription
+or concurrent revocation.
 If a reset/decision callback closes the binding synchronously, the
 agent does not restore running status or cache/publish the returned
 output. The original callback exception, if any, propagates. These

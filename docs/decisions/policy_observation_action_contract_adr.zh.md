@@ -103,7 +103,7 @@ callback 前拒绝。binding 不允许复制或序列化以转移状态；替换
 维护中的 `DecisionRuntimeAgent` 在自身调度状态中反映这一特定 binding 的 close 终态。
 由 agent 发起 close 时，在委托 owner 前置为关闭并清除自己的 held-output cache，
 即使 owner close 失败也不会再返回调度器持有的输出。直接关闭 binding 时，agent 在下次
-reset、step（含 held poll）、terminate 或 close 入口同步观察终态，而非通过 callback 订阅或
+公开 status 查询或 reset、step（含 held poll）、terminate、close 入口同步观察终态，而非通过 callback 订阅或
 并发撤权。若 reset／decision callback 同步关闭 binding，agent 不会重新进入运行状态或缓存／
 发布返回输出；原 callback 异常（若有）仍向上传播。这些约束只检查终态，不提供一般性重入执行、
 owner 部分操作恢复，也不会收回已返回给独立持有者的输出。既有评估 cadence、hold 有效性、
