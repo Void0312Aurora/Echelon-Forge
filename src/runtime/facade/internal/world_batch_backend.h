@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "components/systems/comm.h"
 
 class IWorldBatchCompatibilityPort;
@@ -256,6 +257,17 @@ class IWorldBatchBackend {
     virtual runtime::backend::ExportResult
     export_state(const runtime::backend::ExportRequest &request) const = 0;
     virtual runtime::backend::Diagnostics diagnostics() const = 0;
+
+    // Narrow admitted ordinary-room projection; it is not a generic state
+    // export or transfer capability. Unsupported owners fail closed.
+    virtual runtime::mechanisms::reference_physics::RoomTemperatureReadout
+    read_room_temperature(const WorldEntityRef &, const std::string &) const {
+        throw std::logic_error("selected backend does not expose room temperature readouts");
+    }
+    virtual bool room_temperature_readout_is_current(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &) const {
+        return false;
+    }
 
     // Native identity/branch seam.  Implementations must bind these facts to
     // their own engine state and return a child owner with an independent

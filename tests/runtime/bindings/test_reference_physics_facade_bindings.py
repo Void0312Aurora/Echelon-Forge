@@ -223,6 +223,84 @@ def test_room_compiled_definition_artifact_owner_rejects_altered_input(
     assert runtime.batch_failure_status().healthy
 
 
+def test_ordinary_room_live_readout_preserves_source_identity_and_rejects_other_units() -> None:
+    authored, descriptor = _ordinary_room_descriptor()
+    runtime = ef_py.RuntimeFacade(1, PLAN_PATH.read_text(encoding="utf-8"))
+    result, = runtime.apply_world_setup(_ordinary_room_setup(descriptor)).typed_platform_spawn_results
+    assert result.admitted and result.materialized
+    ref = ef_py.WorldEntityRef()
+    ref.world_index = 0
+    ref.entity_id = result.entity_id
+
+    kelvin = runtime.read_room_temperature(ref)
+    assert kelvin.unit == "kelvin"
+    assert kelvin.publication_index == 0
+    assert kelvin.source_publication_interval_seconds is None
+    assert kelvin.binding_id == authored.binding_id
+    assert kelvin.identity_digest == authored.identity_digest
+    assert kelvin.source_temperature_kelvin == kelvin.value
+    celsius = kelvin.reproject("celsius")
+    assert celsius.unit == "celsius"
+    assert celsius.value == pytest.approx(12.0)
+    assert celsius.reproject("kelvin").value == kelvin.value
+    assert runtime.read_room_temperature(ref, "celsius").value == celsius.value
+    assert celsius.identity_digest == authored.identity_digest
+    assert celsius.ref.entity_id == ref.entity_id
+    copied_ref = celsius.ref
+    copied_ref.entity_id = 0
+    assert celsius.ref.entity_id == ref.entity_id
+    with pytest.raises(AttributeError):
+        celsius.value = 100.0
+    with pytest.raises(ValueError, match="supports only"):
+        celsius.reproject("mean")
+    with pytest.raises(ValueError, match="supports only"):
+        runtime.read_room_temperature(ref, "fahrenheit")
+    assert runtime.room_temperature_readout_is_current(celsius)
+    runtime.step_batch()
+    runtime.step_batch()
+    fresh = runtime.read_room_temperature(ref)
+    assert fresh.publication_index == 2
+    assert fresh.source_publication_interval_seconds == 0.25
+    assert celsius.source_publication_interval_seconds is None
+    assert fresh.identity_digest == kelvin.identity_digest
+    assert runtime.room_temperature_readout_is_current(fresh)
+    assert not runtime.room_temperature_readout_is_current(celsius)
+    assert celsius.publication_index == 0 and celsius.value == pytest.approx(12.0)
+
+
+def test_ordinary_room_live_readout_validity_rejects_independent_and_recreated_owner() -> None:
+    _, descriptor = _ordinary_room_descriptor()
+    setup = _ordinary_room_setup(descriptor)
+    plan = PLAN_PATH.read_text(encoding="utf-8")
+    first = ef_py.RuntimeFacade(1, plan)
+    second = ef_py.RuntimeFacade(1, plan)
+    result, = first.apply_world_setup(setup).typed_platform_spawn_results
+    other, = second.apply_world_setup(setup).typed_platform_spawn_results
+    assert result.materialized and other.materialized
+    ref = ef_py.WorldEntityRef()
+    ref.entity_id = result.entity_id
+    other_ref = ef_py.WorldEntityRef()
+    other_ref.entity_id = other.entity_id
+    old = first.read_room_temperature(ref)
+    assert old.value == second.read_room_temperature(other_ref).value
+    assert not second.room_temperature_readout_is_current(old)
+    recreated, = first.apply_world_setup(setup).typed_platform_spawn_results
+    ref.entity_id = recreated.entity_id
+    new = first.read_room_temperature(ref)
+    assert new.publication_index == old.publication_index
+    assert new.identity_digest == old.identity_digest
+    assert new.value == old.value
+    assert not first.room_temperature_readout_is_current(old)
+    assert first.room_temperature_readout_is_current(new)
+    with pytest.raises(ValueError, match="ordinary room"):
+        ef_py.RuntimeFacade(1).read_room_temperature(ref)
+    ref.entity_id = 0
+    with pytest.raises(ValueError, match="ordinary room"):
+        first.read_room_temperature(ref)
+    first.resize(0)
+    assert not first.room_temperature_readout_is_current(new)
+
+
 def test_python_closed_plan_selection_survives_zero_world_resize() -> None:
     runtime = ef_py.RuntimeFacade(0, PLAN_PATH.read_text(encoding="utf-8"))
     assert not runtime.export_composition_evidence().available

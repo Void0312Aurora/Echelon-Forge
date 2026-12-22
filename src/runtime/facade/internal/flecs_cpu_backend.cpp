@@ -286,6 +286,16 @@ runtime::backend::Diagnostics FlecsCpuBackend::diagnostics() const {
     return diagnostics;
 }
 
+runtime::mechanisms::reference_physics::RoomTemperatureReadout
+FlecsCpuBackend::read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const {
+    return runtime_.read_room_temperature(ref, unit);
+}
+
+bool FlecsCpuBackend::room_temperature_readout_is_current(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    return runtime_.room_temperature_readout_is_current(readout);
+}
+
 RuntimeNativeSnapshotFacts FlecsCpuBackend::native_snapshot_facts(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     if (world_index >= runtime_.world_count()) {
