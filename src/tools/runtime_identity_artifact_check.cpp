@@ -22,7 +22,7 @@ std::optional<std::string> read_bounded(const std::filesystem::path &path, std::
     }
     std::vector<std::uint8_t> bytes;
     if (!echelon_forge::kernel::read_size_checked_file_bytes(path, static_cast<std::size_t>(size),
-                                                           bytes)) {
+                                                             bytes)) {
         return std::nullopt;
     }
     return std::string(bytes.begin(), bytes.end());
@@ -49,13 +49,16 @@ int main(int argc, char **argv) {
             std::cerr << "expected source digest must be lowercase SHA-256 text\n";
             return 1;
         }
-        const auto bytes = read_bounded(std::filesystem::path(argv[2]), artifact::kMaxArtifactBytes);
+        const auto bytes =
+            read_bounded(std::filesystem::path(argv[2]), artifact::kMaxArtifactBytes);
         if (!bytes) {
             std::cerr << "cannot read bounded identity source bytes\n";
             return 1;
         }
-        const std::string_view schema = argc == 7 ? std::string_view(argv[5]) : artifact::kSchemaVersion;
-        const std::string_view profile = argc == 7 ? std::string_view(argv[6]) : artifact::kDigestProfile;
+        const std::string_view schema =
+            argc == 7 ? std::string_view(argv[5]) : artifact::kSchemaVersion;
+        const std::string_view profile =
+            argc == 7 ? std::string_view(argv[6]) : artifact::kDigestProfile;
         auto result = artifact::project_runtime_identity_source(
             *bytes, argv[3], schema, {std::string(profile), std::string(expected_sha256)});
         if (!result) {
@@ -71,8 +74,10 @@ int main(int argc, char **argv) {
     const bool read_pair = argc == 7 && std::string_view(argv[1]) == "read-pair";
     if (argc != 4 && !read_pair) {
         std::cerr << "usage: ef_runtime_identity_artifact_check <directory> <kind> <sha256>\n"
-                     "       ef_runtime_identity_artifact_check project-source <source> <kind> <source-sha256> [<schema-version> <digest-profile>]\n"
-                     "       ef_runtime_identity_artifact_check read-pair <directory> <kind> <schema-version> <digest-profile> <sha256>\n";
+                     "       ef_runtime_identity_artifact_check project-source <source> <kind> "
+                     "<source-sha256> [<schema-version> <digest-profile>]\n"
+                     "       ef_runtime_identity_artifact_check read-pair <directory> <kind> "
+                     "<schema-version> <digest-profile> <sha256>\n";
         return 2;
     }
     const auto directory = std::filesystem::path(argv[read_pair ? 2 : 1]);

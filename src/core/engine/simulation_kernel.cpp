@@ -235,8 +235,8 @@ void SimulationKernel::reset(unsigned int seed) {
     }
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
-    native_snapshot_incarnation_ = std::make_shared<const std::uint64_t>(
-        next_native_runtime_lifecycle_generation());
+    native_snapshot_incarnation_ =
+        std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
     if (IEngagementEventStore *store = engagement_event_store()) {
         store->clear();
     }
@@ -763,8 +763,8 @@ SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) co
     ensure_active("capture_room_temperature_readout");
     // Reject before looking up reference-only component IDs in a default world.
     if (execution_profile_ != runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1 ||
-        !native_snapshot_incarnation_ || ref.entity_id == 0 ||
-        exact_stage_trace_frame_active_ || ecs.is_readonly() || ecs.is_deferred()) {
+        !native_snapshot_incarnation_ || ref.entity_id == 0 || exact_stage_trace_frame_active_ ||
+        ecs.is_readonly() || ecs.is_deferred()) {
         return std::nullopt;
     }
     namespace reference = runtime::mechanisms::reference_physics;
@@ -783,8 +783,7 @@ SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) co
     // No other graph, arbitrary temperature component or stage scratch can
     // supply a published temperature.
     if (serial == nullptr || serial->value == 0 || model == nullptr || state == nullptr ||
-        model->graph_identity_digest != reference::kRoomGraphSha256 ||
-        model->binding_id.empty() ||
+        model->graph_identity_digest != reference::kRoomGraphSha256 || model->binding_id.empty() ||
         !runtime::platform_capabilities::is_sha256_hex(model->parameter_overrides_sha256) ||
         !runtime::platform_capabilities::is_sha256_hex(model->identity_digest) ||
         !std::isfinite(state->temperature_k) || state->temperature_k < 0.0) {
@@ -797,9 +796,16 @@ SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) co
         return std::nullopt;
     }
     return reference::RoomTemperatureReadout{
-        ref, serial->value, model->binding_id, model->graph_identity_digest,
-        model->parameter_overrides_sha256, model->identity_digest,
-        state->publication_index, state->temperature_k, interval, native_snapshot_incarnation_,
+        ref,
+        serial->value,
+        model->binding_id,
+        model->graph_identity_digest,
+        model->parameter_overrides_sha256,
+        model->identity_digest,
+        state->publication_index,
+        state->temperature_k,
+        interval,
+        native_snapshot_incarnation_,
     };
 }
 

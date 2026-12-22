@@ -36,11 +36,14 @@ void bind_runtime_platform(nb::module_ &m) {
         .def_rw("format_version", &CompiledDefinitionArtifact::format_version)
         .def_rw("digest_profile", &CompiledDefinitionArtifact::digest_profile)
         .def_rw("digest", &CompiledDefinitionArtifact::digest)
-        .def_prop_rw("data", [](const CompiledDefinitionArtifact &artifact) {
-            return nb::bytes(artifact.data.data(), artifact.data.size());
-        }, [](CompiledDefinitionArtifact &artifact, nb::bytes data) {
-            artifact.data.assign(data.c_str(), data.size());
-        });
+        .def_prop_rw(
+            "data",
+            [](const CompiledDefinitionArtifact &artifact) {
+                return nb::bytes(artifact.data.data(), artifact.data.size());
+            },
+            [](CompiledDefinitionArtifact &artifact, nb::bytes data) {
+                artifact.data.assign(data.c_str(), data.size());
+            });
 
     nb::class_<runtime::platform_capabilities::MechanismBindingDescriptor> mechanism_binding_class(
         m, "MechanismBindingDescriptor");
@@ -59,7 +62,8 @@ void bind_runtime_platform(nb::module_ &m) {
         .def_rw("identity_digest",
                 &runtime::platform_capabilities::MechanismBindingDescriptor::identity_digest)
         .def_rw("compiled_definition_artifact",
-                &runtime::platform_capabilities::MechanismBindingDescriptor::compiled_definition_artifact);
+                &runtime::platform_capabilities::MechanismBindingDescriptor::
+                    compiled_definition_artifact);
 
     nb::class_<runtime::platform_capabilities::ResolvedPlatformSpawnPlan>
         resolved_platform_spawn_plan_class(m, "ResolvedPlatformSpawnPlan");

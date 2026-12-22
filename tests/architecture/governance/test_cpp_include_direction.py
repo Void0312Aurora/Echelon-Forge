@@ -329,10 +329,12 @@ def test_actual_native_facade_consumes_only_public_identity_vocabulary(tmp_path:
   from tools.architecture.cpp_include_graph import build_edges, is_violation
 
   files = {
-    "src/runtime/facade/runtime_facade_types.h": (
+    "src/runtime/facade/runtime_facade.h": (
       "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n"
       "#include <echelon_forge/runtime_contracts/other.h>\n"
     ),
+    "src/runtime/facade/runtime_facade_types.h":
+      "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n",
     "src/runtime/facade/other.cpp":
       "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n",
     "src/runtime/contracts/private.h":
@@ -347,10 +349,10 @@ def test_actual_native_facade_consumes_only_public_identity_vocabulary(tmp_path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
   edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
-  assert len(edges) == 5
+  assert len(edges) == 6
   approved = [edge for edge in edges if not is_violation(edge)]
   assert len(approved) == 1
-  assert approved[0].from_path == "src/runtime/facade/runtime_facade_types.h"
+  assert approved[0].from_path == "src/runtime/facade/runtime_facade.h"
   assert approved[0].to_path == "include/echelon_forge/runtime_contracts/runtime_identity.h"
 
 

@@ -1080,16 +1080,18 @@ TEST_SUITE("composition_lifecycle") {
         REQUIRE(new_episode);
         const auto resolved_hash = moved.resolved_manifest_sha256();
         CatalogBundle replacement_bundle(trace);
-        const auto rejected = moved.rebuild_scope(*world, "world_rebuild",
-                                                  make_resolved(), replacement_bundle.catalog);
+        const auto rejected = moved.rebuild_scope(*world, "world_rebuild", make_resolved(),
+                                                  replacement_bundle.catalog);
         REQUIRE_FALSE(rejected.ok());
         CHECK(rejected.error().code == composition::kErrorScopeGenerationStale);
         CHECK(moved.resolved_manifest_sha256() == resolved_hash);
         REQUIRE(moved.validate_scope(*new_world).ok());
         REQUIRE(moved.validate_scope(*new_episode).ok());
 
-        REQUIRE(moved.rebuild_scope(*new_episode, "episode_end",
-                                    make_resolved(), replacement_bundle.catalog).ok());
+        REQUIRE(moved
+                    .rebuild_scope(*new_episode, "episode_end", make_resolved(),
+                                   replacement_bundle.catalog)
+                    .ok());
         CHECK(moved.validate_scope(*new_world).ok());
         CHECK_FALSE(moved.validate_scope(*new_episode).ok());
         moved.stop();
@@ -1102,7 +1104,8 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(stopped_rebuild.error().code == composition::kErrorRuntimeShutdown);
     }
 
-    TEST_CASE("scope expectations reject reentrant lifecycle callbacks without reporting shutdown") {
+    TEST_CASE(
+        "scope expectations reject reentrant lifecycle callbacks without reporting shutdown") {
         Trace trace;
         CatalogBundle bundle(trace);
         using Scope = contracts::CompositionScope;
@@ -1150,12 +1153,10 @@ TEST_SUITE("composition_lifecycle") {
         REQUIRE(expected);
         std::optional<kernel::Status> first_status;
         std::optional<kernel::Status> second_status;
-        std::thread first([&] {
-            first_status = runtime.rebuild_scope(*expected, "world_rebuild");
-        });
-        std::thread second([&] {
-            second_status = runtime.rebuild_scope(*expected, "world_rebuild");
-        });
+        std::thread first(
+            [&] { first_status = runtime.rebuild_scope(*expected, "world_rebuild"); });
+        std::thread second(
+            [&] { second_status = runtime.rebuild_scope(*expected, "world_rebuild"); });
         first.join();
         second.join();
         REQUIRE(first_status);

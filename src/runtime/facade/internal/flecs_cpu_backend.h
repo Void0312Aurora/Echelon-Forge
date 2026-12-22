@@ -13,16 +13,15 @@ make_runtime_facade_native_branch(SimulationKernel &source, std::uint64_t step,
 
 // Same codec-backed owner paths used by the maintained branch facade.
 RuntimeNativeSnapshotFacts read_runtime_native_snapshot_facts(SimulationKernel &source,
-                                                               std::uint64_t step);
+                                                              std::uint64_t step);
 RuntimeNativeSnapshotExpectation read_runtime_native_snapshot_expectation(SimulationKernel &source,
-                                                                           std::uint64_t step);
-RuntimeNativeSnapshotCheckResult validate_runtime_native_snapshot_expectation(
-    SimulationKernel &source, std::uint64_t step,
-    const RuntimeNativeSnapshotExpectation &expected);
+                                                                          std::uint64_t step);
+RuntimeNativeSnapshotCheckResult
+validate_runtime_native_snapshot_expectation(SimulationKernel &source, std::uint64_t step,
+                                             const RuntimeNativeSnapshotExpectation &expected);
 std::optional<RuntimeNativeBranchForkResult> check_runtime_native_snapshot_expectation(
-    SimulationKernel &source, std::uint64_t step,
-    const RuntimeNativeSnapshotExpectation &expected, const std::string &intervention_digest,
-    std::uint64_t horizon);
+    SimulationKernel &source, std::uint64_t step, const RuntimeNativeSnapshotExpectation &expected,
+    const std::string &intervention_digest, std::uint64_t horizon);
 
 // CPU reference adapter. Composition preserves WorldBatchRuntime's existing
 // layout/compatibility ABI and makes all translation into the semantic backend
@@ -52,15 +51,18 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     runtime::mechanisms::reference_physics::RoomTemperatureReadout
     read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const override;
     bool room_temperature_readout_is_current(
-        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const override;
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout)
+        const override;
     std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
-    RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t world_index) const override;
+    RuntimeNativeSnapshotExpectation
+    native_snapshot_expectation(std::size_t world_index) const override;
     RuntimeNativeSnapshotCheckResult validate_native_snapshot_expectation(
         std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const override;
-    RuntimeNativeBranchForkResult fork_native_branch_if_current(
-        std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected,
-        std::string intervention_digest, std::uint64_t horizon) override;
+    RuntimeNativeBranchForkResult
+    fork_native_branch_if_current(std::size_t world_index,
+                                  const RuntimeNativeSnapshotExpectation &expected,
+                                  std::string intervention_digest, std::uint64_t horizon) override;
     std::unique_ptr<RuntimeFacadeNativeBranch> fork_native_branch(std::size_t world_index,
                                                                   std::string intervention_digest,
                                                                   std::uint64_t horizon) override;

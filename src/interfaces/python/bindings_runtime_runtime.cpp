@@ -30,25 +30,22 @@ void bind_runtime_runtime(nb::module_ &m) {
         .def_prop_ro("host", [](const rtc::RuntimeIncarnationRef &ref) { return ref.host; })
         .def_ro("incarnation_epoch", &rtc::RuntimeIncarnationRef::incarnation_epoch)
         .def("well_formed", &rtc::RuntimeIncarnationRef::well_formed)
-        .def("__eq__", [](const rtc::RuntimeIncarnationRef &a, const rtc::RuntimeIncarnationRef &b) {
-            return a == b;
-        });
+        .def("__eq__", [](const rtc::RuntimeIncarnationRef &a,
+                          const rtc::RuntimeIncarnationRef &b) { return a == b; });
     nb::class_<rtc::RuntimeWorldRef>(m, "RuntimeWorldRef")
         .def_prop_ro("incarnation", [](const rtc::RuntimeWorldRef &ref) { return ref.incarnation; })
         .def_ro("world_slot", &rtc::RuntimeWorldRef::world_slot)
         .def_ro("world_generation", &rtc::RuntimeWorldRef::world_generation)
         .def("well_formed", &rtc::RuntimeWorldRef::well_formed)
-        .def("__eq__", [](const rtc::RuntimeWorldRef &a, const rtc::RuntimeWorldRef &b) {
-            return a == b;
-        });
+        .def("__eq__",
+             [](const rtc::RuntimeWorldRef &a, const rtc::RuntimeWorldRef &b) { return a == b; });
     nb::class_<rtc::RuntimeEntityRef>(m, "RuntimeEntityRef")
         .def_prop_ro("world", [](const rtc::RuntimeEntityRef &ref) { return ref.world; })
         .def_ro("entity_id", &rtc::RuntimeEntityRef::entity_id)
         .def_ro("entity_generation", &rtc::RuntimeEntityRef::entity_generation)
         .def("well_formed", &rtc::RuntimeEntityRef::well_formed)
-        .def("__eq__", [](const rtc::RuntimeEntityRef &a, const rtc::RuntimeEntityRef &b) {
-            return a == b;
-        });
+        .def("__eq__",
+             [](const rtc::RuntimeEntityRef &a, const rtc::RuntimeEntityRef &b) { return a == b; });
 
     nb::class_<rtc::RuntimeEpisodeRef>(m, "RuntimeEpisodeRef")
         .def_prop_ro("world", [](const rtc::RuntimeEpisodeRef &ref) { return ref.world; })
@@ -125,8 +122,8 @@ void bind_runtime_runtime(nb::module_ &m) {
         .def("composition_certification_status",
              &RuntimeFacadeNativeBranch::composition_certification_status)
         .def("runtime_world_ref", &RuntimeFacadeNativeBranch::runtime_world_ref)
-        .def("runtime_world_ref_is_current", &RuntimeFacadeNativeBranch::runtime_world_ref_is_current,
-             nb::arg("expected"))
+        .def("runtime_world_ref_is_current",
+             &RuntimeFacadeNativeBranch::runtime_world_ref_is_current, nb::arg("expected"))
         .def("snapshot_facts", &RuntimeFacadeNativeBranch::snapshot_facts)
         .def("snapshot_expectation", &RuntimeFacadeNativeBranch::snapshot_expectation)
         .def("validate_snapshot_expectation",

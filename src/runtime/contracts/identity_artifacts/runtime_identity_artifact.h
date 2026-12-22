@@ -43,7 +43,9 @@ struct IdentityArtifactSelection {
 // mutable view, runtime owner lookup, freshness claim or authority is supplied.
 class VerifiedIdentityArtifact {
   public:
-    [[nodiscard]] const IdentityArtifactSelection &selection() const & noexcept { return selection_; }
+    [[nodiscard]] const IdentityArtifactSelection &selection() const & noexcept {
+        return selection_;
+    }
     [[nodiscard]] const std::string &canonical_bytes() const & noexcept { return bytes_; }
     [[nodiscard]] const PassiveIdentityValue &value() const & noexcept { return value_; }
     const IdentityArtifactSelection &selection() const && = delete;

@@ -2454,8 +2454,8 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         // All read-only preflight succeeded. Even a byte-identical world
         // restore replaces the owner incarnation. A partial failed transfer
         // cannot keep advertising an earlier identity.
-        kernel.native_snapshot_incarnation_ = std::make_shared<const std::uint64_t>(
-            next_native_runtime_lifecycle_generation());
+        kernel.native_snapshot_incarnation_ =
+            std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
         kernel.ecs.delete_with<SimObject>();
         std::vector<flecs::entity> entities;
         entities.reserve(document.at("results").size());

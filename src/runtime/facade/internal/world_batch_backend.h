@@ -284,7 +284,8 @@ class IWorldBatchBackend {
         throw std::logic_error("selected backend does not expose native snapshot expectations");
     }
     virtual RuntimeNativeSnapshotCheckResult
-    validate_native_snapshot_expectation(std::size_t, const RuntimeNativeSnapshotExpectation &) const {
+    validate_native_snapshot_expectation(std::size_t,
+                                         const RuntimeNativeSnapshotExpectation &) const {
         return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
                 .diagnostic = "selected backend does not expose native snapshot expectations"};
     }

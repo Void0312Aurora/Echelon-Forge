@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <echelon_forge/runtime_contracts/runtime_identity.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +18,12 @@
 #include "runtime/contracts/runtime_composition_evidence_contract.h"
 #include "runtime/contracts/world_batch_contracts.h"
 #include "runtime/facade/runtime_facade_export.h"
+
+// The shared batch/backend DTO header only declares the native branch return
+// type. The actual facade owns the complete public identity vocabulary.
+namespace echelon_forge::runtime_contracts::v1 {
+struct RuntimeWorldRef;
+}
 
 class FlecsCpuBackend;
 class RuntimeNativeSnapshotExpectationAccess;
@@ -112,7 +117,8 @@ class RuntimeNativeSnapshotExpectation {
     RuntimeNativeSnapshotExpectation(const RuntimeNativeSnapshotExpectation &) = default;
     RuntimeNativeSnapshotExpectation(RuntimeNativeSnapshotExpectation &&) noexcept = default;
     RuntimeNativeSnapshotExpectation &operator=(const RuntimeNativeSnapshotExpectation &) = default;
-    RuntimeNativeSnapshotExpectation &operator=(RuntimeNativeSnapshotExpectation &&) noexcept = default;
+    RuntimeNativeSnapshotExpectation &
+    operator=(RuntimeNativeSnapshotExpectation &&) noexcept = default;
     [[nodiscard]] const RuntimeNativeSnapshotFacts &facts() const noexcept { return facts_; }
 
   private:

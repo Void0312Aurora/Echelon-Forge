@@ -249,7 +249,7 @@ def test_source_archive_producer_covers_all_consumer_dispatch_scopes() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
     source = workflow.split("\n  source-archive:\n", 1)[1].split("\n  fast:\n", 1)[0]
-    for scope in ("all", "windows-qualification", "kernel-and-configured-tests"):
+    for scope in ("all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
         selected = selected_jobs(scope)
         assert "source-archive" in selected
         assert {"windows-wheel-qualification", "build-and-test"}.intersection(selected)
