@@ -153,6 +153,26 @@ instructions against real code/workflow consumers. A passing scope never
 qualifies a Native build, distribution archive, wheel, coverage, or CUDA work
 which was not executed.
 
+The **`smoke / source preflight`** job is a required source-integrity
+prerequisite for every non-prose smoke scope, including affected manual native
+scopes. It runs the existing repository-wide Ruff gate, changed-file
+clang-format gate (same exact PR base-to-tested-merge or push-before-to-commit
+comparison; unavailable stable base is reported as before), Runtime generated
+artifact check without site dependencies, independent Node authority oracle
+and the existing source-only static pytest selection in a clean checkout with
+no configured application build. System compiler/CMake/Ninja utilities remain
+available for source-level probes. The canonical source archive can be produced
+concurrently; the standalone Kernel matrix, Fast, Windows native and wheel,
+and Linux release workers require successful preflight. These are unchanged
+validation obligations on a passing preflight. A failed, cancelled or skipped
+selected preflight fails aggregate validation, including when its dependent
+workers cannot start; it is not a reduced successful scope. Prose-only
+selection still runs only the focused documentation checks and aggregate.
+The preflight uploads `source-preflight-results` with exact checkout/tree
+identity and `static-checks.xml` when available; the Linux release worker
+retains its own identity, configured static and behavioral JUnit reports and
+independent archive/install evidence in `release-verification-results`.
+
 `smoke / selected validation` requires all selected jobs and their existing
 prerequisites to succeed, and records unselected jobs as not evaluated. The
 four independent kernel rows retain their existing results and require a
@@ -209,10 +229,10 @@ for successive full pushes; do not treat a later prose check as qualification
 of a previous unverified candidate.
 
 For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
-corrected branch with `scope=windows-qualification`. This runs the native and
-production-wheel Windows jobs independently, in parallel when runners are
-available, followed by the aggregate check. Both jobs have separate 40-minute
-budgets; the aggregate reports success only if both jobs succeed. The wheel
+corrected branch with `scope=windows-qualification`. This runs the common
+source preflight first, then the native and production-wheel Windows jobs
+independently, in parallel when runners are available, followed by the aggregate
+check. Both jobs have separate 40-minute budgets; the aggregate reports success only if both jobs succeed. The wheel
 keeps its clean build and installed consumer; it does not reuse native build
 artifacts. The kernel matrix, fast and Linux release jobs are skipped. Use
 `scope=kernel-and-configured-tests` for changes to the kernel consumer or configured
@@ -228,10 +248,11 @@ corrected commit.
 
 For an affected Linux release-only follow-up or compiler performance
 experiment, use a manual `scope=linux-release`. This selects the existing
-canonical source archive and Linux release worker plus the impact and result
-checks; the standalone Kernel matrix, Fast and Windows lanes are not
+canonical source archive, source preflight and Linux release worker plus the impact
+and result checks; the standalone Kernel matrix, Fast and Windows lanes are not
 evaluated. It is **not** full qualification or a way to narrow an ordinary
-PR/main push. Other manual scopes and default `scope=all` are unchanged.
+PR/main push. Other manual scopes retain their previous native validation
+obligations, and default `scope=all` still requires full qualification.
 
 The new `compiler_cache=true` workflow-dispatch input is accepted only with
 `scope=linux-release`. It enables an experimental GCC/ccache launcher for the
@@ -292,7 +313,7 @@ checks, and behavior tests in separate JUnit files. Generic coverage excludes
 
 The smoke manifest owns behavior selection, not static-check registration. Mixed
 modules stay in smoke for their checker behavior, with `-m 'not static_check'`;
-static-only files do not belong in smoke.
+static-only files do not belong in the behavior manifest.
 For example, runtime-facade header boundaries run through the source-only
 `tests/architecture/runtime_facade` selection. The mixed CTest-label module stays
 in smoke for explicit-build failure/path resolution tests, while its configured
@@ -300,7 +321,7 @@ inventory invariant runs separately after CMake configuration.
 
 To run source-only checks, use `pytest tests/architecture -m static_check
 --ignore=tests/architecture/build_system/test_ctest_lane_labels.py`, the non-architecture
-static selections in the release workflow, and a deliberately missing
+static selections in the source preflight, and a deliberately missing
 `CMO_BUILD_DIR`. Mixed architecture modules defer native setup until execution.
 Do not use
 `pytest tests -m static_check` as an isolation guarantee: pytest imports modules
