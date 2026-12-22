@@ -262,7 +262,8 @@ echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef RuntimeFacade::runtime_e
     if (selection && selection->episode.world == source.world) {
         if (selection->source != source ||
             selection->composition_incarnation != identity_->composition_incarnation) {
-            throw std::invalid_argument("runtime episode selection changed; a new world epoch is required");
+            throw std::invalid_argument(
+                "runtime episode selection changed; a new world epoch is required");
         }
         return selection->episode;
     }
@@ -270,7 +271,9 @@ echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef RuntimeFacade::runtime_e
     // episode boundary. One actual issuer, never seed or state-digest identity.
     const auto generation = source.world.world_generation;
     selection = RuntimeSelectedRoomEpisode{
-        .episode = {source.world, {source.world.incarnation.incarnation_epoch, generation}, generation},
+        .episode = {source.world,
+                    {source.world.incarnation.incarnation_epoch, generation},
+                    generation},
         .source = source,
         .composition_incarnation = identity_->composition_incarnation,
     };
@@ -279,8 +282,8 @@ echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef RuntimeFacade::runtime_e
 
 bool RuntimeFacade::runtime_episode_ref_is_current(
     const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &expected) const {
-    if (!expected.well_formed() || !runtime_ || !identity_ ||
-        !identity_->selected_room_episode || world_count() != 1) {
+    if (!expected.well_formed() || !runtime_ || !identity_ || !identity_->selected_room_episode ||
+        world_count() != 1) {
         return false;
     }
     const auto &selection = *identity_->selected_room_episode;

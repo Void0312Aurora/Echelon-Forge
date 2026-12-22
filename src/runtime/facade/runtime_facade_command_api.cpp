@@ -57,9 +57,9 @@ void RuntimeFacade::step_batch() {
         if (runtime_episode_ref_is_current(selection.episode) &&
             selection.attempt_sequence != std::numeric_limits<std::uint64_t>::max()) {
             try {
-                before = read_room_temperature(WorldEntityRef{
-                    .world_index = selection.source.world.world_slot,
-                    .entity_id = selection.source.entity_id});
+                before = read_room_temperature(
+                    WorldEntityRef{.world_index = selection.source.world.world_slot,
+                                   .entity_id = selection.source.entity_id});
                 if (runtime_entity_ref(*before) == selection.source &&
                     before->publication_index() != std::numeric_limits<std::uint64_t>::max()) {
                     // Reserve a non-reused internal attempt sequence, not a
@@ -86,8 +86,7 @@ void RuntimeFacade::step_batch() {
                 // The public request and its single terminal result are
                 // admitted together, with the actual successful publication.
                 selection.completion = RuntimeSelectedRoomEpisode::Completion{
-                    .result = {{attempt->episode, attempt->sequence}},
-                    .readout = std::move(after)};
+                    .result = {{attempt->episode, attempt->sequence}}, .readout = std::move(after)};
             }
         } catch (const std::exception &) {
             // No exact new published source means no supported public result.

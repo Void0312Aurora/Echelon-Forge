@@ -65,9 +65,8 @@ void bind_runtime_runtime(nb::module_ &m) {
     nb::class_<rtc::RuntimeResultRef>(m, "RuntimeResultRef")
         .def_prop_ro("request", [](const rtc::RuntimeResultRef &ref) { return ref.request; })
         .def("well_formed", &rtc::RuntimeResultRef::well_formed)
-        .def("__eq__", [](const rtc::RuntimeResultRef &a, const rtc::RuntimeResultRef &b) {
-            return a == b;
-        });
+        .def("__eq__",
+             [](const rtc::RuntimeResultRef &a, const rtc::RuntimeResultRef &b) { return a == b; });
 
     nb::class_<RuntimeNativeSnapshotFacts>(m, "RuntimeNativeSnapshotFacts")
         .def(nb::init<>())

@@ -79,16 +79,16 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     // Selection does not advance or grant access to the world. Existing step_batch
     // tracks internal attempts; it admits the public request/result together only
     // after successful exact publication. Only the latest completion is current.
-    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef
-    runtime_episode_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout);
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef runtime_episode_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout);
     [[nodiscard]] bool runtime_episode_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &expected) const;
-    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeRequestRef
-    runtime_request_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeRequestRef runtime_request_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
     [[nodiscard]] bool runtime_request_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected) const;
-    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeResultRef
-    runtime_result_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeResultRef runtime_result_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
     [[nodiscard]] bool runtime_result_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeResultRef &expected) const;
 
