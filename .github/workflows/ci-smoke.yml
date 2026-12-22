@@ -25,6 +25,11 @@ on:
           - all
           - windows-qualification
           - kernel-and-configured-tests
+          - linux-release
+      compiler_cache:
+        description: Explicit Linux checkout compiler-cache experiment (linux-release scope only).
+        type: boolean
+        default: false
 
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review selects a fresh exact candidate.
@@ -376,6 +381,13 @@ jobs:
           node --test tests/composition/authority_oracle.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Request configured Windows target evidence
+        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build-windows-qualification/.cmake/api/v1/query | Out-Null
+          New-Item -ItemType File -Force build-windows-qualification/.cmake/api/v1/query/codemodel-v2 | Out-Null
+
       - name: Configure Windows native qualification
         run: >-
           cmake -S . -B build-windows-qualification -A x64
@@ -399,6 +411,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force verification-results | Out-Null
           git rev-parse HEAD 'HEAD^{tree}' > verification-results/checkout.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Record configured Windows target and test evidence
+        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification'
+        shell: pwsh
+        run: |
+          python -B -m tools.runners.ci_configured_impact_evidence build-windows-qualification > verification-results/configured-impact-evidence.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run native qualification gates
@@ -665,6 +684,50 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang-format cmake ninja-build
 
+      - name: Prove the explicit Linux compiler-cache experiment
+        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).candidate.compiler_cache == true
+        id: compiler-cache
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
+          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ccache
+          mkdir -p verification-results "$CCACHE_DIR"
+          # Do not restore configuration files, build trees, dependencies, or
+          # qualification evidence; only the content-addressed compiler cache.
+          printf '%s\n' 'compiler_check = content' 'direct_mode = false' 'sloppiness =' 'max_size = 1G' > "$CCACHE_CONFIGPATH"
+          python -B -m unittest tests.runners.test_ci_compiler_cache
+          python -B -m tools.runners.ci_compiler_cache > verification-results/compiler-cache-probe.json
+          cat verification-results/compiler-cache-probe.json
+          # Separate cache namespaces by exact toolchain/image and configuration.
+          fingerprint=$({
+            printf '%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            sha256sum "$CCACHE_CONFIGPATH" "$(readlink -f "$(command -v cc)")" "$(readlink -f "$(command -v c++)")"
+            ccache --version
+            cmake --version
+            ninja --version
+          } | sha256sum | cut -d ' ' -f 1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Linux checkout compiler cache
+        if: steps.compiler-cache.outputs.enabled == 'true'
+        id: compiler-cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ef-linux-checkout-ccache
+          key: ef-linux-checkout-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/constraints-smoke.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ef-linux-checkout-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/constraints-smoke.txt') }}-
+
+      - name: Reset Linux checkout compiler-cache counters
+        if: steps.compiler-cache.outputs.enabled == 'true'
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
+          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
+        run: ccache --zero-stats
+
       - name: Create virtual environment
         run: |
           python -m venv .venv
@@ -731,10 +794,25 @@ jobs:
           fi
 
       - name: Configure CMake
+        env:
+          EF_CI_COMPILER_CACHE: ${{ steps.compiler-cache.outputs.enabled }}
+          EF_CI_CAPTURE_BUILD_GRAPH: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'linux-release' }}
+          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
+          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
         run: |
+          set -euo pipefail
+          launcher=()
+          if [[ "$EF_CI_CAPTURE_BUILD_GRAPH" == "true" ]]; then
+            mkdir -p build-workshop/.cmake/api/v1/query
+            touch build-workshop/.cmake/api/v1/query/codemodel-v2
+          fi
+          if [[ "$EF_CI_COMPILER_CACHE" == "true" ]]; then
+            ccache_bin="$(command -v ccache)"
+            launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$ccache_bin" "-DCMAKE_CXX_COMPILER_LAUNCHER=$ccache_bin")
+          fi
           cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON \
-            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python"
+            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python" "${launcher[@]}"
 
       - name: Check Runtime artifact graph without site dependencies
         run: ./.venv/bin/python -S -B -m tools.maintenance.runtime_composition_artifacts check
@@ -757,13 +835,39 @@ jobs:
             --junitxml=verification-results/static-checks.xml
 
       - name: Build ef_core, ef_py, and C++ tests
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
+          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
         run: |
           cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test ef_environment_fixture_data_probe -j2
+
+      - name: Record actual Linux checkout compiler-cache use
+        if: steps.compiler-cache.outputs.enabled == 'true'
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
+          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
+        run: |
+          set -euo pipefail
+          ccache --print-stats > verification-results/compiler-cache-stats.tsv
+          ccache --show-stats
+          python -B - <<'PYCI'
+          from pathlib import Path
+          from tools.runners.ci_compiler_cache import cache_stats
+          stats = cache_stats(Path("verification-results/compiler-cache-stats.tsv").read_text())
+          if stats["cache_miss"] + stats["preprocessed_cache_hit"] == 0:
+              raise SystemExit("No cacheable native compiler invocations observed")
+          if stats["direct_cache_hit"] != 0:
+              raise SystemExit("Unexpected direct-mode cache hit")
+          PYCI
 
       - name: Run C++ smoke tests
         run: |
           ctest --test-dir build-workshop -L release --output-on-failure --no-tests=error --output-junit "$GITHUB_WORKSPACE/verification-results/native-release.xml"
           ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error --output-junit "$GITHUB_WORKSPACE/verification-results/native-aggregate.xml"
+
+      - name: Record configured Linux target and test evidence
+        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'linux-release'
+        run: python -B -m tools.runners.ci_configured_impact_evidence build-workshop > verification-results/configured-impact-evidence.json
 
       - name: Run Runtime producer and composition architecture gates
         env:
@@ -957,6 +1061,13 @@ jobs:
           env.close()
           PY
           )
+
+      - name: Save successful explicit Linux checkout compiler cache
+        if: success() && steps.compiler-cache.outputs.enabled == 'true' && steps.compiler-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ef-linux-checkout-ccache
+          key: ${{ steps.compiler-cache-restore.outputs.cache-primary-key }}
 
       - name: Upload verification results
         if: always()
