@@ -117,7 +117,9 @@ establishes source provenance, a receipt, or replacement authority.
 `PolicyCheckpoint.verified_artifact_bytes()` independently checks declared
 content identity and returns immutable bytes without an owner callback. The
 existing byte ingress uses the same static check; metadata reading and byte
-identity remain distinct from owner admission.
+identity remain distinct from owner admission. The canonical static checkpoint
+metadata and resource verifier share `policy_checkpoint_resource.py`; the
+existing `policy.py` public checkpoint types and schema version are unchanged.
 
 The common `validate_policy_admission` helper checks receipt consistency. It
 does not repeat owner catalogue negotiation or contact a revocation service.

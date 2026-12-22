@@ -73,6 +73,23 @@ def _pin(raw: bytes) -> ContentPin:
     return ContentPin(RAW_FILE_PROFILE, _sha(raw))
 
 
+def test_static_resource_import_preserves_public_checkpoint_contract() -> None:
+    # Import the static owner in a fresh interpreter, independent of the runtime.
+    result = subprocess.run(
+        [sys.executable, "-S", "-B", "-c", """
+import sys
+from python.tasking_contracts import policy_checkpoint_resource as resources
+assert "python.tasking_contracts.policy" not in sys.modules
+from python.tasking_contracts import policy
+assert policy.PolicyCheckpoint is resources.PolicyCheckpoint
+assert policy.PolicyCheckpointLoadError is resources.PolicyCheckpointLoadError
+assert policy.CHECKPOINT_SCHEMA_VERSION == resources.CHECKPOINT_SCHEMA_VERSION
+"""],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_static_handoff_matches_independent_descriptor_and_keeps_verified_bytes() -> None:
     expected = _metadata()
     selected = _encode(expected.as_dict())
@@ -88,6 +105,7 @@ def test_static_handoff_matches_independent_descriptor_and_keeps_verified_bytes(
     original[0] = ord("X")
     assert resource.data == OPAQUE and type(resource.data) is bytes
     assert resource.descriptor == expected
+    assert type(resource.descriptor) is PolicyCheckpoint
     assert resource.descriptor_pin == _pin(selected)
     assert resource.descriptor_bytes is selected
     assert resource.declaration.key == DeclarationKey(
@@ -155,7 +173,7 @@ def test_static_handoff_refuses_unsupported_descriptor_shape_and_changed_body() 
     with pytest.raises(ValueError, match=r"^policy\.checkpoint_metadata_fields_invalid:"):
         read_pinned_checkpoint_descriptor(incomplete, expected_pin=_pin(incomplete))
     selected = _encode(expected.as_dict())
-    with pytest.raises(ValueError, match=r"^policy\.checkpoint_artifact_digest_mismatch:"):
+    with pytest.raises(PolicyCheckpointLoadError, match=r"^policy\.checkpoint_artifact_digest_mismatch:"):
         verify_checkpoint_resource(
             selected, b"different ordinary bytes",
             expected_descriptor_pin=_pin(selected), expected_metadata=expected,

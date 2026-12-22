@@ -25,24 +25,58 @@ def _without_comments(source: str) -> str:
     return re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.DOTALL)
 
 
-def _kernel_owners(source: str) -> list[tuple[str, str]]:
+def _kernel_smart_pointer_members(source: str) -> list[tuple[str, str, str]]:
     block = _extract_function_block(_without_comments(source), "class SimulationKernel {")
     # A declaration must end in a member initializer or semicolon: constructor
     # parameters (including vector<shared_ptr<IProviderFactory>>) do not qualify.
     return [
-        (re.sub(r"\s+", "", owner), name)
-        for owner, name in re.findall(
-            r"std::(?:unique_ptr|shared_ptr)\s*<([^;{}]+?)>\s*(\w+)\s*(?=[;={])",
+        (pointer_kind, re.sub(r"\s+", "", pointee), name)
+        for pointer_kind, pointee, name in re.findall(
+            r"std::(unique_ptr|shared_ptr)\s*<([^;{}]+?)>\s*(\w+)\s*(?=[;={])",
             block,
         )
     ]
 
 
+def _assert_kernel_smart_pointer_inventory(source: str) -> None:
+    # composition_ is the sole composition/service owner. The incarnation token
+    # is an inert lifecycle identity anchor, not another world-resource owner.
+    # This declaration inventory remains closed, including pointer kinds and the
+    # exact token type; no smart-pointer member is skipped or exempted by name.
+    assert _kernel_smart_pointer_members(source) == [
+        ("unique_ptr", "runtime::providers::DefaultSimulationComposition", "composition_"),
+        ("shared_ptr", "constvoid", "native_snapshot_incarnation_"),
+    ]
+
+
 def test_kernel_retains_only_the_composition_owner_not_release_or_catalog_ownership() -> None:
     header = (REPO_ROOT / "src/core/engine/simulation_kernel.h").read_text(encoding="utf-8")
-    assert _kernel_owners(header) == [
-        ("runtime::providers::DefaultSimulationComposition", "composition_"),
-    ]
+    _assert_kernel_smart_pointer_inventory(header)
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        r"\g<0> std::unique_ptr<UnexpectedResource> additional_owner_;",
+        r"\g<0> std::shared_ptr<const void> additional_anchor_;",
+        "std::shared_ptr<UnexpectedResource> native_snapshot_incarnation_;",
+        r"std::unique_ptr<\g<pointee>> native_snapshot_incarnation_;",
+    ],
+    ids=("additional-owner", "additional-anchor", "changed-pointee", "changed-pointer-kind"),
+)
+def test_kernel_smart_pointer_inventory_rejects_extra_members_or_identity_drift(
+    replacement: str,
+) -> None:
+    header = (REPO_ROOT / "src/core/engine/simulation_kernel.h").read_text(encoding="utf-8")
+    _assert_kernel_smart_pointer_inventory(header)
+    changed, count = re.subn(
+        r"std::shared_ptr\s*<(?P<pointee>[^;{}]+?)>\s*native_snapshot_incarnation_\s*;",
+        replacement,
+        header,
+    )
+    assert count == 1
+    with pytest.raises(AssertionError):
+        _assert_kernel_smart_pointer_inventory(changed)
 
 
 def test_release_service_factory_is_called_only_by_the_composition_catalog() -> None:
