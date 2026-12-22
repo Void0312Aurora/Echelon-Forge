@@ -125,7 +125,24 @@ class DecisionRuntimeAgent:
         seed = "none" if self.episode_seed is None else str(self.episode_seed)
         return f"{self.spec.agent_id}:{self.spec.policy_id}:seed={seed}:reset={self.reset_index}"
 
+    def _mark_binding_closed(self) -> None:
+        """Invalidate only the scheduler cache of a terminal Policy binding."""
+        self.status = DECISION_RUNTIME_STATUS_CLOSED
+        self._last_action = None
+        self._has_action = False
+
+    def _sync_closed_binding(self) -> bool:
+        # A binding may have been closed through the owner API, outside this
+        # wrapper. In particular, a held poll must observe that terminal state
+        # even though it never calls the model. Other models retain their
+        # existing lifecycle contract.
+        if isinstance(self.model, PolicyRuntimeBinding) and self.model.closed:
+            self._mark_binding_closed()
+            return True
+        return False
+
     def reset(self, *, context: Any = None, episode_seed: int | None = None) -> None:
+        self._sync_closed_binding()
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
             raise RuntimeError("decision runtime agent is closed and cannot be reset")
         self.reset_index += 1
@@ -150,7 +167,12 @@ class DecisionRuntimeAgent:
                 "replay_identity": self.replay_identity,
             }
         )
-        self.model.reset(context=base_context)
+        try:
+            self.model.reset(context=base_context)
+        finally:
+            binding_closed = self._sync_closed_binding()
+        if binding_closed:
+            raise RuntimeError("decision runtime agent is closed and cannot be reset")
         self.status = DECISION_RUNTIME_STATUS_RUNNING
 
     def step(
@@ -162,6 +184,7 @@ class DecisionRuntimeAgent:
         context: Any = None,
         force_decide: bool = False,
     ) -> DecisionRuntimeStep:
+        self._sync_closed_binding()
         if self.status == DECISION_RUNTIME_STATUS_READY:
             raise RuntimeError("decision runtime agent must be reset before stepping")
         if self.status != DECISION_RUNTIME_STATUS_RUNNING:
@@ -204,11 +227,17 @@ class DecisionRuntimeAgent:
                     "replay_identity": self.replay_identity,
                 }
             )
-            self._last_action = self.model.decide(
-                observation=observation,
-                context=model_context,
-                dt=decision_dt,
-            )
+            try:
+                action = self.model.decide(
+                    observation=observation,
+                    context=model_context,
+                    dt=decision_dt,
+                )
+            finally:
+                binding_closed = self._sync_closed_binding()
+            if binding_closed:
+                raise RuntimeError(f"decision runtime agent is not running: {self.status}")
+            self._last_action = action
             self._last_decision_clock_s = now
             self._has_action = True
             self._decision_index += 1
@@ -219,6 +248,11 @@ class DecisionRuntimeAgent:
             # interpolation, and drop behavior belong to the maintained
             # facade ActionHoldPolicy.
             source = DECISION_RUNTIME_ACTION_HELD
+
+        # Do not publish an output if synchronous request processing closed the
+        # binding after the entry guard. This is not a concurrency guarantee.
+        if self._sync_closed_binding():
+            raise RuntimeError(f"decision runtime agent is not running: {self.status}")
 
         report = DecisionRuntimeReport(
             agent_id=self.spec.agent_id,
@@ -236,15 +270,24 @@ class DecisionRuntimeAgent:
         return DecisionRuntimeStep(action=self._last_action, report=report)
 
     def terminate(self, *, reason: str = "") -> None:
+        self._sync_closed_binding()
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
             return
         self.status = DECISION_RUNTIME_STATUS_TERMINATED
         self.termination_reason = str(reason)
 
     def close(self) -> None:
-        if self.status != DECISION_RUNTIME_STATUS_CLOSED:
+        self._sync_closed_binding()
+        if self.status == DECISION_RUNTIME_STATUS_CLOSED:
+            return
+        if isinstance(self.model, PolicyRuntimeBinding):
+            # The binding's close is terminal even on owner failure. Reflect
+            # that contract and remove cached output before its callback runs.
+            self._mark_binding_closed()
             self.model.close()
-            self.status = DECISION_RUNTIME_STATUS_CLOSED
+            return
+        self.model.close()
+        self.status = DECISION_RUNTIME_STATUS_CLOSED
 
 
 class DecisionRuntimeRoster:

@@ -100,6 +100,15 @@ callback 前拒绝。binding 不允许复制或序列化以转移状态；替换
 独占租约、撤权服务、一般 callback 重入／并发同步机制或运行时 owner 替换／状态迁移协议。调度和 endpoint
 有效性仍由现有 owner 负责。
 
+维护中的 `DecisionRuntimeAgent` 在自身调度状态中反映这一特定 binding 的 close 终态。
+由 agent 发起 close 时，在委托 owner 前置为关闭并清除自己的 held-output cache，
+即使 owner close 失败也不会再返回调度器持有的输出。直接关闭 binding 时，agent 在下次
+reset、step（含 held poll）、terminate 或 close 入口同步观察终态，而非通过 callback 订阅或
+并发撤权。若 reset／decision callback 同步关闭 binding，agent 不会重新进入运行状态或缓存／
+发布返回输出；原 callback 异常（若有）仍向上传播。这些约束只检查终态，不提供一般性重入执行、
+owner 部分操作恢复，也不会收回已返回给独立持有者的输出。既有评估 cadence、hold 有效性、
+endpoint 权威及非 binding model 的 close／失败语义均保持不变。
+
 ## 历史 v1 兼容桥（实现已退役；资格验证历史）（#295）
 
 本节及后续 consumer 清单记录 RFC 前的迁移状态，仅作为资格验证历史保留。2026-12-04 已批准的方向和当前源码优先：规范 Policy descriptor 不含 categories/kind；Registry 根据 Policy 身份和 owner 约束解析；AgentRuntime report 只记录 Policy 身份；AgentRole 使用不含实现类型的 `policy_ref.id`。[已获接受的 K5 集成实现](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7805247566) 删除此前残留的 v1 reader 和 schema/status/adapter alias；K5 审阅未发现 tracked 序列化 v1 文档或调用该 reader 的维护中 runtime caller。原九项 reader 测试已对照当前 registry/descriptor 及旧格式表面缺失进行处置。这记录实现范围获接受，不代替独立的最终 main 或 K6 保留支持／分发验证，也不代表 K7 成本验收；以下历史说明不代表现行支持。

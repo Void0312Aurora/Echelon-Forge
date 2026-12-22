@@ -176,6 +176,22 @@ mechanism, or live owner
 replacement/state-migration protocol. The scheduling envelope and endpoint
 validity remain in their existing owners.
 
+The maintained `DecisionRuntimeAgent` reflects this specific binding's
+terminal close contract in its own scheduling state. An agent-initiated
+close marks the agent closed and clears its held-output cache before
+delegating, so even a failing owner close leaves no scheduler-owned
+output to return. If the binding is closed directly, the agent observes
+that state at its next reset, step (including a held poll), terminate or
+close entry; this is not a callback subscription or concurrent revocation.
+If a reset/decision callback closes the binding synchronously, the
+agent does not restore running status or cache/publish the returned
+output. The original callback exception, if any, propagates. These
+terminal checks do not support general reentrant execution, recover
+partly completed owner operations, or retract outputs already returned
+to independent holders. The existing evaluation cadence, hold validity
+and endpoint authority remain unchanged, and non-binding models retain
+their original close/failure semantics.
+
 ## Historical v1 compatibility bridge (retired implementation; qualification history) (#295)
 
 The material in this section and the consumer inventory that follows records

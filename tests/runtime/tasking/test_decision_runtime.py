@@ -9,8 +9,19 @@ from python.tasking_contracts.common.decision_registry import (
 from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_ACTION_DECIDED,
     DECISION_RUNTIME_ACTION_HELD,
+    DECISION_RUNTIME_STATUS_CLOSED,
+    DECISION_RUNTIME_STATUS_RUNNING,
+    DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
     DecisionRuntimeRoster,
+)
+from python.tasking_contracts.policy import (
+    ActionContract,
+    AgentBinding,
+    ObservationContract,
+    PolicyDescriptor,
+    PolicyRuntimeBinding,
+    admit_policy,
 )
 
 
@@ -225,3 +236,202 @@ def test_closed_agent_cannot_be_reset_or_stepped_again() -> None:
         agent.step(observation="obs", clock_s=0.0)
     assert len(model.reset_contexts) == 1
     assert model.decisions == []
+
+
+class _InertRecordModel:
+    """No domain operation: one constant scalar and recorded lifecycle calls."""
+
+    def __init__(self):
+        self.events = []
+        self.on_reset = lambda: None
+        self.on_read = lambda: None
+        self.on_close = lambda: None
+
+    def reset(self, *, context):
+        self.events.append("reset")
+        self.on_reset()
+
+    def decide(self, *, observation, context, dt):
+        self.events.append("read")
+        self.on_read()
+        return (0,)
+
+    def close(self):
+        self.events.append("close")
+        self.on_close()
+
+
+def _record_runtime(*, bound=True):
+    model = _InertRecordModel()
+    spec = DecisionRuntimeAgentSpec(
+        "record-agent", "ordinary-record", "laboratory", "record-reader",
+        decision_period_s=10, authority_scope="record-read",
+    )
+    if not bound:
+        return DecisionRuntimeAgent(spec, model), model, None
+    policy = PolicyDescriptor(
+        "ordinary-record", "1", ObservationContract("record-view", 1, 0),
+        ActionContract("record-interface", 1, 0, 1, "record-read"),
+    )
+    owner = AgentBinding(
+        "record-reader", frozenset({"agent_observation"}),
+        frozenset({"record-interface"}), frozenset({"record-read"}),
+    )
+    admission = admit_policy(
+        policy, owner, field_catalogue={}, observation_version=(1, 0),
+        action_versions={"record-interface": (1, 0)},
+        action_dimensions={"record-interface": 1},
+    )
+    binding = PolicyRuntimeBinding(policy, admission, model, bounds=((0, 1),), timing="window")
+    return DecisionRuntimeAgent(spec, binding), model, binding
+
+
+def _prime_record_cache(agent):
+    agent.reset()
+    initial = agent.step(observation={}, clock_s=0)
+    assert initial.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
+    held = agent.step(observation={}, clock_s=1)
+    assert held.report.action_source == DECISION_RUNTIME_ACTION_HELD
+    assert held.action == initial.action == (0,)
+
+
+def _assert_record_terminal(agent):
+    assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
+    assert agent._last_action is None and not agent._has_action
+    reset_index = agent.reset_index
+    with pytest.raises(RuntimeError, match="closed and cannot be reset"):
+        agent.reset()
+    assert agent.reset_index == reset_index
+    for force in (False, True):
+        with pytest.raises(RuntimeError, match="not running: closed"):
+            agent.step(observation={}, clock_s=2, force_decide=force)
+    agent.terminate(reason="ignored after close")
+    assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
+    agent.close()
+
+
+@pytest.mark.parametrize("fail_close", [False, True])
+def test_bound_runtime_close_invalidates_before_owner_callback(fail_close):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+    failure = RuntimeError("record disposal failed")
+
+    def close_callback():
+        assert binding.closed
+        # The scheduler becomes terminal and drops the cached scalar before
+        # the owner callback can synchronously observe/enter it.
+        _assert_record_terminal(agent)
+        if fail_close:
+            raise failure
+
+    model.on_close = close_callback
+    if fail_close:
+        with pytest.raises(RuntimeError, match="record disposal failed") as caught:
+            agent.close()
+        assert caught.value is failure
+    else:
+        agent.close()
+    _assert_record_terminal(agent)
+    assert model.events == ["reset", "read", "close"]
+
+
+@pytest.mark.parametrize("first_request", ["held_step", "reset", "terminate", "close"])
+@pytest.mark.parametrize("fail_close", [False, True])
+def test_bound_runtime_observes_an_independent_owner_close_at_entry(first_request, fail_close):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+
+    def close_callback():
+        if fail_close:
+            raise RuntimeError("record direct disposal failed")
+
+    model.on_close = close_callback
+    if fail_close:
+        with pytest.raises(RuntimeError, match="record direct disposal failed"):
+            binding.close()
+    else:
+        binding.close()
+    assert binding.closed
+    if first_request == "held_step":
+        # This poll precedes the ordinary next decision and otherwise never
+        # invokes the binding, so its own closed check would not suffice.
+        with pytest.raises(RuntimeError, match="not running: closed"):
+            agent.step(observation={}, clock_s=2)
+    elif first_request == "reset":
+        with pytest.raises(RuntimeError, match="closed and cannot be reset"):
+            agent.reset()
+    elif first_request == "terminate":
+        agent.terminate(reason="cannot overwrite closed")
+    else:
+        agent.close()
+    _assert_record_terminal(agent)
+    assert model.events == ["reset", "read", "close"]
+
+
+def test_bound_runtime_direct_close_callback_observes_terminal_at_request_entry():
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+
+    def close_callback():
+        # Direct binding close has no subscription into the scheduler. Its
+        # next public operation observes termination even within this callback.
+        with pytest.raises(RuntimeError, match="not running: closed"):
+            agent.step(observation={}, clock_s=2)
+        _assert_record_terminal(agent)
+
+    model.on_close = close_callback
+    binding.close()
+    assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
+    assert model.events == ["reset", "read", "close"]
+
+
+@pytest.mark.parametrize("operation", ["reset", "decision"])
+@pytest.mark.parametrize("fail_after_close", [False, True])
+def test_bound_runtime_cannot_resurrect_or_publish_after_synchronous_owner_close(
+    operation, fail_after_close
+):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+    failure = RuntimeError("record callback failed")
+
+    def close_in_callback():
+        binding.close()
+        if fail_after_close:
+            raise failure
+
+    if operation == "reset":
+        model.on_reset = close_in_callback
+        invoke = agent.reset
+        terminal_error = "closed and cannot be reset"
+    else:
+        model.on_read = close_in_callback
+        invoke = lambda: agent.step(observation={}, clock_s=2, force_decide=True)
+        terminal_error = "not running: closed"
+    with pytest.raises(RuntimeError, match="record callback failed" if fail_after_close else terminal_error) as caught:
+        invoke()
+    if fail_after_close:
+        assert caught.value is failure
+    _assert_record_terminal(agent)
+    assert model.events == ["reset", "read", "reset" if operation == "reset" else "read", "close"]
+
+
+def test_legacy_runtime_close_failure_retains_the_existing_retry_and_hold_contract():
+    agent, model, _ = _record_runtime(bound=False)
+    _prime_record_cache(agent)
+
+    def fail_close():
+        raise RuntimeError("legacy owner disposal failed")
+
+    model.on_close = fail_close
+    with pytest.raises(RuntimeError, match="legacy owner disposal failed"):
+        agent.close()
+    # Non-binding owners have no common terminal contract on close failure;
+    # this change must not redefine their pre-existing retry/hold behavior.
+    assert agent.status == DECISION_RUNTIME_STATUS_RUNNING
+    held = agent.step(observation={}, clock_s=2)
+    assert held.report.action_source == DECISION_RUNTIME_ACTION_HELD and held.action == (0,)
+    model.on_close = lambda: None
+    agent.close()
+    agent.close()
+    assert agent.status == DECISION_RUNTIME_STATUS_CLOSED
+    assert model.events == ["reset", "read", "close", "close"]
