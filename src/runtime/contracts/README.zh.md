@@ -2,7 +2,7 @@
 
 `src/runtime/contracts` 保存 runtime/facade 与 lower-level runtime owner 之间共享的仓库内部维护 DTO，以及明确标识的兼容 DTO。这里的类型可被 facade、engine、Python bindings 和测试引用，但不持有 world state、ECS registry 或系统调度逻辑。P3-A 仅将裸 `WorldEntityRef` 身份前身列为过渡类型，不改变本目录中无关 command、tasking、composition、policy 或 evidence contract 的生命周期。
 
-P3-A public identity 家族位于 `include/echelon_forge/runtime_contracts/`，由独立的 `ef_runtime_contracts` target 负责。其 `v1` value contract 区分稳定 host identity 与 published incarnation，并携带各层所属作用域的 generation。它们仍是 same-build/in-process 类型，native bytes 不是 wire/storage format；P3-B 须提供唯一的 canonical JSON projection。当前 facade、engine、binding 或维护中的调用方均未切换到该 target。
+P3-A public identity 家族位于 `include/echelon_forge/runtime_contracts/`，由独立的 `ef_runtime_contracts` target 负责。其 `v1` value contract 区分稳定 host identity 与 published incarnation，并携带各层所属作用域的 generation。它们仍是 same-build/in-process 类型，native bytes 不是 wire/storage format；P3-B 须提供唯一的 canonical JSON projection。当前已准入实际原生 facade 所有者（既有 static 与 shared backend 构建路径），为 host/incarnation/world/ordinary-room entity 提供实际发布及当前性核验，详见 [native owner identity](../facade/README.zh.md#native-public-owner-identity-p4)。其他 production caller 及 install/SDK graph 未准入。
 
 当前 contract surface 是 multi-domain/common-first。`world_batch_contracts.h`
 承载 typed platform setup、terrain/wind/zones，以及带 shared、air、naval
@@ -74,8 +74,7 @@ kernel `Result<std::string>`；失败时保留相同 code/detail，全部检查�
 
 `identity_artifacts/` 的独立、不安装目标实现 P3-B 提案的八种值形状规范投影与
 读取，复用 Kernel JSON 与原始摘要所有者。唯一新增的使用者为独立维护检查器及
-定向资格测试。公开 DTO 目标依然无依赖；facade、engine、binding 未切换到该身份
-契约，产物摘要亦不构成 P4 有效性或运行时准入证明。
+定向资格测试。公开 DTO 目标依然无依赖；实际原生 facade owner 对 public identity 的有限准入不消费此被动适配器。产物摘要亦不构成 P4 有效性或运行时准入证明。
 
 
 该适配器还通过相同字段访问逻辑读取独立 pin 指定的 bare JSON 整数值；

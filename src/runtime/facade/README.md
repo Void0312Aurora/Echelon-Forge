@@ -45,6 +45,53 @@ the backend in `lib/` and resolve it through the extension's `$ORIGIN/lib` RPATH
 Direct `import ef_py` must work outside the source tree without bootstrap calls,
 build-directory environment variables, or caller-added DLL search paths.
 
+## Native public owner identity (P4)
+
+The actual maintained C++ CPU facade and native branch publish the existing v1
+public value shapes (Python bindings expose read-only value copies).
+`RuntimeFacade::runtime_incarnation_ref()` identifies an actual published
+facade; `runtime_world_ref(index)` and `runtime_world_ref_is_current(expected)`
+capture/check a selected live world. A native branch has one local slot 0 and
+its own published incarnation; it provides the equivalent world operations.
+A single native owner implementation image has one stable process-local host
+and boot identity and a monotonic non-reused generation allocator shared by
+facade incarnation creation and native kernel lifetimes. The static native
+and production shared backend are separate maintained embedding routes; mixed
+images in one address space, process-fork inheritance and any cross-process
+identity service are outside the supported host contract. The host IDs are not
+derived from a plan, content digest, address, or seed, and are not authentication.
+
+World generation is the numeric value in the *same* actual kernel lifetime token
+that W2 readout and W5 snapshot expectations already use. Reset, destructive
+restore, destruction and shrink/regrow invalidate old world values; a sibling
+not reset or removed keeps its own generation. Moving a facade/branch retains
+its owner; a newly created branch/checkpoint has a different incarnation even
+when its copied contents compare equal. Failed batches, stopped owners and
+nonmatching scopes are refused. Identity currentness alone does not establish
+snapshot freshness or transfer admission (reference-world transfer remains
+unadmitted).
+
+Only the actual W2 admitted ordinary room is supported for public entity
+references in this step. `runtime_entity_ref(readout)` requires the existing
+owner-checked **current** publication; its native entity ID is the full
+generation-bearing Flecs allocation handle and its positive entity generation
+is the existing stable native spawn serial within the enclosing world lifetime.
+The same serial is captured internally by the W2 readout, distinguishing even
+reused native handles under the current owner. Legacy bare `WorldEntityRef`
+remains a local selector, not authority. `runtime_entity_ref_is_current(expected)`
+verifies the actual live admitted room and the exact enclosing world and spawn
+serial. An unchanged room identity is not proof that old temperature values
+remain current; consumers must validate the W2 readout separately. No generic
+entity lookup, private provider access, state transfer, authorization, model
+execution or mutation is granted by a detached value or successful check.
+
+Operations follow the existing caller-serialized owner boundary, not a
+concurrent lease or shared transaction. These v1 shape values are never raw
+memory wire/storage encodings; the sole detached artifact projection remains
+the passive maintainer adapter. Public live episode/request/result owners remain
+unselected: the shape declarations do not certify their validity, runtime
+publication, or a release ABI, and no new such owner is inferred.
+
 ## Native snapshot expectations (#545 W1/W5)
 
 The maintained native C++ CPU facade and its native branches expose an optional

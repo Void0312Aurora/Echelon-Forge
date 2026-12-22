@@ -22,6 +22,112 @@ RuntimeNativeBranchForkResult checked_fork(RuntimeFacade &facade, std::size_t wo
 } // namespace
 
 TEST_SUITE("NativeSnapshotExpectation") {
+    TEST_CASE("public native identity certifies actual owner lifecycle, not copied values") {
+        RuntimeFacade facade(2);
+        RuntimeFacade other(1);
+        const auto incarnation = facade.runtime_incarnation_ref();
+        const auto first = facade.runtime_world_ref();
+        const auto sibling = facade.runtime_world_ref(1);
+        REQUIRE(incarnation.well_formed());
+        CHECK(first.incarnation == incarnation);
+        CHECK(sibling.incarnation == incarnation);
+        CHECK(first.world_generation != sibling.world_generation);
+        CHECK(first.world_slot == 0);
+        CHECK(sibling.world_slot == 1);
+        CHECK(facade.runtime_world_ref_is_current(first));
+        CHECK(facade.runtime_world_ref_is_current(sibling));
+        CHECK(other.runtime_incarnation_ref().host == incarnation.host);
+        CHECK(other.runtime_incarnation_ref() != incarnation);
+        CHECK_FALSE(other.runtime_world_ref_is_current(first));
+        auto detached = first;
+        ++detached.world_generation;
+        CHECK(detached.well_formed());
+        CHECK_FALSE(facade.runtime_world_ref_is_current(detached));
+        detached.world_generation = 0;
+        CHECK_FALSE(facade.runtime_world_ref_is_current(detached));
+
+        // A state mutation is not an owner retirement.
+        facade.step_batch();
+        CHECK(facade.runtime_world_ref_is_current(first));
+        auto &batch = RuntimeFacadeTestAccess::world_batch_runtime(facade);
+        batch.reset_world(0, 42);
+        CHECK_FALSE(facade.runtime_world_ref_is_current(first));
+        CHECK(facade.runtime_world_ref_is_current(sibling));
+        const auto reset = facade.runtime_world_ref();
+        CHECK(reset.incarnation == incarnation);
+        CHECK(reset.world_generation != first.world_generation);
+
+        facade.resize(1);
+        CHECK_FALSE(facade.runtime_world_ref_is_current(sibling));
+        CHECK(facade.runtime_world_ref_is_current(reset));
+        facade.resize(2);
+        CHECK_FALSE(facade.runtime_world_ref_is_current(sibling));
+        CHECK(facade.runtime_world_ref(1).world_generation != sibling.world_generation);
+        CHECK(facade.runtime_world_ref_is_current(reset));
+
+        RuntimeFacade moved = std::move(facade);
+        CHECK_FALSE(facade.runtime_world_ref_is_current(reset));
+        CHECK(moved.runtime_world_ref_is_current(reset));
+        CHECK(moved.runtime_incarnation_ref() == incarnation);
+
+        // Checkpoints and forks publish different native owners, not duplicate
+        // host identities or a copied source incarnation.
+        auto branch = moved.fork_native_branch(0, kDigest, 1);
+        REQUIRE(branch != nullptr);
+        const auto child = branch->runtime_world_ref();
+        CHECK(child.incarnation.host == incarnation.host);
+        CHECK(child.incarnation != incarnation);
+        CHECK(child.world_generation != reset.world_generation);
+        CHECK(branch->runtime_world_ref_is_current(child));
+        CHECK_FALSE(branch->runtime_world_ref_is_current(reset));
+        CHECK_FALSE(moved.runtime_world_ref_is_current(child));
+        auto checkpoint = branch->checkpoint();
+        REQUIRE(checkpoint != nullptr);
+        const auto checked = checkpoint->runtime_world_ref();
+        CHECK(checked.incarnation.host == incarnation.host);
+        CHECK(checked.incarnation != child.incarnation);
+        CHECK_FALSE(checkpoint->runtime_world_ref_is_current(child));
+
+        // The exact existing destructive restore boundary retires the native
+        // world's numeric reference and weak snapshot epoch together.
+        auto &kernel = RuntimeFacadeTestAccess::native_branch_kernel(*branch);
+        const auto prior_expectation = branch->snapshot_expectation();
+        const auto bytes = runtime::contracts::serialize_native_world_state(kernel);
+        CHECK_FALSE(runtime::contracts::restore_native_world_state(kernel, {'!'}));
+        CHECK(branch->runtime_world_ref_is_current(child));
+        REQUIRE(runtime::contracts::restore_native_world_state(
+            kernel, std::vector<std::uint8_t>(bytes.begin(), bytes.end())));
+        CHECK_FALSE(branch->runtime_world_ref_is_current(child));
+        CHECK(branch->validate_snapshot_expectation(prior_expectation).status ==
+              RuntimeNativeSnapshotCheckStatus::RetiredExpectation);
+        CHECK(branch->runtime_world_ref().incarnation == child.incarnation);
+        const auto restored = branch->runtime_world_ref();
+        kernel.shutdown();
+        CHECK_FALSE(branch->runtime_world_ref_is_current(restored));
+        CHECK_FALSE(branch->runtime_world_ref_is_current(child));
+        CHECK(other.runtime_world_ref_is_current(other.runtime_world_ref()));
+    }
+
+    TEST_CASE("public runtime world identity is distinct from transfer or batch availability") {
+        RuntimeFacade reference(1, std::string(runtime::contracts::generated::
+                                                  kMechanismReferenceResolvedExecutionPlanJson));
+        const auto world = reference.runtime_world_ref();
+        CHECK(world.well_formed());
+        CHECK(reference.runtime_world_ref_is_current(world));
+        CHECK_THROWS((void)reference.native_snapshot_expectation());
+        RuntimeFacade facade(2);
+        const auto before = facade.runtime_world_ref();
+        RuntimeWorldLayoutRequest layout;
+        layout.world_index = 1;
+        layout.terrain_type = "qualification.invalid_terrain";
+        CHECK_THROWS(facade.apply_world_layout(layout));
+        CHECK_FALSE(facade.runtime_world_ref_is_current(before));
+        CHECK_THROWS((void)facade.runtime_incarnation_ref());
+        facade.reset_batch();
+        CHECK_FALSE(facade.runtime_world_ref_is_current(before));
+        CHECK(facade.runtime_world_ref_is_current(facade.runtime_world_ref()));
+    }
+
     TEST_CASE("native currentness query validates owner without constructing a branch") {
         using CheckStatus = RuntimeNativeSnapshotCheckStatus;
         RuntimeFacade facade(2);

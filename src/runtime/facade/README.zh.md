@@ -41,6 +41,39 @@ broadphase provider 注册仍由 backend 持有。生产绑定在编译期省略
 `import ef_py` 应正常工作，无需 bootstrap 调用、build-directory 环境变量或
 调用者添加 DLL 搜索路径。
 
+## Native public owner identity (P4)
+
+既有实际原生 CPU facade 与 native branch 发布 v1 public value 形状；Python
+只读属性返回值副本。`runtime_incarnation_ref()` 表示实际已发布 facade；
+`runtime_world_ref(index)` 及 `runtime_world_ref_is_current(expected)`
+捕获/核验实际选定的存活 world。原生 branch 为本地 slot 0，拥有独立的 published
+incarnation，并提供对应的 world 操作。一条维护中的 native host 实现路径内，
+host/boot identity 稳定且共用一个单调、不重用的 lifecycle generation 分配源。
+static native 和 production shared backend 是两条分离的维护 embedding route；
+同一地址空间混合不同 image、process fork 继承、跨进程 identity service 不在此支持
+范围。host ID 不取自 plan、digest、地址或 seed，不构成认证。
+
+world generation 是已有 W2 readout 与 W5 snapshot expectation 共用的**同一实际
+kernel 生命周期 token**中的数值。reset、destructive restore、销毁及缩减后重建
+会使旧值失效；未 reset/移除的 sibling 维持自己的 generation。move 保持原 owner，
+新 branch/checkpoint 即使内容相同也有不同 incarnation。失败的 batch、已停止
+owner、作用域不匹配均拒绝。身份有效不等于 snapshot freshness 或 transfer
+准入，reference world transfer 仍未准入。
+
+本阶段 public entity ref 仅支持实际 W2 已准入普通房间。`runtime_entity_ref(readout)`
+必须由原 owner 核验当前发布；entity_id 为完整、携带 generation 的 Flecs allocation
+handle，正的 entity_generation 为既有 world 生命周期内已 stamp 的 native stable spawn
+serial。W2 readout 内部同时保存此实际 serial，区别重复使用的本地 handle。
+裸 `WorldEntityRef` 仍只是兼容的本地选择。`runtime_entity_ref_is_current(expected)`
+核验实际存活已准入房间、完整 world 和 spawn serial；身份未变化不表示温度发布值仍
+当前，消费者仍须验证 W2 readout。不据此授权通用实体查找、私有 provider、状态
+迁移、模型执行或写操作。
+
+遵循既有 caller-serialized owner boundary，不形成 concurrent lease 或联合事务。
+v1 value 不作为 raw memory wire/storage 格式；唯一分离产物投影仍是被动 maintainer
+adapter。public live episode/request/result owner 尚未选定，形状不能证明实际有效性、
+发布或 release ABI。
+
 ## Native snapshot owner 的当前性及恢复闭合
 
 `native_snapshot_expectation(world_index)` 发放与真实 Native owner incarnation
