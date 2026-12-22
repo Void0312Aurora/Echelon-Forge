@@ -117,6 +117,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/architecture/mechanisms/test_ports.py",
         "tests/architecture/mechanisms/test_reference_physics.py",
         "tests/architecture/mechanisms/test_room_temperature_readout_contract.py",
+        "tests/architecture/mechanisms/test_room_temperature_report.py",
         "tests/architecture/tasking_contracts/test_policy_checkpoint_static_bytes.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_artifacts.py",

@@ -18,6 +18,9 @@
 - `generate_runtime_authority_vectors.py`, `generate_launch_decision_fixtures.py`
   — Independent test vector / fixture generation, not alternative production
   admission or a second Runtime artifact graph.
+- [`room_temperature_report.py`](room_temperature_report.py) — Read-only
+  inspection of ordinary recorded room temperatures; see the
+  [recording and readout contract](../../python/mechanisms/room_temperature_readout.md).
 
 ## Runtime Composition Artifacts
 
