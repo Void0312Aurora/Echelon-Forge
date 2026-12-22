@@ -327,6 +327,25 @@ identity digests, publication index and actual interval); the binding adds
 these as `observation_owner_source` alongside ordinary field provenance.
 These source facts and the field projection are not a persistent snapshot.
 
+The live view also supports the existing resource-bound Policy construction.
+The caller explicitly supplies independently selected checkpoint metadata to
+the same admission; a declared checkpoint is not selected implicitly. The
+existing checkpoint resource loader still verifies the independently selected
+descriptor and artifact pins, exact bytes, and admission before loading the
+record owner. An actual current roster member can then be checked against
+both pins. No additional resource loader or admission receipt is introduced.
+
+For an independently selected completed ordinary-room operation, the view
+owner may also pin its public `RuntimeResultRef`. The native owner must
+confirm the exact readout belongs to that current completed result; enclosing
+Episode/Request/Result identities join the source provenance. A still-current
+room or episode at a later publication does not satisfy the earlier result.
+The unpinned view retains its existing publication-only semantics, including
+the initial readout. The result-bound receipt must be newly admitted after
+selecting a different result. Replacing/retiring a resource-bound roster
+member is a separate owner lifecycle operation; it does not retire a native
+episode or transfer the prior member's admission, record or scheduler state.
+
 While an admitted record decision consumes this input, the existing
 binding checks source currentness before and after projection and later
 owner callbacks, preserving the existing assignment-epoch fences for

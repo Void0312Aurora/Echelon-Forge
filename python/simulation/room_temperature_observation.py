@@ -21,6 +21,7 @@ from python.tasking_contracts.policy import (
     ObservationContract,
     OwnerObservationProjection,
     PolicyAdmission,
+    PolicyCheckpoint,
     PolicyDescriptor,
     admit_policy,
 )
@@ -58,6 +59,9 @@ class RoomTemperatureObservationOwner:
 
     runtime: ef_py.RuntimeFacade
     expected_room: ef_py.RuntimeEntityRef
+    # Optional, independently selected completion scope. A room identity can
+    # remain live while a specific result/publication becomes stale.
+    expected_result: ef_py.RuntimeResultRef | None = None
 
     def __post_init__(self) -> None:
         if type(self.runtime) is not ef_py.RuntimeFacade:
@@ -65,19 +69,40 @@ class RoomTemperatureObservationOwner:
         if type(self.expected_room) is not ef_py.RuntimeEntityRef:
             raise TypeError("room observation requires an owner-issued RuntimeEntityRef")
         self._require_selected_room()
+        if self.expected_result is not None:
+            if type(self.expected_result) is not ef_py.RuntimeResultRef:
+                raise TypeError("room observation requires an owner-issued RuntimeResultRef")
+            if self.expected_result.request.episode.world != self.expected_room.world:
+                raise ValueError("room_observation.selected_result_world_mismatch")
+            self._require_selected_result()
 
     def _require_selected_room(self) -> None:
         if not self.runtime.runtime_entity_ref_is_current(self.expected_room):
             raise ValueError("room_observation.selected_room_not_current")
 
-    def admit(self, policy: PolicyDescriptor, binding: AgentBinding) -> PolicyAdmission:
+    def _require_selected_result(self) -> None:
+        if self.expected_result is not None and not self.runtime.runtime_result_ref_is_current(
+            self.expected_result
+        ):
+            raise ValueError("room_observation.selected_result_not_current")
+
+    def admit(
+        self,
+        policy: PolicyDescriptor,
+        binding: AgentBinding,
+        *,
+        checkpoint: PolicyCheckpoint | None = None,
+    ) -> PolicyAdmission:
         """Use one existing compatibility and visibility admission.
 
         This adapter never creates or augments the supplied role/visibility
         grants. Only its one exact observation and zero-dimensional record
-        output contract are supported.
+        output contract are supported. A resource-backed consumer must supply
+        its independently selected checkpoint metadata to the same Policy
+        admission; the resource loader and its byte/pin checks remain separate.
         """
         self._require_selected_room()
+        self._require_selected_result()
         if (
             policy.observation != ROOM_TEMPERATURE_OBSERVATION
             or policy.action != ROOM_TEMPERATURE_RECORD_OUTPUT
@@ -94,12 +119,14 @@ class RoomTemperatureObservationOwner:
             action_versions={ROOM_TEMPERATURE_RECORD_OUTPUT.interface_ref: (1, 0)},
             action_dimensions={ROOM_TEMPERATURE_RECORD_OUTPUT.interface_ref: 0},
             action_timings={ROOM_TEMPERATURE_RECORD_OUTPUT.interface_ref: "window"},
+            checkpoint=checkpoint,
         )
 
     def _admit_view(self, view: Any) -> _RoomObservationView:
         if view is not _VIEW:
             raise ValueError("room_observation.unsupported_view")
         self._require_selected_room()
+        self._require_selected_result()
         return _VIEW
 
     def _admit_readout(self, readout: Any) -> OwnerObservationProjection:
@@ -117,10 +144,18 @@ class RoomTemperatureObservationOwner:
                 raise ValueError("room_observation.publication_not_current") from error
             if source_room != self.expected_room:
                 raise ValueError("room_observation.selected_room_mismatch")
+            if self.expected_result is not None:
+                try:
+                    source_result = self.runtime.runtime_result_ref(readout)
+                except ValueError as error:
+                    raise ValueError("room_observation.result_publication_not_current") from error
+                if source_result != self.expected_result:
+                    raise ValueError("room_observation.selected_result_mismatch")
+                self._require_selected_result()
 
         require_current()
         values = MappingProxyType({_FIELD.name: readout.source_temperature_kelvin})
-        source = MappingProxyType({
+        source_facts = {
             "entity": self.expected_room,
             "binding_id": readout.binding_id,
             "graph_identity_digest": readout.graph_identity_digest,
@@ -129,5 +164,11 @@ class RoomTemperatureObservationOwner:
             "publication_index": readout.publication_index,
             "source_publication_interval_seconds": readout.source_publication_interval_seconds,
             "source_temperature_kelvin": readout.source_temperature_kelvin,
-        })
-        return OwnerObservationProjection(values, source, require_current)
+        }
+        if self.expected_result is not None:
+            source_facts.update({
+                "episode": self.expected_result.request.episode,
+                "request": self.expected_result.request,
+                "result": self.expected_result,
+            })
+        return OwnerObservationProjection(values, MappingProxyType(source_facts), require_current)

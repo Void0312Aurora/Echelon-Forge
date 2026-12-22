@@ -205,6 +205,20 @@ admission/projection 校验。
 `observation_owner_source`（公开 entity identity、binding、graph、parameter、
 identity digest、publication index 与实际 interval）。不是持久 snapshot。
 
+本 live view 同样支持现有资源型 Policy 构造。调用者须向同一 admission
+明确提供独立选定的 checkpoint metadata，而不能隐式选择 Policy 中声明的
+checkpoint；既有资源加载路径仍独立验证 descriptor/artifact pin、精确字节
+和 admission，再加载 record owner。实际 roster member 可按两个 pin 校验。
+不新增资源加载器或 admission receipt。
+
+若独立选定普通房间的一次已完成 operation，view owner 还可 pin 其公开
+`RuntimeResultRef`。Native owner 必须验证确切 readout 属于该当前完成结果，
+其 Episode/Request/Result identity 纳入来源 provenance。房间或 episode 在
+后续 publication 仍有效，并不满足先前的 result。未 pin result 的 view 仍保留
+原仅 publication 语义（包括初始 readout）；切换 result 必须重新选择和 admission。
+资源型 roster member 的替换/退休是独立的 owner 生命周期操作，不退休 Native
+episode，也不转移此前 member 的 admission、记录或调度状态。
+
 selected live input 在实际 record decision 的 projection 及后续 owner callback
 前后检查 currentness，保留现有 scheduler assignment epoch 边界。不能通过
 override 已接纳 live view 的 binding decide 绕开检查。已经进入的 callback
