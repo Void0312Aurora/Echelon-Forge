@@ -254,9 +254,12 @@ class CompositionSession {
     // Serializes lifecycle control, not service use. The caller first quiesces
     // all workers/borrows. Only the final prepared publication swap is no-throw
     // and allocation-free; staging, metadata and diagnostics can allocate.
-    // Replacement re-entered from query_service fails with operation_in_progress.
-    // Stop (including wrapper destruction) in a query is deferred until the
-    // outermost lookup unwinds; its returned borrow is then already invalid.
+    // In a published/frozen Session's public synchronous root_service()/service_for()
+    // lookup, replacement re-entered from query_service fails with operation_in_progress.
+    // Stop (including wrapper destruction) during those lookups is deferred until
+    // the outermost nested public lookup unwinds; its borrow is then already invalid.
+    // This guarantee excludes construction-context queries and transaction callbacks:
+    // recursive stop during construction/replacement transactions remains a no-op.
     [[nodiscard]] Status replace_suffix(std::string_view scope, PreparedLifecyclePlan replacement);
     void stop() noexcept;
 

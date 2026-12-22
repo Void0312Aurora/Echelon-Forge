@@ -78,12 +78,16 @@ The concrete public contracts are:
 Lifecycle control serialization does not make concurrent service use safe. A
 `BorrowedService<T>` neither pins its instance/module nor leases active readers.
 Owners quiesce workers and finish all raw-pointer borrows before replacement or
-stop. A `query_service()` callback cannot replace the session: re-entrant
-replacement returns `kernel.lifecycle.operation_in_progress`. Stop requested
-from a query, including public-wrapper destruction, is deferred until the
-outermost nested lookup unwinds, keeping active provider callbacks alive; the
-outer lookup then returns an invalid borrow. This is synchronous callback
-protection, not a lease extending beyond lookup or concurrent service use.
+stop. For a published/frozen Session's public synchronous `root_service()` and
+`service_for()` lookups, a `query_service()` callback cannot replace that Session:
+re-entrant replacement returns `kernel.lifecycle.operation_in_progress`. Stop
+requested during those lookups, including public-wrapper destruction, is deferred
+until the outermost nested public lookup unwinds, keeping active provider
+callbacks alive; the outer lookup then returns an invalid borrow. This guarantee
+does not apply to construction-context service queries or other transaction
+callbacks: recursive stop during construction/replacement transactions remains
+a no-op. This is synchronous callback protection, not a lease extending beyond
+lookup or concurrent service use.
 Only the prepared final publication swap is allocation-free/no-throw;
 parsing, preparation, staging, diagnostics and construction allocate. There is no
 whole-world transaction or guaranteed out-of-memory diagnostic.
