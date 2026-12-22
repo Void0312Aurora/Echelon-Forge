@@ -212,11 +212,17 @@ A step captures its own completed epoch at entry and checks it before owner
 invocation and before output publication. If synchronous request conversions
 or an owner callback change that epoch, the old step cannot publish into a
 different assignment, even if a new scheduler reset has completed. The
-original callback failure, if any, remains observable. This does not support
-general callback reentrancy, concurrent synchronization, rollback of model
-side effects or recall of values previously returned. The standalone binding
-does not acquire a reset-before-use requirement, and legacy non-binding
-schedulers retain their behavior.
+existing admitted binding's maintained decision path also checks that same
+scheduler assignment between observation projection, underlying model,
+action extraction/validation, owner authorization and output projection.
+A change before a later callback prevents entering it with the old request.
+An explicit public binding method override remains an opaque owner call,
+with the enclosing scheduler entry/return checks rather than claims about
+the override's internals. The original callback failure, if any, remains
+observable. This does not support general callback reentrancy, concurrent
+synchronization, rollback of model side effects or recall of values previously
+returned. The standalone binding does not acquire a reset-before-use
+requirement, and legacy non-binding schedulers retain their behavior.
 
 The existing owner classes distinguish state as follows:
 

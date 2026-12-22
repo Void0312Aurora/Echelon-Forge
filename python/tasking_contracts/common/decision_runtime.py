@@ -365,11 +365,19 @@ class DecisionRuntimeAgent:
             )
             self._require_step_assignment(step_epoch)
             try:
-                action = self.model.decide(
-                    observation=observation,
-                    context=model_context,
-                    dt=decision_dt,
-                )
+                if self._has_admitted_binding:
+                    action = self.model._decide_for_assignment(
+                        observation=observation,
+                        context=model_context,
+                        dt=decision_dt,
+                        check_assignment=lambda: self._require_step_assignment(step_epoch),
+                    )
+                else:
+                    action = self.model.decide(
+                        observation=observation,
+                        context=model_context,
+                        dt=decision_dt,
+                    )
             finally:
                 binding_closed = self._sync_binding_lifecycle()
             if binding_closed:

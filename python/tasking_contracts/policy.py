@@ -721,6 +721,28 @@ class PolicyRuntimeBinding:
             self._reset_active = False
 
     def decide(self, *, observation: Any, context: Any, dt: float) -> Any:
+        return self._decide_impl(observation=observation, context=context, dt=dt)
+
+    def _decide_for_assignment(
+        self, *, observation: Any, context: Any, dt: float,
+        check_assignment: Callable[[], None],
+    ) -> Any:
+        """Use the existing scheduled owner fence between binding callbacks."""
+        decide = self.decide
+        if getattr(decide, "__func__", None) is not PolicyRuntimeBinding.decide:
+            # Preserve an explicit public method override as an opaque owner
+            # call. Its internals remain outside this binding's fence; the
+            # scheduler still checks its entry epoch before/after the call.
+            return decide(observation=observation, context=context, dt=dt)
+        return self._decide_impl(
+            observation=observation, context=context, dt=dt,
+            check_assignment=check_assignment,
+        )
+
+    def _decide_impl(
+        self, *, observation: Any, context: Any, dt: float,
+        check_assignment: Callable[[], None] | None = None,
+    ) -> Any:
         self._require_open()
         if not isinstance(observation, Mapping):
             raise TypeError("policy runtime observation must be a field mapping")
@@ -730,7 +752,11 @@ class PolicyRuntimeBinding:
             observation,
             optional_defaults=self.optional_defaults,
         )
+        if check_assignment is not None:
+            check_assignment()
         owner_observation = self._observation_projector(projected, sources)
+        if check_assignment is not None:
+            check_assignment()
         model_context = dict(context) if isinstance(context, Mapping) else {}
         model_context.update(
             {
@@ -756,24 +782,35 @@ class PolicyRuntimeBinding:
                     "policy_checkpoint_owner": self.admission.checkpoint.owner_ref,
                 }
             )
+        if check_assignment is not None:
+            check_assignment()
         action = self.model.decide(
             observation=owner_observation,
             context=model_context,
             dt=dt,
         )
+        if check_assignment is not None:
+            check_assignment()
+        action_values = self._action_values(action)
+        if check_assignment is not None:
+            check_assignment()
         errors = validate_policy_action(
             self.policy,
-            self._action_values(action),
+            action_values,
             bounds=self.bounds,
             timing=self.timing,
         )
         if errors:
             raise ValueError(";".join(errors))
+        if check_assignment is not None:
+            check_assignment()
         if self._action_authorizer is not None:
             try:
                 owner_errors = self._action_authorizer(action, model_context, dt)
             except Exception as exc:  # pragma: no cover - owner-specific failure
                 raise ValueError("policy.action_owner_validation_failed") from exc
+            if check_assignment is not None:
+                check_assignment()
             if owner_errors is False:
                 owner_errors = ("policy.action_owner_rejected",)
             elif owner_errors is True or owner_errors is None:
@@ -789,7 +826,12 @@ class PolicyRuntimeBinding:
                     ) from exc
             if owner_errors:
                 raise ValueError(";".join(owner_errors))
-        return self._action_projector(action)
+        if check_assignment is not None:
+            check_assignment()
+        output = self._action_projector(action)
+        if check_assignment is not None:
+            check_assignment()
+        return output
 
     def close(self) -> None:
         # A failed disposal is still terminal and propagated to the caller.

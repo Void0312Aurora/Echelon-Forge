@@ -265,7 +265,7 @@ class _InertRecordModel:
         self.on_close()
 
 
-def _record_runtime(*, bound=True, stateful=False):
+def _record_runtime(*, bound=True, stateful=False, binding_type=PolicyRuntimeBinding, **binding_kwargs):
     model = _InertRecordModel()
     spec = DecisionRuntimeAgentSpec(
         "record-agent", "ordinary-record", "laboratory", "record-reader",
@@ -287,7 +287,9 @@ def _record_runtime(*, bound=True, stateful=False):
         action_versions={"record-interface": (1, 0)},
         action_dimensions={"record-interface": 1},
     )
-    binding = PolicyRuntimeBinding(policy, admission, model, bounds=((0, 1),), timing="window")
+    binding = binding_type(
+        policy, admission, model, bounds=((0, 1),), timing="window", **binding_kwargs,
+    )
     return DecisionRuntimeAgent(spec, binding), model, binding
 
 
@@ -985,3 +987,92 @@ def test_bound_scheduler_requires_actual_reset_but_standalone_binding_still_does
     assert model.events == ["read"]
     agent.reset()
     assert agent.step(observation={}, clock_s=0).report.decision_index == 1
+
+
+
+@pytest.mark.parametrize("reset_by", ["binding", "scheduler"])
+@pytest.mark.parametrize("failure", [False, True])
+def test_bound_projector_reset_blocks_discarded_request_before_model_entry(reset_by, failure):
+    calls = []
+    holder = {}
+    problem = RuntimeError("record projection failure")
+
+    def project(values, sources):
+        calls.append("observation")
+        if reset_by == "binding":
+            holder["binding"].reset(context={})
+        else:
+            holder["agent"].reset(episode_seed=9)
+        if failure:
+            raise problem
+        return values
+
+    def authorize(action, context, dt):
+        calls.append("authorizer")
+        return True
+
+    agent, model, binding = _record_runtime(
+        observation_projector=project, action_authorizer=authorize,
+        action_projector=lambda action: calls.append("output") or action,
+    )
+    holder.update(agent=agent, binding=binding)
+    agent.reset()
+    diagnostic = "record projection failure" if failure else "assignment_changed"
+    with pytest.raises(RuntimeError, match=diagnostic) as caught:
+        agent.step(observation={}, clock_s=2)
+    if failure:
+        assert caught.value is problem
+    assert calls == ["observation"]
+    assert model.events == ["reset", "reset"]
+    assert agent._last_action is None
+    assert agent.status == (DECISION_RUNTIME_STATUS_READY if reset_by == "binding"
+                            else DECISION_RUNTIME_STATUS_RUNNING)
+
+
+@pytest.mark.parametrize("stage", ["model", "extractor", "authorizer"])
+def test_bound_request_does_not_enter_later_owner_callbacks_after_reset(stage):
+    calls = []
+    holder = {}
+
+    def reset_if_selected(current):
+        calls.append(current)
+        if stage == current:
+            holder["binding"].reset(context={})
+
+    def extract(action):
+        reset_if_selected("extractor")
+        return action
+
+    def authorize(action, context, dt):
+        reset_if_selected("authorizer")
+        return True
+
+    agent, model, binding = _record_runtime(
+        action_values=extract, action_authorizer=authorize,
+        action_projector=lambda action: calls.append("output") or action,
+    )
+    holder["binding"] = binding
+    model.on_read = lambda: reset_if_selected("model")
+    agent.reset()
+    with pytest.raises(RuntimeError, match="assignment_changed"):
+        agent.step(observation={}, clock_s=2)
+    ordered = ["model", "extractor", "authorizer"]
+    assert calls == ordered[:ordered.index(stage) + 1]
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    assert agent._last_action is None
+    assert model.events == ["reset", "read", "reset"]
+
+
+def test_bound_scheduler_preserves_explicit_decide_override_as_opaque_owner_call():
+    calls = []
+
+    class OverriddenBinding(PolicyRuntimeBinding):
+        def decide(self, *, observation, context, dt):
+            calls.append("override")
+            return super().decide(observation=observation, context=context, dt=dt)
+
+    agent, model, _ = _record_runtime(binding_type=OverriddenBinding)
+    agent.reset()
+    assert agent.step(observation={}, clock_s=0).action == (0,)
+    assert calls == ["override"]
+    assert model.events == ["reset", "read"]

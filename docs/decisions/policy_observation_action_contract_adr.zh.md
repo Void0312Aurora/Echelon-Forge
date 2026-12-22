@@ -121,9 +121,13 @@ binding（成功或失败）后，调度器的下一次同步 status 查询或�
 
 step 在入口捕获自身已完成的 token，在调用 owner 前和发布输出前核对。同步请求参数处理
 或 owner callback 改变 token 后，旧 step 不会向不同 assignment 发布，即使此时新的
-调度器 reset 已完成。原 callback 异常（若有）仍传播。这不提供通用 callback 重入、
-并发同步、model 副作用回滚或撤回已返回给独立持有者的值。单独使用 binding 的契约
-仍不要求使用前 reset，既有非 binding 调度器的行为不变。
+调度器 reset 已完成。已有已接纳 binding 的维护中 decision 路径在 observation projection、
+底层 model、action extraction/validation、owner authorization 与 output projection
+各阶段间核验同一调度 assignment；若在进入后续 callback 之前改变 token，旧请求
+不会进入该 callback。显式覆写 binding 公开 decision 方法的 owner 调用仍为不透明调用，
+保留外层调度入口／返回检查，不宣称对覆写内部提供保证。原 callback 异常（若有）仍传播。
+这不提供通用 callback 重入、并发同步、model 副作用回滚或撤回已返回给独立持有者的值。
+单独使用 binding 的契约仍不要求使用前 reset，既有非 binding 调度器的行为不变。
 
 现有 owner 中的状态按下述边界区分：
 
