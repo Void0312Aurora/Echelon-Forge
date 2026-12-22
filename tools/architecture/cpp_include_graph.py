@@ -465,6 +465,13 @@ def is_violation(edge: IncludeEdge) -> bool:
   if (edge.from_path == "src/models/core/default_unit_factory_preflight.cpp"
       and edge.to_path == "native/kernel/include/echelon_forge/kernel/declarations.h"):
     return False
+  # The actual Native facade issues public host, incarnation, world and
+  # admitted entity identities. Permit only the selected identity vocabulary
+  # at its value-type boundary, not an arbitrary public-contract dependency
+  # from private contracts, other facade files or engine implementation.
+  if (edge.from_path == "src/runtime/facade/runtime_facade_types.h"
+      and edge.to_path == "include/echelon_forge/runtime_contracts/runtime_identity.h"):
+    return False
   if edge.to_group in NO_INCOMING_MAINTAINED_EDGES and edge.from_group not in NO_INCOMING_MAINTAINED_EDGES:
     return True
   allowed = FINE_GROUP_ALLOWED_TARGETS.get(edge.from_group)
