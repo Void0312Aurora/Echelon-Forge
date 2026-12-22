@@ -254,3 +254,24 @@ def test_room_header_options_refuse_ambiguous_default_paths(args):
     with pytest.raises(SystemExit) as error:
         generator.main(args)
     assert error.value.code == 2
+
+
+def test_room_review_fragment_staged_write_failure_leaves_no_partial_output(tmp_path, monkeypatch):
+    artifact.publish_room_artifact(tmp_path)
+    before = _body_receipt(tmp_path)
+    header_before = generator.OUTPUT_PATH.read_bytes()
+    fragment = tmp_path / "review.inc"
+    write_bytes = Path.write_bytes
+
+    def fail_staged_write(self, data):
+        if self.name == fragment.name and self.parent.name == "stage":
+            write_bytes(self, data[:7])
+            raise OSError("injected partial staged write")
+        return write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", fail_staged_write)
+    assert generator.main(["--room-artifact-dir", str(tmp_path), "--room-header-out", str(fragment)]) == 1
+    assert not fragment.exists()
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted((artifact.PRODUCT, artifact.RECEIPT))
+    assert _body_receipt(tmp_path) == before
+    assert generator.OUTPUT_PATH.read_bytes() == header_before

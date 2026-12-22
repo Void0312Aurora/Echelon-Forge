@@ -49,7 +49,8 @@ python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir
 消费同一份已验不可变 JSON 字节、选定 identity 和 digest；验证后不重新读取产物或再次编译。
 它们比较仓库现有 generated header 中指定位置的 room id、digest 和 JSON 三项常量的精确字节，
 拒绝缺失、位置错误或重复的声明及混用换行符。第一个命令只读检查 room 区块；第二个命令将这三项
-常量直接渲染至**新的** review fragment 文件，拒绝覆盖既有文件。
+常量直接渲染至**新的** review fragment 文件。沿用维护命令的串行写入要求，
+先拒绝已存在的目标，再使用同一 staged artifact publisher 及同步 I/O 回滚。
 成功结果与既有 header 的 room 区块逐字节相同（保留 LF/CRLF），不改写仓库 header 或其他定义。
 该流程不验收 header 其余内容、不生成新的组合 header、也不建立原生导入准入，原有完整生成／`--check` 独立保留。
 

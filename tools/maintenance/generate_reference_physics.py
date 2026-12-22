@@ -159,10 +159,14 @@ def main(argv: list[str] | None = None) -> int:
             if args.room_header_out is not None:
                 verified = read_verified_room_artifact(args.room_artifact_dir)
                 block = check_room_identity_header(verified)
-                # Never overwrite the existing header or another review file.
-                # Only the rendered room block is written, not other definitions.
-                with args.room_header_out.open("xb") as output:
-                    output.write(block)
+                from tools.maintenance.artifact_publication import publish_products
+
+                # As with the source-product publisher, maintenance commands
+                # require serialized writers. Refuse an existing destination
+                # first, then stage the block with synchronous I/O rollback.
+                if args.room_header_out.exists() or args.room_header_out.is_symlink():
+                    raise FileExistsError("room identity review fragment destination already exists")
+                publish_products(args.room_header_out.parent, {args.room_header_out.name: block})
                 print("Generated room identity review fragment from verified product.")
             elif args.check:
                 if args.check_room_header:

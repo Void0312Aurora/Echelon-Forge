@@ -64,8 +64,9 @@ compilation occurs after verification. They compare the exact room constants
 (id, digest, JSON) at the existing checked-in header's generated position,
 rejecting missing, misplaced or duplicated room declarations and nonuniform
 line endings. The first is a read-only room-block check; the second writes only
-that rendered three-constant block to a **new** review-fragment file. It refuses
-to overwrite any existing file. A successful fragment is byte-identical to the
+that rendered three-constant block to a **new** review-fragment file. Under the
+existing serialized-writer maintenance rule it refuses an existing destination
+then uses the same staged artifact publisher and synchronous-I/O rollback. A successful fragment is byte-identical to the
 current header's room block, including its LF/CRLF convention; the checked-in
 header and all other definitions stay untouched. Neither qualifies the rest of
 the header, emits a new combined header, or establishes native import/admission.
