@@ -1,8 +1,9 @@
 # Ordinary room-temperature recordings and readouts
 
 Use the read-only maintenance report to inspect explicitly recorded room
-temperatures from a JSON file. It is ordinary static data inspection, not a
-runtime adapter, reference-physics mechanism admission, or a state-transfer API.
+temperatures from a JSON file. The recording maintenance tool can save and
+recover these original static bytes. Neither is a runtime adapter,
+reference-physics mechanism admission, or a World state-transfer API.
 
 ## Recorded snapshot
 
@@ -40,6 +41,62 @@ The two optional expectations compare directly with the recorded local labels,
 not an external registry. Errors return nonzero with a diagnostic and no report.
 Successful inspection writes JSON only to standard output. It does not change
 the selected file or search for another source.
+
+## Saving and recovering an original recording
+
+For a recording that must remain available after its original file is removed,
+retain an independently selected SHA-256 of the exact input bytes (for example,
+calculate it before selecting the source for publication). In the following
+commands, `$RECORDING_SHA256` is that expected lowercase digest, not a value
+subsequently discovered from the saved archive.
+
+```sh
+python -S -B -m tools.maintenance.room_temperature_recording save \
+  room-recording.json --sha256 "$RECORDING_SHA256" --out saved-recording
+python -S -B -m tools.maintenance.room_temperature_report saved-recording \
+  --archive --expect-sha256 "$RECORDING_SHA256" \
+  --expect-source example-building --expect-revision 3
+```
+
+The archive has two fixed files: `recording.json` contains the exact original
+recording bytes, and `recording.sha256` contains their lowercase digest followed
+by one newline. Saving first verifies the independently expected raw digest
+and the ordinary snapshot schema. The report's archive mode requires the
+independent digest and verifies both files; it interprets only the already
+checked original bytes, not a copied or regenerated report. A raw file may
+also be inspected using `room_temperature_report <file> --expect-sha256 <digest>`.
+
+The original file need not exist to recover or copy a verified archive:
+
+```sh
+python -S -B -m tools.maintenance.room_temperature_recording restore \
+  saved-recording --sha256 "$RECORDING_SHA256" --out recovered.json
+python -S -B -m tools.maintenance.room_temperature_recording copy \
+  saved-recording --sha256 "$RECORDING_SHA256" --out independent-copy
+python -S -B -m tools.maintenance.room_temperature_recording compare \
+  saved-recording independent-copy \
+  --left-sha256 "$RECORDING_SHA256" --right-sha256 "$RECORDING_SHA256"
+```
+
+Recovery writes a new ordinary source JSON file. Copy writes a new independent
+archive with the same original bytes and digest; neither changes the recording
+identity, labels, revision or room values, or creates a new World. Comparison
+requires independent expected digests for both selected archives and reports
+exact byte equality, equality of source label and revision, and equality of the
+ordered numeric room observations as separate facts. Equal labels, equal
+observations or equal derived mean are not a claim of equal original bytes.
+
+All writing operations require a new destination; there is no overwrite or
+implicit update, and recovery/copy cannot target a location inside the selected
+archive. A generated readout is not an eligible source even when its raw bytes
+have a matching digest. Invalid/missing files, wrong pins and unsupported
+recordings fail before publication. The single local staged publication helper
+publishes the exact files and reports synchronous I/O failure and any incomplete
+rollback. Use explicitly selected ordinary local paths, without concurrent
+writers or changes during these operations. This is not an atomic open,
+crash-consistent multi-file transaction, concurrent-writer guarantee, or
+authentication of labels/sensor origin. Destination existence checks are
+defined in that serialized maintenance scope.
 
 ## Readout
 

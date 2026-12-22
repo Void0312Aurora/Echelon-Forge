@@ -15,6 +15,8 @@
 - `generate_runtime_authority_vectors.py`、`generate_launch_decision_fixtures.py` — 独立测试 vector／fixture 生成，不作为其他生产准入路径或第二个 Runtime 产物图。
 - [`room_temperature_report.py`](room_temperature_report.py) — 普通室温记录的只读报表；参见
   [记录与报表契约](../../python/mechanisms/room_temperature_readout.md)。
+- [`room_temperature_recording.py`](room_temperature_recording.py) — 保存、恢复、复制和比较
+  显式固定摘要的普通记录；报表可直接消费已独立验证的已保存记录。
 
 ## 普通室温静态定义身份产物
 

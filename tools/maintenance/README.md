@@ -21,6 +21,9 @@
 - [`room_temperature_report.py`](room_temperature_report.py) — Read-only
   inspection of ordinary recorded room temperatures; see the
   [recording and readout contract](../../python/mechanisms/room_temperature_readout.md).
+- [`room_temperature_recording.py`](room_temperature_recording.py) — Save,
+  recover, copy and compare explicitly pinned ordinary recordings; the
+  report can consume the independently verified saved pair.
 
 ## Room-only static definition identity artifacts
 
