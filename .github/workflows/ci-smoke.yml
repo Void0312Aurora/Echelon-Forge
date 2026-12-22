@@ -958,8 +958,9 @@ jobs:
             # actual product compile calls; this log is not retained/cached.
             export CCACHE_STATSLOG="$RUNNER_TEMP/ef-wheel-compiler-stats.log"
             rm -f "$CCACHE_STATSLOG"
-            # scikit-build-core forwards CMAKE_ARGS into this fresh isolated build.
-            export CMAKE_ARGS="${CMAKE_ARGS:+$CMAKE_ARGS }-DCMAKE_C_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE -DCMAKE_CXX_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE"
+            # scikit-build-core defaults may come from Python's sysconfig CC/CXX.
+            # Pin the experiment to the exact GCC driver pair fingerprinted above.
+            export CMAKE_ARGS="${CMAKE_ARGS:+$CMAKE_ARGS }-DCMAKE_C_COMPILER=$(command -v cc) -DCMAKE_CXX_COMPILER=$(command -v c++) -DCMAKE_C_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE -DCMAKE_CXX_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE"
           fi
           CMAKE_BUILD_PARALLEL_LEVEL=2 \
             SKBUILD_BUILD_DIR="${wheel_build}" \

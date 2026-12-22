@@ -263,16 +263,19 @@ with `scope=linux-release`:
   the verified canonical source archive. The wheel build tree, wheelhouse,
   and installed-consumer environment remain clean and independent of the
   checkout build. The launcher is passed to the PEP 517 backend using
-  `CMAKE_ARGS`; verify the resulting CMake configuration and product
-  source compilation, not just a successful compiler identification probe.
+  `CMAKE_ARGS` to select the fingerprinted GCC driver pair; verify the
+  resulting CMake configuration and product source compilation, not just
+  a successful compiler identification probe.
 
 Each enabled build runs an isolated GCC/C/C++ CMake/Ninja probe. A clean
 cold build must miss twice, a clean warm build must hit twice, a localized
 source change committed to a temporary Git repository must hit the unchanged
 translation unit and miss the changed one, and shared-header and compiler-flag
 changes must miss both. The resulting executables must behave as expected.
-Direct mode and relaxed checks are disabled; compiler identity is checked by
-content and preprocessing is rerun. The actual product build must also show
+Direct mode, dependency mode, inode metadata acceleration and relaxed
+checks are disabled; compiler identity is checked by content and preprocessing
+is rerun. Directory/option hashing stays strict and no remote ccache storage
+or prefix command is allowed. The actual product build must also show
 cacheable compilation under the selected launcher. Only compiler-cache
 entries are retained: no configuration, build tree, dependency checkout, source
 archive, wheel, or test result is restored.
@@ -305,9 +308,10 @@ specific experiment snapshot before claiming a cold run). Then run at a new
 revision changing a localized implementation and at a subsequent revision
 changing a shared header; use the same configuration prefix and check the
 restored key, actual hit/miss counts and unchanged build configuration.
-Compare compile duration, total Linux job duration (including probe,
-restore/save), retained test outcomes, wheel identity receipts and the
-installed-consumer behavior. Do not infer qualification or speedup from
+First confirm the non-cache comparison used the same compiler driver pair,
+toolchain, ABI and build configuration. Compare compile duration, total Linux
+job duration (including probe, restore/save), retained test outcomes, wheel
+identity receipts and the installed-consumer behavior. Do not infer qualification or speedup from
 fixture results or a same-revision warm hit alone. The checkout and wheel
 `*-probe.json`, `*-restore.json`, `*-stats.tsv` and `*-build.json` files
 are retained with Linux verification artifacts. Wheel counters include
@@ -322,7 +326,8 @@ actual coverage notes and the maintained full coverage reports/tests before
 accepting rollout. Dispatch `ci-cuda-compile.yml` with
 `host_compiler_cache=true` to test the pinned GCC host C/C++ toolchain only.
 The NVCC path is deliberately not cached; this trial still performs all
-existing CUDA compile/link and test checks. A device-cache trial requires its
+existing CUDA device compile and native test-target link checks (no device
+runtime execution on the hosted CPU runner). A device-cache trial requires its
 own NVCC/toolkit/architecture/ABI namespace, actual device compilation
 counters and cold/warm/cross-revision source/header-change validation, in
 addition to the existing compile/link checks. Host-only evidence cannot

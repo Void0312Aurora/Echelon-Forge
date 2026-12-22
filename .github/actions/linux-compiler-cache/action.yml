@@ -48,7 +48,25 @@ runs:
         export CCACHE_CONFIGPATH="$RUNNER_TEMP/ef-linux-$PROFILE-ccache.conf"
         mkdir -p "$(dirname "$EVIDENCE_PREFIX")" "$CCACHE_DIR"
         # Never restore configuration files. Only strict preprocessed cache entries.
-        printf '%s\n' 'compiler_check = content' 'direct_mode = false' 'sloppiness =' 'run_second_cpp = true' 'max_size = 1G' > "$CCACHE_CONFIGPATH"
+        cat > "$CCACHE_CONFIGPATH" <<'CONF'
+        compiler_check = content
+        direct_mode = false
+        sloppiness =
+        run_second_cpp = true
+        hash_dir = true
+        ignore_options =
+        ignore_headers_in_manifest =
+        depend_mode = false
+        inode_cache = false
+        base_dir =
+        remote_storage =
+        remote_only = false
+        prefix_command =
+        prefix_command_cpp =
+        disable = false
+        stats = true
+        max_size = 1G
+        CONF
         python -B -m unittest tests.runners.test_ci_compiler_cache
         python -B -m tools.runners.ci_compiler_cache probe --profile "$PROFILE" --cc "$PROBE_CC" --cxx "$PROBE_CXX" > "$EVIDENCE_PREFIX-probe.json"
         cat "$EVIDENCE_PREFIX-probe.json"
