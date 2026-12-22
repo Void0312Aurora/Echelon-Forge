@@ -343,8 +343,16 @@ struct RuntimeComposition::Impl {
     // Caller holds mutex. The kernel's published generation remains the sole
     // source of freshness; no separate counter survives or races publication.
     [[nodiscard]] kernel::Status validate_expectation(const ScopeExpectation &expected) const {
-        if (!session || !session->frozen()) {
-            return fail(kErrorRuntimeShutdown, {}, "composition runtime is not live");
+        if (!session || session->stopped()) {
+            return fail(kErrorRuntimeShutdown, {}, "composition runtime is stopped");
+        }
+        if (operation) {
+            return fail(kErrorLifecycleOperationInProgress,
+                        std::string(contracts::to_string(expected.scope_)),
+                        "scope expectation requires a stable owner operation boundary");
+        }
+        if (!session->frozen()) {
+            return fail(kErrorRuntimeShutdown, {}, "composition runtime is stopping");
         }
         if (expected.owner_.lock().get() != this) {
             return fail(kErrorScopeOwnerMismatch, std::string(contracts::to_string(expected.scope_)),
@@ -494,7 +502,7 @@ std::optional<RuntimeComposition::ScopeExpectation>
 RuntimeComposition::capture_scope(contracts::CompositionScope scope) const {
     const auto owner = impl_;
     auto lock = lock_operation(owner);
-    if (!owner || !owner->session || !owner->session->frozen() ||
+    if (!owner || !owner->session || owner->operation || !owner->session->frozen() ||
         !contracts::is_valid_scope(scope)) {
         return std::nullopt;
     }

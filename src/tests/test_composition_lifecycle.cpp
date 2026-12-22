@@ -1102,6 +1102,47 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(stopped_rebuild.error().code == composition::kErrorRuntimeShutdown);
     }
 
+    TEST_CASE("scope expectations reject reentrant lifecycle callbacks without reporting shutdown") {
+        Trace trace;
+        CatalogBundle bundle(trace);
+        using Scope = contracts::CompositionScope;
+        composition::RuntimeComposition *owner = nullptr;
+        std::optional<composition::RuntimeComposition::ScopeExpectation> expected;
+        bool commit_seen = false;
+        bool retirement_seen = false;
+        std::string commit_error;
+        std::string retirement_error;
+        bundle.factory("provider.world")->set_commit_callback([&] {
+            if (!owner) return; // initially realizing
+            commit_seen = true;
+            CHECK_FALSE(owner->capture_scope(Scope::world));
+            const auto status = owner->validate_scope(*expected);
+            commit_error = status.ok() ? "unexpected_success" : status.error().code;
+        });
+        bundle.factory("provider.world")->set_dispose_callback([&] {
+            if (!owner || retirement_seen) return;
+            retirement_seen = true;
+            CHECK_FALSE(owner->capture_scope(Scope::world));
+            const auto status = owner->validate_scope(*expected);
+            retirement_error = status.ok() ? "unexpected_success" : status.error().code;
+        });
+        auto runtime = realize(make_resolved(), bundle.catalog);
+        owner = &runtime;
+        expected = runtime.capture_scope(Scope::world);
+        REQUIRE(expected);
+        REQUIRE(runtime.rebuild_scope(*expected, "world_rebuild").ok());
+        CHECK(commit_seen);
+        CHECK(retirement_seen);
+        CHECK(commit_error == composition::kErrorLifecycleOperationInProgress);
+        CHECK(retirement_error == composition::kErrorLifecycleOperationInProgress);
+        REQUIRE(runtime.capture_scope(Scope::world));
+        const auto status = runtime.validate_scope(*expected);
+        REQUIRE_FALSE(status.ok());
+        CHECK(status.error().code == composition::kErrorScopeGenerationStale);
+        owner = nullptr;
+        runtime.stop();
+    }
+
     TEST_CASE("one scope expectation cannot authorize two serialized rebuilds") {
         Trace trace;
         CatalogBundle bundle(trace);

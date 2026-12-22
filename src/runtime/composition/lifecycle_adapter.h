@@ -59,7 +59,8 @@ class RuntimeComposition {
     [[nodiscard]] std::size_t provider_count() const noexcept;
     [[nodiscard]] std::uint64_t
     scope_generation(composition_contracts::CompositionScope scope) const noexcept;
-    // Read the live kernel generation under the runtime owner's operation lock.
+    // Read the live kernel generation at a stable owner operation boundary.
+    // Reentrant lifecycle callbacks cannot issue or validate expectations.
     [[nodiscard]] std::optional<ScopeExpectation>
     capture_scope(composition_contracts::CompositionScope scope) const;
     [[nodiscard]] echelon_forge::kernel::Status

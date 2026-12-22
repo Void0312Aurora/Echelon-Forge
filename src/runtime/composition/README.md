@@ -74,8 +74,12 @@ owner or replaced scope is rejected before construction; a rejected or rolled
 back rebuild preserves the expectation. Descendant expectations expire when
 their ancestor is rebuilt; unaffected scopes and moved owner wrappers retain
 their identity. Stop invalidates all expectations. This is an in-process
-expectation, not a persisted identity or a reader lease. Existing synchronous
-rebuild overloads retain their admitted barrier/restart policy.
+expectation, not a persisted identity or a reader lease. Only stable owner
+operation boundaries issue or validate expectations. Reentrant rebuild callbacks
+cannot capture one, and validation reports `lifecycle_operation_in_progress`
+rather than shutting down the owner; stop callbacks report shutdown. Existing
+identity and generation inspection retains its callback semantics. Existing
+synchronous rebuild overloads retain their admitted barrier/restart policy.
 
 ## Native integration
 

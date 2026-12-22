@@ -88,4 +88,7 @@ compile/link 命令、新生产 wheel 和 sdist-derived 安装消费者及完整
 在构造前拒绝其他 owner 或已被替换的代次。失败/回滚不使当前期望失效，
 祖先重建使后代期望失效，未受影响的 scope 与 owner wrapper 移动不改变
 期望有效性，stop 使全部期望失效。此期望不是持久标识或访问租约；
+仅在 owner 稳定操作边界签发或验证期望；重建回调内不能签发，
+且验证返回 lifecycle_operation_in_progress（非 shutdown），stop 回调
+仍报告 shutdown。既有 identity/generation 查询保持其回调期语义。
 原有同步重建入口保持原有 barrier/restart policy。
