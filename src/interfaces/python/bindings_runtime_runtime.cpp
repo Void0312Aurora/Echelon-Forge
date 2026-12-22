@@ -50,6 +50,28 @@ void bind_runtime_runtime(nb::module_ &m) {
             return a == b;
         });
 
+    nb::class_<rtc::RuntimeEpisodeRef>(m, "RuntimeEpisodeRef")
+        .def_prop_ro("world", [](const rtc::RuntimeEpisodeRef &ref) { return ref.world; })
+        .def_prop_ro("episode_id", [](const rtc::RuntimeEpisodeRef &ref) { return ref.episode_id; })
+        .def_ro("episode_generation", &rtc::RuntimeEpisodeRef::episode_generation)
+        .def("well_formed", &rtc::RuntimeEpisodeRef::well_formed)
+        .def("__eq__", [](const rtc::RuntimeEpisodeRef &a, const rtc::RuntimeEpisodeRef &b) {
+            return a == b;
+        });
+    nb::class_<rtc::RuntimeRequestRef>(m, "RuntimeRequestRef")
+        .def_prop_ro("episode", [](const rtc::RuntimeRequestRef &ref) { return ref.episode; })
+        .def_ro("request_sequence", &rtc::RuntimeRequestRef::request_sequence)
+        .def("well_formed", &rtc::RuntimeRequestRef::well_formed)
+        .def("__eq__", [](const rtc::RuntimeRequestRef &a, const rtc::RuntimeRequestRef &b) {
+            return a == b;
+        });
+    nb::class_<rtc::RuntimeResultRef>(m, "RuntimeResultRef")
+        .def_prop_ro("request", [](const rtc::RuntimeResultRef &ref) { return ref.request; })
+        .def("well_formed", &rtc::RuntimeResultRef::well_formed)
+        .def("__eq__", [](const rtc::RuntimeResultRef &a, const rtc::RuntimeResultRef &b) {
+            return a == b;
+        });
+
     nb::class_<RuntimeNativeSnapshotFacts>(m, "RuntimeNativeSnapshotFacts")
         .def(nb::init<>())
         .def_rw("step", &RuntimeNativeSnapshotFacts::step)

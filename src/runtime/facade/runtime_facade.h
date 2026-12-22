@@ -71,6 +71,22 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     [[nodiscard]] bool runtime_entity_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const;
 
+    // Selected ordinary-room episode, on one actual single-world facade.
+    // Selection does not advance or grant access to the world. Existing step_batch
+    // admits/completes the tracked request; only its latest exact publication is current.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef
+    runtime_episode_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout);
+    [[nodiscard]] bool runtime_episode_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &expected) const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeRequestRef
+    runtime_request_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] bool runtime_request_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected) const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeResultRef
+    runtime_result_ref(const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] bool runtime_result_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeResultRef &expected) const;
+
     [[nodiscard]] RuntimeNativeSnapshotFacts
     native_snapshot_facts(std::size_t world_index = 0) const;
     // As with the existing native branch API, serialize owner operations.
