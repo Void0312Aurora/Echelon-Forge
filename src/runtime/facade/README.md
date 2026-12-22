@@ -82,8 +82,9 @@ to the live kernel incarnation; it never retains the kernel.
   incarnation remain current.
 - The exact native capture and compare-to-clone operation share the kernel's
   existing recursive composition lifecycle lock. Facade/branch calls must
-  still be externally serialized; this is **not** a general thread-safe
-  facade or transaction API. The old immediate fork/checkpoint remains
+  still be externally serialized and must not re-enter an active operation
+  from a callback; this is **not** a general thread-safe facade or transaction
+  API. The old immediate fork/checkpoint remains
   compatible and uses the same serialized native transfer boundary.
 - Capture uses the same codecs as the maintained clone, so unsupported
   dependencies (in particular MechanismReferenceV1 world transfer, including
