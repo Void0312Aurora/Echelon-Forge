@@ -67,8 +67,13 @@ distributed/atomic multi-owner transaction is asserted. Operations are
 synchronous non-reentrant calls over the selected concrete owner. Failure does
 not authorize later callbacks or arbitrary owner state disposal. In-process
 expectation checks are state invariants, not security, permissions, or code
-authentication. The World reference shapes are detached value identifiers; their
-actual issuer and native state expectation provide the currentness check.
+authentication. Low-level record/model lifecycle callbacks are trusted within
+the existing owner: they change and retire record-local revision only, and
+cannot manufacture the binding or roster's completed reset epoch. Every record
+write and transfer must independently resolve an actual already-current
+admitted member as well as the record revision. The World reference shapes are
+detached value identifiers; their actual issuer and native state expectation
+provide the currentness check.
 
 This concrete contract transports **actual dynamic record data** plus the already
 supported Native World state, not copied static specifications, old scheduler
