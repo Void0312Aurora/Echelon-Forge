@@ -109,6 +109,39 @@ callback 前拒绝。binding 不允许复制或序列化以转移状态；替换
 owner 部分操作恢复，也不会收回已返回给独立持有者的输出。既有评估 cadence、hold 有效性、
 endpoint 权威及非 binding model 的 close／失败语义均保持不变。
 
+### 已接纳调度器的生命周期及持久状态边界
+
+对于构造时采用 `PolicyRuntimeBinding` 的调度器，成员查询所依据的同一 owner
+已完成 reset token 同时约束调度器的输出 cache。reset 在调用 model 前使原 assignment
+失效并进入 ready（非 running）；reset 失败不能重新确认旧 assignment。直接 reset
+binding（成功或失败）后，调度器的下一次同步 status 查询或操作观察到旧 token 已失效，
+清除 held output，只有重新通过当前调度器完成 reset 后才允许 step，即使原 held poll
+不需要进入 model 也不例外。兼容的 public status 写入 running 仍被接受但不产生作用；
+对于已接纳 assignment，只有调度器成功 reset 才能建立 running。binding close 终态优先。
+
+step 在入口捕获自身已完成的 token，在调用 owner 前和发布输出前核对。同步请求参数处理
+或 owner callback 改变 token 后，旧 step 不会向不同 assignment 发布，即使此时新的
+调度器 reset 已完成。原 callback 异常（若有）仍传播。这不提供通用 callback 重入、
+并发同步、model 副作用回滚或撤回已返回给独立持有者的值。单独使用 binding 的契约
+仍不要求使用前 reset，既有非 binding 调度器的行为不变。
+
+现有 owner 中的状态按下述边界区分：
+
+| 状态 | Owner 与处置 |
+| --- | --- |
+| Roster spec 与 Policy descriptor | 静态声明。`DecisionRuntimeRoster.snapshot()` 返回不可变成员规格数据，不是运行时快照或 admission receipt。 |
+| 选定 checkpoint resource 与 admission | 资源 content identity 与 owner-issued binding admission 支持已接纳构造；重新加载资源不等同于恢复 live model。 |
+| Episode seed、reset index 和 report identity | 调度器来源／记账信息，不是可转移的 owner-issued runtime identity。 |
+| Clock/cadence 字段、decision index 与 held output | 会影响后续行为的调度器私有状态；reset 重置这些字段。held cache 为临时状态，失效时清除而非恢复或转移。 |
+| Model 私有不透明状态 | 仍由 Policy owner 负责。不论 stateful 声明如何，均不隐含有 model state codec 或 snapshot/restore/fork 契约。 |
+
+现有已接纳调度器及包含它的 roster 显式拒绝 shallow copy、deep copy 或序列化形式的
+状态转移。不能因复制调度器而在新 envelope 中复制 live reset 证据或隐式共享 model。
+静态 spec 数据仍可复制／序列化，既有非 binding 调度器不变。构造另一已接纳 binding/agent
+并 reset 是受支持的新生命周期，而非转移源 model、held output、调度状态、资源所有权或
+有效性引用。实际跨 owner 状态转移仍需独立确认适用的 World/Policy/Asset owner 闭合，
+本契约并不提供该能力。
+
 ### 当前 roster 成员身份与有效性（A1-05 / P4 限定 owner）
 
 `DecisionRuntimeRoster.agent(id)` 保留既有字符串查询；

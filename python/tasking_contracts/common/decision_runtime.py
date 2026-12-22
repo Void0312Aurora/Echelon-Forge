@@ -171,6 +171,13 @@ class DecisionRuntimeAgent:
             raise AttributeError("policy.runtime_assignment_replacement_unsupported")
         self._model = value
 
+    def __reduce_ex__(self, protocol: int) -> Any:
+        if self._has_admitted_binding:
+            # A copied scheduling envelope could duplicate live reset
+            # evidence and cached outputs without a new owner reset.
+            raise TypeError("decision_runtime.assignment_state_transfer_unsupported")
+        return super().__reduce_ex__(protocol)
+
     @property
     def replay_identity(self) -> str:
         seed = "none" if self.episode_seed is None else str(self.episode_seed)
@@ -178,16 +185,24 @@ class DecisionRuntimeAgent:
 
     @property
     def status(self) -> str:
-        # Public status is live for this binding, rather than a stale report
-        # of the scheduler's last operation. There is no observer subscription.
-        self._sync_closed_binding()
+        # Public status reflects the binding's actual lifecycle at this
+        # synchronous query. There is no observer subscription.
+        self._sync_binding_lifecycle()
         return self._status
 
     @status.setter
     def status(self, value: str) -> None:
+        if self._has_admitted_binding and value == DECISION_RUNTIME_STATUS_RUNNING:
+            # Compatibility assignment is not an owner reset. In particular,
+            # it cannot revive a terminated or invalidated live assignment.
+            self._sync_binding_lifecycle()
+            return
         self._status = value
         if value != DECISION_RUNTIME_STATUS_RUNNING:
             self._member_reset_epoch = None
+            if self._has_admitted_binding:
+                self._last_action = None
+                self._has_action = False
 
     def _mark_binding_closed(self) -> None:
         """Invalidate only the scheduler cache of a terminal Policy binding."""
@@ -206,21 +221,55 @@ class DecisionRuntimeAgent:
             return True
         return False
 
+    def _sync_binding_lifecycle(self) -> bool:
+        if self._sync_closed_binding():
+            return True
+        if (
+            self._has_admitted_binding
+            and self._status == DECISION_RUNTIME_STATUS_RUNNING
+            and (
+                self._member_reset_active
+                or self._member_reset_epoch is None
+                or self.model._current_reset_epoch() is not self._member_reset_epoch
+            )
+        ):
+            # An out-of-band binding reset (even a failed one) has retired
+            # this scheduler's assignment. The old output is not persistent
+            # state; discard it and require a completed scheduler reset.
+            self.status = DECISION_RUNTIME_STATUS_READY
+        return False
+
+    def _require_step_assignment(self, epoch: object | None) -> None:
+        if not self._has_admitted_binding:
+            return
+        status = self.status
+        if status == DECISION_RUNTIME_STATUS_CLOSED:
+            raise RuntimeError(f"decision runtime agent is not running: {status}")
+        if status != DECISION_RUNTIME_STATUS_RUNNING or self._member_reset_epoch is not epoch:
+            raise RuntimeError("policy.runtime_assignment_changed")
+
     def reset(self, *, context: Any = None, episode_seed: int | None = None) -> None:
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
             raise RuntimeError("decision runtime agent is closed and cannot be reset")
         if not self._has_admitted_binding:
             self._reset_impl(context=context, episode_seed=episode_seed)
+            self.status = DECISION_RUNTIME_STATUS_RUNNING
             return
         if self._member_reset_active:
             raise RuntimeError("policy.runtime_assignment_reset_in_progress")
         # No reference may be issued while a supported reset is staging.
         # In particular, a failed reset never re-certifies its earlier epoch.
         self._member_reset_active = True
-        self._member_reset_epoch = None
+        self.status = DECISION_RUNTIME_STATUS_READY
         try:
             self._reset_impl(context=context, episode_seed=episode_seed)
-            self._member_reset_epoch = self.model._current_reset_epoch()
+            epoch = self.model._current_reset_epoch()
+            if epoch is None or self._status != DECISION_RUNTIME_STATUS_READY:
+                raise RuntimeError("policy.runtime_assignment_changed")
+            self._member_reset_epoch = epoch
+            # Only a completed reset of this scheduler and its actual binding
+            # can publish RUNNING for an admitted assignment.
+            self._status = DECISION_RUNTIME_STATUS_RUNNING
         finally:
             self._member_reset_active = False
 
@@ -253,7 +302,6 @@ class DecisionRuntimeAgent:
             binding_closed = self._sync_closed_binding()
         if binding_closed:
             raise RuntimeError("decision runtime agent is closed and cannot be reset")
-        self.status = DECISION_RUNTIME_STATUS_RUNNING
 
     def step(
         self,
@@ -264,11 +312,16 @@ class DecisionRuntimeAgent:
         context: Any = None,
         force_decide: bool = False,
     ) -> DecisionRuntimeStep:
-        if self.status == DECISION_RUNTIME_STATUS_READY:
+        status = self.status
+        if status == DECISION_RUNTIME_STATUS_READY:
             raise RuntimeError("decision runtime agent must be reset before stepping")
-        if self.status != DECISION_RUNTIME_STATUS_RUNNING:
-            raise RuntimeError(f"decision runtime agent is not running: {self.status}")
+        if status != DECISION_RUNTIME_STATUS_RUNNING:
+            raise RuntimeError(f"decision runtime agent is not running: {status}")
+        step_epoch = self._member_reset_epoch
         now = _finite_nonnegative(clock_s, name="clock_s")
+        # Caller conversions may synchronously invoke owner callbacks. Do
+        # not write clocks into a replacement scheduler assignment.
+        self._require_step_assignment(step_epoch)
         if self._last_clock_s is not None and now < self._last_clock_s:
             raise ValueError(
                 f"decision runtime clock moved backwards for {self.spec.agent_id!r}: "
@@ -277,12 +330,14 @@ class DecisionRuntimeAgent:
         dt = 0.0 if self._last_clock_s is None else now - self._last_clock_s
         self._last_clock_s = now
         observation_key = str(observation_version)
+        self._require_step_assignment(step_epoch)
 
         due = (
             bool(force_decide)
             or not self._has_action
             or now >= self._next_decision_s
         )
+        self._require_step_assignment(step_epoch)
         if due:
             decision_dt = (
                 0.0
@@ -306,6 +361,7 @@ class DecisionRuntimeAgent:
                     "replay_identity": self.replay_identity,
                 }
             )
+            self._require_step_assignment(step_epoch)
             try:
                 action = self.model.decide(
                     observation=observation,
@@ -313,9 +369,10 @@ class DecisionRuntimeAgent:
                     dt=decision_dt,
                 )
             finally:
-                binding_closed = self._sync_closed_binding()
+                binding_closed = self._sync_binding_lifecycle()
             if binding_closed:
                 raise RuntimeError(f"decision runtime agent is not running: {self.status}")
+            self._require_step_assignment(step_epoch)
             self._last_action = action
             self._last_decision_clock_s = now
             self._has_action = True
@@ -332,6 +389,7 @@ class DecisionRuntimeAgent:
         # binding after the entry guard. This is not a concurrency guarantee.
         if self._sync_closed_binding():
             raise RuntimeError(f"decision runtime agent is not running: {self.status}")
+        self._require_step_assignment(step_epoch)
 
         report = DecisionRuntimeReport(
             agent_id=self.spec.agent_id,
@@ -529,7 +587,13 @@ class DecisionRuntimeRoster:
         for agent_id in sorted(self._agents):
             self._agents[agent_id].close()
 
+    def __reduce_ex__(self, protocol: int) -> Any:
+        if any(agent._has_admitted_binding for agent in self._agents.values()):
+            raise TypeError("decision_runtime.assignment_state_transfer_unsupported")
+        return super().__reduce_ex__(protocol)
+
     def snapshot(self) -> tuple[DecisionRuntimeAgentSpec, ...]:
+        """Return static roster specifications, not live scheduler/model state."""
         return tuple(self._agents[agent_id].spec for agent_id in sorted(self._agents))
 
 

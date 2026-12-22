@@ -193,6 +193,52 @@ to independent holders. The existing evaluation cadence, hold validity
 and endpoint authority remain unchanged, and non-binding models retain
 their original close/failure semantics.
 
+### Admitted scheduler lifecycle and persistent-state boundary
+
+For a scheduler originally constructed with a `PolicyRuntimeBinding`, the
+same completed owner reset epoch used by the live member lookup also fences
+the scheduler's own output cache. Reset retires its previous assignment and
+makes the scheduler ready (not running) before calling the model. A failed
+reset cannot certify the prior assignment. After an independent binding reset
+(successful or failed), the next synchronous scheduler status or operation
+observes the retired epoch, discards the held output and requires another
+completed reset through that scheduler before stepping. This applies even to
+a held poll which would not otherwise call the model. The public status
+assignment to running remains accepted as a compatibility no-op; only a
+successful scheduler reset can establish running for this admitted assignment.
+Terminal binding close still takes precedence.
+
+A step captures its own completed epoch at entry and checks it before owner
+invocation and before output publication. If synchronous request conversions
+or an owner callback change that epoch, the old step cannot publish into a
+different assignment, even if a new scheduler reset has completed. The
+original callback failure, if any, remains observable. This does not support
+general callback reentrancy, concurrent synchronization, rollback of model
+side effects or recall of values previously returned. The standalone binding
+does not acquire a reset-before-use requirement, and legacy non-binding
+schedulers retain their behavior.
+
+The existing owner classes distinguish state as follows:
+
+| State | Owner and disposition |
+| --- | --- |
+| Roster specification and Policy descriptor | Static declarations. `DecisionRuntimeRoster.snapshot()` returns the immutable member specification data, not a snapshot of live runtime or an admission receipt. |
+| Selected checkpoint resource and admission | Resource content identity and owner-issued binding admission support admitted construction; reloading the resource is not restoration of a live model. |
+| Episode seed, reset index and report identity | Scheduler provenance/accounting, not a transferable owner-issued runtime identity. |
+| Clock/cadence fields, decision index and held output | Private scheduler state affecting future behavior; reset reinitializes these fields. The held cache is transient; invalidation discards it, never restores or transfers it. |
+| Opaque model-private state | Remains the Policy owner's responsibility. Whether declared stateful or not, no model state codec or snapshot/restore/fork contract is implied. |
+
+The existing live admitted scheduler and a roster containing one explicitly
+reject shallow copy, deep copy and serialization as state transfer. Copying
+an admitted scheduling envelope must not duplicate live reset evidence or
+share a model implicitly under a new envelope. Static specification data
+remain copyable/serializable; the legacy non-binding runtime is unchanged.
+Constructing another admitted binding/agent and resetting it is the supported
+fresh lifecycle path, not transfer of the source's model, held outputs,
+scheduler state, resource ownership, or validity references. Any actual
+cross-owner state transfer requires independently approved closure of the
+applicable World/Policy/Asset owners; this contract does not supply it.
+
 ### Current roster member identity and validity (A1-05 / P4 bounded owner)
 
 A roster's existing `agent(id)` remains the legacy member lookup. The

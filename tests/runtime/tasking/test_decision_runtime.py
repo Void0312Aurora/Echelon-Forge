@@ -10,6 +10,8 @@ from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_ACTION_DECIDED,
     DECISION_RUNTIME_ACTION_HELD,
     DECISION_RUNTIME_STATUS_CLOSED,
+    DECISION_RUNTIME_STATUS_READY,
+    DECISION_RUNTIME_STATUS_TERMINATED,
     DECISION_RUNTIME_STATUS_RUNNING,
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
@@ -263,7 +265,7 @@ class _InertRecordModel:
         self.on_close()
 
 
-def _record_runtime(*, bound=True):
+def _record_runtime(*, bound=True, stateful=False):
     model = _InertRecordModel()
     spec = DecisionRuntimeAgentSpec(
         "record-agent", "ordinary-record", "laboratory", "record-reader",
@@ -274,6 +276,7 @@ def _record_runtime(*, bound=True):
     policy = PolicyDescriptor(
         "ordinary-record", "1", ObservationContract("record-view", 1, 0),
         ActionContract("record-interface", 1, 0, 1, "record-read"),
+        stateful=stateful,
     )
     owner = AgentBinding(
         "record-reader", frozenset({"agent_observation"}),
@@ -732,3 +735,253 @@ def test_member_reference_malformed_expectation_rejects_before_owner_lookup():
     malformed = DecisionRuntimeMemberRef(agent.spec.agent_id, 1, None, None, object())
     with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_reference_kind"):
         roster.agent(malformed)
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_bound_scheduler_retires_cache_when_owner_reset_independently(failure):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+    roster = DecisionRuntimeRoster([agent])
+    expected = roster.capture_member(agent.spec.agent_id)
+
+    def owner_reset_callback():
+        # The old scheduler cache is invalid during reset itself, not only
+        # after a successful owner callback has published the next epoch.
+        assert agent.status == DECISION_RUNTIME_STATUS_READY
+        with pytest.raises(RuntimeError, match="must be reset"):
+            agent.step(observation={}, clock_s=2)
+        assert agent._last_action is None and not agent._has_action
+        if failure:
+            raise RuntimeError("record owner reset failure")
+
+    model.on_reset = owner_reset_callback
+    if failure:
+        with pytest.raises(RuntimeError, match="record owner reset failure"):
+            binding.reset(context={})
+    else:
+        binding.reset(context={})
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    for force in (False, True):
+        with pytest.raises(RuntimeError, match="must be reset"):
+            agent.step(observation={}, clock_s=2, force_decide=force)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.agent(expected)
+    assert model.events == ["reset", "read", "reset"]
+    model.on_reset = lambda: None
+    agent.reset()
+    assert roster.agent(roster.capture_member(agent.spec.agent_id)) is agent
+    restarted = agent.step(observation={}, clock_s=0)
+    assert restarted.report.decision_index == 1
+    assert restarted.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
+    assert model.events == ["reset", "read", "reset", "reset", "read"]
+
+
+def test_bound_scheduler_failed_reset_cannot_publish_or_revive_by_status_assignment():
+    agent, model, _ = _record_runtime()
+    _prime_record_cache(agent)
+
+    def failing_callback():
+        assert agent.status == DECISION_RUNTIME_STATUS_READY
+        agent.status = DECISION_RUNTIME_STATUS_RUNNING
+        with pytest.raises(RuntimeError, match="must be reset"):
+            agent.step(observation={}, clock_s=2, force_decide=True)
+        raise RuntimeError("record scheduler reset failure")
+
+    model.on_reset = failing_callback
+    with pytest.raises(RuntimeError, match="record scheduler reset failure"):
+        agent.reset()
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    agent.status = DECISION_RUNTIME_STATUS_RUNNING
+    with pytest.raises(RuntimeError, match="must be reset"):
+        agent.step(observation={}, clock_s=2)
+    assert agent._last_action is None and not agent._has_action
+    assert model.events == ["reset", "read", "reset"]
+
+    model.on_reset = lambda: None
+    agent.reset()
+    agent.terminate()
+    agent.status = DECISION_RUNTIME_STATUS_RUNNING
+    assert agent.status == DECISION_RUNTIME_STATUS_TERMINATED
+    with pytest.raises(RuntimeError, match="not running: terminated"):
+        agent.step(observation={}, clock_s=0)
+    agent.reset()
+    assert agent.step(observation={}, clock_s=0).report.decision_index == 1
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("failure", [False, True])
+def test_bound_scheduler_rejects_reset_during_request_preprocessing(force, failure):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+    problem = RuntimeError("record request preprocessing failure")
+
+    class ResettingVersion:
+        def __str__(self):
+            binding.reset(context={})
+            if failure:
+                raise problem
+            return "record-v2"
+
+    diagnostic = "record request preprocessing failure" if failure else "assignment_changed"
+    with pytest.raises(RuntimeError, match=diagnostic) as caught:
+        agent.step(observation={}, clock_s=2, force_decide=force,
+                   observation_version=ResettingVersion())
+    if failure:
+        assert caught.value is problem
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    assert agent._last_action is None and not agent._has_action
+    assert model.events == ["reset", "read", "reset"]
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_bound_scheduler_rejects_owner_reset_during_decision(failure):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+    problem = RuntimeError("record request failure")
+
+    def resetting_read():
+        binding.reset(context={})
+        if failure:
+            raise problem
+
+    model.on_read = resetting_read
+    diagnostic = "record request failure" if failure else "assignment_changed"
+    with pytest.raises(RuntimeError, match=diagnostic) as caught:
+        agent.step(observation={}, clock_s=2, force_decide=True)
+    if failure:
+        assert caught.value is problem
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    assert agent._last_action is None and not agent._has_action
+    assert model.events == ["reset", "read", "read", "reset"]
+
+
+def test_bound_scheduler_rejects_old_step_after_synchronous_scheduler_reset():
+    agent, model, _ = _record_runtime()
+    _prime_record_cache(agent)
+    roster = DecisionRuntimeRoster([agent])
+    prior = roster.capture_member(agent.spec.agent_id)
+
+    def resetting_read():
+        agent.reset(episode_seed=17)
+
+    model.on_read = resetting_read
+    with pytest.raises(RuntimeError, match="assignment_changed"):
+        agent.step(observation={}, clock_s=2, force_decide=True)
+    # The completed inner reset is a new owner lifecycle: the discarded old
+    # step must not republish old output or contaminate the new schedule.
+    assert roster.agent(roster.capture_member(agent.spec.agent_id)) is agent
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+        roster.agent(prior)
+    model.on_read = lambda: None
+    restarted = agent.step(observation={}, clock_s=0)
+    assert restarted.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
+    assert restarted.report.decision_index == 1
+    assert restarted.report.dt_s == 0
+
+
+@pytest.mark.parametrize("stateful", [False, True])
+def test_bound_runtime_state_cannot_be_copied_while_static_spec_remains_data(stateful):
+    import copy
+    import pickle
+
+    agent, model, _ = _record_runtime(stateful=stateful)
+    _prime_record_cache(agent)
+    roster = DecisionRuntimeRoster([agent])
+    prior = roster.capture_member(agent.spec.agent_id)
+    # These are live scheduler/roster containers with opaque model state and
+    # ephemeral scheduler caches, not an admitted owner state-transfer format.
+    for value in (agent, roster):
+        for transfer in (copy.copy, copy.deepcopy, pickle.dumps):
+            with pytest.raises(TypeError, match="state_transfer_unsupported"):
+                transfer(value)
+    specs = roster.snapshot()
+    assert pickle.loads(pickle.dumps(specs)) == specs
+    assert copy.deepcopy(specs) == specs
+    assert roster.agent(prior) is agent
+    assert model.events == ["reset", "read"]
+    legacy, _, _ = _record_runtime(bound=False)
+    legacy_roster = DecisionRuntimeRoster([legacy])
+    assert copy.copy(legacy).model is legacy.model
+    assert copy.copy(legacy_roster).agent(legacy.spec.agent_id) is legacy
+
+
+
+@pytest.mark.parametrize("failure", [False, True])
+@pytest.mark.parametrize("force", [False, True])
+def test_bound_scheduler_first_step_observes_external_reset_without_status_poll(failure, force):
+    agent, model, binding = _record_runtime()
+    _prime_record_cache(agent)
+
+    def fail_if_requested():
+        if failure:
+            raise RuntimeError("record owner reset failure")
+
+    model.on_reset = fail_if_requested
+    if failure:
+        with pytest.raises(RuntimeError, match="record owner reset failure"):
+            binding.reset(context={})
+    else:
+        binding.reset(context={})
+    # Nothing queried the scheduler during or after the reset. A held poll
+    # and a new decision entry must both observe the binding's actual epoch.
+    with pytest.raises(RuntimeError, match="must be reset"):
+        agent.step(observation={}, clock_s=2, force_decide=force)
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    assert agent._last_action is None and not agent._has_action
+    assert model.events == ["reset", "read", "reset"]
+
+
+@pytest.mark.parametrize("field", ["clock_s", "force_decide", "context"])
+def test_bound_scheduler_keeps_completed_new_reset_separate_from_old_request(field):
+    from collections.abc import Mapping
+
+    agent, model, _ = _record_runtime()
+    _prime_record_cache(agent)
+
+    class ResettingClock:
+        def __float__(self):
+            agent.reset(episode_seed=17)
+            return 2.0
+
+    class ResettingForce:
+        def __bool__(self):
+            agent.reset(episode_seed=17)
+            return True
+
+    class ResettingContext(Mapping):
+        def __iter__(self):
+            agent.reset(episode_seed=17)
+            return iter(())
+
+        def __getitem__(self, key):
+            raise KeyError(key)
+
+        def __len__(self):
+            return 0
+
+    values = {"clock_s": ResettingClock(), "force_decide": ResettingForce(),
+              "context": ResettingContext()}
+    kwargs = {"clock_s": 2, "force_decide": True, field: values[field]}
+    with pytest.raises(RuntimeError, match="assignment_changed"):
+        agent.step(observation={}, **kwargs)
+    # Entry conversion did not write the old clock/counter to a fresh epoch
+    # or call the model for the discarded request.
+    assert model.events == ["reset", "read", "reset"]
+    restarted = agent.step(observation={}, clock_s=0)
+    assert restarted.report.decision_index == 1
+    assert restarted.report.dt_s == 0
+    assert restarted.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
+
+
+def test_bound_scheduler_requires_actual_reset_but_standalone_binding_still_does_not():
+    agent, model, binding = _record_runtime()
+    agent.status = DECISION_RUNTIME_STATUS_RUNNING
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    with pytest.raises(RuntimeError, match="must be reset"):
+        agent.step(observation={}, clock_s=0)
+    # The admitted binding's existing owner contract has never required
+    # reset-before-use. The freshness fence is on the scheduler only.
+    assert binding.decide(observation={}, context={}, dt=0) == (0,)
+    assert model.events == ["read"]
+    agent.reset()
+    assert agent.step(observation={}, clock_s=0).report.decision_index == 1
