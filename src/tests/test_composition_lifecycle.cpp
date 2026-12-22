@@ -1112,13 +1112,6 @@ TEST_SUITE("composition_lifecycle") {
         bool retirement_seen = false;
         std::string commit_error;
         std::string retirement_error;
-        bundle.factory("provider.world")->set_commit_callback([&] {
-            if (!owner) return; // initially realizing
-            commit_seen = true;
-            CHECK_FALSE(owner->capture_scope(Scope::world));
-            const auto status = owner->validate_scope(*expected);
-            commit_error = status.ok() ? "unexpected_success" : status.error().code;
-        });
         bundle.factory("provider.world")->set_dispose_callback([&] {
             if (!owner || retirement_seen) return;
             retirement_seen = true;
@@ -1130,6 +1123,12 @@ TEST_SUITE("composition_lifecycle") {
         owner = &runtime;
         expected = runtime.capture_scope(Scope::world);
         REQUIRE(expected);
+        bundle.factory("provider.world")->set_commit_callback([&] {
+            commit_seen = true;
+            CHECK_FALSE(owner->capture_scope(Scope::world));
+            const auto status = owner->validate_scope(*expected);
+            commit_error = status.ok() ? "unexpected_success" : status.error().code;
+        });
         REQUIRE(runtime.rebuild_scope(*expected, "world_rebuild").ok());
         CHECK(commit_seen);
         CHECK(retirement_seen);
