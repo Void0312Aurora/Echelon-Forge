@@ -76,9 +76,29 @@ receipt 与参数；artifact factory 将私有 `_CheckpointModelSource` 构造�
 各一次；可信 owner callback 后不再重复相同输入的 gate，也不重新协商 catalogue。
 source 对象仅承载构造数据，不转发 reset/decide/close。
 
+`from_checkpoint_resource()` 复用同一构造函数和 loader。owner 必须独立提供选定的 descriptor
+pin 以及完整的 `AgentBinding`；resource 值不能自行选择期望值，也不能恢复 admission receipt。
+receipt／角色／权限及绑定参数校验通过后，已有静态 verifier 从原始 descriptor 字节重新导出
+精确 checkpoint descriptor 和 declaration，并依据已接纳的 checkpoint 检查 pin 和 artifact
+digest，任何不合法、不一致的 resource 值均在 checkpoint loader seam 调用之前拒绝。已接纳
+的 checkpoint 标识、owner、policy version、观测及动作兼容性保持权威；成功加载后，
+binding 持有只读的选定 pin。loader 仍执行原有 digest 和返回模型协议检查。原直接模型和原始
+字节入口保留，不新增隐式 loader 或第二套 admission engine。
+
 每次 `decide` 继续校验 observation 值与 provenance、动作维度/bounds/timing，再由配置的 owner
 authorizer 检查当前 mask、权限和 expiry，通过后才能投影。receipt 不缓存动态授权；held output
 的有效性继续由现有 action-hold/endpoint owner 管理。
+
+已有 binding 负责一个已接纳模型引用的生命周期；公开的 policy、admission、model、resource
+pin（若有）及 closed 状态只读。开放状态下 reset 仍由 owner 负责，允许重复执行；binding
+不新增使用前必须 reset 的约束，不承诺回滚 owner 内部失败。close 为终态且最多调用 owner
+一次；即使 owner close 抛出异常也向上传播异常并保持终态，不隐式重试可能部分释放的
+resource。重复 close 无操作；关闭状态下 reset、decide 和 role/scope 校验在任何 owner
+callback 前拒绝。binding 不允许复制或序列化以转移状态；替换 owner model 需要构造带有
+有效 admission 的新 binding；descriptor 或 owner binding 变更时必须重新接纳。
+恢复 resource 静态值不是状态转移。以上属于进程内一致性和生命周期契约，不构成隔离边界、
+独占租约、撤权服务、一般 callback 重入／并发同步机制或运行时 owner 替换／状态迁移协议。调度和 endpoint
+有效性仍由现有 owner 负责。
 
 ## 历史 v1 兼容桥（实现已退役；资格验证历史）（#295）
 

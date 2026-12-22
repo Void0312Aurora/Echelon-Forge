@@ -137,11 +137,44 @@ Validation has three distinct responsibilities:
    the external digest and returned model protocol once. There is no second
    unchanged-input gate after the trusted owner callback and no second
    catalogue negotiation. The source object never dispatches lifecycle calls.
+   `from_checkpoint_resource()` uses this same constructor and loader. Its
+   independently selected descriptor pin and complete `AgentBinding` are
+   required inputs from the owner; the resource itself cannot choose these
+   expectations or restore an admission receipt. After receipt/role/grant and
+   binding-parameter validation, the existing static verifier re-derives the
+   exact checkpoint descriptor and declaration from the raw descriptor bytes,
+   checks the pin and artifact digest against the admitted checkpoint, and
+   rejects a malformed or inconsistent resource value before invoking even
+   the checkpoint loader seam. The admitted checkpoint's identity, owner,
+   policy version, observation and action compatibility remain authoritative.
+   Successful loading retains the selected pin as read-only binding metadata.
+   The loader still performs its ordinary digest and returned-model protocol
+   checks, including when entered via the resource path. Legacy direct-model
+   and raw-byte entry points are preserved; there is no implicit loader or
+   second admission engine.
 3. Every `decide` checks observation values/provenance and produced action
    dimension/bounds/timing, then invokes the configured owner action authorizer
    for current mask, authority and expiry before projection. A receipt never
    caches dynamic authorization. Held-output validity stays with the existing
    action-hold/endpoint owner.
+
+The existing binding owns the lifecycle of one admitted model reference.
+Its public policy, admission, model, resource pin (if any) and closed status
+are read-only. Reset remains owner-controlled and may repeat while open;
+the binding does not introduce a reset-before-use prerequisite or roll back
+owner-side failures. Close is terminal and delegates once, including when
+the owner callback raises: the exception propagates, but partly disposed
+resources are not implicitly retried. Subsequent closes are no-ops and
+closed bindings reject reset, decide, and role/scope validation before
+owner callbacks. A binding cannot be copied or serialized as a state
+transfer. Replacing the owner model requires constructing a new binding
+with valid admission; changed descriptors or owner bindings require fresh
+admission. Resource-value restoration is not state transfer. This is an in-process
+consistency/lifetime contract, not an isolation boundary, exclusive lease,
+revocation service, general callback-reentrancy or concurrent synchronization
+mechanism, or live owner
+replacement/state-migration protocol. The scheduling envelope and endpoint
+validity remain in their existing owners.
 
 ## Historical v1 compatibility bridge (retired implementation; qualification history) (#295)
 
