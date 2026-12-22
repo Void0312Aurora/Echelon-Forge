@@ -85,10 +85,28 @@ remain current; consumers must validate the W2 readout separately. No generic
 entity lookup, private provider access, state transfer, authorization, model
 execution or mutation is granted by a detached value or successful check.
 
-Operations follow the existing caller-serialized owner boundary, not a
-concurrent lease or shared transaction. These v1 shape values are never raw
-memory wire/storage encodings; the sole detached artifact projection remains
-the passive maintainer adapter.
+**P4 validity scope.** Only these actual-owner operations are admitted:
+in-process, caller-serialized issuance and currentness queries returning
+values, not general access through public refs. The facade checks the live
+backend, enclosing world generations and actual admitted source/retirement;
+the kernel world-generation and room-publication queries already acquire the
+composition operation lock internally. Consumers use the actual owner to
+validate the applicable publication at the operation boundary, including the
+existing synchronous source checks for the selected Agency consumer. An
+identity check is not a snapshot-freshness check. No naked ref, detached
+artifact, or successful comparison keeps the authority or storage alive,
+dereferences a world, or grants permission for a later operation.
+
+This is the P4 operation-scoped validity contract, not a public active lease,
+concurrent read guarantee or shared transaction. The existing native
+`WorldLease` / `ConstWorldLease` discipline still applies to raw world access;
+the owner must validate any required active lease before admitting retained
+or concurrent reference access to runtime truth. Public DTO-based access of
+that kind is not admitted here (with or without a detached proof). Returning
+a value under the current owner operation requires no caller-held world
+lease; the absent-lease case does not authorize raw access. These v1 values
+are never raw memory wire/storage encodings; the sole detached artifact
+projection remains the passive maintainer adapter.
 
 One actual selected ordinary-room episode is supported at the existing
 single-world facade step boundary. `runtime_episode_ref(readout)` selects
@@ -101,27 +119,39 @@ is refused (even after shrinking back); reset/recreation permits a new
 selection. This is a selected native episode, not a parallel episode
 controller or the generic experiment/session adapter.
 
-Existing `step_batch()` alone admits the selected request with a non-reused
-positive episode-local sequence. A terminal result becomes live only after
+Existing `step_batch()` is the sole execution boundary. Before advance the
+owner retires the prior completion and, for a qualifying selected source,
+reserves a non-reused positive episode-local **internal attempt sequence**.
+The sequence is not the publication index; a reserved sequence does not issue
+a public request and need not yield a completion. The request and its one
+authoritative terminal-result identity are admitted together only after
 successful native advance and an actual new publication of the same selected
 room (exact next publication index, same owner/serial, W2 currentness).
-The sequence is not the publication index. `runtime_request_ref(readout)` and
-`runtime_result_ref(readout)` return the latest completed request/result for
-that exact current publication, and reject initial, unselected, stale, foreign,
-or not-completed input. The synchronous operation does not expose pending
-requests, and a new attempt retires the prior receipt before advancing.
+The request's sequence is taken from that attempt, not reconstructed from
+the result publication.
+
+`runtime_request_ref(readout)` and `runtime_result_ref(readout)` return the
+latest completed request/result for that exact current publication, and
+reject initial, unselected, stale, foreign, or not-completed input.
 `runtime_episode_ref_is_current`, `runtime_request_ref_is_current` and
 `runtime_result_ref_is_current` consult the actual owner selection and current
 publication; failed-closed owners reject all. The existing native exception
-is authoritative for failed steps, which have no supported live publication
-or public successful-result receipt. Read-only Python value copies expose
-all nested identities. Legacy unselected step/readout behavior is unchanged.
+remains authoritative for failed steps. Failed or otherwise unqualified
+attempts have no publicly admitted request or result; unsuccessful provenance
+capture also must not turn a successful legacy step into a failure. Read-only
+Python value copies expose all nested identities. Legacy unselected
+step/readout behavior is unchanged.
 
-This narrow validity support does not certify arbitrary episodes, host-control
-commands, unsuccessful/async/streaming/historical results, general execution
-admission or reference-world transfer. Other live request/result owners
-remain to be selected and reviewed. A public shape alone does not prove
-currentness, authority, publication, transfer or a release ABI.
+The original one-terminal-identity obligation for every publicly admitted
+request is unchanged. This selected owner supports completed successful
+public receipts only; it does not admit pending requests or a general failed
+terminal-result owner. Any future owner admitting requests before completion
+must account for failed terminal ownership and currentness/retirement under
+that obligation, not reuse this successful-completion qualification. Arbitrary
+episodes, host-control commands, unsuccessful/async/streaming/historical
+results, general execution admission and reference-world transfer remain
+unsupported. A public shape alone does not prove currentness, authority,
+publication, transfer or a release ABI.
 
 ## Native snapshot expectations (#545 W1/W5)
 

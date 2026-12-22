@@ -19,10 +19,15 @@ reader with the existing Kernel JSON and hash owners. Its only new consumers
 are the standalone maintainer checker and focused qualification target.
 The dependency-free public DTO target additionally admits the actual native
 facade owner (both maintained static and shared backend build routes), which
-publishes and validates the supported host/incarnation/world/ordinary-room entity
-values; see [native owner identity](../facade/README.md#native-public-owner-identity-p4).
-Existing detached artifact projection remains separate and does not establish
-validity. Other production consumers and the install/SDK graph remain excluded.
+publishes and validates supported host/incarnation/world values, ordinary-room
+entity values, and one selected single-world ordinary-room episode with its
+latest successfully completed request/result; see
+[native owner identity](../facade/README.md#native-public-owner-identity-p4).
+P4 admits caller-serialized operation-scoped actual-owner checks only. A value
+or detached artifact does not confer access to runtime truth, currentness or
+an active lease. Actual owner admission for retained/concurrent access and
+other episode/request/result lifetimes remains separate; other production
+consumers and the install/SDK graph are not admitted by the DTO target.
 
 The contract surface is multi-domain/common-first. `world_batch_contracts.h`
 currently carries typed platform setup, terrain/wind/zones, maintained

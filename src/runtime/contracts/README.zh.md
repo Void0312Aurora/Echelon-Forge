@@ -2,7 +2,14 @@
 
 `src/runtime/contracts` 保存 runtime/facade 与 lower-level runtime owner 之间共享的仓库内部维护 DTO，以及明确标识的兼容 DTO。这里的类型可被 facade、engine、Python bindings 和测试引用，但不持有 world state、ECS registry 或系统调度逻辑。P3-A 仅将裸 `WorldEntityRef` 身份前身列为过渡类型，不改变本目录中无关 command、tasking、composition、policy 或 evidence contract 的生命周期。
 
-P3-A public identity 家族位于 `include/echelon_forge/runtime_contracts/`，由独立的 `ef_runtime_contracts` target 负责。其 `v1` value contract 区分稳定 host identity 与 published incarnation，并携带各层所属作用域的 generation。它们仍是 same-build/in-process 类型，native bytes 不是 wire/storage format；P3-B 须提供唯一的 canonical JSON projection。当前已准入实际原生 facade 所有者（既有 static 与 shared backend 构建路径），为 host/incarnation/world/ordinary-room entity 提供实际发布及当前性核验，详见 [native owner identity](../facade/README.zh.md#native-public-owner-identity-p4)。其他 production caller 及 install/SDK graph 未准入。
+P3-A public identity 家族位于 `include/echelon_forge/runtime_contracts/`，由独立的 `ef_runtime_contracts` target 负责。其 `v1` value contract 区分稳定 host identity 与 published incarnation，并携带各层所属作用域的 generation。它们仍是 same-build/in-process 类型，native bytes 不是 wire/storage format；P3-B 须提供唯一的 canonical JSON projection。当前已准入实际原生 facade 所有者（既有 static 与 shared backend 构建路径），为
+host/incarnation/world、ordinary-room entity、一个选定单 world 普通房间 episode
+及其最新成功完成的 request/result 提供实际发布与当前性核验，详见
+[native owner identity](../facade/README.zh.md#native-public-owner-identity-p4)。
+P4 仅准入 caller-serialized、operation-scoped 的 actual owner 核验。值或分离产物
+不赋予 runtime truth 访问权、当前性或 active lease。retained/concurrent access 及
+其它 episode/request/result 生命周期的实际 owner 准入仍需独立约定；其它 production
+caller 及 install/SDK graph 未由 DTO target 准入。
 
 当前 contract surface 是 multi-domain/common-first。`world_batch_contracts.h`
 承载 typed platform setup、terrain/wind/zones，以及带 shared、air、naval

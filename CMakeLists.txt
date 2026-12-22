@@ -376,11 +376,11 @@ set(EF_CORE_SOURCES
 )
 
 # --- Public Runtime Contracts Foundation ---
-# This target owns same-build, engine-independent value contracts for future
-# host publication. It does not claim a cross-release ABI or wire format, export
-# src/, link the engine/facade/composition graph, or activate a caller cutover.
-# Existing WorldEntityRef/facade surfaces remain transitional until the later
-# dark/shadow qualification and owner cutover.
+# This target owns same-build, engine-independent value contracts consumed
+# by the selected native host/facade owner. It does not claim a cross-release
+# ABI or wire format, export src/, or link the engine/facade/composition graph.
+# Existing WorldEntityRef/facade surfaces remain owner-local compatibility
+# paths; the scoped public owner admission is not a general caller cutover.
 set(EF_RUNTIME_CONTRACTS_SOURCES
     include/echelon_forge/runtime_contracts/runtime_identity.h
     include/echelon_forge/runtime_contracts/detail/runtime_identity_128_fields.inc
