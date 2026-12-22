@@ -8,13 +8,18 @@ admission, reference freshness, lease, permission, or supported ABI.
 from __future__ import annotations
 
 import json
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Mapping
 
 from python.composition.byte_facts import matches_raw_bytes, raw_sha256
+from python.composition.declarations import ContentPin
 from python.composition.identity import canonical_v2_bytes, reject_duplicate_json_pairs
+from python.composition.values import freeze_json_value, thaw_json_value
 
 
 SCHEMA_VERSION = "ef.runtime-identity-projection.v1"
+DIGEST_PROFILE = "raw-file-sha256.v1"
+MAX_ARTIFACT_BYTES = 4096
 _WORD = "uint64"
 _WORD_MAX = (1 << 64) - 1
 
@@ -100,13 +105,63 @@ def _require_kind(kind: str) -> None:
     raise RuntimeIdentityProjectionError("unsupported runtime identity kind")
 
 
-def project_runtime_identity(kind: str, value: Any) -> tuple[bytes, str]:
-  """Return the canonical artifact and SHA-256 of its exact, complete bytes.
+def _is_sha256(digest: Any) -> bool:
+  return (type(digest) is str and len(digest) == 64
+          and all(c in "0123456789abcdef" for c in digest))
+
+
+def require_runtime_identity_profile(schema_version: str, digest_profile: str) -> None:
+  """Admit the selected detached format only; no ABI or live validity inference."""
+  if (type(schema_version) is not str or schema_version != SCHEMA_VERSION
+      or type(digest_profile) is not str or digest_profile != DIGEST_PROFILE):
+    raise RuntimeIdentityProjectionError("unsupported runtime identity version or digest profile")
+
+
+@dataclass(frozen=True)
+class RuntimeIdentityArtifactSelection:
+  """Independent owner selection, never synthesized from artifact metadata."""
+
+  kind: str
+  schema_version: str
+  pin: ContentPin
+
+  def validate(self) -> None:
+    _require_kind(self.kind)
+    if not isinstance(self.pin, ContentPin):
+      raise RuntimeIdentityProjectionError("expected identity artifact content pin")
+    require_runtime_identity_profile(self.schema_version, self.pin.profile)
+    digest = self.pin.digest
+    if not _is_sha256(digest):
+      raise RuntimeIdentityProjectionError("expected a lowercase SHA-256 digest")
+
+
+@dataclass(frozen=True)
+class VerifiedRuntimeIdentityArtifact:
+  """Detached bytes and immutable decoded value, not a live owner receipt.
+
+  A consumer of caller-provided bytes must still perform its own selected-pin
+  check. Merely constructing this value is not admission.
+  """
+
+  selection: RuntimeIdentityArtifactSelection
+  data: bytes = field(repr=False)
+  value: Mapping[str, Any] = field(repr=False)
+
+  def value_copy(self) -> dict[str, Any]:
+    """Obtain the ordinary detached value without mutating the verified snapshot."""
+    return thaw_json_value(self.value)
+
+
+def project_runtime_identity(
+  kind: str, value: Any, *, schema_version: str = SCHEMA_VERSION, digest_profile: str = DIGEST_PROFILE,
+) -> tuple[bytes, str]:
+  """Return canonical artifact and SHA-256 of its exact, complete bytes.
 
   All scalar fields are represented as unsigned decimal text irrespective of
   their magnitude. Zero is retained as passive data, not deemed well formed.
   """
   _require_kind(kind)
+  require_runtime_identity_profile(schema_version, digest_profile)
   document = {
     "schema_version": SCHEMA_VERSION,
     "kind": kind,
@@ -116,15 +171,17 @@ def project_runtime_identity(kind: str, value: Any) -> tuple[bytes, str]:
   return payload, raw_sha256(payload)
 
 
-def read_runtime_identity(
-  payload: bytes, *, expected_kind: str, expected_sha256: str
-) -> dict[str, Any]:
-  """Decode only the exact selected version, kind, shape and canonical bytes."""
-  _require_kind(expected_kind)
+def read_verified_runtime_identity(
+  payload: bytes, *, selection: RuntimeIdentityArtifactSelection,
+) -> VerifiedRuntimeIdentityArtifact:
+  """Own the exact bytes and value verified against independently selected metadata."""
+  if not isinstance(selection, RuntimeIdentityArtifactSelection):
+    raise RuntimeIdentityProjectionError("expected identity artifact selection")
+  selection.validate()
   if (
     type(payload) is not bytes
-    or type(expected_sha256) is not str
-    or not matches_raw_bytes(payload, sha256=expected_sha256)
+    or len(payload) > MAX_ARTIFACT_BYTES
+    or not matches_raw_bytes(payload, sha256=selection.pin.digest)
   ):
     raise RuntimeIdentityProjectionError("identity artifact does not match expected bytes")
   try:
@@ -132,10 +189,25 @@ def read_runtime_identity(
   except (ValueError, RecursionError) as exc:
     raise RuntimeIdentityProjectionError("identity artifact is not valid UTF-8/JSON") from exc
   document = _object(document, {"schema_version", "kind", "value"}, "artifact")
-  if document["schema_version"] != SCHEMA_VERSION or document["kind"] != expected_kind:
+  if document["schema_version"] != selection.schema_version or document["kind"] != selection.kind:
     raise RuntimeIdentityProjectionError("identity artifact version or kind mismatch")
-  value = _convert(expected_kind, document["value"], reading=True, path="value")
-  expected_payload, _ = project_runtime_identity(expected_kind, value)
+  value = _convert(selection.kind, document["value"], reading=True, path="value")
+  expected_payload, _ = project_runtime_identity(
+    selection.kind, value, schema_version=selection.schema_version, digest_profile=selection.pin.profile,
+  )
   if payload != expected_payload:
     raise RuntimeIdentityProjectionError("identity artifact is not canonical")
-  return value
+  return VerifiedRuntimeIdentityArtifact(selection, payload, freeze_json_value(value))
+
+
+def read_runtime_identity(
+  payload: bytes, *, expected_kind: str, expected_sha256: str
+) -> dict[str, Any]:
+  """Compatibility reader for the default detached v1/raw-file profile."""
+  _require_kind(expected_kind)
+  if not _is_sha256(expected_sha256):
+    raise RuntimeIdentityProjectionError("identity artifact does not match expected bytes")
+  selection = RuntimeIdentityArtifactSelection(
+    expected_kind, SCHEMA_VERSION, ContentPin(DIGEST_PROFILE, expected_sha256),
+  )
+  return read_verified_runtime_identity(payload, selection=selection).value_copy()

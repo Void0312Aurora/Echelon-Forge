@@ -15,6 +15,9 @@
   [`python/simulation/composition/`](../../python/simulation/composition/) and
   [`python/runtime_contracts/`](../../python/runtime_contracts/); the CLI owns
   repository reads, output publication and exact freshness checks.
+- [`runtime_identity_artifacts.py`](runtime_identity_artifacts.py) — Selected detached
+  identity pair producer, checker and byte-identical staged republication.
+  See the [local identity handoff](../../python/runtime_contracts/README.md#selected-immutable-detached-handoff).
 - `generate_runtime_authority_vectors.py`, `generate_launch_decision_fixtures.py`
   — Independent test vector / fixture generation, not alternative production
   admission or a second Runtime artifact graph.

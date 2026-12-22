@@ -119,3 +119,16 @@ emits canonical ASCII bytes; the existing Python staged publisher can consume
 and independently validate that output. Kernel JSON construction remains
 private to the adapter; only neutral Kernel/DTO requirements are public.
 This does not change runtime identity meaning or the public DTO target.
+
+The existing detached maintainer reader now has an explicit
+`IdentityArtifactSelection` (kind, projection schema version and Kernel
+`ContentPin`) and `VerifiedIdentityArtifact` owning the exact selected bytes
+and passive value. `read_verified_runtime_identity_artifact` refuses other
+profiles/versions or inconsistent pin, shape or canonical bytes. The same
+standalone checker offers `read-pair`, sending the owned exact body to stdout
+without rereading or reserialization. A selected `project-source` overload
+checks version and source-pin profile before authoring. The existing Python
+maintenance publisher can consume the independently checked body unchanged;
+see [selected immutable detached handoff](../../../python/runtime_contracts/README.md#selected-immutable-detached-handoff).
+No facade/engine target cutover, new runtime identity owner, runtime validity
+or cross-release compatibility guarantee is included.

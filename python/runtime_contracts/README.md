@@ -140,3 +140,43 @@ The source or candidate projection cannot alias the output files. The normal
 This qualifies both directions for the local maintenance profile, not a
 native runtime publisher, external trust, cross-release ABI or an admission
 decision.
+
+#### Selected immutable detached handoff
+
+For local maintenance the selected format is `ef.runtime-identity-projection.v1`
+with `raw-file-sha256.v1`: SHA-256 of the complete canonical artifact bytes,
+not a hash of native memory, structured source JSON or decoded values. All
+eight identity shapes use the same format. The explicit selection comprises
+kind, artifact schema version and `ContentPin` (digest profile and digest).
+Unknown versions/profiles, wrong kinds or pins and noncanonical encodings are
+refused. The existing two-file pair is unchanged; the reader's independent
+selection is not taken from either file. Both reader implementations accept at
+most 4096 artifact bytes (all eight valid v1 shapes fit this bound).
+
+An actual native reader can transfer the exact verified body to the existing
+staged maintenance publisher without source authoring or value reserialization:
+
+```sh
+ef_runtime_identity_artifact_check read-pair identity-artifact runtime_identity_128 \
+  ef.runtime-identity-projection.v1 raw-file-sha256.v1 "$ARTIFACT_SHA256" > verified.json
+
+python -m tools.maintenance.runtime_identity_artifacts republish \
+  --artifact-dir identity-artifact --kind runtime_identity_128 \
+  --schema-version ef.runtime-identity-projection.v1 \
+  --digest-profile raw-file-sha256.v1 --sha256 "$ARTIFACT_SHA256" \
+  --verified-payload verified.json --out copied-artifact
+```
+
+The independent Python publisher verifies the selected pair and compares the
+native output byte for byte before publishing the exact bytes with the detached
+pin. `produce` and `check` also accept explicit `--schema-version` and
+`--digest-profile`; omitted flags select the same v1/raw profile for existing
+commands. `read_identity_artifact_files` returns the selection, immutable
+body and deeply frozen detached value (or a mutable copy on request).
+`publish_identity_artifact_bytes` verifies the caller-supplied selected pin and
+body independently before using the maintained staged publisher. It neither
+reopens a previously checked source path nor treats a caller's holder as
+admission. The maintainer publication path continues to require serialized
+writers. This local compatibility-qualified route establishes neither an
+approved public storage/ABI transition nor host-produced live identity,
+freshness or runtime authority.

@@ -46,6 +46,18 @@ TEST_CASE("passive identity artifact native projection agrees with all eight Pyt
                                                                 row.kind, row.digest);
         REQUIRE(decoded.ok());
         CHECK(decoded.value() == row.value);
+        const artifact::IdentityArtifactSelection selection{
+            std::string(row.kind), std::string(artifact::kSchemaVersion),
+            {std::string(artifact::kDigestProfile), std::string(row.digest)}};
+        std::string original = projected.value().canonical_bytes;
+        auto verified = artifact::read_verified_runtime_identity_artifact(original, selection);
+        REQUIRE(verified.ok());
+        original.clear();  // the returned bytes do not borrow caller storage
+        CHECK(verified.value().canonical_bytes() == projected.value().canonical_bytes);
+        CHECK(verified.value().value() == row.value);
+        CHECK(verified.value().selection().pin == selection.pin);
+        CHECK(verified.value().selection().schema_version == selection.schema_version);
+        CHECK(verified.value().selection().kind == selection.kind);
     }
 }
 
@@ -120,4 +132,36 @@ TEST_CASE("native source projection is independently pinned and strictly typed")
     CHECK_FALSE(artifact::project_runtime_identity_source(bom_source, kind, sha256_hex(bom_source)).ok());
     const std::string oversized(artifact::kMaxArtifactBytes + 1, ' ');
     CHECK_FALSE(artifact::project_runtime_identity_source(oversized, kind, sha256_hex(oversized)).ok());
+}
+
+
+TEST_CASE("explicit passive artifact selection refuses unsupported profile version pin and kind") {
+    using echelon_forge::kernel::sha256_hex;
+    const auto projected = artifact::project_runtime_identity_artifact(v1::RuntimeIdentity128{1, 2});
+    REQUIRE(projected.ok());
+    const artifact::IdentityArtifactSelection selected{
+        "runtime_identity_128", std::string(artifact::kSchemaVersion),
+        {std::string(artifact::kDigestProfile), projected.value().sha256}};
+    const auto &bytes = projected.value().canonical_bytes;
+    REQUIRE(artifact::read_verified_runtime_identity_artifact(bytes, selected).ok());
+    for (const auto &bad : std::array<artifact::IdentityArtifactSelection, 4>{{
+             {"runtime_identity_128", "ef.runtime-identity-projection.v2", selected.pin},
+             {"runtime_identity_128", selected.schema_version, {"other-profile", selected.pin.digest}},
+             {"runtime_identity_128", selected.schema_version, {selected.pin.profile, std::string(64, '0')}},
+             {"runtime_world_ref", selected.schema_version, selected.pin},
+         }}) {
+        CHECK_FALSE(artifact::read_verified_runtime_identity_artifact(bytes, bad).ok());
+    }
+    const auto source = std::string(R"({"high":1,"low":2})");
+    const echelon_forge::kernel::ContentPin source_pin{
+        std::string(artifact::kDigestProfile), sha256_hex(source)};
+    const auto from_source = artifact::project_runtime_identity_source(
+        source, selected.kind, selected.schema_version, source_pin);
+    REQUIRE(from_source.ok());
+    CHECK(from_source.value().canonical_bytes == bytes);
+    CHECK_FALSE(artifact::project_runtime_identity_source(
+                    source, selected.kind, "ef.runtime-identity-projection.v2", source_pin).ok());
+    CHECK_FALSE(artifact::project_runtime_identity_source(
+                    source, selected.kind, selected.schema_version,
+                    {"other-profile", source_pin.digest}).ok());
 }

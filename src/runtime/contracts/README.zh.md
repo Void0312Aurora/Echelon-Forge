@@ -81,3 +81,12 @@ kernel `Result<std::string>`；失败时保留相同 code/detail，全部检查�
 该适配器还通过相同字段访问逻辑读取独立 pin 指定的 bare JSON 整数值；
 原生工具输出规范字节，既有 Python 暂存发布工具可独立核验后消费。Kernel JSON
 实现要求保持 private，公开依赖仅 neutral Kernel 与原 DTO；不改变原运行时身份语义。
+
+既有分离产物维护读取者支持显式 `IdentityArtifactSelection`（kind、投影 schema
+version 与 Kernel `ContentPin`）及持有所选精确字节和被动值的
+`VerifiedIdentityArtifact`。`read_verified_runtime_identity_artifact` 拒绝其他版本／
+profile 以及不一致的 pin、形状或规范字节。相同独立检查器的 `read-pair` 将持有的
+确切字节输出到 stdout，不重读文件或序列化；`project-source` 的显式选择重载在
+创作之前验证 version 与源 pin profile。既有 Python 维护发布器可直接消费经独立验证
+的原始字节，见 [显式选定的不可变分离产物交接](../../../python/runtime_contracts/README.zh.md#显式选定的不可变分离产物交接)。
+不包含 facade/engine 迁移、新的运行时身份 owner、运行时有效性或跨版本兼容保证。

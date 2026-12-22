@@ -10,13 +10,24 @@ from pathlib import Path
 
 import pytest
 
-from python.runtime_contracts.runtime_identity_projection import RuntimeIdentityProjectionError
+from python.composition.declarations import ContentPin
+from python.runtime_contracts.runtime_identity_projection import (
+    DIGEST_PROFILE,
+    MAX_ARTIFACT_BYTES,
+    SCHEMA_VERSION,
+    RuntimeIdentityArtifactSelection,
+    RuntimeIdentityProjectionError,
+    read_verified_runtime_identity,
+)
 from tests.support.standalone_cpp_fixture import run_standalone_cpp_fixture
 from tools.maintenance.runtime_identity_artifacts import (
     DIGEST_NAME,
     PAYLOAD_NAME,
     check_identity_artifacts,
     produce_identity_artifacts,
+    publish_identity_artifact_bytes,
+    read_identity_artifact_files,
+    republish_identity_artifacts,
 )
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -136,6 +147,9 @@ def test_actual_cli_handoff_requires_independently_selected_digest(tmp_path):
     result = _command(*check_args, "--sha256", expected)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["status"] == "verified"
+    for options in (("--schema-version", "other-version"), ("--digest-profile", "other-profile")):
+        invalid_profile = _command(*check_args, "--sha256", expected, *options)
+        assert invalid_profile.returncode != 0 and not invalid_profile.stdout
     invalid = _command(*check_args, "--sha256", "0" * 64)
     assert invalid.returncode != 0
     assert not invalid.stdout
@@ -159,6 +173,13 @@ def test_producer_accepts_independently_projected_payload_and_cli(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (new_out / PAYLOAD_NAME).read_bytes() == projection.read_bytes()
     assert check_identity_artifacts(new_out, expected_kind=_KIND, expected_sha256=digest) == _VALUE
+    for options in (("--schema-version", "other-version"), ("--digest-profile", "other-profile")):
+        invalid = _command(
+            "produce", "--source", str(source), "--source-sha256", source_pin,
+            "--out", str(new_out), "--kind", _KIND, "--projected-payload", str(projection), *options,
+        )
+        assert invalid.returncode != 0 and not invalid.stdout
+        assert check_identity_artifacts(new_out, expected_kind=_KIND, expected_sha256=digest) == _VALUE
 
 
 @pytest.mark.parametrize("alternate", [
@@ -219,3 +240,116 @@ def test_native_named_value_fixture_through_real_artifact_files(tmp_path):
             source_path, out, kind=kind, expected_source_sha256=source_digest
         )
         assert check_identity_artifacts(out, expected_kind=kind, expected_sha256=digest) == value
+
+
+def _selected(digest: str, *, kind=_KIND, version=SCHEMA_VERSION, profile=DIGEST_PROFILE):
+    return RuntimeIdentityArtifactSelection(kind, version, ContentPin(profile, digest))
+
+
+def test_actual_owner_consumes_immutable_snapshot_without_reopening_source(tmp_path):
+    _, artifacts, digest = _produce(tmp_path)
+    selected = _selected(digest)
+    snapshot = read_identity_artifact_files(artifacts, selection=selected)
+    exact = snapshot.data
+    assert snapshot.value == _VALUE
+    copy = snapshot.value_copy()
+    copy["low"] = 0
+    assert snapshot.value["low"] == _VALUE["low"]
+    with pytest.raises(TypeError):
+        snapshot.value["low"] = 0
+    # Explicitly demonstrate that the consuming publication path takes the
+    # already checked immutable bytes, not the producer's mutable path.
+    (artifacts / PAYLOAD_NAME).write_bytes(b"changed source")
+    (artifacts / DIGEST_NAME).unlink()
+    out = tmp_path / "copied"
+    published = publish_identity_artifact_bytes(out, snapshot.data, selection=selected)
+    assert published.data == exact
+    assert published.selection == selected
+    assert (out / PAYLOAD_NAME).read_bytes() == exact
+    assert (out / DIGEST_NAME).read_bytes() == (digest + "\n").encode("ascii")
+    assert read_identity_artifact_files(out, selection=selected).value == _VALUE
+
+
+@pytest.mark.parametrize("dimension", ["version", "profile", "kind", "pin", "body-type", "oversize"])
+def test_actual_byte_publication_rejects_bad_selection_before_touching_pair(tmp_path, dimension):
+    _, artifacts, digest = _produce(tmp_path)
+    exact = (artifacts / PAYLOAD_NAME).read_bytes()
+    selected = _selected(digest)
+    payload = exact
+    if dimension == "version":
+        selected = _selected(digest, version="ef.runtime-identity-projection.v2")
+    elif dimension == "profile":
+        selected = _selected(digest, profile="other-profile")
+    elif dimension == "kind":
+        selected = _selected(digest, kind="runtime_world_ref")
+    elif dimension == "pin":
+        selected = _selected("0" * 64)
+    elif dimension == "body-type":
+        payload = bytearray(exact)
+    else:
+        payload = b" " * (MAX_ARTIFACT_BYTES + 1)
+        selected = _selected(hashlib.sha256(payload).hexdigest())
+    with pytest.raises(RuntimeIdentityProjectionError):
+        publish_identity_artifact_bytes(artifacts, payload, selection=selected)
+    assert (artifacts / PAYLOAD_NAME).read_bytes() == exact
+    assert (artifacts / DIGEST_NAME).read_bytes() == (digest + "\n").encode("ascii")
+
+
+def test_actual_republish_cli_and_reader_exactness(tmp_path):
+    _, artifacts, digest = _produce(tmp_path)
+    expected = (artifacts / PAYLOAD_NAME).read_bytes()
+    candidate = tmp_path / "independent.json"
+    candidate.write_bytes(expected)
+    out = tmp_path / "copy"
+    arguments = ("republish", "--artifact-dir", str(artifacts), "--out", str(out),
+                 "--kind", _KIND, "--sha256", digest, "--verified-payload", str(candidate))
+    completed = _command(*arguments, "--schema-version", SCHEMA_VERSION, "--digest-profile", DIGEST_PROFILE)
+    assert completed.returncode == 0, completed.stderr
+    receipt = json.loads(completed.stdout)
+    assert receipt == {"status": "republished", "kind": _KIND, "schema_version": SCHEMA_VERSION,
+                       "digest_profile": DIGEST_PROFILE, "sha256": digest}
+    assert (out / PAYLOAD_NAME).read_bytes() == expected
+    assert check_identity_artifacts(out, expected_kind=_KIND, expected_sha256=digest) == _VALUE
+    # Canonical equality cannot be replaced with a semantic-equivalent encoding.
+    candidate.write_bytes(expected + b"\n")
+    failed = _command(*arguments)
+    assert failed.returncode != 0
+    assert not failed.stdout
+    assert (out / PAYLOAD_NAME).read_bytes() == expected
+    # Version/profile unsupported even when every byte and pin match.
+    candidate.write_bytes(expected)
+    for selection_args in (("--schema-version", "ef.runtime-identity-projection.v2"),
+                           ("--digest-profile", "other-profile")):
+        failed = _command(*arguments, *selection_args)
+        assert failed.returncode != 0 and not failed.stdout
+    assert (out / PAYLOAD_NAME).read_bytes() == expected
+
+
+def test_republication_refuses_alias_and_disagreed_stored_pair(tmp_path):
+    _, artifacts, digest = _produce(tmp_path)
+    selected = _selected(digest)
+    exact = (artifacts / PAYLOAD_NAME).read_bytes()
+    with pytest.raises(ValueError, match="alias"):
+        republish_identity_artifacts(artifacts, artifacts, selection=selected)
+    out = tmp_path / "copy"
+    (artifacts / DIGEST_NAME).write_bytes((digest + "\r\n").encode("ascii"))
+    with pytest.raises(RuntimeIdentityProjectionError):
+        republish_identity_artifacts(artifacts, out, selection=selected)
+    assert not out.exists()
+    assert (artifacts / PAYLOAD_NAME).read_bytes() == exact
+
+
+def test_direct_verified_reader_freezes_nested_values():
+    payload = b'{"kind":"runtime_host_identity","schema_version":"ef.runtime-identity-projection.v1","value":{"boot_id":{"high":"1","low":"2"},"host_id":{"high":"3","low":"4"}}}'
+    # This direct owner API also proves that expected bytes, not a path or
+    # mutable source mapping, drive handoff.
+    verified = read_verified_runtime_identity(
+        payload, selection=_selected(hashlib.sha256(payload).hexdigest(), kind="runtime_host_identity"),
+    )
+    assert verified.data is payload
+    assert verified.value == {"boot_id": {"high": 1, "low": 2}, "host_id": {"high": 3, "low": 4}}
+    with pytest.raises(TypeError):
+        verified.value["host_id"]["high"] = 0
+    ordinary = verified.value_copy()
+    ordinary["host_id"]["high"] = 0
+    assert verified.value["host_id"]["high"] == 3

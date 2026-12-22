@@ -229,7 +229,19 @@ kernel::Result<IdentityArtifact> project_runtime_identity_artifact(const Passive
 kernel::Result<IdentityArtifact>
 project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
                                 std::string_view expected_source_sha256) {
-    if (bytes.size() > kMaxArtifactBytes || kernel::sha256_hex(bytes) != expected_source_sha256) {
+    return project_runtime_identity_source(bytes, expected_kind, kSchemaVersion,
+                                           {std::string(kDigestProfile), std::string(expected_source_sha256)});
+}
+
+kernel::Result<IdentityArtifact>
+project_runtime_identity_source(std::string_view bytes, std::string_view expected_kind,
+                                std::string_view expected_schema_version,
+                                const kernel::ContentPin &expected_source_pin) {
+    if (expected_schema_version != kSchemaVersion || expected_source_pin.profile != kDigestProfile) {
+        return ArtifactResult::failure(issue("identity_source.profile_mismatch", "$",
+                                             "unsupported artifact version or source digest profile"));
+    }
+    if (bytes.size() > kMaxArtifactBytes || kernel::sha256_hex(bytes) != expected_source_pin.digest) {
         return ArtifactResult::failure(issue("identity_source.bytes_mismatch", "$",
                                              "source does not match expected exact bytes"));
     }
@@ -290,6 +302,22 @@ read_runtime_identity_artifact(std::string_view bytes, std::string_view expected
                                           "artifact bytes are not canonical"));
     }
     return decoded;
+}
+
+kernel::Result<VerifiedIdentityArtifact>
+read_verified_runtime_identity_artifact(std::string_view bytes,
+                                        const IdentityArtifactSelection &selection) {
+    using VerifiedResult = kernel::Result<VerifiedIdentityArtifact>;
+    if (selection.schema_version != kSchemaVersion || selection.pin.profile != kDigestProfile) {
+        return VerifiedResult::failure(issue("identity_artifact.profile_mismatch", "$",
+                                             "unsupported artifact version or digest profile"));
+    }
+    auto decoded = read_runtime_identity_artifact(bytes, selection.kind, selection.pin.digest);
+    if (!decoded) {
+        return VerifiedResult::failure(decoded.error());
+    }
+    return VerifiedResult::success(
+        VerifiedIdentityArtifact(selection, std::string(bytes), std::move(decoded).value()));
 }
 
 } // namespace echelon_forge::runtime_contracts::identity_artifacts

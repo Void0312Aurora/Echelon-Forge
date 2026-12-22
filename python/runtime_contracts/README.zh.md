@@ -70,3 +70,33 @@ SHA-256，通过既有本地暂存发布工具输出 `identity.json` 和 `identi
 现有本地暂存发布器发布该确切字节与分离摘要；不匹配时不覆盖已有产物。
 源或候选投影不能与输出文件别名。该链路不是运行时 producer 迁移、ABI 批准或
 活动对象有效性认定。
+
+#### 显式选定的不可变分离产物交接
+
+本地维护路径支持 `ef.runtime-identity-projection.v1` 与
+`raw-file-sha256.v1`：摘要测量完整精确规范产物字节，而非 native memory、结构化
+源 JSON 或解码后的值。八种身份形状共用该格式。独立选择包括 kind、产物 schema
+version 与 `ContentPin`（摘要 profile 和 digest）；拒绝不支持的版本／profile、错误
+kind／pin 和非规范字节。原有两文件组合不变，读取者不从任一文件派生其独立预期。
+两种产物读取器上限均为 4096 bytes（八种合法 v1 形状均满足）。
+
+原生实际读取者可将已验原始字节交给既有暂存维护发布器，无需重新创作源数据或序列化值：
+
+```sh
+ef_runtime_identity_artifact_check read-pair identity-artifact runtime_identity_128 \
+  ef.runtime-identity-projection.v1 raw-file-sha256.v1 "$ARTIFACT_SHA256" > verified.json
+
+python -m tools.maintenance.runtime_identity_artifacts republish \
+  --artifact-dir identity-artifact --kind runtime_identity_128 \
+  --schema-version ef.runtime-identity-projection.v1 \
+  --digest-profile raw-file-sha256.v1 --sha256 "$ARTIFACT_SHA256" \
+  --verified-payload verified.json --out copied-artifact
+```
+
+Python 发布器独立检验所选文件对，逐字节比较原生输出，随后发布确切字节与分离摘要。
+`produce` 和 `check` 同样支持 `--schema-version` 与 `--digest-profile`，省略时采用原有
+v1/raw profile。`read_identity_artifact_files` 返回选择、不可变字节和深度冻结的分离值
+（亦可显式获取可变副本）。`publish_identity_artifact_bytes` 独立验证调用者提交的
+选择与字节，再调用原有暂存发布器，不重开已验源路径、不把调用者构造的 holder 视作准入。
+本地维护仍要求串行写入；本路径不批准公开持久化／ABI 迁移、host 活动身份发布、
+freshness 或运行时权威。
