@@ -1,4 +1,4 @@
-"""Selected native World / admitted neutral text-record state transfer.
+"""Selected native World / admitted neutral text-record state transfer and history.
 
 This is a concrete integration owner, not a generic Policy state codec. The
 record has no decision output. The existing native guarded fork owns World
@@ -23,6 +23,8 @@ from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeRoster,
 )
 from python.tasking_contracts.policy import (
+    AgentBinding,
+    PolicyDescriptor,
     PolicyRuntimeBinding,
     validate_policy_admission,
 )
@@ -139,6 +141,59 @@ class NeutralRecordTransferResult:
     record: NeutralRecordExpectation
 
 
+@dataclass(frozen=True)
+class _RecordResource:
+    descriptor_pin: ContentPin
+    artifact_pin: ContentPin
+    policy: PolicyDescriptor
+    owner_grant: AgentBinding
+
+
+@dataclass(frozen=True, eq=False)
+class _RecordCheckpointState:
+    world: NativeRecordWorldSelection
+    resource: _RecordResource
+    text: str
+    source_ref: ef_py.RuntimeWorldRef
+
+
+class NeutralRecordCheckpoint:
+    """An opaque local owner of private native branch and inert record history.
+
+    The independently restored native branch, not the original live owner or
+    a detached digest, backs this history. Closing it retires its private
+    state. The checkpoint cannot be loaded as an artifact or serialized.
+    """
+
+    __slots__ = ("_state",)
+    _state: _RecordCheckpointState | None
+
+    def __init__(self) -> None:
+        raise TypeError("neutral_record.checkpoint_owner_issued")
+
+    @classmethod
+    def _issue(cls, state: _RecordCheckpointState) -> NeutralRecordCheckpoint:
+        checkpoint = object.__new__(cls)
+        checkpoint._state = state
+        return checkpoint
+
+    def valid(self) -> bool:
+        state = self._state
+        if state is None:
+            return False
+        try:
+            _check_world(state.world)
+        except NeutralRecordTransferError:
+            return False
+        return True
+
+    def close(self) -> None:
+        self._state = None
+
+    def __reduce_ex__(self, protocol: int) -> Any:
+        raise TypeError("neutral_record.checkpoint_not_transferable")
+
+
 def _resolve_endpoint(
     endpoint: NeutralRecordEndpoint,
 ) -> tuple[DecisionRuntimeAgent, PolicyRuntimeBinding, NeutralTextRecordOwner]:
@@ -171,6 +226,15 @@ def _resolve_endpoint(
     if not record.is_current(endpoint.expected):
         raise NeutralRecordTransferError("neutral_record.record_stale")
     return agent, binding, record
+
+
+def _resource(endpoint: NeutralRecordEndpoint, binding: PolicyRuntimeBinding) -> _RecordResource:
+    # Compatibility values only: retain no live admission receipt or original
+    # binding. Every destination must independently resolve its actual owner.
+    return _RecordResource(
+        endpoint.descriptor_pin, endpoint.artifact_pin, binding.policy,
+        validate_policy_admission(binding.policy, binding.admission),
+    )
 
 
 def _check_world(
@@ -256,6 +320,19 @@ def _fork(world: NativeRecordWorldSelection, digest: str, horizon: int) -> Any:
     return native.fork_native_branch_if_current(world.expectation, digest, horizon)
 
 
+def _child_selection(
+    child: ef_py.RuntimeFacadeNativeBranch | None, source: NativeRecordWorldSelection,
+) -> NativeRecordWorldSelection:
+    if child is None or not child.valid():
+        raise NeutralRecordTransferError("neutral_record.native_child_unavailable")
+    child_ref = child.runtime_world_ref()
+    if child_ref == source.world_ref:
+        raise NeutralRecordTransferError("neutral_record.native_child_not_distinct")
+    selection = NativeRecordWorldSelection(child, None, child_ref, child.snapshot_expectation())
+    _check_world(selection)
+    return selection
+
+
 def transfer_world_record(
     world: NativeRecordWorldSelection,
     source: NeutralRecordEndpoint,
@@ -285,13 +362,7 @@ def transfer_world_record(
         or source_owner is destination_owner
     ):
         raise NeutralRecordTransferError("neutral_record.destination_not_distinct")
-    if (
-        source.descriptor_pin != destination.descriptor_pin
-        or source.artifact_pin != destination.artifact_pin
-        or source_binding.policy != destination_binding.policy
-        or validate_policy_admission(source_binding.policy, source_binding.admission)
-        != validate_policy_admission(destination_binding.policy, destination_binding.admission)
-    ):
+    if _resource(source, source_binding) != _resource(destination, destination_binding):
         raise NeutralRecordTransferError("neutral_record.destination_incompatible")
     source_value = source.expected.value
     if source_value is None:
@@ -303,23 +374,17 @@ def transfer_world_record(
     fork = _fork(world, intervention_digest, horizon)
     if fork.status != ef_py.RuntimeNativeBranchForkStatus.Forked:
         raise NeutralRecordTransferError("neutral_record.native_fork_refused", fork.diagnostic)
-    child = fork.take_branch()
-    if child is None or not child.valid():
-        raise NeutralRecordTransferError("neutral_record.native_child_unavailable")
-    child_ref = child.runtime_world_ref()
-    child_expected = child.snapshot_expectation()
-    if child_ref == world.world_ref:
-        raise NeutralRecordTransferError("neutral_record.native_child_not_distinct")
-    child_selection = NativeRecordWorldSelection(child, None, child_ref, child_expected)
-    _check_world(child_selection)
+    child = _child_selection(fork.take_branch(), world)
     # The existing native fork verified the complete supported canonical
     # payload; the new record receives a *child* attachment, not the parent's
     # live expectation. Keep only historical parent identity as provenance.
     state, expected = _prepare_record(
         destination_owner,
-        NeutralTextRecordValue(source_value.text, child_ref, child_expected, source_value.world_ref),
+        NeutralTextRecordValue(
+            source_value.text, child.world_ref, child.expectation, source_value.world_ref,
+        ),
     )
-    result = NeutralRecordTransferResult(child, expected)
+    result = NeutralRecordTransferResult(child.owner, expected)
     # Do not expose the child or replace an independently updated receiver.
     _check_world(world, source_value)
     _resolve_endpoint(source)
@@ -328,15 +393,90 @@ def transfer_world_record(
     return result
 
 
+def capture_world_record_checkpoint(
+    world: NativeRecordWorldSelection, source: NeutralRecordEndpoint,
+) -> NeutralRecordCheckpoint:
+    """Capture current branch/record history, backed by its private native clone.
+
+    Only the maintained native branch checkpoint operation is selected: it
+    preserves that branch's existing continuation state rather than choosing
+    a new intervention/horizon. The captured record value and compatibility
+    facts are retained, not the original member epoch or live owner authority.
+    """
+    _, binding, _ = _resolve_endpoint(source)
+    value = source.expected.value
+    if value is None:
+        raise NeutralRecordTransferError("neutral_record.source_empty")
+    _check_world(world, value)
+    if type(world.owner) is not ef_py.RuntimeFacadeNativeBranch:
+        raise NeutralRecordTransferError("neutral_record.checkpoint_source_not_branch")
+    resource = _resource(source, binding)
+    # The native checkpoint clones the already admitted canonical state and
+    # continuation locally. Never retain the source branch as history.
+    private_world = _child_selection(world.owner.checkpoint(), world)
+    _check_world(world, value)
+    _resolve_endpoint(source)
+    return NeutralRecordCheckpoint._issue(
+        _RecordCheckpointState(private_world, resource, value.text, world.world_ref),
+    )
+
+
+def _current_checkpoint(checkpoint: NeutralRecordCheckpoint) -> _RecordCheckpointState:
+    if type(checkpoint) is not NeutralRecordCheckpoint:
+        raise NeutralRecordTransferError("neutral_record.checkpoint_owner_unsupported")
+    state = checkpoint._state
+    if state is None:
+        raise NeutralRecordTransferError("neutral_record.checkpoint_retired")
+    _check_world(state.world)
+    return state
+
+
+def restore_world_record_checkpoint(
+    checkpoint: NeutralRecordCheckpoint, destination: NeutralRecordEndpoint,
+) -> NeutralRecordTransferResult:
+    """Restore captured native/record history into independently selected owners.
+
+    This supported restoration uses only the checkpoint's private, live
+    branch and immutable record, so the original owner may have changed or
+    retired. The fresh empty receiver supplies its own current member and
+    compatible admission/resource selection; no model reload or scheduler
+    continuation occurs. The checkpoint and its private native state remain
+    unchanged and can produce further distinct restored owners until close.
+    """
+    captured = _current_checkpoint(checkpoint)
+    _, binding, owner = _resolve_endpoint(destination)
+    if _resource(destination, binding) != captured.resource:
+        raise NeutralRecordTransferError("neutral_record.destination_incompatible")
+    if destination.expected.value is not None:
+        raise NeutralRecordTransferError("neutral_record.destination_not_empty")
+    child = _child_selection(captured.world.owner.checkpoint(), captured.world)
+    # Retain just historical source identity; issue new owner state facts and
+    # a revision for the restored record, never resurrect the source epoch.
+    state, expected = _prepare_record(
+        owner, NeutralTextRecordValue(
+            captured.text, child.world_ref, child.expectation, captured.source_ref,
+        ),
+    )
+    result = NeutralRecordTransferResult(child.owner, expected)
+    if _current_checkpoint(checkpoint) is not captured:
+        raise NeutralRecordTransferError("neutral_record.checkpoint_stale")
+    _resolve_endpoint(destination)
+    owner._current = state
+    return result
+
+
 __all__ = [
     "NEUTRAL_TEXT_RECORD_ARTIFACT",
     "NativeRecordWorldSelection",
     "NeutralRecordEndpoint",
     "NeutralRecordExpectation",
+    "NeutralRecordCheckpoint",
     "NeutralRecordTransferError",
     "NeutralRecordTransferResult",
     "NeutralTextRecordOwner",
     "NeutralTextRecordValue",
+    "capture_world_record_checkpoint",
     "record_world_text",
+    "restore_world_record_checkpoint",
     "transfer_world_record",
 ]
