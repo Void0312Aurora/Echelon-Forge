@@ -54,6 +54,8 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     production admission; Experiment owns input-lock documents.
 - `content/`
   - Platform blueprint, capability bundles, and unit loadout substrate helpers.
+  - [Static presentation resource verification](content/presentation_resource.md)
+    for explicitly selected visual assets and exact raw bytes.
 - `mechanisms/`
   - Typed mechanism port contracts and closed reference-physics / air-perception / ground-effects graph authoring.
 - `tasking_contracts/`
