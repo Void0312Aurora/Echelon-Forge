@@ -40,3 +40,14 @@ JSON 和原始字节 SHA-256。读取者显式提供预期 kind 和独立选定�
 
 产物版本、owner 及发布范围仍需批准。本实现不代表原生 producer、已有调用者迁移、
 跨版本 ABI、活动引用有效性或运行时准入。
+
+#### 本地产物交接
+
+仓库维护工具
+[`runtime_identity_artifacts.py`](../../tools/maintenance/runtime_identity_artifacts.py)
+提供实际文件生产与独立检查入口。生产者明确选择结构化整数 JSON 与其预期原始
+SHA-256，通过既有本地暂存发布工具输出 `identity.json` 和 `identity.sha256`。
+检查者独立指定 kind 和预期摘要，分别核对两个文件，不将同一产物附带的摘要
+当成独立可信预期。源文件原始字节摘要与产物摘要含义不同。
+
+该接口仍为待批准的规范投影产物提案，不建立运行时准入、有效性或跨版本 ABI。

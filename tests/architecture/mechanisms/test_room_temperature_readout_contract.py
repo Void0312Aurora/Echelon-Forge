@@ -6,9 +6,11 @@ admission, state-owner replacement, or scheduling.
 """
 
 from dataclasses import replace
+from pathlib import Path
 
 from python.mechanisms.ports import GraphEdge, MechanismSpec, compile_mechanism_graph
 from python.mechanisms.reference_physics import room_temperature_graph
+from tests.support.standalone_cpp_fixture import run_standalone_cpp_fixture
 
 
 def _with_readout(*, clock="per_second"):
@@ -97,3 +99,11 @@ def test_room_readout_different_clock_is_declaration_not_scheduled_execution():
     assert {diagnostic.code for diagnostic in requested.diagnostics} == {
         "mechanism.clock_incompatible"
     }
+
+
+def test_standalone_neutral_readout_fixture_in_authoring_lane(tmp_path):
+    source = Path(__file__).resolve().parents[3] / "tests/fixtures/mechanisms/room_temperature_publication.cpp"
+    output = run_standalone_cpp_fixture(
+        source, tmp_path, standard=17, arguments=("--readout-contracts",)
+    )
+    assert "2 readout contract cases passed" in output

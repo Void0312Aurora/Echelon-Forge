@@ -47,3 +47,40 @@ Expected kind and independently selected digest are explicit reader inputs.
 This implementation is pending approval of its artifact version/owner and
 publication scope. It does not establish a native producer, existing caller
 cutover, cross-release ABI, live-reference validity, or runtime admission.
+
+#### Local artifact handoff
+
+The repository maintenance tool
+[`runtime_identity_artifacts.py`](../../tools/maintenance/runtime_identity_artifacts.py)
+provides a real file-to-file producer and independent checker for this draft.
+The author explicitly selects a JSON source of structured integer values and
+its expected raw SHA-256. `produce` publishes `identity.json` and
+`identity.sha256` using the existing serialized, staged local publisher.
+`check` requires an independently chosen kind and digest and checks both
+stored files; it does **not** accept the detached digest alone as an
+independent expectation. The digest file is precisely the lowercase SHA-256
+text followed by LF.
+
+The source is read once and checked against the supplied pin before decoding.
+The source's exact byte digest and the output artifact's exact byte digest
+are distinct. The producer emits the observed handoff facts to stdout;
+sizes, permissions, authenticity, native publication and live-reference
+validity are not inferred.
+
+For example, run with a locally selected JSON source and its previously
+measured raw hash:
+
+```sh
+python -m tools.maintenance.runtime_identity_artifacts produce \
+  --source identity-source.json --source-sha256 "$SOURCE_SHA256" \
+  --kind runtime_identity_128 --out identity-artifact
+
+python -m tools.maintenance.runtime_identity_artifacts check \
+  --artifact-dir identity-artifact --kind runtime_identity_128 \
+  --sha256 "$ARTIFACT_SHA256"
+```
+
+The source JSON uses exact integer tokens, not decimal strings or floating
+point values; authoring clients must preserve uint64 precision. The emitted
+payload represents every uint64 as decimal text. This remains a reviewable
+proposal, not a release wire contract or a runtime admission interface.
