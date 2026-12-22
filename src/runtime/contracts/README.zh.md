@@ -69,3 +69,10 @@ kernel `Result<std::string>`；失败时保留相同 code/detail，全部检查�
 ## 迁移备注
 
 新增 engine-independent host/world/entity/episode/request/result identity 类型归属版本化 public target 及其既有 schema 家族。现有维护 contract 保持当前生命周期，除非后续经评审的 P3/P5 决定明确指定后继类型及 adapter/退役 gate。新增领域字段时，优先采用 `common` 加显式 domain slice，而不是把 air/naval/ground-only 语义扩进共享 contract。
+
+## 被动身份产物适配器
+
+`identity_artifacts/` 的独立、不安装目标实现 P3-B 提案的八种值形状规范投影与
+读取，复用 Kernel JSON 与原始摘要所有者。唯一新增的使用者为独立维护检查器及
+定向资格测试。公开 DTO 目标依然无依赖；facade、engine、binding 未切换到该身份
+契约，产物摘要亦不构成 P4 有效性或运行时准入证明。

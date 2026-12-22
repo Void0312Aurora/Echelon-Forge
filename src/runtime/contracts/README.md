@@ -13,8 +13,12 @@ The P3-A public identity family instead lives under
 `ef_runtime_contracts` target. Those `v1` value contracts separate stable host
 identity from published incarnation and carry every enclosing generation. They
 remain same-build/in-process types: their native bytes are not a wire/storage
-format, and P3-B must supply the singular canonical JSON projection. No current
-facade, engine, binding, or maintained caller has cut over to this target.
+format. A separate non-installed passive artifact adapter in
+`identity_artifacts/` implements the proposed P3-B canonical projection and
+reader with the existing Kernel JSON and hash owners. Its only new consumers
+are the standalone maintainer checker and focused qualification target; no
+facade, engine or binding caller has cut over to these identities. The public
+DTO target itself remains dependency-free.
 
 The contract surface is multi-domain/common-first. `world_batch_contracts.h`
 currently carries typed platform setup, terrain/wind/zones, maintained

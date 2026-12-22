@@ -1,0 +1,95 @@
+#include "runtime/contracts/identity_artifacts/runtime_identity_artifact.h"
+
+#include <echelon_forge/kernel/hash.h>
+#include <doctest/doctest.h>
+
+#include <array>
+#include <limits>
+#include <string>
+#include <utility>
+
+using namespace echelon_forge::runtime_contracts;
+namespace artifact = identity_artifacts;
+
+TEST_CASE("passive identity artifact native projection agrees with all eight Python golden digests") {
+    const v1::RuntimeIdentity128 word{std::numeric_limits<std::uint64_t>::max(), 9007199254740993ULL};
+    const v1::RuntimeHostIdentity host{word, {11, 12}};
+    const v1::RuntimeIncarnationRef incarnation{host, 21};
+    const v1::RuntimeWorldRef world{incarnation, 0, 31};
+    const v1::RuntimeEntityRef entity{world, 41, 42};
+    const v1::RuntimeEpisodeRef episode{world, {51, 52}, 53};
+    const v1::RuntimeRequestRef request{episode, 61};
+    const v1::RuntimeResultRef result{request};
+
+    struct Golden {
+        artifact::PassiveIdentityValue value;
+        std::string_view kind;
+        std::string_view digest;
+    };
+    const std::array<Golden, 8> golden{{
+        {word, "runtime_identity_128", "1eb2192c3ded1cc36b2a4bc237e30896bc9f85d162f463ba9cf824ae6447a956"},
+        {host, "runtime_host_identity", "e93a0da94ebb63b592550262cf98682a826360f4789f3f9f7883b880a93c7f99"},
+        {incarnation, "runtime_incarnation_ref", "a0ab85f16b6a3b5ab590318ac169b13736fca6c13a90ef67f9edb9d2d5707aaf"},
+        {world, "runtime_world_ref", "7639b7538f6081c6d46c7322b89e2c7047cdbebd915850557cc92d0176a90814"},
+        {entity, "runtime_entity_ref", "76daa1433f8dc809877893a1a17d14c48f10e0e7cf6a1db225cfad2faa967e8b"},
+        {episode, "runtime_episode_ref", "5608bebefd0754c53dcf1a9acac483411ec7f71d08fcd262f4ebdba8296c671c"},
+        {request, "runtime_request_ref", "dfa7478e5586139bb358bca0e3a61b49cffcf7e5698d953887b84e0545e6bd08"},
+        {result, "runtime_result_ref", "47882606bbc37d33cd63b8a831f236ce144ef8517a359d4334ccb68f5123a6ee"},
+    }};
+    for (const auto &row : golden) {
+        CAPTURE(row.kind);
+        auto projected = artifact::project_runtime_identity_artifact(row.value);
+        REQUIRE(projected.ok());
+        CHECK(projected.value().sha256 == row.digest);
+        CHECK(echelon_forge::kernel::sha256_hex(projected.value().canonical_bytes) == row.digest);
+        auto decoded = artifact::read_runtime_identity_artifact(projected.value().canonical_bytes,
+                                                                row.kind, row.digest);
+        REQUIRE(decoded.ok());
+        CHECK(decoded.value() == row.value);
+    }
+}
+
+TEST_CASE("native reader refuses noncanonical, unexpected or out-of-range passive values") {
+    using echelon_forge::kernel::sha256_hex;
+    const std::string kind = "runtime_identity_128";
+    const auto valid = artifact::project_runtime_identity_artifact(v1::RuntimeIdentity128{1, 2});
+    REQUIRE(valid.ok());
+    const auto &bytes = valid.value().canonical_bytes;
+    const auto &digest = valid.value().sha256;
+    CHECK_FALSE(artifact::read_runtime_identity_artifact(bytes, "runtime_world_ref", digest).ok());
+    CHECK_FALSE(artifact::read_runtime_identity_artifact(bytes, kind, std::string(64, '0')).ok());
+    const auto altered_value = [&](std::string_view high) {
+        return std::string("{\"kind\":\"runtime_identity_128\",\"schema_version\":"
+                           "\"ef.runtime-identity-projection.v1\",\"value\":{\"high\":") +
+            std::string(high) + ",\"low\":\"2\"}}";
+    };
+    for (const auto bad : {"1", "true", "\"01\"", "\"+1\"", "\"-1\"", "\"18446744073709551616\"",
+                           "\"999999999999999999999\"", "\"\""}) {
+        auto payload = altered_value(bad);
+        CAPTURE(bad);
+        CHECK_FALSE(artifact::read_runtime_identity_artifact(payload, kind, sha256_hex(payload)).ok());
+    }
+    const auto duplicate = std::string(
+        "{\"kind\":\"runtime_identity_128\",\"schema_version\":\"ef.runtime-identity-projection.v1\","
+        "\"value\":{\"high\":\"1\",\"high\":\"1\",\"low\":\"2\"}}");
+    const auto extra = std::string(
+        "{\"kind\":\"runtime_identity_128\",\"schema_version\":\"ef.runtime-identity-projection.v1\","
+        "\"value\":{\"extra\":\"0\",\"high\":\"1\",\"low\":\"2\"}}");
+    const auto escaped = std::string(
+        "{\"kind\":\"runtime_identity_128\",\"schema_version\":\"ef.runtime-identity-projection.v1\","
+        "\"value\":{\"h\\u0069gh\":\"1\",\"low\":\"2\"}}");
+    for (const auto &invalid : {bytes + "\n", duplicate, extra, escaped,
+                                std::string(artifact::kMaxArtifactBytes + 1, ' ')}) {
+        CHECK_FALSE(artifact::read_runtime_identity_artifact(invalid, kind, sha256_hex(invalid)).ok());
+    }
+    // Same-build structural well_formed() and live validity are not projection
+    // conditions; an invalid-shaped diagnostic value remains representable.
+    const artifact::PassiveIdentityValue zero = v1::RuntimeResultRef{};
+    auto passive_zero = artifact::project_runtime_identity_artifact(zero);
+    REQUIRE(passive_zero.ok());
+    auto decoded = artifact::read_runtime_identity_artifact(passive_zero.value().canonical_bytes,
+                                                           "runtime_result_ref", passive_zero.value().sha256);
+    REQUIRE(decoded.ok());
+    CHECK(decoded.value() == zero);
+    CHECK_FALSE(std::get<v1::RuntimeResultRef>(decoded.value()).well_formed());
+}

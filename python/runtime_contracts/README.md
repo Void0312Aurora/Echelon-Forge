@@ -45,8 +45,10 @@ precision; composition owns canonical v2 JSON and raw-byte SHA-256 mechanics.
 Expected kind and independently selected digest are explicit reader inputs.
 
 This implementation is pending approval of its artifact version/owner and
-publication scope. It does not establish a native producer, existing caller
-cutover, cross-release ABI, live-reference validity, or runtime admission.
+publication scope. The same proposed profile is implemented natively by the
+separate non-installed adapter in `src/runtime/contracts/identity_artifacts`.
+Neither implementation is an existing runtime caller cutover, cross-release ABI,
+live-reference validity, or runtime admission.
 
 #### Local artifact handoff
 
@@ -84,3 +86,24 @@ The source JSON uses exact integer tokens, not decimal strings or floating
 point values; authoring clients must preserve uint64 precision. The emitted
 payload represents every uint64 as decimal text. This remains a reviewable
 proposal, not a release wire contract or a runtime admission interface.
+
+#### Native passive artifact consumer
+
+Build the focused target `ef_runtime_identity_artifact_check` to verify an
+existing local artifact pair with the same independently supplied kind and
+digest:
+
+```sh
+ef_runtime_identity_artifact_check identity-artifact runtime_identity_128 "$ARTIFACT_SHA256"
+```
+
+It checks the detached file and reads the exact payload through the native
+adapter, then reproduces the canonical bytes and digest from the passive DTO.
+The artifact adapter links the independent public DTO owner and Kernel JSON
+and byte mechanics, but the DTO owner itself remains without dependencies.
+The standalone maintainer checker never opens a runtime session or acquires
+a live reference. The native target is not installed or linked by existing
+runtime application targets. The CTest `runtime_identity_artifacts` and
+`runtime_identity_artifact_handoff` selections qualify full-width values,
+canonical encoding, all eight shape digests and the real Python-to-native file
+handoff against the proposed profile.

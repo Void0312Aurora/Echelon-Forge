@@ -50,6 +50,7 @@ _FINE_GROUP_PREFIXES: tuple[tuple[str, str], ...] = (
   ("runtime/providers", "runtime_providers"),
   ("runtime/composition", "runtime_composition"),
   ("runtime/contracts/public", "runtime_contracts_public"),
+  ("runtime/contracts/identity_artifacts", "runtime_identity_artifacts"),
   ("runtime/contracts", "runtime_contracts"),
   ("content", "content"),
   ("components", "components"),
@@ -209,6 +210,9 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
   # on private DTOs or implementation targets. Its headers and implementation
   # are one owner; tests may consume that owner without granting others access.
   "runtime_contracts_public": frozenset(),
+  # The passive artifact owner consumes exactly the independent DTOs and
+  # byte/JSON owners. It has no host/facade/engine/provider dependencies.
+  "runtime_identity_artifacts": frozenset({"runtime_contracts_public", "native_kernel", "native_kernel_json"}),
   # Pure leaf DTOs: "must not own runtime orchestration logic"; no documented
   # allowance to depend on anything outside its own tree.
   "components": frozenset(),
@@ -391,6 +395,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
       "core_mission_episode_detail",
       "runtime_facade",
       "runtime_contracts",
+      "runtime_identity_artifacts",
       "components",
       "core_interfaces",
       "core_geometry",
@@ -409,6 +414,7 @@ FINE_GROUP_ALLOWED_TARGETS: dict[str, frozenset[str]] = {
     {
       "native_kernel_json",
       "runtime_contracts_public",
+      "runtime_identity_artifacts",
       "core_engine",
       "core_mission_runtime",
       "core_mission_episode",
