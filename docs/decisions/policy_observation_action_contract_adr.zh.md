@@ -62,7 +62,8 @@ receipt，不是密码学凭证、秘密、签名或沙箱。快照绑定完整 
 version，并复用 descriptor 的字段校验。重建或修改这些元数据均不证明来源可信、恢复 receipt
 或获得替换权限。`PolicyCheckpoint.verified_artifact_bytes()` 独立核对声明的内容身份并返回不可变
 字节，不调用 owner callback。既有字节入口复用这一静态检查；元数据读取和字节身份仍与 owner
-接纳分离。
+接纳分离。静态 checkpoint 元数据和 resource verifier 同属 `policy_checkpoint_resource.py`；
+`policy.py` 现有公开 checkpoint 类型和 schema version 不变。
 
 共享 `validate_policy_admission` 检查 receipt 一致性，不重复 catalogue 协商，也不联系撤权服务。
 静态 descriptor、catalogue 或 grants 改变时，owner 必须重新接纳；receipt 无法自行发现外部

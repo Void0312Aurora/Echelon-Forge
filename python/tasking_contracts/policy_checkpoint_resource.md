@@ -1,8 +1,10 @@
 # Static checkpoint resource handoff
 
-`policy_checkpoint_resource.py` is a static handoff for the existing
-`PolicyCheckpoint` metadata owner. It operates on ordinary opaque bytes and
-does not interpret or execute their contents.
+`policy_checkpoint_resource.py` owns the canonical `PolicyCheckpoint` metadata
+and its static resource handoff. The Policy contract continues to expose the
+same checkpoint types and schema version from `policy.py`; owner admission
+and model loading remain there. The static resource module operates on
+ordinary opaque bytes and does not interpret or execute their contents.
 
 The caller supplies three independently selected inputs: the candidate
 descriptor's exact raw SHA-256 pin, the expected `PolicyCheckpoint` metadata

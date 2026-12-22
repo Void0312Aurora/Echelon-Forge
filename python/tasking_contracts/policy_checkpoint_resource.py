@@ -1,4 +1,4 @@
-"""Static, opaque-byte handoff for the existing checkpoint metadata owner.
+"""Checkpoint metadata and static, opaque-byte resource handoff.
 
 The input selections and expectations are caller-supplied facts. This module
 does not interpret payload bytes, select a model, or establish owner admission.
@@ -7,15 +7,132 @@ does not interpret payload bytes, select a model, or establish owner admission.
 from __future__ import annotations
 
 import json
+import string
 from dataclasses import dataclass, field
+from typing import Mapping
 
-from python.composition.byte_facts import matches_raw_bytes
+from python.composition.byte_facts import matches_raw_bytes, raw_sha256
 from python.composition.declarations import ContentPin, Declaration, DeclarationKey
 from python.composition.identity import reject_duplicate_json_pairs
-from python.tasking_contracts.policy import PolicyCheckpoint
+from python.composition.values import inspect_field_keys
 
 
 RAW_FILE_PROFILE = "raw-file-sha256.v1"
+CHECKPOINT_SCHEMA_VERSION = "echelon_forge.policy_checkpoint_binding.v1"
+_CHECKPOINT_METADATA_FIELDS = (
+    "schema_version",
+    "checkpoint_ref",
+    "artifact_sha256",
+    "policy_id",
+    "policy_version",
+    "observation_view_ref",
+    "observation_major",
+    "observation_minor",
+    "action_interface_ref",
+    "action_major",
+    "action_minor",
+    "owner_ref",
+)
+
+
+@dataclass(frozen=True)
+class PolicyCheckpoint:
+    """Owner-issued metadata for an external policy artifact.
+
+    This records compatibility and content identity only.  Loading the model
+    bytes and implementing the domain action endpoint remain owner operations.
+    """
+
+    checkpoint_ref: str
+    artifact_sha256: str
+    policy_id: str
+    policy_version: str
+    observation_view_ref: str
+    observation_major: int
+    observation_minor: int
+    action_interface_ref: str
+    action_major: int
+    action_minor: int
+    owner_ref: str
+    schema_version: str = CHECKPOINT_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "checkpoint_ref",
+            "policy_id",
+            "policy_version",
+            "observation_view_ref",
+            "action_interface_ref",
+            "owner_ref",
+        ):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field_name} must be a non-empty string")
+        if self.schema_version != CHECKPOINT_SCHEMA_VERSION:
+            raise ValueError("unsupported policy checkpoint schema version")
+        if not isinstance(self.artifact_sha256, str):
+            raise ValueError("artifact_sha256 must be a 64-character hexadecimal digest")
+        digest = self.artifact_sha256.lower()
+        if len(digest) != 64 or any(character not in string.hexdigits for character in digest):
+            raise ValueError("artifact_sha256 must be a 64-character hexadecimal digest")
+        object.__setattr__(self, "artifact_sha256", digest)
+        for field_name in (
+            "observation_major",
+            "observation_minor",
+            "action_major",
+            "action_minor",
+        ):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{field_name} must be a non-negative integer")
+
+    def as_dict(self) -> dict[str, object]:
+        return {name: getattr(self, name) for name in _CHECKPOINT_METADATA_FIELDS}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, object]) -> PolicyCheckpoint:
+        """Read exactly the exported static metadata, without granting admission.
+
+        The schema version is mandatory in persisted metadata. Source and owner
+        references are declarations, not evidence of their provenance. The
+        result does not restore any receipt or establish replacement authority.
+        """
+        if not isinstance(value, Mapping):
+            raise ValueError("policy.checkpoint_metadata_object_invalid")
+        data = dict(value)
+        if any(not isinstance(key, str) for key in data):
+            raise ValueError("policy.checkpoint_metadata_key_invalid")
+        facts = inspect_field_keys(data, _CHECKPOINT_METADATA_FIELDS)
+        if not facts.exact:
+            raise ValueError(
+                "policy.checkpoint_metadata_fields_invalid:"
+                f"missing={sorted(facts.missing)},unexpected={sorted(facts.unexpected)}"
+            )
+        return cls(**data)
+
+    def verified_artifact_bytes(self, artifact: bytes | bytearray | memoryview) -> bytes:
+        """Return a detached immutable byte value matching the declared digest.
+
+        This is a static content-identity check only. It neither selects nor
+        trusts a source, invokes an owner, nor confers an admission receipt.
+        """
+        if not isinstance(artifact, (bytes, bytearray, memoryview)):
+            raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid")
+        try:
+            payload = bytes(artifact)
+        except (TypeError, ValueError) as exc:
+            raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid") from exc
+        digest = raw_sha256(payload)
+        if digest != self.artifact_sha256:
+            raise PolicyCheckpointLoadError(
+                "policy.checkpoint_artifact_digest_mismatch:"
+                f"{digest}!={self.artifact_sha256}"
+            )
+        return payload
+
+
+class PolicyCheckpointLoadError(ValueError):
+    """Raised for checkpoint byte verification or owner handoff failures."""
 
 
 @dataclass(frozen=True)
