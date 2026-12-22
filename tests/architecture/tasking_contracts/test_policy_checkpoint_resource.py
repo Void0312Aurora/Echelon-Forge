@@ -17,6 +17,7 @@ from python.tasking_contracts.policy_checkpoint_resource import (
     read_pinned_checkpoint_descriptor,
     verify_checkpoint_resource,
 )
+from tools.maintenance import policy_checkpoint_resource as maintenance
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -67,6 +68,7 @@ def test_static_handoff_matches_independent_descriptor_and_keeps_verified_bytes(
     assert resource.data == OPAQUE and type(resource.data) is bytes
     assert resource.descriptor == expected
     assert resource.descriptor_pin == _pin(selected)
+    assert resource.descriptor_bytes is selected
     assert resource.declaration.key == DeclarationKey(
         "policy.checkpoint", expected.checkpoint_ref, expected.policy_version
     )
@@ -142,6 +144,7 @@ def test_static_handoff_refuses_unsupported_descriptor_shape_and_changed_body() 
 def _run_cli(
     tmp_path: Path, descriptor: bytes, expected: bytes, body: bytes, *,
     descriptor_sha: str | None = None, expected_sha: str | None = None,
+    verified_out: Path | None = None,
 ) -> subprocess.CompletedProcess:
     manifest = tmp_path / "candidate.json"
     expectation = tmp_path / "expected.json"
@@ -149,15 +152,16 @@ def _run_cli(
     inputs = {manifest: descriptor, expectation: expected, asset: body}
     for path, raw in inputs.items():
         path.write_bytes(raw)
-    result = subprocess.run(
-        [
-            sys.executable, "-S", "-B", "-m", "tools.maintenance.policy_checkpoint_resource",
-            "--descriptor", str(manifest), "--descriptor-sha256",
-            _sha(descriptor) if descriptor_sha is None else descriptor_sha,
-            "--expected-metadata", str(expectation), "--expected-metadata-sha256",
-            _sha(expected) if expected_sha is None else expected_sha, "--artifact", str(asset),
-        ], cwd=ROOT, capture_output=True, text=True, check=False,
-    )
+    command = [
+        sys.executable, "-S", "-B", "-m", "tools.maintenance.policy_checkpoint_resource",
+        "--descriptor", str(manifest), "--descriptor-sha256",
+        _sha(descriptor) if descriptor_sha is None else descriptor_sha,
+        "--expected-metadata", str(expectation), "--expected-metadata-sha256",
+        _sha(expected) if expected_sha is None else expected_sha, "--artifact", str(asset),
+    ]
+    if verified_out is not None:
+        command.extend(("--verified-out", str(verified_out)))
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
     assert all(path.read_bytes() == raw for path, raw in inputs.items())
     return result
 
@@ -180,6 +184,9 @@ def test_real_maintenance_command_reads_pinned_inert_asset(tmp_path: Path) -> No
         "profile": RAW_FILE_PROFILE, "sha256": _sha(OPAQUE), "size_bytes": len(OPAQUE)
     }
     assert OPAQUE.decode().strip() not in result.stdout
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "candidate.json", "expected.json", "record.bin"
+    }
 
 
 def test_real_maintenance_command_refuses_wrong_expected_pin_without_report(tmp_path: Path) -> None:
@@ -204,3 +211,82 @@ def test_real_maintenance_command_refuses_changed_inert_asset_without_report(tmp
     result = _run_cli(tmp_path, descriptor, descriptor, b"different ordinary bytes")
     assert result.returncode == 1 and not result.stdout
     assert "policy.checkpoint_artifact_digest_mismatch" in result.stderr
+
+
+def test_actual_publication_copies_exact_original_descriptor_and_resource(tmp_path: Path) -> None:
+    fields = _metadata().as_dict()
+    candidate = json.dumps(fields, indent=2).encode("utf-8") + b"\n"
+    expectation = _encode(fields)
+    out = tmp_path / "verified"
+    result = _run_cli(tmp_path, candidate, expectation, OPAQUE, verified_out=out)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["status"] == "published_verified_static_bytes"
+    assert {path.name for path in out.iterdir()} == {"descriptor.json", "resource.bin"}
+    assert (out / "descriptor.json").read_bytes() == candidate
+    assert (out / "resource.bin").read_bytes() == OPAQUE
+    assert json.loads(result.stdout)["descriptor_sha256"] == _sha(candidate)
+
+
+def test_publication_retains_verified_bytes_without_rereading_paths(tmp_path: Path) -> None:
+    expected = _metadata()
+    selected = _encode(expected.as_dict())
+    source = tmp_path / "candidate.json"
+    expectation = tmp_path / "expected.json"
+    asset = tmp_path / "record.bin"
+    source.write_bytes(selected)
+    expectation.write_bytes(selected)
+    asset.write_bytes(OPAQUE)
+    resource = verify_checkpoint_resource(
+        source.read_bytes(), asset.read_bytes(), expected_descriptor_pin=_pin(selected),
+        expected_metadata=expected,
+    )
+    source.write_bytes(b"later ordinary descriptor content")
+    asset.write_bytes(b"later ordinary asset content")
+    out = tmp_path / "verified"
+    maintenance._publish_verified_resource(out, resource, inputs=(source, expectation, asset))
+    assert (out / "descriptor.json").read_bytes() == selected
+    assert (out / "resource.bin").read_bytes() == OPAQUE
+
+
+@pytest.mark.parametrize("bad_input", ["descriptor", "metadata", "body"])
+def test_publication_does_not_create_output_on_failed_verification(
+    tmp_path: Path, bad_input: str
+) -> None:
+    fields = _metadata().as_dict()
+    expectation = _encode(fields)
+    candidate = expectation
+    kwargs = {}
+    body = OPAQUE
+    if bad_input == "descriptor":
+        kwargs["descriptor_sha"] = "0" * 64
+    elif bad_input == "metadata":
+        fields["owner_ref"] = "another-laboratory-owner"
+        candidate = _encode(fields)
+    else:
+        body = b"changed opaque record"
+    out = tmp_path / "verified"
+    result = _run_cli(tmp_path, candidate, expectation, body, verified_out=out, **kwargs)
+    assert result.returncode == 1 and not result.stdout
+    assert not out.exists()
+
+
+def test_publication_rejects_existing_output_without_touching_any_files(tmp_path: Path) -> None:
+    out = tmp_path / "verified"
+    out.mkdir()
+    existing = out / "keep.bin"
+    existing.write_bytes(b"existing independent record")
+    descriptor = _encode(_metadata().as_dict())
+    result = _run_cli(tmp_path, descriptor, descriptor, OPAQUE, verified_out=out)
+    assert result.returncode == 1 and not result.stdout
+    assert "output must be a new directory" in result.stderr
+    assert {path.name for path in out.iterdir()} == {"keep.bin"}
+    assert existing.read_bytes() == b"existing independent record"
+
+
+def test_publication_rejects_a_selected_input_as_output(tmp_path: Path) -> None:
+    descriptor = _encode(_metadata().as_dict())
+    result = _run_cli(
+        tmp_path, descriptor, descriptor, OPAQUE, verified_out=tmp_path / "candidate.json"
+    )
+    assert result.returncode == 1 and not result.stdout
+    assert "output must be a new directory" in result.stderr

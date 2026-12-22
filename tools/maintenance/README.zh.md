@@ -17,7 +17,7 @@
   [记录与报表契约](../../python/mechanisms/room_temperature_readout.md)。
 - [`room_temperature_recording.py`](room_temperature_recording.py) — 保存、恢复、复制和比较
   显式固定摘要的普通记录；报表可直接消费已独立验证的已保存记录。
-- [`policy_checkpoint_resource.py`](policy_checkpoint_resource.py) — 显式固定的静态元数据及不透明资源字节的只读检查；参见
+- [`policy_checkpoint_resource.py`](policy_checkpoint_resource.py) — 显式固定元数据及不透明资源字节的默认只读检查、可选暂存复制；参见
   [静态资源交接契约](../../python/tasking_contracts/policy_checkpoint_resource.md)。
 
 ## 普通室温静态定义身份产物

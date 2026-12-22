@@ -1,6 +1,6 @@
 # Static checkpoint resource handoff
 
-`policy_checkpoint_resource.py` is a read-only static handoff for the existing
+`policy_checkpoint_resource.py` is a static handoff for the existing
 `PolicyCheckpoint` metadata owner. It operates on ordinary opaque bytes and
 does not interpret or execute their contents.
 
@@ -16,7 +16,8 @@ rejects duplicate JSON keys and invalid metadata through the existing owner,
 compares the complete typed metadata with the independent expectation, and
 reuses `PolicyCheckpoint.verified_artifact_bytes`. The returned immutable
 `VerifiedCheckpointResource` exposes the checked descriptor and descriptor
-pin, the detached verified resource bytes, and Composition `Declaration`.
+pin, their original exact immutable descriptor bytes, the detached verified
+resource bytes, and Composition `Declaration`.
 The local static declaration's namespace is `policy.checkpoint`, its local ID
 is the existing opaque `checkpoint_ref`, its exact version is the existing
 `policy_version`, and its kind is `static.checkpoint_resource`. The owner
@@ -26,7 +27,7 @@ identity, a registry registration or owner approval.
 
 ## Actual local maintenance reader
 
-The read-only command takes explicit local paths and separately supplied
+The default read-only command takes explicit local paths and separately supplied
 expected raw hashes for the candidate descriptor and the expected metadata
 file. Both files are decoded using the same existing closed descriptor shape;
 they may have different raw spellings but must describe identical typed
@@ -44,11 +45,20 @@ python -S -B -m tools.maintenance.policy_checkpoint_resource \
     --artifact ordinary-record.bin
 ```
 
-The command reads each explicitly selected input once, emits only static
+The default command reads each explicitly selected input once, emits only static
 identity and size facts upon success, and otherwise returns nonzero with an
 error on stderr. It does not select paths from metadata, write the files, or
 emit/interpret the payload. The Python return value supports consumers that
 need to retain the verified immutable bytes rather than read a path again.
+
+Add `--verified-out new-independent-directory` to copy the verified pair using
+the existing staged local publication helper. The output must be a new
+directory, disjoint from the selected inputs; no existing destination is
+replaced. It contains `descriptor.json` with the original candidate descriptor's
+exact bytes (not reserialized metadata) and `resource.bin` with the verified
+opaque body. A successful copy reports `published_verified_static_bytes`;
+failed verification never creates the output. The default check creates no
+files. These are ordinary maintenance copies, not promoted/registered resources.
 
 These checks establish content/metadata agreement under the caller's supplied
 expectations. They do not independently authenticate an expected pin or
@@ -56,6 +66,6 @@ publisher, guarantee artifact meaning or source/path confinement, register a
 resource, return an admission receipt, grant replacement/authorization, or
 establish any live-reference validity. Actual owner compatibility/admission
 and supported lifecycle remain separate. Use selected ordinary local files in
-a stable worktree; this is neither a hostile-directory resolver nor a
-transactional multi-file snapshot guarantee. No runtime or loader entry has
-been changed.
+a stable worktree with serialized publication; this is neither a hostile-directory
+resolver nor a transactional multi-file snapshot or crash-consistent publication
+guarantee. No runtime or loader entry has been changed.

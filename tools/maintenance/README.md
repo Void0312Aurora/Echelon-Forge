@@ -24,8 +24,8 @@
 - [`room_temperature_recording.py`](room_temperature_recording.py) — Save,
   recover, copy and compare explicitly pinned ordinary recordings; the
   report can consume the independently verified saved pair.
-- [`policy_checkpoint_resource.py`](policy_checkpoint_resource.py) — Read-only
-  inspection of explicitly pinned static metadata and opaque resource bytes;
+- [`policy_checkpoint_resource.py`](policy_checkpoint_resource.py) — Default read-only
+  inspection and optional staged copy of explicitly pinned metadata and opaque bytes;
   see the [static handoff contract](../../python/tasking_contracts/policy_checkpoint_resource.md).
 
 ## Room-only static definition identity artifacts

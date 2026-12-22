@@ -26,6 +26,7 @@ class VerifiedCheckpointResource:
     descriptor_pin: ContentPin
     declaration: Declaration
     data: bytes = field(repr=False)
+    descriptor_bytes: bytes = field(repr=False)
 
 
 def read_pinned_checkpoint_descriptor(
@@ -75,4 +76,6 @@ def verify_checkpoint_resource(
         descriptor.owner_ref,
         content_pin=ContentPin(RAW_FILE_PROFILE, descriptor.artifact_sha256),
     )
-    return VerifiedCheckpointResource(descriptor, expected_descriptor_pin, declaration, data)
+    return VerifiedCheckpointResource(
+        descriptor, expected_descriptor_pin, declaration, data, descriptor_bytes
+    )
