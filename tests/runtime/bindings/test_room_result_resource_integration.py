@@ -15,8 +15,18 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
+import ef_py  # noqa: E402
+
 from python.composition.byte_facts import raw_sha256  # noqa: E402
 from python.composition.declarations import ContentPin  # noqa: E402
+from python.simulation.neutral_record_transfer import (  # noqa: E402
+    NEUTRAL_TEXT_RECORD_ARTIFACT,
+    NeutralRecordEndpoint,
+    NeutralRecordTransferError,
+    NeutralTextRecordOwner,
+    capture_world_record_checkpoint,
+    restore_world_record_checkpoint,
+)
 from python.simulation.room_temperature_observation import (  # noqa: E402
     ROOM_TEMPERATURE_OBSERVATION,
     ROOM_TEMPERATURE_RECORD_OUTPUT,
@@ -29,9 +39,11 @@ from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
     DecisionRuntimeRoster,
 )
 from python.tasking_contracts.policy import (  # noqa: E402
+    AgentBinding,
     PolicyCheckpoint,
     PolicyDescriptor,
     PolicyRuntimeBinding,
+    admit_policy,
 )
 from python.tasking_contracts.policy_checkpoint_resource import (  # noqa: E402
     RAW_FILE_PROFILE,
@@ -41,6 +53,17 @@ from tests.runtime.bindings.test_room_temperature_policy_observation import (  #
     _grant,
     _Recorder,
     _worlds,
+)
+from tests.runtime.bindings.test_neutral_record_transfer import (  # noqa: E402
+    _branch_record,
+    _facts,
+    _selection,
+)
+from tests.runtime.bindings.test_reference_physics_facade_bindings import (  # noqa: E402
+    PLAN_PATH,
+    _ordinary_room_descriptor,
+    _ordinary_room_setup,
+    _request_for_descriptor,
 )
 
 
@@ -141,6 +164,34 @@ def test_selected_room_resource_admission_and_actual_live_record_lookup():
     assert context["observation_owner_source"]["publication_index"] == readout.publication_index
 
 
+def test_result_scoped_admission_refuses_another_live_room_in_same_world():
+    _, descriptor = _ordinary_room_descriptor()
+    setup = _ordinary_room_setup(descriptor)
+    another = _request_for_descriptor(0, descriptor, "another-room")
+    another.side = ef_py.Side.Neutral
+    another.vx = another.z = 0.0
+    setup.typed_platform_spawn_requests = [*setup.typed_platform_spawn_requests, another]
+    runtime = ef_py.RuntimeFacade(1, PLAN_PATH.read_text(encoding="utf-8"))
+    rooms = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    assert len(rooms) == 2 and all(room.materialized for room in rooms)
+    refs = []
+    for room in rooms:
+        local = ef_py.WorldEntityRef()
+        local.entity_id = room.entity_id
+        refs.append(local)
+    first, second = refs
+    runtime.runtime_episode_ref(runtime.read_room_temperature(first))
+    runtime.step_batch()
+    result = runtime.runtime_result_ref(runtime.read_room_temperature(first))
+    other_room = runtime.runtime_entity_ref(runtime.read_room_temperature(second))
+    assert other_room.world == result.request.episode.world
+    assert runtime.runtime_entity_ref_is_current(other_room)
+    assert runtime.runtime_result_ref_is_current(result)
+    # Both identities are valid, but they do not form one owner admission.
+    with pytest.raises(ValueError, match="selected_result_room_mismatch"):
+        RoomTemperatureObservationOwner(runtime, other_room, expected_result=result)
+
+
 def test_result_scoped_resource_record_replacement_requires_new_native_and_roster_selection():
     runtime, _, (local_ref,) = _worlds()
     initial = runtime.read_room_temperature(local_ref)
@@ -204,3 +255,74 @@ def test_result_scoped_resource_record_replacement_requires_new_native_and_roste
     roster.retire_member(fresh)
     assert replacement_binding.closed
     assert runtime.runtime_result_ref_is_current(second_result)
+
+
+def test_actual_checkpoint_history_restores_only_into_explicitly_replaced_and_reset_member():
+    # The separate default-compatible native branch supports checkpointing;
+    # the ordinary-room reference profile above does not acquire transfer
+    # admission from this independent integration path.
+    branch, source, source_owner = _branch_record()
+    world = _selection(branch)
+    checkpoint = capture_world_record_checkpoint(world, source)
+    source_ref = world.world_ref
+    source_facts = _facts(world.expectation)
+    source_text = source.expected.value.text
+    old = source.roster.agent(
+        source.member, expected_checkpoint_descriptor_pin=source.descriptor_pin,
+        expected_checkpoint_artifact_pin=source.artifact_pin,
+    )
+    policy = old.model.policy
+    # Independently load matching immutable resource declarations again,
+    # obtaining a fresh actual admission rather than copying a receipt.
+    metadata = policy.checkpoint
+    descriptor = json.dumps(metadata.as_dict(), sort_keys=True).encode("utf-8")
+    resource = verify_checkpoint_resource(
+        descriptor, NEUTRAL_TEXT_RECORD_ARTIFACT,
+        expected_descriptor_pin=source.descriptor_pin, expected_metadata=metadata,
+    )
+    grant = AgentBinding(
+        old.spec.role_id, frozenset({"agent_observation"}),
+        frozenset({policy.action.interface_ref}), frozenset({old.spec.authority_scope}),
+    )
+    admission = admit_policy(
+        policy, grant, field_catalogue={}, observation_version=(1, 0),
+        action_versions={policy.action.interface_ref: (1, 0)},
+        action_dimensions={policy.action.interface_ref: 1}, checkpoint=metadata,
+    )
+    assert admission.admitted
+    target_binding = PolicyRuntimeBinding.from_checkpoint_resource(
+        policy, admission, resource, expected_descriptor_pin=source.descriptor_pin,
+        expected_binding=grant, owner_loader=NeutralTextRecordOwner,
+        bounds=((0, 1),), timing="window",
+    )
+    target = DecisionRuntimeAgent(old.spec, target_binding)
+    source.roster.replace_member(source.member, target)
+    assert old.model.closed and not target_binding.closed
+    assert not source_owner.is_current(source.expected)
+    assert checkpoint.valid()
+    with pytest.raises(DecisionRuntimeMemberReferenceError):
+        source.roster.capture_member("record")
+    with pytest.raises(NeutralRecordTransferError, match="member_rejected"):
+        restore_world_record_checkpoint(checkpoint, source)
+    # The historical owner is distinct from the source and from the staged
+    # replacement: its private capture survives retirement of the source.
+    source.roster.reset(episode_seed=4)
+    fresh = source.roster.capture_member("record")
+    assert source.roster.agent(fresh) is target
+    destination_owner = target_binding.model
+    destination = NeutralRecordEndpoint(
+        source.roster, fresh, source.descriptor_pin, source.artifact_pin,
+        destination_owner.capture(),
+    )
+    result = restore_world_record_checkpoint(checkpoint, destination)
+    assert result.record.value.text == source_text
+    assert result.record.value.copied_from == source_ref
+    restored = _selection(result.branch)
+    assert restored.world_ref != source_ref
+    assert _facts(restored.expectation) == source_facts
+    assert destination_owner.is_current(result.record)
+    source.roster.retire_member(fresh)
+    assert target_binding.closed and not destination_owner.is_current(result.record)
+    checkpoint.close()
+    assert not checkpoint.valid()
+    assert result.branch.validate_snapshot_expectation(restored.expectation).current()

@@ -81,10 +81,24 @@ class RoomTemperatureObservationOwner:
             raise ValueError("room_observation.selected_room_not_current")
 
     def _require_selected_result(self) -> None:
-        if self.expected_result is not None and not self.runtime.runtime_result_ref_is_current(
-            self.expected_result
-        ):
+        if self.expected_result is None:
+            return
+        if not self.runtime.runtime_result_ref_is_current(self.expected_result):
             raise ValueError("room_observation.selected_result_not_current")
+        # Two independently current identities in the same World can refer
+        # to different rooms. Check the exact real selected room's readout
+        # against the actual completion owner, not merely the enclosing World.
+        local_ref = ef_py.WorldEntityRef()
+        local_ref.world_index = self.expected_room.world.world_slot
+        local_ref.entity_id = self.expected_room.entity_id
+        try:
+            readout = self.runtime.read_room_temperature(local_ref)
+            source_room = self.runtime.runtime_entity_ref(readout)
+            source_result = self.runtime.runtime_result_ref(readout)
+        except ValueError as error:
+            raise ValueError("room_observation.selected_result_room_mismatch") from error
+        if source_room != self.expected_room or source_result != self.expected_result:
+            raise ValueError("room_observation.selected_result_room_mismatch")
 
     def admit(
         self,
@@ -151,7 +165,6 @@ class RoomTemperatureObservationOwner:
                     raise ValueError("room_observation.result_publication_not_current") from error
                 if source_result != self.expected_result:
                     raise ValueError("room_observation.selected_result_mismatch")
-                self._require_selected_result()
 
         require_current()
         values = MappingProxyType({_FIELD.name: readout.source_temperature_kelvin})
