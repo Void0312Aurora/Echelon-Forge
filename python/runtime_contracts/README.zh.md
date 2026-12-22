@@ -65,7 +65,7 @@ SHA-256，通过既有本地暂存发布工具输出 `identity.json` 和 `identi
 原生维护工具 `ef_runtime_identity_artifact_check project-source <source> <kind> <source-sha256>`
 读取独立 pin 选定的 bare JSON 整数值（非产物 envelope），用 Kernel 的无符号
 整数读取与已有 DTO 字段列表投影规范字节到 stdout。原生维护入口限制 4096 bytes、
-16 层深度，不改变产物 profile。捕获 stdout 的原始字节后，既有 Python 维护工具的
+16 层深度，拒绝 UTF-8 BOM，与 Python 源文件入口保持一致，不改变产物 profile。捕获 stdout 的原始字节后，既有 Python 维护工具的
 `produce --projected-payload <file>` 独立核对源 pin、kind 和规范投影，然后复用
 现有本地暂存发布器发布该确切字节与分离摘要；不匹配时不覆盖已有产物。
 源或候选投影不能与输出文件别名。该链路不是运行时 producer 迁移、ABI 批准或

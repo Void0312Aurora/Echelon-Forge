@@ -117,8 +117,7 @@ by the Python authoring tool), returns exact canonical artifact bytes on
 stdout, and uses the existing uint64 DTO shape visitor and Kernel typed
 integer reader. Source input is bounded to 4096 bytes and 16 levels in
 the standalone native path; these are maintenance ingress limits, not a
-change to the artifact profile. No artifact envelope or decimal-string
-input is accepted as source. Projection does not grant validity.
+change to the artifact profile. No artifact envelope, decimal-string input or UTF-8 BOM is accepted as source. Projection does not grant validity.
 
 For a POSIX shell (on Windows capture process stdout as bytes, not with a
 text-encoding redirect):

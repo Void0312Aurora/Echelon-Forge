@@ -116,6 +116,8 @@ TEST_CASE("native source projection is independently pinned and strictly typed")
         CAPTURE(bad);
         CHECK_FALSE(artifact::project_runtime_identity_source(bad, kind, sha256_hex(bad)).ok());
     }
+    const std::string bom_source = "\xEF\xBB\xBF" + source;
+    CHECK_FALSE(artifact::project_runtime_identity_source(bom_source, kind, sha256_hex(bom_source)).ok());
     const std::string oversized(artifact::kMaxArtifactBytes + 1, ' ');
     CHECK_FALSE(artifact::project_runtime_identity_source(oversized, kind, sha256_hex(oversized)).ok());
 }

@@ -91,8 +91,27 @@ def main(executable: str) -> None:
             payload = out / PAYLOAD_NAME
             payload.write_bytes(payload.read_bytes() + b"\n")
             assert subprocess.run(command, check=False, capture_output=True, timeout=15).returncode != 0
+        # The prior Python source reader rejects a UTF-8 BOM even when pinned.
+        # The native authoring path must agree rather than emit an unusable body.
+        bom_source = root / "bom.json"
+        bom_raw = b"\xef\xbb\xbf" + json.dumps(WORD).encode("utf-8")
+        bom_source.write_bytes(bom_raw)
+        bom_pin = hashlib.sha256(bom_raw).hexdigest()
+        bom_native = subprocess.run(
+            [executable, "project-source", str(bom_source), "runtime_identity_128", bom_pin],
+            check=False, capture_output=True, timeout=15,
+        )
+        assert bom_native.returncode != 0 and not bom_native.stdout
+        try:
+            produce_identity_artifacts(
+                bom_source, root / "bom-out", kind="runtime_identity_128", expected_source_sha256=bom_pin,
+            )
+        except ValueError:
+            assert not (root / "bom-out").exists()
+        else:
+            raise AssertionError("Python unexpectedly accepted a BOM source")
     print("8/8 passive Python-produced pairs native-checked; 8/8 native-produced payloads "
-          "published and read in Python; 24 refusal cases")
+          "published and read in Python; 24 pair/source-pin refusals plus a shared BOM refusal")
 
 
 if __name__ == "__main__":

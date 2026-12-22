@@ -233,6 +233,12 @@ project_runtime_identity_source(std::string_view bytes, std::string_view expecte
         return ArtifactResult::failure(issue("identity_source.bytes_mismatch", "$",
                                              "source does not match expected exact bytes"));
     }
+    // The maintained Python source reader accepts UTF-8 JSON text without
+    // a BOM. Kernel's broader structural parser remains unchanged.
+    if (bytes.starts_with("\xEF\xBB\xBF")) {
+        return ArtifactResult::failure(issue("identity_source.invalid_json", "$",
+                                             "identity source must not contain a UTF-8 BOM"));
+    }
     kernel::ParseOptions options;
     options.max_bytes = kMaxArtifactBytes;
     options.max_depth = 16;
