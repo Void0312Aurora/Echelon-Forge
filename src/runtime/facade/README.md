@@ -71,6 +71,16 @@ to the live kernel incarnation; it never retains the kernel.
   are checked against the actual transferable state; a state-identical mutation
   is not itself a new epoch. Legacy facade logical step/event-cursor semantics
   remain unchanged (the actual native clock is checked separately).
+- A consumer that needs only live source currentness can use
+  `validate_native_snapshot_expectation(world_index, expected)` (branch:
+  `validate_snapshot_expectation(expected)`). The real owner uses the same
+  check as the guarded fork and returns `Current`, `RetiredExpectation`,
+  `WrongOwner`, `StaleState`, `SourceRejected` or `InvalidRequest`. It
+  neither creates a branch nor grants an ongoing lease, transfer right or
+  authorization to a different owner. The Python facade and native branch
+  expose these read-only expectation/currentness methods as well. The Python
+  expectation has no caller construction or persistence surface; its
+  detached `facts` property returns a copy.
 - A checked fork returns `Forked` with an independent child, or no child with
   a specific status and diagnostic: `RetiredExpectation`, `WrongOwner`,
   `StaleState`, `SourceRejected`, `InvalidRequest`, or `CloneFailed`.
@@ -86,11 +96,20 @@ to the live kernel incarnation; it never retains the kernel.
   from a callback; this is **not** a general thread-safe facade or transaction
   API. The old immediate fork/checkpoint remains
   compatible and uses the same serialized native transfer boundary.
+- A clone/checkpoint is not published solely on successful restore return
+  values. Its private restored child must re-export the same canonical
+  logical world, RNG, clock and scenario-settings payloads through the
+  existing codecs, with the same admitted executable graph, domain mask
+  and phase policy. Scope-local incarnations, generation counters and
+  Flecs ids remain independent; this does not transfer arbitrary provider
+  state or manifest metadata. A mismatch rejects the child, leaving the
+  source owner intact. The additional export is part of this verification;
+  no new cost qualification is claimed.
 - Capture uses the same codecs as the maintained clone, so unsupported
   dependencies (in particular MechanismReferenceV1 world transfer, including
   an empty world, and non-reproducible scenario settings) remain rejected.
-  No additional reference admission, historical restore API, Python binding
-  or new backend is introduced. The guarded path may serialize the source
+  No additional reference admission, historical restore API, Python guarded
+  branch operation or new backend is introduced. The guarded path may serialize the source
   again during the existing clone; no new performance qualification is claimed.
 
 Focused ordinary-empty-world tests are included in
