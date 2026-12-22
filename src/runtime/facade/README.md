@@ -88,9 +88,40 @@ execution or mutation is granted by a detached value or successful check.
 Operations follow the existing caller-serialized owner boundary, not a
 concurrent lease or shared transaction. These v1 shape values are never raw
 memory wire/storage encodings; the sole detached artifact projection remains
-the passive maintainer adapter. Public live episode/request/result owners remain
-unselected: the shape declarations do not certify their validity, runtime
-publication, or a release ABI, and no new such owner is inferred.
+the passive maintainer adapter.
+
+One actual selected ordinary-room episode is supported at the existing
+single-world facade step boundary. `runtime_episode_ref(readout)` selects
+one live admitted room and issues the existing public episode value; it does
+not advance the world. The selected episode's ID and generation come from
+its actual enclosing reset/world lifetime, not a seed, digest or caller
+constructor. Reissuing the same selected room is stable. Reassigning to a
+different room or crossing an unsupported batch size within that world epoch
+is refused (even after shrinking back); reset/recreation permits a new
+selection. This is a selected native episode, not a parallel episode
+controller or the generic experiment/session adapter.
+
+Existing `step_batch()` alone admits the selected request with a non-reused
+positive episode-local sequence. A terminal result becomes live only after
+successful native advance and an actual new publication of the same selected
+room (exact next publication index, same owner/serial, W2 currentness).
+The sequence is not the publication index. `runtime_request_ref(readout)` and
+`runtime_result_ref(readout)` return the latest completed request/result for
+that exact current publication, and reject initial, unselected, stale, foreign,
+or not-completed input. The synchronous operation does not expose pending
+requests, and a new attempt retires the prior receipt before advancing.
+`runtime_episode_ref_is_current`, `runtime_request_ref_is_current` and
+`runtime_result_ref_is_current` consult the actual owner selection and current
+publication; failed-closed owners reject all. The existing native exception
+is authoritative for failed steps, which have no supported live publication
+or public successful-result receipt. Read-only Python value copies expose
+all nested identities. Legacy unselected step/readout behavior is unchanged.
+
+This narrow validity support does not certify arbitrary episodes, host-control
+commands, unsuccessful/async/streaming/historical results, general execution
+admission or reference-world transfer. Other live request/result owners
+remain to be selected and reviewed. A public shape alone does not prove
+currentness, authority, publication, transfer or a release ABI.
 
 ## Native snapshot expectations (#545 W1/W5)
 

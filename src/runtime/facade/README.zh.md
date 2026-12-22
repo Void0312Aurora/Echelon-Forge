@@ -71,8 +71,31 @@ serial。W2 readout 内部同时保存此实际 serial，区别重复使用的�
 
 遵循既有 caller-serialized owner boundary，不形成 concurrent lease 或联合事务。
 v1 value 不作为 raw memory wire/storage 格式；唯一分离产物投影仍是被动 maintainer
-adapter。public live episode/request/result owner 尚未选定，形状不能证明实际有效性、
-发布或 release ABI。
+adapter。
+
+在既有单 world facade 的 step 边界支持一个实际已准入普通房间的 Episode。
+`runtime_episode_ref(readout)` 核验并选定真实当前房间，发行既有公开 episode 值，
+不推进 world。episode ID/generation 源自实际 reset/world 生命周期，而非 seed、
+摘要或调用方构造。重复选定同一房间保持 identity；同一 world epoch 内更换房间、
+跨越未支持的 batch 大小后缩回均拒绝重新选定。reset/recreation 后可重新选定。
+这不是另一套 controller 或通用 experiment/session adapter。
+
+选定后，仅既有 `step_batch()` 边界准入该实际 request，并分配不重用的正数
+episode-local sequence。实际 Native advance 成功且同一房间实际发布下一份当前
+readout 后才产生 terminal result；核验完整 owner、spawn serial、发布序号递增 1
+及 W2 当前性。request sequence 不等于 publication index。
+`runtime_request_ref(readout)` 和 `runtime_result_ref(readout)` 仅针对精确匹配的
+最新完成发布；初始、未选定、过期、跨 owner 或未完成发布均拒绝。同步路径不公开
+pending request；新 step attempt 在 advance 前退休上一 receipt。
+`runtime_episode_ref_is_current`、`runtime_request_ref_is_current` 和
+`runtime_result_ref_is_current` 依真实选定 owner 及当前发布验证；failed-closed owner
+均拒绝。原 Native exception 仍为失败的权威结果，此类失败没有已准入当前发布或
+公开成功结果 receipt。Python 只读值包含全部嵌套 identity。既有未选定 step/readout
+行为不变。
+
+不据此认定任意 Episode、host-control command、失败/异步/流式/历史结果、通用
+执行准入或 reference-world transfer 已受支持。其它实际 request/result owner
+仍须选择和审阅；公开 shape 不证明当前性、权限、发布、迁移或 release ABI。
 
 ## Native snapshot owner 的当前性及恢复闭合
 
