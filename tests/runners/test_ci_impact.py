@@ -282,6 +282,166 @@ class ImpactTest(unittest.TestCase):
         environment["SMOKE_RESULTS"] = json.dumps(needs)
         self.assertNotEqual(cli("gate")[0], 0)
 
+    def push_event(self, **overrides):
+        return {"before": self.base, "after": self.sha(), "ref": "refs/heads/main",
+                "forced": False, "created": False, "deleted": False, **overrides}
+
+    def test_integrated_prose_merge_and_multicommit_push(self):
+        self.write(PROSE, "# Updated navigation\n\n[target](../code.py)\n")
+        self.commit("first prose edit")
+        self.write(PROSE, "# Second navigation edit\n\n[target](../code.py)\n")
+        self.merge()
+        plan = make_plan(self.repo, "push", self.push_event(), self.sha())
+        self.assertEqual(plan["scope"], "prose")
+        self.assertEqual(plan["candidate"]["base"], self.base)
+        self.assertEqual(plan["prose_paths"], [PROSE])
+        self.assertEqual(check_prose(self.repo, plan), [])
+
+    def test_integrated_push_cli_gate_roundtrip_with_shallow_checkout(self):
+        self.write(PROSE, "# First navigation edit\n\n[target](../code.py)\n")
+        self.commit("first prose edit")
+        intermediate = self.sha()
+        self.write(PROSE, "# Final navigation edit\n\n[target](../code.py)\n")
+        self.merge()
+        event = self.push_event()
+        with TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            shallow = scratch / "gate-checkout"
+            git(self.repo, "clone", "--branch", "main", "--depth", "1", self.repo.as_uri(), str(shallow))
+            self.assertEqual(git(shallow, "rev-parse", "--is-shallow-repository").strip(), b"true")
+            event_file = scratch / "event.json"
+            output_file = scratch / "outputs"
+            event_file.write_text(json.dumps(event), encoding="utf-8")
+            environment = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.sha(),
+                               GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output_file),
+                               GITHUB_STEP_SUMMARY=str(scratch / "summary.md"),
+                               PYTHONPATH=str(Path(__file__).resolve().parents[2]),
+                               KERNEL_ROW_EVIDENCE=str(scratch / "no-kernel-evidence"))
+
+            def cli(mode, checkout):
+                return subprocess.run([sys.executable, "-B", "-m", "tools.runners.ci_impact", mode],
+                                      cwd=checkout, env=environment, text=True, capture_output=True)
+
+            result = cli("plan", self.repo)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            serialized = output_file.read_text(encoding="utf-8").removeprefix("plan=").strip()
+            plan = json.loads(serialized)
+            self.assertEqual(plan["selected"], ["prose"])
+            self.assertEqual(plan["candidate"]["base"], self.base)
+            environment["SMOKE_PLAN"] = serialized
+            result = cli("prose", self.repo)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            needs = {job: {"result": "success" if job in {"impact", "prose"} else "skipped"}
+                     for job in selected_jobs("all") + ["impact", "prose"]}
+            needs["impact"]["outputs"] = {"plan": serialized}
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("not selected / not evaluated", result.stdout)
+
+            # Same HEAD/tree but a different push comparison base is not the
+            # candidate that produced this plan. Reject without reclassifying.
+            event_file.write_text(json.dumps({**event, "before": intermediate}), encoding="utf-8")
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("plan identity does not match", result.stdout)
+            event_file.write_text(json.dumps(event), encoding="utf-8")
+
+            # Selected work must succeed: both skipped and absent results fail.
+            needs["prose"]["result"] = "skipped"
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("prose: expected success, got 'skipped'", result.stdout)
+            del needs["prose"]
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("result set does not exactly match smoke dependencies", result.stdout)
+            self.assertIn("prose: expected success, got None", result.stdout)
+
+    def test_integrated_push_includes_earlier_nonprose_commit(self):
+        self.write("code.py", "value = 2\n")
+        self.commit("earlier code change")
+        self.write(PROSE, "# Final prose edit\n")
+        self.commit("last commit is prose")
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["scope"], "all")
+        # A net pure prose update from the intermediate revision can be selected,
+        # but a multi-commit push must compare the original before SHA.
+        intermediate = git(self.repo, "rev-parse", "HEAD^1").decode().strip()
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(before=intermediate), self.sha())["scope"], "prose")
+
+    def test_integrated_push_unknown_or_nonnormal_events_are_full(self):
+        self.write(PROSE, "# Edited navigation\n")
+        self.commit("prose")
+        variants = [{"before": "0" * 40}, {"before": "a" * 40}, {"before": None},
+                    {"forced": True}, {"created": True}, {"deleted": True},
+                    {"forced": None}, {"ref": "refs/heads/topic"}, {"after": None},
+                    {"before": self.sha()}]
+        for override in variants:
+            with self.subTest(override=override):
+                self.assertEqual(make_plan(self.repo, "push", self.push_event(**override), self.sha())["scope"], "all")
+        with self.assertRaises(CandidateError):
+            make_plan(self.repo, "push", self.push_event(after=self.base), self.sha())
+
+    def test_integrated_push_nonancestor_and_shallow_are_full(self):
+        self.write(PROSE, "# New navigation\n")
+        self.commit("prose")
+        head = self.sha()
+        git(self.repo, "checkout", "-b", "other", self.base)
+        self.write(PROSE, "# Other navigation\n")
+        self.commit("unrelated sibling")
+        unrelated = self.sha()
+        git(self.repo, "checkout", "topic")
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(before=unrelated), head)["scope"], "all")
+        with TemporaryDirectory() as tmp:
+            shallow = Path(tmp) / "shallow"
+            git(self.repo, "clone", "--branch", "topic", "--depth", "1", self.repo.as_uri(), str(shallow))
+            self.assertEqual(make_plan(shallow, "push", self.push_event(), head)["scope"], "all")
+
+    def test_integrated_push_rename_delete_mode_and_normative_changes_are_full(self):
+        for changes in ("rename", "delete", "mode", "standard", "binary"):
+            with self.subTest(changes=changes):
+                git(self.repo, "reset", "--hard", self.base)
+                if changes == "rename":
+                    git(self.repo, "mv", PROSE, "docs/README.zh.md")
+                elif changes == "delete":
+                    git(self.repo, "rm", PROSE)
+                elif changes == "mode":
+                    git(self.repo, "update-index", "--chmod=+x", PROSE)
+                    git(self.repo, "commit", "-m", "mode")
+                elif changes == "standard":
+                    self.write(STANDARD, STANDARD_TEXT + "New normative sentence.\n")
+                else:
+                    (self.repo / PROSE).write_bytes(b"binary\x00")
+                if changes != "mode":
+                    self.commit(changes)
+                self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["scope"], "all")
+
+    def test_coverage_push_cli_reuses_smoke_plan_and_scheduled_full(self):
+        self.write(PROSE, "# New navigation\n")
+        self.commit("prose")
+        event_file = self.repo / "event.json"
+        output_file = self.repo / "output.txt"
+        before = Path.cwd()
+        try:
+            os.chdir(self.repo)
+            for override, required in (({}, "false"), ({"forced": True}, "true")):
+                event = self.push_event(**override)
+                event_file.write_text(json.dumps(event), encoding="utf-8")
+                output_file.write_text("", encoding="utf-8")
+                environment = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.sha(),
+                                   GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output_file),
+                                   GITHUB_STEP_SUMMARY=str(self.repo / "summary.md"))
+                with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", ["ci_impact", "coverage-plan"]), redirect_stdout(StringIO()):
+                    self.assertEqual(main(), 0)
+                outputs = dict(line.split("=", 1) for line in output_file.read_text().splitlines())
+                self.assertEqual(outputs["coverage_required"], required)
+                self.assertEqual(json.loads(outputs["plan"]), make_plan(self.repo, "push", event, self.sha()))
+        finally:
+            os.chdir(before)
+        self.assertEqual(make_plan(self.repo, "schedule", {"schedule": "37 4 * * 0"}, self.sha())["scope"], "all")
+
     def test_push_and_existing_manual_scopes(self):
         sha = self.sha()
         self.assertEqual(make_plan(self.repo, "push", {}, sha)["scope"], "all")

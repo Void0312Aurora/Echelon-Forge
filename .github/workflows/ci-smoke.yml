@@ -13,6 +13,8 @@ on:
       - synchronize
       - ready_for_review
       - converted_to_draft
+  schedule:
+    - cron: "37 4 * * 0"
   workflow_dispatch:
     inputs:
       scope:
@@ -27,8 +29,10 @@ on:
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review selects a fresh exact candidate.
 concurrency:
-  group: ci-smoke-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Unique non-PR runs: a prose push must not cancel an older full candidate
+  # or a scheduled/manual qualification. PR updates still cancel stale work.
+  group: ci-smoke-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   impact:
@@ -70,7 +74,7 @@ jobs:
       - name: Checkout the event candidate and comparison base
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
