@@ -16,6 +16,31 @@
 - [`room_temperature_report.py`](room_temperature_report.py) — 普通室温记录的只读报表；参见
   [记录与报表契约](../../python/mechanisms/room_temperature_readout.md)。
 
+## 普通室温静态定义身份产物
+
+既有 reference identity generator 提供独立显式的普通室温定义维护路径；
+该模式不生成组合的原生 header，也不执行 graph。
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check
+```
+
+第一条指令编译既有仓库 owner 的 `room_temperature_graph` 定义，
+使用其现有精确身份 JSON 和维护中的产物发布器，一同发布
+`room-temperature.graph.json` 与 `room-temperature.graph.receipt.json`。
+收据的本地版本化格式 `ef.room-temperature-definition-artifact.v1` 记录固定定义 key、
+owner、graph identity、兼容版本、精确产物摘要／字节数及显式的 authoring/compiler 源文件清单。
+source pin 对整体原始文件测量，不将重序列化 graph 声称为独立 source data。
+`--check` 读取者独立选定两份文件与预期 key/version，不以已发布文件作为编译输入，
+重新编译当前定义并拒绝过期的源文件清单、不兼容元数据、变化或缺失的产物字节，
+验证过程不重写产物。
+
+源文件清单只测量维护时刻明确选定的仓库文件，不代表完整依赖／环境锁、
+当前解释器的可信证明、签名、原生导入准入或运行时有效性。
+在稳定 checkout 中串行执行生成与维护命令；本地维护产物不替换原有组合 header 工作流，
+也不发布运行时定义格式。
+
 ## Runtime Composition 产物
 
 在仓库根目录运行：

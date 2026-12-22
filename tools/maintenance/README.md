@@ -22,6 +22,37 @@
   inspection of ordinary recorded room temperatures; see the
   [recording and readout contract](../../python/mechanisms/room_temperature_readout.md).
 
+## Room-only static definition identity artifacts
+
+The existing reference identity generator has a separate, explicit maintenance
+path for the ordinary room-temperature definition. It does not generate the
+combined native header or execute a graph in this mode.
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check
+```
+
+The first command compiles the existing repository-owned `room_temperature_graph`
+definition to its existing exact identity JSON, then publishes
+`room-temperature.graph.json` and `room-temperature.graph.receipt.json` together
+using the maintained artifact publisher. The receipt's versioned local format
+(`ef.room-temperature-definition-artifact.v1`) records a fixed definition key,
+owner, graph identity, compatibility, exact product digest/byte count, and the
+explicit authoring/compiler source-file inventory. Source pins are whole raw
+files, not a reserialized graph or a claimed independent source-data format.
+The `--check` reader selects both files and all expected keys/versions itself,
+recompiles the current definition without using the published files as inputs,
+and refuses obsolete source inventory, incompatible metadata, and changed or
+missing product bytes. It never rewrites an artifact during checking.
+
+The source inventory measures the named repository source files at maintenance
+time; it is not a full dependency/environment lock or an attestation of the
+executing interpreter, signature, native import/admission, or runtime validity.
+Use the commands from a stable checkout with serialized writes. This bounded
+maintenance product does not replace the existing combined-header workflow or
+publish a runtime definition format.
+
 ## Runtime Composition Artifacts
 
 Run from the repository root:

@@ -1,0 +1,125 @@
+"""Qualification of the actual room-only static artifact maintenance path."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from python.mechanisms.reference_physics import graph_identity_json, room_temperature_graph
+from tools.maintenance import generate_reference_physics as generator
+from tools.maintenance import room_temperature_artifact as artifact
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def _run(out: Path, *, check: bool = False) -> subprocess.CompletedProcess:
+    args = [sys.executable, "-S", "-B", "-m", "tools.maintenance.generate_reference_physics",
+            "--room-artifact-dir", str(out)]
+    if check:
+        args.append("--check")
+    return subprocess.run(args, cwd=ROOT, text=True, capture_output=True, check=False)
+
+
+def _body_receipt(out: Path) -> tuple[bytes, bytes]:
+    return (out / artifact.PRODUCT).read_bytes(), (out / artifact.RECEIPT).read_bytes()
+
+
+def test_published_actual_compiler_product_and_source_receipt(tmp_path):
+    out = tmp_path / "artifacts"
+    result = _run(out)
+    assert result.returncode == 0, result.stderr
+    body, raw_receipt = _body_receipt(out)
+    receipt = json.loads(raw_receipt)
+    assert body == graph_identity_json(room_temperature_graph()).encode("utf-8")
+    assert receipt["schema_version"] == "ef.room-temperature-definition-artifact.v1"
+    assert receipt["key"] == {"namespace": "reference_physics", "local_id": "room_temperature",
+                              "exact_version": "1"}
+    assert receipt["product"]["digest"] == hashlib.sha256(body).hexdigest()
+    assert receipt["product"]["size_bytes"] == len(body)
+    assert receipt["product"]["profile"] == "raw-file-sha256.v1"
+    assert "python/mechanisms/reference_physics.py" in receipt["sources"]
+    assert "python/mechanisms/ports.py" in receipt["sources"]
+    assert "python/composition/identity.py" in receipt["sources"]
+    for path, facts in receipt["sources"].items():
+        source = (ROOT / path).read_bytes()
+        assert facts == {"profile": "raw-file-sha256.v1", "digest": hashlib.sha256(source).hexdigest(),
+                         "size_bytes": len(source)}
+    assert _run(out, check=True).returncode == 0
+    assert _body_receipt(out) == (body, raw_receipt)
+    assert _run(out).returncode == 0
+    assert _body_receipt(out) == (body, raw_receipt)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("schema_version", "wrong.v2"),
+    ("owner_ref", "other.owner"),
+    ("key", {"namespace": "reference_physics", "local_id": "other", "exact_version": "1"}),
+    ("compatibility", {"media_type": "text/plain", "format_version": "wrong.v2"}),
+    ("sources", {}),
+    ("kind", "other.kind"),
+])
+def test_check_refuses_incompatible_source_artifact_receipt(tmp_path, field, value):
+    artifact.publish_room_artifact(tmp_path)
+    path = tmp_path / artifact.RECEIPT
+    document = json.loads(path.read_bytes())
+    document[field] = value
+    bad = json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    path.write_bytes(bad)
+    assert generator.main(["--room-artifact-dir", str(tmp_path), "--check"]) == 1
+    assert path.read_bytes() == bad
+
+
+def test_check_rejects_tampered_body_and_reissued_receipt(tmp_path):
+    artifact.publish_room_artifact(tmp_path)
+    product = tmp_path / artifact.PRODUCT
+    receipt = tmp_path / artifact.RECEIPT
+    body = product.read_bytes() + b"\n"
+    product.write_bytes(body)
+    with pytest.raises(ValueError, match="product byte identity"):
+        artifact.check_room_artifact(tmp_path)
+    forged = json.loads(receipt.read_bytes())
+    forged["product"]["digest"] = hashlib.sha256(body).hexdigest()
+    forged["product"]["size_bytes"] = len(body)
+    receipt.write_bytes(json.dumps(forged, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    with pytest.raises(ValueError, match="receipt mismatch"):
+        artifact.check_room_artifact(tmp_path)
+    assert product.read_bytes() == body
+
+
+def test_check_refuses_changed_selected_source_inventory(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    artifact.publish_room_artifact(out)
+    before = _body_receipt(out)
+    # Exercise the source freshness boundary without rewriting the actual
+    # authoring module/imported compiler or claiming a fake alternate build.
+    copy = tmp_path / "inventory"
+    for name in json.loads(before[1])["sources"]:
+        target = copy / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, target)
+    source = copy / "python/mechanisms/reference_physics.py"
+    source.write_bytes(source.read_bytes() + b"\n")
+    monkeypatch.setattr(artifact, "_SOURCE_ROOT", copy)
+    with pytest.raises(ValueError, match="receipt mismatch"):
+        artifact.check_room_artifact(out)
+    assert _body_receipt(out) == before
+
+
+def test_room_path_has_no_other_generation_or_header_rewrite(tmp_path, monkeypatch):
+    def unexpected():
+        raise AssertionError("default generator must not run for room-only artifacts")
+
+    monkeypatch.setattr(generator, "render_header", unexpected)
+    unrelated = tmp_path / "keep.txt"
+    unrelated.write_bytes(b"unchanged")
+    assert generator.main(["--room-artifact-dir", str(tmp_path)]) == 0
+    assert generator.main(["--room-artifact-dir", str(tmp_path), "--check"]) == 0
+    assert unrelated.read_bytes() == b"unchanged"
+    (tmp_path / artifact.RECEIPT).unlink()
+    assert generator.main(["--room-artifact-dir", str(tmp_path), "--check"]) == 1
+    assert not (tmp_path / artifact.RECEIPT).exists()

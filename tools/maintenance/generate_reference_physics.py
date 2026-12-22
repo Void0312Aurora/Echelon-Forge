@@ -88,7 +88,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check", action="store_true", help="Check artifact freshness without writes"
     )
+    parser.add_argument(
+        "--room-artifact-dir", type=Path,
+        help="Select an ordinary room-only static identity product and source receipt directory",
+    )
     args = parser.parse_args(argv)
+    if args.room_artifact_dir is not None:
+        from tools.maintenance.room_temperature_artifact import (
+            check_room_artifact, publish_room_artifact,
+        )
+
+        try:
+            if args.check:
+                check_room_artifact(args.room_artifact_dir)
+                print("Room definition static product and source receipt are current.")
+            else:
+                publish_room_artifact(args.room_artifact_dir)
+                print("Published room definition static product and source receipt.")
+        except (OSError, ValueError) as exc:
+            print(f"Room definition artifact verification/publication failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
     actual = OUTPUT_PATH.read_bytes() if OUTPUT_PATH.is_file() else b""
     newline = uniform_line_ending(actual) or "\n"
     expected = encode_generated_text(render_header(), newline)
