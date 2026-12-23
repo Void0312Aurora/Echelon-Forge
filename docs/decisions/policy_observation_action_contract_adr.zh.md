@@ -58,6 +58,12 @@ receipt，不是密码学凭证、秘密、签名或沙箱。快照绑定完整 
 | 外部 checkpoint 字节 | 字节不能提供 receipt 或权限。binding gate 在 checkpoint seam 和 owner loader 之前执行；不可变字节副本的 SHA-256 通过后才交给 owner。digest 只证明内容身份，不证明发布者可信或可执行反序列化安全；metadata 来源、loader 选择与模型协议仍由可信 owner 负责。 |
 | 同进程 Python 代码 | 属于可信代码，不在隔离威胁模型内。它可以导入私有 token 类型、制造匹配 receipt、故意修改 frozen 对象或替换 validator；下划线和 frozen dataclass 不能阻止这些操作。敌对可执行 Policy 需要另行设计进程隔离，本试点不提供该能力。 |
 
+`PolicyCheckpoint.from_dict()` 读取 `as_dict()` 导出的封闭静态元数据结构，要求显式 schema
+version，并复用 descriptor 的字段校验。重建或修改这些元数据均不证明来源可信、恢复 receipt
+或获得替换权限。`PolicyCheckpoint.verified_artifact_bytes()` 独立核对声明的内容身份并返回不可变
+字节，不调用 owner callback。既有字节入口复用这一静态检查；元数据读取和字节身份仍与 owner
+接纳分离。
+
 共享 `validate_policy_admission` 检查 receipt 一致性，不重复 catalogue 协商，也不联系撤权服务。
 静态 descriptor、catalogue 或 grants 改变时，owner 必须重新接纳；receipt 无法自行发现外部
 owner 状态已经变化。

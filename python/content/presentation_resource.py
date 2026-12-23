@@ -14,7 +14,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from python.composition.byte_facts import matches_raw_bytes
+from python.composition.byte_facts import matches_raw_bytes, raw_sha256
+from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.composition.declarations import ContentPin, Declaration, DeclarationKey
 
 _SCHEMA_VERSION = "ef.presentation-resource.v1"
@@ -25,6 +26,8 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 __all__ = [
     "PresentationResource",
     "VerifiedPresentationResource",
+    "create_presentation_resource",
+    "encode_presentation_resource",
     "parse_presentation_resource",
     "verify_presentation_resource",
 ]
@@ -170,6 +173,45 @@ def parse_presentation_resource(document: str | bytes) -> PresentationResource:
     )
 
 
+def create_presentation_resource(
+    data: bytes,
+    *,
+    key: DeclarationKey,
+    owner_ref: str,
+    media_type: str,
+    format_version: str,
+    source_ref: str,
+    license: str,
+) -> PresentationResource:
+    """Issue metadata for the exact immutable bytes selected by the author.
+
+    No source is opened or inferred. The owner supplies all declarations; this
+    derives only the raw-byte content pin and size, not trust or compatibility.
+    """
+    if type(data) is not bytes or not data:
+        raise ValueError("resource data must be nonempty immutable bytes")
+    if not isinstance(key, DeclarationKey):
+        raise ValueError("resource key must be a DeclarationKey")
+    try:
+        declaration = Declaration(
+            key=key,
+            kind=_KIND,
+            owner_ref=owner_ref,
+            payload_index=0,
+            content_pin=ContentPin(_PROFILE, raw_sha256(data)),
+        )
+    except TypeError as exc:
+        raise ValueError(f"invalid presentation resource declaration: {exc}") from exc
+    return PresentationResource(
+        declaration=declaration,
+        size_bytes=len(data),
+        media_type=media_type,
+        format_version=format_version,
+        source_ref=source_ref,
+        license=license,
+    )
+
+
 def verify_presentation_resource(
     resource: PresentationResource,
     data: bytes,
@@ -239,35 +281,70 @@ def _descriptor_fields(resource: PresentationResource) -> dict:
     }
 
 
+def encode_presentation_resource(resource: PresentationResource) -> bytes:
+    """Produce deterministic UTF-8 descriptor bytes, not a payload identity.
+
+    A descriptor does not establish the identity of the resource body. Its
+    declared raw content pin is independently verified by the reader.
+    """
+    if not isinstance(resource, PresentationResource):
+        raise ValueError("resource must be validated PresentationResource metadata")
+    return encode_codepoint_finite_json_bytes(_descriptor_fields(resource))
+
+
+def _selection_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--asset", type=Path, required=True)
+    command.add_argument("--namespace", required=True)
+    command.add_argument("--local-id", required=True)
+    command.add_argument("--version", required=True)
+    command.add_argument("--owner-ref", required=True)
+    command.add_argument("--media-type", required=True)
+    command.add_argument("--format-version", required=True)
+
+
 def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     verify = commands.add_parser("verify", help="verify explicitly selected manifest and asset")
     verify.add_argument("--manifest", type=Path, required=True)
-    verify.add_argument("--asset", type=Path, required=True)
-    verify.add_argument("--namespace", required=True)
-    verify.add_argument("--local-id", required=True)
-    verify.add_argument("--version", required=True)
-    verify.add_argument("--owner-ref", required=True)
-    verify.add_argument("--media-type", required=True)
-    verify.add_argument("--format-version", required=True)
+    _selection_arguments(verify)
+    describe = commands.add_parser("describe", help="produce a descriptor for exact selected bytes")
+    _selection_arguments(describe)
+    describe.add_argument("--source-ref", required=True)
+    describe.add_argument("--license", required=True)
     args = parser.parse_args(argv)
 
     try:
-        # These explicit caller-supplied local paths are the only file reads.
-        # The API hashes the very same immutable bytes; no separate path-based
-        # hash or later fetch is needed.
+        key = DeclarationKey(args.namespace, args.local_id, args.version)
+        # Only explicitly selected paths are read. In both modes the exact
+        # immutable asset snapshot is used once for the byte operation.
+        if args.command == "describe":
+            resource = create_presentation_resource(
+                args.asset.read_bytes(),
+                key=key,
+                owner_ref=args.owner_ref,
+                media_type=args.media_type,
+                format_version=args.format_version,
+                source_ref=args.source_ref,
+                license=args.license,
+            )
+            # Do not open an output path selected by the resource metadata.
+            # A caller may direct the deterministic descriptor to their file.
+            sys.stdout.buffer.write(encode_presentation_resource(resource))
+            return 0
+
         resource = parse_presentation_resource(args.manifest.read_bytes())
         verified = verify_presentation_resource(
             resource,
             args.asset.read_bytes(),
-            expected_key=DeclarationKey(args.namespace, args.local_id, args.version),
+            expected_key=key,
             expected_owner_ref=args.owner_ref,
             expected_media_type=args.media_type,
             expected_format_version=args.format_version,
         )
-    except (OSError, ValueError) as exc:
-        print(f"presentation resource verification failed: {exc}", file=sys.stderr)
+    except (OSError, ValueError, TypeError) as exc:
+        operation = "verification" if args.command == "verify" else "description"
+        print(f"presentation resource {operation} failed: {exc}", file=sys.stderr)
         return 1
 
     print(json.dumps({"status": "verified", **_descriptor_fields(verified.resource)}))

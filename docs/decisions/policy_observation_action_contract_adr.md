@@ -110,6 +110,15 @@ reconstructing an admission from serialized evidence cannot restore admission.
 | External checkpoint bytes | Bytes cannot supply a receipt or grants. Binding gates run before either checkpoint loader seam or owner loader; SHA-256 is checked on an immutable byte copy before owner loading. Digest identity does not prove publisher trust or make executable deserialization safe; the trusted owner controls metadata provenance, loader selection and model protocol. |
 | Same-process Python code | Trusted and outside the isolation threat model. Such code can import the private token type, construct a matching receipt, mutate frozen objects deliberately or replace validators. Neither an underscore nor a frozen dataclass prevents this. Hostile executable policies require a separate process/isolation design, which this pilot does not provide. |
 
+`PolicyCheckpoint.from_dict()` reads the closed static metadata shape exported
+by `as_dict()`, including the explicit schema version. It reuses the descriptor's
+field validation; neither reconstruction nor modification of these metadata
+establishes source provenance, a receipt, or replacement authority.
+`PolicyCheckpoint.verified_artifact_bytes()` independently checks declared
+content identity and returns immutable bytes without an owner callback. The
+existing byte ingress uses the same static check; metadata reading and byte
+identity remain distinct from owner admission.
+
 The common `validate_policy_admission` helper checks receipt consistency. It
 does not repeat owner catalogue negotiation or contact a revocation service.
 Owners must re-admit when static descriptors, catalogues or grants change;

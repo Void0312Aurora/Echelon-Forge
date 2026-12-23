@@ -13,8 +13,12 @@ The P3-A public identity family instead lives under
 `ef_runtime_contracts` target. Those `v1` value contracts separate stable host
 identity from published incarnation and carry every enclosing generation. They
 remain same-build/in-process types: their native bytes are not a wire/storage
-format, and P3-B must supply the singular canonical JSON projection. No current
-facade, engine, binding, or maintained caller has cut over to this target.
+format. A separate non-installed passive artifact adapter in
+`identity_artifacts/` implements the proposed P3-B canonical projection and
+reader with the existing Kernel JSON and hash owners. Its only new consumers
+are the standalone maintainer checker and focused qualification target; no
+facade, engine or binding caller has cut over to these identities. The public
+DTO target itself remains dependency-free.
 
 The contract surface is multi-domain/common-first. `world_batch_contracts.h`
 currently carries typed platform setup, terrain/wind/zones, maintained
@@ -107,3 +111,11 @@ maintained contracts keep their current lifecycle unless a later reviewed
 P3/P5 decision explicitly names their successor and adapter/retirement gates.
 When adding domain-specific fields, prefer `common` plus explicit domain slices
 over widening shared contracts with air-, naval-, or ground-only semantics.
+
+
+The passive adapter also projects independently pinned bare JSON integer-token
+source values through the same shape visitor. The native maintenance tool
+emits canonical ASCII bytes; the existing Python staged publisher can consume
+and independently validate that output. Kernel JSON construction remains
+private to the adapter; only neutral Kernel/DTO requirements are public.
+This does not change runtime identity meaning or the public DTO target.

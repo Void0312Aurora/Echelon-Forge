@@ -527,7 +527,7 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_test \
   ef_kernel_test ef_kernel_json_test \
   ef_environment_terrain_point_test ef_environment_fixture_data_probe ef_runtime_contracts_compile_test \
-  ef_runtime_authority_contract_test ef_runtime_composition_conformance_test --parallel 2
+  ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test ef_runtime_composition_conformance_test --parallel 2
 
 # Source-only artifact graph and independent JS qualification oracle
 python -S -B -m tools.maintenance.runtime_composition_artifacts check
@@ -589,7 +589,7 @@ cmake -S . -B build-windows-qualification -A x64 `
 cmake --build build-windows-qualification --config Release --parallel 2 `
   --target ef_composition_lifecycle_test ef_backend_provider_migration_test `
   ef_composition_evidence_test ef_runtime_composition_conformance_test `
-  ef_runtime_contracts_compile_test ef_runtime_authority_contract_test `
+  ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test `
   ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe ef_environment_fixture_data_probe
 
 # Check the actual Runtime artifact graph and independent oracle.
@@ -600,9 +600,9 @@ node --test tests/composition/authority_oracle.test.mjs
 ctest --test-dir build-windows-qualification -C Release -L qualification --show-only=json-v1
 ctest --test-dir build-windows-qualification -C Release -L qualification --output-on-failure --no-tests=error
 
-# Current and historical Authority contracts carry the fast label, not qualification.
+# Authority and passive identity artifact contracts carry the fast label, not qualification.
 ctest --test-dir build-windows-qualification -C Release `
-  -R '^runtime_authority_contract(_production)?$' --output-on-failure --no-tests=error
+  -R '^(runtime_authority_contract(_production)?|runtime_identity_artifacts|runtime_identity_artifact_handoff)$' --output-on-failure --no-tests=error
 
 # Actual stdlib producer → native conformance (not inferred from fixtures).
 $env:CMO_BUILD_DIR = (Resolve-Path build-windows-qualification).Path

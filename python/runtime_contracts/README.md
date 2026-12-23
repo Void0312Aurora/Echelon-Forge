@@ -34,3 +34,109 @@ Schemas and native metadata are checked in; native builds/runtime do not invoke
 Python or Node generation. The CLI performs repository I/O; pure owner modules
 do not import it. See the [composition owner](../simulation/composition/) and
 [maintenance instructions](../../tools/maintenance/README.md).
+
+### Public identity projection (reviewable v1 proposal)
+
+The passive [identity projection](runtime_identity_projection.py) implements
+the proposed singular versioned JSON shape and detached digest for all eight
+public identity DTO shapes. It consumes structured integer values, not native
+memory. Exact closed field names and unsigned decimal text preserve uint64
+precision; composition owns canonical v2 JSON and raw-byte SHA-256 mechanics.
+Expected kind and independently selected digest are explicit reader inputs.
+
+This implementation is pending approval of its artifact version/owner and
+publication scope. The same proposed profile is implemented natively by the
+separate non-installed adapter in `src/runtime/contracts/identity_artifacts`.
+Neither implementation is an existing runtime caller cutover, cross-release ABI,
+live-reference validity, or runtime admission.
+
+#### Local artifact handoff
+
+The repository maintenance tool
+[`runtime_identity_artifacts.py`](../../tools/maintenance/runtime_identity_artifacts.py)
+provides a real file-to-file producer and independent checker for this draft.
+The author explicitly selects a JSON source of structured integer values and
+its expected raw SHA-256. `produce` publishes `identity.json` and
+`identity.sha256` using the existing serialized, staged local publisher.
+`check` requires an independently chosen kind and digest and checks both
+stored files; it does **not** accept the detached digest alone as an
+independent expectation. The digest file is precisely the lowercase SHA-256
+text followed by LF.
+
+The source is read once and checked against the supplied pin before decoding.
+The source's exact byte digest and the output artifact's exact byte digest
+are distinct. The producer emits the observed handoff facts to stdout;
+sizes, permissions, authenticity, native publication and live-reference
+validity are not inferred.
+
+For example, run with a locally selected JSON source and its previously
+measured raw hash:
+
+```sh
+python -m tools.maintenance.runtime_identity_artifacts produce \
+  --source identity-source.json --source-sha256 "$SOURCE_SHA256" \
+  --kind runtime_identity_128 --out identity-artifact
+
+python -m tools.maintenance.runtime_identity_artifacts check \
+  --artifact-dir identity-artifact --kind runtime_identity_128 \
+  --sha256 "$ARTIFACT_SHA256"
+```
+
+The source JSON uses exact integer tokens, not decimal strings or floating
+point values; authoring clients must preserve uint64 precision. The emitted
+payload represents every uint64 as decimal text. This remains a reviewable
+proposal, not a release wire contract or a runtime admission interface.
+
+#### Native passive artifact consumer
+
+Build the focused target `ef_runtime_identity_artifact_check` to verify an
+existing local artifact pair with the same independently supplied kind and
+digest:
+
+```sh
+ef_runtime_identity_artifact_check identity-artifact runtime_identity_128 "$ARTIFACT_SHA256"
+```
+
+It checks the detached file and reads the exact payload through the native
+adapter, then reproduces the canonical bytes and digest from the passive DTO.
+The artifact adapter links the independent public DTO owner and Kernel JSON
+and byte mechanics, but the DTO owner itself remains without dependencies.
+The standalone maintainer checker never opens a runtime session or acquires
+a live reference. The native target is not installed or linked by existing
+runtime application targets. The CTest `runtime_identity_artifacts` and
+`runtime_identity_artifact_handoff` selections qualify full-width values,
+canonical encoding, all eight shape digests and the real Python-to-native file
+handoff against the proposed profile.
+
+
+#### Native authoring and independent publication
+
+The same maintenance checker target also provides `project-source`. It reads
+a pinned bare JSON value graph (the same integer-token input shape accepted
+by the Python authoring tool), returns exact canonical artifact bytes on
+stdout, and uses the existing uint64 DTO shape visitor and Kernel typed
+integer reader. Source input is bounded to 4096 bytes and 16 levels in
+the standalone native path; these are maintenance ingress limits, not a
+change to the artifact profile. No artifact envelope, decimal-string input or UTF-8 BOM is accepted as source. Projection does not grant validity.
+
+For a POSIX shell (on Windows capture process stdout as bytes, not with a
+text-encoding redirect):
+
+```sh
+ef_runtime_identity_artifact_check project-source identity-source.json \
+  runtime_identity_128 "$SOURCE_SHA256" > native-identity.json
+
+python -m tools.maintenance.runtime_identity_artifacts produce \
+  --source identity-source.json --source-sha256 "$SOURCE_SHA256" \
+  --kind runtime_identity_128 --projected-payload native-identity.json \
+  --out identity-artifact
+```
+
+The existing publisher independently checks the pinned source, selected kind
+and exact canonical projection, then stages the supplied immutable projected
+bytes with the detached digest. A mismatch does not replace an existing pair.
+The source or candidate projection cannot alias the output files. The normal
+`check` command and native file checker consume the published pair unchanged.
+This qualifies both directions for the local maintenance profile, not a
+native runtime publisher, external trust, cross-release ABI or an admission
+decision.

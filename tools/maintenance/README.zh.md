@@ -13,6 +13,53 @@
   语义 owner 在 [`python/simulation/composition/`](../../python/simulation/composition/) 与
   [`python/runtime_contracts/`](../../python/runtime_contracts/)；CLI 负责仓库读取、产物发布和精确 freshness 检查。
 - `generate_runtime_authority_vectors.py`、`generate_launch_decision_fixtures.py` — 独立测试 vector／fixture 生成，不作为其他生产准入路径或第二个 Runtime 产物图。
+- [`room_temperature_report.py`](room_temperature_report.py) — 普通室温记录的只读报表；参见
+  [记录与报表契约](../../python/mechanisms/room_temperature_readout.md)。
+- [`room_temperature_recording.py`](room_temperature_recording.py) — 保存、恢复、复制和比较
+  显式固定摘要的普通记录；报表可直接消费已独立验证的已保存记录。
+- [`policy_checkpoint_resource.py`](policy_checkpoint_resource.py) — 显式固定元数据及不透明资源字节的默认只读检查、可选暂存复制；参见
+  [静态资源交接契约](../../python/tasking_contracts/policy_checkpoint_resource.md)。
+
+## 普通室温静态定义身份产物
+
+既有 reference identity generator 提供独立显式的普通室温定义维护路径；
+该模式不生成组合的原生 header，也不执行 graph。
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check
+```
+
+第一条指令编译既有仓库 owner 的 `room_temperature_graph` 定义，
+使用其现有精确身份 JSON 和维护中的产物发布器，一同发布
+`room-temperature.graph.json` 与 `room-temperature.graph.receipt.json`。
+收据的本地版本化格式 `ef.room-temperature-definition-artifact.v1` 记录固定定义 key、
+owner、graph identity、兼容版本、精确产物摘要／字节数及显式的 authoring/compiler 源文件清单。
+source pin 对整体原始文件测量，不将重序列化 graph 声称为独立 source data。
+`--check` 读取者独立选定两份文件与预期 key/version，不以已发布文件作为编译输入，
+重新编译当前定义并拒绝过期的源文件清单、不兼容元数据、变化或缺失的产物字节，
+验证过程不重写产物。
+
+已验证的不可变室温产物也可直接交给既有 header 维护 owner，使用以下两个命令：
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check --check-room-header
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --room-header-out /tmp/room-identity.inc
+```
+
+二者首先独立验证所选 receipt/product，然后使用既有 generated-header literal 格式化设施
+消费同一份已验不可变 JSON 字节、选定 identity 和 digest；验证后不重新读取产物或再次编译。
+它们比较仓库现有 generated header 中指定位置的 room id、digest 和 JSON 三项常量的精确字节，
+拒绝缺失、位置错误或重复的声明及混用换行符。第一个命令只读检查 room 区块；第二个命令将这三项
+常量直接渲染至**新的** review fragment 文件。沿用维护命令的串行写入要求，
+先拒绝已存在的目标，再使用同一 staged artifact publisher 及同步 I/O 回滚。
+成功结果与既有 header 的 room 区块逐字节相同（保留 LF/CRLF），不改写仓库 header 或其他定义。
+该流程不验收 header 其余内容、不生成新的组合 header、也不建立原生导入准入，原有完整生成／`--check` 独立保留。
+
+源文件清单只测量维护时刻明确选定的仓库文件，不代表完整依赖／环境锁、
+当前解释器的可信证明、签名、原生导入准入或运行时有效性。
+在稳定 checkout 中串行执行生成与维护命令；本地维护产物不替换原有组合 header 工作流，
+也不发布运行时定义格式。
 
 ## Runtime Composition 产物
 
