@@ -30,6 +30,9 @@ SCCACHE_ARCHIVE = f"sccache-v{SCCACHE_VERSION}-x86_64-pc-windows-msvc.zip"
 # Mozilla v0.17.0 GitHub release asset SHA256; never execute an unverified tool.
 SCCACHE_ARCHIVE_SHA256 = "e94cfc5b58cbe439302f586c1d1bd7980c2cd371d47bdf385ade657411e6f3ac"
 PHASES = ("native-configure", "native-build", "wheel-build")
+# This qualification builds Release only. In a multi-config generator, the
+# initial compiler test otherwise defaults to Debug and may request /Zi PDBs.
+NINJA_NATIVE_RELEASE_ARGS = ("-DCMAKE_CONFIGURATION_TYPES=Release", "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release")
 
 
 def output(args: list[str], env: dict[str, str] | None = None) -> str:
@@ -180,7 +183,9 @@ def probe(launcher: Path, *, wheel: bool, env: dict[str, str]) -> dict:
             def configure() -> None:
                 subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", generator,
                                 "-DCMAKE_BUILD_TYPE=Release", "-DPROBE_OFFSET=0", "-DCMAKE_C_COMPILER=cl.exe",
-                                "-DCMAKE_CXX_COMPILER=cl.exe"], env=trial, check=True, stdout=sys.stderr)
+                                "-DCMAKE_CXX_COMPILER=cl.exe",
+                                *(() if wheel else NINJA_NATIVE_RELEASE_ARGS)],
+                               env=trial, check=True, stdout=sys.stderr)
 
             def build_and_check(expected: str, *, warm: bool) -> dict:
                 subprocess.run([str(launcher), "--zero-stats"], env=trial, check=True, stdout=sys.stderr)
@@ -194,6 +199,7 @@ def probe(launcher: Path, *, wheel: bool, env: dict[str, str]) -> dict:
                 return counts
 
             configure()
+            check_experiment_identity(cmake_cache_identity(build), wheel=wheel, launcher=launcher)
             cold = build_and_check("34", warm=False)
             shutil.rmtree(build)
             configure()
@@ -274,7 +280,7 @@ def cmake_cache_identity(root: Path) -> dict[str, str]:
     if not cache.is_file():
         raise RuntimeError("expected configured build identity unavailable")
     keys = {"CMAKE_GENERATOR", "CMAKE_GENERATOR_PLATFORM", "CMAKE_GENERATOR_TOOLSET",
-            "CMAKE_BUILD_TYPE", "CMAKE_MAKE_PROGRAM", "CMAKE_CACHE_MAJOR_VERSION",
+            "CMAKE_BUILD_TYPE", "CMAKE_CONFIGURATION_TYPES", "CMAKE_TRY_COMPILE_CONFIGURATION", "CMAKE_MAKE_PROGRAM", "CMAKE_CACHE_MAJOR_VERSION",
             "CMAKE_CACHE_MINOR_VERSION", "CMAKE_CACHE_PATCH_VERSION",
             "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER",
             "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"}
@@ -293,6 +299,9 @@ def check_experiment_identity(identity: dict[str, str], *, wheel: bool, launcher
     expected = "Ninja" if wheel else "Ninja Multi-Config"
     if identity.get("CMAKE_GENERATOR") != expected:
         raise RuntimeError("requested Ninja generator was not used")
+    if not wheel and (identity.get("CMAKE_CONFIGURATION_TYPES") != "Release"
+                      or identity.get("CMAKE_TRY_COMPILE_CONFIGURATION") != "Release"):
+        raise RuntimeError("native Ninja configuration must use Release for the compiler probe and build")
     for lang in ("C", "CXX"):
         compiler = identity.get(f"CMAKE_{lang}_COMPILER", "")
         if Path(compiler).name.casefold() != "cl.exe":
@@ -331,7 +340,7 @@ def prepare(kind: str, root: Path, receipt: Path) -> None:
     # inputs are bound separately in the workflow's cache key.
     fingerprint = hashlib.sha256(json.dumps({**identity, "launcher": sha256(launcher),
                                              "kind": kind, "generator": evidence["probe"]["generator"],
-                                             "config": "Release", "direct": False}, sort_keys=True).encode()).hexdigest()
+                                             "config": "Release", "native_release_args": NINJA_NATIVE_RELEASE_ARGS, "direct": False}, sort_keys=True).encode()).hexdigest()
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
         stream.write(f"fingerprint={fingerprint}\n")
 
@@ -340,6 +349,8 @@ def run_phase(phase: str, receipt: Path, root: Path, command: list[str]) -> int:
     parallel, generator, cache = settings()
     wheel = phase == "wheel-build"
     env = msvc_environment() if generator == "ninja" else dict(os.environ)
+    if generator == "ninja" and phase == "native-configure":
+        command = [*command, *NINJA_NATIVE_RELEASE_ARGS]
     if generator == "ninja" and wheel:
         env["CMAKE_GENERATOR"] = "Ninja"
         env["CC"] = "cl.exe"
@@ -397,7 +408,7 @@ def run_phase(phase: str, receipt: Path, root: Path, command: list[str]) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     prep = sub.add_parser("prepare")
@@ -408,14 +419,17 @@ def main() -> int:
     run.add_argument("phase", choices=PHASES)
     run.add_argument("root", type=Path)
     run.add_argument("receipt", type=Path)
+    # A positional executable followed by REMAINDER survives PowerShell native
+    # argument handling; bare "--" is consumed by PowerShell before Python.
+    run.add_argument("executable", choices=("cmake", "python"))
     run.add_argument("args", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "prepare":
         prepare(args.kind, args.root, args.receipt)
         return 0
-    if not args.args or args.args[0] != "--" or len(args.args) < 2:
-        parser.error("measure requires -- followed by a build command")
-    return run_phase(args.phase, args.receipt, args.root, args.args[1:])
+    if not args.args or args.executable != ("python" if args.phase == "wheel-build" else "cmake"):
+        parser.error("measure requires the build command for the selected phase")
+    return run_phase(args.phase, args.receipt, args.root, [args.executable, *args.args])
 
 
 if __name__ == "__main__":

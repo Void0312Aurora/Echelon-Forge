@@ -8,12 +8,22 @@ import unittest
 from unittest.mock import patch
 
 from tools.runners.ci_windows_build import (
-    cache_counts, check_experiment_identity, cmake_cache_identity, measure,
+    cache_counts, check_experiment_identity, cmake_cache_identity, main, measure,
     require_fixture_counts, resources, settings,
 )
 
 
 class WindowsMeasurementTest(unittest.TestCase):
+    def test_cli_passes_native_and_wheel_arguments_without_shell_separator(self):
+        for phase, command in (
+            ("native-configure", ["cmake", "-S", ".", "-B", "build directory", "-G", "Ninja Multi-Config"]),
+            ("native-build", ["cmake", "--build", "build directory", "--parallel", "4"]),
+            ("wheel-build", ["python", "-m", "pip", "wheel", "source folder", "--no-deps", "--wheel-dir", "wheel house"]),
+        ):
+            with self.subTest(phase=phase), patch("tools.runners.ci_windows_build.run_phase", return_value=3) as run:
+                self.assertEqual(main(["measure", phase, "cache root", "receipt.json", *command]), 3)
+                run.assert_called_once_with(phase, Path("receipt.json"), Path("cache root"), command)
+
     def test_uses_actual_elapsed_and_returncode_with_resource_samples(self):
         # Exercise an actual subprocess on every hosted platform. Inject the
         # Win32 system samples on Linux; this is not the MSVC/Windows proof.
@@ -76,6 +86,8 @@ class WindowsCacheTest(unittest.TestCase):
             root = Path(temp)
             launcher = root / "sccache.exe"
             document = ("CMAKE_GENERATOR:INTERNAL=Ninja Multi-Config\n"
+                        "CMAKE_CONFIGURATION_TYPES:STRING=Release\n"
+                        "CMAKE_TRY_COMPILE_CONFIGURATION:STRING=Release\n"
                         "CMAKE_C_COMPILER:FILEPATH=C:/tool/cl.exe\n"
                         "CMAKE_CXX_COMPILER:FILEPATH=C:/tool/cl.exe\n"
                         f"CMAKE_C_COMPILER_LAUNCHER:FILEPATH={launcher}\n"
@@ -87,6 +99,8 @@ class WindowsCacheTest(unittest.TestCase):
             check_experiment_identity(identity, wheel=False, launcher=launcher)
             for altered in (
                 dict(identity, CMAKE_GENERATOR="Visual Studio 17 2022"),
+                dict(identity, CMAKE_TRY_COMPILE_CONFIGURATION="Debug"),
+                dict(identity, CMAKE_CONFIGURATION_TYPES="Debug;Release"),
                 dict(identity, CMAKE_CXX_COMPILER="clang-cl.exe"),
                 dict(identity, CMAKE_C_COMPILER_LAUNCHER=""),
             ):

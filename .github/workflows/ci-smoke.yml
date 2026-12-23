@@ -542,7 +542,7 @@ jobs:
             "-DBUILD_TESTING=ON", "-DEF_BUILD_DIAGNOSTICS_BINDINGS=ON",
             "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF")
           if ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
-            python -B -m tools.runners.ci_windows_build measure native-configure "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-configure.json -- cmake @configureArgs
+            python -B -m tools.runners.ci_windows_build measure native-configure "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-configure.json cmake @configureArgs
           } else {
             cmake @configureArgs
           }
@@ -560,7 +560,7 @@ jobs:
             "ef_runtime_identity_artifacts_test", "ef_runtime_authority_contract_test", "ef_py", "ef_py_diagnostics", "ef_test",
             "ef_native_system_fault_probe", "ef_environment_fixture_data_probe")
           if ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
-            python -B -m tools.runners.ci_windows_build measure native-build "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-native-build.json -- cmake @buildArgs
+            python -B -m tools.runners.ci_windows_build measure native-build "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-native-build.json cmake @buildArgs
           } else {
             cmake @buildArgs
           }
@@ -739,7 +739,7 @@ jobs:
         run: |
           $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
           if ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
-            python -B -m tools.runners.ci_windows_build measure wheel-build "${{ runner.temp }}/ef-windows-wheel-sccache" verification-results/windows-wheel-build.json -- python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+            python -B -m tools.runners.ci_windows_build measure wheel-build "${{ runner.temp }}/ef-windows-wheel-sccache" verification-results/windows-wheel-build.json python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
           } else {
             python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
           }

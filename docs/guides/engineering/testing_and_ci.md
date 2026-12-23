@@ -262,7 +262,10 @@ Visual Studio native and standard isolated-wheel paths are preserved.
 
 The separately opt-in `windows_build_generator=ninja` uses x64 MSVC with Ninja
 Multi-Config for the native build (maintaining Release output/configuration
-layout) and Ninja for the independently built canonical sdist wheel.
+layout) and Ninja for the independently built canonical sdist wheel. The native
+Ninja control and cache trial both configure only Release and explicitly use
+Release for CMake compiler checks; this avoids unrelated Debug/PDB-producing
+try-compiles without changing the Release target inventory or tests.
 `windows_compiler_cache=true` requires that explicit experimental generator
 and manual scope. A no-cache Ninja run is available to distinguish generator
 effects from cache effects. **A successful Ninja experiment is not evidence of
