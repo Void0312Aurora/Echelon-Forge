@@ -150,6 +150,15 @@ not upgraded into live incumbent or cross-World authority. Actual native endpoin
 authorization remains independent and final. The owner callback supplies current
 facts; this is not a new grant registry or authority-conflict algorithm.
 
+The actual `JointFacadeCommandRouter` accepts the same owner callback with an
+explicit current `clock_s`. It checks due time, expiry and current authority
+before invoking any selected builder, rechecks authority after all builders,
+then uses the existing single backend submission. Omitting the clock retains
+only the old static graph compatibility profile and is an error when a current
+authorizer is selected. No transport receipt is treated as a live grant or proof
+of prior delivery; callers still select actual delivered envelopes. Final native
+validation and its enqueue-versus-execution distinction are unchanged.
+
 Transport receipts distinguish queue/drop/delivery/expiry/cancellation. The
 Joint consumer separately retains bounded `command_rejections` for expiry before
 consumption or current-scope rejection. A delivery receipt is not an execution

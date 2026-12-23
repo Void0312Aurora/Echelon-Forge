@@ -143,6 +143,13 @@ native DataLink/ROE。可达不等于 command permission 或 information-source 
 cross-World authority。最终 native endpoint admission 保持独立；不新增 grant registry
 或 authority-conflict 算法。
 
+实际 `JointFacadeCommandRouter` 同样接受 owner callback，调用时必须提供当前 `clock_s`。
+它在任何 selected builder 前检查 due time、expiry、current authority，在全部 builder 后
+再次检查权限，再使用原单次 backend submission。省略 clock 仅保留原静态 graph profile；
+选定 current authorizer 时省略 clock 显式失败。Transport receipt 不是 live grant 或此前
+delivery 的凭证，调用者仍负责选择实际 delivered envelope；native 最终校验及
+enqueue/execution 区分保持不变。
+
 Transport receipt 记录 queue/drop/delivery/expiry/cancellation；Joint 另用有界
 `command_rejections` 记录消费前 expiry/current-scope rejection。Delivery 不是 execution、
 下属 report 或 World mutation 证明。Endpoint/edge 失效只取消受影响 pending traffic，

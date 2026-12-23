@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any, Callable, Mapping, Sequence
 
 from python.tasking_contracts.joint.command_link import JointCommandLinkEnvelope
@@ -28,6 +29,7 @@ class JointFacadeCommandRouter:
         command_builder_by_node: Mapping[str, CommandBuilder],
         task_graph: ScriptedJointTaskGraph,
         ignored_node_ids: Sequence[str] = (),
+        command_authorizer: Callable[[str, str, Any, float], bool] | None = None,
     ) -> None:
         submit = getattr(backend, "submit_mission_commands", None)
         if not callable(submit):
@@ -36,6 +38,8 @@ class JointFacadeCommandRouter:
             raise TypeError("joint facade router endpoints and builders must be mappings")
         if not isinstance(task_graph, ScriptedJointTaskGraph):
             raise TypeError("joint facade router requires the authoritative ScriptedJointTaskGraph")
+        if command_authorizer is not None and not callable(command_authorizer):
+            raise TypeError("joint facade router command_authorizer must be callable")
         self.backend = backend
         self.task_graph = task_graph
         self.entity_key_by_node = {
@@ -44,15 +48,25 @@ class JointFacadeCommandRouter:
         }
         self.command_builder_by_node = dict(command_builder_by_node)
         self.ignored_node_ids = frozenset(str(node_id) for node_id in ignored_node_ids)
+        self._command_authorizer = command_authorizer
         for node_id, builder in self.command_builder_by_node.items():
             if not str(node_id).strip() or not callable(builder):
                 raise TypeError("joint facade router builders must be callable and node keyed")
 
-    def route(self, envelopes: Sequence[JointCommandLinkEnvelope]) -> tuple[str, ...]:
+    def route(self, envelopes: Sequence[JointCommandLinkEnvelope], *, clock_s: float | None = None) -> tuple[str, ...]:
         if not isinstance(envelopes, Sequence) or isinstance(envelopes, (str, bytes)):
             raise TypeError("joint facade router requires a sequence of command envelopes")
+        if clock_s is None:
+            if self._command_authorizer is not None:
+                raise ValueError("joint facade router requires current clock for command authorization")
+            now = None  # Existing static graph-only compatibility profile.
+        else:
+            if isinstance(clock_s, bool) or not isinstance(clock_s, (int, float)) or not isfinite(clock_s) or clock_s < 0:
+                raise ValueError("joint facade router clock must be finite and non-negative")
+            now = float(clock_s)
         assignments: dict[tuple[int, int], Any] = {}
         routed: list[str] = []
+        selected = []
         for envelope in envelopes:
             if not isinstance(envelope, JointCommandLinkEnvelope):
                 raise TypeError("joint facade router received a non-envelope payload")
@@ -66,19 +80,40 @@ class JointFacadeCommandRouter:
                     f"joint facade router rejects undeclared command edge: "
                     f"{envelope.source_node_id!r} -> {node_id!r}"
                 )
+            if now is not None:
+                if now < envelope.deliver_at_s:
+                    raise ValueError("joint facade router command is not yet due")
+                if envelope.expires_at_s is not None and now >= envelope.expires_at_s:
+                    raise ValueError("joint facade router command has expired")
+                self._require_current_command(envelope, now)
             builder = self.command_builder_by_node.get(node_id)
             if builder is None:
                 raise KeyError(f"joint facade router has no command builder for {node_id!r}")
             key = self.entity_key_by_node[node_id]
             if key in assignments:
                 raise ValueError(f"joint facade router received duplicate command for {node_id!r}")
-            assignments[key] = builder(envelope)
+            assignments[key] = None
+            selected.append((key, builder, envelope))
             routed.append(node_id)
+        # Check all destinations before any domain builder. A builder may read
+        # current state; all live grants are rechecked after builders, before the
+        # single existing backend publication. Native remains final authority.
+        for key, builder, envelope in selected:
+            assignments[key] = builder(envelope)
+        if now is not None:
+            for _key, _builder, envelope in selected:
+                self._require_current_command(envelope, now)
         if assignments:
             self.backend.submit_mission_commands(assignments)
             # Submission acknowledges enqueue.  CommandLink may deliver later;
             # an immediate readback would incorrectly reject valid delayed state.
         return tuple(routed)
+
+    def _require_current_command(self, envelope: JointCommandLinkEnvelope, now: float) -> None:
+        if self._command_authorizer is not None and self._command_authorizer(
+            envelope.source_node_id, envelope.target_node_id, envelope.payload, now,
+        ) is not True:
+            raise ValueError("joint facade router current command scope rejected")
 
 
 class JointFacadeReportRouter:
