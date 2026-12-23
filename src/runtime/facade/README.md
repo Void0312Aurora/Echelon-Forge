@@ -45,6 +45,77 @@ the backend in `lib/` and resolve it through the extension's `$ORIGIN/lib` RPATH
 Direct `import ef_py` must work outside the source tree without bootstrap calls,
 build-directory environment variables, or caller-added DLL search paths.
 
+## Native snapshot expectations (#545 W1/W5)
+
+The maintained native C++ CPU facade and its native branches expose an optional
+owner-checked path for **existing** branch creation. Read
+`native_snapshot_expectation(world_index)` (or
+`RuntimeFacadeNativeBranch::snapshot_expectation()`) and pass that expectation
+back to `fork_native_branch_if_current`. The expectation is an immutable,
+ephemeral precondition, not a restorable payload, persistent handle, new
+transfer capability, or cross-owner identity. Its detached `facts()` keep
+the existing world/RNG digest and step/event-cursor semantics and can still
+compare equal across owners. The expectation additionally binds the native
+clock and scenario-settings codec payloads and admitted composition identity
+to the live kernel incarnation; it never retains the kernel.
+
+- Construction establishes the incarnation via the constructor's reset. Native
+  reset (including batch, isolated-world, batch setup and world layout reset),
+  destructive world restore, shutdown and world destruction retire prior
+  expectations. An identical seed or byte-identical restored world is not an
+  exception; shrink/regrow cannot revive an old expectation. Surviving sibling
+  worlds and independent branches retain their own owners.
+- A rejected read-only request or invalid restore preflight does not retire an
+  otherwise unchanged owner. Once destructive world restore starts, even a
+  failed or rolled-back transfer retires the old incarnation. Other mutations
+  are checked against the actual transferable state; a state-identical mutation
+  is not itself a new epoch. Legacy facade logical step/event-cursor semantics
+  remain unchanged (the actual native clock is checked separately).
+- A consumer that needs only live source currentness can use
+  `validate_native_snapshot_expectation(world_index, expected)` (branch:
+  `validate_snapshot_expectation(expected)`). The real owner uses the same
+  check as the guarded fork and returns `Current`, `RetiredExpectation`,
+  `WrongOwner`, `StaleState`, `SourceRejected` or `InvalidRequest`. It
+  neither creates a branch nor grants an ongoing lease, transfer right or
+  authorization to a different owner. The Python facade and native branch
+  expose these read-only expectation/currentness methods as well. The Python
+  expectation has no caller construction or persistence surface; its
+  detached `facts` property returns a copy.
+- A checked fork returns `Forked` with an independent child, or no child with
+  a specific status and diagnostic: `RetiredExpectation`, `WrongOwner`,
+  `StaleState`, `SourceRejected`, `InvalidRequest`, or `CloneFailed`.
+  Capture can throw for an unadmitted or unavailable source. Batch failure
+  fencing and the existing unsupported world-profile check take precedence;
+  wrong/retired owner checks run before full serialization, and matching
+  owners must also pass the actual settings codec admission. A legitimate
+  expectation can be reused only while its supported state and owner
+  incarnation remain current.
+- The exact native capture and compare-to-clone operation share the kernel's
+  existing recursive composition lifecycle lock. Facade/branch calls must
+  still be externally serialized and must not re-enter an active operation
+  from a callback; this is **not** a general thread-safe facade or transaction
+  API. The old immediate fork/checkpoint remains
+  compatible and uses the same serialized native transfer boundary.
+- A clone/checkpoint is not published solely on successful restore return
+  values. Its private restored child must re-export the same canonical
+  logical world, RNG, clock and scenario-settings payloads through the
+  existing codecs, with the same admitted executable graph, domain mask
+  and phase policy. Scope-local incarnations, generation counters and
+  Flecs ids remain independent; this does not transfer arbitrary provider
+  state or manifest metadata. A mismatch rejects the child, leaving the
+  source owner intact. The additional export is part of this verification;
+  no new cost qualification is claimed.
+- Capture uses the same codecs as the maintained clone, so unsupported
+  dependencies (in particular MechanismReferenceV1 world transfer, including
+  an empty world, and non-reproducible scenario settings) remain rejected.
+  No additional reference admission, historical restore API, Python guarded
+  branch operation or new backend is introduced. The guarded path may serialize the source
+  again during the existing clone; no new performance qualification is claimed.
+
+Focused ordinary-empty-world tests are included in
+`ef_composition_evidence_test` (`NativeSnapshotExpectation` suite); the
+existing reference-transfer refusal is unchanged.
+
 ## Generated detail layout
 
 Generated facade X-macro lists under `detail/` are grouped into `batch`,

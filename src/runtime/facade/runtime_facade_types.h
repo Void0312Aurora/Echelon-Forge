@@ -19,6 +19,8 @@
 #include "runtime/facade/runtime_facade_export.h"
 
 class FlecsCpuBackend;
+class RuntimeNativeSnapshotExpectationAccess;
+struct RuntimeNativeBranchForkResult;
 struct ObservationBatchPacket;
 namespace runtime::facade::testing {
 class RuntimeFacadeTestAccess;
@@ -100,6 +102,55 @@ struct RuntimeNativeSnapshotFacts {
     bool operator==(const RuntimeNativeSnapshotFacts &) const = default;
 };
 
+// Immutable, ephemeral expectation captured by the native owner. Unlike
+// detached facts it is not a portable snapshot or a cross-owner equality key.
+// It never retains a world and cannot be synthesized by callers.
+class RuntimeNativeSnapshotExpectation {
+  public:
+    RuntimeNativeSnapshotExpectation(const RuntimeNativeSnapshotExpectation &) = default;
+    RuntimeNativeSnapshotExpectation(RuntimeNativeSnapshotExpectation &&) noexcept = default;
+    RuntimeNativeSnapshotExpectation &operator=(const RuntimeNativeSnapshotExpectation &) = default;
+    RuntimeNativeSnapshotExpectation &
+    operator=(RuntimeNativeSnapshotExpectation &&) noexcept = default;
+    [[nodiscard]] const RuntimeNativeSnapshotFacts &facts() const noexcept { return facts_; }
+
+  private:
+    friend class RuntimeNativeSnapshotExpectationAccess;
+    RuntimeNativeSnapshotExpectation() = default;
+    std::weak_ptr<const void> incarnation_;
+    RuntimeNativeSnapshotFacts facts_;
+    std::string transfer_identity_;
+};
+
+// Point-in-time owner query; a current result does not hold a lease,
+// authorize a transfer, or supply the transferable payload.
+enum class RuntimeNativeSnapshotCheckStatus : std::uint8_t {
+    Current,
+    RetiredExpectation,
+    WrongOwner,
+    StaleState,
+    SourceRejected,
+    InvalidRequest,
+};
+
+struct RuntimeNativeSnapshotCheckResult {
+    RuntimeNativeSnapshotCheckStatus status = RuntimeNativeSnapshotCheckStatus::SourceRejected;
+    std::string diagnostic{};
+    [[nodiscard]] bool current() const noexcept {
+        return status == RuntimeNativeSnapshotCheckStatus::Current;
+    }
+};
+
+enum class RuntimeNativeBranchForkStatus : std::uint8_t {
+    Forked,
+    RetiredExpectation,
+    WrongOwner,
+    StaleState,
+    SourceRejected,
+    InvalidRequest,
+    CloneFailed,
+};
+
 // Opaque, native-owned sibling branch.  The child owns an independent native
 // world restored from the parent's complete native state bundle.
 // No Python state or raw parent handle crosses this boundary.
@@ -116,6 +167,12 @@ class EF_RUNTIME_FACADE_API RuntimeFacadeNativeBranch {
     [[nodiscard]] std::string pipeline_phase_policy() const;
     [[nodiscard]] std::string composition_certification_status() const;
     [[nodiscard]] RuntimeNativeSnapshotFacts snapshot_facts() const;
+    [[nodiscard]] RuntimeNativeSnapshotExpectation snapshot_expectation() const;
+    [[nodiscard]] RuntimeNativeSnapshotCheckResult
+    validate_snapshot_expectation(const RuntimeNativeSnapshotExpectation &expected) const;
+    [[nodiscard]] RuntimeNativeBranchForkResult
+    fork_native_branch_if_current(const RuntimeNativeSnapshotExpectation &expected,
+                                  std::string intervention_digest, std::uint64_t horizon) const;
     [[nodiscard]] bool step_pilot_actions(const std::vector<WorldPilotActionAssignment> &actions);
     [[nodiscard]] ObservationBatchPacket
     read_observation_packet(const std::vector<WorldEntityRef> &refs) const;
@@ -132,6 +189,12 @@ class EF_RUNTIME_FACADE_API RuntimeFacadeNativeBranch {
   private:
     friend class runtime::facade::testing::RuntimeFacadeTestAccess;
     std::shared_ptr<State> state_;
+};
+
+struct RuntimeNativeBranchForkResult {
+    RuntimeNativeBranchForkStatus status = RuntimeNativeBranchForkStatus::SourceRejected;
+    std::string diagnostic{};
+    std::unique_ptr<RuntimeFacadeNativeBranch> branch{};
 };
 
 struct BatchResetRequest {

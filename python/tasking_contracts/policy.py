@@ -9,11 +9,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
-import string
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.values import freeze_metadata, inspect_field_keys
+from python.composition.declarations import ContentPin
+from python.composition.values import freeze_metadata
+
+from . import policy_checkpoint_resource
+# The static resource module owns checkpoint metadata; retain the public Policy API.
+from .policy_checkpoint_resource import (
+    CHECKPOINT_SCHEMA_VERSION,
+    PolicyCheckpoint,
+    PolicyCheckpointLoadError,
+    VerifiedCheckpointResource,
+)
+
 
 @runtime_checkable
 class Policy(Protocol):
@@ -33,21 +42,6 @@ class Policy(Protocol):
 
 
 SCHEMA_VERSION = "echelon_forge.policy_contract.v1"
-CHECKPOINT_SCHEMA_VERSION = "echelon_forge.policy_checkpoint_binding.v1"
-_CHECKPOINT_METADATA_FIELDS = (
-    "schema_version",
-    "checkpoint_ref",
-    "artifact_sha256",
-    "policy_id",
-    "policy_version",
-    "observation_view_ref",
-    "observation_major",
-    "observation_minor",
-    "action_interface_ref",
-    "action_major",
-    "action_minor",
-    "owner_ref",
-)
 
 
 @dataclass(frozen=True)
@@ -110,106 +104,6 @@ class ActionContract:
             raise ValueError("unsupported action timing")
         if not self.authority_scope.strip():
             raise ValueError("authority_scope is required")
-
-
-@dataclass(frozen=True)
-class PolicyCheckpoint:
-    """Owner-issued metadata for an external policy artifact.
-
-    This records compatibility and content identity only.  Loading the model
-    bytes and implementing the domain action endpoint remain owner operations.
-    """
-
-    checkpoint_ref: str
-    artifact_sha256: str
-    policy_id: str
-    policy_version: str
-    observation_view_ref: str
-    observation_major: int
-    observation_minor: int
-    action_interface_ref: str
-    action_major: int
-    action_minor: int
-    owner_ref: str
-    schema_version: str = CHECKPOINT_SCHEMA_VERSION
-
-    def __post_init__(self) -> None:
-        for field_name in (
-            "checkpoint_ref",
-            "policy_id",
-            "policy_version",
-            "observation_view_ref",
-            "action_interface_ref",
-            "owner_ref",
-        ):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{field_name} must be a non-empty string")
-        if self.schema_version != CHECKPOINT_SCHEMA_VERSION:
-            raise ValueError("unsupported policy checkpoint schema version")
-        if not isinstance(self.artifact_sha256, str):
-            raise ValueError("artifact_sha256 must be a 64-character hexadecimal digest")
-        digest = self.artifact_sha256.lower()
-        if len(digest) != 64 or any(character not in string.hexdigits for character in digest):
-            raise ValueError("artifact_sha256 must be a 64-character hexadecimal digest")
-        object.__setattr__(self, "artifact_sha256", digest)
-        for field_name in (
-            "observation_major",
-            "observation_minor",
-            "action_major",
-            "action_minor",
-        ):
-            value = getattr(self, field_name)
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise ValueError(f"{field_name} must be a non-negative integer")
-
-    def as_dict(self) -> dict[str, object]:
-        return {name: getattr(self, name) for name in _CHECKPOINT_METADATA_FIELDS}
-
-    @classmethod
-    def from_dict(cls, value: Mapping[str, object]) -> PolicyCheckpoint:
-        """Read exactly the exported static metadata, without granting admission.
-
-        The schema version is mandatory in persisted metadata. Source and owner
-        references are declarations, not evidence of their provenance. The
-        result does not restore any receipt or establish replacement authority.
-        """
-        if not isinstance(value, Mapping):
-            raise ValueError("policy.checkpoint_metadata_object_invalid")
-        data = dict(value)
-        if any(not isinstance(key, str) for key in data):
-            raise ValueError("policy.checkpoint_metadata_key_invalid")
-        facts = inspect_field_keys(data, _CHECKPOINT_METADATA_FIELDS)
-        if not facts.exact:
-            raise ValueError(
-                "policy.checkpoint_metadata_fields_invalid:"
-                f"missing={sorted(facts.missing)},unexpected={sorted(facts.unexpected)}"
-            )
-        return cls(**data)
-
-    def verified_artifact_bytes(self, artifact: bytes | bytearray | memoryview) -> bytes:
-        """Return a detached immutable byte value matching the declared digest.
-
-        This is a static content-identity check only. It neither selects nor
-        trusts a source, invokes an owner, nor confers an admission receipt.
-        """
-        if not isinstance(artifact, (bytes, bytearray, memoryview)):
-            raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid")
-        try:
-            payload = bytes(artifact)
-        except (TypeError, ValueError) as exc:
-            raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid") from exc
-        digest = raw_sha256(payload)
-        if digest != self.artifact_sha256:
-            raise PolicyCheckpointLoadError(
-                "policy.checkpoint_artifact_digest_mismatch:"
-                f"{digest}!={self.artifact_sha256}"
-            )
-        return payload
-
-
-class PolicyCheckpointLoadError(ValueError):
-    """Raised for checkpoint byte verification or owner handoff failures."""
 
 
 def load_policy_checkpoint(
@@ -423,12 +317,44 @@ class _CheckpointModelSource:
     owner_loader: Callable[[bytes], Any]
 
 
+@dataclass(frozen=True)
+class _CheckpointResourceModelSource:
+    """Selected static resource plus independent inputs from the runtime owner."""
+
+    resource: VerifiedCheckpointResource
+    expected_descriptor_pin: ContentPin
+    expected_binding: AgentBinding
+    owner_loader: Callable[[bytes], Any]
+
+    def verified_artifact(self, checkpoint: PolicyCheckpoint) -> bytes:
+        resource = self.resource
+        if not isinstance(resource, VerifiedCheckpointResource) or type(resource.data) is not bytes:
+            raise PolicyCheckpointLoadError("policy.checkpoint_resource_value_invalid")
+        # A constructible static value is not a receipt. Re-derive the exact
+        # declaration from the raw bytes, the owner's selection, and admission.
+        try:
+            verified = policy_checkpoint_resource.verify_checkpoint_resource(
+                resource.descriptor_bytes, resource.data,
+                expected_descriptor_pin=self.expected_descriptor_pin,
+                expected_metadata=checkpoint,
+            )
+        except PolicyCheckpointLoadError:
+            raise
+        except ValueError as exc:
+            raise PolicyCheckpointLoadError(str(exc)) from exc
+        if verified != resource:
+            raise PolicyCheckpointLoadError("policy.checkpoint_resource_value_mismatch")
+        return verified.data
+
+
 class PolicyRuntimeBinding:
     """Bind one admitted Policy to an existing decision-model lifecycle.
 
     The wrapper owns contract checks and observation provenance only. The
     wrapped model remains the owner of reset/decision/close behavior and its
-    action DTO; no second runtime or action interface is introduced.
+    action DTO; no second runtime or action interface is introduced. The
+    admitted identity and model cannot be replaced or copied through this
+    wrapper. Closing is terminal; this is not a process-isolation mechanism.
     """
 
     def __init__(
@@ -447,23 +373,41 @@ class PolicyRuntimeBinding:
         action_projector: Callable[[Any], Any] | None = None,
     ) -> None:
         frozen_bounds = tuple(tuple(pair) for pair in bounds)
+        expected_binding = None
+        resource_pin = None
+        if isinstance(model, _CheckpointResourceModelSource):
+            expected_binding = model.expected_binding
+            if not isinstance(expected_binding, AgentBinding):
+                raise TypeError("policy checkpoint resource requires expected AgentBinding")
         self._validate_binding_inputs(
             policy, admission, bounds=frozen_bounds, timing=timing,
             observation_projector=observation_projector, action_values=action_values,
             action_authorizer=action_authorizer, action_projector=action_projector,
+            expected_binding=expected_binding,
         )
         frozen_defaults = dict(optional_defaults or {})
-        if isinstance(model, _CheckpointModelSource):
+        if isinstance(model, (_CheckpointModelSource, _CheckpointResourceModelSource)):
             if policy.checkpoint is None:
                 raise PolicyCheckpointLoadError("policy.checkpoint_required_for_artifact_binding")
+            if isinstance(model, _CheckpointResourceModelSource):
+                artifact = model.verified_artifact(policy.checkpoint)
+                resource_pin = model.expected_descriptor_pin
+            else:
+                artifact = model.artifact
             model = load_policy_checkpoint(
-                policy.checkpoint, model.artifact, owner_loader=model.owner_loader,
+                policy.checkpoint, artifact, owner_loader=model.owner_loader,
             )
         elif not all(callable(getattr(model, name, None)) for name in ("reset", "decide", "close")):
             raise TypeError("policy runtime model must implement reset/decide/close")
-        self.policy = policy
-        self.admission = admission
-        self.model = model
+        self._policy = policy
+        self._admission = admission
+        self._model = model
+        self._checkpoint_resource_pin = resource_pin
+        self._closed = False
+        # One inert owner-issued identity per completed reset. This is not
+        # model state, a persistent identifier, or an exclusive owner lease.
+        self._completed_reset_epoch: object | None = None
+        self._reset_active = False
         self.bounds = frozen_bounds
         self.timing = timing
         self.optional_defaults = frozen_defaults
@@ -481,9 +425,10 @@ class PolicyRuntimeBinding:
         bounds: Sequence[tuple[float, float]], timing: str,
         observation_projector: Any, action_values: Any,
         action_authorizer: Any, action_projector: Any,
+        expected_binding: AgentBinding | None = None,
     ) -> None:
         """Shared admission checks that must precede external model loading."""
-        validate_policy_admission(policy, admission)
+        validate_policy_admission(policy, admission, binding=expected_binding)
         if timing != policy.action.timing:
             raise ValueError("policy.action_timing_mismatch:action.timing")
         if len(bounds) != policy.action.dimension:
@@ -533,8 +478,99 @@ class PolicyRuntimeBinding:
             action_projector=action_projector,
         )
 
+    @classmethod
+    def from_checkpoint_resource(
+        cls,
+        policy: PolicyDescriptor,
+        admission: PolicyAdmission,
+        resource: VerifiedCheckpointResource,
+        *,
+        expected_descriptor_pin: ContentPin,
+        expected_binding: AgentBinding,
+        owner_loader: Callable[[bytes], Any],
+        bounds: Sequence[tuple[float, float]],
+        timing: str,
+        optional_defaults: Mapping[str, Any] | None = None,
+        observation_projector: Callable[[tuple[Any, ...], tuple[str, ...]], Any] | None = None,
+        action_values: Callable[[Any], Sequence[float]] | None = None,
+        action_authorizer: Callable[[Any, Mapping[str, Any], float], Sequence[str] | str | bool | None]
+        | None = None,
+        action_projector: Callable[[Any], Any] | None = None,
+    ) -> "PolicyRuntimeBinding":
+        """Consume exact resource bytes through the existing admitted owner path.
+
+        The owner must independently select the descriptor pin and AgentBinding;
+        neither the resource nor its declaration can supply admission or select
+        an owner. The common constructor first checks admission and binding,
+        then re-verifies the static resource against the admitted checkpoint
+        and selected pin, and only then delegates to the existing loader.
+        """
+        return cls(
+            policy,
+            admission,
+            _CheckpointResourceModelSource(
+                resource, expected_descriptor_pin, expected_binding, owner_loader,
+            ),
+            bounds=bounds,
+            timing=timing,
+            optional_defaults=optional_defaults,
+            observation_projector=observation_projector,
+            action_values=action_values,
+            action_authorizer=action_authorizer,
+            action_projector=action_projector,
+        )
+
+    @property
+    def policy(self) -> PolicyDescriptor:
+        return self._policy
+
+    @property
+    def admission(self) -> PolicyAdmission:
+        return self._admission
+
+    @property
+    def model(self) -> Any:
+        return self._model
+
+    @property
+    def checkpoint_resource_pin(self) -> ContentPin | None:
+        """The independently selected pin, when a resource was consumed."""
+        return self._checkpoint_resource_pin
+
+    def _admitted_checkpoint_resource_pins(self) -> tuple[ContentPin, ContentPin] | None:
+        """The exact static selection consumed by this open binding, not live state.
+
+        The resource constructor verified both raw-byte identities before the
+        owner loading seam. Other construction paths do not prove descriptor
+        selection. Callers must separately validate the current assignment.
+        """
+        self._require_open()
+        descriptor_pin = self._checkpoint_resource_pin
+        checkpoint = self.admission.checkpoint
+        if descriptor_pin is None or checkpoint is None:
+            return None
+        return descriptor_pin, ContentPin(descriptor_pin.profile, checkpoint.artifact_sha256)
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def __copy__(self) -> PolicyRuntimeBinding:
+        raise TypeError("policy.runtime_binding_not_copyable")
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> PolicyRuntimeBinding:
+        raise TypeError("policy.runtime_binding_not_copyable")
+
+    def __reduce_ex__(self, protocol: int) -> Any:
+        raise TypeError("policy.runtime_binding_not_transferable")
+
+    def _require_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("policy.runtime_binding_closed")
+
     def validate_agent_binding(self, *, role_id: str, authority_scope: str) -> None:
         """Reject reuse under a runtime role/scope other than the admitted owner."""
+        self._require_open()
         owner = validate_policy_admission(self.policy, self.admission)
         if owner.role_id != role_id:
             raise ValueError("policy.runtime_binding_owner_role_mismatch")
@@ -547,10 +583,50 @@ class PolicyRuntimeBinding:
             raise TypeError("policy action extractor is required for non-sequence owner actions")
         return action
 
+    def _current_reset_epoch(self) -> object | None:
+        """Private owner seam for a live scheduler assignment lookup."""
+        return None if self._closed or self._reset_active else self._completed_reset_epoch
+
     def reset(self, *, context: Any) -> None:
-        self.model.reset(context=context)
+        self._require_open()
+        if self._reset_active:
+            raise RuntimeError("policy.runtime_binding_reset_in_progress")
+        # Reset replaces the usable assignment epoch even with the same seed.
+        # A failure after mutation cannot certify the previous epoch, and a
+        # nested request cannot publish an epoch during the outer callback.
+        self._completed_reset_epoch = None
+        self._reset_active = True
+        try:
+            self.model.reset(context=context)
+            if not self._closed:
+                self._completed_reset_epoch = object()
+        finally:
+            self._reset_active = False
 
     def decide(self, *, observation: Any, context: Any, dt: float) -> Any:
+        return self._decide_impl(observation=observation, context=context, dt=dt)
+
+    def _decide_for_assignment(
+        self, *, observation: Any, context: Any, dt: float,
+        check_assignment: Callable[[], None],
+    ) -> Any:
+        """Use the existing scheduled owner fence between binding callbacks."""
+        decide = self.decide
+        if getattr(decide, "__func__", None) is not PolicyRuntimeBinding.decide:
+            # Preserve an explicit public method override as an opaque owner
+            # call. Its internals remain outside this binding's fence; the
+            # scheduler still checks its entry epoch before/after the call.
+            return decide(observation=observation, context=context, dt=dt)
+        return self._decide_impl(
+            observation=observation, context=context, dt=dt,
+            check_assignment=check_assignment,
+        )
+
+    def _decide_impl(
+        self, *, observation: Any, context: Any, dt: float,
+        check_assignment: Callable[[], None] | None = None,
+    ) -> Any:
+        self._require_open()
         if not isinstance(observation, Mapping):
             raise TypeError("policy runtime observation must be a field mapping")
         projected, sources = project_policy_observation(
@@ -559,7 +635,11 @@ class PolicyRuntimeBinding:
             observation,
             optional_defaults=self.optional_defaults,
         )
+        if check_assignment is not None:
+            check_assignment()
         owner_observation = self._observation_projector(projected, sources)
+        if check_assignment is not None:
+            check_assignment()
         model_context = dict(context) if isinstance(context, Mapping) else {}
         model_context.update(
             {
@@ -585,24 +665,35 @@ class PolicyRuntimeBinding:
                     "policy_checkpoint_owner": self.admission.checkpoint.owner_ref,
                 }
             )
+        if check_assignment is not None:
+            check_assignment()
         action = self.model.decide(
             observation=owner_observation,
             context=model_context,
             dt=dt,
         )
+        if check_assignment is not None:
+            check_assignment()
+        action_values = self._action_values(action)
+        if check_assignment is not None:
+            check_assignment()
         errors = validate_policy_action(
             self.policy,
-            self._action_values(action),
+            action_values,
             bounds=self.bounds,
             timing=self.timing,
         )
         if errors:
             raise ValueError(";".join(errors))
+        if check_assignment is not None:
+            check_assignment()
         if self._action_authorizer is not None:
             try:
                 owner_errors = self._action_authorizer(action, model_context, dt)
             except Exception as exc:  # pragma: no cover - owner-specific failure
                 raise ValueError("policy.action_owner_validation_failed") from exc
+            if check_assignment is not None:
+                check_assignment()
             if owner_errors is False:
                 owner_errors = ("policy.action_owner_rejected",)
             elif owner_errors is True or owner_errors is None:
@@ -618,9 +709,20 @@ class PolicyRuntimeBinding:
                     ) from exc
             if owner_errors:
                 raise ValueError(";".join(owner_errors))
-        return self._action_projector(action)
+        if check_assignment is not None:
+            check_assignment()
+        output = self._action_projector(action)
+        if check_assignment is not None:
+            check_assignment()
+        return output
 
     def close(self) -> None:
+        # A failed disposal is still terminal and propagated to the caller.
+        # Retrying may release an already partly-disposed owner resource.
+        if self._closed:
+            return
+        self._closed = True
+        self._completed_reset_epoch = None
         self.model.close()
 
 

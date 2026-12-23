@@ -19,6 +19,7 @@
 #include "runtime/providers/default_simulation_provider_catalog.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
+#include "runtime/contracts/mechanisms/reference_physics.v1.generated.h"
 #include "runtime/contracts/world_batch_contracts.h"
 #include "systems/domains/ground/movement_effects.h"
 
@@ -140,6 +141,7 @@ void SimulationKernel::shutdown() {
         return;
     }
     shutdown_complete_ = true;
+    native_snapshot_incarnation_.reset();
 
     if (exact_stage_trace_frame_active_) {
         ecs_frame_end(ecs.c_ptr());
@@ -217,6 +219,9 @@ void SimulationKernel::reset(unsigned int seed) {
             "SimulationKernel::reset cannot recover an unfinished native pipeline; "
             "recreate the host process");
     }
+    // Retire prior expectations at the episode mutation boundary, after
+    // native preflight. This also covers world setup/layout resets.
+    native_snapshot_incarnation_ = std::make_shared<const std::uint8_t>(0);
     if (IEngagementEventStore *store = engagement_event_store()) {
         store->clear();
     }
@@ -726,6 +731,56 @@ SimulationKernel::ConstWorldLease SimulationKernel::acquire_world_lease() const 
     ensure_active("acquire_world_lease");
     raw_world_access_exposed_ = true;
     return ConstWorldLease(std::move(composition_lock), ecs);
+}
+
+std::optional<runtime::mechanisms::reference_physics::RoomTemperatureReadout>
+SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) const {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("capture_room_temperature_readout");
+    // Reject before looking up reference-only component IDs in a default world.
+    if (execution_profile_ != runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1 ||
+        !native_snapshot_incarnation_ || ref.entity_id == 0 || exact_stage_trace_frame_active_ ||
+        ecs.is_readonly() || ecs.is_deferred()) {
+        return std::nullopt;
+    }
+    namespace reference = runtime::mechanisms::reference_physics;
+    const auto *failure = ecs.get<reference::FailureState>();
+    if (failure == nullptr || failure->failed) {
+        return std::nullopt;
+    }
+    const auto entity = ecs.entity(ref.entity_id);
+    if (!entity.is_valid()) {
+        return std::nullopt;
+    }
+    const auto *model = entity.get<reference::ThermalModel>();
+    const auto *state = entity.get<reference::ThermalState>();
+    // This projection is only for the admitted ordinary room definition.
+    // No other graph, arbitrary temperature component or stage scratch can
+    // supply a published temperature.
+    if (model == nullptr || state == nullptr ||
+        model->graph_identity_digest != reference::kRoomGraphSha256 || model->binding_id.empty() ||
+        !runtime::platform_capabilities::is_sha256_hex(model->parameter_overrides_sha256) ||
+        !runtime::platform_capabilities::is_sha256_hex(model->identity_digest) ||
+        !std::isfinite(state->temperature_k) || state->temperature_k < 0.0) {
+        return std::nullopt;
+    }
+    const auto interval = state->last_publication_interval_seconds;
+    if ((state->publication_index == 0 && interval.has_value()) ||
+        (state->publication_index != 0 &&
+         (!interval || !std::isfinite(*interval) || *interval <= 0.0))) {
+        return std::nullopt;
+    }
+    return reference::RoomTemperatureReadout{
+        ref,
+        model->binding_id,
+        model->graph_identity_digest,
+        model->parameter_overrides_sha256,
+        model->identity_digest,
+        state->publication_index,
+        state->temperature_k,
+        interval,
+        native_snapshot_incarnation_,
+    };
 }
 
 double SimulationKernel::get_time_step() const {

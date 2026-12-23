@@ -116,6 +116,28 @@ class VerifiedRoomArtifact:
     digest: str
     data: bytes
 
+    def to_native_artifact(self, ef_py):
+        """Copy the selected immutable bytes into the existing native binding DTO.
+
+        This is transport, not admission; the selected native owner independently
+        checks the exact key/kind/compatibility/pin and bytes at spawn preflight.
+        The caller supplies the bindings module, keeping maintenance import-clean.
+        """
+        if self.graph_id != _GRAPH_ID:
+            raise ValueError("room artifact graph identity mismatch")
+        artifact = ef_py.CompiledDefinitionArtifact()
+        artifact.key_namespace = _KEY.namespace
+        artifact.local_id = _KEY.local_id
+        artifact.exact_version = _KEY.exact_version
+        artifact.kind = "static.compiled_definition"
+        artifact.owner_ref = _OWNER
+        artifact.media_type = _MEDIA_TYPE
+        artifact.format_version = _FORMAT_VERSION
+        artifact.digest_profile = _PROFILE
+        artifact.digest = self.digest
+        artifact.data = self.data
+        return artifact
+
 
 def read_verified_room_artifact(out: Path) -> VerifiedRoomArtifact:
     """Read the selected static files and refuse stale or incompatible products.
@@ -125,7 +147,8 @@ def read_verified_room_artifact(out: Path) -> VerifiedRoomArtifact:
     come from this maintenance reader, never from an artifact-provided path.
     The receipt and body are read once; the checked immutable body is the
     bytes compared against the freshly generated identity product and returned
-    to the static maintenance consumer, without reopening the path.
+    to the selected subsequent consumer, without reopening the path. Native
+    admission, if requested, remains the selected native owner's responsibility.
     """
     source_facts = _sources()
     actual_receipt = (out / RECEIPT).read_bytes()

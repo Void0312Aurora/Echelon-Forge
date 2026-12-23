@@ -156,6 +156,198 @@ TEST_SUITE("reference_physics_execution") {
         CHECK(rig.environment.sampled_positions.size() == 4);
     }
 
+    TEST_CASE("W3 ordinary room commits temporal facts only at its existing terminal boundary") {
+        ReferenceRig rig;
+        double fixed_step_seconds = 60.0;
+        SUBCASE("one minute fixed step") {}
+        SUBCASE("different independently initialized fixed step") {
+            fixed_step_seconds = 30.0;
+        }
+        const auto room = rig.room(0.0);
+        // A consumer may sample on demand at publication 0 and 2 while the
+        // producer executes every native window. No consumer scheduling or
+        // numerical rate conversion is introduced.
+        const auto retained = *room.get<reference::ThermalState>();
+        CHECK(retained.publication_index == 0);
+        CHECK_FALSE(retained.last_publication_interval_seconds.has_value());
+        std::uint64_t expected_previous_index = 0;
+        double expected_previous_temperature = retained.temperature_k;
+        const auto inspect_phase =
+            rig.world.entity("ReferenceW3InspectBeforePublishPhase")
+                .add(flecs::Phase)
+                .depends_on(rig.world.lookup("ReferencePhysicsThermalIntegratePhase"));
+        rig.world.lookup("ReferencePhysicsPublishPhase").depends_on(inspect_phase);
+        rig.world.system<>("ReferenceW3InspectBeforePublish")
+            .kind(inspect_phase)
+            .immediate()
+            .run([&](flecs::iter &) {
+                const auto &state = *room.get<reference::ThermalState>();
+                const auto &pending = *room.get<reference::ThermalWorkspace>();
+                CHECK(pending.candidate_ready);
+                CHECK(pending.dt_seconds == fixed_step_seconds);
+                CHECK(state.publication_index == expected_previous_index);
+                CHECK(state.temperature_k == expected_previous_temperature);
+                if (expected_previous_index == 0) {
+                    CHECK_FALSE(state.last_publication_interval_seconds.has_value());
+                } else {
+                    CHECK(state.last_publication_interval_seconds.has_value());
+                    if (state.last_publication_interval_seconds) {
+                        CHECK(*state.last_publication_interval_seconds == fixed_step_seconds);
+                    }
+                }
+            });
+        for (int step = 0; step < 2; ++step) {
+            // Unchanged closed owner formula, not a new timing model.
+            const double expected =
+                expected_previous_temperature +
+                fixed_step_seconds * 500.0 *
+                    (rig.environment.temperature_k - expected_previous_temperature) / 120000.0;
+            REQUIRE(rig.world.progress(fixed_step_seconds));
+            REQUIRE_FALSE(rig.failure().failed);
+            const auto &current = *room.get<reference::ThermalState>();
+            CHECK(current.temperature_k == doctest::Approx(expected));
+            CHECK(current.publication_index == static_cast<std::uint64_t>(step + 1));
+            REQUIRE(current.last_publication_interval_seconds.has_value());
+            CHECK(*current.last_publication_interval_seconds == fixed_step_seconds);
+            expected_previous_index = current.publication_index;
+            expected_previous_temperature = current.temperature_k;
+        }
+        const auto refreshed = *room.get<reference::ThermalState>();
+        CHECK(refreshed.publication_index == 2);
+        CHECK(refreshed.temperature_k != retained.temperature_k);
+        CHECK(retained.publication_index == 0);
+        CHECK_FALSE(retained.last_publication_interval_seconds.has_value());
+        CHECK(rig.environment.sampled_positions.size() == 2);
+    }
+
+    TEST_CASE(
+        "W3 invalid typed thermal candidate window preserves every committed publication fact") {
+        ReferenceRig rig;
+        const auto first = rig.room(0.0);
+        const auto second = rig.room(100.0);
+        REQUIRE(rig.world.progress(60.0));
+        REQUIRE_FALSE(rig.failure().failed);
+        const auto before_first = *first.get<reference::ThermalState>();
+        const auto before_second = *second.get<reference::ThermalState>();
+        REQUIRE(before_first.last_publication_interval_seconds.has_value());
+        REQUIRE(before_second.last_publication_interval_seconds.has_value());
+        bool wrong_interval = false;
+        SUBCASE("candidate refers to a competing interval") {
+            wrong_interval = true;
+        }
+        SUBCASE("candidate refers to a different source temperature at same version") {}
+        const auto invalid_phase =
+            rig.world.entity("ReferenceW3ConflictingCandidatePhase")
+                .add(flecs::Phase)
+                .depends_on(rig.world.lookup("ReferencePhysicsThermalIntegratePhase"));
+        rig.world.lookup("ReferencePhysicsPublishPhase").depends_on(invalid_phase);
+        rig.world.system<>("ReferenceW3ConflictingCandidate")
+            .kind(invalid_phase)
+            .immediate()
+            .run([&](flecs::iter &) {
+                auto &pending = *second.get_mut<reference::ThermalWorkspace>();
+                CHECK(pending.candidate_ready);
+                if (wrong_interval) {
+                    // Even a finite positive, stable interval cannot claim
+                    // this different fixed-step publication window.
+                    pending.dt_seconds = 30.0;
+                } else {
+                    // Matching version alone is not sufficient to certify the
+                    // typed source scalar used by the pending calculation.
+                    pending.previous_temperature_k += 0.25;
+                }
+            });
+        REQUIRE(rig.world.progress(60.0));
+        REQUIRE(rig.failure().failed);
+        CHECK(rig.failure().failed_entity_id == second.id());
+        CHECK(rig.failure().reason.find(wrong_interval
+                                            ? "publication window"
+                                            : "state changed after sampling") != std::string::npos);
+        for (const auto &pair :
+             {std::pair{first, before_first}, std::pair{second, before_second}}) {
+            const auto &current = *pair.first.get<reference::ThermalState>();
+            CHECK(current.temperature_k == pair.second.temperature_k);
+            CHECK(current.publication_index == pair.second.publication_index);
+            CHECK(current.last_publication_interval_seconds ==
+                  pair.second.last_publication_interval_seconds);
+        }
+        // Existing fail-stop, not a newly scheduled retry.
+        REQUIRE(rig.world.progress(60.0));
+        CHECK(first.get<reference::ThermalState>()->publication_index == 1);
+        CHECK(second.get<reference::ThermalState>()->publication_index == 1);
+    }
+
+    TEST_CASE("W3 competing typed candidate is rejected rather than overwritten by integration") {
+        ReferenceRig rig;
+        auto first = rig.room(0.0);
+        auto second = rig.room(100.0);
+        const auto before_first = *first.get<reference::ThermalState>();
+        const auto before_second = *second.get<reference::ThermalState>();
+        const auto conflict_phase =
+            rig.world.entity("ReferenceW3CompetingProducerPhase")
+                .add(flecs::Phase)
+                .depends_on(rig.world.lookup("ReferencePhysicsThermalFlowPhase"));
+        rig.world.lookup("ReferencePhysicsThermalIntegratePhase").depends_on(conflict_phase);
+        rig.world.system<>("ReferenceW3CompetingProducer")
+            .kind(conflict_phase)
+            .immediate()
+            .run([&](flecs::iter &) {
+                // Fault injection of an unauthorized second candidate before
+                // the already-admitted fixed integrator; this is not a new
+                // supported writer or executable graph.
+                auto &pending = *second.get_mut<reference::ThermalWorkspace>();
+                CHECK(pending.flow_ready);
+                pending.candidate_temperature_k = 286.15;
+                pending.candidate_ready = true;
+            });
+        REQUIRE(rig.world.progress(60.0));
+        REQUIRE(rig.failure().failed);
+        CHECK(rig.failure().failed_entity_id == second.id());
+        CHECK(rig.failure().reason.find("thermal integration has a competing candidate") !=
+              std::string::npos);
+        for (const auto &pair :
+             {std::pair{first, before_first}, std::pair{second, before_second}}) {
+            const auto &state = *pair.first.get<reference::ThermalState>();
+            CHECK(state.temperature_k == pair.second.temperature_k);
+            CHECK(state.publication_index == pair.second.publication_index);
+            CHECK(state.last_publication_interval_seconds ==
+                  pair.second.last_publication_interval_seconds);
+        }
+    }
+
+    TEST_CASE("W3 unsupported thermal publication timing facts fail closed") {
+        ReferenceRig rig;
+        auto room = rig.room(0.0);
+        auto &state = *room.get_mut<reference::ThermalState>();
+        SUBCASE("initializer cannot claim a completed interval") {
+            state.last_publication_interval_seconds = 60.0;
+        }
+        SUBCASE("published version requires an actual interval") {
+            state.publication_index = 1;
+        }
+        SUBCASE("nonfinite interval cannot be published") {
+            state.publication_index = 1;
+            state.last_publication_interval_seconds = std::numeric_limits<double>::quiet_NaN();
+        }
+        const auto before = state;
+        REQUIRE(rig.world.progress(60.0));
+        REQUIRE(rig.failure().failed);
+        CHECK(rig.failure().reason.find("interval is inconsistent") != std::string::npos);
+        CHECK(state.temperature_k == before.temperature_k);
+        CHECK(state.publication_index == before.publication_index);
+        CHECK(state.last_publication_interval_seconds.has_value() ==
+              before.last_publication_interval_seconds.has_value());
+        if (before.last_publication_interval_seconds.has_value()) {
+            if (std::isnan(*before.last_publication_interval_seconds)) {
+                CHECK(std::isnan(*state.last_publication_interval_seconds));
+            } else {
+                CHECK(*state.last_publication_interval_seconds ==
+                      *before.last_publication_interval_seconds);
+            }
+        }
+        CHECK(rig.environment.sampled_positions.empty());
+    }
+
     TEST_CASE("thermal and ENU drag execute together with live wind and terminal projections") {
         ReferenceRig rig;
         auto room = rig.room(100.0);

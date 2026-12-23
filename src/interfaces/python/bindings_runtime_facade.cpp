@@ -22,6 +22,23 @@ void bind_runtime_facade(nb::module_ &m) {
         .def_ro("requires_host_recreate", &RuntimeBatchFailureStatus::requires_host_recreate)
         .def_ro("failure_reason", &RuntimeBatchFailureStatus::failure_reason);
 
+    using runtime::mechanisms::reference_physics::RoomTemperatureReadout;
+    nb::class_<RoomTemperatureReadout>(m, "RoomTemperatureReadout")
+        .def_prop_ro("ref", &RoomTemperatureReadout::ref)
+        .def_prop_ro("binding_id", &RoomTemperatureReadout::binding_id)
+        .def_prop_ro("graph_identity_digest", &RoomTemperatureReadout::graph_identity_digest)
+        .def_prop_ro("parameter_overrides_sha256",
+                     &RoomTemperatureReadout::parameter_overrides_sha256)
+        .def_prop_ro("identity_digest", &RoomTemperatureReadout::identity_digest)
+        .def_prop_ro("publication_index", &RoomTemperatureReadout::publication_index)
+        .def_prop_ro("source_temperature_kelvin",
+                     &RoomTemperatureReadout::source_temperature_kelvin)
+        .def_prop_ro("source_publication_interval_seconds",
+                     &RoomTemperatureReadout::source_publication_interval_seconds)
+        .def_prop_ro("unit", &RoomTemperatureReadout::unit)
+        .def_prop_ro("value", &RoomTemperatureReadout::value)
+        .def("reproject", &RoomTemperatureReadout::reproject, nb::arg("unit"));
+
     nb::class_<RuntimeFacade>(m, "RuntimeFacade")
         .def(
             "__init__",
@@ -81,6 +98,11 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("admit_fidelity_request", &RuntimeFacade::admit_fidelity_request, nb::arg("request"))
         .def("native_snapshot_facts", &RuntimeFacade::native_snapshot_facts,
              nb::arg("world_index") = 0)
+        .def("native_snapshot_expectation", &RuntimeFacade::native_snapshot_expectation,
+             nb::arg("world_index") = 0)
+        .def("validate_native_snapshot_expectation",
+             &RuntimeFacade::validate_native_snapshot_expectation, nb::arg("world_index"),
+             nb::arg("expected"))
         .def(
             "fork_native_branch",
             [](RuntimeFacade &self, std::size_t world_index, std::string intervention_digest,
@@ -119,6 +141,10 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("apply_world_setup", &RuntimeFacade::apply_world_setup, nb::arg("request"))
         .def("apply_world_layout", &RuntimeFacade::apply_world_layout, nb::arg("request"))
         .def("world_time_step", &RuntimeFacade::world_time_step, nb::arg("world_index"))
+        .def("read_room_temperature", &RuntimeFacade::read_room_temperature, nb::arg("ref"),
+             nb::arg("unit") = "kelvin")
+        .def("room_temperature_readout_is_current",
+             &RuntimeFacade::room_temperature_readout_is_current, nb::arg("readout"))
         .def("get_sensor_candidate_ids_batch", &RuntimeFacade::get_sensor_candidate_ids_batch,
              nb::arg("refs"), nb::arg("use_gpu") = false)
         .def("get_visual_candidate_ids_batch", &RuntimeFacade::get_visual_candidate_ids_batch,

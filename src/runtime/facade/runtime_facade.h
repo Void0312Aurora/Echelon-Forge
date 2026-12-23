@@ -8,6 +8,7 @@
 
 #include "runtime/facade/runtime_facade_export.h"
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/mechanisms/room_temperature_readout.h"
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
@@ -50,8 +51,26 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     RuntimeBackendAdmission admit_backend_request(const RuntimeBackendRequest &request) const;
     RuntimeFidelityAdmission admit_fidelity_request(const RuntimeFidelityRequest &request) const;
 
+    // One admitted ordinary-room source; derived readout, never transfer.
+    // A bare ref is a legacy owner-local selection, not an epoch-bearing identity.
+    [[nodiscard]] runtime::mechanisms::reference_physics::RoomTemperatureReadout
+    read_room_temperature(const WorldEntityRef &ref, const std::string &unit = "kelvin") const;
+    [[nodiscard]] bool room_temperature_readout_is_current(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+
     [[nodiscard]] RuntimeNativeSnapshotFacts
     native_snapshot_facts(std::size_t world_index = 0) const;
+    // As with the existing native branch API, serialize owner operations.
+    // The expectation is local to the source epoch, not a historical snapshot.
+    [[nodiscard]] RuntimeNativeSnapshotExpectation
+    native_snapshot_expectation(std::size_t world_index = 0) const;
+    [[nodiscard]] RuntimeNativeSnapshotCheckResult
+    validate_native_snapshot_expectation(std::size_t world_index,
+                                         const RuntimeNativeSnapshotExpectation &expected) const;
+    [[nodiscard]] RuntimeNativeBranchForkResult
+    fork_native_branch_if_current(std::size_t world_index,
+                                  const RuntimeNativeSnapshotExpectation &expected,
+                                  std::string intervention_digest, std::uint64_t horizon = 1);
     [[nodiscard]] std::unique_ptr<RuntimeFacadeNativeBranch>
     fork_native_branch(std::size_t world_index, std::string intervention_digest,
                        std::uint64_t horizon = 1);

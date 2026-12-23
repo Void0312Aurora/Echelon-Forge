@@ -123,3 +123,56 @@ For other static reporting consumers, the maintained Python entry points are
 snapshot, and `project_room_temperature_readout(snapshot)`, which returns a
 fresh readout object. They use shared exact byte-fact and decoded-field checks
 without introducing new identity, execution, or scheduling facilities.
+
+## Native owner readout (ordinary room only)
+
+The static recording/readout contract above is unchanged. The independently
+admitted ordinary room reference definition also has a narrow **live read**
+on `RuntimeFacade` for the Flecs CPU owner:
+
+- `read_room_temperature(WorldEntityRef, unit="kelvin")` captures an immutable
+  `RoomTemperatureReadout` from the selected batch/world and the kernel's
+  actually published `ThermalState`, under that kernel's existing serialized
+  operation lock. The ordinary reference graph must have been admitted by its
+  existing owner. The input `WorldEntityRef` is the existing owner-local
+  lookup value, not an epoch-bearing authority: a bare stale or foreign ref
+  cannot prove that it selects the original source. Only an owner-issued
+  readout supports the currentness query below. No other backend/profile,
+  graph (including a composite heated room), missing/destroyed entity or
+  invalid published state can supply this readout. Reads and currentness
+  queries through a failed-closed batch are refused.
+- The copied `ref`, `binding_id`, `graph_identity_digest`,
+  `parameter_overrides_sha256`, `identity_digest`, `publication_index`,
+  `source_temperature_kelvin` and `source_publication_interval_seconds`
+  describe the original source. The interval is absent for the initializer;
+  for a published step it is the actual last committed publication interval,
+  not the current or next configured time step.
+- `unit` is exactly `kelvin` or `celsius`; `value` is the corresponding
+  projection. `reproject(unit)` preserves all the copied source facts and
+  derives from the original Kelvin number, not an already converted/rounded
+  scalar. Unsupported units, aggregates and reverse conversion from a derived
+  scalar are not admitted state representations. Reading or reprojecting does
+  not change the room, commit a state, update a cache in the owner or advance
+  a clock.
+- The maintained state shard is `ThermalState` (the owner's Kelvin value and
+  committed publication metadata). `ThermalWorkspace` is stage scratch and
+  cannot supply the readout, including a pending candidate. The readout is
+  detached **derived** data: retaining it is not retaining persistent World
+  state. Its copied source/value remain meaningful as history, including
+  after the owner is gone.
+- `room_temperature_readout_is_current(readout)` checks the selected live
+  owner, owner epoch, entity reference, actual binding and actual committed
+  source facts. Both supported unit projections of the same current source
+  pass. A subsequent publication, entity replacement/destroy, different
+  owner or reset (even when it recreates byte-identical state), or removed
+  world invalidates currentness. This is a point-in-time owner query; serialize
+  calls with all owner operations, as required by the existing facade. It is
+  not a reader lease, notification/authorization mechanism, portable
+  identity or durable state-transfer format.
+
+The live representation is intentionally not a
+`room_temperature_snapshot.v1` recording: those labels and revisions are
+recording-local, not native owner identity. Neither the detached readout nor
+the static report is accepted to restore, replace, fork, or admit native
+reference state. No reference native snapshot/restore/fork support is added.
+The display is on-demand, separately from the fixed-step publication cadence.

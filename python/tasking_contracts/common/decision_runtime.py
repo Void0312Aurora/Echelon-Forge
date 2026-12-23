@@ -12,6 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 from typing import Any, Mapping, Sequence
+from weakref import ReferenceType, ref
+
+from python.composition.declarations import ContentPin
 
 from .decision_registry import Policy, PolicyRegistry
 from ..policy import PolicyRuntimeBinding
@@ -98,6 +101,33 @@ class DecisionRuntimeStep:
     report: DecisionRuntimeReport
 
 
+class DecisionRuntimeMemberReferenceError(RuntimeError):
+    """A roster's supported current-member expectation was not admitted."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+@dataclass(frozen=True, eq=False)
+class DecisionRuntimeMemberRef:
+    """In-process expectation issued by one live roster for one member.
+
+    Detached spec/epoch labels alone do not validate membership. The inert
+    token and weak owner links do not retain a roster, agent or model. This
+    reference is not a grant, persisted public runtime ID, or concurrent lease.
+    """
+
+    agent_id: str
+    reset_index: int
+    _owner: ReferenceType[DecisionRuntimeRoster]
+    _agent: ReferenceType[DecisionRuntimeAgent]
+    _epoch: object
+
+    def __reduce_ex__(self, protocol: int) -> Any:
+        raise TypeError("decision runtime member reference is not transferable")
+
+
 class DecisionRuntimeAgent:
     """Schedule one registered decision model without owning domain payloads."""
 
@@ -108,8 +138,11 @@ class DecisionRuntimeAgent:
             raise TypeError("decision runtime agent model must implement reset/decide/close")
         if isinstance(model, PolicyRuntimeBinding):
             model.validate_agent_binding(role_id=spec.role_id, authority_scope=spec.authority_scope)
-        self.spec = spec
-        self.model = model
+        self._spec = spec
+        self._model = model
+        self._has_admitted_binding = isinstance(model, PolicyRuntimeBinding)
+        self._member_reset_epoch: object | None = None
+        self._member_reset_active = False
         self.status = DECISION_RUNTIME_STATUS_READY
         self.episode_seed: int | None = None
         self.reset_index = 0
@@ -121,13 +154,128 @@ class DecisionRuntimeAgent:
         self._decision_index = 0
 
     @property
+    def spec(self) -> DecisionRuntimeAgentSpec:
+        return self._spec
+
+    @spec.setter
+    def spec(self, value: DecisionRuntimeAgentSpec) -> None:
+        if self._has_admitted_binding and value is not self._spec:
+            raise AttributeError("policy.runtime_assignment_replacement_unsupported")
+        self._spec = value
+
+    @property
+    def model(self) -> Policy:
+        return self._model
+
+    @model.setter
+    def model(self, value: Policy) -> None:
+        if self._has_admitted_binding and value is not self._model:
+            raise AttributeError("policy.runtime_assignment_replacement_unsupported")
+        self._model = value
+
+    def __reduce_ex__(self, protocol: int) -> Any:
+        if self._has_admitted_binding:
+            # A copied scheduling envelope could duplicate live reset
+            # evidence and cached outputs without a new owner reset.
+            raise TypeError("decision_runtime.assignment_state_transfer_unsupported")
+        return super().__reduce_ex__(protocol)
+
+    @property
     def replay_identity(self) -> str:
         seed = "none" if self.episode_seed is None else str(self.episode_seed)
         return f"{self.spec.agent_id}:{self.spec.policy_id}:seed={seed}:reset={self.reset_index}"
 
+    @property
+    def status(self) -> str:
+        # Public status reflects the binding's actual lifecycle at this
+        # synchronous query. There is no observer subscription.
+        self._sync_binding_lifecycle()
+        return self._status
+
+    @status.setter
+    def status(self, value: str) -> None:
+        if self._has_admitted_binding and value == DECISION_RUNTIME_STATUS_RUNNING:
+            # Compatibility assignment is not an owner reset. In particular,
+            # it cannot revive a terminated or invalidated live assignment.
+            self._sync_binding_lifecycle()
+            return
+        self._status = value
+        if value != DECISION_RUNTIME_STATUS_RUNNING:
+            self._member_reset_epoch = None
+            if self._has_admitted_binding:
+                self._last_action = None
+                self._has_action = False
+
+    def _mark_binding_closed(self) -> None:
+        """Invalidate only the scheduler cache of a terminal Policy binding."""
+        self._status = DECISION_RUNTIME_STATUS_CLOSED
+        self._member_reset_epoch = None
+        self._last_action = None
+        self._has_action = False
+
+    def _sync_closed_binding(self) -> bool:
+        # A binding may have been closed through the owner API, outside this
+        # wrapper. In particular, a held poll must observe that terminal state
+        # even though it never calls the model. Other models retain their
+        # existing lifecycle contract.
+        if isinstance(self.model, PolicyRuntimeBinding) and self.model.closed:
+            self._mark_binding_closed()
+            return True
+        return False
+
+    def _sync_binding_lifecycle(self) -> bool:
+        if self._sync_closed_binding():
+            return True
+        if (
+            self._has_admitted_binding
+            and self._status == DECISION_RUNTIME_STATUS_RUNNING
+            and (
+                self._member_reset_active
+                or self._member_reset_epoch is None
+                or self.model._current_reset_epoch() is not self._member_reset_epoch
+            )
+        ):
+            # An out-of-band binding reset (even a failed one) has retired
+            # this scheduler's assignment. The old output is not persistent
+            # state; discard it and require a completed scheduler reset.
+            self.status = DECISION_RUNTIME_STATUS_READY
+        return False
+
+    def _require_step_assignment(self, epoch: object | None) -> None:
+        if not self._has_admitted_binding:
+            return
+        status = self.status
+        if status == DECISION_RUNTIME_STATUS_CLOSED:
+            raise RuntimeError(f"decision runtime agent is not running: {status}")
+        if status != DECISION_RUNTIME_STATUS_RUNNING or self._member_reset_epoch is not epoch:
+            raise RuntimeError("policy.runtime_assignment_changed")
+
     def reset(self, *, context: Any = None, episode_seed: int | None = None) -> None:
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
             raise RuntimeError("decision runtime agent is closed and cannot be reset")
+        if not self._has_admitted_binding:
+            self._reset_impl(context=context, episode_seed=episode_seed)
+            self.status = DECISION_RUNTIME_STATUS_RUNNING
+            return
+        if self._member_reset_active:
+            raise RuntimeError("policy.runtime_assignment_reset_in_progress")
+        # No reference may be issued while a supported reset is staging.
+        # In particular, a failed reset never re-certifies its earlier epoch.
+        self._member_reset_active = True
+        self.status = DECISION_RUNTIME_STATUS_READY
+        try:
+            self._reset_impl(context=context, episode_seed=episode_seed)
+            epoch = self.model._current_reset_epoch()
+            if epoch is None or self._status != DECISION_RUNTIME_STATUS_READY:
+                raise RuntimeError("policy.runtime_assignment_changed")
+            self._member_reset_epoch = epoch
+            # Only a completed reset of this scheduler and its actual binding
+            # can publish RUNNING for an admitted assignment.
+            self._status = DECISION_RUNTIME_STATUS_RUNNING
+        finally:
+            self._member_reset_active = False
+
+    def _reset_impl(self, *, context: Any, episode_seed: int | None) -> None:
         self.reset_index += 1
         self.episode_seed = None if episode_seed is None else int(episode_seed)
         self._last_clock_s = None
@@ -150,8 +298,12 @@ class DecisionRuntimeAgent:
                 "replay_identity": self.replay_identity,
             }
         )
-        self.model.reset(context=base_context)
-        self.status = DECISION_RUNTIME_STATUS_RUNNING
+        try:
+            self.model.reset(context=base_context)
+        finally:
+            binding_closed = self._sync_closed_binding()
+        if binding_closed:
+            raise RuntimeError("decision runtime agent is closed and cannot be reset")
 
     def step(
         self,
@@ -162,11 +314,16 @@ class DecisionRuntimeAgent:
         context: Any = None,
         force_decide: bool = False,
     ) -> DecisionRuntimeStep:
-        if self.status == DECISION_RUNTIME_STATUS_READY:
+        status = self.status
+        if status == DECISION_RUNTIME_STATUS_READY:
             raise RuntimeError("decision runtime agent must be reset before stepping")
-        if self.status != DECISION_RUNTIME_STATUS_RUNNING:
-            raise RuntimeError(f"decision runtime agent is not running: {self.status}")
+        if status != DECISION_RUNTIME_STATUS_RUNNING:
+            raise RuntimeError(f"decision runtime agent is not running: {status}")
+        step_epoch = self._member_reset_epoch
         now = _finite_nonnegative(clock_s, name="clock_s")
+        # Caller conversions may synchronously invoke owner callbacks. Do
+        # not write clocks into a replacement scheduler assignment.
+        self._require_step_assignment(step_epoch)
         if self._last_clock_s is not None and now < self._last_clock_s:
             raise ValueError(
                 f"decision runtime clock moved backwards for {self.spec.agent_id!r}: "
@@ -175,12 +332,14 @@ class DecisionRuntimeAgent:
         dt = 0.0 if self._last_clock_s is None else now - self._last_clock_s
         self._last_clock_s = now
         observation_key = str(observation_version)
+        self._require_step_assignment(step_epoch)
 
         due = (
             bool(force_decide)
             or not self._has_action
             or now >= self._next_decision_s
         )
+        self._require_step_assignment(step_epoch)
         if due:
             decision_dt = (
                 0.0
@@ -204,11 +363,27 @@ class DecisionRuntimeAgent:
                     "replay_identity": self.replay_identity,
                 }
             )
-            self._last_action = self.model.decide(
-                observation=observation,
-                context=model_context,
-                dt=decision_dt,
-            )
+            self._require_step_assignment(step_epoch)
+            try:
+                if self._has_admitted_binding:
+                    action = self.model._decide_for_assignment(
+                        observation=observation,
+                        context=model_context,
+                        dt=decision_dt,
+                        check_assignment=lambda: self._require_step_assignment(step_epoch),
+                    )
+                else:
+                    action = self.model.decide(
+                        observation=observation,
+                        context=model_context,
+                        dt=decision_dt,
+                    )
+            finally:
+                binding_closed = self._sync_binding_lifecycle()
+            if binding_closed:
+                raise RuntimeError(f"decision runtime agent is not running: {self.status}")
+            self._require_step_assignment(step_epoch)
+            self._last_action = action
             self._last_decision_clock_s = now
             self._has_action = True
             self._decision_index += 1
@@ -219,6 +394,12 @@ class DecisionRuntimeAgent:
             # interpolation, and drop behavior belong to the maintained
             # facade ActionHoldPolicy.
             source = DECISION_RUNTIME_ACTION_HELD
+
+        # Do not publish an output if synchronous request processing closed the
+        # binding after the entry guard. This is not a concurrency guarantee.
+        if self._sync_closed_binding():
+            raise RuntimeError(f"decision runtime agent is not running: {self.status}")
+        self._require_step_assignment(step_epoch)
 
         report = DecisionRuntimeReport(
             agent_id=self.spec.agent_id,
@@ -242,9 +423,16 @@ class DecisionRuntimeAgent:
         self.termination_reason = str(reason)
 
     def close(self) -> None:
-        if self.status != DECISION_RUNTIME_STATUS_CLOSED:
+        if self.status == DECISION_RUNTIME_STATUS_CLOSED:
+            return
+        if isinstance(self.model, PolicyRuntimeBinding):
+            # The binding's close is terminal even on owner failure. Reflect
+            # that contract and remove cached output before its callback runs.
+            self._mark_binding_closed()
             self.model.close()
-            self.status = DECISION_RUNTIME_STATUS_CLOSED
+            return
+        self.model.close()
+        self.status = DECISION_RUNTIME_STATUS_CLOSED
 
 
 class DecisionRuntimeRoster:
@@ -283,7 +471,118 @@ class DecisionRuntimeRoster:
             raise ValueError(f"duplicate decision runtime agent: {agent.spec.agent_id}")
         self._agents[agent.spec.agent_id] = agent
 
-    def agent(self, agent_id: str) -> DecisionRuntimeAgent:
+    def _live_member_epoch(self, agent: DecisionRuntimeAgent) -> object:
+        # Only the actual admitted Policy binding supplies enough identity
+        # and owner lifecycle evidence for this supported reference scope.
+        if not agent._has_admitted_binding or not isinstance(agent.model, PolicyRuntimeBinding):
+            raise DecisionRuntimeMemberReferenceError("decision_runtime.member_binding_unsupported")
+        if (
+            agent.spec.policy_id != agent.model.policy.policy_id
+            or agent.spec.authority_scope == "unspecified"
+        ):
+            raise DecisionRuntimeMemberReferenceError("decision_runtime.member_scope_mismatch")
+        if (
+            agent.spec.active is not True
+            or agent.status != DECISION_RUNTIME_STATUS_RUNNING
+            or agent._member_reset_active
+            or agent._member_reset_epoch is None
+            or agent.model._current_reset_epoch() is not agent._member_reset_epoch
+        ):
+            raise DecisionRuntimeMemberReferenceError("decision_runtime.member_not_live")
+        try:
+            agent.model.validate_agent_binding(
+                role_id=agent.spec.role_id, authority_scope=agent.spec.authority_scope
+            )
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise DecisionRuntimeMemberReferenceError(
+                "decision_runtime.member_scope_mismatch"
+            ) from exc
+        return agent._member_reset_epoch
+
+    def capture_member(self, agent_id: str) -> DecisionRuntimeMemberRef:
+        """Issue a scoped expectation at a stable supported owner boundary."""
+        if not isinstance(agent_id, str):
+            raise DecisionRuntimeMemberReferenceError("decision_runtime.member_reference_kind")
+        agent = self.agent(agent_id)
+        epoch = self._live_member_epoch(agent)
+        if self._agents.get(agent.spec.agent_id) is not agent:
+            raise DecisionRuntimeMemberReferenceError("decision_runtime.member_scope_mismatch")
+        return DecisionRuntimeMemberRef(
+            agent_id=agent.spec.agent_id,
+            reset_index=agent.reset_index,
+            _owner=ref(self),
+            _agent=ref(agent),
+            _epoch=epoch,
+        )
+
+    def agent(
+        self,
+        agent_id: str | DecisionRuntimeMemberRef,
+        *,
+        expected_checkpoint_descriptor_pin: ContentPin | None = None,
+        expected_checkpoint_artifact_pin: ContentPin | None = None,
+    ) -> DecisionRuntimeAgent:
+        """Resolve a current member and, when supplied, its exact resource selection.
+
+        Both independent checkpoint pins are required together and only with
+        an issued member reference. This point-in-time check uses the existing
+        binding and does not reload a resource, grant access, transfer state,
+        or extend validity beyond the lookup.
+        """
+        resource_expected = (
+            expected_checkpoint_descriptor_pin is not None
+            or expected_checkpoint_artifact_pin is not None
+        )
+        if resource_expected:
+            if not isinstance(agent_id, DecisionRuntimeMemberRef):
+                raise DecisionRuntimeMemberReferenceError(
+                    "decision_runtime.member_resource_reference_required"
+                )
+            if not (
+                type(expected_checkpoint_descriptor_pin) is ContentPin
+                and type(expected_checkpoint_artifact_pin) is ContentPin
+            ):
+                raise DecisionRuntimeMemberReferenceError(
+                    "decision_runtime.member_resource_expectation_invalid"
+                )
+        if isinstance(agent_id, DecisionRuntimeMemberRef):
+            expected = agent_id
+            if (
+                not isinstance(expected._owner, ReferenceType)
+                or not isinstance(expected._agent, ReferenceType)
+                or type(expected.agent_id) is not str
+                or type(expected.reset_index) is not int
+                or expected.reset_index <= 0
+            ):
+                raise DecisionRuntimeMemberReferenceError("decision_runtime.member_reference_kind")
+            if expected._owner() is not self:
+                raise DecisionRuntimeMemberReferenceError("decision_runtime.member_owner_mismatch")
+            agent = self._agents.get(expected.agent_id)
+            if agent is None or agent is not expected._agent():
+                raise DecisionRuntimeMemberReferenceError("decision_runtime.member_stale")
+            if (
+                self._live_member_epoch(agent) is not expected._epoch
+                or agent.reset_index != expected.reset_index
+                or agent.spec.agent_id != expected.agent_id
+            ):
+                raise DecisionRuntimeMemberReferenceError("decision_runtime.member_stale")
+            if resource_expected:
+                # _live_member_epoch has required and validated the actual
+                # PolicyRuntimeBinding, not a detached/reconstructed receipt.
+                pins = agent.model._admitted_checkpoint_resource_pins()
+                if pins is None:
+                    raise DecisionRuntimeMemberReferenceError(
+                        "decision_runtime.member_resource_unsupported"
+                    )
+                if pins[0] != expected_checkpoint_descriptor_pin:
+                    raise DecisionRuntimeMemberReferenceError(
+                        "decision_runtime.member_resource_descriptor_pin_mismatch"
+                    )
+                if pins[1] != expected_checkpoint_artifact_pin:
+                    raise DecisionRuntimeMemberReferenceError(
+                        "decision_runtime.member_resource_artifact_pin_mismatch"
+                    )
+            return agent
         try:
             return self._agents[str(agent_id)]
         except KeyError as exc:
@@ -342,7 +641,13 @@ class DecisionRuntimeRoster:
         for agent_id in sorted(self._agents):
             self._agents[agent_id].close()
 
+    def __reduce_ex__(self, protocol: int) -> Any:
+        if any(agent._has_admitted_binding for agent in self._agents.values()):
+            raise TypeError("decision_runtime.assignment_state_transfer_unsupported")
+        return super().__reduce_ex__(protocol)
+
     def snapshot(self) -> tuple[DecisionRuntimeAgentSpec, ...]:
+        """Return static roster specifications, not live scheduler/model state."""
         return tuple(self._agents[agent_id].spec for agent_id in sorted(self._agents))
 
 
@@ -355,6 +660,8 @@ __all__ = [
     "DECISION_RUNTIME_STATUS_TERMINATED",
     "DecisionRuntimeAgent",
     "DecisionRuntimeAgentSpec",
+    "DecisionRuntimeMemberRef",
+    "DecisionRuntimeMemberReferenceError",
     "DecisionRuntimeReport",
     "DecisionRuntimeRoster",
     "DecisionRuntimeStep",

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "components/systems/comm.h"
 
 class IWorldBatchCompatibilityPort;
@@ -257,12 +258,38 @@ class IWorldBatchBackend {
     export_state(const runtime::backend::ExportRequest &request) const = 0;
     virtual runtime::backend::Diagnostics diagnostics() const = 0;
 
+    // Narrow admitted ordinary-room projection; it is not a generic state
+    // export or transfer capability. Unsupported owners fail closed.
+    virtual runtime::mechanisms::reference_physics::RoomTemperatureReadout
+    read_room_temperature(const WorldEntityRef &, const std::string &) const {
+        throw std::logic_error("selected backend does not expose room temperature readouts");
+    }
+    virtual bool room_temperature_readout_is_current(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &) const {
+        return false;
+    }
+
     // Native identity/branch seam.  Implementations must bind these facts to
     // their own engine state and return a child owner with an independent
     // state-transfer resource; a missing implementation fails closed at the
     // facade boundary.
     virtual RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t) const {
         throw std::logic_error("selected backend does not expose native identity facts");
+    }
+    virtual RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t) const {
+        throw std::logic_error("selected backend does not expose native snapshot expectations");
+    }
+    virtual RuntimeNativeSnapshotCheckResult
+    validate_native_snapshot_expectation(std::size_t,
+                                         const RuntimeNativeSnapshotExpectation &) const {
+        return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
+                .diagnostic = "selected backend does not expose native snapshot expectations"};
+    }
+    virtual RuntimeNativeBranchForkResult
+    fork_native_branch_if_current(std::size_t, const RuntimeNativeSnapshotExpectation &,
+                                  std::string, std::uint64_t) {
+        return {.status = RuntimeNativeBranchForkStatus::SourceRejected,
+                .diagnostic = "selected backend does not expose native child branches"};
     }
     virtual std::unique_ptr<RuntimeFacadeNativeBranch> fork_native_branch(std::size_t, std::string,
                                                                           std::uint64_t) {

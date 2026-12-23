@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,7 @@
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "systems/system_contribution_registry.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 
@@ -49,6 +51,7 @@ struct UnitDefinition;
 class IEngagementEventStore;
 class SimulationKernelCompositionTestAccess;
 class SimulationKernelTerrainTestAccess;
+class WorldBatchRuntime;
 struct TypedPlatformSpawnRequest;
 
 namespace runtime::composition {
@@ -417,7 +420,12 @@ class SimulationKernel {
   private:
     friend class SimulationKernelCompositionTestAccess;
     friend class SimulationKernelTerrainTestAccess;
+    friend class WorldBatchRuntime;
     friend struct runtime::contracts::NativeWorldStateCodec;
+    // The batch owner selects the world slot; only this kernel reads its
+    // admitted room model/state under the owner operation lock.
+    [[nodiscard]] std::optional<runtime::mechanisms::reference_physics::RoomTemperatureReadout>
+    capture_room_temperature_readout(const WorldEntityRef &ref) const;
     void ensure_active(const char *operation) const;
     void ensure_state_transfer_component_reflection();
     // The in-place composition rebuild is retired from the production API.
@@ -462,4 +470,8 @@ class SimulationKernel {
     bool state_transfer_reflection_registered_ = false;
     bool exact_stage_trace_frame_active_ = false;
     bool shutdown_complete_ = false;
+    // The native state-transfer codec and detached room readout use this
+    // owner epoch. It owns no world resources; replacement retires expectations even when
+    // a reset or world restore reconstructs byte-identical state.
+    std::shared_ptr<const void> native_snapshot_incarnation_;
 };

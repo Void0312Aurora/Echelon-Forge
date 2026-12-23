@@ -275,3 +275,24 @@ def test_room_review_fragment_staged_write_failure_leaves_no_partial_output(tmp_
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted((artifact.PRODUCT, artifact.RECEIPT))
     assert _body_receipt(tmp_path) == before
     assert generator.OUTPUT_PATH.read_bytes() == header_before
+
+
+def test_content_binding_adapter_never_discards_explicit_native_artifact(tmp_path):
+    from python.content.capability_bundles.bindings_adapter import _to_mechanism_binding
+
+    artifact.publish_room_artifact(tmp_path)
+    verified = artifact.read_verified_room_artifact(tmp_path)
+    # Content mapping conversion must refuse rather than ignore the optional
+    # native-only artifact field; the detached bytes use explicit native DTO.
+    with pytest.raises(ValueError, match="explicit native binding handoff"):
+        _to_mechanism_binding(object(), {"compiled_definition_artifact": verified.data})
+
+
+def test_native_artifact_transport_rejects_wrong_graph_id(tmp_path):
+    from dataclasses import replace
+
+    artifact.publish_room_artifact(tmp_path)
+    verified = artifact.read_verified_room_artifact(tmp_path)
+    forged = replace(verified, graph_id="other.graph")
+    with pytest.raises(ValueError, match="room artifact graph identity mismatch"):
+        forged.to_native_artifact(object())

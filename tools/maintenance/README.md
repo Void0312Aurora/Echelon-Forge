@@ -15,6 +15,9 @@
   [`python/simulation/composition/`](../../python/simulation/composition/) and
   [`python/runtime_contracts/`](../../python/runtime_contracts/); the CLI owns
   repository reads, output publication and exact freshness checks.
+- [`runtime_identity_artifacts.py`](runtime_identity_artifacts.py) — Selected detached
+  identity pair producer, checker and byte-identical staged republication.
+  See the [local identity handoff](../../python/runtime_contracts/README.md#selected-immutable-detached-handoff).
 - `generate_runtime_authority_vectors.py`, `generate_launch_decision_fixtures.py`
   — Independent test vector / fixture generation, not alternative production
   admission or a second Runtime artifact graph.
@@ -74,6 +77,23 @@ current header's room block, including its LF/CRLF convention; the checked-in
 header and all other definitions stay untouched. Neither qualifies the rest of
 the header, emits a new combined header, or establishes native import/admission.
 The original combined header generation and full `--check` remain separate.
+
+For the existing explicitly selected native reference room owner, a caller may
+also pass the detached product into the already-maintained typed spawn plan:
+`read_verified_room_artifact(path).to_native_artifact(ef_py)` constructs the
+optional `MechanismBindingDescriptor.compiled_definition_artifact` DTO. This
+copies the original immutable bytes, exact definition selection, pin and format;
+it does not import `ef_py`, issue a spawn, or confer admission. The existing
+`DefaultUnitFactory::admit_spawn_plan` preflight independently expects the room
+key/version, compiled-definition kind, owner, media/format/profile and the fixed
+native room digest, then checks byte equality and the existing closed native
+package contract against the supplied bytes. Rejected supplied artifacts never
+fall back to the embedded graph. The legacy no-artifact path and its binding
+identity are unchanged. Only a maintained typed setup plan accepts the optional
+DTO; legacy type-name projection and content-face identity mappings explicitly
+refuse it instead of dropping it. Other definitions and the default profile do
+not admit this handoff; it is neither an external distribution format nor an
+interpreter or replacement for a native owner.
 
 The source inventory measures the named repository source files at maintenance
 time; it is not a full dependency/environment lock or an attestation of the

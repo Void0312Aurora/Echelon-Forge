@@ -78,3 +78,17 @@ authority boundary 检查实际只读 source/link closure。测试专用 provide
 路径上的 target-private definition，不再通过 source property 污染共享 backend。评审实际
 compile/link 命令、新生产 wheel 和 sdist-derived 安装消费者及完整回归。聚焦 executable
 通过不等同整个迁移或后续 host-language/producer/retirement 阶段验收。
+
+
+### 运行时 scope 代次期望
+
+实际 `RuntimeComposition` owner 通过 `capture_scope(scope)` 从 kernel
+已发布代次发放非持有的 `ScopeExpectation`。`validate_scope` 查询当前有效性；
+携带期望的 `rebuild_scope` 重载在同一 owner 操作锁内完成校验与事务，
+在构造前拒绝其他 owner 或已被替换的代次。失败/回滚不使当前期望失效，
+祖先重建使后代期望失效，未受影响的 scope 与 owner wrapper 移动不改变
+期望有效性，stop 使全部期望失效。此期望不是持久标识或访问租约；
+仅在 owner 稳定操作边界签发或验证期望；重建回调内不能签发，
+且验证返回 lifecycle_operation_in_progress（非 shutdown），stop 回调
+仍报告 shutdown。既有 identity/generation 查询保持其回调期语义。
+原有同步重建入口保持原有 barrier/restart policy。

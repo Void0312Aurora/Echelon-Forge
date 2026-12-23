@@ -41,6 +41,29 @@ broadphase provider 注册仍由 backend 持有。生产绑定在编译期省略
 `import ef_py` 应正常工作，无需 bootstrap 调用、build-directory 环境变量或
 调用者添加 DLL 搜索路径。
 
+## Native snapshot owner 的当前性及恢复闭合
+
+`native_snapshot_expectation(world_index)` 发放与真实 Native owner incarnation
+绑定的进程内只读预期；branch 使用 `snapshot_expectation()`。该对象不是持久
+快照，不持有 world，不可通过 detached facts 构造。C++ 和 Python 的
+`validate_native_snapshot_expectation(world_index, expected)`，以及 branch
+的 `validate_snapshot_expectation(expected)`，复用现有 guarded fork 的实际
+owner 与 codec 检查。不创建子世界，结果为 `Current`、`RetiredExpectation`、
+`WrongOwner`、`StaleState`、`SourceRejected` 或 `InvalidRequest`。
+Current 仅表示该次检查时当前，不赋予持续 lease、转移权或其他 owner
+权限。Python 的 `facts` 返回独立副本，不提供预期对象的公开构造和持久化。
+
+现有 clone/checkpoint 不再仅依赖逐项 restore 的成功返回。未发布的 child
+必须通过原有 codec 重新导出相同的 canonical logical world、RNG、clock
+及 scenario-settings payload，并具有相同的实际 executable graph、domain
+mask、phase policy。scope-local incarnation、generation 和 Flecs id
+独立，未承诺转移任意 provider 状态或 manifest metadata。任何不一致均
+拒绝该 child，而不是发布非完整的 owner。继续拒绝原有不支持的
+MechanismReferenceV1 world transfer 和不可重现的 scenario settings。
+本轮无新的历史 restore、Python guarded fork 或调度能力，不扩大
+原有 profile/resource admission。重新导出有额外验证开销，不构成新的
+性能资格声明。
+
 ## 生成 detail 布局
 
 `detail/` 下生成的 facade X-macro 列表分为 `batch`、`runtime` 与 `window`。

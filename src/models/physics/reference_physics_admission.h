@@ -96,6 +96,44 @@ inline Json graph_package(std::string_view bytes, std::string_view expected_dige
     return Json::parse(bytes.begin(), bytes.end());
 }
 
+// The native owner pin is intentionally independent of the generator and of
+// the caller's selected artifact metadata.
+inline constexpr std::string_view kRoomOwnerPinnedDigest =
+    "2592cc8dab387ab7206c52e8280d41f9b78861c8b8227bea161f4c7624b12e39";
+
+inline void verify_room_package(std::string_view bytes) {
+    const auto room = graph_package(bytes, kRoomOwnerPinnedDigest);
+    require(room.at("graph_id") == std::string(kRoomGraphId), "native_graph_id_mismatch");
+    verify_nodes(room, {{"sample_environment", "reference_physics::sample_temperature"},
+                        {"wall_heat_flow", "reference_physics::wall_heat_flow"},
+                        {"thermal_integrate", "reference_physics::thermal_integrate"},
+                        {"publish", "reference_physics::publish_temperature"}});
+}
+
+inline void verify_room_artifact(const platform_capabilities::MechanismBindingDescriptor &binding) {
+    if (!binding.compiled_definition_artifact) return;
+    const auto &artifact = *binding.compiled_definition_artifact;
+    // Only the independently selected ordinary room definition has artifact
+    // ingress; no caller-directed package, graph interpretation or new owner.
+    require(binding.graph_id == kRoomGraphId, "compiled_definition_owner_not_admitted");
+    require(artifact.key_namespace == "reference_physics" &&
+                artifact.local_id == "room_temperature" && artifact.exact_version == "1" &&
+                artifact.kind == "static.compiled_definition" &&
+                artifact.owner_ref == "python.mechanisms.reference_physics.room_temperature_graph",
+            "compiled_definition_selection_mismatch");
+    require(artifact.media_type == "application/json" &&
+                artifact.format_version == "reference-physics-graph-identity.v1" &&
+                artifact.digest_profile == "raw-file-sha256.v1",
+            "compiled_definition_compatibility_mismatch");
+    require(artifact.digest == kRoomOwnerPinnedDigest &&
+                binding.graph_identity_digest == kRoomOwnerPinnedDigest,
+            "compiled_definition_pin_mismatch");
+    // Size/equality are checked before parsing; no re-open, decode/encode,
+    // additional product selection or graph outside the closed package.
+    require(artifact.data == kRoomGraphJson, "compiled_definition_bytes_mismatch");
+    verify_room_package(artifact.data);
+}
+
 inline void verify_native_packages() {
     // This closed package is mapped to fixed native functions, never interpreted
     // as caller-supplied executable code. Generated identities alone are not an
@@ -103,24 +141,18 @@ inline void verify_native_packages() {
     // Owner pins cover the complete edge/port/schema/unit/frame/freshness/state/
     // clock/default closure, not only implementation names. Regenerating an
     // authoring graph must not silently change the native functions' contract.
-    static_assert(kRoomGraphSha256 ==
-                  "2592cc8dab387ab7206c52e8280d41f9b78861c8b8227bea161f4c7624b12e39");
+    static_assert(kRoomGraphSha256 == kRoomOwnerPinnedDigest);
     static_assert(kDragGraphSha256 ==
                   "922853cfbced70421901b88cbd65a93fcbdc6fd1a7a8712c3e5e5dd6e98b4847");
     static_assert(kHeatedRoomGraphSha256 ==
                   "fe8782182c92af0842b98700f9dc7078459e0fb5a7ff0e19a9019190990178b1");
     static const bool verified = [] {
-        const auto room = graph_package(kRoomGraphJson, kRoomGraphSha256);
+        verify_room_package(kRoomGraphJson);
         const auto drag = graph_package(kDragGraphJson, kDragGraphSha256);
         const auto heated = graph_package(kHeatedRoomGraphJson, kHeatedRoomGraphSha256);
-        require(room.at("graph_id") == std::string(kRoomGraphId) &&
-                    drag.at("graph_id") == std::string(kDragGraphId) &&
+        require(drag.at("graph_id") == std::string(kDragGraphId) &&
                     heated.at("graph_id") == std::string(kHeatedRoomGraphId),
                 "native_graph_id_mismatch");
-        verify_nodes(room, {{"sample_environment", "reference_physics::sample_temperature"},
-                            {"wall_heat_flow", "reference_physics::wall_heat_flow"},
-                            {"thermal_integrate", "reference_physics::thermal_integrate"},
-                            {"publish", "reference_physics::publish_temperature"}});
         verify_nodes(drag, {{"sample_environment", "reference_physics::sample_wind"},
                             {"linear_drag_force", "reference_physics::linear_drag_force"},
                             {"motion_integrate", "reference_physics::motion_integrate"},
@@ -220,6 +252,7 @@ inline void stamp(Model &model, const platform_capabilities::MechanismBindingDes
                 {"parameter_overrides_sha256", binding.parameter_overrides_sha256}};
             require(echelon_forge::kernel::sha256_hex(identity.dump()) == binding.identity_digest,
                     "binding_identity_mismatch");
+            verify_room_artifact(binding);
             const auto parameters = parse_parameters(binding.parameter_overrides_json);
             if (binding.graph_id == kRoomGraphId || binding.graph_id == kHeatedRoomGraphId) {
                 require(!lowered.thermal.has_value(), "ambiguous_temperature_state_owner");

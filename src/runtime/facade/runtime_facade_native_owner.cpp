@@ -73,6 +73,11 @@ struct ClonedKernel {
 };
 
 ClonedKernel clone_kernel(SimulationKernel &source, std::uint64_t step) {
+    // Existing unguarded checkpoint/fork callers also receive a coherent
+    // native transfer bundle. Guarded callers already hold this recursive lock
+    // from comparison through clone. Neither contract makes facade-level
+    // sequence counters or branch ownership multi-thread safe.
+    auto operation = runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
     std::unordered_map<std::string, std::uint64_t> source_ids_by_name;
     {
         auto lease = source.acquire_world_lease();
@@ -116,6 +121,26 @@ ClonedKernel clone_kernel(SimulationKernel &source, std::uint64_t step) {
     }
     if (!runtime::contracts::restore_native_scenario_settings(*child, bytes(settings))) {
         throw std::runtime_error("native child branch could not restore scenario settings");
+    }
+
+    // A successful individual restore is not sufficient to publish a
+    // state-transfer owner. Re-export the actual child through the same
+    // admitted codecs, requiring the original canonical contents and
+    // executable composition before handing an independent world to the
+    // caller. The existing default execution-graph admission permits
+    // distinct manifest metadata; compare the existing projected graph,
+    // not an unrelated manifest identity. Local incarnation/generation and
+    // Flecs entity ids are not transferred; the world codec projects logical
+    // entity identities.
+    if (runtime::contracts::serialize_native_world_state(*child) != world ||
+        runtime::contracts::serialize_native_rng_state(*child) != rng ||
+        runtime::contracts::serialize_native_clock_state(*child, step, step + 1) != clock ||
+        runtime::contracts::serialize_native_scenario_settings(*child) != settings ||
+        child->executable_composition_graph_sha256() !=
+            source.executable_composition_graph_sha256() ||
+        child->domain_mask() != source.domain_mask() ||
+        child->pipeline_phase_policy() != source.pipeline_phase_policy()) {
+        throw std::runtime_error("native child branch did not reproduce admitted source state");
     }
 
     const auto document = nlohmann::json::parse(world);
@@ -169,6 +194,118 @@ EntityRemap compose_remap(const EntityRemap &external_to_source,
 bool RuntimeNativeSnapshotFacts::well_formed() const noexcept {
     return lower_hex_sha256(state_digest) && lower_hex_sha256(rng_digest) && event_cursor == step &&
            episode_seed.has_value();
+}
+
+// The expectation derives its identity from the exact maintained codec
+// payloads used by clone_kernel, including clock and settings (which are not
+// part of the legacy detached snapshot facts). The owner epoch is separate
+// from content identity, so equality of payloads never grants authority.
+class RuntimeNativeSnapshotExpectationAccess {
+  public:
+    static RuntimeNativeSnapshotExpectation capture(SimulationKernel &source, std::uint64_t step) {
+        auto operation =
+            runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
+        RuntimeNativeSnapshotExpectation result;
+        result.incarnation_ =
+            runtime::contracts::NativeWorldStateCodec::snapshot_incarnation(source);
+        result.facts_ = read_runtime_native_snapshot_facts(source, step);
+        const auto clock = runtime::contracts::serialize_native_clock_state(source, step, step + 1);
+        const auto settings = runtime::contracts::serialize_native_scenario_settings(source);
+        result.transfer_identity_ = echelon_forge::kernel::sha256_hex(
+            result.facts_.state_digest + result.facts_.rng_digest +
+            echelon_forge::kernel::sha256_hex(clock) + echelon_forge::kernel::sha256_hex(settings) +
+            source.resolved_composition_sha256() + source.executable_composition_graph_sha256() +
+            std::to_string(source.world_composition_generation()));
+        if (result.incarnation_.expired()) {
+            throw std::logic_error("native snapshot owner incarnation is retired");
+        }
+        return result;
+    }
+
+    static RuntimeNativeSnapshotCheckResult
+    validate(SimulationKernel &source, std::uint64_t step,
+             const RuntimeNativeSnapshotExpectation &expected) {
+        try {
+            // Use the same owner and codec admission as a guarded fork, but
+            // without creating a child or inventing a transfer request.
+            auto operation =
+                runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
+            const auto incarnation =
+                runtime::contracts::NativeWorldStateCodec::snapshot_incarnation(source);
+            if (expected.incarnation_.expired()) {
+                return {.status = RuntimeNativeSnapshotCheckStatus::RetiredExpectation,
+                        .diagnostic = "native snapshot expectation owner incarnation is retired"};
+            }
+            if (incarnation.owner_before(expected.incarnation_) ||
+                expected.incarnation_.owner_before(incarnation)) {
+                return {.status = RuntimeNativeSnapshotCheckStatus::WrongOwner,
+                        .diagnostic = "native snapshot expectation belongs to another owner"};
+            }
+            const auto current = capture(source, step);
+            if (expected.facts_ != current.facts_ ||
+                expected.transfer_identity_ != current.transfer_identity_) {
+                return {.status = RuntimeNativeSnapshotCheckStatus::StaleState,
+                        .diagnostic = "native snapshot expectation no longer matches source state"};
+            }
+            return {.status = RuntimeNativeSnapshotCheckStatus::Current};
+        } catch (const std::exception &error) {
+            return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
+                    .diagnostic = error.what()};
+        }
+    }
+};
+
+RuntimeNativeSnapshotFacts read_runtime_native_snapshot_facts(SimulationKernel &source,
+                                                              std::uint64_t step) {
+    auto operation = runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
+    auto facts = snapshot_for(source, step);
+    if (!facts.well_formed()) {
+        throw std::runtime_error("native identity owner produced malformed snapshot facts");
+    }
+    return facts;
+}
+
+RuntimeNativeSnapshotExpectation read_runtime_native_snapshot_expectation(SimulationKernel &source,
+                                                                          std::uint64_t step) {
+    return RuntimeNativeSnapshotExpectationAccess::capture(source, step);
+}
+
+RuntimeNativeSnapshotCheckResult
+validate_runtime_native_snapshot_expectation(SimulationKernel &source, std::uint64_t step,
+                                             const RuntimeNativeSnapshotExpectation &expected) {
+    return RuntimeNativeSnapshotExpectationAccess::validate(source, step, expected);
+}
+
+std::optional<RuntimeNativeBranchForkResult> check_runtime_native_snapshot_expectation(
+    SimulationKernel &source, std::uint64_t step, const RuntimeNativeSnapshotExpectation &expected,
+    const std::string &intervention_digest, std::uint64_t horizon) {
+    if (horizon == 0 || !lower_hex_sha256(intervention_digest)) {
+        return RuntimeNativeBranchForkResult{
+            .status = RuntimeNativeBranchForkStatus::InvalidRequest,
+            .diagnostic = "native branch requires a digest and positive horizon"};
+    }
+    auto checked = validate_runtime_native_snapshot_expectation(source, step, expected);
+    auto status = RuntimeNativeBranchForkStatus::SourceRejected;
+    switch (checked.status) {
+    case RuntimeNativeSnapshotCheckStatus::Current:
+        return std::nullopt;
+    case RuntimeNativeSnapshotCheckStatus::RetiredExpectation:
+        status = RuntimeNativeBranchForkStatus::RetiredExpectation;
+        break;
+    case RuntimeNativeSnapshotCheckStatus::WrongOwner:
+        status = RuntimeNativeBranchForkStatus::WrongOwner;
+        break;
+    case RuntimeNativeSnapshotCheckStatus::StaleState:
+        status = RuntimeNativeBranchForkStatus::StaleState;
+        break;
+    case RuntimeNativeSnapshotCheckStatus::SourceRejected:
+        break;
+    case RuntimeNativeSnapshotCheckStatus::InvalidRequest:
+        status = RuntimeNativeBranchForkStatus::InvalidRequest;
+        break;
+    }
+    return RuntimeNativeBranchForkResult{.status = status,
+                                         .diagnostic = std::move(checked.diagnostic)};
 }
 
 struct RuntimeFacadeNativeBranch::ConstructionKey {};
@@ -236,9 +373,53 @@ RuntimeNativeSnapshotFacts RuntimeFacadeNativeBranch::snapshot_facts() const {
         return {};
     }
     try {
-        return snapshot_for(*state_->kernel, state_->step);
+        return read_runtime_native_snapshot_facts(*state_->kernel, state_->step);
     } catch (...) {
         return {};
+    }
+}
+
+RuntimeNativeSnapshotExpectation RuntimeFacadeNativeBranch::snapshot_expectation() const {
+    if (!valid()) {
+        throw std::logic_error("native branch source is unavailable");
+    }
+    return read_runtime_native_snapshot_expectation(*state_->kernel, state_->step);
+}
+
+RuntimeNativeSnapshotCheckResult RuntimeFacadeNativeBranch::validate_snapshot_expectation(
+    const RuntimeNativeSnapshotExpectation &expected) const {
+    if (!valid()) {
+        return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
+                .diagnostic = "native branch source is unavailable"};
+    }
+    return validate_runtime_native_snapshot_expectation(*state_->kernel, state_->step, expected);
+}
+
+RuntimeNativeBranchForkResult RuntimeFacadeNativeBranch::fork_native_branch_if_current(
+    const RuntimeNativeSnapshotExpectation &expected, std::string intervention_digest,
+    std::uint64_t horizon) const {
+    if (!valid()) {
+        return {.status = RuntimeNativeBranchForkStatus::SourceRejected,
+                .diagnostic = "native branch source is unavailable"};
+    }
+    try {
+        auto operation =
+            runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(*state_->kernel);
+        if (auto rejection = check_runtime_native_snapshot_expectation(
+                *state_->kernel, state_->step, expected, intervention_digest, horizon)) {
+            return std::move(*rejection);
+        }
+        // Reuse the maintained checkpoint/fork owner path without changing its
+        // restore contract or admitting new state-transfer dependencies.
+        auto branch = fork_native_branch(std::move(intervention_digest), horizon);
+        if (!branch) {
+            return {.status = RuntimeNativeBranchForkStatus::CloneFailed,
+                    .diagnostic = "native branch checkpoint/restore rejected"};
+        }
+        return {.status = RuntimeNativeBranchForkStatus::Forked, .branch = std::move(branch)};
+    } catch (const std::exception &error) {
+        return {.status = RuntimeNativeBranchForkStatus::SourceRejected,
+                .diagnostic = error.what()};
     }
 }
 

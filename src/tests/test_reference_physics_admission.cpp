@@ -62,6 +62,21 @@ binding(std::string_view graph_id = reference::kRoomGraphId,
     return result;
 }
 
+platform::CompiledDefinitionArtifact room_artifact() {
+    platform::CompiledDefinitionArtifact result;
+    result.key_namespace = "reference_physics";
+    result.local_id = "room_temperature";
+    result.exact_version = "1";
+    result.kind = "static.compiled_definition";
+    result.owner_ref = "python.mechanisms.reference_physics.room_temperature_graph";
+    result.media_type = "application/json";
+    result.format_version = "reference-physics-graph-identity.v1";
+    result.digest_profile = "raw-file-sha256.v1";
+    result.digest = reference::kRoomGraphSha256;
+    result.data = reference::kRoomGraphJson;
+    return result;
+}
+
 TypedPlatformSpawnRequest request(SimulationKernel &kernel,
                                   platform::MechanismBindingDescriptor descriptor = binding()) {
     TypedPlatformSpawnRequest result;
@@ -128,6 +143,134 @@ TEST_SUITE("reference_physics_admission") {
         const SpawnParams placement{Side::Blue, 0, 0, 0, 0, 0, 0, 0, 0, 0};
         CHECK_THROWS_AS(different_owner.spawn(isolated, admitted, placement),
                         PlatformSpawnAdmissionError);
+    }
+
+    TEST_CASE("ordinary room artifact is admitted by the existing owner and retained immutably") {
+        auto descriptor = binding();
+        descriptor.compiled_definition_artifact = room_artifact();
+        DefaultUnitFactory owner(std::string(), true);
+        auto plan = owner.resolve_platform_spawn_plan_for_type_name("ReferencePhysicsBody");
+        plan.source_request_kind =
+            std::string(platform::kPlatformSpawnRequestKindTypedPlatformRequest);
+        plan.materialization_strategy =
+            std::string(platform::kPlatformMaterializationStrategyResolvedSpawnBridge);
+        plan.type_name_projection_preserved = false;
+        plan.mechanism_bindings = {descriptor};
+        const auto admitted = owner.admit_spawn_plan(plan);
+        REQUIRE(admitted.reference_physics() != nullptr);
+        plan.mechanism_bindings.front().compiled_definition_artifact->data = "changed";
+        const auto &retained = admitted.plan().mechanism_bindings.front();
+        REQUIRE(retained.compiled_definition_artifact.has_value());
+        CHECK(retained.compiled_definition_artifact->data == reference::kRoomGraphJson);
+        CHECK(retained.identity_digest == binding().identity_digest);
+
+        SimulationKernel kernel(reference_manifest());
+        kernel.set_time_step(0.5);
+        auto typed = request(kernel, descriptor);
+        typed.side = Side::Neutral;
+        auto legacy = request(kernel);
+        legacy.side = Side::Neutral;
+        auto from_artifact = kernel.spawn_typed_platform_unit(typed);
+        auto from_header = kernel.spawn_typed_platform_unit(legacy);
+        REQUIRE(from_artifact.is_valid());
+        REQUIRE(from_header.is_valid());
+        REQUIRE(from_artifact.has<reference::ThermalState>());
+        REQUIRE(from_header.has<reference::ThermalState>());
+        CHECK(from_artifact.get<reference::ThermalState>()->publication_index == 0);
+        kernel.step();
+        CHECK(from_artifact.get<reference::ThermalState>()->publication_index == 1);
+        CHECK(from_artifact.get<reference::ThermalState>()->temperature_k ==
+              from_header.get<reference::ThermalState>()->temperature_k);
+        CHECK(from_artifact.get<reference::ThermalModel>()->identity_digest ==
+              from_header.get<reference::ThermalModel>()->identity_digest);
+    }
+
+    TEST_CASE("ordinary room artifact rejection precedes reservation and never falls back") {
+        SimulationKernel kernel(reference_manifest());
+        auto typed = request(kernel);
+        typed.side = Side::Neutral;
+        auto &descriptor = typed.resolved_spawn_plan.mechanism_bindings.front();
+        descriptor.compiled_definition_artifact = room_artifact();
+        auto &artifact = *descriptor.compiled_definition_artifact;
+        SUBCASE("legacy projection cannot use artifact ingress") {
+            typed.type_name_projection_preserved = true;
+            typed.capability_bundle.type_name_projection_preserved = true;
+            typed.resolved_spawn_plan.type_name_projection_preserved = true;
+            typed.resolved_spawn_plan.source_request_kind =
+                std::string(platform::kPlatformSpawnRequestKindTypeNameProjection);
+            typed.resolved_spawn_plan.materialization_strategy =
+                std::string(platform::kPlatformMaterializationStrategyFactoryProjection);
+            auto without_artifact = typed.resolved_spawn_plan;
+            without_artifact.mechanism_bindings.front().compiled_definition_artifact.reset();
+            REQUIRE(
+                platform::validate_resolved_platform_spawn_plan_structure(without_artifact).valid);
+            const auto validation = platform::validate_resolved_platform_spawn_plan_structure(
+                typed.resolved_spawn_plan);
+            CHECK_FALSE(validation.valid);
+            CHECK(validation.rejection_reason ==
+                  platform::kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding);
+            REQUIRE(validation.errors.size() == 1);
+            CHECK(validation.errors.front() ==
+                  "compiled definition artifact requires maintained typed setup");
+        }
+        SUBCASE("wrong key namespace") {
+            artifact.key_namespace = "unknown";
+        }
+        SUBCASE("wrong exact key") {
+            artifact.local_id = "other";
+        }
+        SUBCASE("wrong exact version") {
+            artifact.exact_version = "2";
+        }
+        SUBCASE("wrong kind") {
+            artifact.kind = "other";
+        }
+        SUBCASE("wrong product owner") {
+            artifact.owner_ref = "other";
+        }
+        SUBCASE("wrong media type") {
+            artifact.media_type = "text/plain";
+        }
+        SUBCASE("wrong format version") {
+            artifact.format_version = "2";
+        }
+        SUBCASE("wrong digest profile") {
+            artifact.digest_profile = "other";
+        }
+        SUBCASE("wrong claimed pin") {
+            artifact.digest = std::string(64, 'a');
+        }
+        SUBCASE("changed bytes with original pin") {
+            artifact.data.push_back(' ');
+        }
+        SUBCASE("empty bytes cannot fall back to header") {
+            artifact.data.clear();
+        }
+        SUBCASE("self-consistent alternate bytes and pin are not selected") {
+            artifact.data.push_back(' ');
+            artifact.digest = sha(artifact.data);
+            auto alternate = binding(reference::kRoomGraphId, artifact.digest);
+            alternate.compiled_definition_artifact = artifact;
+            descriptor = std::move(alternate);
+        }
+        SUBCASE("unsupported graph cannot claim the room artifact") {
+            auto alternate = binding("unknown.graph", reference::kRoomGraphSha256);
+            alternate.compiled_definition_artifact = artifact;
+            descriptor = std::move(alternate);
+        }
+        auto lease = kernel.acquire_world_lease();
+        const auto serial_before = lease.world().get<StableIdentityState>()->next_serial;
+        const auto reservation =
+            lease.world().lookup("__echelon_forge_transfer_reflection_spawn_reservation").id();
+        CHECK_THROWS_AS(kernel.spawn_typed_platform_unit(typed), PlatformSpawnAdmissionError);
+        CHECK(lease.world().get<StableIdentityState>()->next_serial == serial_before);
+        CHECK(lease.world().lookup("__echelon_forge_transfer_reflection_spawn_reservation").id() ==
+              reservation);
+        auto valid = binding();
+        valid.compiled_definition_artifact = room_artifact();
+        auto valid_request = request(kernel, valid);
+        valid_request.side = Side::Neutral;
+        CHECK(kernel.spawn_typed_platform_unit(valid_request).is_valid());
     }
 
     TEST_CASE("binding identity parameters and ambiguous footprints fail before reservation") {
@@ -469,6 +612,155 @@ TEST_SUITE("reference_physics_admission") {
         CHECK_FALSE(kernel.has_unfinished_native_pipeline());
         CHECK_NOTHROW(kernel.step());
         CHECK(room.get<reference::ThermalState>()->publication_index == 1);
+    }
+
+    TEST_CASE("ordinary room readout derives representations from the actual published state") {
+        const std::string plan(
+            runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson);
+        WorldBatchRuntime runtime(1, plan);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        auto typed = request(kernel);
+        typed.side = Side::Neutral;
+        const auto room = runtime.spawn_typed_platform_unit(typed);
+        REQUIRE(room != 0);
+        const WorldEntityRef ref{0, room};
+        const auto kelvin = runtime.read_room_temperature(ref, "kelvin");
+        const auto celsius = kelvin.reproject("celsius");
+        CHECK(celsius.ref().world_index == ref.world_index);
+        CHECK(celsius.ref().entity_id == ref.entity_id);
+        CHECK(celsius.binding_id() == typed.resolved_spawn_plan.mechanism_bindings[0].binding_id);
+        CHECK(celsius.graph_identity_digest() == reference::kRoomGraphSha256);
+        CHECK(celsius.identity_digest() == kelvin.identity_digest());
+        CHECK(celsius.parameter_overrides_sha256() == kelvin.parameter_overrides_sha256());
+        CHECK(celsius.publication_index() == 0);
+        CHECK_FALSE(celsius.source_publication_interval_seconds().has_value());
+        CHECK(kelvin.value() == kelvin.source_temperature_kelvin());
+        CHECK(celsius.source_temperature_kelvin() == kelvin.source_temperature_kelvin());
+        CHECK(celsius.value() == doctest::Approx(12.0));
+        CHECK(celsius.reproject("kelvin").value() == kelvin.value());
+        CHECK(runtime.room_temperature_readout_is_current(celsius));
+        CHECK_THROWS_AS((void)celsius.reproject("aggregate"), std::invalid_argument);
+        CHECK_THROWS_AS((void)runtime.read_room_temperature(ref, "fahrenheit"),
+                        std::invalid_argument);
+
+        // Independently inspect the actual model-owned state and its distinct
+        // step workspace. A pending scratch value is not a published reading.
+        {
+            auto lease = kernel.acquire_world_lease();
+            const auto entity = lease.world().entity(room);
+            const auto *state = entity.get<reference::ThermalState>();
+            REQUIRE(state != nullptr);
+            CHECK(state->temperature_k == kelvin.source_temperature_kelvin());
+            auto *scratch = entity.get_mut<reference::ThermalWorkspace>();
+            REQUIRE(scratch != nullptr);
+            const auto saved = *scratch;
+            scratch->candidate_temperature_k = 900.0;
+            scratch->candidate_ready = true;
+            CHECK(runtime.read_room_temperature(ref, "kelvin").value() == state->temperature_k);
+            CHECK(runtime.room_temperature_readout_is_current(celsius));
+            CHECK(state->publication_index == 0);
+            *scratch = saved;
+        }
+        runtime.step_batch();
+        runtime.step_batch();
+        const auto fresh = runtime.read_room_temperature(ref, "kelvin");
+        CHECK(fresh.publication_index() == 2);
+        REQUIRE(fresh.source_publication_interval_seconds().has_value());
+        // SimulationKernel::step converts the configured double into Flecs'
+        // actual ecs_ftime_t execution interval. The readout must retain the
+        // committed native fact exactly, not substitute the nominal double.
+        const auto configured_dt = runtime.world_time_step(0);
+        CHECK(*fresh.source_publication_interval_seconds() ==
+              static_cast<double>(static_cast<ecs_ftime_t>(configured_dt)));
+        CHECK(*fresh.source_publication_interval_seconds() == doctest::Approx(configured_dt));
+        {
+            auto lease = kernel.acquire_world_lease();
+            const auto *published = lease.world().entity(room).get<reference::ThermalState>();
+            REQUIRE(published != nullptr);
+            CHECK(fresh.source_publication_interval_seconds() ==
+                  published->last_publication_interval_seconds);
+        }
+        // A new configured interval is not a new publication. The retained
+        // and newly requested projections still describe the same source.
+        kernel.set_time_step(0.25);
+        CHECK(runtime.read_room_temperature(ref, "kelvin").source_publication_interval_seconds() ==
+              fresh.source_publication_interval_seconds());
+        CHECK_FALSE(celsius.source_publication_interval_seconds().has_value());
+        CHECK(fresh.identity_digest() == kelvin.identity_digest());
+        CHECK(runtime.room_temperature_readout_is_current(fresh));
+        CHECK_FALSE(runtime.room_temperature_readout_is_current(celsius));
+        CHECK(celsius.publication_index() == 0);
+        CHECK(celsius.value() == doctest::Approx(12.0));
+    }
+
+    TEST_CASE("ordinary room readout rejects unsupported sources and failed owners") {
+        WorldBatchRuntime runtime(
+            1, std::string(
+                   runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
+        auto &kernel = runtime.world_raw_quarantine(0);
+        auto ordinary = request(kernel);
+        ordinary.side = Side::Neutral;
+        auto composite = request(
+            kernel, binding(reference::kHeatedRoomGraphId, reference::kHeatedRoomGraphSha256));
+        composite.side = Side::Neutral;
+        const auto room = runtime.spawn_typed_platform_unit(ordinary);
+        const auto heated = runtime.spawn_typed_platform_unit(composite);
+        REQUIRE(room != 0);
+        REQUIRE(heated != 0);
+        const auto source = runtime.read_room_temperature({0, room}, "kelvin");
+        CHECK_THROWS_AS((void)runtime.read_room_temperature({0, heated}, "kelvin"),
+                        std::invalid_argument);
+        // Inject a neutral reference failure through the existing test-only
+        // raw lease; neither old nor newly requested views can qualify afterward.
+        {
+            auto lease = kernel.acquire_world_lease();
+            lease.world().entity(room).get_mut<reference::ThermalModel>()->heater_power_w =
+                std::numeric_limits<double>::infinity();
+        }
+        CHECK_THROWS(runtime.step_batch());
+        CHECK_FALSE(runtime.batch_healthy());
+        CHECK_THROWS_AS((void)runtime.read_room_temperature({0, room}, "kelvin"), std::logic_error);
+        CHECK_THROWS_AS((void)runtime.room_temperature_readout_is_current(source),
+                        std::logic_error);
+        CHECK(source.publication_index() == 0);
+    }
+
+    TEST_CASE("ordinary room readout validity is scoped to the actual owner and lifecycle") {
+        const std::string plan(
+            runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson);
+        WorldBatchRuntime first(1, plan);
+        WorldBatchRuntime independent(1, plan);
+        auto typed = request(first.world_raw_quarantine(0));
+        typed.side = Side::Neutral;
+        const auto initial_id = first.spawn_typed_platform_unit(typed);
+        const auto other_id = independent.spawn_typed_platform_unit(typed);
+        REQUIRE(initial_id != 0);
+        REQUIRE(other_id != 0);
+        const auto initial = first.read_room_temperature({0, initial_id}, "kelvin");
+        CHECK(
+            initial.source_temperature_kelvin() ==
+            independent.read_room_temperature({0, other_id}, "kelvin").source_temperature_kelvin());
+        CHECK_FALSE(independent.room_temperature_readout_is_current(initial));
+        CHECK(first.room_temperature_readout_is_current(initial));
+
+        first.reset_world(0, 42);
+        const auto replacement = first.spawn_typed_platform_unit(typed);
+        const auto new_source = first.read_room_temperature({0, replacement}, "kelvin");
+        CHECK(new_source.publication_index() == initial.publication_index());
+        CHECK(new_source.identity_digest() == initial.identity_digest());
+        CHECK(new_source.source_temperature_kelvin() == initial.source_temperature_kelvin());
+        CHECK_FALSE(first.room_temperature_readout_is_current(initial));
+        CHECK(first.room_temperature_readout_is_current(new_source));
+
+        CHECK_THROWS_AS((void)first.read_room_temperature({1, replacement}, "kelvin"),
+                        std::invalid_argument);
+        CHECK_THROWS_AS((void)first.read_room_temperature({0, 0}, "kelvin"), std::invalid_argument);
+        WorldBatchRuntime baseline(1);
+        CHECK_THROWS_AS((void)baseline.read_room_temperature({0, replacement}, "kelvin"),
+                        std::invalid_argument);
+        CHECK_FALSE(baseline.room_temperature_readout_is_current(new_source));
+        first.resize(0);
+        CHECK_FALSE(first.room_temperature_readout_is_current(new_source));
     }
 
     TEST_CASE("legacy kinematics replacement rejects model-owned projections before mutation") {

@@ -157,8 +157,49 @@ RuntimeFacade::RuntimeFacade(RuntimeFacade &&) noexcept = default;
 RuntimeFacade &RuntimeFacade::operator=(RuntimeFacade &&) noexcept = default;
 RuntimeFacade::~RuntimeFacade() = default;
 
+runtime::mechanisms::reference_physics::RoomTemperatureReadout
+RuntimeFacade::read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const {
+    if (!runtime_) {
+        throw std::logic_error("room temperature source facade is unavailable");
+    }
+    return runtime_->read_room_temperature(ref, unit);
+}
+
+bool RuntimeFacade::room_temperature_readout_is_current(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    return runtime_ && runtime_->room_temperature_readout_is_current(readout);
+}
+
 RuntimeNativeSnapshotFacts RuntimeFacade::native_snapshot_facts(std::size_t world_index) const {
     return runtime_->native_snapshot_facts(world_index);
+}
+
+RuntimeNativeSnapshotExpectation
+RuntimeFacade::native_snapshot_expectation(std::size_t world_index) const {
+    if (!runtime_) {
+        throw std::logic_error("native snapshot source facade is unavailable");
+    }
+    return runtime_->native_snapshot_expectation(world_index);
+}
+
+RuntimeNativeSnapshotCheckResult RuntimeFacade::validate_native_snapshot_expectation(
+    std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const {
+    if (!runtime_) {
+        return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
+                .diagnostic = "native snapshot source facade is unavailable"};
+    }
+    return runtime_->validate_native_snapshot_expectation(world_index, expected);
+}
+
+RuntimeNativeBranchForkResult RuntimeFacade::fork_native_branch_if_current(
+    std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected,
+    std::string intervention_digest, std::uint64_t horizon) {
+    if (!runtime_) {
+        return {.status = RuntimeNativeBranchForkStatus::SourceRejected,
+                .diagnostic = "native branch source facade is unavailable"};
+    }
+    return runtime_->fork_native_branch_if_current(world_index, expected,
+                                                   std::move(intervention_digest), horizon);
 }
 
 std::unique_ptr<RuntimeFacadeNativeBranch>

@@ -72,6 +72,7 @@
     "tests/architecture/mechanisms/test_room_temperature_artifact.py",
     "tests/architecture/tasking_contracts/test_policy_checkpoint_static_bytes.py",
     "tests/architecture/tasking_contracts/test_policy_checkpoint_resource.py",
+    "tests/runtime/bindings/test_scoped_owner_resource_bindings.py",
     "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
     "tests/architecture/runtime_contracts/test_runtime_identity_artifacts.py",
     "tests/content/test_presentation_resource.py",

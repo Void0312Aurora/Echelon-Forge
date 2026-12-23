@@ -39,6 +39,10 @@ def _request(world: int, drag: float) -> object:
     for key, value in authored.as_dict().items():
         setattr(descriptor, key, value)
 
+    return _request_for_descriptor(world, descriptor, f"{world}.{drag}")
+
+
+def _request_for_descriptor(world: int, descriptor: object, label: str) -> object:
     capability = ef_py.PlatformCapability()
     capability.capability_id = "python.reference.health"
     capability.family = "survivability"
@@ -57,7 +61,7 @@ def _request(world: int, drag: float) -> object:
     bundle.type_name_projection_preserved = False
 
     plan = ef_py.ResolvedPlatformSpawnPlan()
-    plan.plan_id = f"python.reference.{world}.{drag}"
+    plan.plan_id = f"python.reference.{label}"
     plan.source_request_kind = "typed_platform_request"
     plan.source_type_name = "ReferencePhysicsBody"
     plan.capability_bundle_id = bundle.bundle_id
@@ -75,7 +79,7 @@ def _request(world: int, drag: float) -> object:
     request = ef_py.TypedPlatformSpawnRequest()
     request.world_index = world
     request.side = ef_py.Side.Blue
-    request.request_id = f"python.reference.{world}.{drag}"
+    request.request_id = f"python.reference.{label}"
     request.source_type_name = "ReferencePhysicsBody"
     request.vx = 10.0
     request.z = 100.0
@@ -133,6 +137,168 @@ def test_python_graph_binding_executes_native_selected_facade_not_default() -> N
     assert not list(rejected.entity_ids)
     assert all(value.fail_closed and not value.materialized for value in rejected.typed_platform_spawn_results)
     assert baseline.batch_failure_status().healthy
+
+
+def _ordinary_room_descriptor() -> tuple[MechanismBindingReference, object]:
+    authored = MechanismBindingReference.from_graph("ordinary-room", room_temperature_graph(), {})
+    descriptor = ef_py.MechanismBindingDescriptor()
+    for key, value in authored.as_dict().items():
+        setattr(descriptor, key, value)
+    return authored, descriptor
+
+
+def _ordinary_room_setup(descriptor: object) -> object:
+    request = _request_for_descriptor(0, descriptor, "ordinary-room")
+    request.side = ef_py.Side.Neutral
+    request.vx = 0.0
+    request.z = 0.0
+    setup = ef_py.BatchWorldSetupRequest()
+    setup.seeds = [42]
+    setup.time_steps = [0.25]
+    setup.typed_platform_spawn_requests = [request]
+    return setup
+
+
+def test_room_compiled_definition_artifact_enters_existing_owner(tmp_path: Path) -> None:
+    from tools.maintenance.room_temperature_artifact import (
+        PRODUCT, publish_room_artifact, read_verified_room_artifact,
+    )
+
+    publish_room_artifact(tmp_path)
+    verified = read_verified_room_artifact(tmp_path)
+    # Handoff is from detached verified bytes, not a later file reopen.
+    (tmp_path / PRODUCT).write_bytes(b"changed after verification")
+    authored, descriptor = _ordinary_room_descriptor()
+    assert descriptor.compiled_definition_artifact is None
+    native_artifact = verified.to_native_artifact(ef_py)
+    assert native_artifact.data == verified.data
+    with pytest.raises(TypeError):
+        native_artifact.data = verified.data.decode("utf-8")
+    descriptor.compiled_definition_artifact = native_artifact
+    assert descriptor.identity_digest == authored.identity_digest
+    # The assigned DTO is detached from the previous Python object's mutation.
+    native_artifact.data = b"changed after handoff"
+    assert descriptor.compiled_definition_artifact.data == verified.data
+
+    setup = _ordinary_room_setup(descriptor)
+    runtime = ef_py.RuntimeFacade(1, PLAN_PATH.read_text(encoding="utf-8"))
+    result, = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    assert result.admitted and result.materialized and not result.fail_closed
+    runtime.step_batch()
+    assert runtime.batch_failure_status().healthy
+
+    baseline = ef_py.RuntimeFacade(1)
+    rejected, = baseline.apply_world_setup(setup).typed_platform_spawn_results
+    assert rejected.fail_closed and not rejected.materialized
+    assert baseline.batch_failure_status().healthy
+
+
+@pytest.mark.parametrize("field,value", [
+    ("exact_version", "2"),
+    ("kind", "other"),
+    ("format_version", "2"),
+    ("digest_profile", "other"),
+    ("digest", "a" * 64),
+    ("data", b""),
+    ("data", b"\x00invalid UTF-8: \xff"),
+])
+def test_room_compiled_definition_artifact_owner_rejects_altered_input(
+    tmp_path: Path, field: str, value: str | bytes,
+) -> None:
+    from tools.maintenance.room_temperature_artifact import (
+        publish_room_artifact, read_verified_room_artifact,
+    )
+
+    publish_room_artifact(tmp_path)
+    verified = read_verified_room_artifact(tmp_path)
+    _, descriptor = _ordinary_room_descriptor()
+    artifact = verified.to_native_artifact(ef_py)
+    setattr(artifact, field, value)
+    assert getattr(artifact, field) == value
+    descriptor.compiled_definition_artifact = artifact
+    setup = _ordinary_room_setup(descriptor)
+    runtime = ef_py.RuntimeFacade(1, PLAN_PATH.read_text(encoding="utf-8"))
+    rejected, = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    assert rejected.fail_closed and not rejected.materialized
+    assert runtime.batch_failure_status().healthy
+
+
+def test_ordinary_room_live_readout_preserves_source_identity_and_rejects_other_units() -> None:
+    authored, descriptor = _ordinary_room_descriptor()
+    runtime = ef_py.RuntimeFacade(1, PLAN_PATH.read_text(encoding="utf-8"))
+    result, = runtime.apply_world_setup(_ordinary_room_setup(descriptor)).typed_platform_spawn_results
+    assert result.admitted and result.materialized
+    ref = ef_py.WorldEntityRef()
+    ref.world_index = 0
+    ref.entity_id = result.entity_id
+
+    kelvin = runtime.read_room_temperature(ref)
+    assert kelvin.unit == "kelvin"
+    assert kelvin.publication_index == 0
+    assert kelvin.source_publication_interval_seconds is None
+    assert kelvin.binding_id == authored.binding_id
+    assert kelvin.identity_digest == authored.identity_digest
+    assert kelvin.source_temperature_kelvin == kelvin.value
+    celsius = kelvin.reproject("celsius")
+    assert celsius.unit == "celsius"
+    assert celsius.value == pytest.approx(12.0)
+    assert celsius.reproject("kelvin").value == kelvin.value
+    assert runtime.read_room_temperature(ref, "celsius").value == celsius.value
+    assert celsius.identity_digest == authored.identity_digest
+    assert celsius.ref.entity_id == ref.entity_id
+    copied_ref = celsius.ref
+    copied_ref.entity_id = 0
+    assert celsius.ref.entity_id == ref.entity_id
+    with pytest.raises(AttributeError):
+        celsius.value = 100.0
+    with pytest.raises(ValueError, match="supports only"):
+        celsius.reproject("mean")
+    with pytest.raises(ValueError, match="supports only"):
+        runtime.read_room_temperature(ref, "fahrenheit")
+    assert runtime.room_temperature_readout_is_current(celsius)
+    runtime.step_batch()
+    runtime.step_batch()
+    fresh = runtime.read_room_temperature(ref)
+    assert fresh.publication_index == 2
+    assert fresh.source_publication_interval_seconds == 0.25
+    assert celsius.source_publication_interval_seconds is None
+    assert fresh.identity_digest == kelvin.identity_digest
+    assert runtime.room_temperature_readout_is_current(fresh)
+    assert not runtime.room_temperature_readout_is_current(celsius)
+    assert celsius.publication_index == 0 and celsius.value == pytest.approx(12.0)
+
+
+def test_ordinary_room_live_readout_validity_rejects_independent_and_recreated_owner() -> None:
+    _, descriptor = _ordinary_room_descriptor()
+    setup = _ordinary_room_setup(descriptor)
+    plan = PLAN_PATH.read_text(encoding="utf-8")
+    first = ef_py.RuntimeFacade(1, plan)
+    second = ef_py.RuntimeFacade(1, plan)
+    result, = first.apply_world_setup(setup).typed_platform_spawn_results
+    other, = second.apply_world_setup(setup).typed_platform_spawn_results
+    assert result.materialized and other.materialized
+    ref = ef_py.WorldEntityRef()
+    ref.entity_id = result.entity_id
+    other_ref = ef_py.WorldEntityRef()
+    other_ref.entity_id = other.entity_id
+    old = first.read_room_temperature(ref)
+    assert old.value == second.read_room_temperature(other_ref).value
+    assert not second.room_temperature_readout_is_current(old)
+    recreated, = first.apply_world_setup(setup).typed_platform_spawn_results
+    ref.entity_id = recreated.entity_id
+    new = first.read_room_temperature(ref)
+    assert new.publication_index == old.publication_index
+    assert new.identity_digest == old.identity_digest
+    assert new.value == old.value
+    assert not first.room_temperature_readout_is_current(old)
+    assert first.room_temperature_readout_is_current(new)
+    with pytest.raises(ValueError, match="ordinary room"):
+        ef_py.RuntimeFacade(1).read_room_temperature(ref)
+    ref.entity_id = 0
+    with pytest.raises(ValueError, match="ordinary room"):
+        first.read_room_temperature(ref)
+    first.resize(0)
+    assert not first.room_temperature_readout_is_current(new)
 
 
 def test_python_closed_plan_selection_survives_zero_world_resize() -> None:

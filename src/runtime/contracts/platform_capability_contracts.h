@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -110,6 +111,22 @@ class PlatformSpawnAdmissionError : public std::invalid_argument {
     using std::invalid_argument::invalid_argument;
 };
 
+// Detached wire data, not authority to execute a definition. The selected
+// native owner must independently admit the exact key, kind, pin, format and
+// bytes. This optional handoff does not change the mechanism binding identity.
+struct CompiledDefinitionArtifact {
+    std::string key_namespace;
+    std::string local_id;
+    std::string exact_version;
+    std::string kind;
+    std::string owner_ref;
+    std::string media_type;
+    std::string format_version;
+    std::string digest_profile;
+    std::string digest;
+    std::string data;
+};
+
 struct MechanismBindingDescriptor {
     std::string binding_id;
     std::string graph_id;
@@ -117,6 +134,7 @@ struct MechanismBindingDescriptor {
     std::string parameter_overrides_json = "{}";
     std::string parameter_overrides_sha256;
     std::string identity_digest;
+    std::optional<CompiledDefinitionArtifact> compiled_definition_artifact;
 };
 
 struct Capability {
@@ -434,6 +452,18 @@ validate_resolved_platform_spawn_plan_structure(const ResolvedPlatformSpawnPlan 
                     std::string(kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding));
                 result.add_error(
                     "mechanism binding descriptor is incomplete or has invalid digests");
+                return result;
+            }
+            // An explicit artifact handoff is native typed-plan transport only.
+            // Legacy projection must never silently discard the supplied bytes.
+            if (binding.compiled_definition_artifact &&
+                (plan.source_request_kind != kPlatformSpawnRequestKindTypedPlatformRequest ||
+                 plan.materialization_strategy !=
+                     kPlatformMaterializationStrategyResolvedSpawnBridge ||
+                 plan.type_name_projection_preserved)) {
+                result.reject(
+                    std::string(kResolvedPlatformSpawnPlanRejectionInvalidMechanismBinding));
+                result.add_error("compiled definition artifact requires maintained typed setup");
                 return result;
             }
             binding_ids.push_back(binding.binding_id);
