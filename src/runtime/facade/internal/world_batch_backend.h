@@ -11,6 +11,8 @@
 
 #include "runtime/facade/runtime_facade_types.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_readout.h"
+#include "runtime/contracts/environment/terrain_raster_layout.h"
 #include "components/systems/comm.h"
 
 class IWorldBatchCompatibilityPort;
@@ -266,6 +268,18 @@ class IWorldBatchBackend {
     }
     virtual bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &) const {
+        return false;
+    }
+
+    virtual runtime::environment::TerrainElevationReadout
+    read_terrain_elevation(std::size_t, double, double) const {
+        throw std::logic_error("selected backend does not expose terrain elevation readouts");
+    }
+    virtual bool terrain_elevation_readout_is_current(
+        const runtime::environment::TerrainElevationReadout &) const {
+        return false;
+    }
+    virtual bool set_terrain_raster_layout(std::size_t, runtime::environment::TerrainRasterLayout) {
         return false;
     }
 
