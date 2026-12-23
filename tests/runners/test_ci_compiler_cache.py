@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from tools.runners.ci_compiler_cache import (
     STRICT_CONFIG, actual_counts, build_contract_fingerprint, cache_stats, require_counts,
-    source_cache_counts, verify_configuration, write_fixture,
+    source_cache_counts, strict_configuration, verify_configuration, write_configuration, write_fixture,
 )
 
 
@@ -32,16 +32,31 @@ class CompilerCacheProbeTest(unittest.TestCase):
             with self.subTest(counts=counts), self.assertRaises(ValueError):
                 actual_counts(counts)
 
-    def test_strict_configuration_rejects_environment_or_system_overrides(self):
-        with patch("tools.runners.ci_compiler_cache.output",
-                   side_effect=lambda args, env: STRICT_CONFIG[args[-1]]):
-            verify_configuration("ccache", {})
-        for field in STRICT_CONFIG:
-            with self.subTest(field=field), patch(
-                "tools.runners.ci_compiler_cache.output",
-                side_effect=lambda args, env: "unexpected" if args[-1] == field else STRICT_CONFIG[args[-1]],
-            ), self.assertRaisesRegex(ValueError, field):
-                verify_configuration("ccache", {})
+    def test_strict_configuration_preserves_second_preprocessing_across_versions(self):
+        for version, legacy in (("4.11.2", True), ("4.12.3", False), ("4.13", False)):
+            version_text = f"ccache version {version}\nFeatures: file-storage"
+            expected = dict(STRICT_CONFIG)
+            if legacy:
+                expected["run_second_cpp"] = "true"
+            with self.subTest(version=version), TemporaryDirectory() as tmp:
+                config = Path(tmp) / "ccache.conf"
+                def get_config(args, env):
+                    if args[-1] == "--version":
+                        return version_text
+                    return expected[args[-1]]
+                with patch("tools.runners.ci_compiler_cache.output", side_effect=get_config):
+                    write_configuration("ccache", {"CCACHE_CONFIGPATH": str(config)})
+                    written = dict(line.split(" = ", 1) for line in config.read_text().splitlines())
+                    self.assertEqual(written, {**expected, "max_size": "1G"})
+                for field in expected:
+                    def overridden(args, env):
+                        return "unexpected" if args[-1] == field else get_config(args, env)
+                    with patch("tools.runners.ci_compiler_cache.output", side_effect=overridden), \
+                            self.assertRaisesRegex(ValueError, field):
+                        verify_configuration("ccache", {})
+        for version in ("ccache version 5.0", "unknown", "ccache version 3.7"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                strict_configuration(version)
 
     def test_namespace_tracks_policy_not_generated_or_local_source_changes(self):
         with TemporaryDirectory() as tmp:

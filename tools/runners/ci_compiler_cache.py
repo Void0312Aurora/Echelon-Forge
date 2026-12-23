@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -25,7 +26,6 @@ STRICT_CONFIG = {
     "compiler_check": "content",
     "direct_mode": "false",
     "sloppiness": "",
-    "run_second_cpp": "true",
     "hash_dir": "true",
     "ignore_options": "",
     "ignore_headers_in_manifest": "",
@@ -89,8 +89,29 @@ def output(args: list[str], env: dict[str, str] | None = None) -> str:
     return subprocess.check_output(args, env=env, text=True).strip()
 
 
+def strict_configuration(version: str) -> dict[str, str]:
+    """Preserve the second preprocessing pass across ccache 4.x versions."""
+    match = re.match(r"^ccache version (4)\.(\d+)(?:\.\d+)?(?:\s|$)", version)
+    if not match:
+        raise ValueError("unsupported ccache version; review strict configuration policy")
+    config = dict(STRICT_CONFIG)
+    # 4.12 removed the option to skip the second pass, so it is always
+    # performed. Earlier releases must explicitly enable and verify it.
+    if int(match[2]) < 12:
+        config["run_second_cpp"] = "true"
+    return config
+
+
+def write_configuration(launcher: str, env: dict[str, str]) -> None:
+    config = strict_configuration(output([launcher, "--version"], env))
+    config["max_size"] = "1G"
+    path = Path(env["CCACHE_CONFIGPATH"])
+    path.write_text("".join(f"{key} = {value}\n" for key, value in config.items()), encoding="utf-8")
+    verify_configuration(launcher, env)
+
+
 def verify_configuration(launcher: str, env: dict[str, str]) -> None:
-    for key, expected in STRICT_CONFIG.items():
+    for key, expected in strict_configuration(output([launcher, "--version"], env)).items():
         if output([launcher, "--get-config", key], env) != expected:
             raise ValueError(f"unexpected compiler cache setting: {key}")
 
@@ -329,14 +350,16 @@ def verify_build(build: Path, source: Path, profile: str, cc: str, cxx: str) -> 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("probe", "fingerprint", "verify"), nargs="?", default="probe")
+    parser.add_argument("command", choices=("probe", "fingerprint", "verify", "write-config"), nargs="?", default="probe")
     parser.add_argument("--profile", choices=PROFILES, default="checkout")
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--cxx", default="c++")
     parser.add_argument("--build", type=Path)
     parser.add_argument("--source", type=Path)
     args = parser.parse_args()
-    if args.command == "fingerprint":
+    if args.command == "write-config":
+        write_configuration(compiler_path("ccache"), dict(os.environ))
+    elif args.command == "fingerprint":
         print(toolchain_fingerprint(args.profile, args.cc, args.cxx))
     elif args.command == "verify":
         if args.build is None or args.source is None:

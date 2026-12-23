@@ -274,7 +274,9 @@ translation unit and miss the changed one, and shared-header and compiler-flag
 changes must miss both. The resulting executables must behave as expected.
 Direct mode, dependency mode, inode metadata acceleration and relaxed
 checks are disabled; compiler identity is checked by content and preprocessing
-is rerun. Directory/option hashing stays strict and no remote ccache storage
+is rerun. On ccache 4.x before 4.12, the second preprocessing pass is
+explicitly enabled and verified; starting with 4.12 that pass is mandatory,
+so the removed setting is not supplied. Directory/option hashing stays strict and no remote ccache storage
 or prefix command is allowed. The actual product build must also show
 cacheable compilation under the selected launcher. Only compiler-cache
 entries are retained: no configuration, build tree, dependency checkout, source

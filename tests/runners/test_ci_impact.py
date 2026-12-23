@@ -490,7 +490,7 @@ class ImpactTest(unittest.TestCase):
         plan = make_plan(self.repo, "workflow_dispatch", request, sha)
         self.assertTrue(plan["candidate"]["wheel_compiler_cache"])
         self.assertFalse(plan["candidate"]["compiler_cache"])
-        self.assertEqual(plan["selected"], ["build-and-test", "source-archive"])
+        self.assertEqual(plan["selected"], ["build-and-test", "source-archive", "source-preflight"])
         verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
         for changed in ({"inputs": {"scope": "linux-release", "wheel_compiler_cache": "false"}},
                         {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}):
