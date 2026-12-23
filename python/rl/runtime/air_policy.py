@@ -99,7 +99,8 @@ def _air_binding_options(action_authorizer, instrument_state):
             field.name: np.asarray(value, dtype=np.float32)
             for field, value in zip(AIR_EXECUTION_FIELDS, values)
         },
-        action_values=lambda action: action.tolist(), action_authorizer=action_authorizer,
+        action_values=lambda action: action.tolist() if isinstance(action, np.ndarray) else action,
+        action_authorizer=action_authorizer,
         action_projector=lambda action: build_pilot_action(
             action, action_mode="takeoff4", instrument_state=instrument_state(),
         ),
@@ -192,7 +193,11 @@ class _AirDecisionInput:
             raise RuntimeError("air.policy.input_closed")
         # Never pass the caller's extra raw fields: only the contract projection
         # provided to this model by the existing PolicyRuntimeBinding.
-        return np.asarray(self._read_input(observation, context, dt), dtype=np.float32)
+        # Validate original types and precision at the binding before the
+        # existing native projector performs its float32 conversion. Coercing
+        # here would turn bool/text into numbers or round an out-of-bounds
+        # binary64 value back into the admitted interval.
+        return self._read_input(observation, context, dt)
 
     def close(self):
         self._closed = True

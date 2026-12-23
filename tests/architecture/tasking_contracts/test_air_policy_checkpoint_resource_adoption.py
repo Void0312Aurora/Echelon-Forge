@@ -125,7 +125,11 @@ def test_host_input_needs_no_script_checkpoint_and_uses_existing_contract_projec
         agent.close()
 
 
-@pytest.mark.parametrize("values", [[2, 0, 0, 1], [0, 0], [float("nan"), 0, 0, 1]])
+@pytest.mark.parametrize("values", [
+    [2, 0, 0, 1], [0, 0], [float("nan"), 0, 0, 1],
+    [1 + 1e-10, 0, 0, 1], [0, 0, 0, 1 + 1e-10],
+    [True, 0, 0, 1], [0.0, False, 0.0, 1.0], ["0", 0, 0, 1],
+])
 def test_host_input_invalid_action_never_reaches_projection(monkeypatch, values):
     monkeypatch.setattr(owner, "build_pilot_action", lambda *_args, **_kwargs: pytest.fail("invalid action projected"))
     agent = owner.create_air_execution_input_agent(
