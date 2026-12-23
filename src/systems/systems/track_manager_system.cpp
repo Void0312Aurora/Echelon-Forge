@@ -15,9 +15,13 @@
 // Alliance of the entity a contact or data-link message refers to. A track may outlive its
 // target: a contact list or link message can still name an entity destroyed earlier in the
 // same step (a CIWS intercept, a platform loss). Such an id is not alive, and flecs asserts
-// `ecs_is_alive` on `get` in debug builds, so the lookup checks liveness first. A dead or
-// unknown target has no alliance, which classifies the track as Unknown.
+// `ecs_is_alive` on `get` in debug builds, so the lookup checks liveness first. Reports
+// in a database-local track namespace can omit the world entity reference entirely (id 0),
+// which flecs rejects even in is_alive(). An absent or dead target has no local alliance.
 const Alliance *referenced_entity_alliance(flecs::world world, uint64_t entity_id) {
+    if (entity_id == 0) {
+        return nullptr;
+    }
     const flecs::entity entity = world.entity(entity_id);
     return entity.is_alive() ? entity.get<Alliance>() : nullptr;
 }

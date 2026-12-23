@@ -5,6 +5,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -450,6 +451,7 @@ class ImpactTest(unittest.TestCase):
             self.assertEqual(plan["scope"], scope)
             self.assertEqual(plan["selected"], selected_jobs(scope))
             self.assertIn("source-archive", plan["selected"])
+            self.assertIn("source-preflight", plan["selected"])
         with self.assertRaises(CandidateError):
             make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "prose"}}, sha)
 
@@ -457,8 +459,8 @@ class ImpactTest(unittest.TestCase):
         self.write("code.py", "value = 2\n")
         self.merge()
         manual = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release"}}, self.sha())
-        self.assertEqual(manual["selected"], ["build-and-test", "source-archive"])
-        full = ["build-and-test", "fast", "native-kernel", "source-archive",
+        self.assertEqual(manual["selected"], ["build-and-test", "source-archive", "source-preflight"])
+        full = ["build-and-test", "fast", "native-kernel", "source-archive", "source-preflight",
                 "windows-native-qualification", "windows-qualification", "windows-wheel-qualification"]
         self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["selected"], full)
         self.assertEqual(make_plan(self.repo, "schedule", {}, self.sha())["selected"], full)
@@ -535,6 +537,35 @@ class ResultsTest(unittest.TestCase):
                         needs[job]["result"] = result
                     self.assertTrue(check_results(plan, needs), (scope, job, result))
 
+    def test_every_native_scope_requires_preflight_and_preserves_existing_jobs(self):
+        expected = {
+            "all": {"build-and-test", "fast", "native-kernel", "source-archive",
+                    "windows-native-qualification", "windows-qualification", "windows-wheel-qualification"},
+            "windows-qualification": {"source-archive", "windows-native-qualification",
+                                      "windows-qualification", "windows-wheel-qualification"},
+            "kernel-and-configured-tests": {"build-and-test", "native-kernel", "source-archive"},
+            "linux-release": {"build-and-test", "source-archive"},
+        }
+        for scope, original_jobs in expected.items():
+            with self.subTest(scope=scope):
+                self.assertEqual(set(selected_jobs(scope)), original_jobs | {"source-preflight"})
+        self.assertEqual(selected_jobs("prose"), ["prose"])
+
+    def test_failed_preflight_and_blocked_native_jobs_fail_aggregate(self):
+        for scope in ("all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
+            plan, needs = self.results(scope)
+            needs["source-preflight"]["result"] = "failure"
+            for job in set(plan["selected"]) - {"source-preflight", "source-archive"}:
+                needs[job]["result"] = "failure" if job == "windows-qualification" else "skipped"
+            errors = check_results(plan, needs)
+            self.assertIn("source-preflight: expected success, got 'failure'", errors)
+            self.assertTrue(errors)
+        # A prose plan cannot silently turn source preflight into a passing
+        # (but unselected) code gate.
+        plan, needs = self.results("prose")
+        needs["source-preflight"]["result"] = "success"
+        self.assertTrue(check_results(plan, needs))
+
     def test_unexpected_execution_and_tampered_plan_fail(self):
         plan, needs = self.results("prose")
         needs["native-kernel"]["result"] = "success"
@@ -557,6 +588,48 @@ class ResultsTest(unittest.TestCase):
             self.assertEqual(check_kernel_rows(plan, root), [])
             path.write_text("c" * 40 + "\n" + "b" * 40 + "\n")
             self.assertEqual(len(check_kernel_rows(plan, root)), 1)
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_source_preflight_blocks_selected_native_workers_but_not_result_gate(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+
+        def job_source(job: str) -> str:
+            source = workflow.split(f"\n  {job}:\n", 1)[1]
+            # Job-level headers are unquoted and have precisely two spaces.
+            return re.split(r"\n  [a-z][a-z-]*:\n", source, maxsplit=1)[0]
+
+        # The actual workflow must use the selector's prerequisite, not merely
+        # report an early check which compilers are free to run past.
+        for job in ("native-kernel", "fast", "windows-native-qualification",
+                    "windows-wheel-qualification", "build-and-test"):
+            source = job_source(job)
+            dependencies = source.split("    needs: [", 1)[1].split("]", 1)[0]
+            self.assertIn("source-preflight", {item.strip() for item in dependencies.split(",")})
+            condition = source.split("    if:", 1)[1].splitlines()[0]
+            self.assertIn("needs.source-preflight.result == 'success'", condition)
+            self.assertIn(f"'{job}'", condition)
+
+        preflight = job_source("source-preflight")
+        self.assertIn("fetch-depth: 0", preflight)
+        self.assertIn("missing-native-build-for-static-checks", preflight)
+        self.assertIn("--ignore=tests/architecture/build_system/test_ctest_lane_labels.py", preflight)
+        self.assertIn("--junitxml=verification-results/static-checks.xml", preflight)
+        self.assertIn("actions/upload-artifact@v4", preflight)
+        self.assertIn("name: source-preflight-results", preflight)
+        self.assertNotIn("cmake --build", preflight)
+
+        linux = job_source("build-and-test")
+        self.assertIn("tests/architecture/build_system/test_ctest_lane_labels.py", linux)
+        self.assertIn("configured-static-checks.xml", linux)
+        self.assertNotIn("Run source-only static checks", linux)
+        self.assertNotIn("Run lint gates", linux)
+        self.assertIn("checkout.txt", linux)
+
+        validation = job_source("validation")
+        self.assertIn("source-preflight", validation.split("    needs: [", 1)[1].split("]", 1)[0])
+        self.assertIn("always()", validation.split("    if:", 1)[1].splitlines()[0])
 
 
 if __name__ == "__main__":
