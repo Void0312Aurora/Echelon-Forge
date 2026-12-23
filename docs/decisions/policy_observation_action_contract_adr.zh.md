@@ -395,6 +395,29 @@ harness，不证明生产授权服务。受限 checkpoint/model/DecisionRuntime/
 接缝已验证；训练 checkpoint 的质量、生产 release 准入、更广的 typed observation
 迁移和完整 Air matrix 执行仍待验收。
 
+## 维护中的 Air resource consumer
+
+现有可选择入口 `python.rl.runtime.air_policy.create_air_execution_policy_agent`
+的正常路径采用 `verify_checkpoint_resource`、既有
+`PolicyRuntimeBinding.from_checkpoint_resource` 及维护中的 registry factory。
+Air release 独立固定 `examples/policies/air_execution_scripted.checkpoint.v1.json`
+的原始 SHA-256 `366b828a476d2cee6912d30db2baf08117968ba2679581e4e5d6679bed8ebb12`，
+并保留既有 body identity 和完整 `PolicyCheckpoint` metadata。endpoint owner 仍提供原来的
+`AgentBinding`、实时 action authorizer 和领域 projection；资源本身不产生权限。
+候选 metadata 不选取 expected pin 或 owner。loader 消费已验证的不可变 body，
+每次调用独立构造 controller 实例。
+
+`descriptor` 参数接受异地取得的相同快照，不接受新 selection。缺失/损坏 metadata、
+descriptor/body 联动重发、兼容性或 body 不匹配均在构造模型前失败。
+显式 `legacy_body_only=True` 保留旧 raw-artifact 路径且无需 descriptor 文件，
+但与 descriptor 同时提供时失败；该旧路径不证明 descriptor-aware member selection。
+其他 registry 默认值与 Gym consumer 保持不变。重新加载是全新构造，不是 controller
+私有状态转移；此变更不代表 SB3 或任意训练 checkpoint 已采用此资源契约。
+
+下文真实 native 双世界 parity 测试以相同 observation/action 和实时授权负向条件覆盖两条路径。
+单独的资源采用测试覆盖双 pin、失败时 factory 零调用、metadata 缺失和独立 binding/controller。
+下列历史时间测量仍是历史数据，不是新增 resource 路径的时间测量。
+
 ## 历史资格验证证据：有界消费者（2026-12-03）
 
 显式生产接入入口为

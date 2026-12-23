@@ -53,3 +53,20 @@ selects the maintained Policy registration, verifies owner-pinned checkpoint ide
 and bytes, and requires a live endpoint-owner authorizer before native action
 projection. This artifact contains controller configuration, not trained weights.
 See the Policy ADR's post-stack consumer section for native parity and timings.
+
+The normal selection also consumes
+`air_execution_scripted.checkpoint.v1.json` through the existing
+`verify_checkpoint_resource` and `PolicyRuntimeBinding.from_checkpoint_resource`
+contract. The Air owner release pins its descriptor independently from the
+checkpoint body. Both immutable snapshots must match before the maintained model
+factory loads controller configuration; reissuing metadata and body together at
+the same name/version does not change that selection. A caller can supply an
+identical descriptor snapshot from another permitted location, but not a new pin.
+
+`legacy_body_only=True` explicitly selects the earlier body-pin-only path. It
+does not need a descriptor file, and cannot be combined with a descriptor or
+claim a resource-aware roster lookup. This remains a source/repository example,
+not a new wheel resource-distribution promise. No automatic download, executable
+checkpoint loader, model state restore, hot reload or new authorization service
+is added. Each factory call constructs independent mutable controller state;
+later source-file changes do not mutate an already loaded controller.
