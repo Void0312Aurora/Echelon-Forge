@@ -34,6 +34,20 @@ on:
         description: Independently test the Linux canonical-source wheel compiler cache (linux-release scope only).
         type: boolean
         default: false
+      windows_build_parallelism:
+        description: Windows build workers (windows-qualification scope only for non-default values).
+        type: choice
+        default: "2"
+        options: ["2", "3", "4"]
+      windows_build_generator:
+        description: Native generator experiment (Ninja is manual only, not Visual Studio qualification).
+        type: choice
+        default: visual-studio
+        options: [visual-studio, ninja]
+      windows_compiler_cache:
+        description: Explicit MSVC/Ninja cache experiment (windows-qualification and ninja only).
+        type: boolean
+        default: false
 
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review selects a fresh exact candidate.
@@ -64,7 +78,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Verify the scheduling and result contracts
-        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache
+        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache tests.runners.test_ci_windows_build
       - name: Select the smoke scope
         id: select
         env:
@@ -423,11 +437,16 @@ jobs:
         run: ctest --test-dir build-fast -L fast --output-on-failure --no-tests=error
 
   windows-native-qualification:
-    name: qualification / Windows native and contracts
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_build_generator == 'ninja' && 'experiment / Windows MSVC Ninja native and contracts' || 'qualification / Windows native and contracts' }}
     needs: [impact, source-preflight]
     if: needs.impact.result == 'success' && needs.source-preflight.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'windows-native-qualification')
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      EF_CI_WINDOWS_MEASURE: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification' }}
+      EF_CI_WINDOWS_PARALLELISM: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_parallelism || '2' }}
+      EF_CI_WINDOWS_GENERATOR: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_generator || 'visual-studio' }}
+      EF_CI_WINDOWS_COMPILER_CACHE: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_compiler_cache || 'false' }}
 
     steps:
       - name: Checkout
@@ -478,6 +497,13 @@ jobs:
           node --test tests/composition/authority_oracle.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Prepare Windows verification results
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force verification-results | Out-Null
+          git rev-parse HEAD 'HEAD^{tree}' > verification-results/checkout.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Request configured Windows target evidence
         if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification'
         shell: pwsh
@@ -485,30 +511,60 @@ jobs:
           New-Item -ItemType Directory -Force build-windows-qualification/.cmake/api/v1/query | Out-Null
           New-Item -ItemType File -Force build-windows-qualification/.cmake/api/v1/query/codemodel-v2 | Out-Null
 
-      - name: Configure Windows native qualification
+      - name: Prove the explicit MSVC/Ninja native cache experiment
+        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
+        id: compiler-cache
+        shell: pwsh
         run: >-
-          cmake -S . -B build-windows-qualification -A x64
-          -DBUILD_TESTING=ON
-          -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON
-          "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-          -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
+          python -B -m tools.runners.ci_windows_build prepare native
+          "${{ runner.temp }}/ef-windows-native-sccache"
+          verification-results/compiler-cache-probe.json
+
+      - name: Restore verified native compiler-cache namespace
+        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
+        id: compiler-cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ef-windows-native-sccache/cache
+          key: ef-windows-native-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-${{ github.sha }}
+          restore-keys: |
+            ef-windows-native-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-
+
+      - name: Configure Windows native qualification
+        shell: pwsh
+        run: |
+          $generatorArgs = @("-A", "x64")
+          if ($env:EF_CI_WINDOWS_GENERATOR -eq "ninja") {
+            # An explicit alternate-generator experiment, not routine VS qualification.
+            $generatorArgs = @("-G", "Ninja Multi-Config", "-DCMAKE_C_COMPILER=cl.exe", "-DCMAKE_CXX_COMPILER=cl.exe")
+          }
+          $configureArgs = @("-S", ".", "-B", "build-windows-qualification") + $generatorArgs + @(
+            "-DBUILD_TESTING=ON", "-DEF_BUILD_DIAGNOSTICS_BINDINGS=ON",
+            "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF")
+          if ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
+            python -B -m tools.runners.ci_windows_build measure native-configure "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-configure.json cmake @configureArgs
+          } else {
+            cmake @configureArgs
+          }
+          exit $LASTEXITCODE
 
       # Kernel test executables are selected by standalone/fast/nightly jobs,
       # not either qualification CTest selection or the Python consumers below.
       - name: Build native qualification targets
-        run: >-
-          cmake --build build-windows-qualification --config Release --parallel 2
-          --target ef_composition_lifecycle_test ef_backend_provider_migration_test
-          ef_composition_evidence_test ef_runtime_composition_conformance_test
-          ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test
-          ef_py ef_py_diagnostics ef_test ef_native_system_fault_probe ef_environment_fixture_data_probe
-
-      - name: Prepare Windows verification results
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force verification-results | Out-Null
-          git rev-parse HEAD 'HEAD^{tree}' > verification-results/checkout.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $buildArgs = @("--build", "build-windows-qualification", "--config", "Release", "--parallel",
+            $env:EF_CI_WINDOWS_PARALLELISM, "--target", "ef_composition_lifecycle_test",
+            "ef_backend_provider_migration_test", "ef_composition_evidence_test",
+            "ef_runtime_composition_conformance_test", "ef_runtime_contracts_compile_test",
+            "ef_runtime_identity_artifacts_test", "ef_runtime_authority_contract_test", "ef_py", "ef_py_diagnostics", "ef_test",
+            "ef_native_system_fault_probe", "ef_environment_fixture_data_probe")
+          if ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
+            python -B -m tools.runners.ci_windows_build measure native-build "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-native-build.json cmake @buildArgs
+          } else {
+            cmake @buildArgs
+          }
+          exit $LASTEXITCODE
 
       - name: Record configured Windows target and test evidence
         if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification'
@@ -577,6 +633,13 @@ jobs:
           --pytest-args -ra -m 'not static_check'
           --junitxml=verification-results/authoring-qualification.xml
 
+      - name: Save qualified native compiler-cache entries
+        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true' && steps.compiler-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ef-windows-native-sccache/cache
+          key: ${{ steps.compiler-cache-restore.outputs.cache-primary-key }}
+
       - name: Upload Windows qualification results
         if: always()
         uses: actions/upload-artifact@v4
@@ -586,11 +649,16 @@ jobs:
           if-no-files-found: warn
 
   windows-wheel-qualification:
-    name: qualification / Windows production wheel
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_build_generator == 'ninja' && 'experiment / Windows MSVC Ninja production wheel' || 'qualification / Windows production wheel' }}
     needs: [impact, source-preflight, source-archive]
     if: needs.impact.result == 'success' && needs.source-preflight.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'windows-wheel-qualification')
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      EF_CI_WINDOWS_MEASURE: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification' }}
+      EF_CI_WINDOWS_PARALLELISM: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_parallelism || '2' }}
+      EF_CI_WINDOWS_GENERATOR: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_generator || 'visual-studio' }}
+      EF_CI_WINDOWS_COMPILER_CACHE: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_compiler_cache || 'false' }}
 
     steps:
       - name: Checkout
@@ -644,14 +712,37 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally { Pop-Location }
 
+      - name: Prove the explicit MSVC/Ninja wheel cache experiment
+        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
+        id: compiler-cache
+        shell: pwsh
+        run: >-
+          python -B -m tools.runners.ci_windows_build prepare wheel
+          "${{ runner.temp }}/ef-windows-wheel-sccache"
+          verification-results/compiler-cache-probe.json
+
+      - name: Restore verified wheel compiler-cache namespace
+        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
+        id: compiler-cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ef-windows-wheel-sccache/cache
+          key: ef-windows-wheel-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-${{ github.sha }}
+          restore-keys: |
+            ef-windows-wheel-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-
+
       - name: Build isolated Windows production wheel
         shell: pwsh
         env:
-          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          CMAKE_BUILD_PARALLEL_LEVEL: ${{ env.EF_CI_WINDOWS_PARALLELISM }}
           SKBUILD_BUILD_DIR: ${{ runner.temp }}/cmo-wheel-build
         run: |
           $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
-          python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          if ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
+            python -B -m tools.runners.ci_windows_build measure wheel-build "${{ runner.temp }}/ef-windows-wheel-sccache" verification-results/windows-wheel-build.json python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          } else {
+            python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $wheel = @(Get-ChildItem "${{ runner.temp }}/cmo-wheelhouse/cmo-*.whl")
           if ($wheel.Count -ne 1) { throw "Expected exactly one source-distribution production wheel" }
@@ -725,6 +816,13 @@ jobs:
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/authoring_owner_consumer.py" "$env:CMO_SDIST_ROOT" --wheel $env:WHEEL_PATH --manifests "$env:GITHUB_WORKSPACE/verification-results" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-authoring-qualification.json"
           exit $LASTEXITCODE
 
+      - name: Save qualified wheel compiler-cache entries
+        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true' && steps.compiler-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ef-windows-wheel-sccache/cache
+          key: ${{ steps.compiler-cache-restore.outputs.cache-primary-key }}
+
       - name: Upload Windows wheel qualification results
         if: always()
         uses: actions/upload-artifact@v4
@@ -736,7 +834,7 @@ jobs:
   # Preserve the existing check name as the complete qualification gate: neither
   # a failed nor a skipped child is sufficient when Windows qualification is selected.
   windows-qualification:
-    name: qualification / Windows native
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_build_generator == 'ninja' && 'experiment / Windows MSVC Ninja' || 'qualification / Windows native' }}
     needs: [impact, windows-native-qualification, windows-wheel-qualification]
     if: >-
       always() && needs.impact.result == 'success' &&
