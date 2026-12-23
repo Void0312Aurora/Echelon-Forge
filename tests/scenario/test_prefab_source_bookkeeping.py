@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 import io
 import json
 import os
@@ -13,7 +14,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
-from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies  # noqa: E402
+from python.experiment.resolved_input_lock import InputLockError, project_compiled_scenario_dependencies  # noqa: E402
 from python.scenario.compiler import ScenarioCompiler, ScenarioDependency  # noqa: E402
 from python.scenario.compiler import merge, service  # noqa: E402
 
@@ -86,6 +87,47 @@ def test_repeated_occurrences_keep_order_reads_and_observations(tmp_path, monkey
     assert ScenarioCompiler.compile_path(str(source)) is not compiled
 
 
+@pytest.mark.parametrize("filename", ["prefab.payload", "prefab.JSON", ".json"])
+def test_non_json_import_retains_raw_dependency_digest(tmp_path, filename):
+    raw_prefab = b'{ "entities": [] }\n'
+    prefab = tmp_path / filename
+    prefab.write_bytes(raw_prefab)
+    source = _write(tmp_path / "source.json", {"imports": [{"file": prefab.name}]})
+
+    compiled = ScenarioCompiler.compile_path(str(source))
+    imported_fact = compiled.semantic_dependency_facts[1]
+    assert imported_fact.digest_profile == "raw_bytes"
+    assert imported_fact.content_digest == hashlib.sha256(raw_prefab).hexdigest()
+
+    projection = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert projection[filename]["content_digest"] == imported_fact.content_digest
+    stamp = prefab.stat()
+    prefab.write_bytes(b'{"entities":[]}')
+    os.utime(prefab, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert project_compiled_scenario_dependencies(compiled, repo_root=tmp_path) == projection
+    ScenarioCompiler.clear_cache()
+    replacement = ScenarioCompiler.compile_path(str(source))
+    assert project_compiled_scenario_dependencies(replacement, repo_root=tmp_path) != projection
+
+
+@pytest.mark.parametrize("change", ["missing", "role", "order"])
+def test_dependency_facts_preserve_repeated_occurrences_and_roles(tmp_path, change):
+    _write(tmp_path / "prefab.json", {"entities": []})
+    source = _write(tmp_path / "source.json", {"imports": [{"file": "prefab.json"}] * 2})
+    compiled = ScenarioCompiler.compile_path(str(source))
+    facts = compiled.semantic_dependency_facts
+    if change == "missing":
+        altered = facts[:-1]
+    elif change == "role":
+        altered = (*facts[:-1], replace(facts[-1], role="source"))
+    else:
+        altered = (facts[1], facts[0], facts[2])
+    with pytest.raises(InputLockError, match="dependency_facts_incomplete"):
+        project_compiled_scenario_dependencies(
+            replace(compiled, semantic_dependency_facts=altered), repo_root=tmp_path
+        )
+
+
 @pytest.mark.parametrize("second", [[], {"entities": [False]}])
 def test_repeated_import_revalidates_each_read(tmp_path, monkeypatch, second):
     prefab = _write(tmp_path / "prefab.json", {})
@@ -94,7 +136,7 @@ def test_repeated_import_revalidates_each_read(tmp_path, monkeypatch, second):
 
     def read(path, *args, **kwargs):
         reads.append(path)
-        return io.StringIO(json.dumps(next(payloads)))
+        return io.BytesIO(json.dumps(next(payloads)).encode("utf-8"))
 
     monkeypatch.setattr(merge, "open", read, raising=False)
     with pytest.raises(ValueError, match="(Imported scenario prefab|imported scenario prefab)"):

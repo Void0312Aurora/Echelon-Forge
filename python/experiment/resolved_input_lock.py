@@ -201,9 +201,35 @@ def _validate_world_bindings(
         raise InputLockError("input_lock.receipt_world_identity_mismatch")
 
 
-def _scenario_projection(experiment: Experiment, repo_root: str | Path | None) -> dict[str, Any]:
+def _scenario_projection(
+    experiment: Experiment,
+    repo_root: str | Path | None,
+    *,
+    compiled_scenario: Any | None = None,
+) -> dict[str, Any]:
     projection: dict[str, Any] = {"path": experiment.scenario.path}
+    if compiled_scenario is not None and repo_root is None:
+        raise InputLockError("input_lock.compiled_scenario_repo_root_required")
     if repo_root is None:
+        return projection
+    if compiled_scenario is not None:
+        scenario_path = (Path(repo_root) / experiment.scenario.path).resolve()
+        if compiled_scenario.source_path == "<inline>" or scenario_path != Path(
+            compiled_scenario.source_path
+        ).resolve():
+            raise InputLockError("input_lock.compiled_scenario_reference_mismatch")
+        facts = [
+            fact
+            for fact in getattr(compiled_scenario, "semantic_dependency_facts", ())
+            if Path(fact.path).resolve() == scenario_path and fact.role == "source"
+        ]
+        if len(facts) != 1:
+            raise InputLockError("input_lock.compiled_scenario_source_fact_incomplete")
+        # ScenarioRef admits only .json roots; their historical dependency
+        # profile and the scenario projection share the semantic JSON digest.
+        if facts[0].digest_profile != "semantic_json":
+            raise InputLockError("input_lock.compiled_scenario_source_fact_incomplete")
+        projection["content_digest"] = facts[0].content_digest
         return projection
     path = Path(repo_root) / experiment.scenario.path
     if not path.is_file():
@@ -234,6 +260,16 @@ def _sorted_dependency_refs(dependencies: Mapping[str, Any] | None) -> dict[str,
         else:
             raise InputLockError(f"dependency {logical_id!r} has no usable reference")
     return result
+
+
+def scenario_dependency_refs(dependencies: Mapping[str, Any]) -> dict[str, Any]:
+    """Select ScenarioCompiler-owned entries without consuming other owners' refs."""
+    return {
+        path: reference
+        for path, reference in dependencies.items()
+        if isinstance(reference, Mapping)
+        and reference.get("role") in ("semantic_input", "existence_prerequisite")
+    }
 
 
 @dataclass(frozen=True)
@@ -314,6 +350,7 @@ def build_resolved_input_lock(
     force_package: Mapping[str, Any] | None = None,
     mechanism: Mapping[str, Any] | None = None,
     provenance: Mapping[str, Any] | None = None,
+    compiled_scenario: Any | None = None,
     status: str = "static_candidate",
 ) -> ResolvedInputLock:
     """Build a static lock without changing any runtime or report authority.
@@ -322,7 +359,9 @@ def build_resolved_input_lock(
     the bootstrap default is recorded by the caller rather than guessed here.
     ``repo_root`` is optional so callers can construct a non-running candidate
     from references alone, while a supplied root verifies and canonicalizes the
-    referenced scenario document.
+    referenced scenario document. Supplying ``compiled_scenario`` requires that
+    root and projects its captured source fact and full scenario closure from
+    the same compilation, while retaining other owners' dependency references.
     """
 
     if not isinstance(experiment, Experiment):
@@ -346,13 +385,33 @@ def build_resolved_input_lock(
     if tuple(sorted(set(seeds))) != seeds:
         raise InputLockError("effective seeds must be sorted and unique")
 
-    scenario = _scenario_projection(experiment, repo_root)
+    scenario = _scenario_projection(experiment, repo_root, compiled_scenario=compiled_scenario)
+    dependency_refs = _sorted_dependency_refs(dependencies)
+    if compiled_scenario is not None:
+        compiled_dependencies = project_compiled_scenario_dependencies(
+            compiled_scenario, repo_root=repo_root
+        )
+        if dependencies is None:
+            dependency_refs = compiled_dependencies
+        elif canonical_json_bytes(scenario_dependency_refs(dependency_refs)) != canonical_json_bytes(
+            compiled_dependencies
+        ):
+            raise InputLockError("input_lock.compiled_scenario_dependencies_mismatch")
+    scenario_ref = dependency_refs.get(experiment.scenario.path)
+    if (
+        compiled_scenario is None
+        and repo_root is not None
+        and isinstance(scenario_ref, Mapping)
+        and scenario_ref.get("role") == "semantic_input"
+        and scenario_ref.get("content_digest") != scenario.get("content_digest")
+    ):
+        raise InputLockError("input_lock.scenario_content_dependency_mismatch")
     config = resolved.config
     protocol = resolved.protocol
     input_lock = {
         "scenario": scenario,
         "config": config,
-        "dependencies": _sorted_dependency_refs(dependencies),
+        "dependencies": dependency_refs,
         "force_package": force_package or {},
         "mechanism": mechanism or {},
         "policy": policy or {},
@@ -395,10 +454,20 @@ def project_compiled_scenario_dependencies(
     if not compiled.is_fresh():
         raise InputLockError("input_lock.scenario_dependencies_stale")
     semantic_paths = {
-        *(path for path in (compiled.source_path,) if path != "<inline>"),
+        compiled.source_path,
         *(row.path for row in compiled.dependencies if row.role != "existence"),
     }
+    if compiled.source_path == "<inline>":
+        raise InputLockError("input_lock.inline_scenario_reference_unsupported")
     existence_paths = {row.path for row in compiled.dependencies if row.role == "existence"}
+    expected_fact_keys = tuple(
+        (row.path, row.role) for row in compiled.dependencies if row.role != "existence"
+    )
+    actual_fact_keys = tuple(
+        (fact.path, fact.role) for fact in getattr(compiled, "semantic_dependency_facts", ())
+    )
+    if actual_fact_keys != expected_fact_keys:
+        raise InputLockError("input_lock.scenario_dependency_facts_incomplete")
     facts_by_path: dict[str, set[str]] = {}
     for fact in getattr(compiled, "semantic_dependency_facts", ()):
         facts_by_path.setdefault(fact.path, set()).add(fact.content_digest)
@@ -783,4 +852,5 @@ __all__ = [
     "join_run_receipt_path",
     "project_compiled_scenario_dependencies",
     "project_native_composition_evidence",
+    "scenario_dependency_refs",
 ]

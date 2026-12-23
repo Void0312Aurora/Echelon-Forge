@@ -46,9 +46,14 @@ experiment layer never recomputes or replaces those native hashes.
 
 Canonical identity uses logical IDs, versions, normalized JSON and dependency
 closure; key order and import traversal do not change semantics. ScenarioCompiler
-captures the semantic digest of each source/import occurrence at the owner read
-boundary, and the lock projection uses those immutable facts instead of reopening
-mutable paths. Missing or stale resources, incomplete compiler facts, unsupported
+captures each source/import occurrence's digest at the owner read boundary,
+preserving the historical dependency profile: `.json` dependencies use canonical
+semantic digests, while JSON documents with other suffixes use raw-byte digests.
+The root `ScenarioRef` supports only `.json`, so the root projection and its
+dependency entry share one semantic digest. The lock projection uses these facts
+instead of reopening mutable paths. A `compile_data` source label is diagnostic provenance only and
+does not mint a file fact; strict projection rejects an inline or label-only root.
+Missing or stale resources, incomplete compiler facts, unsupported
 schemas and native identity mismatches prevent a full-comparability claim. Hash
 equality alone does not establish calibration,
 scientific validity or cross-machine numerical determinism.
@@ -183,7 +188,12 @@ comparability or production acceptance.
 When `runtime.production_evidence.resolved_input_lock_path` is supplied, the
 maintained training factory checks the current effective configuration, seed,
 world count, environment settings, scenario path and ScenarioCompiler dependency
-closure before constructing the execution runtime. Evidence transport paths are
+closure before constructing the execution runtime. Root identity and the entire
+scenario-family dependency subset must match; unrelated owner references remain
+in the lock without being consumed by this scenario preflight. This is an
+invocation check, not an exclusive lease over later file reads or a guarantee
+that independently recompiling runtime consumers observe no subsequent change.
+Evidence transport paths are
 excluded from the configuration comparison. Rejection here means the current
 invocation does not match the experiment owner's lock; acceptance does not
 establish native execution, completion or comparability. The opt-in native training binding below extends this preflight to the current

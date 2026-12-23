@@ -16,7 +16,7 @@ from .clone import (
     _clone_scenario_value,
 )
 from .common import _mtime_ns, REPO_ROOT
-from .dependency_facts import ScenarioDependencyFact, semantic_json_digest
+from .dependency_facts import ScenarioDependencyFact, dependency_digest
 from .group_composition import expand_group_composition
 from .layout_template import _compile_world_layout_template, _extract_ils_beacons
 from .merge import _compile_merged_scenario_data
@@ -178,21 +178,42 @@ class ScenarioCompiler:
     def compile_data(cls, scenario_data: dict[str, Any], *, source_path: str | None = None) -> CompiledScenario:
         if not isinstance(scenario_data, dict):
             raise TypeError("scenario_data must be a dict")
+        # Detach caller-owned data before validation and compilation. A
+        # diagnostic source_path is retained for existing callers, but it is
+        # not treated as proof that this in-memory payload came from that file.
+        snapshot = _clone_scenario_value(scenario_data)
         return cls._compile_from_data(
-            scenario_data,
+            snapshot,
             source_path=os.path.abspath(source_path) if source_path else "<inline>",
         )
 
     @classmethod
     def _compile_from_path(cls, abs_path: str) -> CompiledScenario:
-        with open(abs_path, "r", encoding="utf-8") as handle:
-            raw = json.load(handle)
+        with open(abs_path, "rb") as handle:
+            raw_bytes = handle.read()
+        raw = json.loads(raw_bytes.decode("utf-8"))
         if not isinstance(raw, dict):
             raise ValueError(f"Scenario file must contain a JSON object: {abs_path}")
-        return cls._compile_from_data(raw, source_path=abs_path)
+        content_digest, digest_profile = dependency_digest(abs_path, raw_bytes, raw)
+        return cls._compile_from_data(
+            raw,
+            source_path=abs_path,
+            source_dependency_fact=ScenarioDependencyFact(
+                abs_path,
+                "source",
+                content_digest,
+                digest_profile,
+            ),
+        )
 
     @classmethod
-    def _compile_from_data(cls, raw_scenario_data: dict[str, Any], *, source_path: str) -> CompiledScenario:
+    def _compile_from_data(
+        cls,
+        raw_scenario_data: dict[str, Any],
+        *,
+        source_path: str,
+        source_dependency_fact: ScenarioDependencyFact | None = None,
+    ) -> CompiledScenario:
         validate_scenario_compiler_shape(
             raw_scenario_data,
             source_path=source_path,
@@ -263,14 +284,10 @@ class ScenarioCompiler:
         semantic_dependency_facts: list[ScenarioDependencyFact] = list(imported_dependency_facts)
         if source_path != "<inline>":
             dependencies.append(ScenarioDependency(source_path, "source", _mtime_ns(source_path)))
-            semantic_dependency_facts.insert(
-                0,
-                ScenarioDependencyFact(
-                    source_path,
-                    "source",
-                    semantic_json_digest(raw_scenario_data),
-                ),
-            )
+            if source_dependency_fact is not None:
+                if source_dependency_fact.path != source_path or source_dependency_fact.role != "source":
+                    raise ValueError("source dependency fact does not match compiled source")
+                semantic_dependency_facts.insert(0, source_dependency_fact)
         for occurrence in imported_occurrences:
             path = occurrence.target.key.local_id
             dependencies.append(ScenarioDependency(path, "import", _mtime_ns(path)))

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +39,7 @@ def _locked_training(tmp_path):
     candidate = build_resolved_input_lock(
         experiment, registry, repo_root=tmp_path,
         dependencies=project_compiled_scenario_dependencies(compiled, repo_root=tmp_path),
+        compiled_scenario=compiled,
     )
     projection = tmp_path / "resolved.json"
     write_resolved_input_lock_artifacts(
@@ -56,6 +58,52 @@ def test_training_lock_accepts_matching_inputs_and_transport_locations(tmp_path)
     bootstrap, candidate, _ = _locked_training(tmp_path)
     bootstrap.runtime_cfg["production_evidence"]["run_receipt_path"] = "owner-output.json"
     assert assert_training_input_lock(bootstrap, repo_root=tmp_path) == candidate.digest
+
+
+@pytest.mark.parametrize("change", ["extra", "removed", "root"])
+def test_training_lock_rejects_changed_scenario_closure_or_root(tmp_path, change):
+    bootstrap, candidate, _ = _locked_training(tmp_path)
+    document = candidate.as_dict()
+    if change == "extra":
+        document["input_lock"]["dependencies"]["former.json"] = {
+            "role": "semantic_input", "content_digest": "0" * 64,
+        }
+    elif change == "removed":
+        del document["input_lock"]["dependencies"]["imported.json"]
+    else:
+        document["input_lock"]["scenario"]["content_digest"] = "0" * 64
+    from python.experiment.resolved_input_lock import ResolvedInputLock, canonical_json_bytes
+
+    forged = ResolvedInputLock(
+        document,
+        hashlib.sha256(canonical_json_bytes(document["input_lock"])).hexdigest(),
+    )
+    projection = tmp_path / "extra.json"
+    write_resolved_input_lock_artifacts(
+        forged, projection_path=projection, native_input_lock_path=tmp_path / "extra-payload.json"
+    )
+    bootstrap.runtime_cfg["production_evidence"]["resolved_input_lock_path"] = str(projection)
+    reason = "scenario_content" if change == "root" else "scenario_dependencies"
+    with pytest.raises(InputLockError, match=reason):
+        assert_training_input_lock(bootstrap, repo_root=tmp_path)
+
+
+def test_training_scenario_preflight_preserves_unrelated_owner_dependencies(tmp_path):
+    bootstrap, candidate, _ = _locked_training(tmp_path)
+    document = candidate.as_dict()
+    document["input_lock"]["dependencies"]["policy"] = {"id": "p.v1", "digest": "policy-owner-ref"}
+    document["input_lock"]["dependencies"]["content"] = "content-owner-ref"
+    from python.experiment.resolved_input_lock import ResolvedInputLock, canonical_json_bytes
+
+    augmented = ResolvedInputLock(
+        document, hashlib.sha256(canonical_json_bytes(document["input_lock"])).hexdigest()
+    )
+    projection = tmp_path / "augmented.json"
+    write_resolved_input_lock_artifacts(
+        augmented, projection_path=projection, native_input_lock_path=tmp_path / "augmented-payload.json"
+    )
+    bootstrap.runtime_cfg["production_evidence"]["resolved_input_lock_path"] = str(projection)
+    assert assert_training_input_lock(bootstrap, repo_root=tmp_path) == augmented.digest
 
 
 @pytest.mark.parametrize("change,reason", [

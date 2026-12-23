@@ -41,6 +41,7 @@ def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None =
         canonical_json_bytes,
         load_resolved_input_lock_path,
         project_compiled_scenario_dependencies,
+        scenario_dependency_refs,
     )
     from python.scenario.compiler import ScenarioCompiler
 
@@ -63,6 +64,13 @@ def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None =
         raise InputLockError("input_lock.training_scenario_mismatch")
     compiled = ScenarioCompiler.compile_path(str(scenario_path))
     dependencies = project_compiled_scenario_dependencies(compiled, repo_root=root)
-    if any(locked["dependencies"].get(path) != value for path, value in dependencies.items()):
+    if canonical_json_bytes(scenario_dependency_refs(locked["dependencies"])) != canonical_json_bytes(
+        dependencies
+    ):
         raise InputLockError("input_lock.training_scenario_dependencies_mismatch")
+    scenario_ref = dependencies.get(locked["scenario"]["path"])
+    if not isinstance(scenario_ref, dict) or scenario_ref.get("content_digest") != locked["scenario"].get(
+        "content_digest"
+    ):
+        raise InputLockError("input_lock.training_scenario_content_mismatch")
     return candidate.digest

@@ -29,9 +29,13 @@ content/platform/force/mechanism/policy 引用、版本、evaluation protocol �
 realized scheduler identity 和 RunReceipt/status。experiment 层不重算或替代这些 native hash。
 
 规范化 identity 使用逻辑 ID、版本、规范化 JSON 和依赖闭包；键顺序及 import 遍历不应改变语义。
-ScenarioCompiler 在 owner 读取边界捕获每个 source/import occurrence 的语义摘要，lock 投影使用这些不可变事实，不重新打开可变路径。
-资源缺失/过期、编译事实不完整、schema 不支持和 native identity 不匹配时禁止声称完全可比。失败或 state-unknown
-批次必须与成功样本隔离；声明式 composition 不等同于 Flecs realized topology。首个证明采用
+ScenarioCompiler 在 owner 读取边界捕获每个 source/import occurrence 的摘要，并保持历史依赖 profile：
+`.json` 依赖保持规范语义摘要；其他后缀的 JSON 文档保持既有原始字节摘要。
+root `ScenarioRef` 只接受 `.json`，因此 root projection 和依赖条目共享同一语义摘要。
+lock 投影使用这些不可变事实，不重新打开可变路径。
+`compile_data` 的 `source_path` 仍是诊断 provenance，不会伪造文件读取事实；严格投影拒绝 inline
+或仅有标签的 root。资源缺失/过期、编译事实不完整、schema 不支持和 native identity 不匹配时禁止声称完全可比。
+失败或 state-unknown 批次必须与成功样本隔离；声明式 composition 不等同于 Flecs realized topology。首个证明采用
 不运行的 Air experiment，保持现有 Experiment、report、matrix 和 RunReceipt 默认行为不变。
 
 可比性矩阵如下：
@@ -51,6 +55,10 @@ ScenarioCompiler 在 owner 读取边界捕获每个 source/import occurrence 的
 ## 方案比较与实现检查点
 
 方案比较以英文规范页的 Option comparison 为准。
+
+训练 invocation preflight 要求 root identity 与完整的 scenario-family 依赖子集相符，
+其他 owner 的引用保留在 lock 中，不由场景预检消费。该检查不是对后续文件读取的独占 lease，
+也不保证独立重编译的 runtime consumer 看不到此后发生的变化；实际消费连续性仍由相应 runtime owner 负责。
 
 输入身份已深冻结，并与后续 native 证据分开；场景依赖复用 ScenarioCompiler，并在文件依赖时间戳之外校验已编译语义快照。已实现 topology 与声明 graph 身份分开。evidence join 会保留 host receipt identity、backend system-graph digest、native validator evidence digest 和 durable acknowledgement；native adapter 提供同一绑定时，冲突会 fail closed。新增的 file-bound helper 会先读取 host 发布的 canonical RunReceipt，拒绝非 canonical bytes 后再调用现有 validator，不会合成 receipt。可比性要求绑定的已校验 RunReceipt 和完整 outcome；合成 receipt 契约夹具仍保留；下面的 native receipt-reference 检查点只证明本地发布及重新读取，完整实验执行与生产 wiring 仍待验收。
 

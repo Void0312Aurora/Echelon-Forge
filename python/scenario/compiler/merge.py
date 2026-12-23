@@ -8,7 +8,7 @@ from python.composition.declarations import Declaration, DeclarationIndex, Decla
 from python.composition.references import BoundReference, ExplicitReference, register_bound
 
 from .clone import _clone_scenario_value
-from .dependency_facts import ScenarioDependencyFact, semantic_json_digest
+from .dependency_facts import ScenarioDependencyFact, dependency_digest
 from .validation import validate_scenario_compiler_shape
 
 
@@ -74,8 +74,9 @@ def _compile_merged_scenario_data(
             ).references[0]
             full_path = bound.target.key.local_id
 
-            with open(full_path, "r", encoding="utf-8") as handle:
-                prefab = json.load(handle)
+            with open(full_path, "rb") as handle:
+                raw_prefab = handle.read()
+            prefab = json.loads(raw_prefab.decode("utf-8"))
             if not isinstance(prefab, dict):
                 raise ValueError(
                     f"Imported scenario prefab must contain a JSON object: {full_path}"
@@ -88,11 +89,13 @@ def _compile_merged_scenario_data(
 
             _merge_prefab_data(merged, prefab)
             imported_occurrences.append(bound)
+            content_digest, digest_profile = dependency_digest(full_path, raw_prefab, prefab)
             semantic_dependency_facts.append(
                 ScenarioDependencyFact(
                     full_path,
                     "import",
-                    semantic_json_digest(prefab),
+                    content_digest,
+                    digest_profile,
                 )
             )
 
