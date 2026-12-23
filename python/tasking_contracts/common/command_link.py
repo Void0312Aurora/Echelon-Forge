@@ -29,11 +29,17 @@ def _payload_is_immutable(value: Any, seen: set[int] | None = None) -> bool:
     visited.add(id(value))
     if type(value) in (tuple, frozenset):
         return all(_payload_is_immutable(item, visited) for item in value)
-    params = getattr(type(value), "__dataclass_params__", None)
+    # A frozen dataclass's undecorated subclass may add mutable attributes even
+    # though it inherits __dataclass_params__. Only admit the class's own
+    # frozen declaration and its complete ordinary instance storage.
+    params = vars(type(value)).get("__dataclass_params__")
     if params is not None and params.frozen:
+        fields = getattr(value, "__dataclass_fields__", {})
+        if set(vars(value) if hasattr(value, "__dict__") else ()) - set(fields):
+            return False
         return all(
             _payload_is_immutable(getattr(value, name), visited)
-            for name in getattr(value, "__dataclass_fields__", {})
+            for name in fields
         )
     return False
 

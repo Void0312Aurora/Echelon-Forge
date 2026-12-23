@@ -220,9 +220,21 @@ def test_checkpoint_retains_edge_failure_but_never_restores_another_topology():
 
 
 def test_checkpoint_refuses_mutable_aliases_including_mapping_proxy():
+    from dataclasses import dataclass
     from types import MappingProxyType
 
-    for payload in ({"mutable": 1}, ([1],), MappingProxyType({"aliased": 1})):
+    @dataclass(frozen=True)
+    class Payload:
+        data: tuple
+
+    class MutableSubclass(Payload):
+        pass
+
+    subclass = MutableSubclass(())
+    subclass.pending = []
+    extra_storage = Payload(())
+    object.__setattr__(extra_storage, "owner_cache", [])
+    for payload in ({"mutable": 1}, ([1],), MappingProxyType({"aliased": 1}), subclass, extra_storage):
         link = _link()
         envelope = link.send(source_node_id="lead", target_node_id="wing", payload=payload, clock_s=0)
         with pytest.raises(TypeError, match="mutable_payload_unsupported"):
