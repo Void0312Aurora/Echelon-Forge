@@ -211,6 +211,11 @@ state 不转移。此为所支持的新 assignment 生命周期闭合，不是�
 World/Native episode 退役。已经非 live 的 owner 的陈旧引用替代、任意私有状态迁移、不支持的
 custom wrapper、共享／不透明 owner state 及并发／通用重入事务不在此支持路径内。
 
+roster 的 `independent_member` 也向选定的 neutral record integration owner 提供同一个
+针对空闲、具体、无已知共享 owner 的预检，必要时同时使用既有的独立资源 pin 校验。
+该查询不退役或替换成员，不构成租约，也不保证没有未知的 model 共享；transfer owner
+必须在发布前再次检查选定对象。普通只读 `agent` 查询保持不变。
+
 
 ### 选定的普通房间 live observation（W2 至 Policy）
 
