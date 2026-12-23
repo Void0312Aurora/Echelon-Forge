@@ -16,9 +16,13 @@ remain same-build/in-process types: their native bytes are not a wire/storage
 format. A separate non-installed passive artifact adapter in
 `identity_artifacts/` implements the proposed P3-B canonical projection and
 reader with the existing Kernel JSON and hash owners. Its only new consumers
-are the standalone maintainer checker and focused qualification target; no
-facade, engine or binding caller has cut over to these identities. The public
-DTO target itself remains dependency-free.
+are the standalone maintainer checker and focused qualification target.
+The dependency-free public DTO target additionally admits the actual native
+facade owner (both maintained static and shared backend build routes), which
+publishes and validates the supported host/incarnation/world/ordinary-room entity
+values; see [native owner identity](../facade/README.md#native-public-owner-identity-p4).
+Existing detached artifact projection remains separate and does not establish
+validity. Other production consumers and the install/SDK graph remain excluded.
 
 The contract surface is multi-domain/common-first. `world_batch_contracts.h`
 currently carries typed platform setup, terrain/wind/zones, maintained

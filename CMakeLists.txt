@@ -603,6 +603,7 @@ target_include_directories(ef_facade PRIVATE
 # "ef_facade before ef_core" final-link order from this edge automatically for
 # every downstream consumer.
 target_link_libraries(ef_facade PUBLIC
+    ef_runtime_contracts
     ef_core
     flecs::flecs
     spdlog::spdlog
@@ -626,6 +627,7 @@ target_include_directories(ef_facade_backend PRIVATE
 )
 target_compile_definitions(ef_facade_backend PRIVATE EF_FACADE_BACKEND_BUILD=1)
 target_link_libraries(ef_facade_backend PRIVATE
+    ef_runtime_contracts
     EchelonForge::kernel
     ef_runtime_composition_adapter
     ef_runtime_composition_contracts
@@ -1554,9 +1556,9 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/config" DESTINATION exam
 )
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scenarios" DESTINATION .)
 
-# Public-contract consumer boundary. The focused compile test and passive artifact
-# adapter are admitted; production facade/binding consumers remain outside this boundary.
-# Any future caller cutover requires a separately reviewed change. Keeping this at the end
+# Public-contract consumer boundary. The focused compile test, passive artifact
+# adapter, and actual published native owner in maintained facade build routes are admitted.
+# Other production consumers remain excluded; keeping this at the end
 # observes the complete final directory/target graph rather than a hand-picked
 # root-only CMake text region.
 function(ef_collect_directory_targets directory output)
@@ -1591,7 +1593,8 @@ function(ef_assert_runtime_contract_boundary)
         message(FATAL_ERROR "ef_runtime_contracts source ownership drifted")
     endif()
 
-    set(allowed_consumers ef_runtime_contracts_compile_test ef_runtime_identity_artifacts)
+    set(allowed_consumers ef_runtime_contracts_compile_test ef_runtime_identity_artifacts
+        ef_facade ef_facade_backend)
     set(allowed_artifact_consumers ef_runtime_identity_artifact_check ef_runtime_identity_artifacts_test)
     ef_collect_directory_targets("${CMAKE_CURRENT_SOURCE_DIR}" all_targets)
     foreach(candidate IN LISTS all_targets)

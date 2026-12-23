@@ -295,6 +295,55 @@ select a native host/boot/episode/request/result authority, assign live
 meaning to public detached P3 identity shapes, or claim all public
 reference scopes and supported lifecycle transfers have been qualified.
 
+
+### Selected live ordinary-room observation (W2 to Policy)
+
+An observation contract may explicitly set `requires_owner_input=True`.
+The legacy default remains a field mapping. For the selected owner view,
+the existing `admit_policy` requires both an explicit view owner validator
+and its actual input projection callback. The admission receipt binds the
+exact callback and the supplied AgentBinding as well as static field/view
+compatibility. Detached admission evidence marks this requirement only
+when true; it never restores the callback or the live admission. Legacy
+mapping views cannot install a live input callback accidentally.
+
+The concrete maintained consumer is
+`python.simulation.room_temperature_observation`. Its only supported view
+is one required `temperature_kelvin` field (scalar float64, Kelvin,
+`world_truth`). Its input owner selects an actual public room entity
+reference and the corresponding native facade. The explicit existing
+AgentBinding must already grant `world_truth` and the inert record output
+contract (dimension zero); this adapter supplies neither grants nor a
+native output endpoint. It does not relabel live source data as
+`agent_observation`. The existing Policy field admission/projection
+remains authoritative for field semantics and order.
+
+At consumption, the selected owner accepts only the actual native room
+readout, verifies the exact current publication through the same native
+issuer and compares its actual entity identity with the independently
+selected reference. A scalar, caller mapping, detached report, other
+owner/room, stale publication or recreated entity cannot satisfy the
+admission. The selected owner provides the original Kelvin observation
+and source facts (public entity identity, binding, graph, parameter and
+identity digests, publication index and actual interval); the binding adds
+these as `observation_owner_source` alongside ordinary field provenance.
+These source facts and the field projection are not a persistent snapshot.
+
+While an admitted record decision consumes this input, the existing
+binding checks source currentness before and after projection and later
+owner callbacks, preserving the existing assignment-epoch fences for
+scheduled bindings. Unsupported overriding of the selected binding's
+`decide` route is rejected rather than bypassing the source check. This
+is synchronous source validation, not a lease, new authorization or
+callback rollback; already entered callbacks are not undone. Operations
+are serialized with the native owner's existing operations. The selected
+adapter/receipt retains the facade for the query lifetime; a readout or
+public identity value by itself does not retain this owner. A new
+publication of the same selected room may be consumed only by providing
+its current owner-issued readout. Replacement/reset requires explicit
+selection and a new admission. No reference-native state transfer,
+model-state codec or other Policy source is implicitly supported.
+
 ## Historical v1 compatibility bridge (retired implementation; qualification history) (#295)
 
 The material in this section and the consumer inventory that follows records

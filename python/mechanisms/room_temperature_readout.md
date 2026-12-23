@@ -176,3 +176,19 @@ recording-local, not native owner identity. Neither the detached readout nor
 the static report is accepted to restore, replace, fork, or admit native
 reference state. No reference native snapshot/restore/fork support is added.
 The display is on-demand, separately from the fixed-step publication cadence.
+
+
+## Live Policy record consumer
+
+The maintained `python.simulation.room_temperature_observation` adapter is
+separate from the static recording tools. It selects a current owner-issued
+public room identity on the actual native facade and supplies one
+`ROOM_TEMPERATURE_OBSERVATION` with a required Kelvin scalar. The owner must
+explicitly pass its existing AgentBinding with `world_truth` visibility and
+the inert zero-dimensional `ROOM_TEMPERATURE_RECORD_OUTPUT` compatibility.
+The actual ordinary-room readout is the input to the existing admitted
+Policy binding; neither naked values nor detached recordings can substitute.
+The source metadata and actual currentness are checked as described in the
+[Policy ADR](../../docs/decisions/policy_observation_action_contract_adr.md#selected-live-ordinary-room-observation-w2-to-policy).
+This neither introduces additional visibility nor enables transfer/restore
+of the reference-physics World.

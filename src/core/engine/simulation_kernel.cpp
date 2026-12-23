@@ -26,6 +26,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -55,6 +56,19 @@ void require_fixed_builtin_physics_environment() {
     }
 }
 } // namespace
+
+std::uint64_t next_native_runtime_lifecycle_generation() {
+    static std::atomic<std::uint64_t> next{1};
+    auto value = next.load(std::memory_order_relaxed);
+    for (;;) {
+        if (value == std::numeric_limits<std::uint64_t>::max()) {
+            throw std::overflow_error("native runtime lifecycle generation exhausted");
+        }
+        if (next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed)) {
+            return value;
+        }
+    }
+}
 
 SimulationKernel::SimulationKernel() : SimulationKernel(SimulationKernelCompositionOptions{}) {}
 
@@ -221,7 +235,8 @@ void SimulationKernel::reset(unsigned int seed) {
     }
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
-    native_snapshot_incarnation_ = std::make_shared<const std::uint8_t>(0);
+    native_snapshot_incarnation_ =
+        std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
     if (IEngagementEventStore *store = engagement_event_store()) {
         store->clear();
     }
@@ -709,6 +724,15 @@ SimulationKernel::resolve_platform_spawn_plan_for_type_name(const std::string &t
     return factory->resolve_platform_spawn_plan_for_type_name(type_name);
 }
 
+std::uint64_t SimulationKernel::native_runtime_world_generation() const {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("native_runtime_world_generation");
+    if (!native_snapshot_incarnation_) {
+        throw std::logic_error("native world has no active incarnation");
+    }
+    return *native_snapshot_incarnation_;
+}
+
 std::uint64_t SimulationKernel::world_composition_generation() const noexcept {
     auto composition_lock = acquire_composition_operation();
     return composition_ ? composition_->world_generation() : 0;
@@ -752,12 +776,13 @@ SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) co
     if (!entity.is_valid()) {
         return std::nullopt;
     }
+    const auto *serial = entity.get<StableEntitySerial>();
     const auto *model = entity.get<reference::ThermalModel>();
     const auto *state = entity.get<reference::ThermalState>();
     // This projection is only for the admitted ordinary room definition.
     // No other graph, arbitrary temperature component or stage scratch can
     // supply a published temperature.
-    if (model == nullptr || state == nullptr ||
+    if (serial == nullptr || serial->value == 0 || model == nullptr || state == nullptr ||
         model->graph_identity_digest != reference::kRoomGraphSha256 || model->binding_id.empty() ||
         !runtime::platform_capabilities::is_sha256_hex(model->parameter_overrides_sha256) ||
         !runtime::platform_capabilities::is_sha256_hex(model->identity_digest) ||
@@ -772,6 +797,7 @@ SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) co
     }
     return reference::RoomTemperatureReadout{
         ref,
+        serial->value,
         model->binding_id,
         model->graph_identity_digest,
         model->parameter_overrides_sha256,

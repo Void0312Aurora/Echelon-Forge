@@ -10,6 +10,43 @@
 #include "runtime/facade/runtime_facade.h"
 
 void bind_runtime_runtime(nb::module_ &m) {
+    namespace rtc = echelon_forge::runtime_contracts::v1;
+    // Plain value projections; no caller-created runtime owner or privilege.
+    nb::class_<rtc::RuntimeIdentity128>(m, "RuntimeIdentity128")
+        .def_ro("high", &rtc::RuntimeIdentity128::high)
+        .def_ro("low", &rtc::RuntimeIdentity128::low)
+        .def("well_formed", &rtc::RuntimeIdentity128::well_formed)
+        .def("__eq__", [](const rtc::RuntimeIdentity128 &a, const rtc::RuntimeIdentity128 &b) {
+            return a == b;
+        });
+    nb::class_<rtc::RuntimeHostIdentity>(m, "RuntimeHostIdentity")
+        .def_prop_ro("host_id", [](const rtc::RuntimeHostIdentity &ref) { return ref.host_id; })
+        .def_prop_ro("boot_id", [](const rtc::RuntimeHostIdentity &ref) { return ref.boot_id; })
+        .def("well_formed", &rtc::RuntimeHostIdentity::well_formed)
+        .def("__eq__", [](const rtc::RuntimeHostIdentity &a, const rtc::RuntimeHostIdentity &b) {
+            return a == b;
+        });
+    nb::class_<rtc::RuntimeIncarnationRef>(m, "RuntimeIncarnationRef")
+        .def_prop_ro("host", [](const rtc::RuntimeIncarnationRef &ref) { return ref.host; })
+        .def_ro("incarnation_epoch", &rtc::RuntimeIncarnationRef::incarnation_epoch)
+        .def("well_formed", &rtc::RuntimeIncarnationRef::well_formed)
+        .def("__eq__", [](const rtc::RuntimeIncarnationRef &a,
+                          const rtc::RuntimeIncarnationRef &b) { return a == b; });
+    nb::class_<rtc::RuntimeWorldRef>(m, "RuntimeWorldRef")
+        .def_prop_ro("incarnation", [](const rtc::RuntimeWorldRef &ref) { return ref.incarnation; })
+        .def_ro("world_slot", &rtc::RuntimeWorldRef::world_slot)
+        .def_ro("world_generation", &rtc::RuntimeWorldRef::world_generation)
+        .def("well_formed", &rtc::RuntimeWorldRef::well_formed)
+        .def("__eq__",
+             [](const rtc::RuntimeWorldRef &a, const rtc::RuntimeWorldRef &b) { return a == b; });
+    nb::class_<rtc::RuntimeEntityRef>(m, "RuntimeEntityRef")
+        .def_prop_ro("world", [](const rtc::RuntimeEntityRef &ref) { return ref.world; })
+        .def_ro("entity_id", &rtc::RuntimeEntityRef::entity_id)
+        .def_ro("entity_generation", &rtc::RuntimeEntityRef::entity_generation)
+        .def("well_formed", &rtc::RuntimeEntityRef::well_formed)
+        .def("__eq__",
+             [](const rtc::RuntimeEntityRef &a, const rtc::RuntimeEntityRef &b) { return a == b; });
+
     nb::class_<RuntimeNativeSnapshotFacts>(m, "RuntimeNativeSnapshotFacts")
         .def(nb::init<>())
         .def_rw("step", &RuntimeNativeSnapshotFacts::step)
@@ -38,16 +75,40 @@ void bind_runtime_runtime(nb::module_ &m) {
         .def_ro("diagnostic", &RuntimeNativeSnapshotCheckResult::diagnostic)
         .def("current", &RuntimeNativeSnapshotCheckResult::current);
 
+    nb::enum_<RuntimeNativeBranchForkStatus>(m, "RuntimeNativeBranchForkStatus")
+        .value("Forked", RuntimeNativeBranchForkStatus::Forked)
+        .value("RetiredExpectation", RuntimeNativeBranchForkStatus::RetiredExpectation)
+        .value("WrongOwner", RuntimeNativeBranchForkStatus::WrongOwner)
+        .value("StaleState", RuntimeNativeBranchForkStatus::StaleState)
+        .value("SourceRejected", RuntimeNativeBranchForkStatus::SourceRejected)
+        .value("InvalidRequest", RuntimeNativeBranchForkStatus::InvalidRequest)
+        .value("CloneFailed", RuntimeNativeBranchForkStatus::CloneFailed);
+    // The existing move-only result owns the unpublished child. Transfer it
+    // explicitly at most once; a refused or consumed result has no child.
+    nb::class_<RuntimeNativeBranchForkResult>(m, "RuntimeNativeBranchForkResult")
+        .def_ro("status", &RuntimeNativeBranchForkResult::status)
+        .def_ro("diagnostic", &RuntimeNativeBranchForkResult::diagnostic)
+        .def(
+            "take_branch",
+            [](RuntimeNativeBranchForkResult &result) { return result.branch.release(); },
+            nb::rv_policy::take_ownership);
+
     nb::class_<RuntimeFacadeNativeBranch>(m, "RuntimeFacadeNativeBranch")
         .def("valid", &RuntimeFacadeNativeBranch::valid)
         .def("domain_profile", &RuntimeFacadeNativeBranch::domain_profile)
         .def("pipeline_phase_policy", &RuntimeFacadeNativeBranch::pipeline_phase_policy)
         .def("composition_certification_status",
              &RuntimeFacadeNativeBranch::composition_certification_status)
+        .def("runtime_world_ref", &RuntimeFacadeNativeBranch::runtime_world_ref)
+        .def("runtime_world_ref_is_current",
+             &RuntimeFacadeNativeBranch::runtime_world_ref_is_current, nb::arg("expected"))
         .def("snapshot_facts", &RuntimeFacadeNativeBranch::snapshot_facts)
         .def("snapshot_expectation", &RuntimeFacadeNativeBranch::snapshot_expectation)
         .def("validate_snapshot_expectation",
              &RuntimeFacadeNativeBranch::validate_snapshot_expectation, nb::arg("expected"))
+        .def("fork_native_branch_if_current",
+             &RuntimeFacadeNativeBranch::fork_native_branch_if_current, nb::arg("expected"),
+             nb::arg("intervention_digest"), nb::arg("horizon"))
         .def("step_pilot_actions", &RuntimeFacadeNativeBranch::step_pilot_actions,
              nb::arg("actions"))
         .def("read_observation_packet", &RuntimeFacadeNativeBranch::read_observation_packet,

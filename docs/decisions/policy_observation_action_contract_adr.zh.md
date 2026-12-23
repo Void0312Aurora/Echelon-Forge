@@ -179,6 +179,42 @@ close/关闭失败均不能签发或继续使用旧引用。已接纳 binding �
 host/boot/episode/request/result 的实际 authority，不赋予 P3 detached
 公共身份 shape live validity，也不能宣称所有公共作用域或生命周期迁移已验收。
 
+
+### 选定的普通房间 live observation（W2 至 Policy）
+
+ObservationContract 可以显式选择 `requires_owner_input=True`。既有
+默认 mapping 路径保持不变。选择 live owner view 时，现有
+`admit_policy` 必须同时接收明确的 view owner validator 与实际 input
+projection callback；admission receipt 绑定这个确切 callback、现有
+AgentBinding 及静态兼容性。Detached evidence 仅在该要求为 true 时标记，
+不能恢复 callback 或实际 admission；普通 legacy view 不会意外启用该路径。
+
+唯一具体受支持的消费者为
+`python.simulation.room_temperature_observation`。该 view 只有一个必需的
+`temperature_kelvin` scalar float64 Kelvin 字段，来源为 `world_truth`。
+owner 选择实际公开 room entity ref 与本地 native facade，并提供既有
+AgentBinding，其必须已有 `world_truth` 与零维 record output 的 grant。
+本 adapter 不自行创建/追加 grant，也没有 native 执行动作端点，不把该来源
+重标为 `agent_observation`。字段顺序及静态语义仍由现有 Policy
+admission/projection 校验。
+
+实际消费必须使用原生 owner-issued readout；使用同一个 native issuer
+检验当前 publication，再与独立选定的 source entity identity 比较。裸标量、
+调用者 mapping、detached report、其他 owner/room、过期 publication 及
+重建实体均不能满足 admission。使用原始 Kelvin 数值而非推导后标量，
+并在现有字段 provenance 之外从实际 owner 提供
+`observation_owner_source`（公开 entity identity、binding、graph、parameter、
+identity digest、publication index 与实际 interval）。不是持久 snapshot。
+
+selected live input 在实际 record decision 的 projection 及后续 owner callback
+前后检查 currentness，保留现有 scheduler assignment epoch 边界。不能通过
+override 已接纳 live view 的 binding decide 绕开检查。已经进入的 callback
+不回滚，无并发 lease、通知或额外授权；使用者必须与 native owner 的既有
+操作串行。选择的 adapter/receipt 在查询生命周期内持有 facade；
+readout/public identity 值单独不持有 owner。相同房间的新 publication 需要
+新鲜 readout 才能消费；replacement/reset 后需要重新选择并 admission。
+不增加 reference-native state transfer、model-state codec 或其他 Policy source。
+
 ## 历史 v1 兼容桥（实现已退役；资格验证历史）（#295）
 
 本节及后续 consumer 清单记录 RFC 前的迁移状态，仅作为资格验证历史保留。2026-12-04 已批准的方向和当前源码优先：规范 Policy descriptor 不含 categories/kind；Registry 根据 Policy 身份和 owner 约束解析；AgentRuntime report 只记录 Policy 身份；AgentRole 使用不含实现类型的 `policy_ref.id`。[已获接受的 K5 集成实现](https://github.com/Void0312Aurora/Echelon-Forge/issues/558#issuecomment-7805247566) 删除此前残留的 v1 reader 和 schema/status/adapter alias；K5 审阅未发现 tracked 序列化 v1 文档或调用该 reader 的维护中 runtime caller。原九项 reader 测试已对照当前 registry/descriptor 及旧格式表面缺失进行处置。这记录实现范围获接受，不代替独立的最终 main 或 K6 保留支持／分发验证，也不代表 K7 成本验收；以下历史说明不代表现行支持。

@@ -301,6 +301,61 @@ def test_ordinary_room_live_readout_validity_rejects_independent_and_recreated_o
     assert not first.room_temperature_readout_is_current(new)
 
 
+def test_public_runtime_room_identity_checks_actual_admitted_source() -> None:
+    _, descriptor = _ordinary_room_descriptor()
+    setup = _ordinary_room_setup(descriptor)
+    plan = PLAN_PATH.read_text(encoding="utf-8")
+    first = ef_py.RuntimeFacade(1, plan)
+    second = ef_py.RuntimeFacade(1, plan)
+    outcome, = first.apply_world_setup(setup).typed_platform_spawn_results
+    other_outcome, = second.apply_world_setup(setup).typed_platform_spawn_results
+    assert outcome.materialized and other_outcome.materialized
+    ref = ef_py.WorldEntityRef()
+    ref.entity_id = outcome.entity_id
+    foreign_ref = ef_py.WorldEntityRef()
+    foreign_ref.entity_id = other_outcome.entity_id
+    readout = first.read_room_temperature(ref)
+    other_readout = second.read_room_temperature(foreign_ref)
+    entity = first.runtime_entity_ref(readout)
+    assert entity.well_formed()
+    assert entity.entity_id == outcome.entity_id
+    assert entity.entity_generation > 0
+    assert entity.world == first.runtime_world_ref(0)
+    assert entity.world.incarnation.host == second.runtime_world_ref().incarnation.host
+    assert entity.world.incarnation != second.runtime_world_ref().incarnation
+    assert first.runtime_entity_ref_is_current(entity)
+    assert not second.runtime_entity_ref_is_current(entity)
+    with pytest.raises(ValueError):
+        first.runtime_entity_ref(other_readout)
+    # Value projections are read-only copies, not caller-issued identities.
+    with pytest.raises(AttributeError):
+        entity.entity_generation = 0
+    with pytest.raises(AttributeError):
+        entity.world.world_generation = 0
+    with pytest.raises(TypeError):
+        ef_py.RuntimeEntityRef()
+    first.step_batch()
+    assert first.runtime_entity_ref_is_current(entity)
+    assert not first.room_temperature_readout_is_current(readout)
+    with pytest.raises(ValueError):
+        first.runtime_entity_ref(readout)
+    fresh = first.read_room_temperature(ref)
+    assert first.runtime_entity_ref(fresh) == entity
+
+    # Byte-identical materialized room is a new real world owner after reset.
+    recreated, = first.apply_world_setup(setup).typed_platform_spawn_results
+    assert recreated.materialized
+    ref.entity_id = recreated.entity_id
+    recreated_entity = first.runtime_entity_ref(first.read_room_temperature(ref))
+    assert recreated_entity.world.incarnation == entity.world.incarnation
+    assert recreated_entity.world.world_generation != entity.world.world_generation
+    assert recreated_entity != entity
+    assert not first.runtime_entity_ref_is_current(entity)
+    assert first.runtime_entity_ref_is_current(recreated_entity)
+    first.resize(0)
+    assert not first.runtime_entity_ref_is_current(recreated_entity)
+
+
 def test_python_closed_plan_selection_survives_zero_world_resize() -> None:
     runtime = ef_py.RuntimeFacade(0, PLAN_PATH.read_text(encoding="utf-8"))
     assert not runtime.export_composition_evidence().available

@@ -1,0 +1,342 @@
+"""Selected native World / admitted neutral text-record state transfer.
+
+This is a concrete integration owner, not a generic Policy state codec. The
+record has no decision output. The existing native guarded fork owns World
+state; the resource-bound record owner owns one explicit text value and its
+World attachment. Neither owner confers authorization or a concurrent lease.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+from weakref import ReferenceType, ref
+
+import ef_py
+
+from python.composition.byte_facts import raw_sha256
+from python.composition.declarations import ContentPin
+from python.tasking_contracts.common.decision_runtime import (
+    DecisionRuntimeAgent,
+    DecisionRuntimeMemberRef,
+    DecisionRuntimeMemberReferenceError,
+    DecisionRuntimeRoster,
+)
+from python.tasking_contracts.policy import (
+    PolicyRuntimeBinding,
+    validate_policy_admission,
+)
+from python.tasking_contracts.policy_checkpoint_resource import RAW_FILE_PROFILE
+
+
+# This loadable resource selects the one state schema. Dynamic record contents
+# are NOT part of the resource and are not recreated by loading these bytes.
+NEUTRAL_TEXT_RECORD_ARTIFACT = b"echelon_forge.neutral_text_record.v1\n"
+_NEUTRAL_ARTIFACT_PIN = ContentPin(RAW_FILE_PROFILE, raw_sha256(NEUTRAL_TEXT_RECORD_ARTIFACT))
+
+
+class NeutralRecordTransferError(RuntimeError):
+    """The selected record transfer boundary refused the operation."""
+
+    def __init__(self, code: str, diagnostic: str = "") -> None:
+        self.code = code
+        self.diagnostic = diagnostic
+        super().__init__(f"{code}:{diagnostic}" if diagnostic else code)
+
+
+@dataclass(frozen=True, eq=False)
+class NativeRecordWorldSelection:
+    """Independent caller selection of an actual owned World and its state."""
+
+    owner: ef_py.RuntimeFacade | ef_py.RuntimeFacadeNativeBranch
+    world_index: int | None
+    world_ref: ef_py.RuntimeWorldRef
+    expectation: ef_py.RuntimeNativeSnapshotExpectation
+
+
+@dataclass(frozen=True, eq=False)
+class NeutralTextRecordValue:
+    text: str
+    world_ref: ef_py.RuntimeWorldRef
+    _world_expectation: ef_py.RuntimeNativeSnapshotExpectation
+    # Historical source (detached value only), not current destination scope.
+    copied_from: ef_py.RuntimeWorldRef | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class NeutralRecordExpectation:
+    """Point-in-time expectation of the concrete record owner, never a lease."""
+
+    value: NeutralTextRecordValue | None
+    _owner: ReferenceType[NeutralTextRecordOwner]
+    _revision: object
+
+    def __reduce_ex__(self, protocol: int) -> Any:
+        raise TypeError("neutral_record.expectation_not_transferable")
+
+
+class NeutralTextRecordOwner:
+    """A concrete resource-loadable local text record, with no decisions.
+
+    The admitted Policy binding may reset/close it, but only an independently
+    selected actual record endpoint and current World may write its contents.
+    Reset clears the value, even for an identical reset context. An existing
+    record is not implicitly moved, reloaded, or restored with the resource.
+    """
+
+    def __init__(self, artifact: bytes) -> None:
+        if type(artifact) is not bytes or artifact != NEUTRAL_TEXT_RECORD_ARTIFACT:
+            raise NeutralRecordTransferError("neutral_record.artifact_unsupported")
+        self._closed = False
+        self._current: tuple[object, NeutralTextRecordValue | None] | None = None
+
+    def reset(self, *, context: Any) -> None:
+        if self._closed:
+            raise NeutralRecordTransferError("neutral_record.closed")
+        self._current = (object(), None)
+
+    def decide(self, *, observation: Any, context: Any, dt: float) -> Any:
+        raise NeutralRecordTransferError("neutral_record.decision_unsupported")
+
+    def close(self) -> None:
+        self._closed = True
+        self._current = None
+
+    def capture(self) -> NeutralRecordExpectation:
+        if self._current is None:
+            raise NeutralRecordTransferError("neutral_record.not_live")
+        revision, value = self._current
+        return NeutralRecordExpectation(value, ref(self), revision)
+
+    def is_current(self, expected: NeutralRecordExpectation) -> bool:
+        return (
+            type(expected) is NeutralRecordExpectation
+            and isinstance(expected._owner, ReferenceType)
+            and expected._owner() is self
+            and self._current is not None
+            and self._current[0] is expected._revision
+            and self._current[1] is expected.value
+        )
+
+    def __reduce_ex__(self, protocol: int) -> Any:
+        raise TypeError("neutral_record.owner_not_transferable")
+
+
+@dataclass(frozen=True, eq=False)
+class NeutralRecordEndpoint:
+    """Independently selected, live roster member/resource/record expectation."""
+
+    roster: DecisionRuntimeRoster
+    member: DecisionRuntimeMemberRef
+    descriptor_pin: ContentPin
+    artifact_pin: ContentPin
+    expected: NeutralRecordExpectation
+
+
+@dataclass(frozen=True, eq=False)
+class NeutralRecordTransferResult:
+    branch: ef_py.RuntimeFacadeNativeBranch
+    record: NeutralRecordExpectation
+
+
+def _resolve_endpoint(
+    endpoint: NeutralRecordEndpoint,
+) -> tuple[DecisionRuntimeAgent, PolicyRuntimeBinding, NeutralTextRecordOwner]:
+    if (
+        type(endpoint) is not NeutralRecordEndpoint
+        or type(endpoint.roster) is not DecisionRuntimeRoster
+        or type(endpoint.member) is not DecisionRuntimeMemberRef
+        or type(endpoint.descriptor_pin) is not ContentPin
+        or type(endpoint.artifact_pin) is not ContentPin
+        or endpoint.artifact_pin != _NEUTRAL_ARTIFACT_PIN
+    ):
+        raise NeutralRecordTransferError("neutral_record.endpoint_unsupported")
+    try:
+        agent = endpoint.roster.agent(
+            endpoint.member,
+            expected_checkpoint_descriptor_pin=endpoint.descriptor_pin,
+            expected_checkpoint_artifact_pin=endpoint.artifact_pin,
+        )
+    except DecisionRuntimeMemberReferenceError as exc:
+        raise NeutralRecordTransferError("neutral_record.member_rejected", exc.code) from exc
+    binding = agent.model
+    if (
+        type(agent) is not DecisionRuntimeAgent
+        or type(binding) is not PolicyRuntimeBinding
+        or binding.policy.stateful is not True
+        or type(binding.model) is not NeutralTextRecordOwner
+    ):
+        raise NeutralRecordTransferError("neutral_record.owner_unsupported")
+    record = binding.model
+    if not record.is_current(endpoint.expected):
+        raise NeutralRecordTransferError("neutral_record.record_stale")
+    return agent, binding, record
+
+
+def _check_world(
+    world: NativeRecordWorldSelection,
+    attachment: NeutralTextRecordValue | None = None,
+) -> None:
+    if (
+        type(world) is not NativeRecordWorldSelection
+        or type(world.world_ref) is not ef_py.RuntimeWorldRef
+        or type(world.expectation) is not ef_py.RuntimeNativeSnapshotExpectation
+    ):
+        raise NeutralRecordTransferError("neutral_record.world_selection_invalid")
+    native = world.owner
+    if type(native) is ef_py.RuntimeFacade:
+        if (
+            type(world.world_index) is not int
+            or not 0 <= world.world_index < native.world_count()
+        ):
+            raise NeutralRecordTransferError("neutral_record.world_index_invalid")
+        # The slot is a detached value; the issuer still has to confirm this
+        # exact expected ref. Avoid acquiring a new ref on a failed owner.
+        if world.world_ref.world_slot != world.world_index:
+            raise NeutralRecordTransferError("neutral_record.world_ref_not_current")
+
+        def check(expected):
+            return native.validate_native_snapshot_expectation(world.world_index, expected)
+    elif type(native) is ef_py.RuntimeFacadeNativeBranch and world.world_index is None:
+        check = native.validate_snapshot_expectation
+    else:
+        raise NeutralRecordTransferError("neutral_record.world_owner_unsupported")
+
+    # The public value must identify the selected owner/slot, not just *any*
+    # current World on the same facade. Native state currentness is separate.
+    if not native.runtime_world_ref_is_current(world.world_ref):
+        raise NeutralRecordTransferError("neutral_record.world_ref_not_current")
+    result = check(world.expectation)
+    if not result.current():
+        raise NeutralRecordTransferError("neutral_record.world_state_not_current", result.diagnostic)
+    if attachment is not None:
+        if attachment.world_ref != world.world_ref:
+            raise NeutralRecordTransferError("neutral_record.world_attachment_mismatch")
+        result = check(attachment._world_expectation)
+        if not result.current():
+            raise NeutralRecordTransferError(
+                "neutral_record.world_attachment_stale", result.diagnostic,
+            )
+
+
+def _prepare_record(
+    owner: NeutralTextRecordOwner,
+    value: NeutralTextRecordValue,
+) -> tuple[tuple[object, NeutralTextRecordValue], NeutralRecordExpectation]:
+    revision = object()
+    return (revision, value), NeutralRecordExpectation(value, ref(owner), revision)
+
+
+def record_world_text(
+    endpoint: NeutralRecordEndpoint,
+    world: NativeRecordWorldSelection,
+    text: str,
+) -> NeutralRecordExpectation:
+    """Write one plain text value at an actual current World/record boundary."""
+
+    if type(text) is not str:
+        raise NeutralRecordTransferError("neutral_record.text_invalid")
+    _, _, owner = _resolve_endpoint(endpoint)
+    _check_world(world)
+    state, expected = _prepare_record(
+        owner, NeutralTextRecordValue(text, world.world_ref, world.expectation),
+    )
+    # Recheck the selected actual member immediately before owner publication.
+    _resolve_endpoint(endpoint)
+    owner._current = state
+    return expected
+
+
+def _fork(world: NativeRecordWorldSelection, digest: str, horizon: int) -> Any:
+    native = world.owner
+    if type(native) is ef_py.RuntimeFacade:
+        return native.fork_native_branch_if_current(
+            world.world_index, world.expectation, digest, horizon,
+        )
+    return native.fork_native_branch_if_current(world.expectation, digest, horizon)
+
+
+def transfer_world_record(
+    world: NativeRecordWorldSelection,
+    source: NeutralRecordEndpoint,
+    destination: NeutralRecordEndpoint,
+    *,
+    intervention_digest: str,
+    horizon: int,
+) -> NeutralRecordTransferResult:
+    """Copy an actual current World + attached record to fresh distinct owners.
+
+    The receiver already exists and has an admitted compatible resource; no
+    model loader or scheduler step runs. Keep the native child private until
+    the record is prepared and all currentness checks pass. Under this
+    synchronous, non-reentrant boundary, refusal leaves the destination record
+    empty; there is no general joint transaction, rollback or concurrent lease.
+    """
+
+    if (
+        type(intervention_digest) is not str or type(horizon) is not int
+        or horizon <= 0 or horizon >= 2**64
+    ):
+        raise NeutralRecordTransferError("neutral_record.fork_request_invalid")
+    source_agent, source_binding, source_owner = _resolve_endpoint(source)
+    destination_agent, destination_binding, destination_owner = _resolve_endpoint(destination)
+    if (
+        source_agent is destination_agent or source_binding is destination_binding
+        or source_owner is destination_owner
+    ):
+        raise NeutralRecordTransferError("neutral_record.destination_not_distinct")
+    if (
+        source.descriptor_pin != destination.descriptor_pin
+        or source.artifact_pin != destination.artifact_pin
+        or source_binding.policy != destination_binding.policy
+        or validate_policy_admission(source_binding.policy, source_binding.admission)
+        != validate_policy_admission(destination_binding.policy, destination_binding.admission)
+    ):
+        raise NeutralRecordTransferError("neutral_record.destination_incompatible")
+    source_value = source.expected.value
+    if source_value is None:
+        raise NeutralRecordTransferError("neutral_record.source_empty")
+    if destination.expected.value is not None:
+        raise NeutralRecordTransferError("neutral_record.destination_not_empty")
+    _check_world(world, source_value)
+
+    fork = _fork(world, intervention_digest, horizon)
+    if fork.status != ef_py.RuntimeNativeBranchForkStatus.Forked:
+        raise NeutralRecordTransferError("neutral_record.native_fork_refused", fork.diagnostic)
+    child = fork.take_branch()
+    if child is None or not child.valid():
+        raise NeutralRecordTransferError("neutral_record.native_child_unavailable")
+    child_ref = child.runtime_world_ref()
+    child_expected = child.snapshot_expectation()
+    if child_ref == world.world_ref:
+        raise NeutralRecordTransferError("neutral_record.native_child_not_distinct")
+    child_selection = NativeRecordWorldSelection(child, None, child_ref, child_expected)
+    _check_world(child_selection)
+    # The existing native fork verified the complete supported canonical
+    # payload; the new record receives a *child* attachment, not the parent's
+    # live expectation. Keep only historical parent identity as provenance.
+    state, expected = _prepare_record(
+        destination_owner,
+        NeutralTextRecordValue(source_value.text, child_ref, child_expected, source_value.world_ref),
+    )
+    result = NeutralRecordTransferResult(child, expected)
+    # Do not expose the child or replace an independently updated receiver.
+    _check_world(world, source_value)
+    _resolve_endpoint(source)
+    _resolve_endpoint(destination)
+    destination_owner._current = state
+    return result
+
+
+__all__ = [
+    "NEUTRAL_TEXT_RECORD_ARTIFACT",
+    "NativeRecordWorldSelection",
+    "NeutralRecordEndpoint",
+    "NeutralRecordExpectation",
+    "NeutralRecordTransferError",
+    "NeutralRecordTransferResult",
+    "NeutralTextRecordOwner",
+    "NeutralTextRecordValue",
+    "record_world_text",
+    "transfer_world_record",
+]

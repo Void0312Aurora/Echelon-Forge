@@ -325,6 +325,37 @@ def test_private_contract_does_not_acquire_public_target_dependency(tmp_path: Pa
   assert is_violation(edges[0])
 
 
+def test_actual_native_facade_consumes_only_public_identity_vocabulary(tmp_path: Path) -> None:
+  from tools.architecture.cpp_include_graph import build_edges, is_violation
+
+  files = {
+    "src/runtime/facade/runtime_facade.h": (
+      "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n"
+      "#include <echelon_forge/runtime_contracts/other.h>\n"
+    ),
+    "src/runtime/facade/runtime_facade_types.h":
+      "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n",
+    "src/runtime/facade/other.cpp":
+      "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n",
+    "src/runtime/contracts/private.h":
+      "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n",
+    "src/core/engine/widget.h":
+      "#include <echelon_forge/runtime_contracts/runtime_identity.h>\n",
+    "include/echelon_forge/runtime_contracts/runtime_identity.h": "#pragma once\n",
+    "include/echelon_forge/runtime_contracts/other.h": "#pragma once\n",
+  }
+  for relative, text in files.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+  edges = build_edges(src_root=tmp_path / "src", repo_root=tmp_path)
+  assert len(edges) == 6
+  approved = [edge for edge in edges if not is_violation(edge)]
+  assert len(approved) == 1
+  assert approved[0].from_path == "src/runtime/facade/runtime_facade.h"
+  assert approved[0].to_path == "include/echelon_forge/runtime_contracts/runtime_identity.h"
+
+
 @pytest.mark.parametrize("spelling", ['"echelon_forge/kernel/hash.h"', '<echelon_forge/kernel/hash.h>'])
 @pytest.mark.parametrize("back_edge", ['"core/engine/widget.h"', '"../../../src/core/engine/widget.h"'])
 def test_kernel_edges_are_classified_and_domain_back_edges_are_rejected(

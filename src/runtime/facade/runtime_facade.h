@@ -1,5 +1,7 @@
 #pragma once
 
+#include <echelon_forge/runtime_contracts/runtime_identity.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -57,6 +59,19 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     read_room_temperature(const WorldEntityRef &ref, const std::string &unit = "kelvin") const;
     [[nodiscard]] bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+
+    // One published native owner; values are neither permissions nor snapshots.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
+    runtime_incarnation_ref() const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeWorldRef
+    runtime_world_ref(std::size_t world_index = 0) const;
+    [[nodiscard]] bool runtime_world_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const;
+    // Entity scope is the admitted ordinary room only, not generic entity access.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEntityRef runtime_entity_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] bool runtime_entity_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const;
 
     [[nodiscard]] RuntimeNativeSnapshotFacts
     native_snapshot_facts(std::size_t world_index = 0) const;

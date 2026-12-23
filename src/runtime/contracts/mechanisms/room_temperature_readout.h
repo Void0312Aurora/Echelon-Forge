@@ -22,6 +22,10 @@ namespace runtime::mechanisms::reference_physics {
 class RoomTemperatureReadout {
   public:
     [[nodiscard]] WorldEntityRef ref() const noexcept { return ref_; }
+    // Actual admitted spawn serial (within this owner lifetime), not an artifact digest.
+    [[nodiscard]] std::uint64_t source_entity_serial() const noexcept {
+        return source_entity_serial_;
+    }
     [[nodiscard]] const std::string &binding_id() const noexcept { return binding_id_; }
     [[nodiscard]] const std::string &graph_identity_digest() const noexcept {
         return graph_identity_digest_;
@@ -57,13 +61,14 @@ class RoomTemperatureReadout {
     friend class ::SimulationKernel;
     friend class ::WorldBatchRuntime;
 
-    RoomTemperatureReadout(WorldEntityRef ref, std::string binding_id,
-                           std::string graph_identity_digest,
+    RoomTemperatureReadout(WorldEntityRef ref, std::uint64_t source_entity_serial,
+                           std::string binding_id, std::string graph_identity_digest,
                            std::string parameter_overrides_sha256, std::string identity_digest,
                            std::uint64_t publication_index, double source_kelvin,
                            std::optional<double> source_publication_interval_seconds,
                            std::weak_ptr<const void> owner_epoch)
-        : ref_(ref), binding_id_(std::move(binding_id)),
+        : ref_(ref), source_entity_serial_(source_entity_serial),
+          binding_id_(std::move(binding_id)),
           graph_identity_digest_(std::move(graph_identity_digest)),
           parameter_overrides_sha256_(std::move(parameter_overrides_sha256)),
           identity_digest_(std::move(identity_digest)), publication_index_(publication_index),
@@ -76,7 +81,9 @@ class RoomTemperatureReadout {
                !owner_epoch_.owner_before(other.owner_epoch_) &&
                !other.owner_epoch_.owner_before(owner_epoch_) &&
                ref_.world_index == other.ref_.world_index &&
-               ref_.entity_id == other.ref_.entity_id && binding_id_ == other.binding_id_ &&
+               ref_.entity_id == other.ref_.entity_id &&
+               source_entity_serial_ == other.source_entity_serial_ &&
+               binding_id_ == other.binding_id_ &&
                graph_identity_digest_ == other.graph_identity_digest_ &&
                parameter_overrides_sha256_ == other.parameter_overrides_sha256_ &&
                identity_digest_ == other.identity_digest_ &&
@@ -87,6 +94,7 @@ class RoomTemperatureReadout {
     }
 
     WorldEntityRef ref_;
+    std::uint64_t source_entity_serial_;
     std::string binding_id_;
     std::string graph_identity_digest_;
     std::string parameter_overrides_sha256_;

@@ -71,12 +71,17 @@ class ObservationContract:
     minor: int
     required: tuple[FieldSpec, ...] = ()
     optional: tuple[FieldSpec, ...] = ()
+    # Legacy field mappings remain valid for ordinary views. A selected live
+    # owner may explicitly require its own source projection at consumption.
+    requires_owner_input: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "required", tuple(self.required))
         object.__setattr__(self, "optional", tuple(self.optional))
         if not self.view_ref.strip() or self.major < 0 or self.minor < 0:
             raise ValueError("observation view identity/version is invalid")
+        if type(self.requires_owner_input) is not bool:
+            raise TypeError("requires_owner_input must be boolean")
         names = [field.name for field in self.required + self.optional]
         if len(names) != len(set(names)):
             raise ValueError("observation field names must be unique")
@@ -138,6 +143,20 @@ def load_policy_checkpoint(
 
 
 @dataclass(frozen=True)
+class OwnerObservationProjection:
+    """A trusted selected observation owner's point-in-time input projection.
+
+    Only the owner callback retained by a checked admission may issue this
+    result to the runtime. The numeric fields still pass the existing Policy
+    projection. This is not an authority grant, lease, or transferable state.
+    """
+
+    values: Mapping[str, Any]
+    source_facts: Mapping[str, Any]
+    require_current: Callable[[], None]
+
+
+@dataclass(frozen=True)
 class _AdmissionValidationToken:
     """In-process bug-detection receipt, not a secret or a security capability.
 
@@ -156,6 +175,8 @@ class _AdmissionValidationToken:
     checkpoint: PolicyCheckpoint | None
     observation_view_ref: str | None
     observation_view_schema_version: str | None
+    observation_input_admitter: Callable[[Any], OwnerObservationProjection] | None
+    observation_owner_input_required: bool
 
 
 @dataclass(frozen=True)
@@ -238,10 +259,14 @@ class PolicyAdmission:
     _validation_marker: _AdmissionValidationToken | None = field(
         default=None, repr=False, compare=False
     )
+    _observation_input_admitter: Callable[[Any], OwnerObservationProjection] | None = field(
+        default=None, repr=False, compare=False
+    )
+    observation_owner_input_required: bool = False
 
     def as_dict(self) -> dict[str, object]:
         # Evidence only: serialized admission is never a transferable receipt.
-        return {
+        evidence = {
             "schema_version": self.schema_version,
             "admitted": self.admitted,
             "policy_id": self.policy_id,
@@ -250,6 +275,11 @@ class PolicyAdmission:
             "observation_view_ref": self.observation_view_ref,
             "observation_view_schema_version": self.observation_view_schema_version,
         }
+        # Existing detached evidence remains byte-compatible when the
+        # view uses ordinary field mappings.
+        if self.observation_owner_input_required:
+            evidence["observation_owner_input_required"] = True
+        return evidence
 
 
 def validate_policy_admission(
@@ -281,8 +311,15 @@ def validate_policy_admission(
         checkpoint=admission.checkpoint,
         observation_view_ref=admission.observation_view_ref,
         observation_view_schema_version=admission.observation_view_schema_version,
+        observation_input_admitter=admission._observation_input_admitter,
+        observation_owner_input_required=admission.observation_owner_input_required,
     )
-    if admission.schema_version != SCHEMA_VERSION or marker != expected:
+    if (
+        admission.schema_version != SCHEMA_VERSION
+        or marker != expected
+        or marker.observation_input_admitter is not admission._observation_input_admitter
+        or admission.observation_owner_input_required is not policy.observation.requires_owner_input
+    ):
         raise ValueError("policy.runtime_binding_admission_not_owner_validated")
     if admission.checkpoint != policy.checkpoint:
         raise ValueError("policy.runtime_binding_checkpoint_mismatch")
@@ -385,6 +422,11 @@ class PolicyRuntimeBinding:
             action_authorizer=action_authorizer, action_projector=action_projector,
             expected_binding=expected_binding,
         )
+        if (
+            policy.observation.requires_owner_input
+            and getattr(self.decide, "__func__", None) is not PolicyRuntimeBinding.decide
+        ):
+            raise TypeError("policy.observation_owner_input_override_unsupported")
         frozen_defaults = dict(optional_defaults or {})
         if isinstance(model, (_CheckpointModelSource, _CheckpointResourceModelSource)):
             if policy.checkpoint is None:
@@ -627,19 +669,31 @@ class PolicyRuntimeBinding:
         check_assignment: Callable[[], None] | None = None,
     ) -> Any:
         self._require_open()
-        if not isinstance(observation, Mapping):
-            raise TypeError("policy runtime observation must be a field mapping")
-        projected, sources = project_policy_observation(
+
+        def check_source_context() -> None:
+            if check_assignment is not None:
+                check_assignment()
+            self._require_open()
+
+        projected, sources, owner_input = _prepare_policy_observation(
             self.policy,
             self.admission,
             observation,
             optional_defaults=self.optional_defaults,
+            check_source_context=check_source_context,
         )
-        if check_assignment is not None:
-            check_assignment()
+
+        def check_input_and_assignment() -> None:
+            if owner_input is not None:
+                check_source_context()
+                owner_input.require_current()
+                check_source_context()
+            elif check_assignment is not None:
+                check_assignment()
+
+        check_input_and_assignment()
         owner_observation = self._observation_projector(projected, sources)
-        if check_assignment is not None:
-            check_assignment()
+        check_input_and_assignment()
         model_context = dict(context) if isinstance(context, Mapping) else {}
         model_context.update(
             {
@@ -657,6 +711,8 @@ class PolicyRuntimeBinding:
                     ),
                 }
             )
+        if owner_input is not None:
+            model_context["observation_owner_source"] = owner_input.source_facts
         if self.admission.checkpoint is not None:
             model_context.update(
                 {
@@ -665,18 +721,15 @@ class PolicyRuntimeBinding:
                     "policy_checkpoint_owner": self.admission.checkpoint.owner_ref,
                 }
             )
-        if check_assignment is not None:
-            check_assignment()
+        check_input_and_assignment()
         action = self.model.decide(
             observation=owner_observation,
             context=model_context,
             dt=dt,
         )
-        if check_assignment is not None:
-            check_assignment()
+        check_input_and_assignment()
         action_values = self._action_values(action)
-        if check_assignment is not None:
-            check_assignment()
+        check_input_and_assignment()
         errors = validate_policy_action(
             self.policy,
             action_values,
@@ -685,15 +738,13 @@ class PolicyRuntimeBinding:
         )
         if errors:
             raise ValueError(";".join(errors))
-        if check_assignment is not None:
-            check_assignment()
+        check_input_and_assignment()
         if self._action_authorizer is not None:
             try:
                 owner_errors = self._action_authorizer(action, model_context, dt)
             except Exception as exc:  # pragma: no cover - owner-specific failure
                 raise ValueError("policy.action_owner_validation_failed") from exc
-            if check_assignment is not None:
-                check_assignment()
+            check_input_and_assignment()
             if owner_errors is False:
                 owner_errors = ("policy.action_owner_rejected",)
             elif owner_errors is True or owner_errors is None:
@@ -709,11 +760,9 @@ class PolicyRuntimeBinding:
                     ) from exc
             if owner_errors:
                 raise ValueError(";".join(owner_errors))
-        if check_assignment is not None:
-            check_assignment()
+        check_input_and_assignment()
         output = self._action_projector(action)
-        if check_assignment is not None:
-            check_assignment()
+        check_input_and_assignment()
         return output
 
     def close(self) -> None:
@@ -784,6 +833,7 @@ def admit_policy(
     checkpoint: PolicyCheckpoint | None = None,
     observation_view: Any | None = None,
     observation_view_admitter: Callable[[Any], Any] | None = None,
+    observation_input_admitter: Callable[[Any], OwnerObservationProjection] | None = None,
 ) -> PolicyAdmission:
     """Validate policy/Agent compatibility before any runtime side effect."""
 
@@ -795,6 +845,15 @@ def admit_policy(
         diagnostics.append("policy.checkpoint_missing")
     elif checkpoint != policy.checkpoint:
         diagnostics.append("policy.checkpoint_identity_mismatch")
+    if policy.observation.requires_owner_input:
+        if (
+            observation_view is None
+            or not callable(observation_view_admitter)
+            or not callable(observation_input_admitter)
+        ):
+            diagnostics.append("policy.observation_owner_input_missing")
+    elif observation_input_admitter is not None:
+        diagnostics.append("policy.observation_owner_input_unexpected")
     admitted_view_ref: str | None = None
     admitted_view_schema_version: str | None = None
     effective_observation_version = observation_version
@@ -887,6 +946,8 @@ def admit_policy(
         checkpoint=admitted_checkpoint,
         observation_view_ref=admitted_view_ref,
         observation_view_schema_version=admitted_view_schema_version,
+        _observation_input_admitter=observation_input_admitter,
+        observation_owner_input_required=policy.observation.requires_owner_input,
         _validation_marker=_AdmissionValidationToken(
             policy=policy,
             binding=binding,
@@ -897,6 +958,8 @@ def admit_policy(
             checkpoint=admitted_checkpoint,
             observation_view_ref=admitted_view_ref,
             observation_view_schema_version=admitted_view_schema_version,
+            observation_input_admitter=observation_input_admitter,
+            observation_owner_input_required=policy.observation.requires_owner_input,
         ),
     )
 
@@ -944,16 +1007,54 @@ def select_policy(
 def project_policy_observation(
     policy: PolicyDescriptor,
     admission: PolicyAdmission,
-    values: Mapping[str, Any],
+    values: Any,
     *,
     optional_defaults: Mapping[str, Any],
 ) -> tuple[tuple[Any, ...], tuple[str, ...]]:
-    """Preserve declared field order and explicitly identify default provenance.
+    """Preserve declared field order and explicitly identify default provenance."""
+    projected, sources, _owner = _prepare_policy_observation(
+        policy, admission, values, optional_defaults=optional_defaults
+    )
+    return projected, sources
 
-    This bounded numeric projection follows admission; domain owners still own
-    normalization/tensor encoding. Absent optional values are never invented.
-    """
+
+def _prepare_policy_observation(
+    policy: PolicyDescriptor,
+    admission: PolicyAdmission,
+    observation: Any,
+    *,
+    optional_defaults: Mapping[str, Any],
+    check_source_context: Callable[[], None] | None = None,
+) -> tuple[tuple[Any, ...], tuple[str, ...], OwnerObservationProjection | None]:
+    """Perform selected owner projection and the single numeric field check."""
     validate_policy_admission(policy, admission)
+
+    def check_context() -> None:
+        if check_source_context is not None:
+            check_source_context()
+
+    owner_input = None
+    if policy.observation.requires_owner_input:
+        admit_input = admission._observation_input_admitter
+        if admit_input is None:
+            raise ValueError("policy.observation_owner_input_missing")
+        check_context()
+        owner_input = admit_input(observation)
+        check_context()
+        if (
+            type(owner_input) is not OwnerObservationProjection
+            or not isinstance(owner_input.values, Mapping)
+            or not isinstance(owner_input.source_facts, Mapping)
+            or not callable(owner_input.require_current)
+        ):
+            raise TypeError("policy.observation_owner_input_invalid")
+        owner_input.require_current()
+        check_context()
+        values = owner_input.values
+    else:
+        values = observation
+        if not isinstance(values, Mapping):
+            raise TypeError("policy runtime observation must be a field mapping")
 
     def checked(value: Any, shape: tuple[int, ...], name: str) -> Any:
         if not shape:
@@ -981,7 +1082,11 @@ def project_policy_observation(
         else:
             raise ValueError(f"policy.field_value_missing:{field.name}")
         projected.append(checked(value, field.shape, field.name))
-    return tuple(projected), tuple(provenance)
+    if owner_input is not None:
+        check_context()
+        owner_input.require_current()
+        check_context()
+    return tuple(projected), tuple(provenance), owner_input
 
 
 __all__ = [
@@ -989,6 +1094,7 @@ __all__ = [
     "AgentBinding",
     "FieldSpec",
     "ObservationContract",
+    "OwnerObservationProjection",
     "Policy",
     "PolicyAdmission",
     "PolicyCheckpoint",

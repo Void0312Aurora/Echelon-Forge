@@ -1,0 +1,370 @@
+"""Actual admitted text-record and native World owner state transfer."""
+
+from dataclasses import replace
+import hashlib
+import json
+from pathlib import Path
+import pickle
+
+import pytest
+
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
+import ef_py  # noqa: E402
+
+from python.composition.declarations import ContentPin  # noqa: E402
+from python.simulation.neutral_record_transfer import (  # noqa: E402
+    NEUTRAL_TEXT_RECORD_ARTIFACT,
+    NativeRecordWorldSelection,
+    NeutralRecordEndpoint,
+    NeutralRecordTransferError,
+    NeutralTextRecordOwner,
+    record_world_text,
+    transfer_world_record,
+)
+from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
+    DecisionRuntimeAgent,
+    DecisionRuntimeAgentSpec,
+    DecisionRuntimeRoster,
+)
+from python.tasking_contracts.policy import (  # noqa: E402
+    ActionContract,
+    AgentBinding,
+    ObservationContract,
+    PolicyCheckpoint,
+    PolicyDescriptor,
+    PolicyRuntimeBinding,
+    admit_policy,
+)
+from python.tasking_contracts.policy_checkpoint_resource import (  # noqa: E402
+    RAW_FILE_PROFILE,
+    verify_checkpoint_resource,
+)
+
+ROOT = Path(__file__).resolve().parents[3]
+REFERENCE_PLAN = ROOT / "tests/fixtures/mechanisms/mechanism_reference_execution_plan.v1.json"
+DIGEST = "a" * 64
+
+
+def _pin(raw):
+    return ContentPin(RAW_FILE_PROFILE, hashlib.sha256(raw).hexdigest())
+
+
+def _selection(native, index=0):
+    if isinstance(native, ef_py.RuntimeFacade):
+        return NativeRecordWorldSelection(
+            native, index, native.runtime_world_ref(index), native.native_snapshot_expectation(index),
+        )
+    return NativeRecordWorldSelection(
+        native, None, native.runtime_world_ref(), native.snapshot_expectation(),
+    )
+
+
+def _endpoint(
+    *, owner_ref="ordinary-record-owner", loader=NeutralTextRecordOwner,
+    stateful=True, role_id="record-owner",
+):
+    payload = NEUTRAL_TEXT_RECORD_ARTIFACT
+    artifact_pin = _pin(payload)
+    checkpoint = PolicyCheckpoint(
+        checkpoint_ref="artifact://laboratory/neutral-text-record",
+        artifact_sha256=artifact_pin.digest,
+        policy_id="neutral-record",
+        policy_version="1",
+        observation_view_ref="record-view",
+        observation_major=1,
+        observation_minor=0,
+        action_interface_ref="record-unused-output",
+        action_major=1,
+        action_minor=0,
+        owner_ref=owner_ref,
+    )
+    descriptor = json.dumps(checkpoint.as_dict(), sort_keys=True).encode("utf-8")
+    descriptor_pin = _pin(descriptor)
+    resource = verify_checkpoint_resource(
+        descriptor, payload, expected_descriptor_pin=descriptor_pin,
+        expected_metadata=checkpoint,
+    )
+    policy = PolicyDescriptor(
+        "neutral-record", "1", ObservationContract("record-view", 1, 0),
+        ActionContract("record-unused-output", 1, 0, 1, "record-local"),
+        stateful=stateful, checkpoint=checkpoint,
+    )
+    owner_binding = AgentBinding(
+        role_id, frozenset({"agent_observation"}),
+        frozenset({"record-unused-output"}), frozenset({"record-local"}),
+    )
+    admission = admit_policy(
+        policy, owner_binding, field_catalogue={}, observation_version=(1, 0),
+        action_versions={"record-unused-output": (1, 0)},
+        action_dimensions={"record-unused-output": 1}, checkpoint=checkpoint,
+    )
+    assert admission.admitted
+    model_binding = PolicyRuntimeBinding.from_checkpoint_resource(
+        policy, admission, resource, expected_descriptor_pin=descriptor_pin,
+        expected_binding=owner_binding, owner_loader=loader, bounds=((0, 1),), timing="window",
+    )
+    agent = DecisionRuntimeAgent(
+        DecisionRuntimeAgentSpec(
+            "record", policy.policy_id, "neutral", owner_binding.role_id,
+            authority_scope="record-local",
+        ), model_binding,
+    )
+    roster = DecisionRuntimeRoster([agent])
+    roster.reset(episode_seed=4)
+    model = model_binding.model
+    expected = model.capture() if type(model) is NeutralTextRecordOwner else None
+    return NeutralRecordEndpoint(
+        roster, roster.capture_member("record"), descriptor_pin, artifact_pin, expected,
+    ), model
+
+
+def _facts(expected):
+    facts = expected.facts
+    return (
+        facts.step, facts.state_digest, facts.event_cursor, facts.rng_digest,
+        facts.terminated, facts.episode_seed,
+    )
+
+
+def _source(world, text="ordinary inert text record"):
+    endpoint, owner = _endpoint()
+    return replace(endpoint, expected=record_world_text(endpoint, world, text)), owner
+
+
+def _transfer(world, source, destination, *, digest=DIGEST):
+    return transfer_world_record(
+        world, source, destination, intervention_digest=digest, horizon=1,
+    )
+
+
+def test_existing_guarded_native_fork_returns_move_owned_child_once():
+    parent = ef_py.RuntimeFacade(1)
+    expected = parent.native_snapshot_expectation(0)
+    result = parent.fork_native_branch_if_current(0, expected, DIGEST, 1)
+    assert result.status == ef_py.RuntimeNativeBranchForkStatus.Forked
+    child = result.take_branch()
+    assert child is not None and child.valid()
+    assert result.take_branch() is None
+    foreign = child.fork_native_branch_if_current(expected, DIGEST, 1)
+    assert foreign.status == ef_py.RuntimeNativeBranchForkStatus.WrongOwner
+    assert foreign.take_branch() is None
+    child_expected = child.snapshot_expectation()
+    nested = child.fork_native_branch_if_current(child_expected, DIGEST, 1)
+    assert nested.status == ef_py.RuntimeNativeBranchForkStatus.Forked
+    assert nested.take_branch().valid()
+    assert parent.validate_native_snapshot_expectation(0, expected).current()
+
+
+def test_transfer_copies_actual_record_and_world_with_new_destination_attachment():
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, source_owner = _source(world, "first text record Ω\n")
+    destination, destination_owner = _endpoint()
+    original_record = source.expected.value
+    result = _transfer(world, source, destination)
+
+    # Real distinct native owners, complete existing canonical snapshot facts,
+    # shared text value but independent record identity and lifecycle.
+    assert result.branch is not None and result.branch.valid()
+    child_world = _selection(result.branch)
+    assert world.world_ref != child_world.world_ref
+    assert _facts(world.expectation) == _facts(child_world.expectation)
+    assert not parent.runtime_world_ref_is_current(child_world.world_ref)
+    assert not result.branch.runtime_world_ref_is_current(world.world_ref)
+    assert destination_owner.is_current(result.record)
+    assert not destination_owner.is_current(destination.expected)
+    assert result.record.value is not original_record
+    assert result.record.value.text == original_record.text
+    assert result.record.value.world_ref == child_world.world_ref
+    assert result.record.value.copied_from == world.world_ref
+    assert result.branch.validate_snapshot_expectation(result.record.value._world_expectation).current()
+    assert source_owner.is_current(source.expected)
+    assert source.expected.value is original_record
+    assert original_record.copied_from is None
+    assert parent.validate_native_snapshot_expectation(0, world.expectation).current()
+
+    # Fresh child may itself source an explicitly selected independent owner.
+    second_receiver, second_owner = _endpoint()
+    next_result = _transfer(
+        child_world, replace(destination, expected=result.record), second_receiver,
+    )
+    assert second_owner.is_current(next_result.record)
+    assert next_result.record.value.text == original_record.text
+    assert next_result.record.value.copied_from == child_world.world_ref
+    assert next_result.record.value.world_ref == next_result.branch.runtime_world_ref()
+    assert not next_result.branch.runtime_world_ref_is_current(child_world.world_ref)
+
+    # Rewrite destination data, not source; no held output or policy execution.
+    new_record = record_world_text(
+        replace(destination, expected=result.record), child_world, "new receiver text",
+    )
+    assert destination_owner.is_current(new_record)
+    assert not destination_owner.is_current(result.record)
+    assert source_owner.is_current(source.expected)
+    assert source.expected.value.text == "first text record Ω\n"
+    assert second_owner.is_current(next_result.record)
+    assert next_result.record.value.text == "first text record Ω\n"
+    with pytest.raises(NeutralRecordTransferError, match="decision_unsupported"):
+        destination_owner.decide(observation={}, context={}, dt=0)
+
+
+def test_distinct_current_world_even_same_state_cannot_claim_source_record():
+    parent = ef_py.RuntimeFacade(2)
+    world = _selection(parent, 0)
+    sibling = _selection(parent, 1)
+    source, source_owner = _source(world)
+    destination, receiver = _endpoint()
+    with pytest.raises(NeutralRecordTransferError, match="world_attachment_mismatch"):
+        _transfer(sibling, source, destination)
+    # Separately selected ref to another current slot is still wrong.
+    with pytest.raises(NeutralRecordTransferError, match="world_ref_not_current"):
+        _transfer(replace(world, world_ref=sibling.world_ref), source, destination)
+    foreign = _selection(ef_py.RuntimeFacade(1))
+    assert _facts(world.expectation) == _facts(foreign.expectation)
+    with pytest.raises(NeutralRecordTransferError, match="world_attachment_mismatch"):
+        _transfer(foreign, source, destination)
+    assert receiver.is_current(destination.expected) and destination.expected.value is None
+    assert source_owner.is_current(source.expected)
+
+
+def test_stale_world_or_record_data_rejects_without_receiver_mutation():
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, owner = _source(world)
+    destination, receiver = _endpoint()
+    new_owner_snapshot = record_world_text(source, world, "updated text")
+    with pytest.raises(NeutralRecordTransferError, match="record_stale"):
+        _transfer(world, source, destination)
+    current_source = replace(source, expected=new_owner_snapshot)
+    parent.step_batch()  # empty default-compatible native World
+    with pytest.raises(NeutralRecordTransferError, match="world_state_not_current"):
+        _transfer(world, current_source, destination)
+    current_world = _selection(parent)
+    assert current_world.world_ref == world.world_ref  # owner valid, data attachment stale
+    with pytest.raises(NeutralRecordTransferError, match="world_attachment_stale"):
+        _transfer(current_world, current_source, destination)
+    assert receiver.is_current(destination.expected) and destination.expected.value is None
+    assert owner.is_current(new_owner_snapshot)
+
+
+def test_retired_world_owner_returns_precise_refusal_without_receiver_mutation():
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, source_owner = _source(world)
+    destination, receiver = _endpoint()
+
+    parent.reset_batch()
+    assert not parent.runtime_world_ref_is_current(world.world_ref)
+    with pytest.raises(NeutralRecordTransferError) as exc:
+        _transfer(world, source, destination)
+    assert exc.value.code == "neutral_record.world_ref_not_current"
+    assert source_owner.is_current(source.expected)
+    assert receiver.is_current(destination.expected)
+    parent.resize(0)
+    with pytest.raises(NeutralRecordTransferError) as exc:
+        _transfer(world, source, destination)
+    assert exc.value.code == "neutral_record.world_index_invalid"
+    assert receiver.is_current(destination.expected)
+
+
+@pytest.mark.parametrize(
+    "case, error",
+    [
+        ("same", "destination_not_distinct"),
+        ("nonempty", "destination_not_empty"),
+        ("foreign", "record_stale"),
+        ("receiver_stale", "record_stale"),
+        ("closed", "member_rejected"),
+        ("reset", "member_rejected"),
+        ("incompatible", "destination_incompatible"),
+        ("role", "destination_incompatible"),
+        ("descriptor", "member_resource_descriptor_pin_mismatch"),
+        ("artifact", "endpoint_unsupported"),
+        ("native_request", "native_fork_refused"),
+        ("stateless", "owner_unsupported"),
+        ("opaque", "owner_unsupported"),
+    ],
+)
+def test_refused_destinations_keep_actual_source_and_receiver_state(case, error):
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, source_owner = _source(world)
+    destination, receiver = _endpoint()
+    if case == "same":
+        destination, receiver = source, source_owner
+    elif case == "nonempty":
+        destination = replace(destination, expected=record_world_text(destination, world, "occupied"))
+    elif case == "foreign":
+        destination = replace(destination, expected=_endpoint()[0].expected)
+    elif case == "receiver_stale":
+        record_world_text(destination, world, "new independently written receiver text")
+    elif case == "closed":
+        destination.roster.close()
+    elif case == "reset":
+        destination.roster.reset(episode_seed=4)
+    elif case == "incompatible":
+        destination, receiver = _endpoint(owner_ref="another-record-owner")
+    elif case == "role":
+        destination, receiver = _endpoint(role_id="another-record-role")
+    elif case == "descriptor":
+        destination = replace(destination, descriptor_pin=_pin(b"wrong descriptor"))
+    elif case == "artifact":
+        destination = replace(destination, artifact_pin=_pin(b"unselected record type"))
+    elif case == "stateless":
+        destination, receiver = _endpoint(stateful=False)
+    elif case == "opaque":
+        class OpaqueModel:
+            def __init__(self, data):
+                pass
+
+            def reset(self, *, context):
+                pass
+
+            def close(self):
+                pass
+
+            def decide(self, **kwargs):
+                pytest.fail("unsupported opaque model must not execute")
+        destination, receiver = _endpoint(loader=OpaqueModel)
+    before = receiver.capture() if case not in {"closed", "opaque"} else None
+    with pytest.raises(NeutralRecordTransferError, match=error):
+        _transfer(
+            world, source, destination, digest="invalid" if case == "native_request" else DIGEST,
+        )
+    assert parent.validate_native_snapshot_expectation(0, world.expectation).current()
+    assert source_owner.is_current(source.expected)
+    if before is not None:
+        assert receiver.is_current(before)
+    elif case == "closed":
+        with pytest.raises(NeutralRecordTransferError, match="not_live"):
+            receiver.capture()
+
+
+def test_unadmitted_native_reference_profile_cannot_become_record_transfer_source():
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, owner = _source(world)
+    destination, receiver = _endpoint()
+    reference = ef_py.RuntimeFacade(1, REFERENCE_PLAN.read_text(encoding="utf-8"))
+    with pytest.raises(RuntimeError, match="reference_physics.native_state_transfer_not_admitted"):
+        reference.native_snapshot_expectation(0)
+    # Public World identity is valid but does not admit reference transfer.
+    refused = NativeRecordWorldSelection(
+        reference, 0, reference.runtime_world_ref(0), world.expectation,
+    )
+    with pytest.raises(NeutralRecordTransferError, match="world_state_not_current"):
+        _transfer(refused, source, destination)
+    assert owner.is_current(source.expected)
+    assert receiver.is_current(destination.expected)
+
+
+def test_resource_schema_is_explicit_and_owner_expectations_not_serializable():
+    with pytest.raises(NeutralRecordTransferError, match="artifact_unsupported"):
+        NeutralTextRecordOwner(b"opaque model checkpoint")
+    endpoint, owner = _endpoint()
+    for value in (endpoint.expected, owner):
+        with pytest.raises(TypeError, match="not_transferable"):
+            pickle.dumps(value)
