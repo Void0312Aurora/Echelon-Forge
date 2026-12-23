@@ -511,16 +511,37 @@ class DecisionRuntimeRoster:
         finally:
             self._operation_depth -= 1
 
-    def _transition_source(self, expected: DecisionRuntimeMemberRef) -> DecisionRuntimeAgent:
+    def independent_member(
+        self,
+        expected: DecisionRuntimeMemberRef,
+        *,
+        expected_checkpoint_descriptor_pin: ContentPin | None = None,
+        expected_checkpoint_artifact_pin: ContentPin | None = None,
+    ) -> DecisionRuntimeAgent:
+        """Resolve an idle concrete member with no known shared runtime owner.
+
+        Use the same currentness and optional resource checks as ``agent`` and
+        the existing retirement ownership contract. This synchronous query
+        neither changes the assignment nor grants a lease. A caller operating
+        on the independently selected owner's state must serialize its calls
+        and recheck the selection before publication.
+        """
         self._require_idle_transition()
         if self._operation_depth:
             raise DecisionRuntimeMemberReferenceError("decision_runtime.member_transition_in_progress")
         if not isinstance(expected, DecisionRuntimeMemberRef):
             raise DecisionRuntimeMemberReferenceError("decision_runtime.member_reference_kind")
-        source = self.agent(expected)
+        if expected_checkpoint_descriptor_pin is None and expected_checkpoint_artifact_pin is None:
+            source = self.agent(expected)
+        else:
+            source = self.agent(
+                expected,
+                expected_checkpoint_descriptor_pin=expected_checkpoint_descriptor_pin,
+                expected_checkpoint_artifact_pin=expected_checkpoint_artifact_pin,
+            )
         # Only the concrete maintained scheduler/binding implementations have
-        # the exact retirement semantics below. A custom wrapper may have
-        # different ownership or disposal semantics.
+        # the supported independent owner and retirement semantics. A custom
+        # wrapper may have different ownership or disposal semantics.
         if (
             type(self) is not DecisionRuntimeRoster
             or type(source) is not DecisionRuntimeAgent
@@ -612,7 +633,7 @@ class DecisionRuntimeRoster:
 
     def retire_member(self, expected: DecisionRuntimeMemberRef) -> None:
         """Explicitly retire one current concrete admitted member and free its slot."""
-        source = self._transition_source(expected)
+        source = self.independent_member(expected)
         self._member_transition_active = True
         try:
             self._retire_source(source)
@@ -628,7 +649,7 @@ class DecisionRuntimeRoster:
         or reset epoch. The caller must explicitly reset the new assignment.
         No rollback of an already-entered owner close callback is promised.
         """
-        source = self._transition_source(expected)
+        source = self.independent_member(expected)
         self._validate_replacement(source, replacement)
         self._member_transition_active = True
         try:

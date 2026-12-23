@@ -344,6 +344,13 @@ already non-live owner with a stale reference, general private state migration,
 unsupported custom wrappers, shared/opaque owner state and concurrent or
 reentrant transactions remain outside this supported path.
 
+The roster's `independent_member` selection also exposes this same idle,
+concrete, non-shared-owner preflight to the selected neutral record integration
+owner, including the ordinary independent resource-pin check when required.
+It does not retire or replace the member, make the lookup a lease, or certify
+unknown model sharing; the transfer owner must recheck before publication. The
+ordinary read-side `agent` selection remains unchanged.
+
 
 ### Selected live ordinary-room observation (W2 to Policy)
 

@@ -67,7 +67,7 @@ def _selection(native, index=0):
     )
 
 
-def _endpoint(
+def _loaded_record_agent(
     *, owner_ref="ordinary-record-owner", loader=NeutralTextRecordOwner,
     stateful=True, role_id="record-owner",
 ):
@@ -117,9 +117,19 @@ def _endpoint(
             authority_scope="record-local",
         ), model_binding,
     )
+    return agent, descriptor_pin, artifact_pin
+
+
+def _endpoint(
+    *, owner_ref="ordinary-record-owner", loader=NeutralTextRecordOwner,
+    stateful=True, role_id="record-owner",
+):
+    agent, descriptor_pin, artifact_pin = _loaded_record_agent(
+        owner_ref=owner_ref, loader=loader, stateful=stateful, role_id=role_id,
+    )
     roster = DecisionRuntimeRoster([agent])
     roster.reset(episode_seed=4)
-    model = model_binding.model
+    model = agent.model.model
     expected = model.capture() if type(model) is NeutralTextRecordOwner else None
     return NeutralRecordEndpoint(
         roster, roster.capture_member("record"), descriptor_pin, artifact_pin, expected,
@@ -386,6 +396,111 @@ def _branch_record(*, horizon=3):
         world, source, receiver, intervention_digest=DIGEST, horizon=horizon,
     )
     return result.branch, replace(receiver, expected=result.record), owner
+
+
+@pytest.mark.parametrize("alias_kind", ["roster", "binding", "model"])
+@pytest.mark.parametrize("operation", ["write", "copy_source", "copy_receiver", "capture", "restore"])
+def test_record_operations_refuse_known_third_party_owner_aliases(alias_kind, operation):
+    branch, source, source_owner = _branch_record()
+    world = _selection(branch)
+    destination, destination_owner = _endpoint()
+    checkpoint = capture_world_record_checkpoint(world, source)
+    before = _facts(world.expectation)
+    selected, selected_owner = (
+        (destination, destination_owner)
+        if operation in {"copy_receiver", "restore"}
+        else (source, source_owner)
+    )
+    # The caller can independently select exact bytes and a valid admission,
+    # but a second runtime wrapper around an existing object is not a new
+    # owner. Keep the unrelated wrapper alive without resetting either model.
+    actual = selected.roster.agent(selected.member)
+    if alias_kind == "roster":
+        alias_agent = actual
+    elif alias_kind == "binding":
+        alias_agent = DecisionRuntimeAgent(actual.spec, actual.model)
+    else:
+        alias_agent, _, _ = _loaded_record_agent(loader=lambda _: selected_owner)
+        assert alias_agent.model is not actual.model
+        assert alias_agent.model.model is selected_owner
+    alias = DecisionRuntimeRoster([alias_agent])
+    assert alias.agent("record") is alias_agent
+    assert selected.roster.agent(
+        selected.member, expected_checkpoint_descriptor_pin=selected.descriptor_pin,
+        expected_checkpoint_artifact_pin=selected.artifact_pin,
+    ) is actual
+
+    with pytest.raises(NeutralRecordTransferError) as exc:
+        if operation == "write":
+            record_world_text(source, world, "must not replace shared record")
+        elif operation.startswith("copy"):
+            _transfer(world, source, destination)
+        elif operation == "capture":
+            capture_world_record_checkpoint(world, source)
+        else:
+            restore_world_record_checkpoint(checkpoint, destination)
+    assert exc.value.code == "neutral_record.member_rejected"
+    assert exc.value.diagnostic == "decision_runtime.member_transition_shared_owner"
+    assert source_owner.is_current(source.expected)
+    assert destination_owner.is_current(destination.expected)
+    assert branch.validate_snapshot_expectation(world.expectation).current()
+    assert _facts(world.expectation) == before
+    assert checkpoint.valid()
+    assert alias.agent("record") is alias_agent
+
+
+@pytest.mark.parametrize("operation", ["copy", "restore"])
+def test_separate_live_admissions_cannot_adopt_one_shared_record_model(operation):
+    branch, source, source_owner = _branch_record()
+    world = _selection(branch)
+    checkpoint = capture_world_record_checkpoint(world, source)
+    destination, owner = _endpoint()
+    # A second real loader is allowed to return the existing model under the
+    # ordinary Policy construction contract. Its successful reset retires the
+    # record revision, but the first independent binding's epoch remains live.
+    alias, alias_owner = _endpoint(loader=lambda _: owner)
+    assert alias_owner is owner
+    assert not owner.is_current(destination.expected)
+    destination = replace(destination, expected=owner.capture())
+    assert destination.roster.agent(destination.member) is not alias.roster.agent(alias.member)
+    assert owner.is_current(alias.expected) and owner.is_current(destination.expected)
+
+    with pytest.raises(NeutralRecordTransferError, match="member_transition_shared_owner"):
+        if operation == "copy":
+            _transfer(world, source, destination)
+        else:
+            restore_world_record_checkpoint(checkpoint, destination)
+    assert owner.is_current(destination.expected) and owner.is_current(alias.expected)
+    assert owner.capture().value is None
+    assert source_owner.is_current(source.expected)
+    assert checkpoint.valid()
+    assert branch.validate_snapshot_expectation(world.expectation).current()
+
+
+@pytest.mark.parametrize("dispatch", ["agent", "roster"])
+def test_record_write_refuses_during_actual_member_dispatch(dispatch):
+    branch, source, owner = _branch_record()
+    world = _selection(branch)
+    checkpoint = capture_world_record_checkpoint(world, source)
+
+    class Clock:
+        def __float__(self):
+            with pytest.raises(NeutralRecordTransferError) as exc:
+                record_world_text(source, world, "must not publish during dispatch")
+            assert exc.value.code == "neutral_record.member_rejected"
+            assert exc.value.diagnostic == "decision_runtime.member_transition_in_progress"
+            return 0.0
+
+    # The actual scheduler call enters caller conversion, but the concrete
+    # record model has no decision support. The nested write must refuse first.
+    with pytest.raises(NeutralRecordTransferError, match="decision_unsupported"):
+        if dispatch == "agent":
+            source.roster.agent(source.member).step(observation={}, clock_s=Clock())
+        else:
+            source.roster.step(observations={"record": {}}, clock_s=Clock())
+    assert owner.is_current(source.expected)
+    assert checkpoint.valid()
+    assert branch.validate_snapshot_expectation(world.expectation).current()
 
 
 def test_checkpoint_restores_historical_branch_and_record_after_original_retirement():

@@ -698,6 +698,7 @@ def test_live_record_member_lookup_consumes_both_independent_resource_pins(monke
     monkeypatch.setattr(owner, "load_policy_checkpoint", no_reverification)
     before = events[:]
     assert roster.agent(member, **expected) is agent
+    assert roster.independent_member(member, **expected) is agent
     assert roster.agent(agent.spec.agent_id) is agent
     assert roster.agent(member) is agent
     assert events == before
@@ -707,6 +708,9 @@ def test_live_record_member_lookup_consumes_both_independent_resource_pins(monke
     alias = DecisionRuntimeRoster([agent])
     with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_owner_mismatch"):
         alias.agent(member, **expected)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_transition_shared_owner"):
+        roster.independent_member(member, **expected)
+    assert roster.agent(member, **expected) is agent
     roster.reset(episode_seed=1)
     with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
         roster.agent(member, **expected)
@@ -742,6 +746,8 @@ def test_live_record_lookup_refuses_mismatched_or_incomplete_resource_selection(
     wrong = dict(expected, **{field: mismatch})
     with pytest.raises(DecisionRuntimeMemberReferenceError, match=code):
         roster.agent(member, **wrong)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match=code):
+        roster.independent_member(member, **wrong)
     assert events == before
     assert roster.agent(member, **expected) is agent
 
@@ -754,6 +760,8 @@ def test_live_record_lookup_refuses_unproved_resource_selection(entry):
     assert roster.agent(member) is agent
     with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_resource_unsupported"):
         roster.agent(member, **expected)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_resource_unsupported"):
+        roster.independent_member(member, **expected)
     assert events == before
 
 

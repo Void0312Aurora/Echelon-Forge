@@ -1111,6 +1111,7 @@ def test_roster_replacement_retires_actual_owner_and_requires_fresh_clock_and_re
     old.step(observation={}, clock_s=9)
     assert old.step(observation={}, clock_s=10).report.action_source == DECISION_RUNTIME_ACTION_HELD
     expected = roster.capture_member("record-agent")
+    assert roster.independent_member(expected) is old
 
     def close_callback():
         import copy
@@ -1124,6 +1125,8 @@ def test_roster_replacement_retires_actual_owner_and_requires_fresh_clock_and_re
         assert old._last_action is None
         with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
             roster.agent(expected)
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_transition_in_progress"):
+            roster.independent_member(expected)
         with pytest.raises(KeyError):
             roster.agent("record-agent")
         assert new.status == DECISION_RUNTIME_STATUS_READY
@@ -1201,6 +1204,12 @@ def test_roster_transition_rejects_wrong_or_shared_source_without_disposal(case)
             alias.close()
             old_model.events.clear()
         error = "member_transition_shared_owner"
+    if error == "member_transition_shared_owner":
+        # Ordinary read-side member lookup retains its existing scope even
+        # when known sharing precludes modifying or disposing that owner.
+        assert roster.agent(expected) is old
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match=error):
+        roster.independent_member(expected)
     with pytest.raises(DecisionRuntimeMemberReferenceError, match=error):
         roster.replace_member(expected, target)
     assert "close" not in old_model.events and not old_binding.closed
@@ -1304,6 +1313,9 @@ def test_roster_transition_refuses_during_current_dispatch(dispatch):
     expected = roster.capture_member("record-agent")
 
     def callback():
+        assert roster.agent(expected) is old
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_transition_in_progress"):
+            roster.independent_member(expected)
         with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_transition_in_progress"):
             roster.replace_member(expected, target)
 
