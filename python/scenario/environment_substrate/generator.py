@@ -24,6 +24,7 @@ from .manifest import (
     EnvironmentGeometry,
     EnvironmentManifest,
     EnvironmentObject,
+    EnvironmentProjectionProfile,
     EnvironmentRegionExtent,
 )
 from .validation import validate_environment_manifest
@@ -589,6 +590,8 @@ def _geometry_for_catalog(
 def build_deterministic_generated_environment_manifest(
     request: EnvironmentGeneratorRequest,
     catalogs: Iterable[EnvironmentCatalogDescriptor] = (),
+    *,
+    projection_profiles: Iterable[EnvironmentProjectionProfile] = (),
 ) -> EnvironmentManifest:
     catalog_tuple = tuple(catalogs or default_environment_catalog_descriptors())
     catalog_validation = validate_environment_catalog_descriptors(catalog_tuple)
@@ -679,6 +682,7 @@ def build_deterministic_generated_environment_manifest(
         ),
         catalogs=request.catalog_refs,
         objects=tuple(sorted(objects, key=lambda item: item.object_id)),
+        projection_profiles=tuple(projection_profiles),
         validation_evidence=(
             {
                 "kind": "environment_generator_request",

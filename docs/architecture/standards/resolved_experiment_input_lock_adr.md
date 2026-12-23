@@ -46,13 +46,17 @@ experiment layer never recomputes or replaces those native hashes.
 
 Canonical identity uses logical IDs, versions, normalized JSON and dependency
 closure; key order and import traversal do not change semantics. ScenarioCompiler
-captures each source/import occurrence's digest at the owner read boundary,
+captures each source/import/selected-resource occurrence's digest at the owner read boundary,
 preserving the historical dependency profile: `.json` dependencies use canonical
 semantic digests, while JSON documents with other suffixes use raw-byte digests.
 The root `ScenarioRef` supports only `.json`, so the root projection and its
 dependency entry share one semantic digest. The lock projection uses these facts
 instead of reopening mutable paths. A `compile_data` source label is diagnostic provenance only and
 does not mint a file fact; strict projection rejects an inline or label-only root.
+The ordinary selected World bundle path records manifest and consumed product
+snapshots as `resource` occurrences, preserving these same lock digest profiles.
+The independently selected bundle raw pin remains distinct scenario provenance;
+resource interpretation and native admission stay with their existing owners.
 Missing or stale resources, incomplete compiler facts, unsupported
 schemas and native identity mismatches prevent a full-comparability claim. Hash
 equality alone does not establish calibration,

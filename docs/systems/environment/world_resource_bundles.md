@@ -1,0 +1,137 @@
+# Selected World resource bundles
+
+Language: English | [简体中文](world_resource_bundles.zh.md)
+
+## Owner and supported population
+
+`python.scenario.world_resources` packages reusable authoring products, not live
+World state. It reuses the existing Environment Substrate generator, catalog,
+manifest, projection and derived-product owners; `ScenarioCompiler` and native
+`RuntimeFacade` still own instance setup and admission. This is a bounded
+implementation toward #545/#564, not completion of the World/State/Dynamics
+objectives, a universal World compiler, or a change to #558's frozen migration.
+
+The current population is explicitly selected local-ENU/metre/degree Environment
+manifests or the existing `deterministic_fixture_generator@g0-k.20260606`, exact
+catalogs and projection profiles, source/evidence byte references, plus optional
+ordinary scenario prefabs (`entities` and/or `zones` only). There is no implicit
+catalog discovery, executable resource code, generalized generator dispatch or
+automatic promotion from research. Prefab interpretation stays in the existing
+Scenario compiler. The room-temperature compiled mechanism remains a distinct
+mechanism resource; including its bytes as an unused bundle member would not
+establish a second World domain adopter.
+
+Environment surface zones reach the maintained native setup path. Metadata-only
+buildings and nonauthoritative derived indexes retain their existing limits:
+no new building collision, LOS, cover, raster import or mutable topology is
+admitted. Frozen Eastern rasters keep their independent exact-population owner.
+The bundle does not expand native snapshot/transfer support.
+
+## Build and independently selected reads
+
+Construct `WorldResourceInput(declaration, snapshot)` from an existing
+`Declaration` and immutable `RawFileSnapshot`. Every input needs an exact raw
+SHA-256 pin. `WorldDefinition` has an exact key/version, typed `ExplicitReference`
+slots and explicit units/frame and projection selection. Slots are:
+
+| Slot | Selected kind / purpose |
+| --- | --- |
+| `environment` | `environment.manifest` or `environment.generator_request` |
+| `catalog:<catalog-id>` | `environment.catalog`; every referenced catalog must be present |
+| `profile:<profile-id>` | `environment.projection_profile` |
+| `source:<source-or-evidence-label>` | `world.source_evidence`; exact inventory of declared generation evidence |
+| `prefab:<owner-label>` | `scenario.prefab`; selected bytes retained without re-encoding |
+
+`compile_world_resources(definition, resources, previous=None)` resolves these
+references with the existing Composition declaration/binding operations. Owner
+validation rejects incompatible frame, units, catalogs, profiles, held derived
+capabilities and empty setup projections. It publishes immutable environment
+manifest, zone projection and static derived products, passthrough prefabs, a
+pinned bundle manifest with build record, and a separate per-build reuse receipt.
+The record captures generator/seed/source identities and actual producer-source
+hashes; it is not a whole toolchain/environment lock or proof of physical fidelity.
+Source and license evidence is passive author-supplied content, not rights
+clearance. Publication and redistribution remain the caller/release owner's
+explicit decisions under existing repository licensing rules.
+
+Incremental recipes bind exact inputs, options and producer-source closure.
+Unchanged products retain their immutable objects. A prefab-only edit leaves
+environment products reusable; changing a generated input invalidates downstream
+manifest/projection/index products. Profiles used by generation are manifest
+inputs because the generator validates profile references before publication.
+Clean and incremental bundles have the same selected semantic product manifest;
+the reuse receipt intentionally differs. No cache files or global store exist.
+
+`read_compiled_world_bundle(manifest_snapshot, payload_snapshots,
+expected=selected_declaration)` requires the independently selected exact bundle
+key/kind/owner/pin, checks required payload bytes, roles and dependency facts, and
+retains those bytes. It supports historical published products without current
+source regeneration. This proves selected product identity, not the author's
+claim that a transformation was honestly performed. Native setup still performs
+its own interpretation and admission. Resource absence or incompatibility fails
+explicitly; no substitute version, download, silent regeneration or partial
+bundle is returned.
+
+## Ordinary Scenario and Experiment path
+
+A file-backed scenario may select a published bundle as follows. All locators
+are portable paths below the compiler's repository root; they do not resolve
+against whichever current directory happens to be active.
+
+```json
+{
+  "scenario_name": "region-instance",
+  "world_bundle": {
+    "manifest_file": "examples/world/region.bundle.json",
+    "manifest_pin": {"profile": "raw-file-sha256.v1", "digest": "SELECTED_64_HEX_SHA256"},
+    "key": {"namespace": "owner.world", "local_id": "region", "exact_version": "1"},
+    "payload_files": ["examples/world/environment.json", "examples/world/projection.json", "examples/world/derived.json"]
+  },
+  "environment": {"time_step": 0.05},
+  "entities": []
+}
+```
+
+The paths above are illustrative, not shipped example artifacts. The existing
+`ScenarioCompiler.compile_path` verifies this selection, merges selected prefab
+bytes with the same prefab semantics, and passes the exact projection to the
+existing ingestion owner before compiling native layout DTOs. Conflicting
+entity/zone identities fail rather than acquiring new last-load-wins precedence.
+The consumed directive becomes detached `meta.world_bundle` provenance. Two
+scenarios can reuse one bundle with different instance seeds/initial conditions
+without recompiling the geographic resource or sharing mutable native state.
+Direct in-memory callers can use `compile_world_bundle_scenario` but diagnostic
+`source_path` labels still do not manufacture file provenance.
+
+The compiler records each actual manifest/payload read with role `resource`.
+Existing Experiment dependency projection includes these facts and the root
+scenario, preserving the historical semantic-JSON/raw-other lock profiles. The
+bundle's raw-byte selection is separate and retained in scenario provenance;
+the lock does not silently rename historical digest profiles. The existing
+timestamp cache contract is unchanged: same-mtime path edits can retain an older
+compiled product, whose captured facts still identify that older input. A fresh
+compile checks the selected raw pins again; no filesystem lease is claimed.
+
+Explicitly loading a new bundle creates a new selection. Retained bundles and
+admitted native instances do not hot-reload source edits. Failed new selections
+do not mutate previous products. Source evidence need not remain available to
+read an already published product; rebuilding needs exact selected inputs and
+the supported current producer. No distributed acquisition/cache, ownership
+lease, generic state codec or cross-owner rollback service is introduced.
+
+## Evidence and remaining objectives
+
+`tests/scenario/test_world_resource_bundle.py` covers exact selection, historical
+relocation, corruption/absence/version failures, generator/profile/catalog
+compatibility, clean/incremental parity, unaffected product reuse, ordinary
+Scenario/Experiment facts and two actual native setup/observation/step owners.
+The generator's old direct API remains supported with no profiles by default;
+existing fixtures are unchanged. Its additive `projection_profiles` keyword
+lets explicitly selected catalogs reference validated profiles during generation.
+
+This does not implement all five proposed composition operators, arbitrary
+recursive World definitions, a second admitted native raster/content family,
+semantic retile/multi-parent State identities, generalized Dynamics scheduling,
+or full managed-state transfer. Those original objective/owner decisions remain
+open, not implicitly N/A and not established by this bundle's tests. #636's SDK
+and any new distribution route remain independent work.
