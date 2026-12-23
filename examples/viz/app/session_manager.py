@@ -54,6 +54,11 @@ class SessionManager:
     def list_asset_registries(self) -> list[dict]:
         return list_asset_registries()
 
+    def presentation_asset(self, digest: str):
+        # One registry pointer selects both metadata and its retained snapshots.
+        registry = self.asset_registry
+        return registry.verified_assets.get(digest)
+
     def current(self) -> VizSession | None:
         return self.session
 

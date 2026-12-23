@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Iterable
 
+from examples.viz.app.presentation_assets import LoadedAssetRegistry, asset_url, select_visual_resource
+from python.composition.identity import reject_duplicate_json_pairs
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 DEFAULT_ASSET_REGISTRY_PATH = "examples/viz/assets/registry/default.json"
 DEFAULT_ASSET_REGISTRY_ROOTS = ("examples/viz/assets/registry",)
@@ -27,6 +32,8 @@ def _resolve_registry_path(path: str | None = None) -> str:
         ref = DEFAULT_ASSET_REGISTRY_PATH
     if os.path.isabs(ref):
         return ref
+    if path is None:
+        return str(REPO_ROOT / DEFAULT_ASSET_REGISTRY_PATH)
     direct = os.path.abspath(ref)
     if os.path.isfile(direct):
         return direct
@@ -51,6 +58,8 @@ def list_asset_registries(roots: Iterable[str] | None = None) -> list[dict]:
         for current_root, _dirs, files in os.walk(abs_root):
             for filename in sorted(files):
                 if not filename.endswith(".json"):
+                    continue
+                if filename.endswith(".presentation-resource.json"):
                     continue
                 abs_path = os.path.join(current_root, filename)
                 try:
@@ -144,16 +153,40 @@ def _normalize_entry(raw: dict, *, registry_dir: str) -> dict:
 def load_asset_registry(path: str | None = None) -> dict:
     abs_path = _resolve_registry_path(path)
     with open(abs_path, "r", encoding="utf-8") as handle:
-        data = json.load(handle)
+        data = json.load(handle, object_pairs_hook=reject_duplicate_json_pairs)
     if not isinstance(data, dict):
         raise ValueError(f"Asset registry must be a JSON object: {abs_path}")
 
     registry_dir = os.path.dirname(abs_path)
     entries = [_normalize_entry(raw, registry_dir=registry_dir) for raw in list(data.get("entries", []) or []) if isinstance(raw, dict)]
+    mode = data.get("resource_mode", "developer_preview")
+    if mode not in ("strict", "developer_preview"):
+        raise ValueError("viz.presentation.unsupported_resource_mode")
+    assets = {}
+    if mode == "strict":
+        raw_entries = data.get("entries")
+        if not isinstance(raw_entries, list) or any(not isinstance(raw, dict) for raw in raw_entries):
+            raise ValueError("viz.presentation.invalid_entries")
+        identifiers = [entry["id"] for entry in entries]
+        if any(not value for value in identifiers) or len(set(identifiers)) != len(identifiers):
+            raise ValueError("viz.presentation.duplicate_or_empty_entry_id")
+        for raw, entry in zip(raw_entries, entries):
+            visual = raw.get("visual")
+            if not isinstance(visual, dict) or "asset_path" not in visual:
+                raise ValueError("viz.presentation.invalid_visual")
+            if visual["asset_path"] is None:
+                if "resource" in visual:
+                    raise ValueError("viz.presentation.procedural_resource_conflict")
+                continue
+            selected = select_visual_resource(visual.get("resource"), registry_dir=Path(registry_dir))
+            entry["visual"]["asset_path"] = asset_url(selected)
+            entry["visual"]["resource_key"] = dict(visual["resource"]["key"])
+            assets[selected.resource.declaration.content_pin.digest] = selected
 
-    return {
+    return LoadedAssetRegistry({
         "path": _to_rel_if_possible(abs_path),
         "name": str(data.get("name") or "default").strip(),
         "description": str(data.get("description") or "").strip(),
+        "resource_mode": mode,
         "entries": entries,
-    }
+    }, assets)

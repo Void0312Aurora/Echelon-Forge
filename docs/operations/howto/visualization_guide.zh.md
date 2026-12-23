@@ -119,3 +119,20 @@ legacy 展示路径会把缺失字段 fallback 为 `0`、`OFF`、`CLR`；
 将数值、推导事件或派生/预设 overlay 用作仿真实况证据前，应核对 source
 能力与 provenance。拟议 ADR 要求更清楚的 availability 语义；
 本指南不声称这项迁移已经交付。
+
+## 6. 可复现的展示资源选择
+
+统一 app 的默认 asset registry 显式使用 `resource_mode: strict`。六个已发布 GLB
+具有独立选定的 metadata pin 和 body identity；后端相对所选 registry 解析 locator，
+检查 embedded-only GLB-2 profile，并通过 `/api/viz/presentation/<digest>.glb`
+向既有 `GLTFLoader` 提供保留的不可变字节。加载后改变源文件不会改变当前内容；
+显式重新加载会再次验证。metadata/body 缺失、pin 不匹配或外部 buffer/image/不支持的
+extension 会使加载失败，保留之前的选择，不自动下载或换用另一模型。
+
+现有自定义 locator 开发流程可显式设置 `resource_mode: developer_preview`；
+无 mode 的旧 registry 也保持此兼容行为。预览路径不声明 pinned resource selection，
+勿将其按路径解析的结果用作可复现性证据。null asset path 仍表示既有 procedural visual。
+原始 `/static` 文件保留为 legacy 开发资源，不能据其 URL 推断已通过严格选择。
+identity、renderer、provenance 和 rights 边界见
+[Content 契约](../../../python/content/presentation_resource.md)。两种展示模式都不改变仿真
+state、observation visibility 或 action authority。

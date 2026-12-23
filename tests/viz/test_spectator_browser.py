@@ -633,3 +633,73 @@ def test_source_replacement_clears_cached_samples_history_and_selection_in_brows
             }""")
         finally:
             page.close()
+
+
+def test_real_gltf_loader_imports_exact_registry_http_snapshots(spectator_browser):
+    """Exercise the shipped decoder with the real pinned serving route, offline."""
+    from flask import Flask
+
+    from examples.viz.app.asset_registry import load_asset_registry
+    from examples.viz.app.presentation_assets import register_presentation_route
+
+    registry = load_asset_registry()
+    app = Flask(__name__, static_folder=str(WEB_VIZ / "static"), static_url_path="/static")
+    register_presentation_route(app, registry.verified_assets.get)
+    client = app.test_client()
+    served = []
+    html = """<!doctype html><script type="importmap">{"imports":{
+        "three":"/static/vendor/three/three.module.js",
+        "three/addons/":"/static/vendor/three/addons/"
+    }}</script>"""
+
+    def serve(route):
+        path = route.request.url.split("http://viz.test", 1)[1]
+        if path == "/":
+            route.fulfill(status=200, content_type="text/html", body=html)
+            return
+        response = client.get(path)
+        if path.startswith("/api/viz/presentation/"):
+            assert response.status_code == 200
+            digest = path.rsplit("/", 1)[-1][:-4]
+            assert response.data == registry.verified_assets[digest].data
+            served.append(digest)
+        route.fulfill(
+            status=response.status_code, body=response.data,
+            headers={"Content-Type": response.content_type},
+        )
+
+    with spectator_browser.new_context() as context:
+        context.route("http://viz.test/**", serve)
+        page = context.new_page()
+        try:
+            page.goto("http://viz.test/")
+            reports = page.evaluate("""async entries => {
+                const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+                const { Box3, LoadingManager } = await import('three');
+                const reports = [];
+                for (const entry of entries) {
+                    if (!entry.visual.asset_path) continue;
+                    const manager = new LoadingManager();
+                    const dependencies = [];
+                    manager.setURLModifier(url => { dependencies.push(url); return url; });
+                    const gltf = await new GLTFLoader(manager).loadAsync(entry.visual.asset_path);
+                    let meshes = 0, vertices = 0;
+                    gltf.scene.traverse(node => {
+                        if (node.isMesh) {
+                            meshes++;
+                            vertices += node.geometry.attributes.position.count;
+                        }
+                    });
+                    const bounds = new Box3().setFromObject(gltf.scene);
+                    if (!meshes || !vertices || bounds.isEmpty()) throw new Error(entry.id + ': no imported geometry');
+                    if (dependencies.some(url => url !== entry.visual.asset_path && !url.startsWith('blob:'))) {
+                        throw new Error(entry.id + ': unpinned transitive locator ' + JSON.stringify(dependencies));
+                    }
+                    reports.push({id: entry.id, meshes, vertices});
+                }
+                return reports;
+            }""", registry["entries"])
+            assert len(reports) == len(registry.verified_assets) == 6
+            assert set(served) == set(registry.verified_assets)
+        finally:
+            page.close()

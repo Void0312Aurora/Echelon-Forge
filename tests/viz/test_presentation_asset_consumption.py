@@ -1,0 +1,192 @@
+"""Actual Viz registry and HTTP consumption of a pinned immutable GLB selection."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+import struct
+
+from flask import Flask
+import pytest
+
+from examples.viz.app.asset_registry import list_asset_registries, load_asset_registry
+from examples.viz.app.presentation_assets import asset_url, register_presentation_route
+from python.composition.declarations import DeclarationKey
+from python.content.presentation_resource import create_presentation_resource, encode_presentation_resource
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _glb(**changes):
+    document = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{}]}
+    document.update(changes)
+    payload = json.dumps(document).encode("utf-8")
+    payload += b" " * (-len(payload) % 4)
+    return struct.pack("<4sIIII", b"glTF", 2, 20 + len(payload), len(payload), 0x4E4F534A) + payload
+
+
+def _selection(tmp_path, *, data=None):
+    data = _glb() if data is None else data
+    resource = create_presentation_resource(
+        data, key=DeclarationKey("viz.tests", "selected", "1"), owner_ref="tests.viz",
+        media_type="model/gltf-binary", format_version="2.0", source_ref="test-authored",
+        license="Apache-2.0",
+    )
+    descriptor = encode_presentation_resource(resource)
+    (tmp_path / "asset.glb").write_bytes(data)
+    (tmp_path / "selected.presentation-resource.json").write_bytes(descriptor)
+    document = {
+        "name": "selected", "resource_mode": "strict",
+        "entries": [{"id": "selected", "visual": {
+            "asset_path": "asset.glb",
+            "resource": {
+                "descriptor_path": "selected.presentation-resource.json", "body_path": "asset.glb",
+                "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": hashlib.sha256(descriptor).hexdigest()},
+                "key": {"namespace": "viz.tests", "local_id": "selected", "exact_version": "1"},
+                "owner_ref": "tests.viz",
+            },
+        }}],
+    }
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path, document, data
+
+
+def test_strict_registry_cwd_independent_and_http_serves_retained_bytes(tmp_path, monkeypatch):
+    registry_path, _, data = _selection(tmp_path)
+    other = tmp_path / "other-cwd"
+    other.mkdir()
+    (other / "asset.glb").write_bytes(b"unrelated")
+    first = load_asset_registry(str(registry_path))
+    monkeypatch.chdir(other)
+    second = load_asset_registry(str(registry_path))
+    assert first == second
+    selected = next(iter(first.verified_assets.values()))
+    assert selected.data == data
+    with pytest.raises(TypeError):
+        first.verified_assets["not-an-admitted-pin"] = selected
+    # Both locator contents may change or disappear after this selection. The
+    # actual HTTP owner uses the old immutable selection, not the path again.
+    (tmp_path / "asset.glb").write_bytes(b"replaced")
+    (tmp_path / "selected.presentation-resource.json").unlink()
+    app = Flask(__name__)
+    register_presentation_route(app, first.verified_assets.get)
+    client = app.test_client()
+    response = client.get(asset_url(selected))
+    assert response.status_code == 200 and response.data == data
+    assert response.content_type == "model/gltf-binary"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert client.get(asset_url(selected), headers={"If-None-Match": response.headers["ETag"]}).status_code == 304
+    assert client.get("/api/viz/presentation/" + "0" * 64 + ".glb").status_code == 404
+    assert client.get("/api/viz/presentation/not-a-pin.glb").status_code == 404
+    with pytest.raises(FileNotFoundError):
+        load_asset_registry(str(registry_path))
+
+
+@pytest.mark.parametrize("change", ["body", "descriptor", "coordinated", "wrong-key", "wrong-owner", "wrong-profile"])
+def test_strict_registry_rejects_changed_or_wrong_selection(tmp_path, change):
+    path, document, _ = _selection(tmp_path)
+    selection = document["entries"][0]["visual"]["resource"]
+    if change == "body":
+        (tmp_path / "asset.glb").write_bytes(_glb(generator="changed"))
+    elif change in ("descriptor", "coordinated"):
+        if change == "coordinated":
+            _, changed, _ = _selection(tmp_path, data=_glb(generator="changed"))
+            assert selection["descriptor_pin"] != changed["entries"][0]["visual"]["resource"]["descriptor_pin"]
+        else:
+            descriptor = tmp_path / "selected.presentation-resource.json"
+            descriptor.write_bytes(descriptor.read_bytes() + b" ")
+    elif change == "wrong-key":
+        selection["key"]["exact_version"] = "2"
+    elif change == "wrong-owner":
+        selection["owner_ref"] = "different.owner"
+    else:
+        selection["descriptor_pin"]["profile"] = "different-profile"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_asset_registry(str(path))
+
+
+@pytest.mark.parametrize("changes", [
+    {"buffers": [{"uri": "outside.bin", "byteLength": 12}]},
+    {"images": [{"uri": "data:image/png;base64,AAAA"}]},
+    {"extensionsUsed": ["KHR_draco_mesh_compression"]},
+    {"extensionsRequired": ["unknown.extension"]},
+    {"meshes": [{"primitives": [{"extensions": {"KHR_draco_mesh_compression": {"bufferView": 0}}}]}]},
+])
+def test_strict_registry_rejects_unpinned_transitive_dependency_even_with_valid_pin(tmp_path, changes):
+    path, _, _ = _selection(tmp_path, data=_glb(**changes))
+    with pytest.raises(ValueError, match="unsupported"):
+        load_asset_registry(str(path))
+
+
+@pytest.mark.parametrize("change", ["escape", "missing", "duplicate", "malformed", "absent-selection"])
+def test_strict_registry_refuses_incomplete_or_ambiguous_input(tmp_path, change):
+    path, document, _ = _selection(tmp_path)
+    visual = document["entries"][0]["visual"]
+    if change == "escape":
+        visual["resource"]["body_path"] = "../outside.glb"
+    elif change == "missing":
+        (tmp_path / "asset.glb").unlink()
+    elif change == "duplicate":
+        document["entries"].append(copy.deepcopy(document["entries"][0]))
+    elif change == "malformed":
+        document["entries"].append(None)
+    else:
+        del visual["resource"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises((ValueError, FileNotFoundError)):
+        load_asset_registry(str(path))
+
+
+def test_preview_mode_retains_legacy_locator_behavior_without_resource_claim(tmp_path):
+    path, document, _ = _selection(tmp_path)
+    document["resource_mode"] = "developer_preview"
+    del document["entries"][0]["visual"]["resource"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    result = load_asset_registry(str(path))
+    assert result["resource_mode"] == "developer_preview"
+    assert not result.verified_assets
+    assert not result["entries"][0]["visual"]["asset_path"].startswith("/api/viz/presentation/")
+
+
+def test_default_registry_selects_real_shipped_bodies_and_does_not_list_descriptors():
+    loaded = load_asset_registry()
+    assert loaded["resource_mode"] == "strict"
+    assert len(loaded.verified_assets) == 6
+    assert all(selected.data[:4] == b"glTF" for selected in loaded.verified_assets.values())
+    assert all(
+        not row["path"].endswith(".presentation-resource.json")
+        for row in list_asset_registries([str(ROOT / "examples/viz/assets/registry")])
+    )
+
+
+def test_registry_rejects_duplicate_selection_fields(tmp_path):
+    path, _, _ = _selection(tmp_path)
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        '"resource_mode": "strict"', '"resource_mode": "strict", "resource_mode": "developer_preview"',
+    ), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_asset_registry(str(path))
+
+
+def test_real_server_and_manager_handoff_delivers_same_body_without_native_session(tmp_path):
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    from examples.viz.app.server import build_arg_parser, create_app
+
+    app, _, manager = create_app(build_arg_parser().parse_args([]))
+    path, _, data = _selection(tmp_path)
+    manager.load_asset_registry_only(str(path))
+    selected = next(iter(manager.asset_registry.verified_assets.values()))
+    (tmp_path / "asset.glb").write_bytes(b"changed after admission")
+    assert app.test_client().get(asset_url(selected)).data == data
+    with pytest.raises(ValueError):
+        manager.load_asset_registry_only(str(path))
+    assert app.test_client().get(asset_url(selected)).data == data
+    manager.clear_profile_selection()
+    assert app.test_client().get(asset_url(selected)).status_code == 404
+    assert manager.session is None
