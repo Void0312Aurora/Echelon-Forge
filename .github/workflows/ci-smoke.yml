@@ -30,6 +30,10 @@ on:
         description: Explicit Linux checkout compiler-cache experiment (linux-release scope only).
         type: boolean
         default: false
+      wheel_compiler_cache:
+        description: Independently test the Linux canonical-source wheel compiler cache (linux-release scope only).
+        type: boolean
+        default: false
 
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review selects a fresh exact candidate.
@@ -60,7 +64,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Verify the scheduling and result contracts
-        run: python -B -m unittest tests.runners.test_ci_impact
+        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache
       - name: Select the smoke scope
         id: select
         env:
@@ -782,49 +786,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build
 
-      - name: Prove the explicit Linux compiler-cache experiment
-        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).candidate.compiler_cache == true
+      - name: Prepare Linux checkout compiler cache
+        if: >-
+          (github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).candidate.compiler_cache == true) ||
+          (github.event_name != 'workflow_dispatch' && vars.EF_LINUX_CHECKOUT_COMPILER_CACHE == 'true')
         id: compiler-cache
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
-          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y ccache
-          mkdir -p verification-results "$CCACHE_DIR"
-          # Do not restore configuration files, build trees, dependencies, or
-          # qualification evidence; only the content-addressed compiler cache.
-          printf '%s\n' 'compiler_check = content' 'direct_mode = false' 'sloppiness =' 'max_size = 1G' > "$CCACHE_CONFIGPATH"
-          python -B -m unittest tests.runners.test_ci_compiler_cache
-          python -B -m tools.runners.ci_compiler_cache > verification-results/compiler-cache-probe.json
-          cat verification-results/compiler-cache-probe.json
-          # Separate cache namespaces by exact toolchain/image and configuration.
-          fingerprint=$({
-            printf '%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
-            sha256sum "$CCACHE_CONFIGPATH" "$(readlink -f "$(command -v cc)")" "$(readlink -f "$(command -v c++)")"
-            ccache --version
-            cmake --version
-            ninja --version
-          } | sha256sum | cut -d ' ' -f 1)
-          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Linux checkout compiler cache
-        if: steps.compiler-cache.outputs.enabled == 'true'
-        id: compiler-cache-restore
-        uses: actions/cache/restore@v4
+        uses: ./.github/actions/linux-compiler-cache
         with:
-          path: ${{ runner.temp }}/ef-linux-checkout-ccache
-          key: ef-linux-checkout-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/constraints-smoke.txt') }}-${{ github.sha }}
-          restore-keys: |
-            ef-linux-checkout-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/constraints-smoke.txt') }}-
-
-      - name: Reset Linux checkout compiler-cache counters
-        if: steps.compiler-cache.outputs.enabled == 'true'
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
-          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
-        run: ccache --zero-stats
+          profile: checkout
+          evidence-prefix: verification-results/compiler-cache
 
       - name: Create virtual environment
         run: |
@@ -869,10 +839,10 @@ jobs:
 
       - name: Configure CMake
         env:
-          EF_CI_COMPILER_CACHE: ${{ steps.compiler-cache.outputs.enabled }}
+          EF_CI_COMPILER_CACHE: ${{ steps.compiler-cache.outputs.launcher }}
           EF_CI_CAPTURE_BUILD_GRAPH: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'linux-release' }}
-          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
-          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
+          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
+          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
         run: |
           set -euo pipefail
           launcher=()
@@ -880,8 +850,8 @@ jobs:
             mkdir -p build-workshop/.cmake/api/v1/query
             touch build-workshop/.cmake/api/v1/query/codemodel-v2
           fi
-          if [[ "$EF_CI_COMPILER_CACHE" == "true" ]]; then
-            ccache_bin="$(command -v ccache)"
+          if [[ -n "$EF_CI_COMPILER_CACHE" ]]; then
+            ccache_bin="$EF_CI_COMPILER_CACHE"
             launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$ccache_bin" "-DCMAKE_CXX_COMPILER_LAUNCHER=$ccache_bin")
           fi
           cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -890,29 +860,23 @@ jobs:
 
       - name: Build ef_core, ef_py, and C++ tests
         env:
-          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
-          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
+          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
+          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
         run: |
+          set -euo pipefail
+          if [[ -n "$CCACHE_DIR" ]]; then ccache --zero-stats; fi
           cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test ef_environment_fixture_data_probe -j2
 
       - name: Record actual Linux checkout compiler-cache use
-        if: steps.compiler-cache.outputs.enabled == 'true'
+        if: steps.compiler-cache.outputs.launcher != ''
         env:
-          CCACHE_DIR: ${{ runner.temp }}/ef-linux-checkout-ccache
-          CCACHE_CONFIGPATH: ${{ runner.temp }}/ef-linux-checkout-ccache.conf
+          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
+          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
         run: |
           set -euo pipefail
           ccache --print-stats > verification-results/compiler-cache-stats.tsv
           ccache --show-stats
-          python -B - <<'PYCI'
-          from pathlib import Path
-          from tools.runners.ci_compiler_cache import cache_stats
-          stats = cache_stats(Path("verification-results/compiler-cache-stats.tsv").read_text())
-          if stats["cache_miss"] + stats["preprocessed_cache_hit"] == 0:
-              raise SystemExit("No cacheable native compiler invocations observed")
-          if stats["direct_cache_hit"] != 0:
-              raise SystemExit("Unexpected direct-mode cache hit")
-          PYCI
+          python -B -m tools.runners.ci_compiler_cache verify --profile checkout --build build-workshop --source "$GITHUB_WORKSPACE" > verification-results/compiler-cache-build.json
 
       - name: Run C++ smoke tests
         run: |
@@ -965,8 +929,22 @@ jobs:
           source tools/maintenance/cmo_env.sh
           cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
 
+      - name: Prepare independent Linux wheel compiler cache
+        if: >-
+          (github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).candidate.wheel_compiler_cache == true) ||
+          (github.event_name != 'workflow_dispatch' && vars.EF_LINUX_WHEEL_COMPILER_CACHE == 'true')
+        id: wheel-compiler-cache
+        uses: ./.github/actions/linux-compiler-cache
+        with:
+          profile: wheel
+          evidence-prefix: verification-results/wheel-compiler-cache
+
       - name: Build and validate isolated wheel
         shell: bash
+        env:
+          EF_CI_WHEEL_COMPILER_CACHE: ${{ steps.wheel-compiler-cache.outputs.launcher }}
+          CCACHE_DIR: ${{ steps.wheel-compiler-cache.outputs.cache-dir }}
+          CCACHE_CONFIGPATH: ${{ steps.wheel-compiler-cache.outputs.config-path }}
         run: |
           set -euo pipefail
           wheelhouse="${RUNNER_TEMP}/cmo-wheelhouse"
@@ -975,9 +953,23 @@ jobs:
           rm -rf "${wheelhouse}" "${wheel_build}" "${wheel_venv}"
           mkdir -p "${wheelhouse}"
 
+          if [[ -n "$EF_CI_WHEEL_COMPILER_CACHE" ]]; then
+            # Per-source counters distinguish PEP 517 configure probes from
+            # actual product compile calls; this log is not retained/cached.
+            export CCACHE_STATSLOG="$RUNNER_TEMP/ef-wheel-compiler-stats.log"
+            rm -f "$CCACHE_STATSLOG"
+            # scikit-build-core defaults may come from Python's sysconfig CC/CXX.
+            # Pin the experiment to the exact GCC driver pair fingerprinted above.
+            export CMAKE_ARGS="${CMAKE_ARGS:+$CMAKE_ARGS }-DCMAKE_C_COMPILER=$(command -v cc) -DCMAKE_CXX_COMPILER=$(command -v c++) -DCMAKE_C_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE -DCMAKE_CXX_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE"
+          fi
           CMAKE_BUILD_PARALLEL_LEVEL=2 \
             SKBUILD_BUILD_DIR="${wheel_build}" \
             ./.venv/bin/python -m pip wheel "${CMO_SDIST_ROOT}" --no-deps --wheel-dir "${wheelhouse}"
+          if [[ -n "$EF_CI_WHEEL_COMPILER_CACHE" ]]; then
+            ccache --print-stats > verification-results/wheel-compiler-cache-stats.tsv
+            ccache --show-stats
+            python -B -m tools.runners.ci_compiler_cache verify --profile wheel --build "$wheel_build" --source "$CMO_SDIST_ROOT" > verification-results/wheel-compiler-cache-build.json
+          fi
           wheel_path="$(find "${wheelhouse}" -maxdepth 1 -type f -name 'cmo-*.whl' -print -quit)"
           test -n "${wheel_path}"
           ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD --source-archive "${CMO_SDIST_PATH}" > verification-results/wheel-archive-integrity.json
@@ -1116,12 +1108,23 @@ jobs:
           PY
           )
 
-      - name: Save successful explicit Linux checkout compiler cache
-        if: success() && steps.compiler-cache.outputs.enabled == 'true' && steps.compiler-cache-restore.outputs.cache-hit != 'true'
+      # PR saves are scoped by actions/cache to refs/pull/<n>/merge; only
+      # trusted main/default-branch runs can populate that branch's cache.
+      - name: Save successful Linux checkout compiler cache
+        if: success() && steps.compiler-cache.outputs.primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
         with:
-          path: ${{ runner.temp }}/ef-linux-checkout-ccache
-          key: ${{ steps.compiler-cache-restore.outputs.cache-primary-key }}
+          path: ${{ steps.compiler-cache.outputs.cache-dir }}
+          key: ${{ steps.compiler-cache.outputs.primary-key }}
+
+      - name: Save successful Linux wheel compiler cache
+        if: success() && steps.wheel-compiler-cache.outputs.primary-key != '' && steps.wheel-compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
+        with:
+          path: ${{ steps.wheel-compiler-cache.outputs.cache-dir }}
+          key: ${{ steps.wheel-compiler-cache.outputs.primary-key }}
 
       - name: Upload verification results
         if: always()
