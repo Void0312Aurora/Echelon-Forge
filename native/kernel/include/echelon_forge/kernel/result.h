@@ -16,6 +16,8 @@ struct Diagnostic {
     bool operator==(const Diagnostic &) const = default;
 };
 
+static_assert(std::is_nothrow_move_constructible_v<Diagnostic>);
+
 // One explicit alternative; no default-constructed "neither value nor error".
 // Extracted from the existing move-capable Runtime composition result contract.
 template <typename T> class Result {
