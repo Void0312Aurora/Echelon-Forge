@@ -64,7 +64,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Verify the scheduling and result contracts
-        run: python -B -m unittest tests.runners.test_ci_impact
+        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache
       - name: Select the smoke scope
         id: select
         env:
