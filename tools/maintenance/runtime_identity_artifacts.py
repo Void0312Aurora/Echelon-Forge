@@ -1,4 +1,4 @@
-"""Publish and check the proposed passive identity artifact pair locally.
+"""Publish and check the maintained detached v1 identity artifact pair locally.
 
 This operator explicitly selects source bytes, kind and expected raw hashes.
 It does not discover runtime objects, import execution state, or grant validity.

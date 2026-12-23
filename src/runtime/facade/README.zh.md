@@ -69,10 +69,53 @@ serial。W2 readout 内部同时保存此实际 serial，区别重复使用的�
 当前，消费者仍须验证 W2 readout。不据此授权通用实体查找、私有 provider、状态
 迁移、模型执行或写操作。
 
-遵循既有 caller-serialized owner boundary，不形成 concurrent lease 或联合事务。
-v1 value 不作为 raw memory wire/storage 格式；唯一分离产物投影仍是被动 maintainer
-adapter。public live episode/request/result owner 尚未选定，形状不能证明实际有效性、
-发布或 release ABI。
+**P4 有效性范围。** 本次准入仅涵盖上述实际 owner 的进程内、caller-serialized
+发放与当前性查询；返回值而不是通过公开 ref 访问通用存储。facade 检查实际
+存活 backend、完整 world generation 和真实已准入 source/退休状态；kernel 的
+world generation 和 room publication 查询在内部取得既有 composition operation lock。
+消费者在操作边界通过实际 owner 核验适用发布，包括既有选定 Agency 消费者的同步
+source 核验。identity 当前性检查不等于 snapshot freshness 检查。裸 ref、分离产物
+或成功比较均不保持 authority 或存储存活、不解引用 world，也不授权后续操作。
+
+这是 P4 的有界 operation-scoped validity 契约，不是 public active lease、并发读取
+保证或联合事务。原生 raw world access 仍遵守已有 `WorldLease` / `ConstWorldLease`
+纪律；若需要 retained/concurrent reference access runtime truth，实际 owner
+须在准入前核验适用的 active lease。本次不准入该类 public DTO access（即使有
+分离证明）；在当前 owner 操作中返回值无需调用方持有 world lease，不得据此在
+缺少 lease 时授权 raw access。v1 value 不作为 raw memory wire/storage 格式；
+唯一分离产物投影仍是被动 maintainer adapter。
+
+在既有单 world facade 的 step 边界支持一个实际已准入普通房间的 Episode。
+`runtime_episode_ref(readout)` 核验并选定真实当前房间，发行既有公开 episode 值，
+不推进 world。episode ID/generation 源自实际 reset/world 生命周期，而非 seed、
+摘要或调用方构造。重复选定同一房间保持 identity；同一 world epoch 内更换房间、
+跨越未支持的 batch 大小后缩回均拒绝重新选定。reset/recreation 后可重新选定。
+这不是另一套 controller 或通用 experiment/session adapter。
+
+选定后，仅既有 `step_batch()` 执行边界推进操作。在 advance 之前退休上一
+completion；若选定 source 符合资格，则保留不重用的正数 episode-local **内部
+attempt sequence**。此序号不是 publication index；预留序号并不发行公开
+request，也不必然实现 completion。只有实际 Native advance 成功且同一房间实际
+发布下一份当前 readout 后，才一并准入 public request 与其唯一权威 terminal-result
+identity；核验完整 owner、spawn serial、发布序号递增 1 及 W2 当前性。request
+sequence 来自该内部 attempt，而非由结果发布反推。
+
+`runtime_request_ref(readout)` 和 `runtime_result_ref(readout)` 仅针对精确匹配的
+最新完成发布；初始、未选定、过期、跨 owner 或未完成发布均拒绝。
+`runtime_episode_ref_is_current`、`runtime_request_ref_is_current` 和
+`runtime_result_ref_is_current` 依真实选定 owner 及当前发布验证；failed-closed owner
+均拒绝。原 Native exception 仍为失败的权威结果。失败或其它未符合资格的内部
+attempt 不产生已准入 public request/result；获取 provenance 失败也不得将已成功的
+既有 step 转为失败。Python 只读值包含全部嵌套 identity。既有未选定 step/readout
+行为不变。
+
+每个已公开准入 request 仅有一个权威 terminal-result identity 的原义务保持不变。
+本次实际选定 owner 仅支持已完成成功的公开 receipt，不准入 pending request 或通用
+失败 terminal-result owner。若其他 owner 在完成前准入 request，则仍须基于原
+义务解决失败 terminal ownership 及当前性/退休问题，不得沿用此次成功 completion
+资格作为证明。任意 Episode、host-control command、失败/异步/流式/历史结果、通用
+执行准入或 reference-world transfer 仍不受支持。公开 shape 不证明当前性、权限、
+发布、迁移或 release ABI。
 
 ## Native snapshot owner 的当前性及恢复闭合
 

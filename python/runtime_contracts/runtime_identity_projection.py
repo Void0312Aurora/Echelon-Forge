@@ -1,6 +1,6 @@
 """Canonical, passive value projection for the public v1 identity family.
 
-This reviewable implementation projects ordinary structured values, never
+This maintained detached v1 contract projects ordinary structured values, never
 native object memory. A decoded value or matching digest conveys no runtime
 admission, reference freshness, lease, permission, or supported ABI.
 """

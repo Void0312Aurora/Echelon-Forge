@@ -1,4 +1,4 @@
-# Selected Native World / neutral text-record transfer
+# Selected Native World / neutral text-record transfer and history
 
 This is the concrete, additive owner-scope decision for the #545 W5, #549
 A3/A4 and #564 resource-identity path. It does **not** admit transfer of an
@@ -85,6 +85,60 @@ authoritative; the reference-physics World profile, including the W2 room
 reference profile, is still not admitted for native state transfer. The W2
 observation handoff has an independent owner and is not inferred from the fact
 that a neutral text record can be attached to a default World.
+
+## Local checkpoint and explicit restoration
+
+Direct guarded transfer is not a historical checkpoint: it requires the
+original selected World, record and member to remain current throughout. A
+historical checkpoint instead owns a private, already-restored native branch
+and an independently captured inert record value.
+
+- `capture_world_record_checkpoint(world, source)` selects an already-owned
+  *native branch*, its current publication/state, and the actual current
+  resource-admitted source record. The native `checkpoint()` operation owns
+  cloning the canonical supported World bodies and continuation metadata. It
+  preserves the branch's remaining horizon and intervention metadata; it
+  does not choose a new fork request. The captured native branch remains
+  private. Source currentness and actual record membership are rechecked
+  before returning the local opaque `NeutralRecordCheckpoint`. A facade
+  selection is not a branch checkpoint source; the existing guarded transfer
+  from a facade remains supported, after which the resulting branch and
+  record can be captured. No new Native format or codec is introduced.
+- The checkpoint holds the actual private branch selection and its native
+  expectation, the exact text at capture, historical source World identity,
+  and detached descriptor/artifact pins, Policy descriptor and owner grant
+  for compatibility. It does **not** retain the original live source branch,
+  roster/member authority, model, or admission receipt. Source evolution,
+  reset, retirement, or destruction after capture does not revoke the
+  independently owned historical state. `valid()` checks the private actual
+  native selection; `close()` retires that owner and releases the private
+  branch, idempotently. No public construction from detached facts,
+  copy/deepcopy, or serialization of this local owner is supported.
+- `restore_world_record_checkpoint(checkpoint, destination)` checks the
+  actual local checkpoint owner and its current private World state, then
+  resolves the receiver's *independently admitted* and fresh empty actual
+  record endpoint. Exact descriptor/artifact pins, Policy descriptor and
+  existing grant must match those captured. The private branch's maintained
+  `checkpoint()` makes a new, distinct restored child with current World
+  identity and state expectation. Attach the historical text to that actual
+  child, keeping the old source ref only as provenance. Recheck both actual
+  owners before a single data-only destination assignment. No child is
+  published until successful commit. Multiple restores to independently
+  selected empty receivers remain independent of one another and of the
+  checkpoint. Closing the checkpoint does not retire prior restored owners.
+- A still-current, nonempty original record is refused. Explicitly resetting
+  that record owner and resolving its new member/revision enables intentional
+  restoration of the saved text; the retired member/record epoch is never
+  resurrected. Independently admitted distinct destination owners may also
+  restore. Incompatible, stale, nonempty, retired or detached selections
+  fail without publishing a child or replacing the receiver. A fresh member
+  reference or the `stateful` flag alone is not restoration proof.
+
+Both capture/restore and direct transfer are synchronous, non-reentrant calls
+under the maintained owner API's serialized call discipline. No arbitrary
+model state codec, stored artifact serializer, scheduler-clock/held-output
+continuation, generic joint transaction, cross-process transport, or owner
+grant expansion follows from this actual historical restoration capability.
 
 The original wider W5/A3/A4/G4 obligations for other owner states, model/private
 state compatibility, other resources, owner scopes, and joint State transfer

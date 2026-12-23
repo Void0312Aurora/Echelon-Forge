@@ -103,6 +103,15 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("runtime_entity_ref", &RuntimeFacade::runtime_entity_ref, nb::arg("readout"))
         .def("runtime_entity_ref_is_current", &RuntimeFacade::runtime_entity_ref_is_current,
              nb::arg("expected"))
+        .def("runtime_episode_ref", &RuntimeFacade::runtime_episode_ref, nb::arg("readout"))
+        .def("runtime_episode_ref_is_current", &RuntimeFacade::runtime_episode_ref_is_current,
+             nb::arg("expected"))
+        .def("runtime_request_ref", &RuntimeFacade::runtime_request_ref, nb::arg("readout"))
+        .def("runtime_request_ref_is_current", &RuntimeFacade::runtime_request_ref_is_current,
+             nb::arg("expected"))
+        .def("runtime_result_ref", &RuntimeFacade::runtime_result_ref, nb::arg("readout"))
+        .def("runtime_result_ref_is_current", &RuntimeFacade::runtime_result_ref_is_current,
+             nb::arg("expected"))
         .def("native_snapshot_facts", &RuntimeFacade::native_snapshot_facts,
              nb::arg("world_index") = 0)
         .def("native_snapshot_expectation", &RuntimeFacade::native_snapshot_expectation,

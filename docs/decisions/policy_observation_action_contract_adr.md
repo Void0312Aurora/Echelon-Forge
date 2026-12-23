@@ -291,9 +291,58 @@ new authority/assignment registry. The same agent installed in another
 roster does not make a reference from the first roster valid there.
 
 This is one actual supported Agency-owner validity contract. It does not
-select a native host/boot/episode/request/result authority, assign live
-meaning to public detached P3 identity shapes, or claim all public
+select the Native host/boot/episode/request/result authority or claim all public
 reference scopes and supported lifecycle transfers have been qualified.
+
+### Explicit roster maintenance: retirement and fresh replacement
+
+For the concrete maintained `DecisionRuntimeRoster`, `DecisionRuntimeAgent`
+and `PolicyRuntimeBinding` only, the roster owner may explicitly call
+`retire_member(expected)` or `replace_member(expected, replacement)` with a
+current issued `DecisionRuntimeMemberRef`. No string, detached stale or
+foreign reference can select this transition. The source must be live and
+idle outside roster/agent/binding dispatch, with no other known roster
+membership or scheduler wrapper sharing its binding. Known same-roster raw
+model aliases and actual model aliases among currently retained Policy binding
+wrappers also refuse, including distinct wrappers in other rosters. A private
+weak wrapper census is only a refusal check, not an identity, admission or
+lease registry or an assurance that trusted callers never alias a model through
+an external path. Existing lookup,
+construction and legacy setters retain their behavior. Direct replacement of
+an admitted agent's `spec` or `model` remains unsupported.
+
+Replacement accepts a caller-selected, independently admitted concrete
+scheduler with an unused open binding, no prior scheduler reset or current known roster
+membership, and a different binding and underlying model. Attempted binding
+reset or decision (even a failed attempt) rules out this fresh route. The
+routing spec must match except for Policy ID; the selected ID must match the
+replacement's actual admitted descriptor. The exact observation and action
+contracts, bounds, timing and AgentBinding grants must agree. A policy version,
+identity or artifact may differ, provided the new binding has been independently
+constructed/admitted by its owner; there is no receipt or resource adoption from
+the old binding. The resource-aware lookup and resource constructor remain the
+owners of exact independently selected pin validation.
+
+Before entering old-owner close, the roster removes the actual member and its
+membership and delegates to the existing terminal scheduler/binding close
+path, which invalidates its reset epoch and held output. Previously issued
+member references fail immediately even in close callbacks. Nested roster
+mutation or dispatch during the transition refuses. The replacement is not
+installed until close succeeded and its fresh selection has been rechecked.
+A close exception propagates, or a changed target is refused, leaving a
+vacant slot and a terminal old owner; there is no implicit retry, rollback
+or half-installed replacement. The caller may use ordinary `add` for a new
+independent assignment. Sibling members are unaffected by the transition.
+
+The newly installed member is READY and needs a completed explicit reset;
+it uses its own zero-based initial clock/cadence state, fresh report/decision
+indices and no held output. It cannot use the old owner's runtime reference,
+cache, clock or model-private state. This is a lifecycle closure for the
+supported fresh admitted assignment, not a continuation or state-transfer
+mechanism and not a World or Native episode retirement. Replacement of an
+already non-live owner with a stale reference, general private state migration,
+unsupported custom wrappers, shared/opaque owner state and concurrent or
+reentrant transactions remain outside this supported path.
 
 
 ### Selected live ordinary-room observation (W2 to Policy)
@@ -328,6 +377,25 @@ and source facts (public entity identity, binding, graph, parameter and
 identity digests, publication index and actual interval); the binding adds
 these as `observation_owner_source` alongside ordinary field provenance.
 These source facts and the field projection are not a persistent snapshot.
+
+The live view also supports the existing resource-bound Policy construction.
+The caller explicitly supplies independently selected checkpoint metadata to
+the same admission; a declared checkpoint is not selected implicitly. The
+existing checkpoint resource loader still verifies the independently selected
+descriptor and artifact pins, exact bytes, and admission before loading the
+record owner. An actual current roster member can then be checked against
+both pins. No additional resource loader or admission receipt is introduced.
+
+For an independently selected completed ordinary-room operation, the view
+owner may also pin its public `RuntimeResultRef`. The native owner must
+confirm the exact readout belongs to that current completed result; enclosing
+Episode/Request/Result identities join the source provenance. A still-current
+room or episode at a later publication does not satisfy the earlier result.
+The unpinned view retains its existing publication-only semantics, including
+the initial readout. The result-bound receipt must be newly admitted after
+selecting a different result. Replacing/retiring a resource-bound roster
+member is a separate owner lifecycle operation; it does not retire a native
+episode or transfer the prior member's admission, record or scheduler state.
 
 While an admitted record decision consumes this input, the existing
 binding checks source currentness before and after projection and later

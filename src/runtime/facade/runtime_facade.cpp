@@ -250,6 +250,87 @@ bool RuntimeFacade::runtime_entity_ref_is_current(
     }
 }
 
+echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef RuntimeFacade::runtime_episode_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) {
+    if (!runtime_ || !identity_ || world_count() != 1 || readout.ref().world_index != 0) {
+        throw std::invalid_argument("runtime episode requires one selected ordinary-room world");
+    }
+    // Existing W2 native issuance verifies live admission, actual entity and
+    // exact room publication (including owner token). No separate episode law.
+    const auto source = runtime_entity_ref(readout);
+    auto &selection = identity_->selected_room_episode;
+    if (selection && selection->episode.world == source.world) {
+        if (selection->source != source ||
+            selection->composition_incarnation != identity_->composition_incarnation) {
+            throw std::invalid_argument(
+                "runtime episode selection changed; a new world epoch is required");
+        }
+        return selection->episode;
+    }
+    // In this maintained scope the kernel's reset/world lifetime IS the
+    // episode boundary. One actual issuer, never seed or state-digest identity.
+    const auto generation = source.world.world_generation;
+    selection = RuntimeSelectedRoomEpisode{
+        .episode = {source.world,
+                    {source.world.incarnation.incarnation_epoch, generation},
+                    generation},
+        .source = source,
+        .composition_incarnation = identity_->composition_incarnation,
+    };
+    return selection->episode;
+}
+
+bool RuntimeFacade::runtime_episode_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &expected) const {
+    if (!expected.well_formed() || !runtime_ || !identity_ || !identity_->selected_room_episode ||
+        world_count() != 1) {
+        return false;
+    }
+    const auto &selection = *identity_->selected_room_episode;
+    return selection.episode == expected &&
+           selection.composition_incarnation == identity_->composition_incarnation &&
+           runtime_entity_ref_is_current(selection.source);
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeRequestRef RuntimeFacade::runtime_request_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    return runtime_result_ref(readout).request;
+}
+
+bool RuntimeFacade::runtime_request_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected) const {
+    return runtime_result_ref_is_current({expected});
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeResultRef RuntimeFacade::runtime_result_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    if (!identity_ || !identity_->selected_room_episode) {
+        throw std::invalid_argument("room publication has no selected runtime episode result");
+    }
+    const auto &selection = *identity_->selected_room_episode;
+    if (!selection.completion || !runtime_result_ref_is_current(selection.completion->result) ||
+        runtime_entity_ref(readout) != selection.source ||
+        readout.publication_index() != selection.completion->readout.publication_index()) {
+        throw std::invalid_argument("room publication has no current completed runtime result");
+    }
+    return selection.completion->result;
+}
+
+bool RuntimeFacade::runtime_result_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeResultRef &expected) const {
+    if (!expected.well_formed() || !runtime_episode_ref_is_current(expected.request.episode)) {
+        return false;
+    }
+    const auto &selection = *identity_->selected_room_episode;
+    try {
+        return selection.completion && selection.completion->result == expected &&
+               room_temperature_readout_is_current(selection.completion->readout) &&
+               runtime_entity_ref(selection.completion->readout) == selection.source;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
 RuntimeNativeSnapshotFacts RuntimeFacade::native_snapshot_facts(std::size_t world_index) const {
     return runtime_->native_snapshot_facts(world_index);
 }

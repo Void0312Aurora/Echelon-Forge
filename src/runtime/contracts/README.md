@@ -14,15 +14,20 @@ The P3-A public identity family instead lives under
 identity from published incarnation and carry every enclosing generation. They
 remain same-build/in-process types: their native bytes are not a wire/storage
 format. A separate non-installed passive artifact adapter in
-`identity_artifacts/` implements the proposed P3-B canonical projection and
-reader with the existing Kernel JSON and hash owners. Its only new consumers
-are the standalone maintainer checker and focused qualification target.
+`identity_artifacts/` implements the maintained P3-B detached v1 canonical
+projection and reader with the existing Kernel JSON and hash owners. Its only
+consumers are the standalone maintainer checker and focused qualification target.
 The dependency-free public DTO target additionally admits the actual native
 facade owner (both maintained static and shared backend build routes), which
-publishes and validates the supported host/incarnation/world/ordinary-room entity
-values; see [native owner identity](../facade/README.md#native-public-owner-identity-p4).
-Existing detached artifact projection remains separate and does not establish
-validity. Other production consumers and the install/SDK graph remain excluded.
+publishes and validates supported host/incarnation/world values, ordinary-room
+entity values, and one selected single-world ordinary-room episode with its
+latest successfully completed request/result; see
+[native owner identity](../facade/README.md#native-public-owner-identity-p4).
+P4 admits caller-serialized operation-scoped actual-owner checks only. A value
+or detached artifact does not confer access to runtime truth, currentness or
+an active lease. Actual owner admission for retained/concurrent access and
+other episode/request/result lifetimes remains separate; other production
+consumers and the install/SDK graph are not admitted by the DTO target.
 
 The contract surface is multi-domain/common-first. `world_batch_contracts.h`
 currently carries typed platform setup, terrain/wind/zones, maintained
@@ -116,6 +121,17 @@ P3/P5 decision explicitly names their successor and adapter/retirement gates.
 When adding domain-specific fields, prefer `common` plus explicit domain slices
 over widening shared contracts with air-, naval-, or ground-only semantics.
 
+## Passive identity artifact adapter (P3-B)
+
+The non-installed `ef_runtime_identity_artifacts` target owns the native
+mapping and byte reader for the eight public identity value shapes, paired
+with the Runtime Python contract owner and repository maintenance publisher.
+The supported format is `ef.runtime-identity-projection.v1` and
+`raw-file-sha256.v1` over the exact complete canonical artifact bytes.
+It preserves closed v1 fields and full uint64 decimal text, and rejects
+other versions/profiles rather than selecting a new format from input.
+The maintained owner, file-pair compatibility and refusal contract is
+specified in [public identity projection](../../../python/runtime_contracts/README.md#public-identity-projection-p3-b-maintained-detached-v1-contract).
 
 The passive adapter also projects independently pinned bare JSON integer-token
 source values through the same shape visitor. The native maintenance tool
@@ -134,5 +150,9 @@ without rereading or reserialization. A selected `project-source` overload
 checks version and source-pin profile before authoring. The existing Python
 maintenance publisher can consume the independently checked body unchanged;
 see [selected immutable detached handoff](../../../python/runtime_contracts/README.md#selected-immutable-detached-handoff).
-No facade/engine target cutover, new runtime identity owner, runtime validity
-or cross-release compatibility guarantee is included.
+The approved publication scope is the repository-local maintenance pair
+only. The actual native facade use of public identity DTOs does not consume
+this adapter and does not require live-produced artifact publication. The
+artifact route supplies no P4 validity, live authority, facade/engine artifact
+cutover, installed ABI/wire/storage support or cross-release compatibility
+guarantee.

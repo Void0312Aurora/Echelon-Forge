@@ -1,6 +1,8 @@
 """Actual admitted text-record and native World owner state transfer."""
 
+import copy
 from dataclasses import replace
+import gc
 import hashlib
 import json
 from pathlib import Path
@@ -18,10 +20,13 @@ from python.composition.declarations import ContentPin  # noqa: E402
 from python.simulation.neutral_record_transfer import (  # noqa: E402
     NEUTRAL_TEXT_RECORD_ARTIFACT,
     NativeRecordWorldSelection,
+    NeutralRecordCheckpoint,
     NeutralRecordEndpoint,
     NeutralRecordTransferError,
     NeutralTextRecordOwner,
+    capture_world_record_checkpoint,
     record_world_text,
+    restore_world_record_checkpoint,
     transfer_world_record,
 )
 from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
@@ -368,3 +373,184 @@ def test_resource_schema_is_explicit_and_owner_expectations_not_serializable():
     for value in (endpoint.expected, owner):
         with pytest.raises(TypeError, match="not_transferable"):
             pickle.dumps(value)
+
+
+def _branch_record(*, horizon=3):
+    # Use the independently admitted actual parent/receiver route, not fixture
+    # DTOs or a constructed checkpoint. No domain operation is required.
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, _ = _source(world, "record at capture Ω\n")
+    receiver, owner = _endpoint()
+    result = transfer_world_record(
+        world, source, receiver, intervention_digest=DIGEST, horizon=horizon,
+    )
+    return result.branch, replace(receiver, expected=result.record), owner
+
+
+def test_checkpoint_restores_historical_branch_and_record_after_original_retirement():
+    branch, source, source_owner = _branch_record()
+    assert branch.step_pilot_actions([])  # empty World; one continuation step used
+    world = _selection(branch)
+    source = replace(source, expected=record_world_text(source, world, "captured Ω\n"))
+    old_facts = _facts(world.expectation)
+    original_ref = world.world_ref
+    checkpoint = capture_world_record_checkpoint(world, source)
+    assert checkpoint.valid()
+    assert source_owner.is_current(source.expected)
+    assert branch.validate_snapshot_expectation(world.expectation).current()
+
+    # The actual original owner advances and independently rewrites/retire its
+    # record; restoration must select the privately captured old World instead.
+    assert branch.step_pilot_actions([])
+    advanced = _selection(branch)
+    rewritten = record_world_text(source, advanced, "source newer text")
+    assert source_owner.is_current(rewritten)
+    assert not branch.validate_snapshot_expectation(world.expectation).current()
+    source.roster.close()
+    assert not source_owner.is_current(rewritten)
+    # The capture retains no live source selection. Drop the actual native
+    # branch references as well as retiring its separately owned record.
+    del branch, world, advanced
+    gc.collect()
+
+    receiver, receiver_owner = _endpoint()
+    result = restore_world_record_checkpoint(checkpoint, receiver)
+    restored_world = _selection(result.branch)
+    assert _facts(restored_world.expectation) == old_facts
+    assert result.record.value.text == "captured Ω\n"
+    assert result.record.value.world_ref == restored_world.world_ref
+    assert result.record.value.world_ref != original_ref
+    assert result.record.value.copied_from == original_ref
+    assert result.branch.validate_snapshot_expectation(result.record.value._world_expectation).current()
+    assert receiver_owner.is_current(result.record)
+    assert not receiver_owner.is_current(receiver.expected)
+
+    # Native checkpoint preserves remaining continuation capacity; it is not
+    # a new fork with an arbitrary fresh horizon. Repeated restored owners do
+    # not change each other or the checkpoint.
+    assert result.branch.step_pilot_actions([])
+    assert result.branch.step_pilot_actions([])
+    assert not result.branch.step_pilot_actions([])
+    assert checkpoint.valid()
+    other_endpoint, other_owner = _endpoint()
+    other = restore_world_record_checkpoint(checkpoint, other_endpoint)
+    assert _facts(other.branch.snapshot_expectation()) == old_facts
+    assert other.branch.runtime_world_ref() != restored_world.world_ref
+    assert other.record.value.text == "captured Ω\n"
+    assert other_owner.is_current(other.record)
+    checkpoint.close()
+    assert not checkpoint.valid()
+    assert other.branch.validate_snapshot_expectation(other.record.value._world_expectation).current()
+
+
+def test_checkpoint_can_restore_into_explicitly_reset_original_record_owner():
+    branch, source, owner = _branch_record()
+    world = _selection(branch)
+    checkpoint = capture_world_record_checkpoint(world, source)
+    # Still-live nonempty owner must not be silently overwritten.
+    with pytest.raises(NeutralRecordTransferError, match="destination_not_empty"):
+        restore_world_record_checkpoint(checkpoint, source)
+    assert owner.is_current(source.expected)
+
+    source.roster.reset(episode_seed=4)
+    reset_record = owner.capture()
+    assert reset_record.value is None and not owner.is_current(source.expected)
+    with pytest.raises(NeutralRecordTransferError, match="member_rejected"):
+        restore_world_record_checkpoint(checkpoint, source)
+    current = replace(
+        source, member=source.roster.capture_member("record"), expected=reset_record,
+    )
+    restored = restore_world_record_checkpoint(checkpoint, current)
+    assert owner.is_current(restored.record)
+    assert restored.record.value.text == source.expected.value.text
+    assert restored.record.value.copied_from == world.world_ref
+    assert restored.record.value.world_ref != world.world_ref
+    assert checkpoint.valid()
+
+
+def test_checkpoint_capture_refuses_facade_stale_source_empty_and_foreign_attachment():
+    parent = ef_py.RuntimeFacade(1)
+    facade_world = _selection(parent)
+    facade_record, facade_owner = _source(facade_world)
+    with pytest.raises(NeutralRecordTransferError, match="checkpoint_source_not_branch"):
+        capture_world_record_checkpoint(facade_world, facade_record)
+    assert facade_owner.is_current(facade_record.expected)
+    branch, source, owner = _branch_record()
+    world = _selection(branch)
+    empty, empty_owner = _endpoint()
+    with pytest.raises(NeutralRecordTransferError, match="source_empty"):
+        capture_world_record_checkpoint(world, empty)
+    with pytest.raises(NeutralRecordTransferError, match="world_attachment_mismatch"):
+        capture_world_record_checkpoint(world, facade_record)
+    new_record = record_world_text(source, world, "new branch record")
+    with pytest.raises(NeutralRecordTransferError, match="record_stale"):
+        capture_world_record_checkpoint(world, source)
+    current = replace(source, expected=new_record)
+    assert branch.step_pilot_actions([])
+    with pytest.raises(NeutralRecordTransferError, match="world_state_not_current"):
+        capture_world_record_checkpoint(world, current)
+    with pytest.raises(NeutralRecordTransferError, match="world_attachment_stale"):
+        capture_world_record_checkpoint(_selection(branch), current)
+    assert owner.is_current(new_record)
+    assert empty_owner.is_current(empty.expected)
+
+
+@pytest.mark.parametrize("case,error", [
+    ("pin", "member_resource_descriptor_pin_mismatch"),
+    ("descriptor", "destination_incompatible"),
+    ("role", "destination_incompatible"),
+    ("foreign", "record_stale"),
+    ("reset", "member_rejected"),
+    ("closed", "member_rejected"),
+    ("occupied", "destination_not_empty"),
+    ("retired", "checkpoint_retired"),
+    ("detached", "checkpoint_owner_unsupported"),
+])
+def test_checkpoint_restore_refusals_preserve_receiver_and_history(case, error):
+    branch, source, source_owner = _branch_record()
+    world = _selection(branch)
+    checkpoint = capture_world_record_checkpoint(world, source)
+    receiver, owner = _endpoint()
+    selection = checkpoint
+    if case == "pin":
+        receiver = replace(receiver, descriptor_pin=_pin(b"wrong descriptor"))
+    elif case == "descriptor":
+        receiver, owner = _endpoint(owner_ref="distinct-resource-owner")
+    elif case == "role":
+        receiver, owner = _endpoint(role_id="distinct-record-role")
+    elif case == "foreign":
+        receiver = replace(receiver, expected=_endpoint()[0].expected)
+    elif case == "reset":
+        receiver.roster.reset(episode_seed=4)
+    elif case == "closed":
+        receiver.roster.close()
+    elif case == "occupied":
+        receiver = replace(receiver, expected=record_world_text(receiver, world, "receiver text"))
+    elif case == "retired":
+        checkpoint.close()
+        checkpoint.close()
+    elif case == "detached":
+        selection = source.expected.value
+    before = owner.capture() if case != "closed" else None
+    with pytest.raises(NeutralRecordTransferError, match=error):
+        restore_world_record_checkpoint(selection, receiver)
+    if before is not None:
+        assert owner.is_current(before)
+    else:
+        with pytest.raises(NeutralRecordTransferError, match="not_live"):
+            owner.capture()
+    assert source_owner.is_current(source.expected)
+    assert branch.validate_snapshot_expectation(world.expectation).current()
+    assert checkpoint.valid() == (case != "retired")
+
+
+def test_checkpoint_owner_is_local_not_constructible_or_copyable():
+    with pytest.raises(TypeError, match="checkpoint_owner_issued"):
+        NeutralRecordCheckpoint()
+    branch, source, _ = _branch_record()
+    checkpoint = capture_world_record_checkpoint(_selection(branch), source)
+    for operation in (pickle.dumps, copy.copy, copy.deepcopy):
+        with pytest.raises(TypeError, match="checkpoint_not_transferable"):
+            operation(checkpoint)
+    assert checkpoint.valid()

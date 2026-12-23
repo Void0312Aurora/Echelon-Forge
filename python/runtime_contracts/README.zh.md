@@ -31,15 +31,36 @@ Schema 与原生元数据受版本控制；原生构建／运行时不调用 Pyt
 CLI 执行仓库 I/O，纯 owner 不导入 CLI。另见
 [composition owner](../simulation/composition/) 和[维护说明](../../tools/maintenance/README.zh.md)。
 
-### 公开身份投影（待审阅的 v1 提案）
+### 公开身份投影（P3-B 已维护的分离 v1 合同）
 
-[身份投影](runtime_identity_projection.py) 实现八种公开身份 DTO 的单一版本化
-JSON 及分离摘要提案，输入为结构化整数值而非原生对象内存。
-闭合字段和无符号十进制文本保留 uint64 精度；Composition 负责 canonical v2
-JSON 和原始字节 SHA-256。读取者显式提供预期 kind 和独立选定摘要。
+P3-B 支持范围是仓库内的 **分离维护产物**，而非 release wire format 或活动身份发布器。
+唯一版本化规范 JSON 投影支持八种 kind：
+`runtime_identity_128`、`runtime_host_identity`、`runtime_incarnation_ref`、
+`runtime_world_ref`、`runtime_entity_ref`、`runtime_episode_ref`、
+`runtime_request_ref`、`runtime_result_ref`。Envelope 仅包含
+`schema_version`、`kind`、`value`；嵌套值是闭合 v1 DTO 形状，而非原生对象内存。
+每个 uint64 均以规范无符号十进制文本表示（包括被动零值），保留完整精度。
+Canonical v2 JSON 形成紧凑 ASCII 字节，不带末尾换行。
 
-产物版本、owner 及发布范围仍需批准。本实现不代表已有运行时 producer 迁移、已有调用者迁移、
-跨版本 ABI、活动引用有效性或运行时准入。
+Owner 及依赖边界如下：
+
+- 独立的 `ef_runtime_contracts` DTO owner 与既有声明 schema 拥有 same-build
+  值形状；[runtime_identity_projection.py](runtime_identity_projection.py) 与仓库内部
+  [原生 identity_artifacts 适配器](../../src/runtime/contracts/README.zh.md#被动身份产物适配器p3-b)
+  是分离投影的 Runtime contract owner。两者实现同一冻结的 v1 映射，
+  字段列表 visitor 与 schema 一致性检查防止出现第二套格式或静默扩大原格式。
+- Composition 的 canonical v2 JSON、`ContentPin`、原始字节 SHA-256 与对应的
+  Kernel JSON/字节原语拥有共享机制，不裁定 Runtime 身份语义。
+- 既有仓库维护 CLI
+  [runtime_identity_artifacts.py](../../tools/maintenance/runtime_identity_artifacts.py)
+  负责文件选择、独立核验及复用既有暂存发布器的发布和再发布。
+  原生 `ef_runtime_identity_artifact_check` 负责独立原生创作、读取/检查及精确字节
+  交接，不负责文件对发布。原生适配器与检查器仍不安装；该维护路径不建立已安装 SDK/API 合同。
+
+原生 facade 的实际所有者按照
+[P4](../../src/runtime/facade/README.zh.md#native-public-owner-identity-p4)
+发布及检查受支持身份。该活动 owner 的值／有效性路径独立于分离产物路径，不使用此适配器。
+读取、哈希或投影值均不赋予运行时 owner 准入，本合同不要求这些 owner 额外导出此类产物。
 
 #### 本地产物交接
 
@@ -48,24 +69,28 @@ JSON 和原始字节 SHA-256。读取者显式提供预期 kind 和独立选定�
 提供实际文件生产与独立检查入口。生产者明确选择结构化整数 JSON 与其预期原始
 SHA-256，通过既有本地暂存发布工具输出 `identity.json` 和 `identity.sha256`。
 检查者独立指定 kind 和预期摘要，分别核对两个文件，不将同一产物附带的摘要
-当成独立可信预期。源文件原始字节摘要与产物摘要含义不同。
-
-该接口仍为待批准的规范投影产物提案，不建立运行时准入、有效性或跨版本 ABI。
+当成独立可信预期。摘要文件为严格的小写 SHA-256 十六进制文本加 LF。
+源文件在解码之前一次性读取并与独立 pin 比较，源摘要与产物摘要含义不同。
+源输入是精确整数 token，而非十进制字符串或浮点值，创作方需保持 uint64 精度；
+源文件字节不是第二种身份编码，也不构成运行时准入。
 
 #### 原生被动产物消费者
 
 `ef_runtime_identity_artifact_check` 是独立、不安装的原生维护检查器。它用独立
 选定的 kind 与摘要检查两个文件，通过静态 DTO 适配器读取并复现规范字节。
 公共 DTO 目标仍无依赖，现有运行时调用者没有迁移到该格式；结果仅为被动产物
-资格，不代表运行时有效性。
-
+资格，不代表运行时有效性。`runtime_identity_artifacts` 与
+`runtime_identity_artifact_handoff` 的 CTest 定向验证覆盖全宽数值、规范字节、
+八种形状摘要、双向创作与显式选定精确字节再发布。
 
 #### 原生创作与独立发布
 
 原生维护工具 `ef_runtime_identity_artifact_check project-source <source> <kind> <source-sha256>`
 读取独立 pin 选定的 bare JSON 整数值（非产物 envelope），用 Kernel 的无符号
 整数读取与已有 DTO 字段列表投影规范字节到 stdout。原生维护入口限制 4096 bytes、
-16 层深度，拒绝 UTF-8 BOM，与 Python 源文件入口保持一致，不改变产物 profile。捕获 stdout 的原始字节后，既有 Python 维护工具的
+16 层深度，这些是原生维护入口限制，不改变产物 profile，也不承诺任意源文件拼写／
+空白的双端入口接受行为完全一致。原生和 Python 均拒绝 UTF-8 BOM；捕获 stdout 原始
+字节后（Windows 不应使用转码文本重定向），既有 Python 维护工具的
 `produce --projected-payload <file>` 独立核对源 pin、kind 和规范投影，然后复用
 现有本地暂存发布器发布该确切字节与分离摘要；不匹配时不覆盖已有产物。
 源或候选投影不能与输出文件别名。该链路不是运行时 producer 迁移、ABI 批准或
@@ -77,7 +102,9 @@ SHA-256，通过既有本地暂存发布工具输出 `identity.json` 和 `identi
 `raw-file-sha256.v1`：摘要测量完整精确规范产物字节，而非 native memory、结构化
 源 JSON 或解码后的值。八种身份形状共用该格式。独立选择包括 kind、产物 schema
 version 与 `ContentPin`（摘要 profile 和 digest）；拒绝不支持的版本／profile、错误
-kind／pin 和非规范字节。原有两文件组合不变，读取者不从任一文件派生其独立预期。
+kind／pin、非法／重复／未知字段、非法 uint64 文本及非规范字节。
+不存在 profile fallback、额外字段保留或自动转换。原有两文件组合不变，读取者不从任一
+文件派生其独立预期。
 两种产物读取器上限均为 4096 bytes（八种合法 v1 形状均满足）。
 
 原生实际读取者可将已验原始字节交给既有暂存维护发布器，无需重新创作源数据或序列化值：
@@ -93,10 +120,26 @@ python -m tools.maintenance.runtime_identity_artifacts republish \
   --verified-payload verified.json --out copied-artifact
 ```
 
-Python 发布器独立检验所选文件对，逐字节比较原生输出，随后发布确切字节与分离摘要。
-`produce` 和 `check` 同样支持 `--schema-version` 与 `--digest-profile`，省略时采用原有
-v1/raw profile。`read_identity_artifact_files` 返回选择、不可变字节和深度冻结的分离值
+Python 发布器独立检验所选文件对；若提交原生读取者输出，则逐字节比较后发布该
+确切字节与分离摘要。输入路径不能与输出文件别名；不兼容选择、变更／缺失的文件对、
+不匹配的外部字节或非规范产物均在替换目标文件对之前拒绝。
+`read_identity_artifact_files` 返回选择、不可变字节和深度冻结的分离值
 （亦可显式获取可变副本）。`publish_identity_artifact_bytes` 独立验证调用者提交的
 选择与字节，再调用原有暂存发布器，不重开已验源路径、不把调用者构造的 holder 视作准入。
-本地维护仍要求串行写入；本路径不批准公开持久化／ABI 迁移、host 活动身份发布、
-freshness 或运行时权威。
+本地维护要求串行写入，延续暂存发布器的同步 I/O 失败 rollback 语义，不承诺 crash
+consistency、并发或分布式发布。
+
+#### 兼容性与支持范围
+
+在该维护范围内，兼容既有 v1 规范字节、摘要拼写、文件对命名、默认读取和生产行为，
+以及原生检查器／`project-source` 的旧位置参数调用方式。Python `produce`、`check`、
+`republish` 均支持显式 schema/profile 参数，省略时采用原有 v1/raw profile。
+冻结的 v1 编码不得原地重定义；闭合映射、版本或摘要 profile 的变更须另行明确兼容性裁决及 producer/reader 资格验证。
+读取者显式选择版本或使用不变的 v1 默认值，绝不从待验文件推断版本，也不将其他版本静默
+解释为 v1。
+
+这是本地维护兼容性合同，不是跨 release wire/storage 或长期分发协议、raw-memory ABI、
+已安装 SDK 合同、认证／授权或 provenance 保证。Content pin、不可变已验快照及重复核验
+均不证明 generation freshness、lease、活动 host 发布或运行时权威。活动 owner 实际生产
+分离产物或超出本维护路径的采用需要独立的明确 owner 与兼容裁决，不是既有 P4 活动合同
+附加的前置条件。

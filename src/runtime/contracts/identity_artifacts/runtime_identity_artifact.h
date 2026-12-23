@@ -12,7 +12,7 @@
 
 namespace echelon_forge::runtime_contracts::identity_artifacts {
 
-// Passive file artifact proposal. This adapter is deliberately separate from
+// Maintained repository-local passive v1 artifact. This adapter is separate from
 // the dependency-free public in-process DTO target. Decode never looks up,
 // admits, publishes, or checks the lifetime of a runtime object.
 inline constexpr std::string_view kSchemaVersion = "ef.runtime-identity-projection.v1";

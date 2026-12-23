@@ -1076,3 +1076,247 @@ def test_bound_scheduler_preserves_explicit_decide_override_as_opaque_owner_call
     assert agent.step(observation={}, clock_s=0).action == (0,)
     assert calls == ["override"]
     assert model.events == ["reset", "read"]
+
+
+# Actual roster assignment retirement/replacement is separate from transfer of
+# model-private state and scheduler clock/cadence; only an inert record owner.
+def _record_replacement(*, policy_id="ordinary-record-v2", role="record-reader", view="record-view",
+                        grant_layers=frozenset({"agent_observation"}), bounds=((0, 1),),
+                        routing_period=10, active=True, model=None, binding_type=PolicyRuntimeBinding):
+    model = _InertRecordModel() if model is None else model
+    spec = DecisionRuntimeAgentSpec(
+        "record-agent", policy_id, "laboratory", role,
+        decision_period_s=routing_period, authority_scope="record-read", active=active,
+    )
+    descriptor = PolicyDescriptor(
+        policy_id, "2", ObservationContract(view, 1, 0),
+        ActionContract("record-interface", 1, 0, 1, "record-read"),
+    )
+    grant = AgentBinding(role, grant_layers, frozenset({"record-interface"}), frozenset({"record-read"}))
+    receipt = admit_policy(
+        descriptor, grant, field_catalogue={}, observation_version=(1, 0),
+        action_versions={"record-interface": (1, 0)}, action_dimensions={"record-interface": 1},
+    )
+    binding = binding_type(descriptor, receipt, model, bounds=bounds, timing="window")
+    return DecisionRuntimeAgent(spec, binding), model, binding
+
+
+def test_roster_replacement_retires_actual_owner_and_requires_fresh_clock_and_reset():
+    old, old_model, old_binding = _record_runtime()
+    new, new_model, new_binding = _record_replacement()
+    sibling, sibling_model, _ = _record_runtime(bound=False)
+    sibling.spec = _spec("sibling")
+    roster = DecisionRuntimeRoster([old, sibling])
+    old.reset(episode_seed=17)
+    old.step(observation={}, clock_s=9)
+    assert old.step(observation={}, clock_s=10).report.action_source == DECISION_RUNTIME_ACTION_HELD
+    expected = roster.capture_member("record-agent")
+
+    def close_callback():
+        import copy
+        import pickle
+
+        assert old_binding.closed
+        for clone in (copy.copy, copy.deepcopy, pickle.dumps):
+            with pytest.raises(TypeError, match="assignment_state_transfer_unsupported"):
+                clone(roster)
+        assert old.status == DECISION_RUNTIME_STATUS_CLOSED
+        assert old._last_action is None
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+            roster.agent(expected)
+        with pytest.raises(KeyError):
+            roster.agent("record-agent")
+        assert new.status == DECISION_RUNTIME_STATUS_READY
+        assert roster.agent("sibling") is sibling
+
+    old_model.on_close = close_callback
+    roster.replace_member(expected, new)
+    assert old_binding.closed and not new_binding.closed
+    assert old_model.events == ["reset", "read", "close"]
+    assert new_model.events == [] and sibling_model.events == []
+    assert roster.agent("record-agent") is new
+    assert new.status == DECISION_RUNTIME_STATUS_READY
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+        roster.agent(expected)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.capture_member("record-agent")
+    with pytest.raises(RuntimeError, match="must be reset"):
+        new.step(observation={}, clock_s=0)
+    with pytest.raises(RuntimeError, match="closed and cannot be reset"):
+        old.reset()
+    new.reset(episode_seed=23)
+    actual = roster.capture_member("record-agent")
+    assert roster.agent(actual) is new and actual.reset_index == 1
+    result = new.step(observation={}, clock_s=0)
+    assert result.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
+    assert result.report.decision_index == 1 and result.report.dt_s == 0
+    assert result.report.policy_id == "ordinary-record-v2" and result.action == (0,)
+    assert new.step(observation={}, clock_s=1).report.action_source == DECISION_RUNTIME_ACTION_HELD
+    assert new_model.events == ["reset", "read"]
+    assert new.episode_seed == 23
+    old.close()
+    assert old_model.events.count("close") == 1
+
+
+@pytest.mark.parametrize("case", ["foreign", "stale", "raw_id", "aliased_roster", "aliased_binding", "shared_model",
+                                  "cross_roster_model", "detached_model", "closed_model_alias"])
+def test_roster_transition_rejects_wrong_or_shared_source_without_disposal(case):
+    old, old_model, old_binding = _record_runtime()
+    target, target_model, _ = _record_replacement()
+    old.reset()
+    roster = DecisionRuntimeRoster([old])
+    expected = roster.capture_member("record-agent")
+    keep = None
+    if case == "foreign":
+        keep = DecisionRuntimeRoster([old])
+        expected = keep.capture_member("record-agent")
+        error = "member_owner_mismatch"
+    elif case == "stale":
+        old.reset()
+        error = "member_stale"
+    elif case == "raw_id":
+        expected = "record-agent"
+        error = "member_reference_kind"
+    elif case == "aliased_roster":
+        keep = DecisionRuntimeRoster([old])
+        error = "member_transition_shared_owner"
+    elif case == "aliased_binding":
+        keep = DecisionRuntimeAgent(old.spec, old_binding)
+        error = "member_transition_shared_owner"
+    elif case == "shared_model":
+        keep = DecisionRuntimeAgent(_spec("sibling"), old_model)
+        roster.add(keep)
+        error = "member_transition_shared_owner"
+    else:
+        alias, _, alias_binding = _record_replacement(model=old_model)
+        keep = alias_binding
+        if case == "cross_roster_model":
+            alias.reset()
+            keep = DecisionRuntimeRoster([alias])
+            alias_expected = keep.capture_member("record-agent")
+            # Earlier source reset epoch is still live on its own binding;
+            # closing that wrapper would implicitly dispose this actual model.
+            assert keep.agent(alias_expected) is alias
+        if case == "closed_model_alias":
+            alias.close()
+            old_model.events.clear()
+        error = "member_transition_shared_owner"
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match=error):
+        roster.replace_member(expected, target)
+    assert "close" not in old_model.events and not old_binding.closed
+    if case == "cross_roster_model":
+        assert keep.agent(alias_expected) is alias
+    assert target_model.events == [] and roster.agent("record-agent") is old
+    assert old.status == DECISION_RUNTIME_STATUS_RUNNING
+
+
+@pytest.mark.parametrize("case", ["used_scheduler", "used_binding", "failed_binding", "standalone_decide",
+                                  "closed", "shared_model", "installed", "aliased_binding", "cross_roster_model", "role",
+                                  "view", "grant", "bounds", "cadence", "inactive", "legacy"])
+def test_roster_replacement_refuses_ineligible_target_before_retirement(case):
+    old, old_model, _ = _record_runtime()
+    old.reset()
+    roster = DecisionRuntimeRoster([old])
+    expected = roster.capture_member("record-agent")
+    kwargs = {}
+    match = "member_replacement_incompatible"
+    if case == "role": kwargs["role"] = "other-reader"
+    if case == "view": kwargs["view"] = "other-view"
+    if case == "grant": kwargs["grant_layers"] = frozenset({"agent_observation", "diagnostics"})
+    if case == "bounds": kwargs["bounds"] = ((0, 2),)
+    if case == "cadence": kwargs["routing_period"] = 30
+    if case == "inactive": kwargs["active"] = False
+    if case == "shared_model": kwargs["model"] = old_model
+    target, target_model, target_binding = _record_replacement(**kwargs)
+    keep = None
+    if case == "used_scheduler": target.reset()
+    if case == "used_binding": target_binding.reset(context={})
+    if case == "standalone_decide": target_binding.decide(observation={}, context={}, dt=0)
+    if case == "failed_binding":
+        def fail(): raise RuntimeError("record reset failed")
+        target_model.on_reset = fail
+        with pytest.raises(RuntimeError, match="record reset failed"):
+            target_binding.reset(context={})
+    if case == "closed": target.close()
+    if case in {"used_scheduler", "used_binding", "failed_binding", "standalone_decide", "closed"}:
+        match = "member_replacement_not_fresh"
+    if case == "installed": keep = DecisionRuntimeRoster([target])
+    if case == "aliased_binding": keep = DecisionRuntimeAgent(target.spec, target_binding)
+    if case == "cross_roster_model":
+        alias, _, _ = _record_replacement(model=target_model)
+        keep = DecisionRuntimeRoster([alias])
+    if case == "shared_model": match = "member_transition_shared_owner"
+    if case in {"installed", "aliased_binding", "cross_roster_model"}: match = "member_replacement_shared_owner"
+    if case == "legacy":
+        target, target_model, _ = _record_runtime(bound=False)
+        match = "member_replacement_unsupported"
+    before = list(target_model.events)
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match=match):
+        roster.replace_member(expected, target)
+    assert target_model.events == before and old_model.events == ["reset"]
+    assert roster.agent(expected) is old
+
+
+@pytest.mark.parametrize("failure", ["close", "target_used", "nested_add", "nested_close", "nested_replace"])
+def test_roster_replacement_never_publishes_target_after_close_failure_or_reentry(failure):
+    old, old_model, old_binding = _record_runtime()
+    target, target_model, target_binding = _record_replacement()
+    _prime_record_cache(old)
+    roster = DecisionRuntimeRoster([old])
+    expected = roster.capture_member("record-agent")
+
+    def callback():
+        if failure == "close":
+            raise RuntimeError("ordinary record close refused")
+        if failure == "target_used":
+            target_binding.reset(context={})
+        if failure == "nested_add":
+            roster.add(target)
+        if failure == "nested_close":
+            roster.close()
+        if failure == "nested_replace":
+            roster.replace_member(expected, target)
+
+    old_model.on_close = callback
+    match = ("ordinary record close refused" if failure == "close" else
+             "member_replacement_not_fresh" if failure == "target_used" else
+             "member_transition_in_progress")
+    with pytest.raises(RuntimeError, match=match):
+        roster.replace_member(expected, target)
+    assert old_binding.closed and old.status == DECISION_RUNTIME_STATUS_CLOSED
+    assert old_model.events.count("close") == 1
+    assert not target_binding.closed and target.status == DECISION_RUNTIME_STATUS_READY
+    assert target_model.events == (["reset"] if failure == "target_used" else [])
+    assert roster.snapshot() == ()
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+        roster.agent(expected)
+    fresh, _, _ = _record_replacement()
+    roster.add(fresh)  # vacancy is explicit; no re-disposal required
+    assert roster.agent("record-agent") is fresh
+
+
+@pytest.mark.parametrize("dispatch", ["agent", "roster", "binding"])
+def test_roster_transition_refuses_during_current_dispatch(dispatch):
+    old, old_model, _ = _record_runtime()
+    target, target_model, _ = _record_replacement()
+    roster = DecisionRuntimeRoster([old])
+    old.reset()
+    expected = roster.capture_member("record-agent")
+
+    def callback():
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_transition_in_progress"):
+            roster.replace_member(expected, target)
+
+    old_model.on_read = callback
+    if dispatch == "roster":
+        roster.step(observations={"record-agent": {}}, clock_s=0)
+    elif dispatch == "agent":
+        old.step(observation={}, clock_s=0)
+    else:
+        old.model.decide(observation={}, context={}, dt=0)
+    assert roster.agent(expected) is old and not target_model.events
+    roster.retire_member(expected)
+    assert old.status == DECISION_RUNTIME_STATUS_CLOSED and old_model.events == ["reset", "read", "close"]
+    assert roster.snapshot() == ()
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+        roster.agent(expected)

@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -36,6 +37,23 @@ enum class RuntimeCompositionCertificationStatus : std::uint8_t {
 [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
 issue_native_runtime_incarnation();
 
+// A bounded owner record for ONE actual selected room and active world episode.
+// The internal attempt sequence is reserved at the existing step boundary.
+// Public request/result admission is only at successful completion with the
+// actual owner-produced publication, not a value reconstructed from the
+// sequence number or a detached digest.
+struct RuntimeSelectedRoomEpisode {
+    echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef episode;
+    echelon_forge::runtime_contracts::v1::RuntimeEntityRef source;
+    std::uint64_t composition_incarnation;
+    std::uint64_t attempt_sequence = 0;
+    struct Completion {
+        echelon_forge::runtime_contracts::v1::RuntimeResultRef result;
+        runtime::mechanisms::reference_physics::RoomTemperatureReadout readout;
+    };
+    std::optional<Completion> completion;
+};
+
 struct RuntimeFacadeIdentity {
     echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef runtime_incarnation =
         issue_native_runtime_incarnation();
@@ -50,6 +68,7 @@ struct RuntimeFacadeIdentity {
     // Backend/world generations may restart after a world is destroyed. This
     // facade-owned incarnation makes shrink/regrow evidence identities ABA-safe.
     std::uint64_t composition_incarnation = 1;
+    std::optional<RuntimeSelectedRoomEpisode> selected_room_episode;
 };
 
 namespace runtime_facade_internal {

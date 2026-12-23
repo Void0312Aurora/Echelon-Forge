@@ -175,9 +175,41 @@ close/关闭失败均不能签发或继续使用旧引用。已接纳 binding �
 查询契约保持。另一 roster 即便装有同一 agent 也不具备原引用的 issuer 身份。
 
 该限定 owner 查询需遵守原同步外层串行契约，不是访问租约、对已交付输出
-撤权、并发同步或普遍 authority/assignment registry。它不选定 native
-host/boot/episode/request/result 的实际 authority，不赋予 P3 detached
-公共身份 shape live validity，也不能宣称所有公共作用域或生命周期迁移已验收。
+撤权、并发同步或普遍 authority/assignment registry。它不选定 Native
+host/boot/episode/request/result 的实际 authority，也不能宣称所有公共作用域或生命周期迁移已验收。
+
+### 显式 roster 维护：退役与全新替换
+
+仅对维护中的具体 `DecisionRuntimeRoster`、`DecisionRuntimeAgent`、
+`PolicyRuntimeBinding` 实现，roster owner 可以向 `retire_member(expected)` 或
+`replace_member(expected, replacement)` 传入当前真实签发的 `DecisionRuntimeMemberRef`。
+拒绝字符串、陈旧或外部 roster 引用。源必须仍活跃、没有执行中的 roster/agent/binding
+调度，且没有其他已知 roster 成员关系或共享 binding 的调度器。当前 roster 中已知的
+raw model alias 以及仍存在的实际 Policy binding wrapper 之间的 model alias 均拒绝，包括
+其他 roster 中的不同 wrapper。私有 weak wrapper census 只用于拒绝检查，不是身份、接纳、
+全局租约 registry，也不保证可信调用方未在外部互相共享 model。
+现有查询、构造与旧 setter 行为不变；直接替换已接纳 agent 的 spec/model 仍不支持。
+
+替换对象必须由调用方独立选择和接纳：具体的新调度器、未使用且开放的 binding、未曾
+reset 调度器、当前未安装到已知 roster，并使用不同 binding 和 model。曾尝试 binding reset 或
+decision（包括失败）不再满足此全新路径。除 Policy ID 外路由 spec 必须相同；选定 ID
+必须与新 binding 实际接纳的 descriptor 匹配。observation/action contract、bounds、timing
+与 AgentBinding grants 必须精确兼容。可以选择不同 Policy ID、版本或 artifact，但必须由
+owner 独立构造／接纳新 binding，不能从旧 binding 继承 receipt 或 resource。原资源感知
+成员查询和 resource 构造器依然负责独立选定 pin 的精确校验。
+
+调用旧 owner close 前，roster 移除真实旧成员和成员关系，使用已有调度器／binding
+终态 close 路径，使 reset epoch 和 held output 失效。即使在 close callback 中，旧成员
+引用也已失效。转换期间嵌套 roster mutation 或 dispatch 拒绝。只有旧 close 成功且再次
+检查新对象仍满足条件，才安装新成员。close 异常传播；新对象被修改则拒绝。此时槽位
+空缺、旧 owner 终态，不隐式重试、回滚或部分安装；调用方仍可通过普通 `add` 添加全新
+独立 assignment。其他成员不受此次转换影响。
+
+新成员为 READY，必须显式完成 reset；只用自己重新初始化的 clock/cadence、初始 report
+和 decision index，且没有旧 held output。旧 owner runtime ref、cache、clock、model-private
+state 不转移。此为所支持的新 assignment 生命周期闭合，不是延续或状态转移，也不是
+World/Native episode 退役。已经非 live 的 owner 的陈旧引用替代、任意私有状态迁移、不支持的
+custom wrapper、共享／不透明 owner state 及并发／通用重入事务不在此支持路径内。
 
 
 ### 选定的普通房间 live observation（W2 至 Policy）
@@ -205,6 +237,20 @@ admission/projection 校验。
 并在现有字段 provenance 之外从实际 owner 提供
 `observation_owner_source`（公开 entity identity、binding、graph、parameter、
 identity digest、publication index 与实际 interval）。不是持久 snapshot。
+
+本 live view 同样支持现有资源型 Policy 构造。调用者须向同一 admission
+明确提供独立选定的 checkpoint metadata，而不能隐式选择 Policy 中声明的
+checkpoint；既有资源加载路径仍独立验证 descriptor/artifact pin、精确字节
+和 admission，再加载 record owner。实际 roster member 可按两个 pin 校验。
+不新增资源加载器或 admission receipt。
+
+若独立选定普通房间的一次已完成 operation，view owner 还可 pin 其公开
+`RuntimeResultRef`。Native owner 必须验证确切 readout 属于该当前完成结果，
+其 Episode/Request/Result identity 纳入来源 provenance。房间或 episode 在
+后续 publication 仍有效，并不满足先前的 result。未 pin result 的 view 仍保留
+原仅 publication 语义（包括初始 readout）；切换 result 必须重新选择和 admission。
+资源型 roster member 的替换/退休是独立的 owner 生命周期操作，不退休 Native
+episode，也不转移此前 member 的 admission、记录或调度状态。
 
 selected live input 在实际 record decision 的 projection 及后续 owner callback
 前后检查 currentness，保留现有 scheduler assignment epoch 边界。不能通过
