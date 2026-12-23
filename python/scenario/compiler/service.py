@@ -16,6 +16,7 @@ from .clone import (
     _clone_scenario_value,
 )
 from .common import _mtime_ns, REPO_ROOT
+from .dependency_facts import ScenarioDependencyFact, semantic_json_digest
 from .group_composition import expand_group_composition
 from .layout_template import _compile_world_layout_template, _extract_ils_beacons
 from .merge import _compile_merged_scenario_data
@@ -74,6 +75,7 @@ class CompiledScenario:
     zone_count: int
     entity_count: int
     semantic_digest: str = ""
+    semantic_dependency_facts: tuple[ScenarioDependencyFact, ...] = ()
 
     @property
     def imported_files(self) -> tuple[str, ...]:
@@ -195,7 +197,12 @@ class ScenarioCompiler:
             raw_scenario_data,
             source_path=source_path,
         )
-        merged, imported_occurrences, warnings = _compile_merged_scenario_data(
+        (
+            merged,
+            imported_occurrences,
+            warnings,
+            imported_dependency_facts,
+        ) = _compile_merged_scenario_data(
             raw_scenario_data,
             project_root=REPO_ROOT,
         )
@@ -253,8 +260,17 @@ class ScenarioCompiler:
         # Timestamp observation stays in the original post-compilation phase,
         # independently for every occurrence, including repeated source paths.
         dependencies: list[ScenarioDependency] = []
+        semantic_dependency_facts: list[ScenarioDependencyFact] = list(imported_dependency_facts)
         if source_path != "<inline>":
             dependencies.append(ScenarioDependency(source_path, "source", _mtime_ns(source_path)))
+            semantic_dependency_facts.insert(
+                0,
+                ScenarioDependencyFact(
+                    source_path,
+                    "source",
+                    semantic_json_digest(raw_scenario_data),
+                ),
+            )
         for occurrence in imported_occurrences:
             path = occurrence.target.key.local_id
             dependencies.append(ScenarioDependency(path, "import", _mtime_ns(path)))
@@ -274,6 +290,7 @@ class ScenarioCompiler:
             zone_count=len(zones),
             entity_count=len(entities),
             semantic_digest=_scenario_semantic_digest(merged),
+            semantic_dependency_facts=tuple(semantic_dependency_facts),
         )
 
 
@@ -292,5 +309,6 @@ __all__ = [
     "CompiledScenarioRuntimeMetadata",
     "CompiledScenario",
     "ScenarioDependency",
+    "ScenarioDependencyFact",
     "ScenarioCompiler",
 ]

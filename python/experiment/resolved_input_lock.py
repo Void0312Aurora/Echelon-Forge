@@ -384,19 +384,28 @@ def build_resolved_input_lock(
 def project_compiled_scenario_dependencies(
     compiled: Any, *, repo_root: str | Path
 ) -> dict[str, Any]:
-    """Read the dependency closure already resolved by ScenarioCompiler.
+    """Project the dependency closure already resolved by ScenarioCompiler.
 
     OOB existence prerequisites retain their distinct role. No import/group
-    traversal or scenario compilation is repeated by this projection.
+    traversal, scenario compilation, or semantic file read is repeated by this
+    projection. Semantic digests come from immutable facts captured when the
+    compiler consumed each source occurrence.
     """
     root = Path(repo_root).resolve()
     if not compiled.is_fresh():
         raise InputLockError("input_lock.scenario_dependencies_stale")
     semantic_paths = {
-        compiled.source_path,
+        *(path for path in (compiled.source_path,) if path != "<inline>"),
         *(row.path for row in compiled.dependencies if row.role != "existence"),
     }
     existence_paths = {row.path for row in compiled.dependencies if row.role == "existence"}
+    facts_by_path: dict[str, set[str]] = {}
+    for fact in getattr(compiled, "semantic_dependency_facts", ()):
+        facts_by_path.setdefault(fact.path, set()).add(fact.content_digest)
+    if set(facts_by_path) != semantic_paths or any(
+        len(digests) != 1 for digests in facts_by_path.values()
+    ):
+        raise InputLockError("input_lock.scenario_dependency_facts_incomplete")
     result: dict[str, Any] = {}
     for source in sorted(semantic_paths | existence_paths):
         path = Path(source).resolve()
@@ -409,12 +418,7 @@ def project_compiled_scenario_dependencies(
         if source not in semantic_paths:
             result[logical_id] = {"role": "existence_prerequisite", "exists": True}
             continue
-        contents = path.read_bytes()
-        digest = (
-            _digest(json.loads(contents))
-            if path.suffix == ".json"
-            else raw_sha256(contents)
-        )
+        digest = next(iter(facts_by_path[source]))
         result[logical_id] = {"role": "semantic_input", "content_digest": digest}
     if not compiled.is_fresh():
         raise InputLockError("input_lock.scenario_dependencies_stale")

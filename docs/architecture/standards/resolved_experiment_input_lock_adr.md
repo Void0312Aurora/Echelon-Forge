@@ -45,9 +45,12 @@ experiment layer never recomputes or replaces those native hashes.
 ## Canonicalization and comparability
 
 Canonical identity uses logical IDs, versions, normalized JSON and dependency
-closure; key order and import traversal do not change semantics. Missing or
-stale resources, unsupported schemas and native identity mismatches prevent a
-full-comparability claim. Hash equality alone does not establish calibration,
+closure; key order and import traversal do not change semantics. ScenarioCompiler
+captures the semantic digest of each source/import occurrence at the owner read
+boundary, and the lock projection uses those immutable facts instead of reopening
+mutable paths. Missing or stale resources, incomplete compiler facts, unsupported
+schemas and native identity mismatches prevent a full-comparability claim. Hash
+equality alone does not establish calibration,
 scientific validity or cross-machine numerical determinism.
 
 Comparison profiles must state allowed axes such as policy-only or

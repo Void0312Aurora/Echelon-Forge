@@ -8,6 +8,7 @@ from python.composition.declarations import Declaration, DeclarationIndex, Decla
 from python.composition.references import BoundReference, ExplicitReference, register_bound
 
 from .clone import _clone_scenario_value
+from .dependency_facts import ScenarioDependencyFact, semantic_json_digest
 from .validation import validate_scenario_compiler_shape
 
 
@@ -33,13 +34,19 @@ def _compile_merged_scenario_data(
     raw_scenario_data: dict[str, Any],
     *,
     project_root: str,
-) -> tuple[dict[str, Any], tuple[BoundReference, ...], tuple[str, ...]]:
+) -> tuple[
+    dict[str, Any],
+    tuple[BoundReference, ...],
+    tuple[str, ...],
+    tuple[ScenarioDependencyFact, ...],
+]:
     merged = _clone_scenario_value(raw_scenario_data)
     # Expanded output is valid compiler input. Keep provenance in the compiled
     # dependency list, while consuming the directives that materialized it.
     imports = merged.pop("imports", None)
     sources = DeclarationIndex()
     imported_occurrences: list[BoundReference] = []
+    semantic_dependency_facts: list[ScenarioDependencyFact] = []
     warnings: list[str] = []
 
     if isinstance(imports, list):
@@ -81,8 +88,20 @@ def _compile_merged_scenario_data(
 
             _merge_prefab_data(merged, prefab)
             imported_occurrences.append(bound)
+            semantic_dependency_facts.append(
+                ScenarioDependencyFact(
+                    full_path,
+                    "import",
+                    semantic_json_digest(prefab),
+                )
+            )
 
-    return merged, tuple(imported_occurrences), tuple(warnings)
+    return (
+        merged,
+        tuple(imported_occurrences),
+        tuple(warnings),
+        tuple(semantic_dependency_facts),
+    )
 
 
 __all__ = [

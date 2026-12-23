@@ -62,6 +62,10 @@ def test_repeated_occurrences_keep_order_reads_and_observations(tmp_path, monkey
         ScenarioDependency(str(prefab), "import", prefab.stat().st_mtime_ns),
         ScenarioDependency(str(prefab), "import", prefab.stat().st_mtime_ns),
     )
+    assert [fact.path for fact in compiled.semantic_dependency_facts] == [
+        str(source), str(prefab), str(prefab),
+    ]
+    assert len({fact.content_digest for fact in compiled.semantic_dependency_facts[1:]}) == 1
     assert [v["name"] for v in compiled.instantiate()["entities"]] == ["display", "", ""]
     assert [v["name"] for v in compiled.instantiate()["environment"]["zones"]] == [
         "base", "garden", "garden",

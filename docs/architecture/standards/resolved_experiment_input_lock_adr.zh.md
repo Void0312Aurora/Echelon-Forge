@@ -29,7 +29,8 @@ content/platform/force/mechanism/policy 引用、版本、evaluation protocol �
 realized scheduler identity 和 RunReceipt/status。experiment 层不重算或替代这些 native hash。
 
 规范化 identity 使用逻辑 ID、版本、规范化 JSON 和依赖闭包；键顺序及 import 遍历不应改变语义。
-资源缺失/过期、schema 不支持和 native identity 不匹配时禁止声称完全可比。失败或 state-unknown
+ScenarioCompiler 在 owner 读取边界捕获每个 source/import occurrence 的语义摘要，lock 投影使用这些不可变事实，不重新打开可变路径。
+资源缺失/过期、编译事实不完整、schema 不支持和 native identity 不匹配时禁止声称完全可比。失败或 state-unknown
 批次必须与成功样本隔离；声明式 composition 不等同于 Flecs realized topology。首个证明采用
 不运行的 Air experiment，保持现有 Experiment、report、matrix 和 RunReceipt 默认行为不变。
 

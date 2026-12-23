@@ -52,6 +52,20 @@ def test_input_lock_rejects_mutated_compiler_snapshot_with_unchanged_source(tmp_
         project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
 
 
+def test_input_lock_projects_compiled_fact_after_same_mtime_source_replacement(tmp_path):
+    path = tmp_path / "scenario.json"
+    path.write_text('{"entities": [], "meta": {"stage": "compiled"}}', encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(path))
+    before = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    stamp = path.stat()
+    path.write_text('{"entities": [], "meta": {"stage": "replaced"}}', encoding="utf-8")
+    import os
+
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert compiled.is_fresh()
+    assert project_compiled_scenario_dependencies(compiled, repo_root=tmp_path) == before
+
+
 def _registry() -> ExperimentRegistry:
     registry = ExperimentRegistry()
     registry.register_config_base("air_base_v1", {"mode": "air", "n_envs": 1})
