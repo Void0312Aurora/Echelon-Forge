@@ -61,7 +61,9 @@ jobs:
     name: research / CUDA compile
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Bound package acquisition separately so the compile/link gates have a
+    # real time budget even on a slow archive mirror.
+    timeout-minutes: 70
 
     steps:
       - name: Checkout
@@ -80,17 +82,45 @@ jobs:
       # pinned to the same gcc-12: CUDA links add gcc-12's library directory,
       # so objects built by the runner's newer default g++ would link against
       # an older libstdc++ and fail on symbols it does not provide.
+      # This is a compile/link lane, not a GPU workstation: do not request the
+      # recommended profilers, GUI tools, debugger or toolkit documentation.
+      # Retain apt's complete Depends closure and the identical compiler/toolkit
+      # package names; no third-party repository, prebuilt outputs or shortcuts.
       - name: Install build tools and CUDA toolkit
+        timeout-minutes: 45
+        env:
+          LC_ALL: C
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build \
-            gcc-12 g++-12 nvidia-cuda-toolkit
+          set -euo pipefail
+          packages=(build-essential cmake ninja-build gcc-12 g++-12 nvidia-cuda-toolkit)
+          acquire=(-o Acquire::Retries=3 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120)
+          sudo apt-get "${acquire[@]}" update
+
+          # Compare the exact runner's dependency plans before downloading.
+          # Keep the package lists and size/timing output in the job log.
+          plan_dir="$(mktemp -d)"
+          apt-get -s install "${packages[@]}" > "$plan_dir/default"
+          apt-get -s --no-install-recommends install "${packages[@]}" > "$plan_dir/required"
+          for plan in default required; do
+            awk '/^Inst / {print $2}' "$plan_dir/$plan" | sort -u > "$plan_dir/$plan-packages"
+            echo "$plan package count: $(wc -l < "$plan_dir/$plan-packages")"
+          done
+          echo "Packages omitted by disabling recommendations:"
+          comm -23 "$plan_dir/default-packages" "$plan_dir/required-packages"
+          echo "Packages selected by the required-only dependency solver:"
+          cat "$plan_dir/required-packages"
+          rm -rf "$plan_dir"
+
+          time sudo apt-get "${acquire[@]}" install -y --no-install-recommends "${packages[@]}"
 
       - name: Record toolchain identity
         run: |
+          set -euo pipefail
           nvcc --version
-          g++-12 --version | head -1
-          cmake --version | head -1
+          gcc-12 --version | sed -n '1p'
+          g++-12 --version | sed -n '1p'
+          cmake --version | sed -n '1p'
+          dpkg-query -W build-essential cmake ninja-build gcc-12 g++-12 nvidia-cuda-toolkit nvidia-cuda-dev
 
       - name: Prepare independent CUDA-host compiler cache
         if: github.event_name == 'workflow_dispatch' && inputs.host_compiler_cache
