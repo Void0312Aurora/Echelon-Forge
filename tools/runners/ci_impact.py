@@ -48,8 +48,9 @@ def selected_jobs(scope: str) -> list[str]:
     if scope not in MANUAL_SCOPES:
         raise CandidateError(f"unknown validation scope: {scope!r}")
     if scope == "linux-release":
-        return ["build-and-test", "source-archive"]
-    jobs = ["source-archive"]
+        return ["build-and-test", "source-archive", "source-preflight"]
+    # Source integrity is a prerequisite even for affected manual native scopes.
+    jobs = ["source-archive", "source-preflight"]
     if scope != "windows-qualification":
         jobs += ["native-kernel", "build-and-test"]
     if scope != "kernel-and-configured-tests":
