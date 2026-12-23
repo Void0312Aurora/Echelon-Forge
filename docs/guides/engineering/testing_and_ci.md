@@ -392,7 +392,15 @@ accepting rollout. Dispatch `ci-cuda-compile.yml` with
 `host_compiler_cache=true` to test the pinned GCC host C/C++ toolchain only.
 The NVCC path is deliberately not cached; this trial still performs all
 existing CUDA device compile and native test-target link checks (no device
-runtime execution on the hosted CPU runner). A device-cache trial requires its
+runtime execution on the hosted CPU runner). CUDA provisioning uses the
+Ubuntu archive's same toolkit/development packages and matching GCC 12
+drivers, with APT recommendations disabled (profiling/debugging/GUI and
+documentation are not required for compile/link). The log compares the
+default and required-only dependency plans, records the actual download
+and installed package identities, and times provisioning separately.
+Installation is bounded to 45 minutes within a 70-minute job; the extra
+budget is for the existing compile and link gates, not a substitute for
+measuring provisioning improvement. A device-cache trial requires its
 own NVCC/toolkit/architecture/ABI namespace, actual device compilation
 counters and cold/warm/cross-revision source/header-change validation, in
 addition to the existing compile/link checks. Host-only evidence cannot
