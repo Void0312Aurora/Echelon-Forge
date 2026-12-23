@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from tools.runners.ci_windows_build import (
-    cache_counts, check_experiment_identity, cmake_cache_identity, main, measure,
-    require_fixture_counts, resources, settings,
+    cache_counts, cache_environment, check_experiment_identity, cmake_cache_identity, launcher_arguments, main, measure,
+    require_fixture_counts, require_uncached_configure, resources, settings,
 )
 
 
@@ -57,6 +57,31 @@ class WindowsCacheTest(unittest.TestCase):
                         {"EF_CI_WINDOWS_GENERATOR": "unknown"}, {"EF_CI_WINDOWS_COMPILER_CACHE": "falsey"}):
             with patch.dict(os.environ, invalid, clear=True), self.assertRaises(ValueError):
                 settings()
+
+    def test_launcher_defines_do_not_leak_into_configure_probe_environment(self):
+        self.assertEqual(cache_environment({"Path": "tools", "sccache_dir": "old",
+                                           "CMAKE_C_COMPILER_LAUNCHER": "old",
+                                           "cmake_cxx_compiler_launcher": "old",
+                                           "CMAKE_GENERATOR": "Ninja"}),
+                         {"Path": "tools", "CMAKE_GENERATOR": "Ninja"})
+        launcher = Path("folder with spaces/sccache.exe").resolve()
+        expected = [f"{key}={launcher.as_posix()}" for key in
+                    ("CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER")]
+        self.assertEqual(launcher_arguments(launcher), ["-D" + arg for arg in expected])
+        self.assertEqual(launcher_arguments(launcher, wheel=True),
+                         ["--config-settings=cmake.define." + arg for arg in expected])
+
+    def test_configure_requires_zero_cache_requests_and_errors(self):
+        stats = {"use_preprocessor_cache_mode": False,
+                 "stats": {"compile_requests": 0, "cache_read_errors": 0,
+                           "cache_write_errors": 0, "cache_timeouts": 0,
+                           **{name: {"counts": {}} for name in ("cache_hits", "cache_misses", "cache_errors")}}}
+        require_uncached_configure(stats)
+        for key, invalid in (("compile_requests", 1), ("compile_requests", False),
+                             ("cache_errors", {"counts": {"C": 1}}),
+                             ("cache_misses", {"counts": {"C": 1}}), ("cache_read_errors", 1)):
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                require_uncached_configure({**stats, "stats": {**stats["stats"], key: invalid}})
 
     def test_actual_sccache_stats_require_cold_warm_and_mutation(self):
         def statistics(hits, misses, errors=0):

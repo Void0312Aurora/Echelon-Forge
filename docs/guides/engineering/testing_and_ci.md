@@ -283,8 +283,14 @@ requested, but a locale setting alone is not proof against the existing
 localized `/showIncludes`/Ninja replay defect. This executable test uses the
 actual selected generator and fails closed if cached dependencies do not rebuild
 correctly; no relaxed dependency checks or automatic fallback mask the failure.
-The receipt also checks actual configured compilers/generator/launcher and
-meaningful real-product cache counters. Native and wheel compiler caches are
+The pinned launcher is assigned through explicit CMake definitions (including
+scikit-build-core's PEP 517 settings for the wheel), not environment variables
+that leak into CMake try-compiles. The fixture includes an intentionally failing
+feature probe and demands zero launcher requests during both configure phases;
+native product configure must also show zero requests. Expected platform
+probe failures must not distort product-cache statistics. The receipt also
+checks actual configured compilers/generator/launcher and meaningful,
+error-free real-product cache counters. Native and wheel compiler caches are
 separate, preprocessor direct mode must be reported disabled by the cache
 server, and only their compiler-cache
 directories are retained via Actions cache. No build/dependency tree, archive,

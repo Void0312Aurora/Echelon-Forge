@@ -33,6 +33,7 @@ PHASES = ("native-configure", "native-build", "wheel-build")
 # This qualification builds Release only. In a multi-config generator, the
 # initial compiler test otherwise defaults to Debug and may request /Zi PDBs.
 NINJA_NATIVE_RELEASE_ARGS = ("-DCMAKE_CONFIGURATION_TYPES=Release", "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release")
+LAUNCHER_KEYS = ("CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER")
 
 
 def output(args: list[str], env: dict[str, str] | None = None) -> str:
@@ -121,11 +122,24 @@ def install_launcher(root: Path) -> Path:
     return executable
 
 
+def launcher_arguments(launcher: Path, *, wheel: bool = False) -> list[str]:
+    """Set target compiler launchers, not inherited CMake probe environment."""
+    # Forward slashes avoid CMake escaping Windows path separators. Preserve the
+    # entire argument as one element, including any spaces in the path.
+    prefix = "--config-settings=cmake.define." if wheel else "-D"
+    return [f"{prefix}{key}={launcher.resolve().as_posix()}" for key in LAUNCHER_KEYS]
+
+
+def cache_environment(env: dict[str, str]) -> dict[str, str]:
+    return {key: value for key, value in env.items()
+            if not key.upper().startswith("SCCACHE_") and key.upper() not in LAUNCHER_KEYS}
+
+
 @contextmanager
 def cache_server(env: dict[str, str], launcher: Path, directory: Path):
     # Explicit local-only cache configuration; discard inherited remote/build
     # cache settings. Use a distinct daemon for each command and fixture.
-    env = {key: value for key, value in env.items() if not key.upper().startswith("SCCACHE_")}
+    env = cache_environment(env)
     directory.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="ef-sccache-config-") as tmp:
         config = Path(tmp) / "config.toml"
@@ -136,7 +150,6 @@ def cache_server(env: dict[str, str], launcher: Path, directory: Path):
         env.update(SCCACHE_CONF=str(config), SCCACHE_DIR=str(directory),
                    SCCACHE_CACHE_SIZE="1G", SCCACHE_DIRECT="false",
                    SCCACHE_SERVER_PORT=str(port), SCCACHE_IDLE_TIMEOUT="0")
-        env.update(CMAKE_C_COMPILER_LAUNCHER=str(launcher), CMAKE_CXX_COMPILER_LAUNCHER=str(launcher))
         subprocess.run([str(launcher), "--start-server"], env=env, check=True)
         try:
             yield env
@@ -171,6 +184,13 @@ def require_fixture_counts(counts: dict[str, int], *, warm: bool) -> None:
         raise RuntimeError(f"unexpected MSVC fixture {'warm' if warm else 'cold/changed'} counters: {counts}")
 
 
+def require_uncached_configure(document: dict) -> None:
+    counts = cache_counts(document)
+    requests = document["stats"]["compile_requests"]
+    if type(requests) is not int or requests != 0 or any(counts.values()):
+        raise RuntimeError(f"configure probes reached the product cache: {requests=}, {counts=}")
+
+
 def probe(launcher: Path, *, wheel: bool, env: dict[str, str]) -> dict:
     """Cold + clean warm + incremental shared-header edit through actual Ninja."""
     with TemporaryDirectory(prefix="ef-msvc-cache-probe-") as tmp:
@@ -178,14 +198,30 @@ def probe(launcher: Path, *, wheel: bool, env: dict[str, str]) -> dict:
         source, build = root / "source", root / "build"
         source.mkdir()
         write_fixture(source)
+        # CMake intentionally fails some feature/OS probes (e.g. pthread on
+        # Windows). A failed preprocessing probe is a cache error in sccache.
+        # Exercise this boundary for both actual Ninja generators.
+        with (source / "CMakeLists.txt").open("a", encoding="utf-8") as fixture:
+            fixture.write(
+                'include(CheckCSourceCompiles)\n'
+                'check_c_source_compiles("#error intentional negative platform probe\\n'
+                'int main(void) { return 0; }" EF_CACHE_EXPECTED_NEGATIVE)\n'
+                'if(EF_CACHE_EXPECTED_NEGATIVE)\n'
+                '  message(FATAL_ERROR "Expected negative compiler probe unexpectedly succeeded")\n'
+                'endif()\n'
+            )
         generator = "Ninja" if wheel else "Ninja Multi-Config"
         with cache_server(env, launcher, root / "cache") as trial:
-            def configure() -> None:
+            def configure() -> dict:
+                subprocess.run([str(launcher), "--zero-stats"], env=trial, check=True, stdout=sys.stderr)
                 subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", generator,
                                 "-DCMAKE_BUILD_TYPE=Release", "-DPROBE_OFFSET=0", "-DCMAKE_C_COMPILER=cl.exe",
-                                "-DCMAKE_CXX_COMPILER=cl.exe",
+                                "-DCMAKE_CXX_COMPILER=cl.exe", *launcher_arguments(launcher),
                                 *(() if wheel else NINJA_NATIVE_RELEASE_ARGS)],
                                env=trial, check=True, stdout=sys.stderr)
+                stats = launcher_stats(launcher, trial)
+                require_uncached_configure(stats)
+                return stats
 
             def build_and_check(expected: str, *, warm: bool) -> dict:
                 subprocess.run([str(launcher), "--zero-stats"], env=trial, check=True, stdout=sys.stderr)
@@ -198,17 +234,18 @@ def probe(launcher: Path, *, wheel: bool, env: dict[str, str]) -> dict:
                 require_fixture_counts(counts, warm=warm)
                 return counts
 
-            configure()
+            cold_configure = configure()
             check_experiment_identity(cmake_cache_identity(build), wheel=wheel, launcher=launcher)
             cold = build_and_check("34", warm=False)
             shutil.rmtree(build)
-            configure()
+            warm_configure = configure()
             warm = build_and_check("34", warm=True)
             # The current build must have recorded dependencies from CACHE HITS,
             # not just from original compiler invocations. No clean rebuild here.
             (source / "value.h").write_text("#define VALUE 23\n", encoding="utf-8")
             changed = build_and_check("46", warm=False)
-            return {"generator": generator, "cold": cold, "warm": warm, "header_changed": changed}
+            return {"generator": generator, "cold": cold, "warm": warm, "header_changed": changed,
+                    "cold_configure": cold_configure, "warm_configure": warm_configure}
 
 
 class MemoryStatus(ctypes.Structure):
@@ -383,6 +420,12 @@ def run_phase(phase: str, receipt: Path, root: Path, command: list[str]) -> int:
             raise RuntimeError("cache probe generator does not match build")
         for stage in ("cold", "warm", "header_changed"):
             require_fixture_counts(proof["probe"][stage], warm=stage == "warm")
+        for stage in ("cold_configure", "warm_configure"):
+            require_uncached_configure(proof["probe"][stage])
+        # Native build reuses the configured launchers; isolated PEP 517 wheel
+        # uses scikit-build-core's CMake defines, not inherited launcher env.
+        if phase == "native-configure" or wheel:
+            command = [*command, *launcher_arguments(launcher, wheel=wheel)]
         with cache_server(env, launcher, root / "cache") as active:
             result = measure(command, active)
             report(receipt, {**evidence, **result})
@@ -401,10 +444,13 @@ def run_phase(phase: str, receipt: Path, root: Path, command: list[str]) -> int:
         if any(sha256(compiler_path(env, configured[f"CMAKE_{lang}_COMPILER"])) != sha256(selected_cl)
                for lang in ("C", "CXX")):
             raise RuntimeError("configured MSVC compiler differs from the probed compiler")
-    if launcher is not None and phase != "native-configure":
-        counts = cache_counts(evidence["cache_stats"])
-        if counts["errors"] or not (counts["hits"] + counts["misses"] > 2):
-            raise RuntimeError("product build did not demonstrate meaningful compiler-cache use")
+    if launcher is not None:
+        if phase == "native-configure":
+            require_uncached_configure(evidence["cache_stats"])
+        else:
+            counts = cache_counts(evidence["cache_stats"])
+            if counts["errors"] or not (counts["hits"] + counts["misses"] > 2):
+                raise RuntimeError(f"product build did not demonstrate error-free compiler-cache use: {counts}")
     return 0
 
 
