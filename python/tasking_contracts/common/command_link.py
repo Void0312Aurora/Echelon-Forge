@@ -19,6 +19,25 @@ def _clock(value: Any, *, name: str) -> float:
     return result
 
 
+def _payload_is_immutable(value: Any, seen: set[int] | None = None) -> bool:
+    """Conservative payload closure; never serialize arbitrary model objects."""
+    if value is None or type(value) in (str, bytes, int, float, bool):
+        return True
+    visited = set() if seen is None else seen
+    if id(value) in visited:
+        return True
+    visited.add(id(value))
+    if type(value) in (tuple, frozenset):
+        return all(_payload_is_immutable(item, visited) for item in value)
+    params = getattr(type(value), "__dataclass_params__", None)
+    if params is not None and params.frozen:
+        return all(
+            _payload_is_immutable(getattr(value, name), visited)
+            for name in getattr(value, "__dataclass_fields__", {})
+        )
+    return False
+
+
 @dataclass(frozen=True)
 class CommandLinkEnvelope:
     sequence: int
@@ -39,12 +58,64 @@ class CommandLinkReceipt:
     outcome: str
 
 
+@dataclass(frozen=True)
+class _CommandLinkState:
+    """Exact in-process transport state, not a wire format or model codec."""
+
+    node_ids: tuple[str, ...]
+    command_edges: tuple[tuple[str, str], ...]
+    transport_edges: tuple[tuple[str, str], ...]
+    unavailable_edges: tuple[tuple[str, str], ...]
+    seed: int
+    random_state: object
+    active_node_ids: tuple[str, ...]
+    pending: tuple[CommandLinkEnvelope, ...]
+    receipts: tuple[CommandLinkReceipt, ...]
+    counts: tuple[tuple[str, int], ...]
+    sequence: int
+    last_clock_s: float
+
+
+class CommandLinkCheckpoint:
+    """Opaque process-local transport history, not a serialized grant or model.
+
+    Only a link issues a checkpoint. It captures queue/RNG/lifetime state, not
+    any external role or command authority. Restore always uses current owner
+    topology and downstream command admission.
+    """
+
+    __slots__ = ("_state",)
+
+    def __init__(self):
+        raise TypeError("command_link.checkpoint_owner_issued")
+
+    @classmethod
+    def _issue(cls, state):
+        checkpoint = object.__new__(cls)
+        object.__setattr__(checkpoint, "_state", state)
+        return checkpoint
+
+    def __setattr__(self, name, value):
+        raise AttributeError("command_link.checkpoint_immutable")
+
+    def __copy__(self):
+        raise TypeError("command_link.checkpoint_not_transferable")
+
+    def __deepcopy__(self, memo):
+        raise TypeError("command_link.checkpoint_not_transferable")
+
+    def __reduce_ex__(self, protocol):
+        raise TypeError("command_link.checkpoint_not_transferable")
+
+
 class ScriptedCommandLink:
-    """Deliver only authorized edges, with optional loss and finite lifetimes.
+    """Deliver declared transport edges, with optional loss and finite lifetimes.
 
     Defaults preserve the lossless delayed-delivery behavior. Receipts retain
     the latest 256 events; counters retain totals until reset. Payload ownership
-    stays with the caller, which must supply immutable snapshots.
+    stays with the caller, which must supply immutable snapshots. The legacy
+    default uses command_edges as direct topology; explicit transport_edges
+    grants no command or information authority. There is no relay/path search.
     """
 
     def __init__(
@@ -52,6 +123,7 @@ class ScriptedCommandLink:
         *,
         active_node_ids: Iterable[str],
         command_edges: Iterable[tuple[str, str]],
+        transport_edges: Iterable[tuple[str, str]] | None = None,
         seed: int = 0,
     ) -> None:
         nodes = tuple(str(value).strip() for value in active_node_ids)
@@ -65,6 +137,16 @@ class ScriptedCommandLink:
             for source, target in self._command_edges
         ):
             raise ValueError("command-link edge references unknown graph nodes")
+        self._transport_edges = frozenset(
+            self._command_edges if transport_edges is None else transport_edges
+        )
+        if any(
+            source not in self._node_ids or target not in self._node_ids
+            for source, target in self._transport_edges
+        ):
+            raise ValueError("transport-link edge references unknown graph nodes")
+        self._legacy_edge_error = transport_edges is None
+        self._unavailable_edges: set[tuple[str, str]] = set()
         self._seed = int(seed)
         self._rng = Random(self._seed)
         self._pending: list[CommandLinkEnvelope] = []
@@ -129,12 +211,7 @@ class ScriptedCommandLink:
         deliver_at = _clock(now + delay, name="deliver_at_s")
         expires_at = None if lifetime is None else _clock(now + lifetime, name="expires_at_s")
         source, target = str(source_node_id).strip(), str(target_node_id).strip()
-        if source not in self._active_node_ids or target not in self._active_node_ids:
-            raise KeyError("command-link source and target must be active graph nodes")
-        if (source, target) not in self._command_edges:
-            raise ValueError(
-                f"command-link rejects undeclared command edge: {source!r} -> {target!r}"
-            )
+        self.require_route(source, target)
         self._advance_clock(now)
         self._sequence += 1
         envelope = CommandLinkEnvelope(
@@ -191,6 +268,7 @@ class ScriptedCommandLink:
             self._seed = int(seed)
         self._rng.seed(self._seed)
         self._active_node_ids = set(self._node_ids)
+        self._unavailable_edges.clear()
         self._pending.clear()
         self._receipts.clear()
         self._counts.clear()
@@ -201,9 +279,95 @@ class ScriptedCommandLink:
         self._pending.clear()
         self._closed = True
 
+    def set_edge_available(self, source: str, target: str, *, available: bool, clock_s: float) -> None:
+        """Change direct transport availability, never graph command authority.
+
+        Loss cancels existing queued traffic on that edge. Recovery does not
+        replay cancelled packets or alter unrelated endpoint/edge state.
+        """
+        edge = (source, target)
+        if edge not in self._transport_edges:
+            raise ValueError("command-link transport edge is undeclared")
+        if type(available) is not bool:
+            raise TypeError("command-link availability must be boolean")
+        now = self._advance_clock(clock_s)
+        if available:
+            self._unavailable_edges.discard(edge)
+            return
+        self._unavailable_edges.add(edge)
+        remaining = []
+        for item in self._pending:
+            if (item.source_node_id, item.target_node_id) == edge:
+                self._record(item, clock_s=now, outcome="cancelled")
+            else:
+                remaining.append(item)
+        self._pending = remaining
+
+    def snapshot(self) -> CommandLinkCheckpoint:
+        """Capture queue/RNG/availability; mutable payloads are unsupported."""
+        self._require_open()
+        if any(not _payload_is_immutable(item.payload) for item in self._pending):
+            raise TypeError("command_link.state_transfer_mutable_payload_unsupported")
+        return CommandLinkCheckpoint._issue(_CommandLinkState(
+            tuple(sorted(self._node_ids)), tuple(sorted(self._command_edges)),
+            tuple(sorted(self._transport_edges)), tuple(sorted(self._unavailable_edges)), self._seed, self._rng.getstate(),
+            tuple(sorted(self._active_node_ids)), tuple(self._pending),
+            tuple(self._receipts), tuple(sorted(self._counts.items())),
+            self._sequence, self._last_clock_s,
+        ))
+
+    def restore(self, checkpoint: CommandLinkCheckpoint) -> None:
+        """Restore only an exact compatible transport owner's state."""
+        self._require_open()
+        if type(checkpoint) is not CommandLinkCheckpoint or not isinstance(checkpoint._state, _CommandLinkState):
+            raise TypeError("command_link.state_transfer_snapshot_kind")
+        state = checkpoint._state
+        if (
+            state.node_ids != tuple(sorted(self._node_ids))
+            or state.command_edges != tuple(sorted(self._command_edges))
+            or state.transport_edges != tuple(sorted(self._transport_edges))
+        ):
+            raise ValueError("command_link.state_transfer_owner_mismatch")
+        if any(not _payload_is_immutable(item.payload) for item in state.pending):
+            raise TypeError("command_link.state_transfer_mutable_payload_unsupported")
+        staged_rng = Random()
+        staged_rng.setstate(state.random_state)
+        self._seed = state.seed
+        self._rng = staged_rng
+        self._active_node_ids = set(state.active_node_ids)
+        self._unavailable_edges = set(state.unavailable_edges)
+        self._pending = list(state.pending)
+        self._receipts = deque(state.receipts, maxlen=256)
+        self._counts = Counter(dict(state.counts))
+        self._sequence = state.sequence
+        self._last_clock_s = state.last_clock_s
+
+    def fork(self) -> "ScriptedCommandLink":
+        """Create an independent link owner with identical future RNG/queue."""
+        state = self.snapshot()
+        clone = ScriptedCommandLink(
+            active_node_ids=self._node_ids, command_edges=self._command_edges,
+            transport_edges=self._transport_edges, seed=self._seed,
+        )
+        clone.restore(state)
+        clone._legacy_edge_error = self._legacy_edge_error
+        return clone
+
     def _require_open(self) -> None:
         if self._closed:
             raise RuntimeError("command link is closed")
 
+    def require_route(self, source_node_id: str, target_node_id: str) -> None:
+        """Side-effect-free direct-route preflight, not a command grant."""
+        self._require_open()
+        if source_node_id not in self._active_node_ids or target_node_id not in self._active_node_ids:
+            raise KeyError("command-link source and target must be active graph nodes")
+        edge = (source_node_id, target_node_id)
+        if edge not in self._transport_edges:
+            edge_kind = "command" if self._legacy_edge_error else "transport"
+            raise ValueError(f"command-link rejects undeclared {edge_kind} edge: {source_node_id!r} -> {target_node_id!r}")
+        if edge in self._unavailable_edges:
+            raise ValueError("command-link transport edge is unavailable")
 
-__all__ = ["CommandLinkEnvelope", "CommandLinkReceipt", "ScriptedCommandLink"]
+
+__all__ = ["CommandLinkEnvelope", "CommandLinkReceipt", "CommandLinkCheckpoint", "ScriptedCommandLink"]

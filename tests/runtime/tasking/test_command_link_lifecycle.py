@@ -143,3 +143,106 @@ def test_receipts_are_bounded_but_totals_and_instances_are_isolated() -> None:
     assert other.counts == {}
     link.reset(seed=41)
     assert _send(link).sequence == 1
+
+
+def test_explicit_transport_is_independent_of_legacy_command_edges():
+    link = ScriptedCommandLink(
+        active_node_ids=("lead", "wing", "reserve"), command_edges=(("lead", "wing"),),
+        transport_edges=(("wing", "lead"),),
+    )
+    # A reachable report path grants no command permission. This owner only
+    # transports opaque bytes; the Joint/domain owner separately admits orders.
+    report = link.send(source_node_id="wing", target_node_id="lead", payload=b"report", clock_s=0)
+    assert link.deliver(clock_s=0) == (report,)
+    with pytest.raises(ValueError, match="undeclared transport edge"):
+        _send(link)
+    assert link.counts == {"queued": 1, "delivered": 1}
+
+
+def test_edge_failure_and_recovery_preserve_unrelated_traffic():
+    link = _link()
+    _send(link, delay_s=1)
+    other = link.send(source_node_id="reserve", target_node_id="wing", payload=b"independent", clock_s=0, delay_s=1)
+    link.set_edge_available("lead", "wing", available=False, clock_s=0.1)
+    with pytest.raises(ValueError, match="unavailable"):
+        _send(link, clock_s=0.1)
+    assert link.deliver(clock_s=1) == (other,)
+    link.set_edge_available("lead", "wing", available=True, clock_s=1)
+    assert link.deliver(clock_s=1) == ()
+    fresh = _send(link, clock_s=1)
+    assert link.deliver(clock_s=1) == (fresh,)
+    assert link.counts == {"queued": 3, "cancelled": 1, "delivered": 2}
+
+
+def test_transport_checkpoint_replays_rng_queue_expiry_and_receipts_independently():
+    link = _link()
+    _send(link, delay_s=0.2, ttl_s=0.2)
+    _send(link, delay_s=0.4, ttl_s=2)
+    link.set_node_available("reserve", available=False, clock_s=0)
+    checkpoint = link.snapshot()
+    fork = link.fork()
+
+    def run(owner):
+        for index in range(20):
+            owner.send(source_node_id="lead", target_node_id="wing", payload=(index,),
+                       clock_s=0.1, delay_s=0.1, drop_prob=0.5)
+        return owner.deliver(clock_s=0.4), owner.receipts, owner.counts
+
+    expected = run(link)
+    assert fork.counts == {"queued": 2}
+    assert run(fork) == expected
+    link.restore(checkpoint)
+    assert run(link) == expected
+    link.close()
+    fresh = _link(seed=0)
+    fresh.restore(checkpoint)
+    assert run(fresh) == expected
+    assert fresh.counts["expired"] == 1
+    with pytest.raises(KeyError):
+        fresh.send(source_node_id="reserve", target_node_id="wing", payload=(), clock_s=0.4)
+
+
+def test_checkpoint_retains_edge_failure_but_never_restores_another_topology():
+    link = _link()
+    link.set_edge_available("lead", "wing", available=False, clock_s=0)
+    checkpoint = link.snapshot()
+    link.reset()
+    link.restore(checkpoint)
+    with pytest.raises(ValueError, match="unavailable"):
+        _send(link)
+    other = ScriptedCommandLink(active_node_ids=("lead", "wing", "reserve"), command_edges=(("lead", "wing"),))
+    before = other.snapshot()
+    with pytest.raises(ValueError, match="owner_mismatch"):
+        other.restore(checkpoint)
+    assert other.pending == other.receipts == ()
+    other.restore(before)
+    assert _send(other).sequence == 1
+
+
+def test_checkpoint_refuses_mutable_aliases_including_mapping_proxy():
+    from types import MappingProxyType
+
+    for payload in ({"mutable": 1}, ([1],), MappingProxyType({"aliased": 1})):
+        link = _link()
+        envelope = link.send(source_node_id="lead", target_node_id="wing", payload=payload, clock_s=0)
+        with pytest.raises(TypeError, match="mutable_payload_unsupported"):
+            link.snapshot()
+        assert link.deliver(clock_s=0) == (envelope,)
+
+
+def test_checkpoint_is_owner_issued_and_not_serializable():
+    import copy
+    import pickle
+
+    from python.tasking_contracts.common.command_link import CommandLinkCheckpoint
+
+    with pytest.raises(TypeError, match="owner_issued"):
+        CommandLinkCheckpoint()
+    checkpoint = _link().snapshot()
+    for operation in (copy.copy, copy.deepcopy, pickle.dumps):
+        with pytest.raises(TypeError, match="not_transferable"):
+            operation(checkpoint)
+    with pytest.raises(TypeError, match="snapshot_kind"):
+        _link().restore({})
+    with pytest.raises(AttributeError, match="checkpoint_immutable"):
+        checkpoint._state = None

@@ -30,6 +30,16 @@ Admission 验证输入/输出兼容性：字段身份/版本、shape、dtype、�
 
 静态兼容性必须在 binding 或副作用前检查。每次产生的 action/output 都必须在 owner endpoint 根据当前 mask、authorization、expiry、timing 和领域约束进行验证，之后才能改变仿真世界。Native 和 domain owner 始终拥有命令校验及世界状态修改的最终权威。
 
+维护中的 Air `create_air_execution_input_agent` 是同一协议上的 host-input adapter，
+不是获得特权的 human Policy 类别。Host 提供
+`read_input(admitted_observation, context, dt)`；已有 binding 只投影所选字段，应用同一
+action bounds 和当前 owner authorization，再构建同一 PilotAction 交给正常 native
+提交路径。它不打开 UI、不认证人员，也不把 scripted configuration checkpoint 当作
+input provenance。Policy id 仅是身份，不授予 visibility 或 action rights。确定性的
+recorded input trace 可在相同合同下复现自动策略 output/native trajectory；callback/model
+private continuation 仍未支持。Reset/context 仍是可信 host 输入，并非 filtered observation
+接口；host 负责控制其中的数据，adapter 不构成进程隔离。
+
 ## 职责分离
 
 - **Agent/Role：** 身份、角色、观察可见性、authority 和动作权限。

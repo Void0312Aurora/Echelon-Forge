@@ -100,3 +100,41 @@ def test_normal_path_fails_closed_on_missing_selected_descriptor(tmp_path, monke
     monkeypatch.setattr(owner, "AIR_EXECUTION_DESCRIPTOR", tmp_path / "missing-descriptor.json")
     with pytest.raises(FileNotFoundError):
         owner.create_air_execution_policy_agent(**values)
+
+
+def test_host_input_needs_no_script_checkpoint_and_uses_existing_contract_projection(monkeypatch):
+    import numpy as np
+
+    observations = []
+    projected = []
+    monkeypatch.setattr(owner, "build_pilot_action", lambda action, **kwargs: projected.append(action) or action)
+    agent = owner.create_air_execution_input_agent(
+        policy_id="operator-test", read_input=lambda observation, *_: observations.append(observation) or [0, 0, 0, 1],
+        action_authorizer=lambda *_: True, instrument_state=lambda: None,
+    )
+    try:
+        agent.reset()
+        result = agent.step(observation={"instruments": [0] * 42, "mission": [0] * 4,
+                                         "undeclared_truth": [99]}, clock_s=0)
+        assert np.array_equal(result.action, [0, 0, 0, 1])
+        assert len(observations) == len(projected) == 1
+        assert set(observations[0]) == {"instruments", "mission"}
+        assert agent.model.policy.checkpoint is None
+        assert agent.model.checkpoint_resource_pin is None
+    finally:
+        agent.close()
+
+
+@pytest.mark.parametrize("values", [[2, 0, 0, 1], [0, 0], [float("nan"), 0, 0, 1]])
+def test_host_input_invalid_action_never_reaches_projection(monkeypatch, values):
+    monkeypatch.setattr(owner, "build_pilot_action", lambda *_args, **_kwargs: pytest.fail("invalid action projected"))
+    agent = owner.create_air_execution_input_agent(
+        policy_id="operator-test", read_input=lambda *_: values,
+        action_authorizer=lambda *_: True, instrument_state=lambda: None,
+    )
+    try:
+        agent.reset()
+        with pytest.raises(ValueError):
+            agent.step(observation={"instruments": [0] * 42, "mission": [0] * 4}, clock_s=0)
+    finally:
+        agent.close()
