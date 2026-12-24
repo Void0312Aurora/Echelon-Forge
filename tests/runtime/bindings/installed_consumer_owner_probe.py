@@ -337,6 +337,131 @@ def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
     }
 
 
+def exercise_round7_owner_adoption(fixtures, plan_path: Path) -> dict:
+    """Actual same-contract scope, latest publication and checkpoint owner routes."""
+    from uuid import uuid4
+    import ef_py
+
+    from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
+    from echelon_forge_sdk.composition.byte_facts import raw_sha256
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
+    from echelon_forge_sdk.contracts.consumer_checkpoint import NEUTRAL_RECORD_CHECKPOINT_EVIDENCE
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection
+    from echelon_forge_sdk.contracts.consumer_publication import ROOM_TEMPERATURE_PUBLICATION_SERVICE, PublicationProgress
+    from python.simulation.consumer_checkpoint import NeutralRecordCheckpointConsumerService
+    from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
+    from python.simulation.consumer_publication import RoomTemperatureLatestPublicationAccess
+    from python.simulation.consumer_record import NeutralTextRecordConsumerService
+    from python.simulation.neutral_record_transfer import capture_world_record_checkpoint, describe_world_record_checkpoint
+    from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
+
+    def route(session, contract):
+        return session.service(contract.family, contract_ref=contract.contract_ref,
+                               contract_version=contract.contract_version)
+
+    def closed(call):
+        try:
+            call()
+        except ConsumerRefusal as error:
+            assert error.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+        else:
+            raise AssertionError("revoked selected route reopened")
+
+    record_contract = ConsumerServiceSelection(ConsumerCapabilityFamily.INFORMATION_VIEWS,
+                                              "echelon_forge.neutral_text_record", "1")
+    worlds = tuple(fixtures._selection(ef_py.RuntimeFacade(1)) for _ in range(2))
+    endpoints = tuple(fixtures._source(world, f"selected independent scope {i}") for i, world in enumerate(worlds))
+    assert worlds[0].world_ref != worlds[1].world_ref
+
+    def binding(i):
+        return EmbeddedReadBinding(record_contract, lambda: NeutralTextRecordConsumerService(
+            worlds[i], endpoints[i][0], contract_ref=record_contract.contract_ref,
+            contract_version=record_contract.contract_version,
+        ), owner_scope_id=uuid4())
+
+    host = EmbeddedReadHost(bindings=(binding(0), binding(1)))
+    first, another = EmbeddedConsumerTransport().connect(host), EmbeddedConsumerTransport().connect(host)
+    try:
+        a, b = first.available_scoped_selections()
+        assert a.selection == b.selection == record_contract and a.scope != b.scope
+        assert first.available_selections() == ()
+        sa, sb = first.host.attach(a), another.host.attach(b)
+        assert sa.scoped_access.access_id != sb.scoped_access.access_id
+        ra, rb = route(sa, record_contract), route(sb, record_contract)
+        assert ra.read().world_ref == worlds[0].world_ref and rb.read().world_ref == worlds[1].world_ref
+        host.revoke_scope(a.scope)
+        closed(ra.read)
+        closed(lambda: another.host.attach(a))
+        assert another.available_scoped_selections() == (b,)
+        assert rb.read().text == "selected independent scope 1"
+    finally:
+        first.close()
+        another.close()
+        host.close()
+    assert all(owner.is_current(endpoint.expected) for endpoint, owner in endpoints)
+
+    runtime, _, (room_ref,) = fixtures._worlds(plan_path=plan_path)
+    room = RoomTemperatureObservationOwner(runtime, runtime.runtime_entity_ref(runtime.read_room_temperature(room_ref)))
+    contract = ROOM_TEMPERATURE_PUBLICATION_SERVICE
+    publication = RoomTemperatureLatestPublicationAccess(
+        room, contract_ref=contract.contract_ref, contract_version=contract.contract_version,
+    )
+    try:
+        initial = publication.read_latest()
+        assert initial.position.cursor.publication_index == 0
+        assert initial.position.progress is PublicationProgress.BASELINE
+        runtime.step_batch()
+        one = publication.read_latest(cursor=initial.position.cursor)
+        assert one.position.progress is PublicationProgress.NEXT
+        runtime.step_batch()
+        runtime.step_batch()
+        latest = publication.read_latest(cursor=one.position.cursor)
+        assert latest.position.cursor.publication_index == 3
+        assert latest.position.progress is PublicationProgress.GAP and latest.position.skipped_publication_count == 1
+        assert latest.temperature_kelvin == runtime.read_room_temperature(room_ref).source_temperature_kelvin
+    finally:
+        publication.close()
+    closed(publication.read_latest)
+    assert runtime.runtime_entity_ref_is_current(room.expected_room)
+
+    branch, endpoint, owner = fixtures._branch_record()
+    world = fixtures._selection(branch)
+    checkpoint = capture_world_record_checkpoint(world, endpoint)
+    metadata = describe_world_record_checkpoint(checkpoint)
+    raw = metadata.canonical_bytes()
+    pin = PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
+    contract = NEUTRAL_RECORD_CHECKPOINT_EVIDENCE
+    checkpoint_host = EmbeddedReadHost(contract, lambda: NeutralRecordCheckpointConsumerService(
+        checkpoint, pin, contract_ref=contract.contract_ref, contract_version=contract.contract_version,
+    ))
+    try:
+        reader = route(checkpoint_host.attach(contract), contract)
+        evidence = reader.read()
+        assert evidence.metadata == metadata and evidence.selection == pin
+        assert metadata.historical_source_world != metadata.captured_state_world
+        assert not hasattr(evidence, "restore") and b"record at capture" not in raw
+        assert checkpoint.valid()
+        checkpoint.close()
+        try:
+            reader.read()
+        except ConsumerRefusal as error:
+            assert error.reason is ConsumerRefusalReason.OWNER_REFUSED
+        else:
+            raise AssertionError("retired checkpoint metadata was reopened")
+    finally:
+        checkpoint_host.close()
+        checkpoint.close()
+    assert owner.is_current(endpoint.expected) and branch.valid()
+    return {
+        "actual_same_contract_scopes_and_local_revocation": "passed",
+        "actual_latest_publication_cursor_and_gap": "passed",
+        "actual_selected_checkpoint_metadata": "passed",
+        "general_session_authority_stream_or_restore_qualified": False,
+    }
+
+
 def exercise_process_installation(
     directory: Path, *, cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
     sdk_receipt: Path, sdk_client_python: Path | None,
@@ -400,6 +525,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         )
         result.update(exercise_extended_owner_adoption(passive_fixtures, Path(directory)))
         result.update(exercise_round6_owner_adoption(passive_fixtures, Path(directory) / "round6"))
+        result.update(exercise_round7_owner_adoption(fixtures, plan))
         result.update(exercise_process_installation(
             Path(directory), cmo_wheel=cmo_wheel, cmo_receipt=cmo_receipt, sdk_wheel=sdk_wheel,
             sdk_receipt=sdk_receipt, sdk_client_python=sdk_client_python,
@@ -430,6 +556,9 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         "python.experiment.consumer_history", "python.simulation.consumer_read_journal",
         "python.scenario.environment_substrate.consumer_environment", "echelon_forge_sdk.contracts.consumer_environment",
         "python.scenario.compiler.prebound",
+        "python.simulation.consumer_publication", "echelon_forge_sdk.contracts.consumer_publication",
+        "python.simulation.consumer_checkpoint", "echelon_forge_sdk.contracts.consumer_checkpoint",
+        "python.simulation.native_identity_projection",
     ))
     return {
         **result, "installed_embedded_owner_adoption": "passed",

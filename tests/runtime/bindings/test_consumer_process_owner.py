@@ -39,7 +39,7 @@ def _requests(*requests):
     return incoming
 
 
-@pytest.mark.parametrize("damage", ["version", "pin", "size_boolean", "limit", "unknown_field"])
+@pytest.mark.parametrize("damage", ["version", "pin", "size_boolean", "equal_number_different_type", "limit", "unknown_field"])
 def test_mismatched_selection_never_calls_actual_owner(damage):
     selection, offer, service = _service()
     handshake = resource_handshake(offer, selection)
@@ -49,6 +49,8 @@ def test_mismatched_selection_never_calls_actual_owner(damage):
         handshake["selection"]["content"]["digest"] = "a" * 64
     elif damage == "size_boolean":
         handshake["selection"]["content"]["size_bytes"] = True
+    elif damage == "equal_number_different_type":
+        handshake["selection"]["content"]["size_bytes"] = float(selection.content.size_bytes)
     elif damage == "limit":
         handshake["offer"]["max_frame_bytes"] = 1024
     else:
@@ -118,3 +120,39 @@ assert not any(name.split('.')[0] in ('python', 'ef_py') for name in sys.modules
         cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_selected_owner_response_overhead_exceeds_budget_without_partial_result():
+    from dataclasses import replace
+    from echelon_forge_sdk.composition.byte_facts import raw_sha256
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    from python.content.presentation_resource import create_presentation_resource, encode_presentation_resource
+
+    source, _, _ = selected_presentation_resource()
+    content = b"x" * 500
+    descriptor = encode_presentation_resource(create_presentation_resource(
+        content, key=source.key, owner_ref=source.owner_ref, media_type=source.media_type,
+        format_version=source.format_version, source_ref="static-source", license="CC0-1.0",
+    ))
+    def pin(raw):
+        return PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
+    selection = replace(source, descriptor=pin(descriptor), content=pin(content))
+    # Select a budget one byte above preflight base64 overhead, but less
+    # than the actual result envelope. Handshake itself fits that budget.
+    overhead = sum(4 * ((len(value) + 2) // 3) for value in (descriptor, content))
+    offer = resource_pipe_offer(overhead + 1)
+    service = PresentationResourceConsumerService(
+        selection, descriptor, content, contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+        contract_version=PRESENTATION_RESOURCE_READ.contract_version,
+        max_descriptor_bytes=4096, max_content_bytes=4096,
+    )
+    handshake = resource_handshake(offer, selection)
+    output = BytesIO()
+    with pytest.raises(PipeProtocolError, match="frame exceeds selected byte budget"):
+        serve_selected_resource_pipe(_requests(frame(0, "select", handshake), frame(1, "read", {})), output,
+                                     offer=offer, selection=selection, reader=service)
+    assert service.closed
+    output.seek(0)
+    assert read_frame(output, offer.max_frame_bytes) == frame(0, "selected", handshake)
+    assert output.read() == b""

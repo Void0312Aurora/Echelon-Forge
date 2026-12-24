@@ -16,7 +16,7 @@ scope, a complete target description, owner source references, prerequisite
 owner decisions/evidence and a held reason. `qualified_slices` cite actual
 bounded previous checks only; they neither close the family nor imply the
 same evidence in another mode, owner, provider, build, ABI, platform or
-release. Value-only native distribution evidence has no deployment mode.
+release. Value-only distribution and pre-deployment interoperability candidates have no deployment mode.
 No active Host is discovered and no scope is authorized by the inventory. The
 selected trusted local [World read service](../../python/simulation/consumer_room.md)
 adds bounded embedded evidence (exact ordinary-room view/version, current
@@ -55,6 +55,12 @@ Additional independent bounded checks cover:
 - [Recorded reference history](consumer_history.md): selected exact trace/branch transition and snapshot-reference pages, seek and comparison, not stored World snapshots, playback or a live stream.
 - [Static authored environment projection](consumer_environment.md): independently pinned source and expected projection, existing Environment owner, not dynamic sampling, materialization or generation.
 - [Standalone C identity value candidate](../../native/runtime_contracts/README.md): optional shared package, C11 and ctypes installed checks, no live services or stable ABI.
+
+Additional owner-backed checks include:
+- [Exact local owner scopes](../../python/simulation/consumer_host.md): selected same-contract attachments and scoped revocation, not principal admission or general lifecycle.
+- [Latest publication pull](consumer_publication.md): actual Native selected latest cursor and gap semantics, not a retained stream.
+- [Selected checkpoint metadata](../../python/simulation/consumer_checkpoint.md): independently pinned owner facts of a private capture, not external state or restore.
+- [Private-pipe interoperation](../client/process_read.md): selected resource compatibility and actual isolated SDK-only process access, not a qualified Remote Host.
 
 They supplement, never replace, the original full targets and gates.
 

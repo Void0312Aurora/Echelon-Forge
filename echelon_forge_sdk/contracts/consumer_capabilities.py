@@ -75,8 +75,9 @@ class ConsumerCapabilityRefusal(ValueError):
 class ConsumerCapabilityEvidence:
   """Bounded source/contract qualification, not an active capability grant.
 
-  A value-only distribution has no deployment mode; it is not an embedded
-  Host. Evidence references name maintained checks, not a live test result or
+  A value-only distribution or a pre-deployment interoperability candidate
+  has no deployment mode; neither is a qualified Host. Evidence names maintained
+  checks, not a live test result or
   a certificate for other builds/releases.
   """
 
@@ -338,6 +339,64 @@ _SELECTED_STATIC_ENVIRONMENT_PROJECTION = ConsumerCapabilityEvidence(
   ),
 )
 
+_SCOPED_LOCAL_HOST_ACCESS = ConsumerCapabilityEvidence(
+  scope="Exact prebound same-contract owner scope and access identities, independent selected local attachments and revocation.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/runtime/bindings/test_scoped_consumer_host.py",
+    "tests/architecture/runtime_contracts/test_consumer_host_contract.py",
+    "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized and non-reentrant local selection; no principal admission, leases, "
+    "concurrent access, World lifecycle or authoritative general operation status."
+  ),
+)
+_SELECTED_LATEST_PUBLICATION = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.latest_publication 1: actual Native owner latest publication "
+        "with exact source/epoch cursor, next, repeated index, gap and explicit refusal.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/runtime/bindings/test_consumer_latest_publication.py",
+    "tests/architecture/runtime_contracts/test_consumer_latest_publication_contract.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized selected latest pull only; no retained events, coherent general snapshots, "
+    "delivery guarantees, subscription, replay, concurrency or remote stream."
+  ),
+)
+_SELECTED_CHECKPOINT_METADATA = ConsumerCapabilityEvidence(
+  scope="ef.neutral_record.checkpoint_evidence 1: actual owner-selected detached checkpoint metadata "
+        "with independently pinned exact bytes and distinct historical and captured World identities.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/runtime/bindings/test_consumer_checkpoint_evidence.py",
+    "tests/architecture/runtime_contracts/test_consumer_checkpoint_contract.py",
+    "python/simulation/neutral_record_transfer.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized passive metadata inspection; no private state bytes, restore handles, "
+    "World state closure, state transfer, execution authority or general receipt."
+  ),
+)
+_PRIVATE_PIPE_CANDIDATE = ConsumerCapabilityEvidence(
+  scope="ef.consumer.selected_read.pipe.v1: exact selected resource private-pipe compatibility and "
+        "actual independent SDK-only process to Content owner interoperation.",
+  mode=None,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_consumer_process_contract.py",
+    "tests/runtime/bindings/test_consumer_process_owner.py",
+    "tests/runtime/bindings/consumer_process_probe.py",
+    "tests/runtime/bindings/installed_consumer_owner_probe.py",
+  ),
+  limitations=(
+    "Trusted serialized caller-managed blocking binary pipes and one selected read; not a qualified "
+    "Remote deployment, network/authentication/authorization, concurrency, retry, secure framing or "
+    "cross-release wire compatibility."
+  ),
+)
+
+
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
@@ -356,9 +415,9 @@ _CATALOG = (
     ),
     ("Public contract/profile review", "Admitted composition and actual owner capabilities",
      "Host discovery, authentication and transport qualification"),
-    "Detached preflight and exact prebound local selectors only; no general endpoint or live "
-    "capability advertisement.",
-    (_DETACHED_PREFLIGHT, _LOCAL_SELECTION_INVENTORY),
+    "Detached preflight, exact prebound local selectors and a trusted private-pipe candidate only; "
+    "no general endpoint or live capability advertisement, remote authentication or admission.",
+    (_DETACHED_PREFLIGHT, _LOCAL_SELECTION_INVENTORY, _PRIVATE_PIPE_CANDIDATE),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.SESSION_LIFECYCLE,
@@ -376,9 +435,9 @@ _CATALOG = (
     ("Actual owner identity and currentness", "Separate consumer access and world lifecycles",
      "Owner-reviewed leases, arbitration, admission, operation outcome and concurrency"),
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
-    "bounded local read attempts do not establish general multi-scope attachment, retained/concurrent "
+    "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -516,6 +575,7 @@ _CATALOG = (
      "Bounded stream delivery/retention/resume and gap qualification"),
     "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
     "history, subscriber authority or reconnect/recovery contract.",
+    (_SELECTED_LATEST_PUBLICATION,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.STATE_TRANSFER,
@@ -532,6 +592,7 @@ _CATALOG = (
      "Deterministic roundtrip/branch, remapping, failure and receipt qualification"),
     "Selected native state transfer does not qualify general checkpoint closure, compatible "
     "restore/branch, arbitrary host/domain portability or external execution admission.",
+    (_SELECTED_CHECKPOINT_METADATA,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.REPLAY_OFFLINE,

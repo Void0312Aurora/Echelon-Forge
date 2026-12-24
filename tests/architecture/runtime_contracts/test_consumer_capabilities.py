@@ -101,6 +101,12 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/experiment/test_consumer_history.py"),
     (ConsumerCapabilityFamily.ENVIRONMENT, "ef.environment_substrate.world_zone_projection_inspection 1",
      "tests/scenario/test_consumer_environment_projection.py"),
+    (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "Exact prebound same-contract owner scope",
+     "tests/runtime/bindings/test_scoped_consumer_host.py"),
+    (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.runtime.ordinary_room_temperature.latest_publication 1",
+     "tests/runtime/bindings/test_consumer_latest_publication.py"),
+    (ConsumerCapabilityFamily.STATE_TRANSFER, "ef.neutral_record.checkpoint_evidence 1",
+     "tests/runtime/bindings/test_consumer_checkpoint_evidence.py"),
   )
   assert len(embedded) == len(expected)
   for family, scope, check in expected:
@@ -117,6 +123,12 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
   ]
   assert len(c_candidates) == 1 and c_candidates[0].mode is None
   assert "not a frozen cross-release ABI" in c_candidates[0].limitations
+  pipe = [
+    evidence for evidence in consumer_capability_family(ConsumerCapabilityFamily.PLATFORM_DISCOVERY).qualified_slices
+    if "ef.consumer.selected_read.pipe.v1" in evidence.scope
+  ]
+  assert len(pipe) == 1 and pipe[0].mode is None
+  assert "not a qualified Remote deployment" in pipe[0].limitations
   assert isinstance(catalog, tuple)
   with pytest.raises(FrozenInstanceError):
     catalog[0].held_reason = "pretend qualified"

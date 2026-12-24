@@ -34,7 +34,7 @@ from python.simulation.neutral_record_transfer import (  # noqa: E402
     record_world_text,
     restore_world_record_checkpoint,
 )
-from tests.runtime.bindings.test_neutral_record_transfer import (  # noqa: E402
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import (  # noqa: E402
     _branch_record,
     _endpoint,
     _selection,

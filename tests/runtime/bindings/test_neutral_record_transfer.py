@@ -24,7 +24,8 @@ from python.simulation.neutral_record_transfer import (  # noqa: E402
     restore_world_record_checkpoint,
     transfer_world_record,
 )
-from tests.runtime.bindings.consumer_neutral_owner_fixtures import (  # noqa: E402
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import (
+    _branch_record,  # noqa: E402
     _endpoint as _endpoint,
     _pin as _pin,
     _selection as _selection,
@@ -279,18 +280,6 @@ def test_resource_schema_is_explicit_and_owner_expectations_not_serializable():
         with pytest.raises(TypeError, match="not_transferable"):
             pickle.dumps(value)
 
-
-def _branch_record(*, horizon=3):
-    # Use the independently admitted actual parent/receiver route, not fixture
-    # DTOs or a constructed checkpoint. No domain operation is required.
-    parent = ef_py.RuntimeFacade(1)
-    world = _selection(parent)
-    source, _ = _source(world, "record at capture Ω\n")
-    receiver, owner = _endpoint()
-    result = transfer_world_record(
-        world, source, receiver, intervention_digest=DIGEST, horizon=horizon,
-    )
-    return result.branch, replace(receiver, expected=result.record), owner
 
 
 def test_checkpoint_restores_historical_branch_and_record_after_original_retirement():

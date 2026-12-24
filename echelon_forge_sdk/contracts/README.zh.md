@@ -166,3 +166,7 @@ Publication、Experiment 等领域职责与实际取得资格的狭窄 owner 接
 ### 新增选定读取契约及独立 C 接口候选
 
 参见[能力目录](consumer_capabilities.md)、[记录引用历史](consumer_history.zh.md)、[静态环境投影](consumer_environment.zh.md)、[预绑定 prefab 编译](../../python/simulation/consumer_prebound_authoring.zh.md)及[持久元数据日志](../../python/simulation/consumer_host.zh.md)。这些为独立的 Owner 只读切片，不代表通用 World 状态获取、权限、远端传输或完整能力族验收。[独立 native 值包](../../native/runtime_contracts/README.md)可选择 C11/ctypes 动态接口候选，未冻结跨版本 ABI。
+
+### 选定 Owner 作用域、最新发布、Checkpoint 证据及管道候选
+
+参见 [Host](../../python/simulation/consumer_host.zh.md)、[最新发布](consumer_publication.zh.md)、[Checkpoint](../../python/simulation/consumer_checkpoint.zh.md)、[独立进程候选](../client/process_read.zh.md)及[能力目录](consumer_capabilities.zh.md)。分离的本地访问身份及被动事实不赋予 Owner 权威，管道互操作不代表 Remote 部署资格。

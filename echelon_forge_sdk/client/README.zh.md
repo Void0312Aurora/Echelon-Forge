@@ -42,3 +42,5 @@
 独立 Native C++ value package 保持不变，同源精确匹配不代表稳定 ABI。
 
 公共契约、包/源码、传输/wire、ABI、Owner 语义版本及兼容性分别验证；本目录不宣告远端传输、额外绑定、外部依赖或 ABI 冻结。参见 [#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636) 与既有 Runtime 及公共契约文档。
+
+新增安装验收还覆盖同契约不同 Owner scope 的隔离及撤销、实际最新 publication 游标及缺口、选定 Checkpoint 被动元数据，以及真正独立 SDK-only 进程经[私有管道候选](process_read.zh.md)调用实际 Content Owner。未验收一般远端传输或安全准入。详见各自 Owner 合同；所有既定验收关口保留。

@@ -21,6 +21,10 @@ and the independently supplied resource identity, both raw SHA-256 pins and
 sizes. An incompatible selector causes refusal, not substitution. No generic
 method names or request-controlled filesystem paths reach an owner.
 
+A frame ceiling can fit the selection handshake yet be insufficient for a
+reading envelope; the owner-side writer then fails closed before emitting any
+part of that result. Select a sufficient budget for the intended metadata.
+
 The selected presentation-resource profile transfers detached owner-verified
 descriptor/body as canonical base64, bounded by the selected frame and exact
 expected byte counts. The SDK verifies both raw pins before returning. The

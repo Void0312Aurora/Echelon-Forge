@@ -22,6 +22,7 @@ from python.simulation.neutral_record_transfer import (
     NeutralRecordEndpoint,
     NeutralTextRecordOwner,
     record_world_text,
+    transfer_world_record,
 )
 from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
@@ -213,3 +214,13 @@ def _endpoint(
 def _source(world, text="ordinary inert text record"):
     endpoint, owner = _endpoint()
     return replace(endpoint, expected=record_world_text(endpoint, world, text)), owner
+
+
+def _branch_record(*, horizon=3):
+    # Shared actual neutral owner transfer for checkout and installed probes.
+    parent = ef_py.RuntimeFacade(1)
+    world = _selection(parent)
+    source, _ = _source(world, "record at capture Ω\n")
+    receiver, owner = _endpoint()
+    result = transfer_world_record(world, source, receiver, intervention_digest="a" * 64, horizon=horizon)
+    return result.branch, replace(receiver, expected=result.record), owner

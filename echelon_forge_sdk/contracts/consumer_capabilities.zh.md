@@ -120,3 +120,7 @@ version、原生 ABI、传输编码、产物兼容性与语义资格分开。未
 兼容性选择后独立的字节核验。真实产物、源代码隔离离线消费者及原生包资格验证仍由
 引用的 owner 测试负责；不能用清单测试或全局 pass flag 替代。安装、传输、安全、
 受支持 release/version 矩阵仍为独立 owner／采用者验证关口。
+
+### 新增限定验收切片
+
+同契约显式 Owner scope 及独立访问撤销、实际 native 最新 publication 游标与缺口、实际选定 Checkpoint 独立 pin 的 metadata 检视，以及[选定资源私有管道互操作候选](../client/process_read.zh.md)。最后一项不绑定部署模式，未验收 Remote Host。所有原定目标、Owner 前置依赖及完整能力族 HELD 状态继续保留；不将局部只读证据解释为通用状态转移、可靠流、principal 准入或权威操作生命周期。

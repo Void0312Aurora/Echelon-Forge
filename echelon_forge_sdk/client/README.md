@@ -122,7 +122,11 @@ additionally executes the actual selected room, neutral record, inline authoring
 presentation resource, InputLock and recorded trace owners against exact installed
 products. The extended probe additionally exercises prebound prefab compilation,
 recorded reference history, static authored environment projection and journal
-restart from the same exact products. These remain selected services, not
+restart from the same exact products. Extended checks now cover same-contract
+owner scopes and access revocation, selected latest publications, selected
+checkpoint metadata, and a genuinely independent SDK-only process calling
+actual Content via the [private-pipe candidate](process_read.md). The pipe does
+not qualify Remote Host or any broader deployed transport. These remain selected services, not
 general owner APIs. Qualification applies only to exact receipts of passing runs.
 
 A successful static capability negotiation is not principal authentication,
@@ -148,6 +152,6 @@ value package remains distinct; same-source matching does not establish stable A
 
 Keep the public contract version, package/source version, transport/wire
 version, ABI and owner semantic profile separate. Only exact compatibility
-that has been negotiated and tested may be advertised. No remote transport, extra binding, external dependency or ABI freeze is implied by this layout. See
+that has been negotiated and tested may be advertised. No qualified Remote transport, extra binding, external dependency or ABI freeze is implied by this layout. See
 [#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636) and the
 existing Runtime and public contract owner documentation.
