@@ -20,43 +20,18 @@ from echelon_forge_sdk.contracts.consumer_operations import (
     LocalReadAttemptMetadata, LocalReadAttemptRecoveryAccess, LocalReadAttemptRef,
     LocalReadAttemptState, LocalReadAttemptStatus,
 )
+from echelon_forge_sdk.contracts.consumer_read_journal_files import (
+    connect_read_journal, open_validated_read_journal, read_journal_header,
+    read_journal_unavailable, recover_read_journal_metadata, require_read_journal_scope,
+    require_read_recovery_reference,
+)
 
 
-_SCHEMA = 1
 _STATES = LocalReadAttemptState
 _TRANSITIONS = {
     _STATES.PREPARED: frozenset((_STATES.INVOKING, _STATES.CANCELLED_BEFORE_READ)),
     _STATES.INVOKING: frozenset((_STATES.READ_RETURNED, _STATES.READ_REFUSED, _STATES.INDETERMINATE)),
 }
-
-
-def _unavailable() -> ConsumerRefusal:
-    # No consumer-supplied path or DB diagnostic is disclosed by status APIs.
-    return ConsumerRefusal(ConsumerRefusalReason.READ_ATTEMPT_JOURNAL_UNAVAILABLE)
-
-
-def _identity(journal_id: UUID, selection: ConsumerServiceSelection, capacity: int) -> tuple:
-    if type(journal_id) is not UUID or type(selection) is not ConsumerServiceSelection:
-        raise TypeError("journal requires exact independent identity and route selection")
-    if type(capacity) is not int or not 0 < capacity <= 2**63 - 1:
-        raise ValueError("journal requires a positive SQLite-range attempt capacity")
-    # Contract strings come from the trusted assembly, not a path input.
-    for text in (selection.contract_ref, selection.contract_version):
-        text.encode("utf-8")
-    return (_SCHEMA, journal_id.hex, selection.family.value, selection.contract_ref, selection.contract_version, capacity)
-
-
-def _connect(path: Path) -> sqlite3.Connection:
-    # mode=rw: opening a missing journal must never silently start new history.
-    db = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=0)
-    try:
-        if db.execute("PRAGMA journal_mode").fetchone() != ("delete",):
-            raise _unavailable()
-        db.execute("PRAGMA synchronous=FULL")
-        return db
-    except BaseException:
-        db.close()
-        raise
 
 
 class LocalReadAttemptJournal:
@@ -72,13 +47,13 @@ class LocalReadAttemptJournal:
     def create(
         cls, path: Path, *, journal_id: UUID, selection: ConsumerServiceSelection, capacity: int,
     ) -> LocalReadAttemptJournal:
-        identity = _identity(journal_id, selection, capacity)
+        identity = read_journal_header(journal_id, selection, capacity)
         path = Path(path).absolute()
         # Exclusive creation is intentional. A failed initialization leaves
         # the file for trusted assembly diagnosis, never resets old history.
         with path.open("xb"):
             pass
-        db = _connect(path)
+        db = connect_read_journal(path)
         try:
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -94,30 +69,8 @@ class LocalReadAttemptJournal:
     def open(
         cls, path: Path, *, journal_id: UUID, selection: ConsumerServiceSelection, capacity: int,
     ) -> LocalReadAttemptJournal:
-        identity = _identity(journal_id, selection, capacity)
-        try:
-            db = _connect(Path(path).absolute())
-        except sqlite3.Error as error:
-            raise _unavailable() from error
-        try:
-            if db.execute("SELECT * FROM identity").fetchmany(2) != [identity]:
-                raise ConsumerRefusal(ConsumerRefusalReason.READ_ATTEMPT_SCOPE_MISMATCH)
-            if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                raise _unavailable()
-            journal = cls(db, journal_id, selection, capacity)
-            if db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] > capacity:
-                raise _unavailable()
-            for row in db.execute("SELECT scope, key, correlation, state, refusal FROM attempts"):
-                local = journal._decode(row)
-                if local.state is _STATES.NOT_RETAINED:
-                    raise _unavailable()
-            return journal
-        except (sqlite3.Error, ValueError, TypeError) as error:
-            db.close()
-            raise _unavailable() from error
-        except BaseException:
-            db.close()
-            raise
+        db = open_validated_read_journal(path, journal_id=journal_id, selection=selection, capacity=capacity)
+        return cls(db, journal_id, selection, capacity)
 
     def __init__(
         self, db: sqlite3.Connection, journal_id: UUID, selection: ConsumerServiceSelection, capacity: int,
@@ -143,7 +96,7 @@ class LocalReadAttemptJournal:
 
     def _require_db(self) -> sqlite3.Connection:
         if self._db is None or self._faulted:
-            raise _unavailable()
+            raise read_journal_unavailable()
         return self._db
 
     @contextmanager
@@ -162,29 +115,11 @@ class LocalReadAttemptJournal:
         except BaseException as error:
             self._faulted = True
             if isinstance(error, sqlite3.Error):
-                raise _unavailable() from error
+                raise read_journal_unavailable() from error
             raise
 
     def _require_scope(self, reference: LocalReadAttemptRef) -> None:
-        if (
-            type(reference) is not LocalReadAttemptRef
-            or reference.journal_id != self.journal_id
-            or reference.selection != self.selection
-        ):
-            raise ConsumerRefusal(ConsumerRefusalReason.READ_ATTEMPT_SCOPE_MISMATCH)
-
-    def _decode(self, row: tuple) -> LocalReadAttemptStatus[None]:
-        scope, key, correlation, state, refusal = row
-        if type(scope) is not str or type(state) is not str or (refusal is not None and type(refusal) is not str):
-            raise ValueError("wrong persisted local metadata shape")
-        scope_id = UUID(hex=scope)
-        if scope != scope_id.hex:
-            raise ValueError("wrong persisted local scope spelling")
-        reference = LocalReadAttemptRef(scope_id, self.selection, key, self.journal_id)
-        return LocalReadAttemptStatus(
-            reference, _STATES(state), correlation,
-            refusal_reason=(ConsumerRefusalReason(refusal) if refusal is not None else None),
-        )
+        require_read_journal_scope(reference, journal_id=self.journal_id, selection=self.selection)
 
     def _reserve(self, prepared: LocalReadAttemptStatus) -> None:
         self._require_scope(prepared.reference)
@@ -220,7 +155,7 @@ class LocalReadAttemptJournal:
                  previous.correlation, previous.state.value),
             )
             if result.rowcount != 1:
-                raise _unavailable()
+                raise read_journal_unavailable()
 
     def recovery_access(self) -> LocalReadAttemptRecoveryAccess:
         """Explicitly delegate metadata-only access without handing out DB path or write methods."""
@@ -229,27 +164,19 @@ class LocalReadAttemptJournal:
 
     def _recover(self, reference: LocalReadAttemptRef) -> LocalReadAttemptMetadata:
         db = self._require_db()
-        self._require_scope(reference)
+        require_read_recovery_reference(reference, journal_id=self.journal_id, selection=self.selection)
         try:
-            reference.idempotency_key.encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise ValueError("journal attempt labels require valid UTF-8") from error
-        try:
-            row = db.execute("SELECT scope, key, correlation, state, refusal FROM attempts WHERE scope=? AND key=?", (
-                reference.session_scope.hex, reference.idempotency_key,
-            )).fetchone()
-            if row is None:
-                return LocalReadAttemptMetadata(reference, _STATES.NOT_RETAINED, None)
-            observed = self._decode(row)
-            if observed.state is _STATES.NOT_RETAINED:
-                raise ValueError("unretained state cannot occupy a journal row")
+            with db:
+                db.execute("BEGIN")
+                return recover_read_journal_metadata(
+                    db, reference, journal_id=self.journal_id, selection=self.selection, capacity=self._capacity,
+                )
         except (sqlite3.Error, ValueError, TypeError) as error:
             self._faulted = True
-            raise _unavailable() from error
-        # The old live session cannot be reattached. A marker confirms no
-        # terminal observation was committed, not whether its callback ran.
-        state = _STATES.INDETERMINATE if observed.state is _STATES.INVOKING else observed.state
-        return LocalReadAttemptMetadata(observed.reference, state, observed.correlation, observed.refusal_reason)
+            raise read_journal_unavailable() from error
+        except ConsumerRefusal:
+            self._faulted = True
+            raise
 
     def close(self) -> None:
         db, self._db = self._db, None

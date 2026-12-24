@@ -19,6 +19,7 @@ from echelon_forge_sdk.contracts.consumer_durable_steps import (
     DurableRoomStepPhase, DurableRoomStepRecovery, DurableRoomStepRef, RoomStepJournalError,
     RoomStepJournalSelection,
 )
+from echelon_forge_sdk.contracts.local_sqlite import LocalSQLiteJournalError, connect_existing_local_journal
 from echelon_forge_sdk.contracts.runtime_identity_projection import (
     DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection, read_verified_runtime_identity,
 )
@@ -38,20 +39,11 @@ def journal_header(selection: RoomStepJournalSelection) -> tuple:
 
 
 def connect_room_step_journal(path: Path) -> sqlite3.Connection:
-    # Existing file only. rw is needed for SQLite hot-journal rollback after
-    # interrupted owner writes. The recovery reader then uses query_only.
-    db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=rw", uri=True, timeout=0)
+    # Keep this actual owner journal's independent EXTRA durability contract.
     try:
-        if db.execute("PRAGMA journal_mode").fetchone() != ("delete",):
-            raise RoomStepJournalError("unsupported journal storage mode")
-        db.execute("PRAGMA synchronous=EXTRA")
-        if db.execute("PRAGMA synchronous").fetchone() != (3,):
-            raise RoomStepJournalError("durable SQLite sync mode unavailable")
-        db.execute("PRAGMA trusted_schema=OFF")
-        return db
-    except BaseException:
-        db.close()
-        raise
+        return connect_existing_local_journal(path, synchronous="EXTRA")
+    except LocalSQLiteJournalError as error:
+        raise RoomStepJournalError("room step journal storage unavailable") from error
 
 
 def require_room_step_header(db: sqlite3.Connection, selection: RoomStepJournalSelection) -> None:
