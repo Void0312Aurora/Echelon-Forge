@@ -51,3 +51,29 @@ def project_native_entity_ref(ref: ef_py.RuntimeEntityRef) -> tuple[bytes, str]:
         "entity_id": ref.entity_id,
         "entity_generation": ref.entity_generation,
     })
+
+
+def _request_value(ref: ef_py.RuntimeRequestRef) -> dict[str, Any]:
+    episode = ref.episode
+    return {
+        "episode": {
+            "world": _world_value(episode.world),
+            "episode_id": _identity128(episode.episode_id),
+            "episode_generation": episode.episode_generation,
+        },
+        "request_sequence": ref.request_sequence,
+    }
+
+
+def project_native_request_ref(ref: ef_py.RuntimeRequestRef) -> tuple[bytes, str]:
+    """Project the Native request identity, not a transport correlation key."""
+    if type(ref) is not ef_py.RuntimeRequestRef:
+        raise TypeError("expected actual public Native RuntimeRequestRef")
+    return project_runtime_identity("runtime_request_ref", _request_value(ref))
+
+
+def project_native_result_ref(ref: ef_py.RuntimeResultRef) -> tuple[bytes, str]:
+    """Project the actual Native result identity, without inferring currentness."""
+    if type(ref) is not ef_py.RuntimeResultRef:
+        raise TypeError("expected actual public Native RuntimeResultRef")
+    return project_runtime_identity("runtime_result_ref", {"request": _request_value(ref.request)})
