@@ -174,3 +174,17 @@ def test_repinning_malformed_document_cannot_bypass_contract():
     ]:
         with pytest.raises(CheckpointMetadataArtifactError):
             read_checkpoint_metadata_bytes(altered, selection=_pin(altered))
+
+
+def test_checkpoint_file_reader_refuses_nonregular_without_waiting(tmp_path):
+    import os
+
+    from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO fixture requires POSIX")
+    pipe = tmp_path / "metadata.fifo"
+    os.mkfifo(pipe)
+    data = _metadata().canonical_bytes()
+    with pytest.raises(CheckpointMetadataArtifactError, match="regular"):
+        read_checkpoint_metadata_file(pipe, selection=_pin(data))

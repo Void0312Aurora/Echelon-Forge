@@ -16,7 +16,7 @@ from tests.runtime.bindings import consumer_neutral_owner_fixtures as fixtures  
 from tests.runtime.bindings import consumer_passive_owner_fixtures as passive_fixtures  # noqa: E402
 from tests.runtime.bindings.installed_consumer_owner_probe import (  # noqa: E402
     _PLAN, _plan_bytes, exercise_owner_adoption, exercise_extended_owner_adoption, exercise_round6_owner_adoption,
-    exercise_round7_owner_adoption,
+    exercise_round7_owner_adoption, exercise_round8_owner_adoption,
 )
 
 
@@ -74,3 +74,18 @@ def test_round7_adoption_integrates_actual_scope_publication_and_checkpoint():
     assert result["actual_latest_publication_cursor_and_gap"] == "passed"
     assert result["actual_selected_checkpoint_metadata"] == "passed"
     assert result["general_session_authority_stream_or_restore_qualified"] is False
+
+
+def test_round8_actual_owner_adoption(tmp_path):
+    result = exercise_round8_owner_adoption(fixtures, fixtures.PLAN_PATH, tmp_path)
+    assert result["actual_native_selected_completion_status"] == "passed"
+    assert result["actual_owner_sampled_publication_retention"] == "passed"
+    assert result["actual_owner_checkpoint_metadata_artifact"] == "passed"
+    assert result["native_admission_reliable_events_or_restore_qualified"] is False
+
+
+def test_actual_tls_adoption_driver():
+    from tests.runtime.bindings.consumer_process_probe import exercise_tls
+    evidence = exercise_tls()
+    assert evidence["actual_selected_mutual_tls_route"] == "passed"
+    assert evidence["general_remote_host_qualified"] is False

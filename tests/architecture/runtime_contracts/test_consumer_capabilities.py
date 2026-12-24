@@ -105,6 +105,10 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/runtime/bindings/test_scoped_consumer_host.py"),
     (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.runtime.ordinary_room_temperature.latest_publication 1",
      "tests/runtime/bindings/test_consumer_latest_publication.py"),
+    (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.runtime.ordinary_room_temperature.sampled_publications 1",
+     "tests/runtime/bindings/test_consumer_sampled_publication.py"),
+    (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "ef.runtime.ordinary_room_temperature.selected_completion_status 1",
+     "tests/runtime/bindings/test_consumer_completion_status.py"),
     (ConsumerCapabilityFamily.STATE_TRANSFER, "ef.neutral_record.checkpoint_evidence 1",
      "tests/runtime/bindings/test_consumer_checkpoint_evidence.py"),
   )

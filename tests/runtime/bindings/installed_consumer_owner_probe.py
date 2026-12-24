@@ -462,9 +462,85 @@ def exercise_round7_owner_adoption(fixtures, plan_path: Path) -> dict:
     }
 
 
+def exercise_round8_owner_adoption(fixtures, plan_path: Path, directory: Path) -> dict:
+    """Actual owner-backed status, sampled retention, and offline artifact."""
+    from echelon_forge_sdk.composition.byte_facts import raw_sha256
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    from echelon_forge_sdk.contracts.consumer_completion import ROOM_COMPLETION_STATUS_SERVICE
+    from echelon_forge_sdk.contracts.consumer_host import OperationAdmission, OperationProgress
+    from echelon_forge_sdk.contracts.consumer_publication import PublicationProgress
+    from echelon_forge_sdk.contracts.consumer_sampled_publication import (
+        ROOM_TEMPERATURE_SAMPLED_PUBLICATION_SERVICE, SampledPublicationRefusal, SampledPublicationRefusalCode,
+    )
+    from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file
+    from python.simulation.consumer_completion import create_room_completion_status_host
+    from python.simulation.consumer_sampled_publication import RoomTemperatureSampledPublicationOwner
+    from python.simulation.consumer_checkpoint import publish_neutral_record_checkpoint_metadata
+    from python.simulation.neutral_record_transfer import capture_world_record_checkpoint, describe_world_record_checkpoint
+    from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
+
+    runtime, _, (room_ref,) = fixtures._worlds(plan_path=plan_path)
+    initial = runtime.read_room_temperature(room_ref)
+    entity = runtime.runtime_entity_ref(initial)
+    runtime.runtime_episode_ref(initial)
+    sampled = RoomTemperatureSampledPublicationOwner(RoomTemperatureObservationOwner(runtime, entity), capacity=2)
+    contract = ROOM_TEMPERATURE_SAMPLED_PUBLICATION_SERVICE
+    access = sampled.subscribe(contract_ref=contract.contract_ref, contract_version=contract.contract_version)
+    baseline = sampled.sample()
+    runtime.step_batch()
+    current = runtime.runtime_result_ref(runtime.read_room_temperature(room_ref))
+    selected = RoomTemperatureObservationOwner(runtime, entity, expected_result=current)
+    host = create_room_completion_status_host(selected)
+    contract = ROOM_COMPLETION_STATUS_SERVICE
+    reader = host.attach(contract).service(contract.family, contract_ref=contract.contract_ref,
+                                          contract_version=contract.contract_version)
+    try:
+        status = reader.read()
+        assert status.admission is OperationAdmission.ADMITTED and status.progress is OperationProgress.TERMINAL
+        one = sampled.sample()
+        runtime.step_batch()
+        runtime.step_batch()
+        sampled.sample()
+        stale = reader.read()
+        assert stale.admission is OperationAdmission.UNKNOWN and stale.progress is OperationProgress.STATUS_UNAVAILABLE
+        page = access.read_retained(limit=2, after=one)
+        assert len(page.publications) == 1 and page.publications[0].position.progress is PublicationProgress.GAP
+        assert page.evicted_sample_count == 1
+        try:
+            access.read_retained(limit=2, after=baseline)
+        except SampledPublicationRefusal as error:
+            assert error.code is SampledPublicationRefusalCode.CURSOR_EXPIRED
+        else:
+            raise AssertionError("evicted sampled cursor reopened")
+    finally:
+        host.close()
+        sampled.close()
+
+    branch, endpoint, owner = fixtures._branch_record()
+    checkpoint = capture_world_record_checkpoint(fixtures._selection(branch), endpoint)
+    path = directory / "selected-checkpoint-round8.json"
+    try:
+        metadata = describe_world_record_checkpoint(checkpoint)
+        raw = metadata.canonical_bytes()
+        pin = PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
+        assert publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=pin).metadata == metadata
+    finally:
+        checkpoint.close()
+    assert read_checkpoint_metadata_file(path, selection=pin).metadata == metadata
+    assert owner.is_current(endpoint.expected) and branch.valid()
+    return {
+        "actual_native_selected_completion_status": "passed",
+        "actual_owner_sampled_publication_retention": "passed",
+        "actual_owner_checkpoint_metadata_artifact": "passed",
+        "checkpoint_artifact_pin": pin.pin.digest, "checkpoint_artifact_size": pin.size_bytes,
+        "native_admission_reliable_events_or_restore_qualified": False,
+    }
+
+
 def exercise_process_installation(
     directory: Path, *, cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
-    sdk_receipt: Path, sdk_client_python: Path | None,
+    sdk_receipt: Path, sdk_client_python: Path | None, checkpoint_pin: str, checkpoint_size: int,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -498,7 +574,36 @@ def exercise_process_installation(
                                       capture_output=True, text=True, timeout=90).stdout)
     assert binary["actual_content_over_private_pipe"] == "passed"
     assert binary["payload_profile"] == "ef.consumer.presentation_resource_read.binary_chunks.v1"
+    artifact_worker = """
+import importlib.util, json, pathlib, runpy, sys
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file
+probe = runpy.run_path(sys.argv[1])
+verifier = probe['_helper']('_checkpoint_wheel_verifier', pathlib.Path(sys.argv[1]).resolve().parents[3] /
+                           'tests/architecture/build_system/source_only_sdist_probe.py')
+root, receipt, _ = verifier.verify_installed_product(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sdk=True)
+assert all(importlib.util.find_spec(name) is None for name in ('python', 'ef_py', 'gym_envs'))
+selection = PinnedByteSelection(ContentPin('raw-file-sha256.v1', sys.argv[5]), int(sys.argv[6]))
+evidence = read_checkpoint_metadata_file(pathlib.Path(sys.argv[4]), selection=selection)
+assert evidence.selection == selection
+origins = {}
+for name, module in sys.modules.items():
+    if name.partition('.')[0] == 'echelon_forge_sdk':
+        member = pathlib.Path(module.__file__).resolve(strict=True).relative_to(root).as_posix()
+        assert member in receipt['exact_sdk_source_members']
+        origins[name] = member
+assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'origins': origins}))
+"""
+    artifact = json.loads(subprocess.run(
+        [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
+         str(sdk_wheel.resolve()), str(sdk_receipt.resolve()), str(directory / "selected-checkpoint-round8.json"),
+         checkpoint_pin, str(checkpoint_size)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+    ).stdout)
+    tls = _load_test_helper("_installed_tls_resource_probe", script).exercise_tls()
     return {
+        **tls, **artifact,
         "actual_independent_sdk_only_binary_process_adoption": "passed",
         "binary_pipe_evidence": binary,
         "actual_independent_sdk_only_process_adoption": "passed",
@@ -534,9 +639,11 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         result.update(exercise_extended_owner_adoption(passive_fixtures, Path(directory)))
         result.update(exercise_round6_owner_adoption(passive_fixtures, Path(directory) / "round6"))
         result.update(exercise_round7_owner_adoption(fixtures, plan))
+        result.update(exercise_round8_owner_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_process_installation(
             Path(directory), cmo_wheel=cmo_wheel, cmo_receipt=cmo_receipt, sdk_wheel=sdk_wheel,
             sdk_receipt=sdk_receipt, sdk_client_python=sdk_client_python,
+            checkpoint_pin=result["checkpoint_artifact_pin"], checkpoint_size=result["checkpoint_artifact_size"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")

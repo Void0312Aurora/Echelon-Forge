@@ -12,6 +12,7 @@ from hmac import compare_digest
 from math import isfinite
 import re
 import ssl
+import socket
 
 from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
 from echelon_forge_sdk.contracts.consumer_process import PipeProtocolError, SelectedPipeOffer
@@ -31,33 +32,62 @@ class PinnedTLSPeer:
             raise ValueError("exact lowercase certificate SHA-256 required")
 
 
-def require_selected_tls_peer(sock: ssl.SSLSocket, peer: PinnedTLSPeer, *, server_side: bool) -> None:
-    """Verify a live TLS 1.3 peer and the exact independently selected identity."""
-    if not isinstance(sock, ssl.SSLSocket) or type(peer) is not PinnedTLSPeer:
-        raise TypeError("connected TLS socket and independent peer pin required")
-    if sock.server_side is not server_side or sock.version() != "TLSv1.3":
-        raise PipeProtocolError("established TLS 1.3 with exact endpoint role required")
-    if sock.context.verify_mode != ssl.CERT_REQUIRED or (
-        not server_side and not sock.context.check_hostname
-    ):
-        raise PipeProtocolError("mutual certificate verification and client hostname verification required")
-    timeout = sock.gettimeout()
-    if timeout is None or timeout <= 0 or not isfinite(timeout):
-        raise PipeProtocolError("finite positive socket timeout required")
-    cert = sock.getpeercert(binary_form=True)
-    if not cert or not compare_digest(sha256(cert).hexdigest(), peer.certificate_sha256):
-        raise PipeProtocolError("connected TLS peer differs from independent pin")
+def open_selected_tls_socket(
+    sock: socket.socket, context: ssl.SSLContext, peer: PinnedTLSPeer, *,
+    server_side: bool, server_hostname: str | None = None,
+) -> ssl.SSLSocket:
+    """Own and wrap a connected raw socket, verifying the handshake itself.
+
+    Context and its trust provision are controlled exclusively by trusted
+    caller assembly; concurrent mutation/callback reconfiguration is unsupported.
+    No previously handshaken socket or post-hoc verification flags are accepted.
+    """
+    if not isinstance(sock, socket.socket) or isinstance(sock, ssl.SSLSocket):
+        raise TypeError("connected raw socket required")
+    try:
+        if not isinstance(context, ssl.SSLContext) or type(peer) is not PinnedTLSPeer:
+            raise TypeError("TLS context and independent peer pin required")
+        if context.minimum_version < ssl.TLSVersion.TLSv1_3:
+            raise PipeProtocolError("TLS 1.3 minimum version required")
+        if context.verify_mode != ssl.CERT_REQUIRED or (
+            not server_side and (not context.check_hostname or not server_hostname)
+        ):
+            raise PipeProtocolError("mutual certificate verification and client hostname verification required")
+        if server_side and server_hostname is not None:
+            raise ValueError("server hostname is client-side only")
+        timeout = sock.gettimeout()
+        if timeout is None or timeout <= 0 or not isfinite(timeout):
+            raise PipeProtocolError("finite positive socket timeout required")
+        sock.getpeername()
+        wrapped = context.wrap_socket(
+            sock, server_side=server_side, server_hostname=server_hostname,
+            do_handshake_on_connect=True,
+        )
+        try:
+            if wrapped.version() != "TLSv1.3" or not wrapped.getpeercert():
+                raise PipeProtocolError("verified TLS 1.3 peer required")
+            cert = wrapped.getpeercert(binary_form=True)
+            if not cert or not compare_digest(sha256(cert).hexdigest(), peer.certificate_sha256):
+                raise PipeProtocolError("connected TLS peer differs from independent pin")
+            return wrapped
+        except BaseException:
+            wrapped.close()
+            raise
+    except BaseException:
+        sock.close()
+        raise
 
 
 class SelectedResourceTLSClient:
     """Own one supplied TLS socket and one independently selected resource access."""
 
-    def __init__(self, sock: ssl.SSLSocket, *, peer: PinnedTLSPeer,
-                 offer: SelectedPipeOffer, selection: PresentationResourceSelection) -> None:
+    def __init__(self, sock: socket.socket, *, context: ssl.SSLContext,
+                 server_hostname: str, peer: PinnedTLSPeer, offer: SelectedPipeOffer, selection: PresentationResourceSelection) -> None:
         self._stack = ExitStack()
         try:
-            self._stack.enter_context(sock)
-            require_selected_tls_peer(sock, peer, server_side=False)
+            sock = self._stack.enter_context(open_selected_tls_socket(
+                sock, context, peer, server_side=False, server_hostname=server_hostname,
+            ))
             incoming = self._stack.enter_context(sock.makefile("rb"))
             outgoing = self._stack.enter_context(sock.makefile("wb"))
             self._client = SelectedResourcePipeClient(incoming, outgoing, offer=offer, selection=selection)

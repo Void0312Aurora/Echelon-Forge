@@ -124,3 +124,11 @@ version、原生 ABI、传输编码、产物兼容性与语义资格分开。未
 ### 新增限定验收切片
 
 同契约显式 Owner scope 及独立访问撤销、实际 native 最新 publication 游标与缺口、实际选定 Checkpoint 独立 pin 的 metadata 检视，以及[选定资源私有管道互操作候选](../client/process_read.zh.md)。最后一项不绑定部署模式，未验收 Remote Host。所有原定目标、Owner 前置依赖及完整能力族 HELD 状态继续保留；不将局部只读证据解释为通用状态转移、可靠流、principal 准入或权威操作生命周期。
+
+### 第八轮实际 Owner 证据
+
+原目标清单保持不变。新增证据为[选定 Native 完成状态](consumer_completion.zh.md)、
+[Owner 控制的采样发布保留](consumer_sampled_publication.zh.md)、
+[独立读取的选定 Checkpoint 元数据文件](../../python/simulation/consumer_checkpoint.zh.md)、
+[精确二进制 profile 与 TLS 路由候选](../client/process_read.zh.md)。
+这些仅验收明示的范围；相关完整能力族仍为 HELD，Remote 未获得资格。

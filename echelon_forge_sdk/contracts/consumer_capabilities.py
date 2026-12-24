@@ -397,6 +397,49 @@ _PRIVATE_PIPE_CANDIDATE = ConsumerCapabilityEvidence(
 )
 
 
+_SELECTED_COMPLETION_STATUS = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.selected_completion_status 1: selected actual current Native completion status.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_completion_contract.py",
+                       "tests/runtime/bindings/test_consumer_completion_status.py"),
+  limitations=("Trusted caller-serialized selected successful current result only; no admission before effect, "
+               "durable outcome, cancellation, recovery or general operation authority."),
+)
+_SAMPLED_PUBLICATION = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.sampled_publications 1: actual Native owner retention of explicitly sampled publications.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_sampled_publication_contract.py",
+                       "tests/runtime/bindings/test_consumer_sampled_publication.py"),
+  limitations=("Trusted caller-serialized bounded sampled pull with exact generation and cursor; no Native reliable events, "
+               "atomic snapshot, asynchronous backpressure, durable replay or remote authority."),
+)
+_CHECKPOINT_ARTIFACT = ConsumerCapabilityEvidence(
+  scope="Exact owner-published neutral record checkpoint metadata artifact, independently pinned and read offline.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_checkpoint_contract.py",
+                       "tests/runtime/bindings/test_consumer_checkpoint_evidence.py"),
+  limitations=("Detached metadata only, no authority, state bytes, durable power-loss acknowledgement, "
+               "execution receipt or restore."),
+)
+_BINARY_TRANSPORT_CANDIDATE = ConsumerCapabilityEvidence(
+  scope="ef.consumer.presentation_resource_read.binary_chunks.v1: bounded independent aggregate budget and exact pins.",
+  mode=None,
+  evidence_references=("tests/runtime/bindings/test_consumer_bulk_tls_owner.py",
+                       "tests/runtime/bindings/consumer_process_probe.py",
+                       "tests/runtime/bindings/installed_consumer_owner_probe.py"),
+  limitations=("Selected resource only; no public incremental stream, generic bulk API, performance guarantee, "
+               "or qualified Remote deployment."),
+)
+_TLS_ADMISSION_CANDIDATE = ConsumerCapabilityEvidence(
+  scope="Selected resource on verified TLS 1.3 with independent leaf certificate and exact route before reader acquisition.",
+  mode=None,
+  evidence_references=("tests/runtime/bindings/test_consumer_bulk_tls_owner.py",
+                       "python/simulation/consumer_process_tls.py"),
+  limitations=("Trusted assembly provisions peer pins and exact route; not general principal admission, authorization, "
+               "PKI lifecycle, quota/rate policy, deadlines or Remote Host."),
+)
+
+
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
@@ -417,7 +460,7 @@ _CATALOG = (
      "Host discovery, authentication and transport qualification"),
     "Detached preflight, exact prebound local selectors and a trusted private-pipe candidate only; "
     "no general endpoint or live capability advertisement, remote authentication or admission.",
-    (_DETACHED_PREFLIGHT, _LOCAL_SELECTION_INVENTORY, _PRIVATE_PIPE_CANDIDATE),
+    (_DETACHED_PREFLIGHT, _LOCAL_SELECTION_INVENTORY, _PRIVATE_PIPE_CANDIDATE, _BINARY_TRANSPORT_CANDIDATE),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.SESSION_LIFECYCLE,
@@ -437,7 +480,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -575,7 +618,7 @@ _CATALOG = (
      "Bounded stream delivery/retention/resume and gap qualification"),
     "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
     "history, subscriber authority or reconnect/recovery contract.",
-    (_SELECTED_LATEST_PUBLICATION,),
+    (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.STATE_TRANSFER,
@@ -592,7 +635,7 @@ _CATALOG = (
      "Deterministic roundtrip/branch, remapping, failure and receipt qualification"),
     "Selected native state transfer does not qualify general checkpoint closure, compatible "
     "restore/branch, arbitrary host/domain portability or external execution admission.",
-    (_SELECTED_CHECKPOINT_METADATA,),
+    (_SELECTED_CHECKPOINT_METADATA, _CHECKPOINT_ARTIFACT),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.REPLAY_OFFLINE,
@@ -677,6 +720,7 @@ _CATALOG = (
      "Access, resource-limit, audit, abuse/isolation and supported deployment qualification"),
     "Detached integrity and package-version refusal grant no authenticity, authorization, quotas, "
     "audit or service administration; real admission/security owners are required.",
+    (_TLS_ADMISSION_CANDIDATE,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.EXTENSIBILITY_TOOLING,

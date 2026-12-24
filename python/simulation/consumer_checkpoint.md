@@ -185,3 +185,9 @@ semantics and use independently observed facts. Validation/qualification
 fixtures are not production evidence. The detached SDK may transport and
 validate the eventual owner outputs, but cannot issue them or upgrade their
 assurance level.
+
+If the exclusive hard-link publication succeeds but removing the staging link
+then fails, the call can report an I/O error while the complete target already
+exists. Do not retry by overwriting it; re-open the exact selected pathname
+with the independently retained pin to resolve the outcome. This is not a
+durable directory-acknowledged transaction.

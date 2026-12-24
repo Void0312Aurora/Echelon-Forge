@@ -22,11 +22,11 @@
 
 `SelectedResourceTLSClient` 与
 `python.simulation.consumer_process_tls.serve_selected_resource_tls`
-在已经连接的 TLS 1.3 socket 上复用相同 profile。
+在已连接的原始 socket 上复用相同 profile，入口会自行执行 TLS 1.3 握手，拒绝已握手 socket。
 两端均需证书验证和独立选取的 DER 叶证书 SHA-256 pin，
 客户端另需主机名验证，socket 需有限正超时。
 可信组装方把预期对端绑定到精确资源与实际 Owner 工厂；
 只有对端和精确协商均通过后才取得读取权限，退出时关闭选定
-读取与 socket，不关闭底层 Owner/Host。证书、信任配置和连接由调用者提供。
+读取与 socket，不关闭底层 Owner/Host。证书、信任配置及原始连接由调用者提供，禁止并发修改 TLS Context。
 这不是通用授权、PKI 生命周期、分布式权威、期限/取消或服务发现机制，
 不能将其视为已验收的 Remote Host。

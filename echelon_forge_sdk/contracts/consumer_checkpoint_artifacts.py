@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -104,6 +106,15 @@ def read_checkpoint_metadata_file(
     and substitution. No directory discovery or path-confinement claim.
     """
     require_checkpoint_metadata_selection(selection)
-    with path.open("rb") as stream:
-        data = stream.read(selection.size_bytes + 1)
+    # Nonblocking open avoids FIFO rendezvous before type validation on
+    # POSIX. On Windows O_BINARY keeps the exact artifact bytes unchanged.
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise CheckpointMetadataArtifactError("expected regular checkpoint metadata file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(selection.size_bytes + 1)
+    finally:
+        os.close(fd)
     return read_checkpoint_metadata_bytes(data, selection=selection)

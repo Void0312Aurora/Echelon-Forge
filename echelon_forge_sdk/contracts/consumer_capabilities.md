@@ -172,3 +172,13 @@ source-only offline consumer, and native package qualification remain in
 the referenced owner tests; none is substituted by catalog tests or a global
 pass flag. Installed, transport, security and supported release/version
 matrices remain separate owner/adopter gates.
+
+### Round 8 owner-backed evidence
+
+The target ledger remains unchanged. Additional evidence is the [selected
+Native completion status](consumer_completion.md), [owner-controlled
+sampled publication retention](consumer_sampled_publication.md),
+[detached selected checkpoint metadata file](../../python/simulation/consumer_checkpoint.md),
+and [exact binary profile / TLS route candidate](../client/process_read.md).
+These qualify only their recorded scopes; the complete affected families
+remain held, and no candidate qualifies Remote deployment.

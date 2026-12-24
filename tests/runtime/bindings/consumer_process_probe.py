@@ -73,6 +73,67 @@ def serve_swatch(incoming, outgoing, profile="base64"):
         host.close()
 
 
+def exercise_tls() -> dict:
+    """Actual local socketpair; synthetic fixture trust only, no listener."""
+    import socket
+    import ssl
+    from concurrent.futures import ThreadPoolExecutor
+    from hashlib import sha256
+
+    from echelon_forge_sdk.client.process_tls import PinnedTLSPeer, SelectedResourceTLSClient
+    from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
+    from python.simulation.consumer_host import EmbeddedReadHost
+    from python.simulation.consumer_process_tls import serve_selected_resource_tls
+    from python.simulation.consumer_resources import PresentationResourceConsumerService
+
+    certs = _ROOT / "tests/fixtures/consumer_tls"
+    def context(role):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if role == "server" else ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        ctx.load_verify_locations(cafile=str(certs / "ca.pem"))
+        ctx.load_cert_chain(str(certs / f"{role}.pem"), str(certs / f"{role}-key.pem"))
+        return ctx
+    def pin(role):
+        return PinnedTLSPeer(sha256(ssl.PEM_cert_to_DER_cert((certs / f"{role}.pem").read_text())).hexdigest())
+    fixtures = _helper("_tls_neutral_owner_fixture", Path(__file__).with_name("consumer_passive_owner_fixtures.py"))
+    selection, descriptor, content = fixtures.selected_presentation_resource()
+    assert selection == selected_swatch()
+    contract = PRESENTATION_RESOURCE_READ
+    def factory():
+        return PresentationResourceConsumerService(
+            selection, descriptor, content, contract_ref=contract.contract_ref,
+            contract_version=contract.contract_version, max_descriptor_bytes=4096, max_content_bytes=4096,
+        )
+    host = EmbeddedReadHost(contract, factory)
+    readers = []
+    def acquire():
+        session = host.attach(contract)
+        reader = session.service(contract.family, contract_ref=contract.contract_ref, contract_version=contract.contract_version)
+        readers.append(reader)
+        return reader
+    a, b = socket.socketpair()
+    server_ctx, client_ctx = context("server"), context("client")
+    offer = _offer("binary")
+    try:
+        with a, b, ThreadPoolExecutor(max_workers=1) as executor:
+            a.settimeout(10)
+            b.settimeout(10)
+            future = executor.submit(serve_selected_resource_tls, a, context=server_ctx, peer=pin("client"),
+                                     offer=offer, selection=selection, open_reader=acquire)
+            client = SelectedResourceTLSClient(b, context=client_ctx, server_hostname="localhost",
+                                               peer=pin("server"), offer=offer, selection=selection)
+            try:
+                assert client.read().data == content
+            finally:
+                client.close()
+            future.result(timeout=15)
+        assert len(readers) == 1 and readers[0].closed and not host.closed
+    finally:
+        host.close()
+    return {"actual_selected_mutual_tls_route": "passed", "general_remote_host_qualified": False}
+
+
 def exercise_client(server_command: list[str], cwd: Path, profile="base64") -> dict:
     from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
     from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason

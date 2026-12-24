@@ -106,7 +106,7 @@ def _pin(role):
     return PinnedTLSPeer(sha256(ssl.PEM_cert_to_DER_cert((_FIXTURES / f"{role}.pem").read_text())).hexdigest())
 
 
-@pytest.mark.parametrize("case", ["success", "wrong_client_pin", "wrong_server_pin", "wrong_offer"])
+@pytest.mark.parametrize("case", ["success", "wrong_client_pin", "wrong_server_pin", "wrong_offer", "wrong_hostname", "unverified_context"])
 def test_real_mutual_tls_before_owner_acquisition(case):
     selection, descriptor, data, service = _resource()
     offer = resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
@@ -120,30 +120,51 @@ def test_real_mutual_tls_before_owner_acquisition(case):
         return service
     def serve():
         try:
-            with server_ctx.wrap_socket(a, server_side=True) as sock:
-                serve_selected_resource_tls(
-                    sock, peer=_pin("client") if case != "wrong_client_pin" else PinnedTLSPeer("0"*64),
-                    offer=offer, selection=selection, open_reader=owner,
-                )
+            serve_selected_resource_tls(
+                a, context=server_ctx, peer=_pin("client") if case != "wrong_client_pin" else PinnedTLSPeer("0"*64),
+                offer=offer, selection=selection, open_reader=owner,
+            )
         except (OSError, PipeProtocolError):
-            if case not in ("wrong_client_pin", "wrong_server_pin"):
+            if case not in ("wrong_client_pin", "wrong_server_pin", "wrong_hostname", "unverified_context"):
                 raise
     with a, b, ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(serve)
-        with client_ctx.wrap_socket(b, server_hostname="localhost") as sock:
-            if case == "success":
-                client = SelectedResourceTLSClient(sock, peer=_pin("server"), offer=offer, selection=selection)
-                reading = client.read()
-                assert reading.data == data
-                client.close()
-            else:
-                with pytest.raises((OSError, PipeProtocolError, ConsumerRefusal)):
-                    SelectedResourceTLSClient(
-                        sock, peer=_pin("server") if case != "wrong_server_pin" else PinnedTLSPeer("0"*64),
-                        offer=offer if case != "wrong_offer" else resource_bulk_pipe_offer(2048, offer.max_payload_bytes+1),
-                        selection=selection,
-                    )
+        if case == "success":
+            client = SelectedResourceTLSClient(b, context=client_ctx, server_hostname="localhost",
+                                               peer=_pin("server"), offer=offer, selection=selection)
+            reading = client.read()
+            assert reading.data == data
+            client.close()
+        else:
+            if case == "unverified_context":
+                client_ctx.check_hostname = False
+                client_ctx.verify_mode = ssl.CERT_NONE
+            with pytest.raises((OSError, PipeProtocolError, ConsumerRefusal)):
+                SelectedResourceTLSClient(
+                    b, context=client_ctx, server_hostname="wrong.invalid" if case == "wrong_hostname" else "localhost",
+                    peer=_pin("server") if case != "wrong_server_pin" else PinnedTLSPeer("0"*64),
+                    offer=offer if case != "wrong_offer" else resource_bulk_pipe_offer(2048, offer.max_payload_bytes+1),
+                    selection=selection,
+                )
         future.result(timeout=5)
     assert calls == ([1] if case == "success" else [])
     assert service.closed == (case == "success")
     service.close()
+
+
+def test_tls_rejects_pre_wrapped_socket_and_lower_minimum():
+    from echelon_forge_sdk.client.process_tls import open_selected_tls_socket
+
+    server_ctx = _context("server")
+    a, b = socket.socketpair()
+    with a, b:
+        a.settimeout(2)
+        with server_ctx.wrap_socket(a, server_side=True, do_handshake_on_connect=False) as prewrapped:
+            with pytest.raises(TypeError, match="raw socket"):
+                open_selected_tls_socket(prewrapped, server_ctx, _pin("client"), server_side=True)
+    a, b = socket.socketpair()
+    with a, b:
+        a.settimeout(2)
+        server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        with pytest.raises(PipeProtocolError, match="minimum"):
+            open_selected_tls_socket(a, server_ctx, _pin("client"), server_side=True)
