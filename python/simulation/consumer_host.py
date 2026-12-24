@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Callable, Generic, Iterable, Mapping, TypeVar, overload
+from typing import TYPE_CHECKING, Callable, Generic, Iterable, Mapping, TypeVar, overload
 from uuid import uuid4
 
 from echelon_forge_sdk.contracts.consumer_capabilities import (
@@ -29,7 +29,8 @@ from echelon_forge_sdk.contracts.consumer_operations import (
     LocalReadAttemptStatus,
     validate_read_attempt_label,
 )
-from python.simulation.consumer_read_journal import LocalReadAttemptJournal
+if TYPE_CHECKING:
+    from python.simulation.consumer_read_journal import LocalReadAttemptJournal
 
 
 _ReadingT = TypeVar("_ReadingT")
@@ -269,12 +270,15 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
             raise TypeError("embedded read Host requires trusted owner factory and exact selection")
         if type(self.retained_read_limit) is not int or self.retained_read_limit < 0:
             raise ValueError("embedded read retention requires a finite nonnegative attempt count")
-        if self.attempt_journal is not None and (
-            type(self.attempt_journal) is not LocalReadAttemptJournal
-            or self.attempt_journal.selection != self.selection
-            or not self.retained_read_limit
-        ):
-            raise ValueError("read journal requires exact opted-in selected binding")
+        if self.attempt_journal is not None:
+            # The optional host journal uses SQLite; preserve ordinary
+            # embedded reads on Python builds without that stdlib extension.
+            from python.simulation.consumer_read_journal import LocalReadAttemptJournal
+
+            if (type(self.attempt_journal) is not LocalReadAttemptJournal
+                or self.attempt_journal.selection != self.selection
+                or not self.retained_read_limit):
+                raise ValueError("read journal requires exact opted-in selected binding")
 
 
 class EmbeddedReadHost(Generic[_ReadingT]):

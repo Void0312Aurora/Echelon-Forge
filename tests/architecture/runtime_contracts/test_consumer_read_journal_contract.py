@@ -51,3 +51,25 @@ assert "python.simulation" not in sys.modules
 assert "sqlite3" not in sys.modules
 """, str(_ROOT)], cwd=tmp_path, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
+
+
+def test_nonjournal_host_does_not_require_optional_sqlite_extension(tmp_path):
+    result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", """
+import sys
+from importlib.abc import MetaPathFinder
+class DenySQLite(MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.partition('.')[0] in ('sqlite3', '_sqlite3'):
+            raise ModuleNotFoundError(fullname)
+        return None
+sys.meta_path.insert(0, DenySQLite())
+sys.path.insert(0, sys.argv[1])
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
+from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection
+from python.simulation.consumer_host import EmbeddedReadBinding
+selection = ConsumerServiceSelection(ConsumerCapabilityFamily.RESOURCES_CONTENT, 'view', '1')
+# Only exercise option-free binding construction, not a fabricated Owner read.
+binding = EmbeddedReadBinding(selection, lambda: None, retained_read_limit=1)
+assert binding.attempt_journal is None and 'sqlite3' not in sys.modules
+""", str(_ROOT)], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
