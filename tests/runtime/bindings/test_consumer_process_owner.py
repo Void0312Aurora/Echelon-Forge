@@ -1,0 +1,120 @@
+"""Actual prebound Content Owner and independent-process source adoption."""
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from unittest.mock import Mock
+
+import pytest
+
+from echelon_forge_sdk.contracts.consumer_process import (
+    PipeProtocolError, frame, read_frame, resource_handshake, resource_pipe_offer, write_frame,
+)
+from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
+from python.simulation.consumer_process import serve_selected_resource_pipe
+from python.simulation.consumer_resources import PresentationResourceConsumerService
+from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_presentation_resource
+
+
+def _service(*, bad_content=False):
+    selection, descriptor, data = selected_presentation_resource()
+    offer = resource_pipe_offer(4096)
+    service = PresentationResourceConsumerService(
+        selection, descriptor, data if not bad_content else b"wrong",
+        contract_ref=PRESENTATION_RESOURCE_READ.contract_ref, contract_version=PRESENTATION_RESOURCE_READ.contract_version,
+        max_descriptor_bytes=4096, max_content_bytes=4096,
+    )
+    service.read = Mock(wraps=service.read)
+    return selection, offer, service
+
+
+def _requests(*requests):
+    incoming = BytesIO()
+    for request in requests:
+        write_frame(incoming, request, 4096)
+    incoming.seek(0)
+    return incoming
+
+
+@pytest.mark.parametrize("damage", ["version", "pin", "size_boolean", "limit", "unknown_field"])
+def test_mismatched_selection_never_calls_actual_owner(damage):
+    selection, offer, service = _service()
+    handshake = resource_handshake(offer, selection)
+    if damage == "version":
+        handshake["offer"]["contract_version"] = "2"
+    elif damage == "pin":
+        handshake["selection"]["content"]["digest"] = "a" * 64
+    elif damage == "size_boolean":
+        handshake["selection"]["content"]["size_bytes"] = True
+    elif damage == "limit":
+        handshake["offer"]["max_frame_bytes"] = 1024
+    else:
+        handshake["unknown"] = 1
+    output = BytesIO()
+    serve_selected_resource_pipe(_requests(frame(0, "select", handshake)), output,
+                                 offer=offer, selection=selection, reader=service)
+    assert service.closed and service.read.call_count == 0
+    output.seek(0)
+    assert read_frame(output, 4096) == frame(0, "refused", {"reason": "unsupported_contract"})
+    assert output.read() == b""
+
+
+@pytest.mark.parametrize("damage", ["sequence", "request_body", "kind", "eof"])
+def test_after_selection_fault_closes_reader_without_call(damage):
+    selection, offer, service = _service()
+    handshake = frame(0, "select", resource_handshake(offer, selection))
+    bad = {
+        "sequence": frame(2, "read", {}),
+        "request_body": frame(1, "read", {"selection": "other"}),
+        "kind": frame(1, "attach", {}),
+        "eof": None,
+    }[damage]
+    with pytest.raises(PipeProtocolError):
+        serve_selected_resource_pipe(_requests(handshake, *([bad] if bad else [])), BytesIO(),
+                                     offer=offer, selection=selection, reader=service)
+    assert service.closed and service.read.call_count == 0
+
+
+def test_actual_owner_refusal_has_no_private_diagnostic():
+    selection, offer, service = _service(bad_content=True)
+    incoming = _requests(frame(0, "select", resource_handshake(offer, selection)), frame(1, "read", {}), frame(2, "close", {}))
+    output = BytesIO()
+    serve_selected_resource_pipe(incoming, output, offer=offer, selection=selection, reader=service)
+    assert service.closed and service.read.call_count == 1
+    output.seek(0)
+    assert read_frame(output, 4096)["kind"] == "selected"
+    assert read_frame(output, 4096) == frame(1, "refused", {"reason": "owner_refused"})
+    assert read_frame(output, 4096) == frame(2, "closed", {})
+    assert output.read() == b""
+
+
+def test_real_independent_sdk_only_source_process_calls_actual_owner(tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    helper = Path(__file__).with_name("consumer_process_probe.py").resolve()
+    sdk_only = tmp_path / "sdk-only"
+    shutil.copytree(root / "echelon_forge_sdk", sdk_only / "echelon_forge_sdk",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    server_code = """
+import runpy, sys
+sys.path.insert(0, sys.argv[1])
+probe = runpy.run_path(sys.argv[2])
+probe['serve_swatch'](sys.stdin.buffer, sys.stdout.buffer)
+"""
+    client_code = """
+import importlib.util, pathlib, runpy, sys
+sys.path.insert(0, sys.argv[1])
+assert importlib.util.find_spec('python') is None and importlib.util.find_spec('ef_py') is None
+probe = runpy.run_path(sys.argv[2])
+result = probe['exercise_client'](sys.argv[3:], pathlib.Path.cwd())
+assert result['actual_content_over_private_pipe'] == 'passed'
+assert not any(name.split('.')[0] in ('python', 'ef_py') for name in sys.modules)
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-c", client_code, str(sdk_only), str(helper),
+         sys.executable, "-I", "-S", "-B", "-c", server_code, str(root), str(helper)],
+        cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -1,0 +1,184 @@
+"""Isolated SDK-only client and paired Content-owner process adoption probe.
+
+Only the fixture and receipt verifier are loaded by explicit source path. All
+product imports in installed mode must originate in the verified wheels.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _helper(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def selected_swatch():
+    """Independent fixture expectations, NOT learned from the pipe peer."""
+    from echelon_forge_sdk.composition.declarations import ContentPin, DeclarationKey
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceSelection
+
+    return PresentationResourceSelection(
+        DeclarationKey("neutral.assets", "swatch", "1"), "neutral.art", "image/x-portable-pixmap", "P3",
+        PinnedByteSelection(ContentPin("raw-file-sha256.v1",
+                                      "9b1c097991b353878b8d75a88f5ad65f46768d1597eefe27a8d45c2f707703ea"), 437),
+        PinnedByteSelection(ContentPin("raw-file-sha256.v1",
+                                      "fcd89e2312b87c14cdf5b97b462c5b6dbc2640c6dbacfbaff034dc03248f3e32"), 19),
+    )
+
+
+def serve_swatch(incoming, outgoing):
+    from echelon_forge_sdk.contracts.consumer_process import resource_pipe_offer
+    from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
+    from python.simulation.consumer_host import EmbeddedReadHost
+    from python.simulation.consumer_process import serve_selected_resource_pipe
+    from python.simulation.consumer_resources import PresentationResourceConsumerService
+
+    fixtures = _helper("_pipe_neutral_owner_fixture", Path(__file__).with_name("consumer_passive_owner_fixtures.py"))
+    selection, descriptor, content = fixtures.selected_presentation_resource()
+    assert selection == selected_swatch()
+    contract = PRESENTATION_RESOURCE_READ
+
+    def factory():
+        return PresentationResourceConsumerService(
+            selection, descriptor, content, contract_ref=contract.contract_ref,
+            contract_version=contract.contract_version, max_descriptor_bytes=4096, max_content_bytes=4096,
+        )
+    host = EmbeddedReadHost(contract, factory)
+    try:
+        session = host.attach(contract)
+        reader = session.service(contract.family, contract_ref=contract.contract_ref,
+                                 contract_version=contract.contract_version)
+        serve_selected_resource_pipe(incoming, outgoing, offer=resource_pipe_offer(4096),
+                                     selection=selection, reader=reader)
+        assert reader.closed and session.closed and not host.closed
+    finally:
+        host.close()
+
+
+def exercise_client(server_command: list[str], cwd: Path) -> dict:
+    from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+    from echelon_forge_sdk.contracts.consumer_process import resource_pipe_offer
+
+    with TemporaryDirectory(prefix="ef-selected-pipe-", dir=cwd) as logs:
+        with (Path(logs) / "stderr").open("w+b") as stderr, subprocess.Popen(
+            server_command, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
+        ) as process:
+            try:
+                assert process.stdin is not None and process.stdout is not None
+                selection = selected_swatch()
+                client = SelectedResourcePipeClient(
+                    process.stdout, process.stdin, offer=resource_pipe_offer(4096), selection=selection,
+                )
+                first = client.read()
+                assert first.selection == selection and first.data == b"P3\n1 1\n255\n0 128 0\n"
+                assert first.declared_source_ref == "owner-selected-swatch" and first.declared_license == "CC0-1.0"
+                assert client.read() == first
+                client.close()
+                client.close()
+                try:
+                    client.read()
+                except ConsumerRefusal as error:
+                    assert error.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+                else:
+                    raise AssertionError("closed pipe read was accepted")
+                process.stdin.close()
+                if process.wait(timeout=15) != 0:
+                    stderr.seek(0)
+                    raise RuntimeError(stderr.read().decode("utf-8", errors="replace"))
+                assert not process.stdout.read(), "unexpected trailing pipe response"
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=15)
+    return {"actual_content_over_private_pipe": "passed", "independent_expected_resource_pins": "passed",
+            "remote_authority_or_network_transport_qualified": False}
+
+
+def _installed(args, *, server):
+    verifier = _helper("_pipe_receipt_verifier", _ROOT / "tests/architecture/build_system/source_only_sdist_probe.py")
+    root, sdk, owned = verifier.verify_installed_product(args.sdk_wheel, args.sdk_receipt, sdk=True)
+    cmo = None
+    if server:
+        cmo_root, cmo, cmo_owned = verifier.verify_installed_product(args.cmo_wheel, args.cmo_receipt, sdk=False)
+        if (root != cmo_root or owned & cmo_owned or cmo["revision"] != sdk["revision"]
+                or cmo["source_archive_sha256"] != sdk["source_archive_sha256"]):
+            raise AssertionError("pipe owner product pair mismatch")
+    else:
+        from importlib.metadata import PackageNotFoundError, distribution
+        try:
+            distribution("cmo")
+        except PackageNotFoundError:
+            pass
+        else:
+            raise AssertionError("pipe client has CMO installed")
+        assert all(importlib.util.find_spec(name) is None for name in ("python", "gym_envs", "ef_py"))
+    return root, sdk, cmo
+
+
+def _origins(root, sdk, cmo, startup, expected_path):
+    assert tuple(sys.path) == expected_path
+    result = {}
+    for name, module in sys.modules.items():
+        top = name.partition(".")[0]
+        if top in ("echelon_forge_sdk", "python", "ef_py"):
+            location = Path(module.__file__).resolve(strict=True).relative_to(root).as_posix()
+            assert top == "echelon_forge_sdk" or cmo is not None
+            expected = sdk["exact_sdk_source_members"] if top == "echelon_forge_sdk" else (
+                cmo["native_artifacts"] if top == "ef_py" else cmo["exact_installed_source_members"])
+            assert location in expected, (name, location)
+            result[name] = location
+        elif name not in startup:
+            assert top in sys.stdlib_module_names, name
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("role", choices=("client", "server"))
+    for name in ("sdk-wheel", "sdk-receipt", "cmo-wheel", "cmo-receipt", "server-evidence"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--server-python", type=Path)
+    args = parser.parse_args()
+    server = args.role == "server"
+    root, sdk, cmo = _installed(args, server=server)
+    startup, expected_path = frozenset(sys.modules), tuple(sys.path)
+    if server:
+        serve_swatch(sys.stdin.buffer, sys.stdout.buffer)
+        origins = _origins(root, sdk, cmo, startup, expected_path)
+        assert "python.simulation.consumer_process" in origins and "python.content.presentation_resource" in origins
+        args.server_evidence.write_text(json.dumps({
+            "revision": cmo["revision"], "sdk_wheel_sha256": sdk["wheel_sha256"],
+            "cmo_wheel_sha256": cmo["wheel_sha256"], "server_origins": origins,
+        }), encoding="utf-8")
+    else:
+        if args.server_python is None:
+            parser.error("explicit server interpreter required")
+        command = [str(args.server_python), "-I", "-B", str(Path(__file__).resolve()), "server"]
+        for name in ("sdk-wheel", "sdk-receipt", "cmo-wheel", "cmo-receipt", "server-evidence"):
+            command += ["--" + name, str(getattr(args, name.replace("-", "_")).resolve())]
+        result = exercise_client(command, Path.cwd())
+        origins = _origins(root, sdk, None, startup, expected_path)
+        assert "echelon_forge_sdk.client.process_read" in origins
+        peer = json.loads(args.server_evidence.read_text(encoding="utf-8"))
+        assert peer["revision"] == sdk["revision"] and peer["sdk_wheel_sha256"] == sdk["wheel_sha256"]
+        print(json.dumps({**result, **peer, "sdk_only_client_origins": origins}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
