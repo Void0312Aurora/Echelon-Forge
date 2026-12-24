@@ -11,6 +11,11 @@ from pathlib import Path
 import pytest
 
 from python.composition.declarations import ContentPin
+from python.runtime_contracts.runtime_identity_artifact_files import (
+    DIGEST_NAME,
+    PAYLOAD_NAME,
+    read_identity_artifact_files,
+)
 from python.runtime_contracts.runtime_identity_projection import (
     DIGEST_PROFILE,
     MAX_ARTIFACT_BYTES,
@@ -21,12 +26,9 @@ from python.runtime_contracts.runtime_identity_projection import (
 )
 from tests.support.standalone_cpp_fixture import run_standalone_cpp_fixture
 from tools.maintenance.runtime_identity_artifacts import (
-    DIGEST_NAME,
-    PAYLOAD_NAME,
     check_identity_artifacts,
     produce_identity_artifacts,
     publish_identity_artifact_bytes,
-    read_identity_artifact_files,
     republish_identity_artifacts,
 )
 

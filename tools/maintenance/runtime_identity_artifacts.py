@@ -14,9 +14,15 @@ from pathlib import Path
 from python.composition.byte_facts import matches_raw_bytes
 from python.composition.declarations import ContentPin
 from python.composition.identity import reject_duplicate_json_pairs
+from python.runtime_contracts.runtime_identity_artifact_files import (
+    DIGEST_NAME,
+    PAYLOAD_NAME,
+    identity_digest_file_bytes,
+    read_identity_artifact_files,
+    read_identity_artifact_payload_candidate,
+)
 from python.runtime_contracts.runtime_identity_projection import (
     DIGEST_PROFILE,
-    MAX_ARTIFACT_BYTES,
     SCHEMA_VERSION,
     RuntimeIdentityArtifactSelection,
     RuntimeIdentityProjectionError,
@@ -28,23 +34,8 @@ from python.runtime_contracts.runtime_identity_projection import (
 from tools.maintenance.artifact_publication import publish_products
 
 
-PAYLOAD_NAME = "identity.json"
-DIGEST_NAME = "identity.sha256"
-
-
-def _digest_bytes(digest: str) -> bytes:
-    """Use one exact spelling for the detached manifest."""
-    if (
-        type(digest) is not str
-        or len(digest) != 64
-        or any(char not in "0123456789abcdef" for char in digest)
-    ):
-        raise RuntimeIdentityProjectionError("expected a lowercase SHA-256 digest")
-    return (digest + "\n").encode("ascii")
-
-
 def _selection(kind: str, schema_version: str, digest_profile: str, digest: str) -> RuntimeIdentityArtifactSelection:
-    _digest_bytes(digest)
+    identity_digest_file_bytes(digest)
     return RuntimeIdentityArtifactSelection(kind, schema_version, ContentPin(digest_profile, digest))
 
 
@@ -56,12 +47,6 @@ def _refuse_aliases(inputs: list[Path], output_dir: Path) -> None:
                 input_path.exists() and target.exists() and input_path.samefile(target)
             ):
                 raise ValueError("identity artifact paths must not alias selected input files")
-
-
-def _read_bounded(path: Path, limit: int) -> bytes:
-    # Same bound as native artifact ingress; read the selected path once.
-    with path.open("rb") as stream:
-        return stream.read(limit + 1)
 
 
 def publish_identity_artifact_bytes(
@@ -76,23 +61,9 @@ def publish_identity_artifact_bytes(
     verified = read_verified_runtime_identity(payload, selection=selection)
     publish_products(output_dir, {
         PAYLOAD_NAME: verified.data,
-        DIGEST_NAME: _digest_bytes(selection.pin.digest),
+        DIGEST_NAME: identity_digest_file_bytes(selection.pin.digest),
     })
     return verified
-
-
-def read_identity_artifact_files(
-    artifact_dir: Path, *, selection: RuntimeIdentityArtifactSelection,
-) -> VerifiedRuntimeIdentityArtifact:
-    """Consume one already selected detached pair, preserving the verified bytes."""
-    if not isinstance(selection, RuntimeIdentityArtifactSelection):
-        raise RuntimeIdentityProjectionError("expected identity artifact selection")
-    selection.validate()
-    expected_digest = _digest_bytes(selection.pin.digest)
-    if _read_bounded(artifact_dir / DIGEST_NAME, len(expected_digest)) != expected_digest:
-        raise RuntimeIdentityProjectionError("identity detached digest does not match expected digest")
-    payload = _read_bounded(artifact_dir / PAYLOAD_NAME, MAX_ARTIFACT_BYTES)
-    return read_verified_runtime_identity(payload, selection=selection)
 
 
 def produce_identity_artifacts(
@@ -112,7 +83,7 @@ def produce_identity_artifacts(
     and exact canonical bytes before the existing staged publisher is called.
     """
     require_runtime_identity_profile(schema_version, digest_profile)
-    _digest_bytes(expected_source_sha256)
+    identity_digest_file_bytes(expected_source_sha256)
     # Do not use either independently selected input as a destination.
     inputs = [source_path]
     if projected_payload_path is not None:
@@ -130,7 +101,7 @@ def produce_identity_artifacts(
     )
     if projected_payload_path is not None:
         # Consume exactly the verified candidate bytes, not a later path read.
-        candidate = _read_bounded(projected_payload_path, MAX_ARTIFACT_BYTES)
+        candidate = read_identity_artifact_payload_candidate(projected_payload_path)
         if candidate != payload:
             raise RuntimeIdentityProjectionError(
                 "projected identity payload does not match pinned source and selected kind"
@@ -172,7 +143,7 @@ def republish_identity_artifacts(
     artifact = read_identity_artifact_files(artifact_dir, selection=selection)
     payload = artifact.data
     if verified_payload_path is not None:
-        candidate = _read_bounded(verified_payload_path, MAX_ARTIFACT_BYTES)
+        candidate = read_identity_artifact_payload_candidate(verified_payload_path)
         if candidate != payload:
             raise RuntimeIdentityProjectionError(
                 "independent reader payload does not match selected artifact bytes"
@@ -203,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     republish.add_argument("--sha256", required=True)
     republish.add_argument("--out", type=Path, required=True)
     republish.add_argument("--verified-payload", type=Path,
-                           help="independent native reader output; exact selected artifact bytes")
+                           help="independent reader output; exact selected artifact bytes")
     for command in (produce, check, republish):
         command.add_argument("--schema-version", default=SCHEMA_VERSION)
         command.add_argument("--digest-profile", default=DIGEST_PROFILE)

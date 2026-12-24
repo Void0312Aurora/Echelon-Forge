@@ -60,10 +60,15 @@ The ownership and dependency boundaries are:
 - Composition canonical v2 JSON, `ContentPin`, raw-byte SHA-256 and the
   corresponding Kernel JSON and byte primitives own the shared mechanisms;
   neither decides Runtime identity semantics.
+- The bounded, stdlib-only local file reader
+  [runtime_identity_artifact_files.py](runtime_identity_artifact_files.py)
+  owns exact pair-file reading, delegating byte and value verification to
+  the projection owner. It neither discovers a trusted pin nor publishes
+  files.
 - The existing repository maintenance CLI
   [runtime_identity_artifacts.py](../../tools/maintenance/runtime_identity_artifacts.py)
-  owns file selection, independent verification and publication/republication
-  through the existing staged publisher. The native
+  owns authoring and publication/republication through the existing staged
+  publisher and uses the shared reader for independent verification. The native
   `ef_runtime_identity_artifact_check` owns standalone native authoring and
   the independent native read/check and exact-byte handoff, not file-pair
   publication. The native adapter and checker remain non-installed;
@@ -112,6 +117,40 @@ The source JSON uses exact integer tokens, not decimal strings or floating
 point values; authoring clients must preserve uint64 precision. The emitted
 payload represents every uint64 as decimal text. The authoring source bytes
 are not a second identity encoding or a runtime admission interface.
+
+#### Independent Python passive artifact consumer
+
+The maintained [read-only consumer example](../../examples/consumer/read_runtime_identity_artifact.py)
+uses the owner negotiation and shared bounded pair reader, without importing
+maintenance tools or engine modules. From the repository root, with an
+independently selected expected artifact digest:
+
+```sh
+python -S -B -m examples.consumer.read_runtime_identity_artifact \
+  --artifact-dir identity-artifact --kind runtime_identity_128 \
+  --schema-version ef.runtime-identity-projection.v1 \
+  --digest-profile raw-file-sha256.v1 --sha256 "$ARTIFACT_SHA256" > verified.json
+```
+
+All selection flags are required; no expectation or version is inferred from
+the artifact pair. The example checks format compatibility before file I/O,
+returns only exact verified bytes on stdout, and refuses unsupported,
+changed or missing data. Capture stdout as bytes (not a text-encoding
+redirect on Windows). The owner reader returns the immutable detached
+snapshot; the file pair does not establish authenticity or freshness.
+This is a caller-selected local regular-file reader, not an arbitrary-path
+service; it promises neither symlink confinement nor a concurrent-writer
+or crash-consistent filesystem snapshot.
+
+The architecture test runs the external example in an isolated interpreter
+using only relocated owner sources (`python/__init__.py`,
+`python/composition/*.py` and the package init, projection and pair reader
+under `python/runtime_contracts/`), outside the checkout. An actual maintenance
+producer supplies the pair, and the existing publisher independently verifies
+and consumes the external example's exact-byte output. This qualifies a
+source-based offline reader for the existing P3-B profile only, not an
+installed wheel, a live Runtime API, archive replay or a new distribution
+contract.
 
 #### Native passive artifact consumer
 
@@ -209,13 +248,14 @@ python -m tools.maintenance.runtime_identity_artifacts republish \
   --verified-payload verified.json --out copied-artifact
 ```
 
-The independent Python publisher verifies the selected pair, and if native
-reader output is supplied compares it byte for byte before publishing that
-exact body with the detached pin. Input paths cannot alias the output files.
+The independent Python publisher verifies the selected pair, and if an
+independent (native or Python) reader output is supplied compares it byte for
+byte before publishing that exact body with the detached pin. Input paths
+cannot alias the output files.
 An incompatible selection, changed/missing pair, mismatched external body or
 noncanonical artifact is refused before replacing the destination pair.
-`read_identity_artifact_files` returns the selection, immutable body and
-deeply frozen detached value (or a mutable copy on request).
+The shared `read_identity_artifact_files` returns the selection, immutable body
+and deeply frozen detached value (or a mutable copy on request).
 `publish_identity_artifact_bytes` verifies caller-supplied selected pin and
 body independently before using the maintained staged publisher. It neither
 reopens a previously checked source path nor treats a caller's holder as

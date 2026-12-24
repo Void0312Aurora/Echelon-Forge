@@ -14,10 +14,16 @@ alternate training entrypoints.
 - `scenarios/`
   - Example-only scenario fixtures. Canonical maintained scenarios live under
     the repository-level [scenarios/README.md](../scenarios/README.md).
+- `consumer/`
+  - Read-only detached contract adoption examples; no live runtime integration.
 - `viz/`
   - Visualization assets and example visualization entrypoints when present.
 
 ## Current Entry Surfaces
+
+- [consumer/read_runtime_identity_artifact.py](consumer/read_runtime_identity_artifact.py)
+  - Read the selected detached P3-B identity pair without the engine or
+    maintenance tools; see the [owner contract and usage](../python/runtime_contracts/README.md#independent-python-passive-artifact-consumer).
 
 - [config/training/README.md](config/training/README.md)
   - Maintained training config entrypoints and status taxonomy.

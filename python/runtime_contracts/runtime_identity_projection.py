@@ -105,7 +105,8 @@ def _require_kind(kind: str) -> None:
     raise RuntimeIdentityProjectionError("unsupported runtime identity kind")
 
 
-def _is_sha256(digest: Any) -> bool:
+def is_runtime_identity_sha256(digest: Any) -> bool:
+  """Check the exact lowercase SHA-256 text spelling of this detached profile."""
   return (type(digest) is str and len(digest) == 64
           and all(c in "0123456789abcdef" for c in digest))
 
@@ -161,7 +162,7 @@ class RuntimeIdentityArtifactSelection:
       raise RuntimeIdentityProjectionError("expected identity artifact content pin")
     require_runtime_identity_profile(self.schema_version, self.pin.profile)
     digest = self.pin.digest
-    if not _is_sha256(digest):
+    if not is_runtime_identity_sha256(digest):
       raise RuntimeIdentityProjectionError("expected a lowercase SHA-256 digest")
 
 
@@ -235,7 +236,7 @@ def read_runtime_identity(
 ) -> dict[str, Any]:
   """Compatibility reader for the default detached v1/raw-file profile."""
   _require_kind(expected_kind)
-  if not _is_sha256(expected_sha256):
+  if not is_runtime_identity_sha256(expected_sha256):
     raise RuntimeIdentityProjectionError("identity artifact does not match expected bytes")
   selection = RuntimeIdentityArtifactSelection(
     expected_kind, SCHEMA_VERSION, ContentPin(DIGEST_PROFILE, expected_sha256),

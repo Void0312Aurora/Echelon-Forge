@@ -10,10 +10,15 @@
   - 维护的 JSON 配置输入，用于训练、诊断、预制件和单位数据库。
 - `scenarios/`
   - 仅用于示例的场景固定装置。规范的维护场景位于仓库级别的 [scenarios/README.md](../scenarios/README.md)。
+- `consumer/`
+  - 分离 contract 的只读采用示例，不包含活动 runtime 集成。
 - `viz/`
   - 可视化资源以及（如果存在）示例可视化入口点。
 
 ## 当前入口表面
+
+- [consumer/read_runtime_identity_artifact.py](consumer/read_runtime_identity_artifact.py)
+  - 无引擎或维护工具依赖的 P3-B 已选分离身份文件对读取，参见[owner 合同与使用方法](../python/runtime_contracts/README.zh.md#独立-python-被动产物消费者)。
 
 - [config/training/README.md](config/training/README.md)
   - 维护的训练配置入口点和状态分类。

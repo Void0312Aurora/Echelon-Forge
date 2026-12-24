@@ -16,12 +16,14 @@ from python.composition.declarations import ContentPin  # noqa: E402
 from python.runtime_contracts.runtime_identity_projection import (  # noqa: E402
     SCHEMA_VERSION, DIGEST_PROFILE, RuntimeIdentityArtifactSelection,
 )
-from tools.maintenance.runtime_identity_artifacts import (  # noqa: E402
+from python.runtime_contracts.runtime_identity_artifact_files import (  # noqa: E402
     DIGEST_NAME,
     PAYLOAD_NAME,
+    read_identity_artifact_files,
+)
+from tools.maintenance.runtime_identity_artifacts import (  # noqa: E402
     check_identity_artifacts,
     produce_identity_artifacts,
-    read_identity_artifact_files,
     republish_identity_artifacts,
 )
 

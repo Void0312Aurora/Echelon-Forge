@@ -51,9 +51,12 @@ Owner 及依赖边界如下：
   字段列表 visitor 与 schema 一致性检查防止出现第二套格式或静默扩大原格式。
 - Composition 的 canonical v2 JSON、`ContentPin`、原始字节 SHA-256 与对应的
   Kernel JSON/字节原语拥有共享机制，不裁定 Runtime 身份语义。
+- 有界、仅依赖标准库的本地文件读取器
+  [runtime_identity_artifact_files.py](runtime_identity_artifact_files.py)
+  负责读取精确文件对，将字节和值核验委托给 projection owner；不发现可信 pin，亦不发布文件。
 - 既有仓库维护 CLI
   [runtime_identity_artifacts.py](../../tools/maintenance/runtime_identity_artifacts.py)
-  负责文件选择、独立核验及复用既有暂存发布器的发布和再发布。
+  负责创作及复用既有暂存发布器的发布和再发布，并通过共享读取器进行独立核验。
   原生 `ef_runtime_identity_artifact_check` 负责独立原生创作、读取/检查及精确字节
   交接，不负责文件对发布。原生适配器与检查器仍不安装；该维护路径不建立已安装 SDK/API 合同。
 
@@ -73,6 +76,33 @@ SHA-256，通过既有本地暂存发布工具输出 `identity.json` 和 `identi
 源文件在解码之前一次性读取并与独立 pin 比较，源摘要与产物摘要含义不同。
 源输入是精确整数 token，而非十进制字符串或浮点值，创作方需保持 uint64 精度；
 源文件字节不是第二种身份编码，也不构成运行时准入。
+
+#### 独立 Python 被动产物消费者
+
+维护的[只读消费者示例](../../examples/consumer/read_runtime_identity_artifact.py)
+使用 owner 协商和共享有界文件读取器，不依赖维护工具或引擎模块。从仓库根目录运行，
+使用独立选择的预期产物摘要：
+
+```sh
+python -S -B -m examples.consumer.read_runtime_identity_artifact \
+  --artifact-dir identity-artifact --kind runtime_identity_128 \
+  --schema-version ef.runtime-identity-projection.v1 \
+  --digest-profile raw-file-sha256.v1 --sha256 "$ARTIFACT_SHA256" > verified.json
+```
+
+所有选择参数均必须提供，不能从产物文件对推断预期值或版本。示例在文件 I/O 之前检查
+格式兼容性，仅将已验证的精确原始字节输出到 stdout，拒绝不支持、变更或缺失的数据。
+应以字节捕获 stdout（Windows 下请勿使用文本转码重定向）。
+owner 读取器返回分离的不可变快照；文件对不建立真实性或新鲜度。
+这是调用者选定的本地常规文件读取器，不是任意路径服务；不保证符号链接约束，
+也不保证并发 writer 或 crash-consistent 的文件系统快照。
+
+架构测试仅使用迁移到独立目录的 owner 源文件（`python/__init__.py`、
+`python/composition/*.py` 及 `python/runtime_contracts/` 下的 package init、
+projection 与文件对读取器），在仓库之外的隔离解释器中运行该外部示例。
+实际维护生产器提供文件对，既有发布器独立核验并消费示例输出的精确字节。
+此资格验证仅针对已有 P3-B profile 的源码式离线读取器，不代表已安装 wheel、
+活动 Runtime API、归档回放或新的分发合同。
 
 #### 原生被动产物消费者
 
@@ -129,10 +159,10 @@ python -m tools.maintenance.runtime_identity_artifacts republish \
   --verified-payload verified.json --out copied-artifact
 ```
 
-Python 发布器独立检验所选文件对；若提交原生读取者输出，则逐字节比较后发布该
+Python 发布器独立检验所选文件对；若提交独立读取者（原生或 Python）输出，则逐字节比较后发布该
 确切字节与分离摘要。输入路径不能与输出文件别名；不兼容选择、变更／缺失的文件对、
 不匹配的外部字节或非规范产物均在替换目标文件对之前拒绝。
-`read_identity_artifact_files` 返回选择、不可变字节和深度冻结的分离值
+共享的 `read_identity_artifact_files` 返回选择、不可变字节和深度冻结的分离值
 （亦可显式获取可变副本）。`publish_identity_artifact_bytes` 独立验证调用者提交的
 选择与字节，再调用原有暂存发布器，不重开已验源路径、不把调用者构造的 holder 视作准入。
 本地维护要求串行写入，延续暂存发布器的同步 I/O 失败 rollback 语义，不承诺 crash
