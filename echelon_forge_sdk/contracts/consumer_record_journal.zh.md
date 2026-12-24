@@ -92,9 +92,37 @@ Native attachment 过期不改变已经提交的历史记录；这不意味着 a
 revision 耗尽拒绝变更，不回绕。游标为被动位置，不能取得新所有者/会话或访问权限。
 此为声明保留范围内内存中的连续**记录**提交序列，并非证明消费者收到了所有数据。
 
+## 可选的选定 generation 持久提交历史
+
+受信本地装配在任何变更前，对独立选定、实际已准入且为空的记录 generation 调用
+`enable_neutral_record_durable_history(endpoint, path)`。返回的精确 `RecordJournalSource`
+须与受信路径分别保留；不打开旧文件写入、替换、截断或搜索历史。重复附接、非空或过期
+endpoint 拒绝。SDK-only 的 [`consumer_record_history`](consumer_record_history.py)
+提供 `NeutralRecordHistoryReader(path, source=source)`，无需 Native 或活所有者即可读取
+有界相干历史。`recover()` 同时给出快照、精确保留提交和退役证据，复用原 DTO、来源、
+游标、过期和分页语义；返回值可被动分页，不是再次实时读取或确认。
+
+同一实际所有者的 WRITE、TRANSFER、RESTORE（包括经过 WRITE 的文本导入）在内存发布
+revision 前，以本地 SQLite DELETE/EXTRA 事务原子写入精确来源关联的规范提交、head
+与有界淘汰。没有采样或第二个所有者状态机。存储失败、结果不明确或提交确认后故障均
+隔离实际记录所有者；拒绝读取、后续变更、reset 与重试，失败的转移/恢复不返回子 World。
+若持久提交已形成但调用方未收到内存发布，SDK 仍可能读出实际所有者发出的持久提交，
+并不证明活 attachment 已返回、存在或当前有效。不能复活历史所有者。保留 64 提交按数量
+限制而非字节配额或数据库文件收缩保证；初始化失败遗留文件不复用。
+
+成功的显式 reset/close 在退役前先持久标记 RESET/CLOSED；这不证明新 reset generation 已返还调用方。reset 产生不同的空本地 generation，
+不隐式继承 writer；再次启用须独立选定并创建新文件。退役失败隔离旧所有者。UNKNOWN
+仅表示没有持久退役标记，不证明进程或所有者存活；进程丢失或其它成员失效可保留 UNKNOWN。
+读取比较独立来源、连续 revision 和正文摘要；发现损坏、文件缺失或锁争用明确拒绝。
+文件及目录为受信装配输入，不是认证或防篡改存储；持久性依赖 SQLite 及实际存储，不能
+保证识别自洽的恶意改写/删除。此功能不是 Native 状态恢复、执行收据、远程能力或跨所有者事务。
+
+[实际所有者持久历史测试](../../tests/runtime/bindings/test_consumer_record_history.py)
+覆盖真实变更、有界过期、退役、SDK-only 精确恢复、错误来源替换、以及提交前后故障隔离。
+
 **#636 原始门禁继续保留：**通用 World/Information 快照、多所有者并发快照屏障、
 可靠 Native 发布/事件日志、任意事件 schema、跨 reset 可见 tombstone、推送/背压、
-wire/ABI、远程授权、崩溃/持久日志恢复及跨来源关联均未在此实现。其他来源需要自己的
+wire/ABI、远程授权、通用 Native 崩溃/持久日志恢复及跨来源关联均未在此实现。其他来源需要自己的
 所有者发布边界与验收；此中性记录日志不将普通房间最新或采样适配器转变为可靠流，
 不替代 WP6 原始要求。
 
@@ -104,4 +132,4 @@ wire/ABI、远程授权、崩溃/持久日志恢复及跨来源关联均未在�
 [`test_consumer_record_journal.py`](../../tests/runtime/bindings/test_consumer_record_journal.py)
 使用实际资源准入所有者与 Native Worlds 验证写入、拷贝、恢复、拒绝、快照和游标相干性、
 连续续读、过期、独立读取、attachment 过期区别、reset/退役。源码测试不证明安装、跨平台、
-远程、并发或持久化验收。
+远程、并发或通用 Native 崩溃/持久化验收。

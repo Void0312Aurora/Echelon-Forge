@@ -214,6 +214,26 @@ class NeutralRecordJournalPage:
         return self.next_cursor != self.head
 
 
+def project_record_journal_page(
+    head: RecordJournalCursor, commits: tuple[NeutralRecordCommit, ...], *,
+    after: RecordJournalCursor, limit: int,
+) -> NeutralRecordJournalPage:
+    """Project a coherent bounded owner or durable history observation."""
+    if type(after) is not RecordJournalCursor:
+        raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_CURSOR)
+    if after.source != head.source:
+        raise RecordJournalRefusal(RecordJournalRefusalCode.WRONG_SOURCE)
+    if type(limit) is not int or limit <= 0:
+        raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_LIMIT)
+    if after.revision > head.revision:
+        raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_AHEAD)
+    oldest = commits[0].revision if commits else None
+    if oldest is not None and after.revision < oldest - 1:
+        raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_EXPIRED)
+    offset = 0 if oldest is None else after.revision - oldest + 1
+    return NeutralRecordJournalPage(after, head, oldest, commits[offset:offset + limit])
+
+
 @runtime_checkable
 class NeutralRecordJournalAccess(ConsumerService, Protocol):
     """Selected direct synchronous snapshot and contiguous retained pull."""

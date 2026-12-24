@@ -1,0 +1,200 @@
+"""Actual neutral record owner durable history, including failure boundaries."""
+from __future__ import annotations
+
+from dataclasses import replace
+import sqlite3
+
+import pytest
+
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+import ef_py  # noqa: E402
+
+from echelon_forge_sdk.contracts.consumer_record_history import (  # noqa: E402
+    NeutralRecordHistoryReader, RecordHistoryError, RecordHistoryRetirement,
+)
+from echelon_forge_sdk.contracts.consumer_record_journal import (  # noqa: E402
+    NEUTRAL_RECORD_JOURNAL_CAPACITY, RecordCommitKind, RecordJournalRefusal, RecordJournalRefusalCode,
+)
+from python.simulation.neutral_record_history import _RecordHistoryWriter  # noqa: E402
+from python.simulation.neutral_record_transfer import (  # noqa: E402
+    NeutralRecordTransferError, SelectedNeutralRecordJournal, capture_world_record_checkpoint,
+    enable_neutral_record_durable_history, record_world_text, restore_world_record_checkpoint, transfer_world_record,
+)
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import _endpoint, _selection  # noqa: E402
+
+
+def _enable(path, endpoint):
+    source = enable_neutral_record_durable_history(endpoint, path)
+    return NeutralRecordHistoryReader(path, source=source)
+
+
+def test_actual_bounded_commit_history_retirement_and_exact_generation(tmp_path):
+    path = tmp_path / "history.db"
+    endpoint, owner = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    live = SelectedNeutralRecordJournal(endpoint)
+    reader = _enable(path, endpoint)
+    initial = reader.recover()
+    assert initial.snapshot == live.snapshot()
+    assert initial.retirement is RecordHistoryRetirement.UNKNOWN
+    with pytest.raises(NeutralRecordTransferError, match="requires_empty_generation"):
+        enable_neutral_record_durable_history(endpoint, tmp_path / "duplicate.db")
+    assert not (tmp_path / "duplicate.db").exists()
+    for _ in range(NEUTRAL_RECORD_JOURNAL_CAPACITY + 2):
+        endpoint = replace(endpoint, expected=record_world_text(endpoint, world, "identical Ω\n\ud800"))
+    observed = reader.recover()
+    assert observed.snapshot == live.snapshot()
+    assert observed.snapshot.cursor.revision == NEUTRAL_RECORD_JOURNAL_CAPACITY + 2
+    assert len(observed.commits) == NEUTRAL_RECORD_JOURNAL_CAPACITY
+    with pytest.raises(RecordJournalRefusal) as exc:
+        observed.read_events(after=initial.snapshot.cursor, limit=1)
+    assert exc.value.code is RecordJournalRefusalCode.CURSOR_EXPIRED
+    after = replace(initial.snapshot.cursor, revision=2)
+    assert observed.read_events(after=after, limit=100) == live.read_events(after=after, limit=100)
+    endpoint.roster.reset(episode_seed=2)
+    retired = reader.recover()
+    assert retired.retirement is RecordHistoryRetirement.RESET
+    assert retired.snapshot == observed.snapshot and retired.commits == observed.commits
+    fresh = replace(endpoint, member=endpoint.roster.capture_member("record"), expected=owner.capture())
+    with pytest.raises(FileExistsError):
+        enable_neutral_record_durable_history(fresh, path)
+    assert owner.is_current(fresh.expected)
+    other = _enable(tmp_path / "other.db", fresh)
+    assert other.recover().snapshot.cursor.source != initial.snapshot.cursor.source
+    with pytest.raises(RecordHistoryError):
+        NeutralRecordHistoryReader(path, source=other.recover().snapshot.cursor.source)
+    endpoint.roster.close()
+    assert other.recover().retirement is RecordHistoryRetirement.CLOSED
+    assert reader.recover() == retired
+    reader.close()
+    other.close()
+
+
+def test_actual_transfer_restore_and_refused_write_are_not_sampled(tmp_path):
+    world = _selection(ef_py.RuntimeFacade(1))
+    source, _ = _endpoint()
+    source_reader = _enable(tmp_path / "source.db", source)
+    source = replace(source, expected=record_world_text(source, world, "actual neutral"))
+    destination, _ = _endpoint()
+    dest_reader = _enable(tmp_path / "destination.db", destination)
+    result = transfer_world_record(world, source, destination, intervention_digest="a" * 64, horizon=3)
+    current = replace(destination, expected=result.record)
+    child = _selection(result.branch)
+    assert source_reader.recover().snapshot.value.kind is RecordCommitKind.WRITE
+    transfer = dest_reader.recover()
+    assert transfer.snapshot == SelectedNeutralRecordJournal(current).snapshot()
+    assert transfer.snapshot.value.kind is RecordCommitKind.TRANSFER
+    with pytest.raises(NeutralRecordTransferError, match="record_stale"):
+        record_world_text(destination, child, "stale")
+    assert dest_reader.recover() == transfer
+    checkpoint = capture_world_record_checkpoint(child, current)
+    receiver, _ = _endpoint()
+    receiver_reader = _enable(tmp_path / "receiver.db", receiver)
+    restored = restore_world_record_checkpoint(checkpoint, receiver)
+    actual = receiver_reader.recover()
+    assert actual.snapshot == SelectedNeutralRecordJournal(replace(receiver, expected=restored.record)).snapshot()
+    assert actual.snapshot.value.kind is RecordCommitKind.RESTORE
+    assert actual.snapshot.value.copied_from == transfer.snapshot.value.world_identity
+    assert dest_reader.recover() == transfer
+    checkpoint.close()
+    for selected, reader in ((source, source_reader), (destination, dest_reader), (receiver, receiver_reader)):
+        selected.roster.close()
+        assert reader.recover().retirement is RecordHistoryRetirement.CLOSED
+        reader.close()
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+def test_storage_failure_quarantines_actual_record_owner_without_retry(tmp_path, monkeypatch, after_commit):
+    path = tmp_path / "history.db"
+    endpoint, owner = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    reader = _enable(path, endpoint)
+    before = reader.recover()
+    append = _RecordHistoryWriter.append
+
+    def fail_after_commit(writer, revision, commits, commit):
+        append(writer, revision, commits, commit)
+        assert owner.is_current(endpoint.expected)  # owner has not published memory yet
+        durable = reader.recover()
+        assert durable.snapshot.value == commit
+        raise OSError("fault after acknowledged durable commit")
+
+    if after_commit:
+        with monkeypatch.context() as patch:
+            patch.setattr(_RecordHistoryWriter, "append", fail_after_commit)
+            with pytest.raises(OSError, match="after acknowledged"):
+                record_world_text(endpoint, world, "actual commit")
+    else:
+        with sqlite3.connect(path) as lock:
+            lock.execute("BEGIN EXCLUSIVE")
+            with pytest.raises(sqlite3.OperationalError):
+                record_world_text(endpoint, world, "never committed")
+    assert not owner.is_current(endpoint.expected)
+    with pytest.raises(NeutralRecordTransferError, match="not_live"):
+        owner.capture()
+    with pytest.raises(NeutralRecordTransferError, match="record_stale"):
+        record_world_text(endpoint, world, "no retry")
+    with pytest.raises(NeutralRecordTransferError, match="history_faulted"):
+        owner.reset(context=None)
+    owner.close()
+    recovered = reader.recover()
+    assert recovered.retirement is RecordHistoryRetirement.UNKNOWN
+    if after_commit:
+        assert recovered.snapshot.value.text == "actual commit"
+        assert recovered.snapshot.cursor.revision == 1
+    else:
+        assert recovered == before
+    reader.close()
+
+
+def test_sdk_only_exact_recovery_and_reject_repin_from_different_generation(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    world = _selection(ef_py.RuntimeFacade(1))
+    first, _ = _endpoint()
+    first_path = tmp_path / "first.db"
+    first_reader = _enable(first_path, first)
+    first = replace(first, expected=record_world_text(first, world, "actual first"))
+    first.roster.close()
+    history = first_reader.recover()
+    source = history.snapshot.cursor.source
+    independent = subprocess.run([
+        sys.executable, "-I", "-B", "-c", '''
+import sys
+from uuid import UUID
+sys.path.insert(0, sys.argv[1])
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_record_journal import RecordJournalSource, NEUTRAL_RECORD_JOURNAL_SERVICE
+from echelon_forge_sdk.contracts.consumer_record_history import NeutralRecordHistoryReader, RecordHistoryRetirement
+from pathlib import Path
+source = RecordJournalSource(NEUTRAL_RECORD_JOURNAL_SERVICE, UUID(sys.argv[3]), sys.argv[4], int(sys.argv[5]), ContentPin(sys.argv[6], sys.argv[7]), ContentPin(sys.argv[8], sys.argv[9]))
+reader = NeutralRecordHistoryReader(Path(sys.argv[2]), source=source)
+result = reader.recover()
+assert result.snapshot.value.text == 'actual first'
+assert result.snapshot.cursor.revision == 1 and result.retirement is RecordHistoryRetirement.CLOSED
+assert 'ef_py' not in sys.modules and 'python.simulation.neutral_record_transfer' not in sys.modules
+reader.close()
+''', str(Path(__file__).resolve().parents[3]), str(first_path), source.generation.hex, source.agent_id,
+        str(source.reset_index), source.descriptor_pin.profile, source.descriptor_pin.digest,
+        source.artifact_pin.profile, source.artifact_pin.digest,
+    ], capture_output=True, text=True, timeout=30)
+    assert independent.returncode == 0, independent.stdout + independent.stderr
+
+    second, _ = _endpoint()
+    second_path = tmp_path / "second.db"
+    second_reader = _enable(second_path, second)
+    second = replace(second, expected=record_world_text(second, world, "actual second"))
+    second.roster.close()
+    second_history = second_reader.recover()
+    with sqlite3.connect(second_path) as db:
+        body, digest = db.execute("SELECT body, digest FROM commits").fetchone()
+    with sqlite3.connect(first_path) as db:
+        db.execute("UPDATE commits SET body=?, digest=?", (body, digest))
+    with pytest.raises(RecordHistoryError):
+        first_reader.recover()
+    assert first_reader.closed and second_reader.recover() == second_history
+    second_reader.close()

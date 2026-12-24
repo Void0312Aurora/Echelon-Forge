@@ -122,6 +122,53 @@ authorize a read. This is an in-memory contiguous **record** commit
 sequence within the declared retention, not an assertion that a consumer
 received all delivered data.
 
+## Optional durable selected-generation history
+
+Trusted local assembly may call `enable_neutral_record_durable_history(endpoint,
+path)` on the independently selected **empty** actual admitted record generation
+before any mutation. It returns the exact `RecordJournalSource`, to retain
+separately from the trusted path. Existing files are never opened as writers,
+replaced, truncated or searched. A repeated attach or nonempty/stale endpoint
+refuses. Use `NeutralRecordHistoryReader(path, source=source)` from the SDK-only
+[`consumer_record_history`](consumer_record_history.py) module to recover a
+bounded, coherent detached history without Native or an attached owner. It
+uses the same commit DTO, source, cursor, expiration and page semantics as the
+live journal. `recover()` gives a snapshot, exact retained commits and retirement
+evidence together; `read_events` on that value is a passive projection of the
+same immutable observation, not another live read or acknowledgment.
+
+Each genuine WRITE, TRANSFER or RESTORE (including text import via WRITE) at
+that existing owner boundary atomically commits its exact source-linked canonical
+record, head and bounded eviction in local SQLite DELETE/EXTRA mode **before**
+publishing the in-memory revision. There is no sampling or second owner state
+machine. A failed/ambiguous storage transaction or failure after acknowledgment
+quarantines that actual record owner: reads, further mutations, reset and retry
+refuse; no child branch is returned on failed transfer/restore. If the durable
+commit was acknowledged but the caller did not receive the live publication,
+recovery may still report that owner-issued durable commit. It cannot prove
+that any corresponding live attachment was returned, is current, or exists.
+No historical owner is reconstructed. The 64-commit bound is count-based, not
+a byte/disk quota or guarantee that the database shrinks. A reserved file left by initialization failure is not reused.
+
+On successful explicit owner reset/close a durable RESET/CLOSED retirement marker
+precedes retirement of that generation; it is not proof that a new reset
+generation was successfully returned to a caller. A reset creates a distinct empty local
+owner generation with no writer; using durability again requires a new independent
+selection and exclusively created new file. Failed retirement quarantines the old
+owner, not a silent reset. UNKNOWN is absence of a durable retirement marker,
+not evidence that a live owner/process is available; process loss and other
+member invalidation may leave UNKNOWN. The reader verifies independently selected
+source and contiguous retained revision/body digests; detected corruption, missing
+file or lock failure refuses. The file and directory are trusted assembly inputs,
+not an authenticated/tamper-proof store. Filesystem durability depends on SQLite
+and storage; coherent malicious rewrites/deletion cannot always be detected.
+This is no Native state restore, execution receipt, generated task logic, remote
+or cross-owner transaction.
+
+Evidence: [actual owner durable history tests](../../tests/runtime/bindings/test_consumer_record_history.py)
+cover genuine mutations, bounded expiry, retirement, exact SDK-only recovery,
+wrong source substitution, and pre/post-commit failure quarantine.
+
 **Original #636 gates remain:** no general World/Information snapshot or
 multi-owner concurrent snapshot barrier, reliable Native publication/event
 log, arbitrary event schema, visible tombstone across reset, push/backpressure,
@@ -139,4 +186,4 @@ uses actual resource-admitted owners and Native Worlds to exercise write,
 copy, restore, refusal, snapshot/cursor coherence, contiguous resume, expiry,
 independent read, stale attachment distinction, and reset/retirement.
 Source tests alone do not prove installed, cross-platform, remote, concurrent
-or durable qualification.
+or general Native crash/durability qualification.

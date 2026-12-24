@@ -9,6 +9,7 @@ World attachment. Neither owner confers authorization or a concurrent lease.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 from weakref import ReferenceType, ref
@@ -36,14 +37,15 @@ from echelon_forge_sdk.contracts.consumer_record_journal import (
     NeutralRecordJournalSnapshot,
     RecordCommitKind,
     RecordJournalCursor,
-    RecordJournalRefusal,
-    RecordJournalRefusalCode,
     RecordJournalSource,
+    project_record_journal_page,
 )
 from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
     NeutralRecordCheckpointTextState,
     read_checkpoint_text_state_bytes,
 )
+from echelon_forge_sdk.contracts.consumer_record_history import RecordHistoryRetirement
+from python.simulation.neutral_record_history import _RecordHistoryWriter
 from python.simulation.native_identity_projection import project_native_world_ref
 from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
@@ -141,18 +143,89 @@ class NeutralTextRecordOwner:
             raise NeutralRecordTransferError("neutral_record.artifact_unsupported")
         self._closed = False
         self._current: _RecordPublicationState | None = None
+        self._history: _RecordHistoryWriter | None = None
+        self._history_member: DecisionRuntimeMemberRef | None = None
+        self._history_faulted = False
 
     def reset(self, *, context: Any) -> None:
         if self._closed:
             raise NeutralRecordTransferError("neutral_record.closed")
-        self._current = _RecordPublicationState(uuid4(), object(), 0, None, ())
+        if self._history_faulted:
+            raise NeutralRecordTransferError("neutral_record.durable_history_faulted")
+        replacement = _RecordPublicationState(uuid4(), object(), 0, None, ())
+        had_history = self._history is not None
+        try:
+            self._retire_history(RecordHistoryRetirement.RESET)
+            self._current = replacement
+        except BaseException:
+            if had_history:
+                self._quarantine_history()
+            raise
 
     def decide(self, *, observation: Any, context: Any, dt: float) -> Any:
         raise NeutralRecordTransferError("neutral_record.decision_unsupported")
 
     def close(self) -> None:
+        if self._closed:
+            return
         self._closed = True
+        try:
+            self._retire_history(RecordHistoryRetirement.CLOSED)
+        finally:
+            self._current = None
+
+    def _quarantine_history(self) -> None:
+        self._history_faulted = True
         self._current = None
+        writer, self._history = self._history, None
+        self._history_member = None
+        if writer is not None:
+            writer.close()
+
+    def _retire_history(self, reason: RecordHistoryRetirement) -> None:
+        writer = self._history
+        if writer is None:
+            return
+        current = self._current
+        try:
+            if current is None or current.generation != writer.source.generation:
+                raise NeutralRecordTransferError("neutral_record.durable_history_source_changed")
+            writer.retire(current.revision, current.commits, reason)
+            writer.close()
+            self._history = None
+            self._history_member = None
+        except BaseException:
+            self._quarantine_history()
+            raise
+
+    def _publish(self, state: _RecordPublicationState, endpoint: NeutralRecordEndpoint) -> None:
+        if self._history_faulted:
+            raise NeutralRecordTransferError("neutral_record.durable_history_faulted")
+        writer = self._history
+        current = self._current
+        if writer is not None:
+            if writer.source != _record_journal_source(endpoint, state.generation) or self._history_member is None:
+                raise NeutralRecordTransferError("neutral_record.durable_history_source_mismatch")
+            # Revalidate the original opaque roster/member expectation too;
+            # detached labels, matching pins and generation alone are not
+            # a member admission. Recaptured equivalent member refs work.
+            _, _, selected_owner = _resolve_record_member(
+                endpoint.roster, self._history_member, endpoint.descriptor_pin, endpoint.artifact_pin,
+            )
+            if selected_owner is not self:
+                raise NeutralRecordTransferError("neutral_record.durable_history_source_mismatch")
+            try:
+                if current is None or current.generation != writer.source.generation or state.generation != current.generation:
+                    raise NeutralRecordTransferError("neutral_record.durable_history_source_changed")
+                writer.append(current.revision, current.commits, state.commits[-1])
+                self._current = state
+            except BaseException:
+                # The SQLite commit may already exist despite lost acknowledgment.
+                # Never restore the old revision, retry or reset this owner.
+                self._quarantine_history()
+                raise
+        else:
+            self._current = state
 
     def capture(self) -> NeutralRecordExpectation:
         if self._current is None:
@@ -401,10 +474,7 @@ class SelectedNeutralRecordJournal:
 
     def __init__(self, endpoint: NeutralRecordEndpoint) -> None:
         self._selected = SelectedNeutralRecordMember(endpoint)
-        self._source = RecordJournalSource(
-            NEUTRAL_RECORD_JOURNAL_SERVICE, self._selected.generation, endpoint.member.agent_id,
-            endpoint.member.reset_index, endpoint.descriptor_pin, endpoint.artifact_pin,
-        )
+        self._source = _record_journal_source(endpoint, self._selected.generation)
 
     def _current(self) -> _RecordPublicationState:
         return self._selected._current("neutral_record.journal_generation_not_current")[2]
@@ -420,26 +490,41 @@ class SelectedNeutralRecordJournal:
 
     def read_events(self, *, after: RecordJournalCursor, limit: int) -> NeutralRecordJournalPage:
         state = self._current()
-        if type(after) is not RecordJournalCursor:
-            raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_CURSOR)
-        if after.source != self._source:
-            raise RecordJournalRefusal(RecordJournalRefusalCode.WRONG_SOURCE)
-        if type(limit) is not int or limit <= 0:
-            raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_LIMIT)
-        if after.revision > state.revision:
-            raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_AHEAD)
-        oldest = state.commits[0].revision if state.commits else None
-        if oldest is not None and after.revision < oldest - 1:
-            raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_EXPIRED)
-        # Earlier commit(s) may have been evicted, but the caller can resume
-        # when the immediate next contiguous commit is still retained.
-        offset = 0 if oldest is None else after.revision - oldest + 1
-        return NeutralRecordJournalPage(
-            after,
-            RecordJournalCursor(self._source, state.revision),
-            oldest,
-            state.commits[offset:offset + limit],
+        return project_record_journal_page(
+            RecordJournalCursor(self._source, state.revision), state.commits, after=after, limit=limit,
         )
+
+
+def _record_journal_source(endpoint: NeutralRecordEndpoint, generation: UUID) -> RecordJournalSource:
+    return RecordJournalSource(
+        NEUTRAL_RECORD_JOURNAL_SERVICE, generation, endpoint.member.agent_id,
+        endpoint.member.reset_index, endpoint.descriptor_pin, endpoint.artifact_pin,
+    )
+
+
+def enable_neutral_record_durable_history(endpoint: NeutralRecordEndpoint, path: Path) -> RecordJournalSource:
+    """Trusted exclusive selection of a fresh actual owner generation.
+
+    There is no history writer handle, historical reattachment or replay. An
+    unsuccessful reservation leaves the owner unchanged; once a new file is
+    reserved, any initialization failure permanently quarantines this owner.
+    """
+    _, _, owner = _resolve_endpoint(endpoint)
+    state = owner._current
+    if state is None or state.revision != 0 or state.value is not None or owner._history is not None:
+        raise NeutralRecordTransferError("neutral_record.durable_history_requires_empty_generation")
+    source = _record_journal_source(endpoint, state.generation)
+    path = Path(path).absolute()
+    reserved = path.open("xb")
+    try:
+        reserved.close()
+        owner._history = _RecordHistoryWriter(path, source)
+        owner._history_member = endpoint.member
+        _resolve_endpoint(endpoint)
+    except BaseException:
+        owner._quarantine_history()
+        raise
+    return source
 
 
 def _resource(endpoint: NeutralRecordEndpoint, binding: PolicyRuntimeBinding) -> _RecordResource:
@@ -561,7 +646,7 @@ def record_world_text(
     )
     # Recheck the selected actual member immediately before owner publication.
     _resolve_endpoint(endpoint)
-    owner._current = state
+    owner._publish(state, endpoint)
     return expected
 
 
@@ -644,7 +729,7 @@ def transfer_world_record(
     _check_world(world, source_value)
     _resolve_endpoint(source)
     _resolve_endpoint(destination)
-    destination_owner._current = state
+    destination_owner._publish(state, destination)
     return result
 
 
@@ -800,7 +885,7 @@ def restore_world_record_checkpoint(
     if _current_checkpoint(checkpoint) is not captured:
         raise NeutralRecordTransferError("neutral_record.checkpoint_stale")
     _resolve_endpoint(destination)
-    owner._current = state
+    owner._publish(state, destination)
     return result
 
 
@@ -819,6 +904,7 @@ __all__ = [
     "capture_world_record_checkpoint",
     "describe_world_record_checkpoint",
     "describe_world_record_checkpoint_text_state",
+    "enable_neutral_record_durable_history",
     "import_world_record_checkpoint_text_state",
     "record_world_text",
     "restore_world_record_checkpoint",
