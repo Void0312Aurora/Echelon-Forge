@@ -62,6 +62,19 @@ authorization, expiry, timing, and domain-specific constraints before it can
 change the simulation world. Native and domain owners remain authoritative for
 command validation and world mutation.
 
+The maintained Air `create_air_execution_input_agent` is a concrete host-input
+adapter on this same protocol, not a privileged human Policy category. The host
+supplies `read_input(admitted_observation, context, dt)`; the existing binding
+projects only selected fields, applies the same action bounds and current owner
+authorization, then builds the same PilotAction for normal native submission.
+It neither opens a UI nor authenticates a person, and does not claim the
+scripted configuration checkpoint as input provenance. The supplied Policy id
+is identity only, not a visibility or action grant. A deterministic recorded
+input trace can reproduce the automated output/native trajectory under the
+same contracts. Callback/model private continuation remains unsupported.
+Reset/context remains trusted host input rather than a filtered observation
+interface; the host must control its contents. This adapter is not isolation.
+
 ## Separation of responsibilities
 
 - **Agent/Role:** identity, role, observation visibility, authority, and action

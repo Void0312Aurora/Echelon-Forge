@@ -129,6 +129,62 @@ common core 里的 `CommandLink` 应负责：
 - 航迹融合逻辑
 - 军种专用执行语义
 
+### Scripted owner 的独立拓扑与 continuation
+
+`ScriptedCommandLink` 接受独立于 `command_edges` 的 `transport_edges`。省略时保留
+原 graph-scoped direct-link 兼容路径；显式空拓扑表示 disconnected，不自动发现路由。
+当前只支持 directed one-hop，未引入 relay/path finding/capacity/radio 模型，也不修改
+native DataLink/ROE。可达不等于 command permission 或 information-source visibility。
+
+`ScriptedJointRuntimeConsumer` 在发布任一 target 前独立检查 graph command permission。
+可选、可信 owner `command_authorizer(source, target, payload, clock)` 在 issue、delivery
+和 pending inbox 消费前重新检查当前 scope/expiry/revocation，必须显式返回 `True`。
+未提供时保持原静态 graph profile；node/producer 字符串不因此升级成 live incumbent 或
+cross-World authority。最终 native endpoint admission 保持独立；不新增 grant registry
+或 authority-conflict 算法。
+
+`joint_command_inbox` 为 owner-reserved：reset/step 在 transport state 变化前拒绝外部
+非空 inbox；旧空占位接受但不复用或修改。每步按 recipient 独立投影新的不可变 tuple，
+先复核 current authority、transport availability 和精确 TTL。复用 caller context 不会重发已消费
+或已撤权命令。
+
+实际 `JointFacadeCommandRouter` 同样接受 owner callback，调用时必须提供当前 `clock_s`。
+它在任何 selected builder 前检查 due time、expiry、current authority，在全部 builder 后
+再次检查权限，再使用原单次 backend submission。省略 clock 仅保留原静态 graph profile；
+选定 current authorizer 时省略 clock 显式失败。Transport receipt 不是 live grant 或此前
+delivery 的凭证，调用者仍负责选择实际 delivered envelope；native 最终校验及
+enqueue/execution 区分保持不变。
+Delivery/submission 共用 `command_is_due`，仅保留 absolute 1e-12 的浮点边界容差，
+不使用 relative tolerance；expiry 仍严格按 `now >= expires_at_s` 优先处理。
+`.1 + .2` 在 `.3` 的正常 delivery 因而与后续提交一致，没有放宽 TTL。
+
+Transport receipt 记录 queue/drop/delivery/expiry/cancellation；Joint 另用有界
+`command_rejections` 记录消费前 expiry/current-scope rejection。Delivery 不是 execution、
+下属 report 或 World mutation 证明。Endpoint/edge 失效只取消受影响 pending traffic，
+不删除组织、无关 traffic 或 command relation；恢复后需要重新发送。
+
+Link owner 的 process-local `snapshot`/`restore`/`fork` 覆盖已支持的完整 transport closure：
+endpoint/topology、availability、pending payload、TTL/delay、counter/receipt、sequence、
+clock、seed 和 Python RNG。Payload 只接受 scalar/bytes、tuple/frozenset 及递归不可变
+frozen dataclass；mutable array/map、可能别名 mutable map 的 proxy 与任意 model object
+显式失败。Checkpoint 是 opaque、非序列化 history，不是当前 command grant；restore 先验证
+再替换，不接纳不同 topology 或 closed owner，可在旧 owner 关闭后恢复历史 transport，
+但 receiver/current authority 必须重新独立检查。
+Frozen dataclass 继承的 non-field slot storage 不在字段 closure 内时显式失败；
+完整递归不可变的 field-only slot payload 保持支持。
+
+这**不是 Joint/Agency runtime checkpoint**。Delivered inbox、roster cadence/held output、
+private model、current assignment 和 native World state 仍有各自 owner。
+`ScriptedJointRuntimeConsumer.snapshot()` 对缺失 closure 显式失败。Incumbent succession、
+host/embodiment migration、一般 relation state 和 information-distribution grant 仍是
+#549 未完成目标，不因 transport 测试变成已实现或 N/A。
+
+AG-2/3 的当前证据仅覆盖 command routing、opaque transport 与实际 decision/submission 接缝，
+不是 persistent position/incumbent/appointment 或 information-access owner。后者仍需明确
+identity、appointment/succession 与领域 report/permission 合同和真实 Air/Naval parity。
+AG-6 仍需协调 inbox、scheduler/private Policy 与 native continuation；link-only history
+刻意不冒充该实现。#549/#564 保留这些 owner 任务，#643 是局部 runtime 修复而非组织级验收。
+
 ## 5. `DataLink`
 
 `DataLink` 是共享信息交换层，承载航迹和汇报数据。
