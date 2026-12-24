@@ -1,0 +1,164 @@
+"""Detached typed CPU batch observation contracts, with explicit cell validity.
+
+No buffer is a live owner view, simulation clock barrier, device allocation,
+training capability or execution grant. Generic numeric rows are independent
+of the concrete observation source and do not require NumPy.
+"""
+
+from __future__ import annotations
+
+import math
+import struct
+from dataclasses import dataclass
+from typing import ClassVar
+
+from .consumer_capabilities import ConsumerCapabilityFamily
+from .consumer_host import ConsumerRefusalReason, ConsumerServiceSelection
+from .consumer_publication import (
+    ROOM_TEMPERATURE_PUBLICATION_SERVICE, PublicationSource, RoomTemperaturePublication,
+)
+
+MAX_BATCH_ROWS = 4096
+MAX_BATCH_COLUMNS = 64
+
+ROOM_TEMPERATURE_BATCH_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.BATCH_LEARNING,
+    "ef.runtime.ordinary_room_temperature.selected_batch",
+    "1",
+)
+
+
+@dataclass(frozen=True)
+class NumericColumn:
+    """A single ordered field and its explicit unit."""
+
+    field_ref: str
+    unit: str
+
+    def __post_init__(self) -> None:
+        if any(type(value) is not str or not value.strip() for value in (self.field_ref, self.unit)):
+            raise ValueError("numeric columns require exact field and unit strings")
+
+
+@dataclass(frozen=True)
+class OwnedFloat64Rows:
+    """Immutable bounded row-major IEEE 754 binary64 little-endian CPU buffer.
+
+    One validity byte per cell (0 invalid, 1 valid). Invalid cells must use
+    canonical positive zero padding, never interpreted as a measured zero.
+    Valid cells must be finite. All storage is detached and owned by Python.
+    """
+
+    columns: tuple[NumericColumn, ...]
+    row_count: int
+    data: bytes
+    validity: bytes
+
+    dtype: ClassVar[str] = "<f8"
+    layout: ClassVar[str] = "row_major"
+
+    def __post_init__(self) -> None:
+        if (type(self.columns) is not tuple or not 1 <= len(self.columns) <= MAX_BATCH_COLUMNS
+                or any(type(column) is not NumericColumn for column in self.columns)):
+            raise ValueError("expected bounded exact numeric columns")
+        if len({column.field_ref for column in self.columns}) != len(self.columns):
+            raise ValueError("duplicate numeric column")
+        if type(self.row_count) is not int or not 0 <= self.row_count <= MAX_BATCH_ROWS:
+            raise ValueError("expected bounded batch row count")
+        cells = self.row_count * len(self.columns)
+        if (type(self.data) is not bytes or len(self.data) != 8 * cells
+                or type(self.validity) is not bytes or len(self.validity) != cells):
+            raise ValueError("batch bytes or validity length mismatch")
+        for index, valid in enumerate(self.validity):
+            if valid == 0:
+                if self.data[index * 8:(index + 1) * 8] != b"\0" * 8:
+                    raise ValueError("invalid cell must use canonical padding")
+            elif valid != 1 or not math.isfinite(struct.unpack_from("<d", self.data, index * 8)[0]):
+                raise ValueError("invalid mask or non-finite valid cell")
+
+    @classmethod
+    def from_rows(cls, columns: tuple[NumericColumn, ...],
+                  rows: tuple[tuple[float | None, ...], ...]) -> OwnedFloat64Rows:
+        if type(rows) is not tuple or len(rows) > MAX_BATCH_ROWS:
+            raise ValueError("expected bounded tuple of rows")
+        if type(columns) is not tuple or not 1 <= len(columns) <= MAX_BATCH_COLUMNS:
+            raise ValueError("expected bounded tuple of columns")
+        data = bytearray()
+        validity = bytearray()
+        for row in rows:
+            if type(row) is not tuple or len(row) != len(columns):
+                raise ValueError("batch row width mismatch")
+            for cell in row:
+                if cell is None:
+                    data.extend(b"\0" * 8)
+                    validity.append(0)
+                elif type(cell) is float and math.isfinite(cell):
+                    data.extend(struct.pack("<d", cell))
+                    validity.append(1)
+                else:
+                    raise ValueError("expected finite float or absent cell")
+        return cls(columns, len(rows), bytes(data), bytes(validity))
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return (self.row_count, len(self.columns))
+
+    def row_values(self, index: int) -> tuple[float | None, ...]:
+        if type(index) is not int or not 0 <= index < self.row_count:
+            raise IndexError("batch row out of bounds")
+        start = index * len(self.columns)
+        return tuple(
+            struct.unpack_from("<d", self.data, cell * 8)[0] if self.validity[cell] else None
+            for cell in range(start, start + len(self.columns))
+        )
+
+
+ROOM_TEMPERATURE_BATCH_COLUMNS = (
+    NumericColumn("temperature_kelvin", "K"),
+    NumericColumn("source_publication_interval_seconds", "s"),
+)
+
+
+@dataclass(frozen=True)
+class RoomTemperatureBatchMember:
+    """Exact preselected source and mutually exclusive publication/refusal."""
+
+    source: PublicationSource
+    publication: RoomTemperaturePublication | None
+    refusal: ConsumerRefusalReason | None
+
+    def __post_init__(self) -> None:
+        if (type(self.source) is not PublicationSource
+                or self.source.selection != ROOM_TEMPERATURE_PUBLICATION_SERVICE
+                or self.source.identity.kind != "runtime_entity_ref"):
+            raise TypeError("expected exact room publication source")
+        if self.publication is None:
+            if self.refusal is not ConsumerRefusalReason.OWNER_REFUSED:
+                raise ValueError("missing actual selected owner refusal")
+        elif (type(self.publication) is not RoomTemperaturePublication or self.refusal is not None
+              or self.publication.position.cursor.source != self.source):
+            raise ValueError("publication/refusal or source mismatch")
+
+
+@dataclass(frozen=True)
+class RoomTemperatureBatchReading:
+    """Ordered, individually current selected publications, not a global barrier."""
+
+    members: tuple[RoomTemperatureBatchMember, ...]
+    values: OwnedFloat64Rows
+
+    def __post_init__(self) -> None:
+        if (type(self.members) is not tuple or not 1 <= len(self.members) <= MAX_BATCH_ROWS
+                or any(type(member) is not RoomTemperatureBatchMember for member in self.members)):
+            raise ValueError("expected bounded ordered members")
+        if len({member.source for member in self.members}) != len(self.members):
+            raise ValueError("duplicate member source")
+        if (type(self.values) is not OwnedFloat64Rows or self.values.columns != ROOM_TEMPERATURE_BATCH_COLUMNS
+                or self.values.row_count != len(self.members)):
+            raise ValueError("batch schema or member count mismatch")
+        for index, member in enumerate(self.members):
+            pub = member.publication
+            expected = (pub.temperature_kelvin, pub.source_publication_interval_seconds) if pub else (None, None)
+            if self.values.row_values(index) != expected:
+                raise ValueError("batch buffer does not match member publication")
+
