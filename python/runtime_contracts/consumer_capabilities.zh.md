@@ -8,6 +8,11 @@ schema、wire protocol 或读取器。
 
 ## 完整目标与当前可用性分离
 
+已验证的[本地 World 读取服务](../simulation/consumer_room.md)仅提供一个具体 embedded
+切片：可信本地调用者串行化访问、明确视图/版本、实际 Owner 当前性校验与不可变结果。
+该适配器不是 Host 会话，也不代表已协商通用 embedded 服务；整类 World 访问及相关
+Owner、安全和生命周期义务仍保留。
+
 目标仍包含 embedded、remote 与 offline 三种部署方式。没有任何 family 达到整体
 完成。每个条目完整范围状态为 `HELD`，记录目标职责、owner 源码参考、所需 owner
 决策／证据及 held 原因。`qualified_slices` 仅引用此前实际有界验证，既不关闭整项

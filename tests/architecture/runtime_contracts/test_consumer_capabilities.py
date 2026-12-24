@@ -66,7 +66,18 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
     for evidence in entry.qualified_slices:
       assert evidence.status is ConsumerCapabilityStatus.QUALIFIED
       assert evidence.scope and evidence.evidence_references and evidence.limitations
-      assert evidence.mode in (None, ConsumerDeploymentMode.OFFLINE)
+      if evidence.mode is ConsumerDeploymentMode.EMBEDDED:
+        assert entry.family is ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS
+        assert "runtime.ordinary_room_temperature 1.0" in evidence.scope
+        assert "caller-serialized" in evidence.limitations
+        assert "tests/runtime/bindings/test_consumer_room_service.py" in evidence.evidence_references
+      else:
+        assert evidence.mode in (None, ConsumerDeploymentMode.OFFLINE)
+  embedded = [
+    (entry.family, evidence) for entry in catalog for evidence in entry.qualified_slices
+    if evidence.mode is ConsumerDeploymentMode.EMBEDDED
+  ]
+  assert len(embedded) == 1
   assert isinstance(catalog, tuple)
   with pytest.raises(FrozenInstanceError):
     catalog[0].held_reason = "pretend qualified"

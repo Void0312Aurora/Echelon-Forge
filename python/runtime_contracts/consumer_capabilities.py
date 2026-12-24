@@ -156,6 +156,22 @@ _NATIVE_VALUE_DISTRIBUTION = ConsumerCapabilityEvidence(
 )
 
 
+_SELECTED_LOCAL_WORLD_READ = ConsumerCapabilityEvidence(
+  scope="Selected ordinary-room World read, runtime.ordinary_room_temperature 1.0, actual "
+        "native owner identity/current publication and optional exact result; local adapter close.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/runtime/bindings/test_consumer_room_service.py",
+    "tests/runtime/bindings/test_runtime_public_owner_identity.py",
+    "tests/runtime/bindings/test_room_temperature_policy_observation.py",
+  ),
+  limitations=(
+    "Trusted local caller-serialized owner access, historical immutable readout only; no Host "
+    "session/lease, authorization, general World query, agent view, concurrency or remote support."
+  ),
+)
+
+
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
@@ -220,12 +236,13 @@ _CATALOG = (
       "src/runtime/facade/runtime_facade_native_owner.cpp",
       "src/core/engine/simulation_kernel_observation_api.cpp",
       "python/simulation/room_temperature_observation.py",
+      "python/simulation/consumer_room.py",
     ),
     ("Live owner-issued identities and currentness", "Qualified World representation and queries",
      "Actual coherent publication, generation/absence/visibility semantics"),
     "Value shapes and the selected ordinary-room owner path do not establish general live entity "
     "enumeration, spatial queries, tombstones, publication or consumer authority.",
-    (_NATIVE_VALUE_DISTRIBUTION,),
+    (_NATIVE_VALUE_DISTRIBUTION, _SELECTED_LOCAL_WORLD_READ),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.ENVIRONMENT,

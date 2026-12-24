@@ -17,7 +17,12 @@ owner decisions/evidence and a held reason. `qualified_slices` cite actual
 bounded previous checks only; they neither close the family nor imply the
 same evidence in another mode, owner, provider, build, ABI, platform or
 release. Value-only native distribution evidence has no deployment mode.
-No active Host is discovered and no scope is authorized by the inventory.
+No active Host is discovered and no scope is authorized by the inventory. The
+selected trusted local [World read service](../simulation/consumer_room.md)
+adds bounded embedded evidence (exact ordinary-room view/version, current
+owner guard and immutable result, caller-serialized). That adapter is not a
+Host session or a generally negotiated embedded service; family-wide access
+and all related owner, security and lifecycle exits remain held.
 
 The following traceability maps the original
 [Consumer SDK RFC #636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)
