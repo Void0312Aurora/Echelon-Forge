@@ -192,3 +192,11 @@ The source metadata and actual currentness are checked as described in the
 [Policy ADR](../../docs/decisions/policy_observation_action_contract_adr.md#selected-live-ordinary-room-observation-w2-to-policy).
 This neither introduces additional visibility nor enables transfer/restore
 of the reference-physics World.
+
+## Selected local World read consumer
+
+The trusted, caller-serialized [Consumer read service](../simulation/consumer_room.md)
+reuses the same selected observation owner and exact-source projection. Its
+single selected World-truth read does not perform Policy visibility admission,
+create a host session or expose a mutable World. Ordinary Policy consumers
+continue using the independently admitted Policy path above.

@@ -47,6 +47,10 @@ ROOM_TEMPERATURE_RECORD_OUTPUT = ActionContract(
 )
 
 
+class RoomObservationRefusal(ValueError):
+    """The selected World owner refused a room source or publication."""
+
+
 @dataclass(frozen=True)
 class RoomTemperatureObservationOwner:
     """Select one actual room of one actual native facade for this live view.
@@ -73,32 +77,52 @@ class RoomTemperatureObservationOwner:
             if type(self.expected_result) is not ef_py.RuntimeResultRef:
                 raise TypeError("room observation requires an owner-issued RuntimeResultRef")
             if self.expected_result.request.episode.world != self.expected_room.world:
-                raise ValueError("room_observation.selected_result_world_mismatch")
+                raise RoomObservationRefusal("room_observation.selected_result_world_mismatch")
             self._require_selected_result()
 
     def _require_selected_room(self) -> None:
         if not self.runtime.runtime_entity_ref_is_current(self.expected_room):
-            raise ValueError("room_observation.selected_room_not_current")
+            raise RoomObservationRefusal("room_observation.selected_room_not_current")
 
     def _require_selected_result(self) -> None:
         if self.expected_result is None:
             return
         if not self.runtime.runtime_result_ref_is_current(self.expected_result):
-            raise ValueError("room_observation.selected_result_not_current")
+            raise RoomObservationRefusal("room_observation.selected_result_not_current")
         # Two independently current identities in the same World can refer
         # to different rooms. Check the exact real selected room's readout
         # against the actual completion owner, not merely the enclosing World.
+        try:
+            readout = self._read_selected_room()
+            source_room = self.runtime.runtime_entity_ref(readout)
+            source_result = self.runtime.runtime_result_ref(readout)
+        except ValueError as error:
+            raise RoomObservationRefusal("room_observation.selected_result_room_mismatch") from error
+        if source_room != self.expected_room or source_result != self.expected_result:
+            raise RoomObservationRefusal("room_observation.selected_result_room_mismatch")
+
+    def _read_selected_room(self) -> ef_py.RoomTemperatureReadout:
+        # Only the owner may translate its independently selected, still-live
+        # identity to the existing internal local query. External serialization
+        # is required across checking, reading and projecting publication.
+        self._require_selected_room()
         local_ref = ef_py.WorldEntityRef()
         local_ref.world_index = self.expected_room.world.world_slot
         local_ref.entity_id = self.expected_room.entity_id
         try:
-            readout = self.runtime.read_room_temperature(local_ref)
-            source_room = self.runtime.runtime_entity_ref(readout)
-            source_result = self.runtime.runtime_result_ref(readout)
+            return self.runtime.read_room_temperature(local_ref)
         except ValueError as error:
-            raise ValueError("room_observation.selected_result_room_mismatch") from error
-        if source_room != self.expected_room or source_result != self.expected_result:
-            raise ValueError("room_observation.selected_result_room_mismatch")
+            raise RoomObservationRefusal("room_observation.selected_room_read_refused") from error
+
+    def read_selected(self) -> OwnerObservationProjection:
+        """Actual selected World-truth read; trusted serialized local owner only.
+
+        Reuse the same exact-source/publication guard as the Policy path. This
+        does not perform Policy visibility admission or confer an AgentBinding.
+        The returned projection is an owner-internal synchronous handoff, not
+        a transferable live access lease.
+        """
+        return self._admit_readout(self._read_selected_room())
 
     def admit(
         self,
@@ -121,7 +145,7 @@ class RoomTemperatureObservationOwner:
             policy.observation != ROOM_TEMPERATURE_OBSERVATION
             or policy.action != ROOM_TEMPERATURE_RECORD_OUTPUT
         ):
-            raise ValueError("room_observation.unsupported_policy_contract")
+            raise RoomObservationRefusal("room_observation.unsupported_policy_contract")
         return admit_policy(
             policy,
             binding,
@@ -138,7 +162,7 @@ class RoomTemperatureObservationOwner:
 
     def _admit_view(self, view: Any) -> _RoomObservationView:
         if view is not _VIEW:
-            raise ValueError("room_observation.unsupported_view")
+            raise RoomObservationRefusal("room_observation.unsupported_view")
         self._require_selected_room()
         self._require_selected_result()
         return _VIEW
@@ -155,16 +179,16 @@ class RoomTemperatureObservationOwner:
             try:
                 source_room = self.runtime.runtime_entity_ref(readout)
             except ValueError as error:
-                raise ValueError("room_observation.publication_not_current") from error
+                raise RoomObservationRefusal("room_observation.publication_not_current") from error
             if source_room != self.expected_room:
-                raise ValueError("room_observation.selected_room_mismatch")
+                raise RoomObservationRefusal("room_observation.selected_room_mismatch")
             if self.expected_result is not None:
                 try:
                     source_result = self.runtime.runtime_result_ref(readout)
                 except ValueError as error:
-                    raise ValueError("room_observation.result_publication_not_current") from error
+                    raise RoomObservationRefusal("room_observation.result_publication_not_current") from error
                 if source_result != self.expected_result:
-                    raise ValueError("room_observation.selected_result_mismatch")
+                    raise RoomObservationRefusal("room_observation.selected_result_mismatch")
 
         require_current()
         values = MappingProxyType({_FIELD.name: readout.source_temperature_kelvin})
