@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from tools.runners import ci_windows_vs_cache as vs_cache
 from tools.runners.ci_windows_build import (
     cache_counts, cache_environment, check_experiment_identity, cmake_cache_identity, launcher_arguments, main, measure,
     require_fixture_counts, require_uncached_configure, resources, settings,
@@ -137,6 +138,134 @@ class WindowsCacheTest(unittest.TestCase):
                 check_experiment_identity(identity, wheel=False, launcher=None)
             with self.assertRaises(RuntimeError):
                 cmake_cache_identity(root / "missing")
+
+
+class VisualStudioCacheTest(unittest.TestCase):
+    def test_only_explicit_manual_same_generator_profile_can_prepare(self):
+        env = {"GITHUB_EVENT_NAME": "workflow_dispatch",
+               "EF_CI_WINDOWS_MEASURE": "true", "EF_CI_WINDOWS_VS_CACHE": "true"}
+        for profile in vs_cache.MODES:
+            with patch.dict(os.environ, env, clear=True):
+                self.assertEqual(vs_cache.requested(profile), 2)
+        for altered in ({"GITHUB_EVENT_NAME": "push"}, {"GITHUB_EVENT_NAME": "pull_request"},
+                        {"EF_CI_WINDOWS_MEASURE": "false"}, {"EF_CI_WINDOWS_VS_CACHE": "false"},
+                        {"EF_CI_WINDOWS_GENERATOR": "ninja"},
+                        {"EF_CI_WINDOWS_COMPILER_CACHE": "true"}):
+            with patch.dict(os.environ, {**env, **altered}, clear=True), self.assertRaises(ValueError):
+                vs_cache.requested("native")
+
+    def test_cltoolpath_is_build_only_and_does_not_change_tracking_or_flags(self):
+        binary = Path("directory with spaces/ccache.exe").resolve()
+        self.assertEqual(vs_cache.msbuild_args(binary),
+                         [f"/p:CLToolPath={binary.parent / 'wrapper'}", "/p:UseMultiToolTask=true"])
+        ambient = {"PATH": "real compiler", "ClToolPath": "bad", "TrackFileAccess": "false",
+                   "CCACHE_DIR": "bad", "SCCACHE_BUCKET": "bad", "SKBUILD_BUILD_TOOL_ARGS": "bad",
+                   "CMAKE_CXX_COMPILER_LAUNCHER": "bad", "CL": "/W4", "_CL_": "/O2"}
+        self.assertEqual(vs_cache.clean_environment(ambient),
+                         {"PATH": "real compiler", "CL": "/W4", "_CL_": "/O2"})
+
+    def test_cache_statistics_fail_closed_but_preserve_explicit_option_passthrough(self):
+        values = {key: 0 for key in (*vs_cache.CACHE_COUNTERS, *vs_cache.BYPASS, *vs_cache.FAILURES)}
+        values["cache_miss"] = 3
+        raw = "\n".join(f"{key}\t{value}" for key, value in values.items())
+        self.assertEqual(vs_cache.parse_stats(raw), values)
+        vs_cache.require_counts(values, hits=0, misses=3)
+        with self.assertRaises(ValueError):
+            vs_cache.parse_stats(raw + "\ncache_miss\t3")
+        with self.assertRaises(ValueError):
+            vs_cache.parse_stats("cache_miss\t3")
+        for key in (*vs_cache.FAILURES, "direct_cache_hit", "direct_cache_miss"):
+            with self.subTest(counter=key), self.assertRaises(RuntimeError):
+                vs_cache.require_counts({**values, key: 1}, allow_bypass=True)
+        for key in vs_cache.BYPASS:
+            vs_cache.require_counts({**values, key: 1}, allow_bypass=True)
+            with self.assertRaises(RuntimeError):
+                vs_cache.require_counts({**values, key: 1}, hits=0, misses=3)
+        with self.assertRaises(RuntimeError):
+            vs_cache.require_counts(values, hits=3, misses=0)
+        with self.assertRaises(RuntimeError):
+            vs_cache.require_counts({**values, "unrecognized_outcome": 1}, allow_bypass=True)
+        with self.assertRaises(RuntimeError):
+            vs_cache.require_counts({**values, "remote_storage_read_hit": 1}, allow_bypass=True)
+
+    def test_tracker_requires_individual_source_transitive_header_and_distinct_object(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            sources = ("main.cpp", "other.cpp", "fixture.c")
+            headers = ("middle.h", "value.h")
+            for name in ("read", "write", "command"):
+                logs = []
+                for unit in sources:
+                    logs.append(f"^D:\\src\\{unit.upper()}")
+                    if name == "read":
+                        logs += [f"D:\\src\\{header.upper()}" for header in headers]
+                    elif name == "write":
+                        logs += [f"D:\\build\\{unit}.obj"]
+                    else:
+                        logs += [f"/c D:\\src\\{unit}"]
+                (root / f"CL.{name}.1.tlog").write_text("\r\n".join(logs), encoding="utf-16")
+            self.assertEqual(vs_cache.fixture_tracking(root, sources, headers)["distinct_objects"], 3)
+            read = root / "CL.read.1.tlog"
+            original = read.read_text(encoding="utf-16")
+            read.write_text(original.replace("VALUE.H", "unrelated.h", 1), encoding="utf-16")
+            with self.assertRaisesRegex(RuntimeError, "required header"):
+                vs_cache.fixture_tracking(root, sources, headers)
+            read.write_text(original, encoding="utf-16")
+            write = root / "CL.write.1.tlog"
+            write.write_text(write.read_text(encoding="utf-16").replace("other.cpp.obj", "main.cpp.obj"),
+                             encoding="utf-16")
+            with self.assertRaisesRegex(RuntimeError, "distinct /Fo object"):
+                vs_cache.fixture_tracking(root, sources, headers)
+
+    def test_per_source_stats_must_correlate_and_exclude_configure(self):
+        counts = {key: 0 for key in (*vs_cache.CACHE_COUNTERS, *vs_cache.BYPASS)}
+        counts.update(cache_miss=2, preprocessed_cache_hit=1, unsupported_compiler_option=1)
+        raw = ("# source/a.cpp\ncache_miss\npreprocessed_cache_miss\n"
+               "# source/b.cpp\ncache_miss\n# source/c.c\npreprocessed_cache_hit\n"
+               "# source/fence.cpp\nunsupported_compiler_option\n")
+        self.assertEqual(vs_cache.request_summary(raw, counts)["cacheable_fraction"], 0.75)
+        with self.assertRaisesRegex(RuntimeError, "probe reached"):
+            vs_cache.request_summary(raw.replace("source/a.cpp", "C:/build/CMakeScratch/a.cpp"), counts)
+        with self.assertRaisesRegex(RuntimeError, "disagree"):
+            vs_cache.request_summary(raw, {**counts, "cache_miss": 3})
+        with self.assertRaises(RuntimeError):
+            vs_cache.request_summary(raw + "# source/invalid.cpp\ninternal_error\n", counts)
+
+    def test_configured_real_compiler_and_generator_required(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "cl.exe"
+            real.write_bytes(b"real compiler")
+            cache = root / "CMakeCache.txt"
+            cache.write_text("CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026\n"
+                             "CMAKE_CONFIGURATION_TYPES:STRING=Debug;Release\n", encoding="utf-8")
+            config = root / "CMakeFiles" / "4.5.1"
+            config.mkdir(parents=True)
+            for lang in ("C", "CXX"):
+                (config / f"CMake{lang}Compiler.cmake").write_text(
+                    f'set(CMAKE_{lang}_COMPILER "{real.as_posix()}")\n', encoding="utf-8")
+            with patch.object(vs_cache, "compiler_path", return_value=real):
+                self.assertEqual(vs_cache.actual_compiler(root, {})["real_cl_sha256"], vs_cache.sha256(real))
+                with self.assertRaises(RuntimeError):
+                    vs_cache.actual_compiler(root, {}, "Ninja")
+                (config / "CMakeCXXCompiler.cmake").write_text(
+                    'set(CMAKE_CXX_COMPILER "masquerade/cl.exe")\n', encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "differs from probed"):
+                    vs_cache.actual_compiler(root, {})
+
+    def test_fixture_covers_response_dependency_and_mandatory_forced_include(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            vs_cache.fixture(root)
+            self.assertIn('#include "value.h"', (root / "middle.h").read_text())
+            self.assertIn('#include "middle.h"', (root / "main.cpp").read_text())
+            cmake = (root / "CMakeLists.txt").read_text()
+            self.assertIn('"/showIncludes"', cmake)
+            self.assertIn('"/FI${CMAKE_CURRENT_SOURCE_DIR}/fence.h"', cmake)
+            self.assertIn("EXPECTED_NEGATIVE", cmake)
+            self.assertIn("target_sources(cache_probe PRIVATE other.cpp)", cmake)
+            self.assertIn("#error forced include required", (root / "fenced.cpp").read_text())
+
 
 
 if __name__ == "__main__":
