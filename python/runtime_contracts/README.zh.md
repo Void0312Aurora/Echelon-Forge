@@ -1,5 +1,8 @@
 # Runtime value contract
 
+[Consumer 能力清单与精确选择](consumer_capabilities.zh.md) 记录完整目标范围与明确
+held 的 owner 前置条件，不是活动 Host 能力通告。
+
 [`authority.py`](authority.py) 拥有 Authority 语义准入；
 五个既有 kind/domain/media/writer/required-field 声明位于
 [`authority_specifications.py`](authority_specifications.py)。

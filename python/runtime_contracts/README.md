@@ -1,5 +1,9 @@
 # Runtime value contracts
 
+[Consumer capability inventory and exact selection](consumer_capabilities.md) records the
+complete target envelope and explicitly held owner prerequisites. It is not a live
+Host advertisement.
+
 [`authority.py`](authority.py) owns semantic Authority admission; its five existing
 kind/domain/media/writer/required-field declarations live in
 [`authority_specifications.py`](authority_specifications.py).

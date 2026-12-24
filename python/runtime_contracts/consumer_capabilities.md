@@ -1,0 +1,138 @@
+# Consumer capability inventory and exact compatibility selection
+
+[`consumer_capabilities.py`](consumer_capabilities.py) names the complete
+Consumer SDK target envelope. It is a maintained, read-only inventory of
+contract concerns and owner prerequisites, **not a runtime capability
+advertisement, provider registry, permission, endpoint discovery service, or
+support declaration for an installed SDK product**. It derives the one actual
+detached reader descriptor from the existing Runtime identity projection
+owner; it does not create a new identity schema, wire protocol or reader.
+
+## Full scope, distinct from availability
+
+The target still includes embedded, remote and offline deployments. No
+family-wide completion is established. Every inventory row has `HELD` full
+scope, a complete target description, owner source references, prerequisite
+owner decisions/evidence and a held reason. `qualified_slices` cite actual
+bounded previous checks only; they neither close the family nor imply the
+same evidence in another mode, owner, provider, build, ABI, platform or
+release. Value-only native distribution evidence has no deployment mode.
+No active Host is discovered and no scope is authorized by the inventory.
+
+The following traceability maps the original
+[Consumer SDK RFC #636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)
+families to the reviewed work packages; the implementation ledger retains
+the complete responsibility under each ID. Dependencies are scoped—not a new
+whole-RFC predecessor gate. The audited existing owners and prerequisite
+semantics are available through `consumer_capability_family`. Shared
+contract, Host, SDK, security, release and adoption verification apply
+where relevant.
+
+| Stable family ID | Original capability family | Primary work packages |
+| --- | --- | --- |
+| `platform_discovery` | Platform, host and discovery | 1, 2, 8, 9 |
+| `session_lifecycle` | Session and lifecycle | 1, 2, 9 |
+| `world_authoring` | World authoring and materialization | 3, 5 |
+| `world_entity_access` | World and entity access | 1, 3, 6 |
+| `environment` | Environment | 3, 5, 6 |
+| `dynamics_time` | Dynamics and time | 2, 3, 7 |
+| `information_views` | Information and views | 4, 6, 9 |
+| `agency_policy_tasking` | Agency, Policy and Tasking | 4, 5, 7 |
+| `resources_content` | Resources and content | 5, 8, 9 |
+| `snapshot_events_streaming` | Snapshot, events and streaming | 6, 8 |
+| `state_transfer` | State transfer | 3, 4, 5, 7 |
+| `replay_offline` | Replay and offline | 6, 7, 8 |
+| `experiment_research` | Experiment and research | 7, 8 |
+| `batch_learning` | Batch, high throughput and learning | 2, 7, 8 |
+| `diagnostics_evidence` | Diagnostics and evidence | 1, 2, 6, 7, 9 |
+| `administration_security` | Administration and security | 2, 5, 8, 9 |
+| `extensibility_tooling` | Extensibility and developer tooling | 1, 2, 8, 9, 10 |
+
+World/Dynamics (#545), Agency/Information (#549), UAA (#564), identity
+currentness, actual owner admission, lifecycle and outcome work retain their
+own obligations. The bounded selected room owner, synchronous completion
+and detached identity artifacts are not general live access, multi-client
+leases, concurrent authority, coherent stream/cursor, state-transfer closure
+or all-domain support. Existing owner-specific paths continue to own their
+semantics and actual qualification. Missing functionality remains explicitly
+held; no family, target mode or owner path is silently dropped based on
+current consumer demands.
+
+## Contract discovery and exact local selection
+
+```python
+from python.runtime_contracts.consumer_capabilities import (
+    RUNTIME_IDENTITY_READ_OPERATION,
+    ConsumerCapabilityFamily,
+    ConsumerDeploymentMode,
+    consumer_capability_catalog,
+    consumer_capability_family,
+    detached_identity_capability,
+    negotiate_detached_identity_capability,
+)
+
+# The full ledger contains held families as well as prior scoped evidence.
+ledger = consumer_capability_catalog()
+environment_target = consumer_capability_family(ConsumerCapabilityFamily.ENVIRONMENT)
+
+# One known source-level reader, not a live endpoint.
+local_reader = detached_identity_capability()
+selected_contract = negotiate_detached_identity_capability(
+    family=ConsumerCapabilityFamily.REPLAY_OFFLINE,
+    operation=RUNTIME_IDENTITY_READ_OPERATION,
+    mode=ConsumerDeploymentMode.OFFLINE,
+    kind="runtime_identity_128",
+    schema_version="ef.runtime-identity-projection.v1",
+    digest_profile="raw-file-sha256.v1",
+)
+```
+
+The consumer selects the kind, version and profile independently of the
+untrusted artifact; the example intentionally requires an exact known
+version. `detached_identity_capability()` obtains the supported descriptor
+from [`runtime_identity_projection.py`](runtime_identity_projection.py),
+including the actual kind set and byte limit. The selector refuses unknown
+family or deployment mode, a held family, another operation or deployment
+mode, and any incompatible identity kind/schema/profile. It returns the
+existing immutable `RuntimeIdentityReadContract` without automatic upgrades,
+fallbacks or caller-created offers. `ConsumerCapabilityRefusal.code` names the
+selection refusal; the canonical owner error is preserved as its cause for
+incompatible detached formats. This is **not** an authorization, artifact
+verification, pin selection, live owner receipt or evidence of freshness.
+The actual consumer still constructs its independent selected content pin
+and uses the [bounded pair reader](runtime_identity_artifact_files.py) and
+canonical verifier; a matching format alone cannot accept bytes.
+
+Family and mode are exact typed enum members. Unknown values or raw strings
+are refused at this layer; clients that parse user text explicitly validate
+that text before constructing the corresponding enum. Capability evidence
+and descriptors are ordinary passive data, not bearer tokens. This catalog
+cannot negotiate even an otherwise valid operation as embedded or remote.
+The one exact offline reader consumes caller-selected regular local files;
+no symlink confinement, concurrent filesystem snapshot, authentication or
+cross-release promise is made. The separately installable
+[native identity value package](../../native/runtime_contracts/README.md)
+remains value-only; neither package version matching nor v1 field shape
+provides a cross-release native ABI or runtime admission.
+
+## Evolution and verification
+
+Extend an exact capability through owner-specific contracts and actual
+owner/consumer evidence, keeping public API source versions, native ABI,
+transport encoding, artifact compatibility and semantic qualification
+separate. A future live advertisement must be computed by the actual admitted
+Host/composition and check caller scope, current availability and limits;
+it must not enumerate this design inventory as a successful endpoint list.
+The static inventory does not import native providers or execute code named
+by an owner reference. Do not add a generic service registry or a single
+artifact-shaped schema for future domains.
+
+The focused test `tests/architecture/runtime_contracts/test_consumer_capabilities.py`
+checks the original independent 17-family list, maintained source references,
+held status, exact descriptor parity across all supported identity kinds,
+wrong family/mode/operation/version/profile refusal, and independent byte
+verification after successful compatibility selection. Actual artifact,
+source-only offline consumer, and native package qualification remain in
+the referenced owner tests; none is substituted by catalog tests or a global
+pass flag. Installed, transport, security and supported release/version
+matrices remain separate owner/adopter gates.

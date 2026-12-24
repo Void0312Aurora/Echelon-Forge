@@ -1,0 +1,159 @@
+"""Full target traceability and fail-closed exact detached capability selection."""
+
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+
+import pytest
+
+from python.composition.declarations import ContentPin
+from python.runtime_contracts.consumer_capabilities import (
+  RUNTIME_IDENTITY_READ_OPERATION,
+  ConsumerCapabilityFamily,
+  ConsumerCapabilityRefusal,
+  ConsumerCapabilityRefusalCode,
+  ConsumerCapabilityStatus,
+  ConsumerDeploymentMode,
+  consumer_capability_catalog,
+  consumer_capability_family,
+  detached_identity_capability,
+  negotiate_detached_identity_capability,
+)
+from python.runtime_contracts.runtime_identity_projection import (
+  RuntimeIdentityArtifactSelection,
+  RuntimeIdentityProjectionError,
+  project_runtime_identity,
+  read_verified_runtime_identity,
+  runtime_identity_read_contract,
+)
+
+
+# The original complete functional envelope is the independent coverage oracle;
+# checking only the implementation enum would not detect a missing family.
+_EXPECTED_FAMILIES = (
+  "platform_discovery",
+  "session_lifecycle",
+  "world_authoring",
+  "world_entity_access",
+  "environment",
+  "dynamics_time",
+  "information_views",
+  "agency_policy_tasking",
+  "resources_content",
+  "snapshot_events_streaming",
+  "state_transfer",
+  "replay_offline",
+  "experiment_research",
+  "batch_learning",
+  "diagnostics_evidence",
+  "administration_security",
+  "extensibility_tooling",
+)
+_ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() -> None:
+  catalog = consumer_capability_catalog()
+  assert tuple(entry.family.value for entry in catalog) == _EXPECTED_FAMILIES
+  assert tuple(family.value for family in ConsumerCapabilityFamily) == _EXPECTED_FAMILIES
+  assert tuple(mode.value for mode in ConsumerDeploymentMode) == ("embedded", "remote", "offline")
+  for entry in catalog:
+    assert consumer_capability_family(entry.family) == entry
+    assert entry.target_scope and entry.owner_references and entry.prerequisites and entry.held_reason
+    # Full families are held even when a previous narrow contract was qualified.
+    assert entry.status is ConsumerCapabilityStatus.HELD
+    for evidence in entry.qualified_slices:
+      assert evidence.status is ConsumerCapabilityStatus.QUALIFIED
+      assert evidence.scope and evidence.evidence_references and evidence.limitations
+      assert evidence.mode in (None, ConsumerDeploymentMode.OFFLINE)
+  assert isinstance(catalog, tuple)
+  with pytest.raises(FrozenInstanceError):
+    catalog[0].held_reason = "pretend qualified"
+  with pytest.raises(FrozenInstanceError):
+    catalog[0].qualified_slices[0].status = ConsumerCapabilityStatus.HELD
+
+
+@pytest.mark.static_check
+def test_inventory_owner_and_evidence_references_resolve_to_maintained_sources() -> None:
+  for entry in consumer_capability_catalog():
+    refs = list(entry.owner_references)
+    for evidence in entry.qualified_slices:
+      refs.extend(evidence.evidence_references)
+    for reference in refs:
+      path = (_ROOT / reference).resolve(strict=True)
+      assert path.is_relative_to(_ROOT), reference
+
+
+def _select(**changed):
+  contract = runtime_identity_read_contract()
+  request = {
+    "family": ConsumerCapabilityFamily.REPLAY_OFFLINE,
+    "operation": RUNTIME_IDENTITY_READ_OPERATION,
+    "mode": ConsumerDeploymentMode.OFFLINE,
+    "kind": "runtime_identity_128",
+    "schema_version": contract.schema_version,
+    "digest_profile": contract.digest_profile,
+    **changed,
+  }
+  return negotiate_detached_identity_capability(**request)
+
+
+def test_exact_offline_offer_reuses_the_existing_owner_contract() -> None:
+  descriptor = detached_identity_capability()
+  assert descriptor.family is ConsumerCapabilityFamily.REPLAY_OFFLINE
+  assert descriptor.operation == RUNTIME_IDENTITY_READ_OPERATION
+  assert descriptor.mode is ConsumerDeploymentMode.OFFLINE
+  assert descriptor.contract == runtime_identity_read_contract()
+  with pytest.raises(FrozenInstanceError):
+    descriptor.mode = ConsumerDeploymentMode.REMOTE
+  for kind in descriptor.contract.supported_kinds:
+    assert _select(kind=kind) == descriptor.contract
+
+
+@pytest.mark.parametrize("family", [
+  family for family in ConsumerCapabilityFamily if family is not ConsumerCapabilityFamily.REPLAY_OFFLINE
+])
+def test_other_families_never_negotiate_the_detached_reader(family) -> None:
+  with pytest.raises(ConsumerCapabilityRefusal) as refused:
+    _select(family=family)
+  assert refused.value.code is ConsumerCapabilityRefusalCode.HELD_SCOPE
+  assert consumer_capability_family(family).held_reason in str(refused.value)
+
+
+@pytest.mark.parametrize("changed, code", [
+  ({"family": "replay_offline"}, ConsumerCapabilityRefusalCode.UNKNOWN_FAMILY),
+  ({"family": None}, ConsumerCapabilityRefusalCode.UNKNOWN_FAMILY),
+  ({"family": "future_family"}, ConsumerCapabilityRefusalCode.UNKNOWN_FAMILY),
+  ({"mode": "offline"}, ConsumerCapabilityRefusalCode.UNKNOWN_MODE),
+  ({"mode": None}, ConsumerCapabilityRefusalCode.UNKNOWN_MODE),
+  ({"mode": ConsumerDeploymentMode.EMBEDDED}, ConsumerCapabilityRefusalCode.UNSUPPORTED_MODE),
+  ({"mode": ConsumerDeploymentMode.REMOTE}, ConsumerCapabilityRefusalCode.UNSUPPORTED_MODE),
+  ({"operation": "replay"}, ConsumerCapabilityRefusalCode.UNSUPPORTED_OPERATION),
+  ({"operation": "RUNTIME_IDENTITY_READ"}, ConsumerCapabilityRefusalCode.UNSUPPORTED_OPERATION),
+  ({"operation": None}, ConsumerCapabilityRefusalCode.UNSUPPORTED_OPERATION),
+  ({"kind": "unknown_identity"}, ConsumerCapabilityRefusalCode.INCOMPATIBLE_CONTRACT),
+  ({"schema_version": "ef.runtime-identity-projection.v2"},
+   ConsumerCapabilityRefusalCode.INCOMPATIBLE_CONTRACT),
+  ({"digest_profile": "raw-file-sha256.v2"}, ConsumerCapabilityRefusalCode.INCOMPATIBLE_CONTRACT),
+  ({"digest_profile": None}, ConsumerCapabilityRefusalCode.INCOMPATIBLE_CONTRACT),
+])
+def test_explicit_unknown_or_incompatible_selection_is_refused(changed, code) -> None:
+  with pytest.raises(ConsumerCapabilityRefusal) as refused:
+    _select(**changed)
+  assert refused.value.code is code
+  if code is ConsumerCapabilityRefusalCode.INCOMPATIBLE_CONTRACT:
+    assert isinstance(refused.value.__cause__, RuntimeIdentityProjectionError)
+
+
+def test_compatible_contract_selection_grants_no_artifact_admission() -> None:
+  contract = _select()
+  payload, digest = project_runtime_identity("runtime_identity_128", {"high": 1, "low": 2})
+  selected = RuntimeIdentityArtifactSelection(
+    "runtime_identity_128", contract.schema_version, ContentPin(contract.digest_profile, digest),
+  )
+  with pytest.raises(RuntimeIdentityProjectionError):
+    read_verified_runtime_identity(payload + b"\n", selection=selected)
+  verified = read_verified_runtime_identity(payload, selection=selected)
+  assert verified.value_copy() == {"high": 1, "low": 2}
+  assert verified.data == payload

@@ -1,0 +1,500 @@
+"""Consumer target inventory and the exact maintained detached-read capability.
+
+The inventory describes accountable target scope, not a Host advertisement,
+provider registry, session grant, or a runtime feature probe. Qualification
+applies only to the cited bounded evidence. Missing owner capabilities remain
+held and cannot be turned into successful operations by selecting a family.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+from python.runtime_contracts.runtime_identity_projection import (
+  RuntimeIdentityProjectionError,
+  RuntimeIdentityReadContract,
+  negotiate_runtime_identity_read_contract,
+  runtime_identity_read_contract,
+)
+
+
+class ConsumerCapabilityFamily(str, Enum):
+  """Stable concern names for the full Consumer SDK target envelope."""
+
+  PLATFORM_DISCOVERY = "platform_discovery"
+  SESSION_LIFECYCLE = "session_lifecycle"
+  WORLD_AUTHORING = "world_authoring"
+  WORLD_ENTITY_ACCESS = "world_entity_access"
+  ENVIRONMENT = "environment"
+  DYNAMICS_TIME = "dynamics_time"
+  INFORMATION_VIEWS = "information_views"
+  AGENCY_POLICY_TASKING = "agency_policy_tasking"
+  RESOURCES_CONTENT = "resources_content"
+  SNAPSHOT_EVENTS_STREAMING = "snapshot_events_streaming"
+  STATE_TRANSFER = "state_transfer"
+  REPLAY_OFFLINE = "replay_offline"
+  EXPERIMENT_RESEARCH = "experiment_research"
+  BATCH_LEARNING = "batch_learning"
+  DIAGNOSTICS_EVIDENCE = "diagnostics_evidence"
+  ADMINISTRATION_SECURITY = "administration_security"
+  EXTENSIBILITY_TOOLING = "extensibility_tooling"
+
+
+class ConsumerDeploymentMode(str, Enum):
+  """Target deployment modes, not a promise that a corresponding Host exists."""
+
+  EMBEDDED = "embedded"
+  REMOTE = "remote"
+  OFFLINE = "offline"
+
+
+class ConsumerCapabilityStatus(str, Enum):
+  HELD = "held"
+  QUALIFIED = "qualified"
+
+
+class ConsumerCapabilityRefusalCode(str, Enum):
+  UNKNOWN_FAMILY = "unknown_family"
+  UNKNOWN_MODE = "unknown_mode"
+  HELD_SCOPE = "held_scope"
+  UNSUPPORTED_OPERATION = "unsupported_operation"
+  UNSUPPORTED_MODE = "unsupported_mode"
+  INCOMPATIBLE_CONTRACT = "incompatible_contract"
+
+
+class ConsumerCapabilityRefusal(ValueError):
+  """A requested contract selection was not established; never an owner result."""
+
+  def __init__(self, code: ConsumerCapabilityRefusalCode, detail: str):
+    self.code = code
+    super().__init__(detail)
+
+
+@dataclass(frozen=True)
+class ConsumerCapabilityEvidence:
+  """Bounded source/contract qualification, not an active capability grant.
+
+  A value-only distribution has no deployment mode; it is not an embedded
+  Host. Evidence references name maintained checks, not a live test result or
+  a certificate for other builds/releases.
+  """
+
+  scope: str
+  mode: ConsumerDeploymentMode | None
+  evidence_references: tuple[str, ...]
+  limitations: str
+  status: ConsumerCapabilityStatus = ConsumerCapabilityStatus.QUALIFIED
+
+
+@dataclass(frozen=True)
+class ConsumerCapabilityFamilyInventory:
+  """Full target responsibility and explicit remaining owner dependencies."""
+
+  family: ConsumerCapabilityFamily
+  target_scope: str
+  owner_references: tuple[str, ...]
+  prerequisites: tuple[str, ...]
+  held_reason: str
+  qualified_slices: tuple[ConsumerCapabilityEvidence, ...] = ()
+  status: ConsumerCapabilityStatus = ConsumerCapabilityStatus.HELD
+
+
+RUNTIME_IDENTITY_READ_OPERATION = "runtime_identity_read"
+
+
+@dataclass(frozen=True)
+class DetachedIdentityCapability:
+  """Source-level availability of the existing local passive reader contract."""
+
+  family: ConsumerCapabilityFamily
+  operation: str
+  mode: ConsumerDeploymentMode
+  contract: RuntimeIdentityReadContract
+
+
+def detached_identity_capability() -> DetachedIdentityCapability:
+  """Describe the one exact negotiated reader without inspecting an artifact."""
+  return DetachedIdentityCapability(
+    ConsumerCapabilityFamily.REPLAY_OFFLINE,
+    RUNTIME_IDENTITY_READ_OPERATION,
+    ConsumerDeploymentMode.OFFLINE,
+    runtime_identity_read_contract(),
+  )
+
+
+_DETACHED_PREFLIGHT = ConsumerCapabilityEvidence(
+  scope="Explicit local detached identity kind, schema and digest-profile preflight.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
+    "tests/architecture/runtime_contracts/test_runtime_identity_offline_consumer.py",
+  ),
+  limitations="Source-based format selection only, not endpoint discovery or live admission.",
+)
+_DETACHED_READ = ConsumerCapabilityEvidence(
+  scope="Independent expected identity selection, exact local pair verification and byte handoff.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_runtime_identity_offline_consumer.py",
+    "tests/architecture/runtime_contracts/test_runtime_identity_artifacts.py",
+  ),
+  limitations=(
+    "Local detached maintenance artifact only; no recorded state/event history, executable replay, "
+    "live truth, authenticity, path confinement, concurrency or installed SDK guarantee."
+  ),
+)
+_NATIVE_VALUE_DISTRIBUTION = ConsumerCapabilityEvidence(
+  scope="Existing v1 identity value shapes, standalone source-built C++20 static package, exact "
+        "installed inventory, version refusal and relocated native consumer.",
+  mode=None,
+  evidence_references=(
+    "tests/architecture/build_system/runtime_contracts_distribution_probe.py",
+    "src/tests/test_runtime_identity_contracts.cpp",
+  ),
+  limitations="Value-only distribution; not live identity issuance, Host access or cross-release ABI.",
+)
+
+
+# This inventory is descriptive target/accountability metadata. It has no
+# mutable registration, provider discovery, importing of domain owners, or
+# dispatch table. The owner references are source navigation, not callable
+# names. The explicit exact selection below delegates to its actual owner.
+_CATALOG = (
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.PLATFORM_DISCOVERY,
+    "Discover endpoints and hosts, contracts, transport versions, deployment and runtime "
+    "capabilities, admitted composition profiles, limits, fidelity, health and refusal reasons; "
+    "explicit negotiation without raw-internal fallback.",
+    (
+      "python/runtime_contracts/runtime_identity_projection.py",
+      "src/runtime/facade/internal/world_batch_backend_provider.h",
+      "python/simulation/backend.py",
+      "docs/architecture/standards/python_runtime_facade_capability_admission.md",
+    ),
+    ("Public contract/profile review", "Admitted composition and actual owner capabilities",
+     "Host discovery, authentication and transport qualification"),
+    "Only detached format preflight is established here; no endpoint or live capability advertisement.",
+    (_DETACHED_PREFLIGHT,),
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.SESSION_LIFECYCLE,
+    "Create, attach, detach and close; distinguish host, incarnation, world, episode, branch and "
+    "consumer session; ownership, leases, multi-client isolation, time-control authority, "
+    "cancellation/recovery, transitions and invalidation on reset or replacement.",
+    (
+      "src/runtime/facade/runtime_facade.h",
+      "src/runtime/facade/runtime_facade_native_owner.cpp",
+      "python/simulation/facade_batch.py",
+      "python/experiment/runtime_session_adapter.py",
+      "native/kernel/include/echelon_forge/kernel/lifecycle.h",
+    ),
+    ("Actual owner identity and currentness", "Separate consumer access and world lifecycles",
+     "Owner-reviewed leases, arbitration, admission, operation outcome and concurrency"),
+    "Selected synchronous owner identities and local sessions do not qualify general consumer "
+    "attachment, retained/concurrent leases, cancellation or recovery.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.WORLD_AUTHORING,
+    "Discover templates/catalogs; define, import, validate, resolve, generate and compile world or "
+    "scenario definitions; dependency closure and provenance; materialize accepted specifications, "
+    "configure and inspect diagnostics through EF's actual authoring, World and asset owners.",
+    (
+      "python/scenario/compiler/service.py",
+      "python/scenario/runtime/world_setup.py",
+      "python/scenario/environment_substrate/generator.py",
+      "python/content/platform_blueprint.py",
+    ),
+    ("Reviewed World definition and materialization owner", "Exact asset/dependency closure",
+     "Actual producer-to-adopter and materialized-result qualification"),
+    "Existing selected compile and setup paths do not qualify a general generation/materialization "
+    "service or the required World/asset consuming-owner handoff.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS,
+    "Enumerate and resolve identities; region/spatial queries, typed components/representations, "
+    "domain extensions, coherent snapshots, lifecycle and tombstones, units, frames, reference "
+    "systems and valid time; separate world truth, visible state and presentation.",
+    (
+      "include/echelon_forge/runtime_contracts/runtime_identity.h",
+      "src/runtime/facade/runtime_facade_native_owner.cpp",
+      "src/core/engine/simulation_kernel_observation_api.cpp",
+      "python/simulation/room_temperature_observation.py",
+    ),
+    ("Live owner-issued identities and currentness", "Qualified World representation and queries",
+     "Actual coherent publication, generation/absence/visibility semantics"),
+    "Value shapes and the selected ordinary-room owner path do not establish general live entity "
+    "enumeration, spatial queries, tombstones, publication or consumer authority.",
+    (_NATIVE_VALUE_DISTRIBUTION,),
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.ENVIRONMENT,
+    "Discover layers and query terrain/map geometry, weather, water, illumination and other "
+    "supported environment semantics; point, bulk and region sampling, tiles/resolution, static "
+    "and dynamic data, valid time, source, quality and explicit absence/unavailability.",
+    (
+      "src/core/interfaces/environment_model.h",
+      "python/scenario/environment_substrate/catalog.py",
+      "python/scenario/environment_substrate/derived_products.py",
+      "python/scenario/environment_substrate/projection.py",
+    ),
+    ("Actual environment providers and declared layers", "World units/frames/datum/time semantics",
+     "Provider-specific coverage, bulk/resolution and refusal qualification"),
+    "Default/empty query methods and bounded candidate metadata cannot establish physical facts, "
+    "navigation, general GIS or environment provider coverage.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.DYNAMICS_TIME,
+    "Advance, step, run windows, plan and schedule execution; supported pause/resume and rate "
+    "control; explicit clocks, steps, cadence, barriers, controller ownership, request admission "
+    "and per-scope outcomes without unchecked competing time controllers.",
+    (
+      "src/runtime/facade/runtime_facade_packet.cpp",
+      "src/core/engine/world_batch_runtime.h",
+      "src/runtime/facade/runtime_facade_native_owner.cpp",
+      "python/tasking_contracts/failure_domains.py",
+    ),
+    ("Reviewed actual Dynamics/time and Window owner semantics", "Controller admission and scope",
+     "Authoritative completion, publication and failure facts"),
+    "Selected synchronous execution paths do not establish generalized control arbitration, "
+    "scheduling, cancellation, partial/unknown commitment or retained operation results.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.INFORMATION_VIEWS,
+    "Role/scope-specific observation, organization information, truth, spectator, presentation and "
+    "diagnostics projections; field definitions, provenance, validity, visibility and protection "
+    "against truth leakage through data, events, errors or side channels.",
+    (
+      "python/tasking_contracts/policy.py",
+      "python/tasking_contracts/common/agent_contracts.py",
+      "python/simulation/room_temperature_observation.py",
+      "docs/architecture/standards/spectator_presentation_boundary_adr.md",
+    ),
+    ("Actual Information/Agency view and role owner", "World representation and coherent revision",
+     "Authorized scope, invalidation and non-leakage qualification"),
+    "Source-layer World truth and scoped observation admission are not a general role-aware "
+    "information, view discovery or visibility service.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.AGENCY_POLICY_TASKING,
+    "Discover and bind authorized agents/roles; external policy and human participation, typed "
+    "observation/action contracts, lifecycle callbacks, decision windows, intent/task/command "
+    "submission, messaging and results; EF owns admission, action authorization, holding/cadence "
+    "and information semantics.",
+    (
+      "python/tasking_contracts/policy.py",
+      "python/tasking_contracts/common/agent_contracts.py",
+      "python/tasking_contracts/common/decision_registry.py",
+      "python/tasking_contracts/common/decision_runtime.py",
+    ),
+    ("Actual Agency/Information owner binding and visibility", "Typed action/admission and outcomes",
+     "Exact Policy resource and consuming-owner qualification", "Applicable state closure"),
+    "Bounded policy/decision paths do not provide general external or human role participation, "
+    "task and message admission, access or lifecycle.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.RESOURCES_CONTENT,
+    "Discover, resolve, acquire and author resources through EF by exact version/pin and owner "
+    "scope; metadata, variants, dependencies, provenance, rights/admission, bulk/chunked transfer, "
+    "immutable verification, bounded client caches and independent consumer interpretation/rendering.",
+    (
+      "python/composition/declarations.py",
+      "python/composition/byte_facts.py",
+      "python/content/presentation_resource.py",
+      "python/content/platform_blueprint.py",
+    ),
+    ("Asset identity/declaration and exact-byte closure", "Actual World/Policy consuming owners",
+     "Owner-approved acquisition, access/rights and distribution/availability decisions"),
+    "Exact declaration/pin mechanisms and selected resources do not establish an asset registry, "
+    "general resource acquisition, rights, distribution or cache lifetime contract.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
+    "Coherent snapshot and changes; separate event, telemetry, observation and diagnostic streams; "
+    "scoped cursors and epochs, filters, retention, resume/reconnect, backpressure, gap handling "
+    "and cancellation with explicit guarantees for sampled/coalesced versus reliable delivery.",
+    (
+      "src/runtime/facade/runtime_facade_native_owner.cpp",
+      "src/runtime/facade/runtime_facade_packet.cpp",
+      "examples/viz/app/session_manager.py",
+      "docs/architecture/standards/spectator_presentation_boundary_adr.md",
+    ),
+    ("Actual owner snapshot/publication identity and revision", "Information visibility and access",
+     "Bounded stream delivery/retention/resume and gap qualification"),
+    "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
+    "history, subscriber authority or reconnect/recovery contract.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.STATE_TRANSFER,
+    "Authoritative checkpoint, save, restore, fork and branch; closure of applicable state, RNG, "
+    "clocks, resources, composition and Policy; generation/identity remapping; explicit "
+    "compatibility, portability, failure semantics and operation receipts.",
+    (
+      "src/core/engine/native_world_state_codec.h",
+      "src/runtime/facade/runtime_facade_native_owner.cpp",
+      "python/experiment/runtime_facade_backend.py",
+      "python/experiment/runtime_session_adapter.py",
+    ),
+    ("Actual World and Agency state/lifecycle closure", "Admitted exact resource and composition inputs",
+     "Deterministic roundtrip/branch, remapping, failure and receipt qualification"),
+    "Selected native state transfer does not qualify general checkpoint closure, compatible "
+    "restore/branch, arbitrary host/domain portability or external execution admission.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.REPLAY_OFFLINE,
+    "Discover recorded sources; validate manifests; read snapshots, events and provenance; "
+    "seek/time-align and compare; execute replay or branch only with qualified owner closure. "
+    "Read-only historical access cannot mutate live World state; presentation history is not "
+    "executable replay.",
+    (
+      "python/runtime_contracts/runtime_identity_projection.py",
+      "python/runtime_contracts/runtime_identity_artifact_files.py",
+      "python/rl/runtime/csg_replay.py",
+      "python/experiment/runtime_facade_backend.py",
+    ),
+    ("Exact recorded-source and owner representation contracts", "Snapshot/event time and provenance",
+     "Actual replay/branch execution and state closure where claimed"),
+    "Only the exact selected detached identity read is negotiable here; recorded-source discovery, "
+    "history/seek/compare and executable replay/branch remain held.",
+    (_DETACHED_READ,),
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.EXPERIMENT_RESEARCH,
+    "Resolve definitions/inputs, submit, track and cancel experiments; repeat seeds, batch jobs, "
+    "counterfactuals/branches, metrics, traces, artifacts, reproducibility evidence and RunReceipt "
+    "bindings under the EF Experiment owner.",
+    (
+      "python/experiment/resolved_input_lock.py",
+      "python/experiment/runtime_session_adapter.py",
+      "python/experiment/runtime_facade_backend.py",
+      "python/runtime_contracts/run_receipt.py",
+    ),
+    ("Admitted definitions/exact input lock and actual execution owner", "Job identity/outcome/receipt",
+     "Applicable replay/branch state closure and repeatability qualification"),
+    "Scoped Experiment sessions, locks and receipt validators do not establish a durable general "
+    "consumer job service, cancellation/result recovery or reproducibility for every profile.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.BATCH_LEARNING,
+    "Batch queries, commands and observations; vectorized worlds, typed bulk arrays and optional "
+    "host/device views; lifetime/ownership, throughput controls and failure isolation; separate "
+    "algorithm adapters without mandatory learning or rendering dependencies in SDK core.",
+    (
+      "src/core/engine/world_batch_runtime.h",
+      "python/rl/runtime/world_batch/adapter.py",
+      "python/simulation/facade_batch.py",
+      "python/training",
+    ),
+    ("Actual selected batch owner and expected scope/outcome", "Typed bulk layout/lifetime/synchronization",
+     "Measured throughput and independent CPU/device profile qualification"),
+    "Existing batch and learner adapters are not a general admitted consumer bulk interface, "
+    "device borrow contract or throughput/zero-copy qualification.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.DIAGNOSTICS_EVIDENCE,
+    "Structured errors, per-scope faults, logs/traces and admitted evidence; provenance, "
+    "build/plan/config identity, operation status, artifact and receipt retrieval with appropriate "
+    "ordinary versus administrative visibility.",
+    (
+      "python/runtime_contracts/authority.py",
+      "python/runtime_contracts/run_receipt.py",
+      "python/tasking_contracts/failure_domains.py",
+      "src/runtime/facade/runtime_facade_packet.cpp",
+    ),
+    ("Actual owner outcome/status and scoped evidence", "Provenance and receipt binding",
+     "Information visibility, artifact verification and failure qualification"),
+    "Exact detached bytes can be verified, but general authorized evidence, fault, receipt and "
+    "operation status access are not established.",
+    (_DETACHED_READ,),
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.ADMINISTRATION_SECURITY,
+    "Authenticate and authorize principals; bind capability/scope and access, audit, resource "
+    "quotas, isolation, cancellation, Host health and service lifecycle; explicit trust models for "
+    "embedded, remote and offline with refusal instead of fabricated inaccessible facts.",
+    (
+      "src/runtime/facade/runtime_facade.h",
+      "python/tasking_contracts/policy.py",
+      "python/composition/byte_facts.py",
+      "docs/specifications/engineering/release_and_dependency_policy.md",
+    ),
+    ("Reviewed principal/access and domain authority trust boundaries", "Actual Host/session owner",
+     "Access, resource-limit, audit, abuse/isolation and supported deployment qualification"),
+    "Detached integrity and package-version refusal grant no authenticity, authorization, quotas, "
+    "audit or service administration; real admission/security owners are required.",
+  ),
+  ConsumerCapabilityFamilyInventory(
+    ConsumerCapabilityFamily.EXTENSIBILITY_TOOLING,
+    "Formal versioned domain/consumer extension descriptors, approved registration/discovery, "
+    "public schema inspection/generation, type-safe binding tooling, diagnostic/conformance "
+    "utilities, examples and complete integration documentation; keep Provider SPI separate.",
+    (
+      "tools/maintenance/dto_schema",
+      "native/runtime_contracts",
+      "examples/consumer/read_runtime_identity_artifact.py",
+      "docs/specifications/engineering/release_and_dependency_policy.md",
+    ),
+    ("Owner-approved extension and compatibility contracts", "Qualified public generation/bindings",
+     "Actual installed developer tools and distinct adopter qualification"),
+    "Independent value-package and detached examples do not establish general domain extension "
+    "registration, supported cross-language bindings, release tooling or Provider SPI access.",
+    (_DETACHED_READ, _NATIVE_VALUE_DISTRIBUTION),
+  ),
+)
+
+
+def consumer_capability_catalog() -> tuple[ConsumerCapabilityFamilyInventory, ...]:
+  """Return the static full target inventory, including every held family."""
+  return _CATALOG
+
+
+def consumer_capability_family(family: ConsumerCapabilityFamily) -> ConsumerCapabilityFamilyInventory:
+  """Find a target responsibility, without implying that it can be invoked."""
+  if type(family) is not ConsumerCapabilityFamily:
+    raise ConsumerCapabilityRefusal(
+      ConsumerCapabilityRefusalCode.UNKNOWN_FAMILY, "unsupported consumer capability family",
+    )
+  for entry in _CATALOG:
+    if entry.family is family:
+      return entry
+  raise ConsumerCapabilityRefusal(
+    ConsumerCapabilityRefusalCode.UNKNOWN_FAMILY, "consumer capability family not inventoried",
+  )
+
+
+def negotiate_detached_identity_capability(
+  *, family: ConsumerCapabilityFamily, operation: str, mode: ConsumerDeploymentMode,
+  kind: str, schema_version: str, digest_profile: str,
+) -> RuntimeIdentityReadContract:
+  """Select only the maintained offline identity reader, not any live service.
+
+  Explicit family, operation, mode, kind, schema and digest profile are required.
+  There is no fallback, dispatch or acceptance based on a catalog row or a
+  caller-supplied offer. The existing canonical identity owner decides format
+  compatibility. Its independent artifact selection and byte verification still
+  apply; success does not grant a pin, authority, lease or runtime currentness.
+  """
+  entry = consumer_capability_family(family)
+  offer = detached_identity_capability()
+  if type(mode) is not ConsumerDeploymentMode:
+    raise ConsumerCapabilityRefusal(
+      ConsumerCapabilityRefusalCode.UNKNOWN_MODE, "unsupported consumer deployment mode",
+    )
+  if family is not offer.family:
+    raise ConsumerCapabilityRefusal(
+      ConsumerCapabilityRefusalCode.HELD_SCOPE, f"consumer capability scope held: {entry.held_reason}",
+    )
+  if type(operation) is not str or operation != offer.operation:
+    raise ConsumerCapabilityRefusal(
+      ConsumerCapabilityRefusalCode.UNSUPPORTED_OPERATION, "unsupported consumer capability operation",
+    )
+  if mode is not offer.mode:
+    raise ConsumerCapabilityRefusal(
+      ConsumerCapabilityRefusalCode.UNSUPPORTED_MODE, "consumer capability requires offline mode",
+    )
+  try:
+    return negotiate_runtime_identity_read_contract(
+      kind=kind, schema_version=schema_version, digest_profile=digest_profile,
+    )
+  except RuntimeIdentityProjectionError as exc:
+    raise ConsumerCapabilityRefusal(ConsumerCapabilityRefusalCode.INCOMPATIBLE_CONTRACT, str(exc)) from exc

@@ -1,0 +1,109 @@
+# Consumer 能力清单与精确兼容性选择
+
+[`consumer_capabilities.py`](consumer_capabilities.py) 为完整 Consumer SDK 目标范围
+定义稳定名称。这是只读的合同职责与 owner 前置条件清单，**不是活动 Runtime
+能力通告、provider registry、权限、端点发现服务或已安装 SDK 产品的支持声明**。
+唯一实际分离读取器的 descriptor 来自既有 Runtime 身份投影 owner，不新建身份
+schema、wire protocol 或读取器。
+
+## 完整目标与当前可用性分离
+
+目标仍包含 embedded、remote 与 offline 三种部署方式。没有任何 family 达到整体
+完成。每个条目完整范围状态为 `HELD`，记录目标职责、owner 源码参考、所需 owner
+决策／证据及 held 原因。`qualified_slices` 仅引用此前实际有界验证，既不关闭整项
+family，也不意味着另一部署方式、owner、provider、build、ABI、平台或 release
+同等合格。仅值合同的原生分发证据不属于任何部署方式。清单无法发现活动 Host，
+也不授予 scope 权限。
+
+以下把原 [Consumer SDK RFC #636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)
+能力 family 映射至已讨论的工作包；实现中的清单保留每个 ID 的完整职责。前置关系
+按具体范围成立，不新设整项 RFC 的全局阻塞。经审计的既有 owner 与前置语义可经
+`consumer_capability_family` 查阅。共享合同、Host、SDK、安全、发布和实际采用
+验证在适用范围内独立要求。
+
+| 稳定 family ID | 原始能力 family | 主要工作包 |
+| --- | --- | --- |
+| `platform_discovery` | 平台、Host 与发现 | 1, 2, 8, 9 |
+| `session_lifecycle` | Session 与生命周期 | 1, 2, 9 |
+| `world_authoring` | World 创作与物化 | 3, 5 |
+| `world_entity_access` | World 与 Entity 访问 | 1, 3, 6 |
+| `environment` | 环境 | 3, 5, 6 |
+| `dynamics_time` | Dynamics 与时间 | 2, 3, 7 |
+| `information_views` | 信息与视图 | 4, 6, 9 |
+| `agency_policy_tasking` | Agency、Policy 与 Tasking | 4, 5, 7 |
+| `resources_content` | 资源与内容 | 5, 8, 9 |
+| `snapshot_events_streaming` | 快照、事件与流 | 6, 8 |
+| `state_transfer` | 状态转移 | 3, 4, 5, 7 |
+| `replay_offline` | 回放与离线 | 6, 7, 8 |
+| `experiment_research` | 实验与科研 | 7, 8 |
+| `batch_learning` | 批量、高吞吐与学习 | 2, 7, 8 |
+| `diagnostics_evidence` | 诊断与证据 | 1, 2, 6, 7, 9 |
+| `administration_security` | 管理与安全 | 2, 5, 8, 9 |
+| `extensibility_tooling` | 可扩展性与开发工具 | 1, 2, 8, 9, 10 |
+
+World/Dynamics（#545）、Agency/Information（#549）、UAA（#564）、身份当前性、
+实际 owner 准入、生命周期和 outcome 仍保留各自义务。有界的已选房间 owner、
+同步完成以及分离身份产物不等于通用活动访问、多客户端 lease、并发权威、相干
+流/cursor、状态转移闭包或全域支持。既有 owner 特定路径继续拥有原语义及实际验证。
+缺失能力明确 held，不因当前消费者需求删除 family、目标模式或 owner 路径。
+
+## 合同发现与精确本地选择
+
+```python
+from python.runtime_contracts.consumer_capabilities import (
+    RUNTIME_IDENTITY_READ_OPERATION,
+    ConsumerCapabilityFamily,
+    ConsumerDeploymentMode,
+    consumer_capability_catalog,
+    consumer_capability_family,
+    detached_identity_capability,
+    negotiate_detached_identity_capability,
+)
+
+ledger = consumer_capability_catalog()
+environment_target = consumer_capability_family(ConsumerCapabilityFamily.ENVIRONMENT)
+local_reader = detached_identity_capability()
+selected_contract = negotiate_detached_identity_capability(
+    family=ConsumerCapabilityFamily.REPLAY_OFFLINE,
+    operation=RUNTIME_IDENTITY_READ_OPERATION,
+    mode=ConsumerDeploymentMode.OFFLINE,
+    kind="runtime_identity_128",
+    schema_version="ef.runtime-identity-projection.v1",
+    digest_profile="raw-file-sha256.v1",
+)
+```
+
+消费者独立于待验产物选择 kind、version 与 profile；示例要求精确已知版本。
+`detached_identity_capability()` 从
+[`runtime_identity_projection.py`](runtime_identity_projection.py) 获取受支持的
+descriptor（实际 kind 集合和字节上限）。选择器拒绝未知 family／部署方式、held
+family、不同操作或部署方式，以及不兼容的身份 kind/schema/profile。返回既有
+不可变 `RuntimeIdentityReadContract`，不自动升级、回退或接收调用者构造的 offer。
+`ConsumerCapabilityRefusal.code` 识别选择拒绝；不兼容的分离格式保留规范 owner
+错误作为 cause。这**不是**授权、产物核验、pin 的选择、活动 owner receipt 或当前性
+证据。实际消费者仍须独立选择 content pin，使用
+[有界文件对读取器](runtime_identity_artifact_files.py) 与规范校验器；格式匹配不代表
+接受字节。
+
+Family 与 mode 为精确 typed enum 成员，本层拒绝未知值及裸字符串；解析用户文本的
+client 在构造 enum 前显式验证文本。能力证据和 descriptor 都是被动数据，非 bearer
+token。此清单无法把有效离线操作协商为 embedded 或 remote。唯一精确离线读取器
+消费调用者选定的本地普通文件，不承诺 symlink confinement、并发文件系统快照、
+认证或跨 release 支持。独立可安装的
+[原生身份值合同包](../../native/runtime_contracts/README.md) 仍仅提供值合同；
+包版本匹配或 v1 字段形状不赋予跨 release ABI 或运行时准入。
+
+## 演进与验证
+
+精准能力通过 owner 特定合同、实际 owner／消费者证据扩展，公共 API source
+version、原生 ABI、传输编码、产物兼容性与语义资格分开。未来活动通告必须由真实
+已准入 Host／composition 计算，并检查调用者 scope、当前可用性、限制；不能枚举
+本设计清单作为成功端点列表。静态清单不导入 native provider，不执行 owner reference
+命名的代码。不另建通用 service registry，也不使用一个产物形状 schema 遮蔽未来领域。
+
+定向测试 `tests/architecture/runtime_contracts/test_consumer_capabilities.py` 核实
+独立原始 17-family 列表、有效的维护源码参考、held 状态、所有受支持身份 kind 的
+精确 descriptor 一致性、错误 family/mode/operation/version/profile 拒绝，以及
+兼容性选择后独立的字节核验。真实产物、源代码隔离离线消费者及原生包资格验证仍由
+引用的 owner 测试负责；不能用清单测试或全局 pass flag 替代。安装、传输、安全、
+受支持 release/version 矩阵仍为独立 owner／采用者验证关口。
