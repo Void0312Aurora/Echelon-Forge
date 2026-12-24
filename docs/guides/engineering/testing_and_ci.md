@@ -356,7 +356,10 @@ MultiToolTask behavior and tracking on cache hits depend on the hosted
 Visual Studio/toolset version; a local parser contract does not prove them.
 The experiment fails closed rather than forcing success, including if a new
 tracker format needs explicit review. Inspect the partial probe receipt and
-build logs when this occurs.
+build logs when this occurs. The fixture's raw CL tlogs are retained under
+`vs-cache-tracking/`; when the first cached build fails its tracker proof,
+the diagnostic-only uncached fixture builds with and without MultiToolTask
+retain their own tlogs and results. Neither can replace the failed gate.
 
 Only each profile's compiler entries under a dedicated user-temporary folder
 are restored/saved. The namespace includes profile, compiler/frontend/linker

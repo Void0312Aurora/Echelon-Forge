@@ -264,6 +264,28 @@ class VisualStudioCacheTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "distinct /Fo object"):
                 vs_cache.fixture_tracking(root, sources, headers)
 
+    def test_tracker_diagnostics_preserve_inputs_when_individual_proof_rejects(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            build = root / "build"
+            logs = build / "target" / "Release" / "target.tlog"
+            logs.mkdir(parents=True)
+            # Preserve the actual bytes of a grouped record; do not infer
+            # individual dependencies from it or treat capture as validation.
+            content = "^D:\\SRC\\A.CPP|D:\\SRC\\B.CPP\r\nD:\\SRC\\HEADER.H\r\n".encode("utf-16")
+            for category in ("read", "write", "command"):
+                (logs / f"CL.{category}.1.tlog").write_bytes(content)
+            (logs / "link.read.1.tlog").write_bytes(b"not CL")
+            receipt = root / "verification-results" / "vs-cache-probe.json"
+            vs_cache.retain_fixture_tracking(build, receipt, "cold")
+            snapshot = receipt.parent / "vs-cache-tracking" / "cold"
+            self.assertEqual(sum(path.is_file() for path in snapshot.rglob("*.tlog")), 3)
+            for category in ("read", "write", "command"):
+                self.assertEqual((snapshot / logs.relative_to(build) /
+                                  f"CL.{category}.1.tlog").read_bytes(), content)
+            with self.assertRaisesRegex(RuntimeError, "individual CL read tracker"):
+                vs_cache.fixture_tracking(build, ("a.cpp", "b.cpp"), ("header.h",))
+
     def test_per_source_stats_must_correlate_and_exclude_configure(self):
         counts = {key: 0 for key in (*vs_cache.CACHE_COUNTERS, *vs_cache.BYPASS)}
         counts.update(cache_miss=2, preprocessed_cache_hit=1, unsupported_compiler_option=1)

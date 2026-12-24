@@ -274,6 +274,16 @@ def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, 
     return {"sources": len(sources), "distinct_objects": len(objects), "header_dependencies": list(headers)}
 
 
+def retain_fixture_tracking(build: Path, receipt: Path, stage: str) -> None:
+    """Keep the raw fixture CL tracker input even when its proof rejects it."""
+    destination = receipt.parent / "vs-cache-tracking" / stage
+    for path in sorted(build.rglob("*.tlog")):
+        if path.name.casefold().startswith(("cl.read.", "cl.write.", "cl.command.")):
+            target = destination / path.relative_to(build)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+
+
 def fixture(root: Path) -> None:
     write_fixture(root)
     (root / "middle.h").write_text('#include "value.h"\n', encoding="utf-8")
@@ -341,6 +351,32 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                 proof[name] = value
                 report(receipt, evidence)
 
+            def diagnose_cold_tracking() -> None:
+                # The cached cold build has already failed its tracker gate.
+                # Collect the same fixture with the real compiler, both with
+                # and without MultiToolTask, to separate a tracker format
+                # assumption from a wrapper-induced loss. Never use these
+                # diagnostic builds as a substitute for the failed proof.
+                for name, args in (("real-compiler", []),
+                                   ("real-compiler-mtt", ["--", "/p:UseMultiToolTask=true"])):
+                    control = Path(temp) / name
+                    diagnostic: dict = {}
+                    try:
+                        subprocess.run(["cmake", "-S", str(source), "-B", str(control),
+                                        "-G", proof["generator"], "-A", "x64", "-DPROBE_OFFSET=0"],
+                                       env=env, check=True, stdout=sys.stderr)
+                        diagnostic["configured"] = actual_compiler(control, env, proof["generator"])
+                        subprocess.run(["cmake", "--build", str(control), "--config", "Release",
+                                        "--parallel", "2", "--target", "cache_probe", *args],
+                                       env=env, check=True, stdout=sys.stderr)
+                        diagnostic["tracking"] = fixture_tracking(
+                            control, ("fixture.c", "main.cpp", "other.cpp"), ("middle.h", "value.h"))
+                    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                        diagnostic["error"] = str(exc)
+                    finally:
+                        retain_fixture_tracking(control, receipt, name)
+                        record(name, diagnostic)
+
             def configure(name: str, offset: int) -> None:
                 reset(launcher, active)
                 # Real default Visual Studio generator, no CLToolPath until build.
@@ -363,6 +399,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                 print(completed.stdout, file=sys.stderr)
                 counters = stats(launcher, active)
                 record(name, counters)
+                retain_fixture_tracking(build, receipt, name)
                 if fence:
                     require_counts(counters, allow_bypass=True)
                     requests = sum(counters[key] for key in ("cache_miss", "preprocessed_cache_hit", *BYPASS))
@@ -375,8 +412,13 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                     if name in ("cold", "warm", "header_changed", "flags_changed"):
                         if not all(header in completed.stdout.casefold() for header in ("middle.h", "value.h")):
                             raise RuntimeError("MSVC /showIncludes output did not survive the launcher")
-                    tracking = fixture_tracking(build, ("fixture.c", "main.cpp", "other.cpp"),
-                                                ("middle.h", "value.h"))
+                    try:
+                        tracking = fixture_tracking(build, ("fixture.c", "main.cpp", "other.cpp"),
+                                                    ("middle.h", "value.h"))
+                    except RuntimeError:
+                        if name == "cold":
+                            diagnose_cold_tracking()
+                        raise
                 if output([str(build / "Release" / f"{target}.exe")], active) != expected:
                     raise RuntimeError(f"{name} linked executable has stale behavior")
                 record(name + "_tracking", tracking)
@@ -410,6 +452,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                            env=active, check=True, stdout=sys.stderr)
             counts = stats(launcher, active)
             record("clean_warm", counts)
+            retain_fixture_tracking(build, receipt, "clean_warm")
             require_counts(counts, hits=3, misses=0)
             if output([str(build / "Release/cache_probe.exe")], active) != "100":
                 raise RuntimeError("MSBuild Clean/warm executable incorrect")
