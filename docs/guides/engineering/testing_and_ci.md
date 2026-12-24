@@ -631,6 +631,20 @@ It also checks Environment projection and adjacent private-backend bytes;
 on Linux it verifies the actually loaded backend path. Neither an archive
 receipt nor a common-only probe substitutes for these runtime gates.
 
+For the SDK namespace transition both existing wheel jobs also build the
+separately owning pure Python `echelon-forge-consumer-sdk` artifact through
+the [distribution probe](../../../tests/architecture/build_system/consumer_sdk_distribution_probe.py)
+from the same verified source archive. The exact product pair is checked for
+version/dependency selection, RECORD/source identity and disjoint installed
+paths. The independent SDK-only and paired install-order, missing-dependency
+and uninstall/reinstall checks use separate clean environments; the ordinary
+CMO environment installs the exact two qualified artifacts and runs all
+previous native, authoring and owner probes. Source imports remain available
+from the checkout without an implicit installed dependency. No standalone
+SDK wheel is a substitute for those native/runtime acceptance gates, and
+this migration alone does not declare a stable ABI, Remote or release matrix.
+
+
 The source authoring suite additionally compares the compiled
 `ef_environment_fixture_data_probe` output with the Python literal mirror and
 independently pinned Eastern originals. Build that test-only target along with

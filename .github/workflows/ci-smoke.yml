@@ -751,6 +751,18 @@ jobs:
           python -B -m tests.architecture.build_system.wheel_archive_probe "$($wheel[0].FullName)" --revision HEAD --source-archive "$env:CMO_SDIST_PATH" > verification-results/wheel-archive-integrity.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          # The first-party pure SDK owns its sources separately. Build both
+          # products from the same verified candidate, without vendoring paths.
+          python -m pip install -c requirements/constraints-smoke.txt setuptools wheel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m tests.architecture.build_system.consumer_sdk_distribution_probe build --source-archive "$env:CMO_SDIST_PATH" --stage "${{ runner.temp }}/ef-consumer-sdk" --receipt verification-results/consumer-sdk-distribution.json --revision HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sdk = Get-Content -Raw verification-results/consumer-sdk-distribution.json | ConvertFrom-Json
+          python -B -m tests.architecture.build_system.consumer_sdk_distribution_probe verify-pair --cmo-wheel "$($wheel[0].FullName)" --sdk-wheel "$($sdk.sdk_wheel)" --source-archive "$env:CMO_SDIST_PATH" --revision HEAD > verification-results/consumer-sdk-wheel-pair.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m tests.architecture.build_system.consumer_sdk_distribution_probe qualify-install --cmo-wheel "$($wheel[0].FullName)" --cmo-receipt verification-results/wheel-archive-integrity.json --sdk-wheel "$($sdk.sdk_wheel)" --sdk-receipt verification-results/consumer-sdk-distribution.json --stage "${{ runner.temp }}/ef-consumer-sdk-install" > verification-results/consumer-sdk-install-lifecycle.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify direct Windows installed import and owned branches
         shell: pwsh
         run: |
@@ -758,17 +770,21 @@ jobs:
           $wheel = @(Get-ChildItem "${{ runner.temp }}/cmo-wheelhouse/cmo-*.whl")
           if ($wheel.Count -ne 1) { throw "Expected exactly one production wheel" }
           $env:WHEEL_PATH = $wheel[0].FullName
+          $sdk = Get-Content -Raw verification-results/consumer-sdk-distribution.json | ConvertFrom-Json
+          $env:SDK_WHEEL_PATH = $sdk.sdk_wheel
           $venv = "${{ runner.temp }}/cmo-wheel-venv"
           python -m venv $venv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $python = "$venv/Scripts/python.exe"
-          & $python -I -m pip install --no-deps $env:WHEEL_PATH
+          & $python -I -m pip install --no-deps $env:SDK_WHEEL_PATH $env:WHEEL_PATH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($key in @('CMO_BUILD_DIR', 'PYTHONPATH', 'PYTHONHOME', 'LD_LIBRARY_PATH', 'LD_PRELOAD')) {
             Remove-Item "Env:$key" -ErrorAction SilentlyContinue
           }
           Set-Location "${{ runner.temp }}"
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/build_system/source_only_sdist_probe.py" --installed-wheel $env:WHEEL_PATH --receipt "$env:GITHUB_WORKSPACE/verification-results/wheel-archive-integrity.json" > "$env:GITHUB_WORKSPACE/verification-results/wheel-installed-common-composition.json"
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/build_system/source_only_sdist_probe.py" --installed-wheel $env:WHEEL_PATH --receipt "$env:GITHUB_WORKSPACE/verification-results/wheel-archive-integrity.json" --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json" > "$env:GITHUB_WORKSPACE/verification-results/wheel-installed-common-composition.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @'
           import os
@@ -805,7 +821,7 @@ jobs:
           print(extension)
           '@ | & $python -I -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -815,7 +831,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/experiment/external_candidate_install_probe.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/authoring_owner_consumer.py" "$env:CMO_SDIST_ROOT" --wheel $env:WHEEL_PATH --manifests "$env:GITHUB_WORKSPACE/verification-results" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-authoring-qualification.json"
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/authoring_owner_consumer.py" "$env:CMO_SDIST_ROOT" --wheel $env:WHEEL_PATH --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json" --manifests "$env:GITHUB_WORKSPACE/verification-results" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-authoring-qualification.json"
           exit $LASTEXITCODE
 
       - name: Save qualified wheel compiler-cache entries
@@ -1075,6 +1091,20 @@ jobs:
           test -n "${wheel_path}"
           ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD --source-archive "${CMO_SDIST_PATH}" > verification-results/wheel-archive-integrity.json
 
+          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt setuptools wheel
+          ./.venv/bin/python -B -m tests.architecture.build_system.consumer_sdk_distribution_probe build \
+            --source-archive "${CMO_SDIST_PATH}" --stage "${RUNNER_TEMP}/ef-consumer-sdk" \
+            --receipt verification-results/consumer-sdk-distribution.json --revision HEAD
+          sdk_wheel="$(./.venv/bin/python -c 'import json; print(json.load(open("verification-results/consumer-sdk-distribution.json"))["sdk_wheel"])')"
+          test -f "${sdk_wheel}"
+          ./.venv/bin/python -B -m tests.architecture.build_system.consumer_sdk_distribution_probe verify-pair \
+            --cmo-wheel "${wheel_path}" --sdk-wheel "${sdk_wheel}" --source-archive "${CMO_SDIST_PATH}" --revision HEAD \
+            > verification-results/consumer-sdk-wheel-pair.json
+          ./.venv/bin/python -B -m tests.architecture.build_system.consumer_sdk_distribution_probe qualify-install \
+            --cmo-wheel "${wheel_path}" --cmo-receipt verification-results/wheel-archive-integrity.json \
+            --sdk-wheel "${sdk_wheel}" --sdk-receipt verification-results/consumer-sdk-distribution.json \
+            --stage "${RUNNER_TEMP}/ef-consumer-sdk-install" > verification-results/consumer-sdk-install-lifecycle.json
+
           WHEEL_PATH="${wheel_path}" ./.venv/bin/python - <<'PY'
           import os
           import zipfile
@@ -1103,15 +1133,18 @@ jobs:
 
           python -m venv "${wheel_venv}"
           "${wheel_venv}/bin/python" -m pip install --upgrade pip -c requirements/constraints-smoke.txt
-          "${wheel_venv}/bin/python" -m pip install --no-deps "${wheel_path}"
+          "${wheel_venv}/bin/python" -m pip install --no-deps "${sdk_wheel}" "${wheel_path}"
+          "${wheel_venv}/bin/python" -m pip check
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
             "${GITHUB_WORKSPACE}/tests/architecture/build_system/source_only_sdist_probe.py" \
             --installed-wheel "${wheel_path}" --receipt "${GITHUB_WORKSPACE}/verification-results/wheel-archive-integrity.json" \
+            --sdk-wheel "${sdk_wheel}" --sdk-receipt "${GITHUB_WORKSPACE}/verification-results/consumer-sdk-distribution.json" \
             > "${GITHUB_WORKSPACE}/verification-results/wheel-installed-common-composition.json")
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -c \
             'import ef_py; print(ef_py.__file__)')
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
-            "${GITHUB_WORKSPACE}/tests/architecture/composition/runtime_owner_consumer.py" "${GITHUB_WORKSPACE}" --wheel "${wheel_path}")
+            "${GITHUB_WORKSPACE}/tests/architecture/composition/runtime_owner_consumer.py" "${GITHUB_WORKSPACE}" --wheel "${wheel_path}" \
+            --sdk-wheel "${sdk_wheel}" --sdk-receipt "${GITHUB_WORKSPACE}/verification-results/consumer-sdk-distribution.json")
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
             "${GITHUB_WORKSPACE}/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only)
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
@@ -1123,7 +1156,9 @@ jobs:
           (cd "${RUNNER_TEMP}" && env -u CMO_BUILD_DIR -u PYTHONPATH -u PYTHONHOME \
             "${wheel_venv}/bin/python" -I -B \
             "${GITHUB_WORKSPACE}/tests/architecture/composition/authoring_owner_consumer.py" "$CMO_SDIST_ROOT" \
-            --wheel "${wheel_path}" --manifests "${GITHUB_WORKSPACE}/verification-results" \
+            --wheel "${wheel_path}" --sdk-wheel "${sdk_wheel}" \
+            --sdk-receipt "${GITHUB_WORKSPACE}/verification-results/consumer-sdk-distribution.json" \
+            --manifests "${GITHUB_WORKSPACE}/verification-results" \
             --receipt "${GITHUB_WORKSPACE}/verification-results/installed-authoring-qualification.json")
           "${wheel_venv}/bin/python" -m pip install \
             -c requirements/constraints-smoke.txt \

@@ -126,6 +126,16 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_artifacts.py",
         "tests/runtime/bindings/test_runtime_public_owner_identity.py",
+        "tests/architecture/runtime_contracts/test_consumer_capabilities.py",
+        "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
+        "tests/architecture/runtime_contracts/test_consumer_host_contract.py",
+        "tests/architecture/runtime_contracts/test_consumer_service_boundaries.py",
+        "tests/architecture/runtime_contracts/test_runtime_identity_offline_consumer.py",
+        "tests/runtime/bindings/test_consumer_room_service.py",
+        "tests/runtime/bindings/test_consumer_record_service.py",
+        "tests/runtime/bindings/test_embedded_consumer_host.py",
+        "tests/runtime/bindings/test_embedded_consumer_client.py",
+        "tests/runtime/bindings/test_multi_service_consumer_host.py",
         "tests/content/test_presentation_resource.py",
         "tests/content/test_presentation_resource_authoring.py",
         "tests/architecture/mechanisms/test_ground_effects_qualification.py",
@@ -243,6 +253,14 @@ def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> N
         assert "--source-archive" in source
         assert "tests/architecture/build_system/source_only_sdist_probe.py" in source
         assert "wheel-installed-common-composition.json" in source
+        assert "consumer_sdk_distribution_probe build" in source
+        assert "consumer_sdk_distribution_probe verify-pair" in source
+        assert "consumer_sdk_distribution_probe qualify-install" in source
+        assert "consumer-sdk-distribution.json" in source
+        assert "consumer-sdk-wheel-pair.json" in source
+        assert "consumer-sdk-install-lifecycle.json" in source
+        assert "--sdk-wheel" in source and "--sdk-receipt" in source
+        assert "pip check" in source
 
 
 def test_source_archive_producer_covers_all_consumer_dispatch_scopes() -> None:

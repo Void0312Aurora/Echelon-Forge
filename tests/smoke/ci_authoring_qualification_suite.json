@@ -87,6 +87,16 @@
     "tests/scenario/test_csg_group_composition.py",
     "tests/runners/test_suite_manifest.py",
     "tests/architecture/composition/test_rfc_qualified_composition.py::test_existing_air_experiment_uses_compiler_owned_dependency_closure",
-    "tests/architecture/composition/test_rfc_qualified_composition.py::test_scenario_dependency_change_invalidates_owner_snapshot"
+    "tests/architecture/composition/test_rfc_qualified_composition.py::test_scenario_dependency_change_invalidates_owner_snapshot",
+    "tests/architecture/runtime_contracts/test_consumer_capabilities.py",
+    "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
+    "tests/architecture/runtime_contracts/test_consumer_host_contract.py",
+    "tests/architecture/runtime_contracts/test_consumer_service_boundaries.py",
+    "tests/architecture/runtime_contracts/test_runtime_identity_offline_consumer.py",
+    "tests/runtime/bindings/test_consumer_room_service.py",
+    "tests/runtime/bindings/test_consumer_record_service.py",
+    "tests/runtime/bindings/test_embedded_consumer_host.py",
+    "tests/runtime/bindings/test_embedded_consumer_client.py",
+    "tests/runtime/bindings/test_multi_service_consumer_host.py"
   ]
 }
