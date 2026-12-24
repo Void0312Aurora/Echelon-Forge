@@ -444,6 +444,40 @@ def test_coverage_sharding_parity_requires_exact_covered_and_uncovered_identitie
   assert not json.loads((tmp_path / "coverage-parity.json").read_text())["match"]
 
 
+def test_coverage_sharding_retains_failed_compare_but_never_qualifies(tmp_path):
+  report = {
+    "gcovr/format_version": "0.15",
+    "files": [{"file": "src/a.cpp", "lines": [
+      {"line_number": 1, "count": 1, "branches": [{"count": 1}]},
+    ], "functions": [{"name": "example", "execution_count": 1}]}],
+  }
+  original, serial, candidate = (tmp_path / name for name in ("control.json", "serial.json", "candidate.json"))
+  original.write_text(json.dumps(report), encoding="utf-8")
+  candidate.write_text(json.dumps(report), encoding="utf-8")
+  report["files"][0]["lines"][0]["branches"][0]["count"] = 0
+  serial.write_text(json.dumps(report), encoding="utf-8")
+  evidence = {}
+  sharding.record_coverage_comparison(original, serial, tmp_path, evidence, "xml-control-coverage-parity.json")
+  sharding.record_coverage_comparison(original, candidate, tmp_path, evidence, "coverage-parity.json")
+  sharding.record_coverage_comparison(serial, candidate, tmp_path, evidence, "serial-sharded-coverage-parity.json")
+  assert evidence["coverage_comparisons"] == {
+    "xml-control-coverage-parity.json": False,
+    "coverage-parity.json": True,
+    "serial-sharded-coverage-parity.json": False,
+  }
+  assert json.loads((tmp_path / "execution.json").read_text()) == evidence
+  with pytest.raises(RuntimeError, match="identities differ"):
+    sharding.require_coverage_comparisons(evidence)
+  with pytest.raises(RuntimeError, match="comparison missing"):
+    sharding.require_coverage_comparisons({"coverage_comparisons": {"coverage-parity.json": True}})
+  sharding.require_coverage_comparisons({
+    "coverage_comparisons": {name: True for name in evidence["coverage_comparisons"]},
+  })
+  serial.write_text("{}", encoding="utf-8")
+  with pytest.raises(KeyError):
+    sharding.record_coverage_comparison(original, serial, tmp_path, {}, "invalid.json")
+
+
 @pytest.mark.parametrize("bad", ["missing", "extra", "disable", "args", "fixture", "label"])
 def test_coverage_sharding_rejects_ctest_selection_or_execution_policy_drift(tmp_path, monkeypatch, bad):
   build = tmp_path / "build"

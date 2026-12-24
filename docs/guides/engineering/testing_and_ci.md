@@ -874,7 +874,11 @@ command above. There is no repository-variable rollout or implicit fallback.
   Also require exact per-suite execution data ownership, case identities,
   status, assertion counts and subcase multiplicities between the XML control
   and the sharded result. A mismatch or failed/partial test/report fails the
-  experiment. Comparison does additional work and has a manual-only 90-minute
+  experiment. For complete but unequal gcovr reports, finish collecting
+  all three pairwise coverage comparisons (including serial vs sharded)
+  before failing the experiment; an invalid report or execution failure
+  still aborts immediately. No coverage identities are exempted, and a
+  successful sharded run cannot override a failed serial control. Comparison does additional work and has a manual-only 90-minute
   timeout rather than the ordinary lane's 45 minutes; it is not a speed test.
 
 Each experimental process has a separate temporary directory and

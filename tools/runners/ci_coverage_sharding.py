@@ -320,6 +320,10 @@ def coverage_presence(value: object, key: str = "") -> object:
     return value
 
 
+class CoverageParityError(RuntimeError):
+    """Complete reports were compared, but their covered identities differ."""
+
+
 def compare_coverage(serial: Path, sharded: Path, output: Path, *,
                      filename: str = "coverage-parity.json") -> None:
     def by_file(path: Path) -> tuple[str, dict]:
@@ -363,8 +367,34 @@ def compare_coverage(serial: Path, sharded: Path, output: Path, *,
         "serial_files": len(baseline), "sharded_files": len(candidate),
         "match": not (missing or extra or changed),
     })
-    require(not (missing or extra or changed),
+    if missing or extra or changed:
+        raise CoverageParityError(
             f"covered/uncovered gcovr identities differ; see {filename} and full JSON reports")
+
+
+def record_coverage_comparison(first: Path, second: Path, output: Path, evidence: dict,
+                               filename: str) -> None:
+    # A real identity mismatch is a failed experiment, but collecting the
+    # remaining profile reports first distinguishes control instability from
+    # sharding-specific changes. Malformed/incomplete evidence still aborts
+    # immediately; only the explicit covered-identity failure is deferred.
+    try:
+        compare_coverage(first, second, output, filename=filename)
+    except CoverageParityError as exc:
+        print(f"[coverage-sharding] recorded failed comparison: {exc}", flush=True)
+        matched = False
+    else:
+        matched = True
+    evidence.setdefault("coverage_comparisons", {})[filename] = matched
+    write_json(output / "execution.json", evidence)
+
+
+def require_coverage_comparisons(evidence: dict) -> None:
+    expected = {"xml-control-coverage-parity.json", "coverage-parity.json",
+                "serial-sharded-coverage-parity.json"}
+    results = evidence.get("coverage_comparisons", {})
+    require(set(results) == expected and all(value is True for value in results.values()),
+            f"covered/uncovered gcovr identities differ or comparison missing: {results}")
 
 
 def retained_cpp_report(build: Path, output: Path) -> Path:
@@ -554,8 +584,8 @@ def execute(build: Path, output: Path, mode: str) -> None:
             serial_report = retained_cpp_report(build, output / "serial")
             require(control_paths == serial_paths,
                     "original CTest vs XML control .gcda object inventories differ")
-            compare_coverage(control_report, serial_report, output,
-                             filename="xml-control-coverage-parity.json")
+            record_coverage_comparison(control_report, serial_report, output, evidence,
+                                       "xml-control-coverage-parity.json")
             clear_owned(build, serial_paths)
         candidate, sharded_paths = run_phase("sharded")
         if mode == "compare":
@@ -567,12 +597,18 @@ def execute(build: Path, output: Path, mode: str) -> None:
                 compare_cases(baseline[suite.name], candidate[suite.name],
                               f"{suite.name} serial vs sharded outcomes/assertions/subcases")
             sharded_report = retained_cpp_report(build, output / "sharded")
-            compare_coverage(control_report, sharded_report, output)
+            record_coverage_comparison(control_report, sharded_report, output, evidence,
+                                       "coverage-parity.json")
+            record_coverage_comparison(serial_report, sharded_report, output, evidence,
+                                       "serial-sharded-coverage-parity.json")
     evidence["total_wall_seconds"] = monotonic() - start
     evidence["discovery_case_parity"] = True
     evidence["serial_case_parity"] = mode == "compare"
-    evidence["original_ctest_cpp_presence_parity"] = mode == "compare"
+    evidence["original_ctest_cpp_presence_parity"] = (
+        mode == "compare" and all(evidence["coverage_comparisons"].values()))
     write_json(output / "execution.json", evidence)
+    if mode == "compare":
+        require_coverage_comparisons(evidence)
 
 
 def main() -> int:
