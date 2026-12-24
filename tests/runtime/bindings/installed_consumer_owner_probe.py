@@ -773,7 +773,8 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
                                             contract_version=route.contract_version)
         before = reader.read()
         assert before.configured_step_seconds == runtime.world_time_step(0)
-        assert before.simulation_time_seconds is None and before.world_step_index is None
+        assert before.simulation_time_seconds == runtime.selected_room_elapsed_simulation_time_seconds(room, 0) == 0.0
+        assert before.world_step_index is None
         reference = durable.admit()
         offline = RoomStepRecoveryReader(path, selection=journal)
         try:
@@ -797,11 +798,13 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
             assert offline.recover(reference) == terminal
             next_facts = reader.read()
             assert next_facts.publication_cursor.publication_index == 1
+            assert next_facts.simulation_time_seconds == 0.25
             assert next_facts.last_publication_interval_seconds == runtime.read_room_temperature(local).source_publication_interval_seconds
             control = acquire(next_facts)
             try:
                 assert control.execute().state is RoomStepRecordState.PUBLISHED
                 assert reader.read().publication_cursor.publication_index == 2
+                assert reader.read().simulation_time_seconds == 0.5
                 assert control.release().state is RoomStepRecordState.PUBLISHED
             finally:
                 control.close()

@@ -25,7 +25,7 @@ from .consumer_publication import (
 MAX_BATCH_ROWS = 4096
 MAX_BATCH_COLUMNS = 64
 MAX_COLUMN_TEXT_BYTES = 256
-MAX_BATCH_HEADER_BYTES = 262144
+MAX_BATCH_HEADER_BYTES = 327680
 BATCH_BUFFER_PROFILE = "ef.consumer.owned_float64_rows.v1"
 _BATCH_BUFFER_MAGIC = b"EFBR"
 MAX_BATCH_BUFFER_BYTES = 8 + MAX_BATCH_HEADER_BYTES + MAX_BATCH_ROWS * MAX_BATCH_COLUMNS * 9
@@ -43,11 +43,14 @@ class NumericColumn:
 
     field_ref: str
     unit: str
+    frame: str | None = None
 
     def __post_init__(self) -> None:
         if any(type(value) is not str or not value.strip() for value in (self.field_ref, self.unit)):
             raise ValueError("numeric columns require exact field and unit strings")
-        for value in (self.field_ref, self.unit):
+        if self.frame is not None and (type(self.frame) is not str or not self.frame.strip()):
+            raise ValueError("numeric frame must be an exact nonempty string or absent")
+        for value in (self.field_ref, self.unit) + ((self.frame,) if self.frame is not None else ()):
             require_unicode_scalar(value, "numeric column")
             if len(value.encode("utf-8")) > MAX_COLUMN_TEXT_BYTES:
                 raise ValueError("numeric column text exceeds bound")
@@ -116,6 +119,14 @@ class OwnedFloat64Rows:
     def shape(self) -> tuple[int, int]:
         return (self.row_count, len(self.columns))
 
+    @property
+    def strides_bytes(self) -> tuple[int, int]:
+        return (len(self.columns) * 8, 8)
+
+    @property
+    def validity_strides_bytes(self) -> tuple[int, int]:
+        return (len(self.columns), 1)
+
     def row_values(self, index: int) -> tuple[float | None, ...]:
         if type(index) is not int or not 0 <= index < self.row_count:
             raise IndexError("batch row out of bounds")
@@ -139,7 +150,7 @@ def encode_owned_float64_rows(rows: OwnedFloat64Rows) -> bytes:
     header = canonical_v2_bytes({
         "profile": BATCH_BUFFER_PROFILE, "dtype": rows.dtype, "layout": rows.layout,
         "shape": list(rows.shape),
-        "columns": [{"field_ref": column.field_ref, "unit": column.unit} for column in rows.columns],
+        "columns": [{"field_ref": column.field_ref, "unit": column.unit, "frame": column.frame} for column in rows.columns],
     })
     if not 0 < len(header) <= MAX_BATCH_HEADER_BYTES:
         raise ValueError("numeric batch descriptor exceeds bound")
@@ -174,9 +185,9 @@ def read_owned_float64_rows(data: bytes, *, selection: PinnedByteSelection) -> O
             raise ValueError("invalid numeric batch shape")
         descriptors = []
         for column in columns:
-            if type(column) is not dict or set(column) != {"field_ref", "unit"}:
+            if type(column) is not dict or set(column) != {"field_ref", "unit", "frame"}:
                 raise ValueError("invalid numeric column descriptor")
-            descriptors.append(NumericColumn(column["field_ref"], column["unit"]))
+            descriptors.append(NumericColumn(column["field_ref"], column["unit"], column["frame"]))
         cells = shape[0] * shape[1]
         start = 8 + header_size
         end = start + 8 * cells

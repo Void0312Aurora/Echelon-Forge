@@ -12,6 +12,7 @@ def test_independent_owned_cpu_shape_layout_and_missing_cells():
     batch = OwnedFloat64Rows.from_rows(columns, ((0.0, None), (-2.5, 1.0), (None, None)))
     assert batch.shape == (3, 2)
     assert batch.dtype == "<f8" and batch.layout == "row_major"
+    assert batch.strides_bytes == (16, 8) and batch.validity_strides_bytes == (2, 1)
     assert type(batch.data) is bytes and type(batch.validity) is bytes
     assert batch.validity == b"\1\0\1\1\0\0"
     assert batch.row_values(0) == (0.0, None)
@@ -51,7 +52,7 @@ def test_detached_binary_buffer_independent_pin_exact_header_and_payload():
     def pin(raw):
         return PinnedByteSelection(ContentPin("raw-file-sha256.v1", hashlib.sha256(raw).hexdigest()), len(raw))
 
-    columns = (NumericColumn("temperature", "K"), NumericColumn("duration", "s"))
+    columns = (NumericColumn("distance", "m", "local-frame"), NumericColumn("duration", "s"))
     buffer = OwnedFloat64Rows.from_rows(columns, ((2.5, None), (0.0, 1.25)))
     raw = encode_owned_float64_rows(buffer)
     selection = pin(raw)

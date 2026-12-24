@@ -500,11 +500,11 @@ _DURABLE_ROOM_STEP_RECOVERY = ConsumerCapabilityEvidence(
                "effect determination, process reattachment, authenticated history or hardware power-loss qualification."),
 )
 _SELECTED_TIME_FACTS = ConsumerCapabilityEvidence(
-  scope="ef.runtime.ordinary_room_temperature.time_facts 1: actual selected Native cadence and publication time facts.",
+  scope="ef.runtime.ordinary_room_temperature.time_facts 1: actual selected Native cadence, World elapsed clock and publication time facts.",
   mode=ConsumerDeploymentMode.EMBEDDED,
   evidence_references=("tests/architecture/runtime_contracts/test_consumer_time_contract.py",
                        "tests/runtime/bindings/test_consumer_selected_time.py"),
-  limitations=("Trusted caller-serialized actual selected read; elapsed simulation clock and World step unavailable, "
+  limitations=("Trusted caller-serialized selected healthy Flecs elapsed clock; authoritative World step index unavailable, "
                "no generalized time domain/barrier or backend parity."),
 )
 _SELECTED_TIME_CONTROL = ConsumerCapabilityEvidence(
@@ -512,7 +512,7 @@ _SELECTED_TIME_CONTROL = ConsumerCapabilityEvidence(
   mode=ConsumerDeploymentMode.EMBEDDED,
   evidence_references=("tests/runtime/bindings/test_consumer_selected_time.py",
                        "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
-  limitations=("Trusted caller-serialized single owner-admitted fixed step, actual competing reservation refusal; no general "
+  limitations=("Trusted caller-serialized owner-admitted single whole-World step, actual competing reservation refusal; no general "
                "Window scheduling, pause/rate, persistent lease, concurrent arbitration, durable control or Remote authority."),
 )
 _SELECTED_AGENCY_ADMISSION = ConsumerCapabilityEvidence(
