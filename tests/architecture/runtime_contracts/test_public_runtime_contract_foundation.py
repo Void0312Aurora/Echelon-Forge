@@ -150,33 +150,47 @@ def test_generated_boundary_verifier_rejects_link_include_source_and_install_dri
   )
 
   cases = {
-    "direct_link": (clean_manifest.replace("links=\n", "links=ef_core\n"), "# clean\n"),
+    "clean": (clean_manifest, "# clean root\n", "# clean child\n", True),
+    "direct_link": (
+      clean_manifest.replace("links=\n", "links=ef_core\n"), "# clean\n", "# clean\n", False,
+    ),
     "interface_include": (
       clean_manifest.replace(
         f"interface_includes={expected_include}",
         "interface_includes=D:/private/src",
       ),
-      "# clean\n",
+      "# clean\n", "# clean\n", False,
     ),
     "source_graph": (
       clean_manifest.replace(
         "sources=include/runtime_identity.h|src/runtime_identity.cpp",
         "sources=src/runtime_identity.cpp|src/ef_facade_adapter.cpp",
       ),
-      "# clean\n",
+      "# clean\n", "# clean\n", False,
     ),
-    "install_graph": (clean_manifest, "# install ef_runtime_contracts\n"),
+    "root_install_graph": (clean_manifest, "# install ef_runtime_contracts\n", "# clean\n", False),
+    "child_install_graph": (clean_manifest, "# clean\n", "# install ef_runtime_contracts\n", False),
+    "child_header_install": (
+      clean_manifest, "# clean\n", "# install echelon_forge/runtime_contracts/header.h\n", False,
+    ),
+    "child_package_install": (
+      clean_manifest, "# clean\n", "# install EchelonForgeRuntimeContracts\n", False,
+    ),
+    "missing_child_install_graph": (clean_manifest, "# clean\n", None, False),
   }
-  for case_name, (manifest_text, install_text) in cases.items():
+  for case_name, (manifest_text, install_text, child_install_text, valid) in cases.items():
     manifest = tmp_path / f"{case_name}.manifest.txt"
     install_script = tmp_path / f"{case_name}.install.cmake"
+    child_install_script = tmp_path / f"{case_name}.child.install.cmake"
     manifest.write_text(manifest_text, encoding="utf-8")
     install_script.write_text(install_text, encoding="utf-8")
+    if child_install_text is not None:
+      child_install_script.write_text(child_install_text, encoding="utf-8")
     result = subprocess.run(
       [
         "cmake",
         f"-DMANIFEST={manifest}",
-        f"-DINSTALL_SCRIPT={install_script}",
+        f"-DINSTALL_SCRIPTS={install_script};{child_install_script}",
         f"-DEXPECTED_INCLUDE_ROOT={expected_include}",
         "-P",
         str(verifier),
@@ -186,4 +200,4 @@ def test_generated_boundary_verifier_rejects_link_include_source_and_install_dri
       capture_output=True,
       text=True,
     )
-    assert result.returncode != 0, f"{case_name} drift was accepted"
+    assert (result.returncode == 0) is valid, f"{case_name}: {result.stderr}"

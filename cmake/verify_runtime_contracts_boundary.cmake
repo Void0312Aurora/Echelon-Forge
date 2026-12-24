@@ -1,8 +1,8 @@
 if (NOT DEFINED MANIFEST OR NOT EXISTS "${MANIFEST}")
     message(FATAL_ERROR "runtime contracts boundary manifest is missing: ${MANIFEST}")
 endif()
-if (NOT DEFINED INSTALL_SCRIPT OR NOT EXISTS "${INSTALL_SCRIPT}")
-    message(FATAL_ERROR "generated install graph is missing: ${INSTALL_SCRIPT}")
+if (NOT INSTALL_SCRIPTS)
+    message(FATAL_ERROR "generated install graph is missing")
 endif()
 
 file(READ "${MANIFEST}" manifest_text)
@@ -43,8 +43,18 @@ foreach(forbidden IN ITEMS ef_core ef_facade ef_composition flecs nanobind Cordi
     endif()
 endforeach()
 
-file(READ "${INSTALL_SCRIPT}" install_graph)
-string(FIND "${install_graph}" "ef_runtime_contracts" install_position)
-if (NOT install_position EQUAL -1)
-    message(FATAL_ERROR "ef_runtime_contracts entered the install/SDK graph")
-endif()
+# The integrated target now resides in a literal native subdirectory, so
+# verify both generated install scripts rather than checking the root only.
+foreach(install_script IN LISTS INSTALL_SCRIPTS)
+    if (NOT EXISTS "${install_script}")
+        message(FATAL_ERROR "generated install graph is missing: ${install_script}")
+    endif()
+    file(READ "${install_script}" install_graph)
+    string(FIND "${install_graph}" "ef_runtime_contracts" install_position)
+    string(FIND "${install_graph}" "EchelonForgeRuntimeContracts" package_position)
+    string(FIND "${install_graph}" "echelon_forge/runtime_contracts" header_position)
+    if (NOT install_position EQUAL -1 OR NOT package_position EQUAL -1
+            OR NOT header_position EQUAL -1)
+        message(FATAL_ERROR "ef_runtime_contracts entered the integrated install graph: ${install_script}")
+    endif()
+endforeach()

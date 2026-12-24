@@ -47,6 +47,10 @@ Key native units in `CMakeLists.txt`:
   private. Domain authority, canonical identity policy and Runtime DTOs stay
   with their owners. Runtime production uses the kernel catalog, borrowed
   services and lifecycle session; no second generic Runtime engine remains.
+- `ef_runtime_contracts` — engine-independent Runtime Identity value contracts;
+  the [standalone native distribution](../../native/runtime_contracts/README.md)
+  installs only this static library and its public header closure, while the
+  normal EF build excludes it from installation. Not a live owner or stable ABI.
 - `ef_runtime_composition_contracts` — read-only Runtime DTO ingestion,
   canonical identity, projection and evidence; authority consumes this target.
 - `ef_runtime_composition_adapter` — Runtime factory identity, domain admission

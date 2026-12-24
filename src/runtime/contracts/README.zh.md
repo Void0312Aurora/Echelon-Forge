@@ -9,7 +9,10 @@ host/incarnation/world、ordinary-room entity、一个选定单 world 普通房�
 P4 仅准入 caller-serialized、operation-scoped 的 actual owner 核验。值或分离产物
 不赋予 runtime truth 访问权、当前性或 active lease。retained/concurrent access 及
 其它 episode/request/result 生命周期的实际 owner 准入仍需独立约定；其它 production
-caller 及 install/SDK graph 未由 DTO target 准入。
+caller 及普通 EF install/wheel graph 仍然排除。
+[独立 native value-contract 分发](../../../native/runtime_contracts/README.md)
+只安装同一个无依赖的 target 及其 public header 闭包。该显式分发选项不开放
+live owner access、passive artifact adapter、private DTO 或跨版本稳定 ABI。
 
 当前 contract surface 是 multi-domain/common-first。`world_batch_contracts.h`
 承载 typed platform setup、terrain/wind/zones，以及带 shared、air、naval

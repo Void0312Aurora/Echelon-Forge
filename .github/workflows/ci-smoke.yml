@@ -702,6 +702,8 @@ jobs:
           try {
             python -I -S -B "$($stage.source_root)/tests/architecture/build_system/source_only_sdist_probe.py" $stage.source_root > "$env:GITHUB_WORKSPACE/verification-results/sdist-source-only-composition.json"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -I -S -B "$($stage.source_root)/tests/architecture/build_system/runtime_contracts_distribution_probe.py" "$($stage.source_root)" > "$env:GITHUB_WORKSPACE/verification-results/sdist-installed-runtime-contracts.json"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             New-Item -ItemType Directory consumer | Out-Null
             Copy-Item "$($stage.source_root)/native/kernel/consumer/CMakeLists.txt", "$($stage.source_root)/native/kernel/consumer/main.cpp" consumer/
             cmake -S consumer -B consumer-build -DBUILD_TESTING=ON "-DEF_KERNEL_SOURCE_DIR=$($stage.source_root)/native/kernel" -DEF_KERNEL_WITH_JSON=OFF -DEF_KERNEL_BUILD_TESTS=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
@@ -923,6 +925,7 @@ jobs:
           (
             cd "${RUNNER_TEMP}/cmo-sdist/outside"
             "$python_bin" -I -S -B "$source_root/tests/architecture/build_system/source_only_sdist_probe.py" "$source_root" > "$report_dir/sdist-source-only-composition.json"
+            "$python_bin" -I -S -B "$source_root/tests/architecture/build_system/runtime_contracts_distribution_probe.py" "$source_root" > "$report_dir/sdist-installed-runtime-contracts.json"
             # Reuse the existing public standalone consumer and its negative
             # compile/link checks; no product build or dependency discovery.
             mkdir consumer

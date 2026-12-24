@@ -27,7 +27,11 @@ P4 admits caller-serialized operation-scoped actual-owner checks only. A value
 or detached artifact does not confer access to runtime truth, currentness or
 an active lease. Actual owner admission for retained/concurrent access and
 other episode/request/result lifetimes remains separate; other production
-consumers and the install/SDK graph are not admitted by the DTO target.
+consumers and the ordinary EF install/wheel graph remain excluded. The
+[standalone native value-contract distribution](../../../native/runtime_contracts/README.md)
+installs the same dependency-free target and its public header closure only.
+That explicit distribution opt-in does not expose live owner access, the
+passive artifact adapter, private DTOs or a stable cross-release ABI.
 
 The contract surface is multi-domain/common-first. `world_batch_contracts.h`
 currently carries typed platform setup, terrain/wind/zones, maintained

@@ -381,24 +381,7 @@ set(EF_CORE_SOURCES
 # ABI or wire format, export src/, or link the engine/facade/composition graph.
 # Existing WorldEntityRef/facade surfaces remain owner-local compatibility
 # paths; the scoped public owner admission is not a general caller cutover.
-set(EF_RUNTIME_CONTRACTS_SOURCES
-    include/echelon_forge/runtime_contracts/runtime_identity.h
-    include/echelon_forge/runtime_contracts/detail/runtime_identity_128_fields.inc
-    include/echelon_forge/runtime_contracts/detail/runtime_host_identity_fields.inc
-    include/echelon_forge/runtime_contracts/detail/runtime_incarnation_ref_fields.inc
-    include/echelon_forge/runtime_contracts/detail/runtime_world_ref_fields.inc
-    include/echelon_forge/runtime_contracts/detail/runtime_entity_ref_fields.inc
-    include/echelon_forge/runtime_contracts/detail/runtime_episode_ref_fields.inc
-    include/echelon_forge/runtime_contracts/detail/runtime_request_ref_fields.inc
-    include/echelon_forge/runtime_contracts/detail/runtime_result_ref_fields.inc
-    src/runtime/contracts/public/runtime_identity.cpp
-)
-add_library(ef_runtime_contracts STATIC ${EF_RUNTIME_CONTRACTS_SOURCES})
-add_library(EchelonForge::runtime_contracts ALIAS ef_runtime_contracts)
-target_include_directories(ef_runtime_contracts PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-)
-target_compile_features(ef_runtime_contracts PUBLIC cxx_std_20)
+add_subdirectory(native/runtime_contracts)
 
 # Passive identity file projection: independent, non-installed adapter. The
 # public DTO owner remains dependency-free; only this artifact owner and its
@@ -1418,7 +1401,7 @@ add_test(
     NAME runtime_contracts_boundary
     COMMAND ${CMAKE_COMMAND}
         -DMANIFEST=${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_contracts_boundary_manifest.txt
-        -DINSTALL_SCRIPT=${CMAKE_CURRENT_BINARY_DIR}/cmake_install.cmake
+        "-DINSTALL_SCRIPTS=${CMAKE_CURRENT_BINARY_DIR}/cmake_install.cmake;${CMAKE_CURRENT_BINARY_DIR}/native/runtime_contracts/cmake_install.cmake"
         -DEXPECTED_INCLUDE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/include
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/verify_runtime_contracts_boundary.cmake
 )
