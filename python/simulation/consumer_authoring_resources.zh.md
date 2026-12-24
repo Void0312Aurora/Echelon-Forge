@@ -57,6 +57,10 @@ live WorldRef。仅中性 inline authoring 检视取得资格；不返回 mutabl
 native handle、live World、execution、准入 grant 或 materialization receipt。
 字节预算约束准入输入和返回输出，不是编译器 CPU/memory 预算，也不是不可信输入隔离。
 
+独立的[选定 prebound prefab authoring 检视](consumer_prebound_authoring.zh.md)
+对实际编译器的显式顶层 prefab 字节输入取得资格，不改变本 inline-only contract，
+也不证明通用 dependencies。
+
 WP3 范围保持不变。通用 definition/catalog 查询、imports、依赖闭包及包含外部输入的
 approved-byte 编译、结构化 diagnostics、generation/plan、真实 definition 到
 instance/resource/runtime 的兼容性与实际准入 materialization（W4/U3-W）,

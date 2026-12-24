@@ -94,6 +94,10 @@ native handles, live World, execution, admission grant, or materialization
 receipt. Byte limits cap admitted input and returned output, not compiler
 CPU/memory, and do not imply an untrusted input sandbox.
 
+A separate [selected prebound prefab authoring inspection](consumer_prebound_authoring.md)
+qualifies the actual compiler's explicit top-level prefab byte inputs; it
+does not change this inline-only contract or qualify general dependencies.
+
 The WP3 target is unchanged. General definition/catalog discovery, imports,
 dependency closure and approved-byte compilation including external inputs,
 structured diagnostics, generation/plan, actual logical-definition to

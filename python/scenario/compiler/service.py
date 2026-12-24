@@ -6,9 +6,11 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Mapping
 
 from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
+from echelon_forge_sdk.composition.references import BoundReference
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 
 from .clone import (
     _clone_runtime_context_scenario_data,
@@ -19,6 +21,7 @@ from .common import _mtime_ns, REPO_ROOT
 from .group_composition import expand_group_composition
 from .layout_template import _compile_world_layout_template, _extract_ils_beacons
 from .merge import _compile_merged_scenario_data
+from .prebound import decode_prebound_json
 from .reward_metadata import (
     _build_approach_reward_config,
     _build_lnav_runtime_config,
@@ -120,6 +123,19 @@ class CompiledScenario:
         return True
 
 
+@dataclass(frozen=True)
+class PreboundScenarioCompilation:
+    """Actual selected compile product and each bound authored prefab occurrence.
+
+    Occurrences are literal selected source references, not filesystem paths,
+    mtime observations, general dependency closure or runtime authority.
+    """
+
+    product: CompiledScenario
+    source_selection: PinnedByteSelection
+    import_occurrences: tuple[BoundReference, ...]
+
+
 def _scenario_semantic_digest(data: dict[str, Any]) -> str:
     return hashlib.sha256(
         encode_codepoint_finite_json_bytes(data)
@@ -182,6 +198,53 @@ class ScenarioCompiler:
         )
 
     @classmethod
+    def compile_prebound_sources(
+        cls,
+        source: bytes,
+        *,
+        source_selection: PinnedByteSelection,
+        prefabs: Mapping[str, tuple[PinnedByteSelection, bytes]],
+        max_import_occurrences: int,
+    ) -> PreboundScenarioCompilation:
+        """Compile selected exact prefab bytes without any path loading.
+
+        The owner verifies source and prefab pin/size before decoding, admits a
+        complete explicit set of currently supported top-level prefab refs and
+        reports actual bound occurrences with their independent raw content pins.
+        There is no fallback, alias resolution, path cache, recursive import or
+        group expansion. Legacy file paths retain their original mtime semantics.
+        Trusted callers separately bound input byte sizes before invoking this
+        method; occurrence count bounds repeated merging, not compiler CPU/memory.
+        """
+        if type(max_import_occurrences) is not int or max_import_occurrences <= 0:
+            raise ValueError("positive selected import occurrence limit required")
+        raw = decode_prebound_json(source, source_selection, label="selected scenario source")
+        validate_scenario_compiler_shape(raw, source_path="<inline>")
+        if "groups" in raw:
+            raise ValueError("prebound prefab compile does not admit group dependencies")
+        if len(raw.get("imports", [])) > max_import_occurrences:
+            raise ValueError("selected prefab import occurrence limit exceeded")
+        if not isinstance(prefabs, Mapping):
+            raise TypeError("prebound prefabs require an exact reference map")
+        if len(prefabs) > max_import_occurrences:
+            raise ValueError("selected prefab input count exceeds local occurrence limit")
+        decoded = {}
+        for ref, (selection, data) in prefabs.items():
+            prefab = decode_prebound_json(data, selection, label="selected prefab")
+            decoded[ref] = (selection.pin, prefab)
+        merged, occurrences, warnings = _compile_merged_scenario_data(
+            raw, project_root=REPO_ROOT, prebound_prefabs=decoded,
+        )
+        product = cls._compile_merged_product(
+            merged,
+            source_path="<inline>",
+            imported_occurrences=(),
+            warnings=warnings,
+            allow_group_dependencies=False,
+        )
+        return PreboundScenarioCompilation(product, source_selection, occurrences)
+
+    @classmethod
     def _compile_from_path(cls, abs_path: str) -> CompiledScenario:
         with open(abs_path, "r", encoding="utf-8") as handle:
             raw = json.load(handle)
@@ -199,6 +262,21 @@ class ScenarioCompiler:
             raw_scenario_data,
             project_root=REPO_ROOT,
         )
+        return cls._compile_merged_product(
+            merged, source_path=source_path, imported_occurrences=imported_occurrences,
+            warnings=warnings,
+        )
+
+    @classmethod
+    def _compile_merged_product(
+        cls,
+        merged: dict[str, Any],
+        *,
+        source_path: str,
+        imported_occurrences: tuple[BoundReference, ...],
+        warnings: tuple[str, ...],
+        allow_group_dependencies: bool = True,
+    ) -> CompiledScenario:
         ingestion = ingest_projection_setup_payloads_into_scenario(merged)
         if not ingestion.valid:
             message = ingestion.errors[0] if ingestion.errors else ingestion.rejection_reason
@@ -209,7 +287,10 @@ class ScenarioCompiler:
         if ingestion.scenario_data is not None:
             merged = ingestion.scenario_data
         dependency_existence_paths: list[str] = []
-        merged = _expand_scenario_groups(merged, dependency_existence_paths=dependency_existence_paths)
+        if allow_group_dependencies:
+            merged = _expand_scenario_groups(merged, dependency_existence_paths=dependency_existence_paths)
+        elif "groups" in merged:
+            raise ValueError("prebound prefab compile does not admit group dependencies")
         validate_scenario_compiler_shape(
             merged,
             source_path=source_path,
@@ -291,6 +372,7 @@ __all__ = [
     "CompiledWorldLayoutTemplate",
     "CompiledScenarioRuntimeMetadata",
     "CompiledScenario",
+    "PreboundScenarioCompilation",
     "ScenarioDependency",
     "ScenarioCompiler",
 ]
