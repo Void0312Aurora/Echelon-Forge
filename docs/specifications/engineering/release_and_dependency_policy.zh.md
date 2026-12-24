@@ -9,7 +9,7 @@ Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
-状态：已核验的依赖与发布治理基线。
+状态：已核验的依赖与发布治理基线。以上日期记录历史基线，而非之后某个候选版本的资格验证。
 
 本政策定义 Echelon Forge 最小发布治理面。发布工程负责跨仓门禁，各内容 owner 提供
 各自的版本语义、有界声明和验收证据；本政策不表示某次检出已经 release-ready。

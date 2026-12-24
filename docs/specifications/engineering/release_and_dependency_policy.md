@@ -8,7 +8,8 @@ Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
-Status: verified baseline for dependency and release governance.
+Status: verified baseline for dependency and release governance. The date above
+records the historical baseline, not qualification of a later candidate.
 
 This policy defines the minimum release governance surface for Echelon Forge.
 Release engineering owns the cross-repository gate; individual content owners

@@ -38,7 +38,8 @@ been evaluated holds publication; it is not a passing or waived check.
   dependency policy changes, known residuals and exclusions. The existing
   [release-prep prompt](../../../.github/codex/prompts/release-prep.md) is
   available through manual `codex-action` dispatch, `mode=release-prep`, with
-  `target_ref` selecting the candidate. Treat its output as a draft, not a
+  `target_ref` selecting the candidate. Verify the draft against the actual
+  checked-out SHA, not the dispatch ref/SHA. Treat its output as a draft, not a
   validation result or authority to publish.
 - [ ] For publication, place the reviewed note in the change log and freeze it
   and other required source changes before qualification. For a dry run pin the

@@ -28,8 +28,8 @@ Issue、review 或已批准的 release record，而不是提交临时日志或�
   兼容性破坏及受影响消费者、迁移或不支持的过渡方式、依赖政策变更、已知残留和排除项。
   可通过 `codex-action` 手动 dispatch 使用现有
   [release-prep prompt](../../../.github/codex/prompts/release-prep.md)，
-  选择 `mode=release-prep` 并通过 `target_ref` 指定候选。其结果仅为草稿，不构成验证结果
-  或发布授权。
+  选择 `mode=release-prep` 并通过 `target_ref` 指定候选。按实际 checkout SHA（而非
+  dispatch 的 ref/SHA）核对草稿；其结果仅为草稿，不构成验证结果或发布授权。
 - [ ] 若拟发布，在 qualification 前将经审查说明记入 change log，并冻结该说明及其他
   必要源码变更。对于 dry run，将实际源码独立于草稿固定。在 tracked 内容干净的 checkout
   中记录精确 SHA 和 tree（`git rev-parse HEAD HEAD^{tree}`）、状态及预定比较基线。
