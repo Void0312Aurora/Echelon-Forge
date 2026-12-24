@@ -10,7 +10,7 @@ qualifies two exact neutral room contracts only:
 
 | Family | Contract reference | Version | Supported access |
 | --- | --- | --- | --- |
-| `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 1 | Read actual selected configured cadence and publication position |
+| `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 1 | Read actual selected configured cadence, elapsed World clock and publication position |
 | `dynamics_time` | `ef.runtime.ordinary_room_temperature.fixed_step_control` | 1 | Trusted acquisition, one actual pre-admitted fixed step, status, cancel before execution, release |
 
 Both are caller-serialized embedded local contracts. A reader is independent
@@ -26,14 +26,18 @@ historical/completion view and not a progressing time read.
 
 The time read reuses the [actual latest publication](consumer_publication.md)
 and its exact owner/source/Native lifetime checks, combined under the existing
-caller serialization with Native `world_time_step` on that selected World.
+caller serialization with Native `world_time_step` on that selected World and
+the narrow Native `selected_room_elapsed_simulation_time_seconds` query. The
+latter independently verifies the exact current World/room and expected
+publication before reading the selected backend's actual elapsed clock.
 
 | Field | Meaning |
 | --- | --- |
 | `configured_step_seconds` | Actual Native World's configured fixed-step interval (seconds), not a requested or inferred rate |
 | `publication_cursor` | Exact actual room source identity and publication index, not World step or event cursor |
 | `last_publication_interval_seconds` | Actual owner-observed last publication interval, distinct from current configured cadence; initial index has unavailable interval (`None`) |
-| `simulation_time_seconds`, `world_step_index` | Unavailable (`None`) in this exact contract |
+| `simulation_time_seconds` | Actual elapsed simulation time (seconds) since the current World's clock reset; zero is valid owner evidence |
+| `world_step_index` | Unavailable (`None`) in this exact contract |
 
 Do not multiply publications by configured or measured cadence to derive
 absolute simulation time. A publication index is not a World clock,
@@ -41,10 +45,22 @@ scheduler commit count or general event position. The existing public
 Native snapshot-facts path refuses this extensible room state-transfer
 scope; AgentObservation has a timestamp-zero fallback when no world clock
 info is available. Neither is used to synthesize time or silently claim
-clock availability. A future actual narrow Native clock owner read must
-distinguish valid zero from unavailable evidence and be qualified on its
-true owner. The generic SDK value shape can represent actual clock/World
-step when such a separate contract supplies them; this one does not.
+clock availability. The maintained Flecs CPU backend reads actual
+`world_time_total` via `SimulationKernel::elapsed_simulation_time_seconds`,
+after its existing composition, active-world and completed-pipeline checks.
+The kernel uses its existing `ecs_reset_clock` reset and actual pipeline
+progression, not a separate SDK accumulator. An unavailable, invalid or
+unhealthy clock or unsupported backend refuses the query, never returns a
+fabricated zero. The elapsed duration is a current World fact, not an
+absolute wall-clock timestamp or a historical publication timestamp.
+
+The detached generic SDK shape may represent missing elapsed time; this
+maintained actual producer supplies it or refuses. The World step index
+remains separately unavailable: no general authoritative step count has
+been established over all setup/reset paths. In particular the existing
+legacy Native sequence is not reset by every setup path. This exact selected
+clock contract does not make other clock/backends or general step evidence
+available.
 
 ## Actual control grant and owner arbitration
 
@@ -158,8 +174,9 @@ Tests:
 [`test_consumer_time_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_time_contract.py)
 (validates passive facts and exact grant linkage) and
 [`test_consumer_selected_time.py`](../../tests/runtime/bindings/test_consumer_selected_time.py)
-(actual Native read, competing grants, independent readers and World
-owners, successful publication, duplicate execution, cancel/release,
+(actual Native read and elapsed reset/progression, exact room/publication
+refusals, competing grants, independent readers and World owners,
+successful publication, duplicate execution, cancel/release,
 stale/replaced selection, native failure and targeted pre-effect fault
 injection). Source tests do not prove installed, cross-platform, remote,
 concurrent or durable qualification.

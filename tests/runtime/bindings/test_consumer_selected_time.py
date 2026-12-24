@@ -84,7 +84,8 @@ def test_actual_time_facts_and_single_exact_control_readers_coexist():
     assert zero.configured_step_seconds == runtime.world_time_step(0) == 0.25
     assert zero.publication_cursor.publication_index == _native_index(runtime, ref) == 0
     assert zero.last_publication_interval_seconds is None
-    assert zero.simulation_time_seconds is None and zero.world_step_index is None
+    assert zero.simulation_time_seconds == runtime.selected_room_elapsed_simulation_time_seconds(owner.expected_room, 0) == 0.0
+    assert zero.world_step_index is None
 
     controller = _acquire(owner, episode, zero)
     assert isinstance(controller, SelectedFixedStepControlAccess)
@@ -108,7 +109,8 @@ def test_actual_time_facts_and_single_exact_control_readers_coexist():
     assert after.publication_cursor.publication_index == 1
     assert after.last_publication_interval_seconds == runtime.read_room_temperature(ref).source_publication_interval_seconds
     assert after.configured_step_seconds == runtime.world_time_step(0)
-    assert after.simulation_time_seconds is None and after.world_step_index is None
+    assert after.simulation_time_seconds == runtime.selected_room_elapsed_simulation_time_seconds(owner.expected_room, 1) == 0.25
+    assert after.world_step_index is None
     # Duplicates cannot execute another step or turn a publication into cancellation.
     assert controller.execute() == published == controller.cancel_before_execution()
     assert _native_index(runtime, ref) == 1
@@ -130,6 +132,52 @@ def test_actual_time_facts_and_single_exact_control_readers_coexist():
     assert other.read() == after
     host.close()
     other.close()
+
+
+def test_selected_native_elapsed_clock_requires_current_room_publication_and_resets():
+    runtime, setup, (ref,) = _worlds()
+    _, _, owner, _ = _selected(runtime, ref)
+    selected = owner.expected_room
+    foreign, _, foreign_owner, _ = _selected()
+    elapsed = runtime.selected_room_elapsed_simulation_time_seconds
+    assert elapsed(selected, 0) == 0.0
+    with pytest.raises(ValueError, match="publication"):
+        elapsed(selected, 1)
+    with pytest.raises(ValueError, match="World"):
+        elapsed(foreign_owner.expected_room, 0)
+    with pytest.raises(ValueError, match="World"):
+        foreign.selected_room_elapsed_simulation_time_seconds(selected, 0)
+
+    runtime.step_batch()
+    assert elapsed(selected, 1) == 0.25
+    assert _reader(owner).read().simulation_time_seconds == elapsed(selected, 1)
+    with pytest.raises(ValueError, match="publication"):
+        elapsed(selected, 0)
+
+    # Actual owner setup retires the room reference and resets the World's
+    # clock, even if raw local IDs can be reused. A new configured cadence is
+    # not used to synthesize elapsed time or an authoritative World step.
+    setup.time_steps = [0.1]
+    room, = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    assert room.materialized
+    with pytest.raises(ValueError, match="World"):
+        elapsed(selected, 0)
+    ref = ef_py.WorldEntityRef()
+    ref.world_index = room.world_index
+    ref.entity_id = room.entity_id
+    _, _, new_owner, _ = _selected(runtime, ref)
+    reader = _reader(new_owner)
+    zero = reader.read()
+    assert zero.simulation_time_seconds == elapsed(new_owner.expected_room, 0) == 0.0
+    assert zero.configured_step_seconds == pytest.approx(0.1)
+    assert zero.world_step_index is None
+    runtime.step_batch()
+    runtime.step_batch()
+    current = reader.read()
+    assert current.publication_cursor.publication_index == 2
+    assert current.simulation_time_seconds == elapsed(new_owner.expected_room, 2)
+    assert current.simulation_time_seconds == pytest.approx(0.2)
+    assert current.world_step_index is None
 
 
 def test_scope_refusals_precede_actual_admission_and_independent_worlds_can_control():
@@ -225,6 +273,9 @@ def test_native_failure_propagates_and_no_reexecution_after_unknown_effect():
     with pytest.raises(RuntimeError, match="stability contract"):
         controller.execute()
     assert not runtime.batch_failure_status().healthy
+    with pytest.raises(ValueError, match="World"):
+        runtime.selected_room_elapsed_simulation_time_seconds(owner.expected_room, 0)
+    _owner_refusal(reader.read, "selected_room_not_current")
     unknown = controller.read_status()
     assert unknown.state is RoomStepRecordState.OUTCOME_UNAVAILABLE
     assert unknown.terminal_outcome is None and unknown.terminal_result_ref is not None

@@ -301,6 +301,12 @@ std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world
     return runtime_.world_raw_quarantine(world_index).native_runtime_world_generation();
 }
 
+double FlecsCpuBackend::world_elapsed_simulation_time_seconds(std::size_t world_index) const {
+    // Batch-owned helper retains the actual failure fence and does not
+    // acquire a raw/quarantine world lease.
+    return runtime_.world_elapsed_simulation_time_seconds(world_index);
+}
+
 RuntimeNativeSnapshotFacts FlecsCpuBackend::native_snapshot_facts(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     if (world_index >= runtime_.world_count()) {

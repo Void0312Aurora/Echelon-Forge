@@ -277,6 +277,12 @@ class IWorldBatchBackend {
         throw std::logic_error("selected backend does not expose native runtime world identity");
     }
 
+    // Optional actual time owner; never substitute a zero timestamp or an
+    // observation projection on a backend without this clock boundary.
+    virtual double world_elapsed_simulation_time_seconds(std::size_t) const {
+        throw std::logic_error("selected backend does not expose elapsed simulation clock");
+    }
+
     virtual RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t) const {
         throw std::logic_error("selected backend does not expose native identity facts");
     }

@@ -8,7 +8,7 @@ English: [Selected Dynamics/time facts and fixed-step control](consumer_time.md)
 
 | Family | Contract reference | Version | 支持访问 |
 | --- | --- | --- | --- |
-| `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 1 | 读取实际选定配置步长和发布位置 |
+| `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 1 | 读取实际选定配置步长、World 已过仿真时间和发布位置 |
 | `dynamics_time` | `ef.runtime.ordinary_room_temperature.fixed_step_control` | 1 | 受信任取得控制、一次实际预准入固定步、状态、执行前取消及释放 |
 
 两者均需调用者串行化嵌入式本地访问。读取者独立于控制者，读取权不授予控制取得权。
@@ -20,20 +20,30 @@ English: [Selected Dynamics/time facts and fixed-step control](consumer_time.md)
 ## 时间事实，不是合成时钟
 
 时间读取复用[实际最新发布](consumer_publication.zh.md)及其精确来源/Native 生命周期检查，
-在既有调用者串行化条件下结合该 World 的实际 Native `world_time_step`。
+在既有调用者串行化条件下结合该 World 的实际 Native `world_time_step` 以及
+窄接口 `selected_room_elapsed_simulation_time_seconds`。
+后者独立核对当前精确 World/room 和预期发布，再读取选定 backend 的实际已过仿真时间。
 
 | 字段 | 含义 |
 | --- | --- |
 | `configured_step_seconds` | 实际 Native World 已配置固定步长（秒），不是请求或推断的速率 |
 | `publication_cursor` | 实际房间精确来源及发布索引，不是 World step 或 event cursor |
 | `last_publication_interval_seconds` | 实际所有者上次发布间隔，有别于当前配置步长；初始索引无可用间隔（`None`） |
-| `simulation_time_seconds`、`world_step_index` | 当前精确契约不可用（`None`） |
+| `simulation_time_seconds` | 当前 World 时钟 reset 后实际已过仿真时间（秒）；零是实际有效所有者证据 |
+| `world_step_index` | 当前精确契约不可用（`None`） |
 
 不能将发布数量乘以配置/实测步长来推导绝对仿真时间；发布索引不是 World 时钟、调度器提交计数
 或通用事件位置。现有 Native snapshot-facts 公开接口拒绝这个可扩展房间 State Transfer 范围，
 AgentObservation 在无 World clock info 时有零时间回退。没有使用它们合成时间或隐式宣称时钟可用。
-未来独立 Native 时钟所有者读取必须区分合法零和不可用，并通过实际所有者验收。通用 SDK 形状
-能表示单独契约提供的实际时钟/World step，本切片不提供。
+维护中的 Flecs CPU backend 经 `SimulationKernel::elapsed_simulation_time_seconds`
+在既有 composition、active-world 和已完成 pipeline 检查之后读取实际 `world_time_total`。
+Kernel 使用既有 `ecs_reset_clock` 重置及实际 pipeline 推进，不设 SDK 累加器。
+不可用、非法或非健康时钟、未支持 backend 拒绝读取，不会提供伪造零。已过时间是当前 World
+事实，不是绝对墙钟或历史发布 timestamp。
+
+通用 SDK 脱离形状可表示缺失时钟，但当前维护的实际生产者提供时钟或拒绝。World step 索引单独保持
+不可用：尚未确立覆盖所有 setup/reset 路径的通用权威计数，既有 legacy Native sequence 也未在全部
+setup 路径重置。此精确选定时钟契约不代表其他时钟/backend 或通用 step 证据可用。
 
 ## 实际控制 grant 及所有者仲裁
 
@@ -116,5 +126,6 @@ Native State Transfer 支持。
 [`test_consumer_time_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_time_contract.py)
 （被动时间事实及精确 grant 链接），
 [`test_consumer_selected_time.py`](../../tests/runtime/bindings/test_consumer_selected_time.py)
-（实际 Native 读取、竞争控制、独立读者/World、成功发布、重复执行、取消/释放、过期/替换、
+（实际 Native 读取及实际时钟重置/推进、精确房间/发布拒绝、竞争控制、独立读者/World、
+成功发布、重复执行、取消/释放、过期/替换、
 Native 失败及 effect 前故障注入）。源码测试不证明安装、跨平台、远程、并发或持久化验收。

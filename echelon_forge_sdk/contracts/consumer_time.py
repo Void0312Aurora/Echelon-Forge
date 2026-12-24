@@ -98,8 +98,8 @@ class SelectedTimeFacts:
                 raise ValueError("expected exact selected room publication source")
             if (self.publication_cursor.publication_index == 0) != (self.last_publication_interval_seconds is None):
                 raise ValueError("room initial publication interval must be unavailable, later interval present")
-            if self.simulation_time_seconds is not None or self.world_step_index is not None:
-                raise ValueError("the selected room time contract does not supply absolute clock or World step")
+            if self.world_step_index is not None:
+                raise ValueError("the selected room time contract does not supply a World step index")
 
 
 @dataclass(frozen=True)

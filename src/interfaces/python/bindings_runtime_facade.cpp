@@ -116,6 +116,9 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("runtime_entity_ref", &RuntimeFacade::runtime_entity_ref, nb::arg("readout"))
         .def("runtime_entity_ref_is_current", &RuntimeFacade::runtime_entity_ref_is_current,
              nb::arg("expected"))
+        .def("selected_room_elapsed_simulation_time_seconds",
+             &RuntimeFacade::selected_room_elapsed_simulation_time_seconds,
+             nb::arg("source"), nb::arg("expected_publication_index"))
         .def("runtime_episode_ref", &RuntimeFacade::runtime_episode_ref, nb::arg("readout"))
         .def("runtime_episode_ref_is_current", &RuntimeFacade::runtime_episode_ref_is_current,
              nb::arg("expected"))

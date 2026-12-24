@@ -987,6 +987,11 @@ double WorldBatchRuntime::world_time_step(std::size_t world_index) const {
     return checked_world(world_index).get_time_step();
 }
 
+double WorldBatchRuntime::world_elapsed_simulation_time_seconds(std::size_t world_index) const {
+    ensure_batch_healthy();
+    return checked_world(world_index).elapsed_simulation_time_seconds();
+}
+
 void WorldBatchRuntime::set_pilot_actions_batch(
     const std::vector<WorldPilotActionAssignment> &assignments) {
     const auto grouped = group_item_indices_by_world(worlds_.size(), assignments);

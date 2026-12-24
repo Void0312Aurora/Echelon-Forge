@@ -250,6 +250,26 @@ bool RuntimeFacade::runtime_entity_ref_is_current(
     }
 }
 
+double RuntimeFacade::selected_room_elapsed_simulation_time_seconds(
+    const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
+    std::uint64_t expected_publication_index) const {
+    // A world slot, detached counter, or room identity alone cannot select
+    // another owner. Require the independently issued exact current World,
+    // entity generation and actual room publication before querying its clock.
+    // All facade access remains caller serialized by the public contract.
+    if (!source.well_formed() || !runtime_world_ref_is_current(source.world)) {
+        throw std::invalid_argument("elapsed clock requires exact current selected room World");
+    }
+    const auto readout = read_room_temperature(
+        WorldEntityRef{.world_index = source.world.world_slot, .entity_id = source.entity_id});
+    if (runtime_entity_ref(readout) != source ||
+        readout.publication_index() != expected_publication_index) {
+        throw std::invalid_argument("elapsed clock requires exact current selected room publication");
+    }
+    return runtime_->world_elapsed_simulation_time_seconds(
+        static_cast<std::size_t>(source.world.world_slot));
+}
+
 echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef RuntimeFacade::runtime_episode_ref(
     const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) {
     if (!runtime_ || !identity_ || world_count() != 1 || readout.ref().world_index != 0) {

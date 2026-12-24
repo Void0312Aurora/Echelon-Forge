@@ -94,6 +94,13 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     [[nodiscard]] bool runtime_entity_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const;
 
+    // Actual elapsed World simulation time observed at a separately selected,
+    // current ordinary-room publication. Not the timestamp of that historical
+    // publication, a World step index, or a Native state-transfer promise.
+    [[nodiscard]] double selected_room_elapsed_simulation_time_seconds(
+        const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
+        std::uint64_t expected_publication_index) const;
+
     // Selected ordinary-room episode, on one actual single-world facade.
     // Selection does not advance or grant access to the world. Legacy step_batch
     // admits the public request/result together after successful publication.

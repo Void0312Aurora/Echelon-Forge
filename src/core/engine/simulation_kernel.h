@@ -220,6 +220,9 @@ class SimulationKernel {
     [[nodiscard]] ConstWorldLease acquire_world_lease() const;
 
     double get_time_step() const;
+    // Actual current owner clock, not a publication-count estimate or an
+    // AgentObservation fallback. Refuses unavailable/unfinished clock state.
+    [[nodiscard]] double elapsed_simulation_time_seconds() const;
     void set_time_step(double dt);
     [[nodiscard]] std::string requested_composition_sha256() const;
     [[nodiscard]] std::string resolved_composition_sha256() const;

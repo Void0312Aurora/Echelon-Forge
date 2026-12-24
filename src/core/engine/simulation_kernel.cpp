@@ -815,6 +815,25 @@ double SimulationKernel::get_time_step() const {
     return time_step;
 }
 
+double SimulationKernel::elapsed_simulation_time_seconds() const {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("elapsed_simulation_time_seconds");
+    if (exact_stage_trace_frame_active_ || ecs.is_readonly() || ecs.is_deferred()) {
+        throw std::logic_error("elapsed simulation clock requires a completed pipeline boundary");
+    }
+    // reset() calls ecs_reset_clock and step() advances this actual owner
+    // clock. Missing clock info is not equivalent to a legitimate zero.
+    const auto *info = ecs_get_world_info(ecs.c_ptr());
+    if (info == nullptr) {
+        throw std::logic_error("elapsed simulation clock is unavailable");
+    }
+    const double elapsed = static_cast<double>(info->world_time_total);
+    if (!std::isfinite(elapsed) || elapsed < 0.0) {
+        throw std::logic_error("elapsed simulation clock has invalid owner value");
+    }
+    return elapsed;
+}
+
 MissileTuning SimulationKernel::get_missile_tuning() const {
     auto composition_lock = acquire_composition_operation();
     ensure_active("get_missile_tuning");

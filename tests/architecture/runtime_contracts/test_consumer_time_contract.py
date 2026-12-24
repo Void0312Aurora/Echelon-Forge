@@ -26,7 +26,7 @@ def _facts(sequence=8, generation=2, publication_index=0):
     )
 
 
-def test_selected_time_facts_distinguish_cadence_observed_interval_and_missing_clock():
+def test_selected_time_facts_distinguish_cadence_observed_interval_and_elapsed_clock():
     initial = _facts()
     assert initial.configured_step_seconds == 0.25
     assert initial.last_publication_interval_seconds is None
@@ -36,6 +36,13 @@ def test_selected_time_facts_distinguish_cadence_observed_interval_and_missing_c
     assert later.last_publication_interval_seconds == 0.125
     # Even if the publication index could be multiplied, it isn't World time.
     assert later.simulation_time_seconds is None and later.world_step_index is None
+    assert replace(initial, simulation_time_seconds=0.0).simulation_time_seconds == 0.0
+    # The passive shape does not derive the actual clock from the publication
+    # index, configured cadence, or last interval.
+    assert replace(later, simulation_time_seconds=0.75).simulation_time_seconds == 0.75
+    for bad in (True, -0.25, float("nan"), float("inf"), 1):
+        with pytest.raises(ValueError):
+            replace(later, simulation_time_seconds=bad)
     with pytest.raises(FrozenInstanceError):
         later.configured_step_seconds = 0.5
     for bad in (True, 0.0, -0.25, float("nan"), float("inf"), 1):
@@ -45,7 +52,6 @@ def test_selected_time_facts_distinguish_cadence_observed_interval_and_missing_c
             replace(later, last_publication_interval_seconds=bad)
     for changes in (
         {"last_publication_interval_seconds": None},
-        {"simulation_time_seconds": 0.5},
         {"world_step_index": 2},
     ):
         with pytest.raises(ValueError):

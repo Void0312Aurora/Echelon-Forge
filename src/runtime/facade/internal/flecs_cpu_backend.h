@@ -54,6 +54,7 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout)
         const override;
     std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;
+    double world_elapsed_simulation_time_seconds(std::size_t world_index) const override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index) const override;

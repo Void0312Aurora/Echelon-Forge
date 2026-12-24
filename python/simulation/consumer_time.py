@@ -32,10 +32,10 @@ from python.simulation.room_temperature_observation import RoomTemperatureObserv
 
 
 class RoomTimeFactsService:
-    """Read the actual configured cadence and current selected publication.
+    """Read actual cadence, World elapsed clock and selected publication.
 
-    No Native snapshot transfer or broad AgentObservation timestamp is used.
-    In particular the latter's zero fallback cannot establish clock facts.
+    The dedicated exact Native elapsed clock read refuses unavailable owner
+    evidence; no Native snapshot-transfer or AgentObservation fallback.
     """
 
     def __init__(
@@ -79,9 +79,16 @@ class RoomTimeFactsService:
         # Native is serialized, so this cadence query is of the same World.
         published = self._latest.read_latest()
         configured = owner.runtime.world_time_step(owner.expected_room.world.world_slot)
+        cursor = published.position.cursor
+        try:
+            elapsed = owner.runtime.selected_room_elapsed_simulation_time_seconds(
+                owner.expected_room, cursor.publication_index,
+            )
+        except ValueError as error:
+            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
         return SelectedTimeFacts(
-            ROOM_TIME_FACTS_SERVICE, published.position.cursor, configured,
-            published.source_publication_interval_seconds,
+            ROOM_TIME_FACTS_SERVICE, cursor, configured,
+            published.source_publication_interval_seconds, simulation_time_seconds=elapsed,
         )
 
     def close(self) -> None:

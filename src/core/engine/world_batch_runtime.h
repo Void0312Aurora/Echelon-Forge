@@ -141,6 +141,7 @@ class WorldBatchRuntime {
         double sun_azimuth_deg = 0.0, double sun_elevation_deg = 45.0,
         const WorldGeodeticAnchorAssignment &geodetic_anchor = {});
     double world_time_step(std::size_t world_index) const;
+    [[nodiscard]] double world_elapsed_simulation_time_seconds(std::size_t world_index) const;
 
     void set_pilot_actions_batch(const std::vector<WorldPilotActionAssignment> &assignments);
     void set_command_links_batch(const std::vector<WorldCommandLinkAssignment> &assignments);
