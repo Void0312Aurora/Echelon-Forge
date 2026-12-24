@@ -7,11 +7,15 @@ of the concrete observation source and do not require NumPy.
 
 from __future__ import annotations
 
+import json
 import math
 import struct
 from dataclasses import dataclass
 from typing import ClassVar
 
+from echelon_forge_sdk.composition.identity import canonical_v2_bytes, reject_duplicate_json_pairs, require_unicode_scalar
+
+from .consumer_bytes import PinnedByteSelection
 from .consumer_capabilities import ConsumerCapabilityFamily
 from .consumer_host import ConsumerRefusalReason, ConsumerServiceSelection
 from .consumer_publication import (
@@ -20,6 +24,11 @@ from .consumer_publication import (
 
 MAX_BATCH_ROWS = 4096
 MAX_BATCH_COLUMNS = 64
+MAX_COLUMN_TEXT_BYTES = 256
+MAX_BATCH_HEADER_BYTES = 262144
+BATCH_BUFFER_PROFILE = "ef.consumer.owned_float64_rows.v1"
+_BATCH_BUFFER_MAGIC = b"EFBR"
+MAX_BATCH_BUFFER_BYTES = 8 + MAX_BATCH_HEADER_BYTES + MAX_BATCH_ROWS * MAX_BATCH_COLUMNS * 9
 
 ROOM_TEMPERATURE_BATCH_SERVICE = ConsumerServiceSelection(
     ConsumerCapabilityFamily.BATCH_LEARNING,
@@ -38,6 +47,10 @@ class NumericColumn:
     def __post_init__(self) -> None:
         if any(type(value) is not str or not value.strip() for value in (self.field_ref, self.unit)):
             raise ValueError("numeric columns require exact field and unit strings")
+        for value in (self.field_ref, self.unit):
+            require_unicode_scalar(value, "numeric column")
+            if len(value.encode("utf-8")) > MAX_COLUMN_TEXT_BYTES:
+                raise ValueError("numeric column text exceeds bound")
 
 
 @dataclass(frozen=True)
@@ -111,6 +124,67 @@ class OwnedFloat64Rows:
             struct.unpack_from("<d", self.data, cell * 8)[0] if self.validity[cell] else None
             for cell in range(start, start + len(self.columns))
         )
+
+
+def encode_owned_float64_rows(rows: OwnedFloat64Rows) -> bytes:
+    """Exact passive data-plane format for a detached CPU numeric buffer.
+
+    Four magic bytes, a uint32 little-endian canonical JSON header length,
+    the canonical header, then the row-major numeric bytes followed by the
+    validity bytes. No padding offsets need guessing. The format does not
+    encode owner source identities or prove any publication provenance.
+    """
+    if type(rows) is not OwnedFloat64Rows:
+        raise TypeError("expected an exact owned buffer")
+    header = canonical_v2_bytes({
+        "profile": BATCH_BUFFER_PROFILE, "dtype": rows.dtype, "layout": rows.layout,
+        "shape": list(rows.shape),
+        "columns": [{"field_ref": column.field_ref, "unit": column.unit} for column in rows.columns],
+    })
+    if not 0 < len(header) <= MAX_BATCH_HEADER_BYTES:
+        raise ValueError("numeric batch descriptor exceeds bound")
+    return _BATCH_BUFFER_MAGIC + struct.pack("<I", len(header)) + header + rows.data + rows.validity
+
+
+def read_owned_float64_rows(data: bytes, *, selection: PinnedByteSelection) -> OwnedFloat64Rows:
+    """Read independently pinned exact CPU buffer bytes; no Native required."""
+    if (type(selection) is not PinnedByteSelection
+            or not 8 < selection.size_bytes <= MAX_BATCH_BUFFER_BYTES):
+        raise ValueError("expected independently pinned bounded numeric buffer")
+    if not selection.matches(data):
+        raise ValueError("numeric buffer does not match independent selection")
+    if data[:4] != _BATCH_BUFFER_MAGIC:
+        raise ValueError("unsupported numeric buffer magic")
+    header_size, = struct.unpack_from("<I", data, 4)
+    if not 0 < header_size <= MAX_BATCH_HEADER_BYTES or 8 + header_size > len(data):
+        raise ValueError("numeric batch descriptor length mismatch")
+    header_bytes = data[8:8 + header_size]
+    try:
+        header = json.loads(header_bytes.decode("utf-8"), object_pairs_hook=reject_duplicate_json_pairs)
+        if (type(header) is not dict or set(header) != {"profile", "dtype", "layout", "shape", "columns"}
+                or header["profile"] != BATCH_BUFFER_PROFILE
+                or header["dtype"] != OwnedFloat64Rows.dtype or header["layout"] != OwnedFloat64Rows.layout):
+            raise ValueError("unsupported numeric buffer descriptor")
+        if canonical_v2_bytes(header) != header_bytes:
+            raise ValueError("numeric buffer descriptor is not canonical")
+        shape, columns = header["shape"], header["columns"]
+        if (type(shape) is not list or len(shape) != 2 or any(type(value) is not int for value in shape)
+                or not 0 <= shape[0] <= MAX_BATCH_ROWS or not 1 <= shape[1] <= MAX_BATCH_COLUMNS
+                or type(columns) is not list or len(columns) != shape[1]):
+            raise ValueError("invalid numeric batch shape")
+        descriptors = []
+        for column in columns:
+            if type(column) is not dict or set(column) != {"field_ref", "unit"}:
+                raise ValueError("invalid numeric column descriptor")
+            descriptors.append(NumericColumn(column["field_ref"], column["unit"]))
+        cells = shape[0] * shape[1]
+        start = 8 + header_size
+        end = start + 8 * cells
+        if len(data) != end + cells:
+            raise ValueError("numeric batch payload length mismatch")
+        return OwnedFloat64Rows(tuple(descriptors), shape[0], data[start:end], data[end:])
+    except (UnicodeError, RecursionError, TypeError) as error:
+        raise ValueError("invalid numeric buffer descriptor") from error
 
 
 ROOM_TEMPERATURE_BATCH_COLUMNS = (

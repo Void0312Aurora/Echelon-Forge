@@ -38,3 +38,39 @@ def test_malformed_data_and_shape_are_not_interpreted_as_values():
             OwnedFloat64Rows.from_rows((col,), ((bad,),))
     with pytest.raises(ValueError):
         OwnedFloat64Rows.from_rows((col,), ((1.0, 2.0),))
+
+
+def test_detached_binary_buffer_independent_pin_exact_header_and_payload():
+    import hashlib
+    import struct
+
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_batch import encode_owned_float64_rows, read_owned_float64_rows
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+
+    def pin(raw):
+        return PinnedByteSelection(ContentPin("raw-file-sha256.v1", hashlib.sha256(raw).hexdigest()), len(raw))
+
+    columns = (NumericColumn("temperature", "K"), NumericColumn("duration", "s"))
+    buffer = OwnedFloat64Rows.from_rows(columns, ((2.5, None), (0.0, 1.25)))
+    raw = encode_owned_float64_rows(buffer)
+    selection = pin(raw)
+    assert read_owned_float64_rows(raw, selection=selection) == buffer
+    length, = struct.unpack_from("<I", raw, 4)
+    assert raw[:4] == b"EFBR"
+    assert raw[8 + length:] == buffer.data + buffer.validity
+    for bad in (raw[:-1], raw + b"\0", b"Z" + raw[1:], raw[:-1] + b"\2"):
+        with pytest.raises(ValueError):
+            read_owned_float64_rows(bad, selection=selection)
+        with pytest.raises(ValueError):
+            read_owned_float64_rows(bad, selection=pin(bad))
+    header = raw[8:8 + length]
+    for bad_header in (
+        header.replace(b'"shape":[2,2]', b'"shape":[true,2]'),
+        header.replace(b'"dtype":"<f8"', b'"dtype":">f8"'),
+        header.replace(b'"shape":[2,2]', b'"shape":[2,2],"shape":[2,2]'),
+        b" " + header,
+    ):
+        bad = raw[:4] + struct.pack("<I", len(bad_header)) + bad_header + raw[8 + length:]
+        with pytest.raises(ValueError):
+            read_owned_float64_rows(bad, selection=pin(bad))

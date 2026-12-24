@@ -110,3 +110,12 @@ def test_round9_actual_owner_adoption(tmp_path):
     assert result["actual_coherent_record_snapshot_commit_cursor"] == "passed"
     assert result["actual_checkpoint_text_state_import_and_commit"] == "passed"
     assert result["general_native_execution_event_stream_or_world_restore_qualified"] is False
+
+
+def test_round10_actual_batch_adoption(tmp_path):
+    from tests.runtime.bindings.installed_consumer_owner_probe import exercise_round10_batch_adoption
+
+    result = exercise_round10_batch_adoption(fixtures, fixtures.PLAN_PATH, tmp_path)
+    assert result["actual_selected_multi_world_cpu_batch"] == "passed"
+    assert result["actual_batch_member_retirement_and_owned_buffer"] == "passed"
+    assert result["general_device_batch_execution_or_learning_qualified"] is False

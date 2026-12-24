@@ -633,10 +633,63 @@ def exercise_round9_owner_adoption(fixtures, plan_path: Path, directory: Path) -
     }
 
 
+def exercise_round10_batch_adoption(fixtures, plan_path: Path, directory: Path) -> dict:
+    """Actual selected multi-World ordered bulk data and mixed retirement."""
+    from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
+    from echelon_forge_sdk.composition.byte_facts import raw_sha256
+    from echelon_forge_sdk.contracts.consumer_batch import ROOM_TEMPERATURE_BATCH_SERVICE, encode_owned_float64_rows
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusalReason
+    from python.simulation.consumer_batch import create_room_temperature_batch_read_host
+    from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
+
+    runtime, _, refs = fixtures._worlds(3, plan_path=plan_path)
+    refs = (refs[2], refs[0], refs[1])
+    owners = tuple(RoomTemperatureObservationOwner(
+        runtime, runtime.runtime_entity_ref(runtime.read_room_temperature(ref)),
+    ) for ref in refs)
+    route = ROOM_TEMPERATURE_BATCH_SERVICE
+    host = create_room_temperature_batch_read_host(owners)
+    connection = EmbeddedConsumerTransport().connect(host)
+    try:
+        reader = connection.host.attach(route).service(
+            route.family, contract_ref=route.contract_ref, contract_version=route.contract_version,
+        )
+        initial = reader.read()
+        assert initial.values.shape == (3, 2) and initial.values.validity == b"\1\0" * 3
+        runtime.step_batch()
+        later = reader.read()
+        assert later.values.validity == b"\1\1" * 3
+        for i, ref in enumerate(refs):
+            actual = runtime.read_room_temperature(ref)
+            assert later.values.row_values(i) == (
+                actual.source_temperature_kelvin, actual.source_publication_interval_seconds,
+            )
+        runtime.resize(2)
+        mixed = reader.read()
+        assert mixed.values.validity == b"\0\0\1\1\1\1"
+        assert mixed.values.row_values(0) == (None, None)
+        assert mixed.members[0].refusal is ConsumerRefusalReason.OWNER_REFUSED
+        assert mixed.members[0].source == initial.members[0].source
+        assert later.values.validity == b"\1\1" * 3
+        assert initial.values.validity == b"\1\0" * 3
+    finally:
+        connection.close()
+        host.close()
+    raw = encode_owned_float64_rows(mixed.values)
+    (directory / "selected-numeric-batch-round10.bin").write_bytes(raw)
+    return {
+        "batch_buffer_pin": raw_sha256(raw), "batch_buffer_size": len(raw),
+        "actual_selected_multi_world_cpu_batch": "passed",
+        "actual_batch_member_retirement_and_owned_buffer": "passed",
+        "general_device_batch_execution_or_learning_qualified": False,
+    }
+
+
 def exercise_process_installation(
     directory: Path, *, cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
     sdk_receipt: Path, sdk_client_python: Path | None, checkpoint_pin: str, checkpoint_size: int,
     checkpoint_text_state_pin: str, checkpoint_text_state_size: int,
+    batch_buffer_pin: str, batch_buffer_size: int,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -675,6 +728,7 @@ import importlib.util, json, pathlib, runpy, sys
 from echelon_forge_sdk.composition.declarations import ContentPin
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file, read_checkpoint_text_state_file
+from echelon_forge_sdk.contracts.consumer_batch import read_owned_float64_rows
 probe = runpy.run_path(sys.argv[1])
 verifier = probe['_helper']('_checkpoint_wheel_verifier', pathlib.Path(sys.argv[1]).resolve().parents[3] /
                            'tests/architecture/build_system/source_only_sdist_probe.py')
@@ -686,6 +740,11 @@ assert evidence.selection == selection
 text_selection = PinnedByteSelection(ContentPin('raw-file-sha256.v1', sys.argv[8]), int(sys.argv[9]))
 text_evidence = read_checkpoint_text_state_file(pathlib.Path(sys.argv[7]), selection=text_selection)
 assert text_evidence.selection == text_selection and text_evidence.state.text == "selected neutral record state Ω"
+batch_selection = PinnedByteSelection(ContentPin('raw-file-sha256.v1', sys.argv[11]), int(sys.argv[12]))
+batch = read_owned_float64_rows(pathlib.Path(sys.argv[10]).read_bytes(), selection=batch_selection)
+assert batch.shape == (3, 2) and batch.validity == b"\\0\\0\\1\\1\\1\\1"
+assert batch.row_values(0) == (None, None)
+assert all(value is not None for value in batch.row_values(1))
 origins = {}
 for name, module in sys.modules.items():
     if name.partition('.')[0] == 'echelon_forge_sdk':
@@ -693,13 +752,14 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
          str(sdk_wheel.resolve()), str(sdk_receipt.resolve()), str(directory / "selected-checkpoint-round8.json"),
          checkpoint_pin, str(checkpoint_size), str(directory / "selected-checkpoint-text-state-round9.json"),
-         checkpoint_text_state_pin, str(checkpoint_text_state_size)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+         checkpoint_text_state_pin, str(checkpoint_text_state_size), str(directory / "selected-numeric-batch-round10.bin"),
+         batch_buffer_pin, str(batch_buffer_size)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
     tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
     tls = tls_probe.exercise_tls()
@@ -743,12 +803,14 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         result.update(exercise_round7_owner_adoption(fixtures, plan))
         result.update(exercise_round8_owner_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_round9_owner_adoption(fixtures, plan, Path(directory)))
+        result.update(exercise_round10_batch_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_process_installation(
             Path(directory), cmo_wheel=cmo_wheel, cmo_receipt=cmo_receipt, sdk_wheel=sdk_wheel,
             sdk_receipt=sdk_receipt, sdk_client_python=sdk_client_python,
             checkpoint_pin=result["checkpoint_artifact_pin"], checkpoint_size=result["checkpoint_artifact_size"],
             checkpoint_text_state_pin=result["checkpoint_text_state_pin"],
             checkpoint_text_state_size=result["checkpoint_text_state_size"],
+            batch_buffer_pin=result["batch_buffer_pin"], batch_buffer_size=result["batch_buffer_size"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")
