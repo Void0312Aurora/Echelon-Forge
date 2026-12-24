@@ -183,6 +183,18 @@ existing two-file pair is unchanged; the reader's independent selection is
 not taken from either file. Both reader implementations accept at most 4096
 artifact bytes (all eight valid v1 shapes fit this bound).
 
+For a detached Python consumer, `runtime_identity_read_contract()` describes
+this owner's supported kind set, schema version, digest profile and byte limit
+as an immutable `RuntimeIdentityReadContract` value.
+Before opening any files a consumer can preflight its explicit selection with
+`negotiate_runtime_identity_read_contract(kind=..., schema_version=...,
+digest_profile=...)`, rejecting unknown kinds or formats through the existing
+owner checks.
+This is compatibility discovery for the maintained reader, not a general
+capability registry. Successful negotiation does not establish a trusted pin;
+the consumer must independently select that pin and verify the actual bytes
+through the existing selected-artifact reader. It grants no live authority.
+
 An actual native reader can transfer the exact verified body to the existing
 staged maintenance publisher without source authoring or value reserialization:
 

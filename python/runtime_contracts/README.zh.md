@@ -107,6 +107,15 @@ kind／pin、非法／重复／未知字段、非法 uint64 文本及非规范�
 文件派生其独立预期。
 两种产物读取器上限均为 4096 bytes（八种合法 v1 形状均满足）。
 
+对分离 Python 消费者，`runtime_identity_read_contract()` 以不可变
+`RuntimeIdentityReadContract` 值描述本 owner 支持的 kind 集合、schema version、
+digest profile 及字节上限。
+消费者可在打开任何文件前通过 `negotiate_runtime_identity_read_contract(kind=...,
+schema_version=..., digest_profile=...)` 预检其明确选择，复用既有 owner 校验拒绝
+未知 kind 或格式。这是该维护读取器的兼容性发现，并非通用 capability registry。
+协商成功不能建立可信 pin；消费者仍须独立选定该 pin，并经既有选定产物读取器核验
+实际字节。协商不赋予活动权威。
+
 原生实际读取者可将已验原始字节交给既有暂存维护发布器，无需重新创作源数据或序列化值：
 
 ```sh

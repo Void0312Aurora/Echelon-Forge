@@ -118,6 +118,36 @@ def require_runtime_identity_profile(schema_version: str, digest_profile: str) -
 
 
 @dataclass(frozen=True)
+class RuntimeIdentityReadContract:
+  """Compatibility facts for this maintained detached artifact reader only."""
+
+  schema_version: str
+  digest_profile: str
+  supported_kinds: tuple[str, ...]
+  max_artifact_bytes: int
+
+
+def runtime_identity_read_contract() -> RuntimeIdentityReadContract:
+  """Describe the supported detached format before selecting or reading files."""
+  return RuntimeIdentityReadContract(
+    SCHEMA_VERSION, DIGEST_PROFILE, tuple(sorted(_FIELDS)), MAX_ARTIFACT_BYTES,
+  )
+
+
+def negotiate_runtime_identity_read_contract(
+  *, kind: str, schema_version: str, digest_profile: str,
+) -> RuntimeIdentityReadContract:
+  """Require an explicitly selected supported kind and format, without fallback.
+
+  Success establishes format compatibility only. It verifies neither a selected
+  pin nor artifact bytes and grants no live authority, ABI or freshness.
+  """
+  _require_kind(kind)
+  require_runtime_identity_profile(schema_version, digest_profile)
+  return runtime_identity_read_contract()
+
+
+@dataclass(frozen=True)
 class RuntimeIdentityArtifactSelection:
   """Independent owner selection, never synthesized from artifact metadata."""
 

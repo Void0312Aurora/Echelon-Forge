@@ -6,13 +6,19 @@ import hashlib
 import importlib
 import json
 from copy import deepcopy
+from dataclasses import FrozenInstanceError
 
 import pytest
 
+from python.composition.declarations import ContentPin
 from python.runtime_contracts.runtime_identity_projection import (
+  RuntimeIdentityArtifactSelection,
   RuntimeIdentityProjectionError,
+  negotiate_runtime_identity_read_contract,
   project_runtime_identity,
   read_runtime_identity,
+  read_verified_runtime_identity,
+  runtime_identity_read_contract,
 )
 
 
@@ -82,6 +88,71 @@ def test_generated_value_shape_and_exact_bytes(kind: str) -> None:
   assert project_runtime_identity(kind, dict(reversed(tuple(ordinary.items())))) == (
     payload, digest
   )
+
+
+def test_read_contract_describes_the_actual_detached_reader() -> None:
+  from itertools import repeat
+
+  contract = runtime_identity_read_contract()
+  assert contract.schema_version == _VERSION
+  assert contract.digest_profile == "raw-file-sha256.v1"
+  assert contract.supported_kinds == tuple(sorted(_CPP_KIND.values()))
+  assert contract.max_artifact_bytes == 4096
+  with pytest.raises(FrozenInstanceError):
+    contract.schema_version = "other-version"
+
+  for kind in contract.supported_kinds:
+    negotiated = negotiate_runtime_identity_read_contract(
+      kind=kind, schema_version=_VERSION, digest_profile="raw-file-sha256.v1",
+    )
+    assert negotiated == contract
+    value = _ordinary_value(kind, repeat(_MAX_WORD))
+    payload, digest = project_runtime_identity(kind, value)
+    assert len(payload) <= negotiated.max_artifact_bytes
+    selected = RuntimeIdentityArtifactSelection(
+      kind, negotiated.schema_version, ContentPin(negotiated.digest_profile, digest),
+    )
+    assert read_verified_runtime_identity(payload, selection=selected).value_copy() == value
+
+
+@pytest.mark.parametrize("supplied, expected_error", [
+  ({"kind": "runtime_unknown"}, "unsupported runtime identity kind"),
+  ({"kind": None}, "unsupported runtime identity kind"),
+  ({"schema_version": "ef.runtime-identity-projection.v2"},
+   "unsupported runtime identity version or digest profile"),
+  ({"schema_version": 1}, "unsupported runtime identity version or digest profile"),
+  ({"digest_profile": "raw-file-sha256.v2"},
+   "unsupported runtime identity version or digest profile"),
+  ({"digest_profile": b"raw-file-sha256.v1"},
+   "unsupported runtime identity version or digest profile"),
+])
+def test_read_contract_refuses_incompatible_selections(supplied, expected_error) -> None:
+  requested = {"kind": "runtime_identity_128", "schema_version": _VERSION,
+               "digest_profile": "raw-file-sha256.v1"}
+  requested.update(supplied)
+  with pytest.raises(RuntimeIdentityProjectionError, match=expected_error):
+    negotiate_runtime_identity_read_contract(**requested)
+
+
+def test_negotiated_contract_does_not_verify_artifact_or_pin() -> None:
+  kind = "runtime_identity_128"
+  contract = negotiate_runtime_identity_read_contract(
+    kind=kind, schema_version=_VERSION, digest_profile="raw-file-sha256.v1",
+  )
+  payload, digest = project_runtime_identity(kind, {"high": 1, "low": 2})
+  selected = RuntimeIdentityArtifactSelection(
+    kind, contract.schema_version, ContentPin(contract.digest_profile, digest),
+  )
+  with pytest.raises(RuntimeIdentityProjectionError, match="expected bytes"):
+    read_verified_runtime_identity(payload + b"\n", selection=selected)
+
+  oversized = b" " * (contract.max_artifact_bytes + 1)
+  oversized_selected = RuntimeIdentityArtifactSelection(
+    kind, contract.schema_version,
+    ContentPin(contract.digest_profile, hashlib.sha256(oversized).hexdigest()),
+  )
+  with pytest.raises(RuntimeIdentityProjectionError, match="expected bytes"):
+    read_verified_runtime_identity(oversized, selection=oversized_selected)
 
 
 @pytest.mark.parametrize("kind", _CPP_KIND.values())
