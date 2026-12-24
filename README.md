@@ -61,10 +61,11 @@ platforms are not qualified by those lanes. The steps below build source binding
 run the aggregate native test, and exercise an existing empty-world batch
 lifecycle through the Python facade. This is a bounded engineering evaluation,
 not a complete CI lane, an installed SDK check, or a public release qualification.
-Internet access for Git/CMake dependency retrieval and Python packages is needed
-on an uncached setup. No domain data, optional training stack (PyTorch,
-Stable-Baselines3, TensorBoard), GPU, or pretrained checkpoint is needed for the
-empty-world test.
+A fresh build can take time: the uncached setup needs Internet access for
+Git/CMake dependency retrieval and Python packages, and the aggregate native
+test uses fixtures checked into the repository. The empty-world test does not
+need domain data or a pretrained checkpoint. The evaluation does not require
+the optional training stack (PyTorch, Stable-Baselines3, TensorBoard) or a GPU.
 
 ### Linux
 

@@ -55,8 +55,9 @@ git rev-parse HEAD
 现行 CI 环境为 Linux 与 Windows（见[测试与 CI 指南](docs/guides/engineering/testing_and_ci.md)）；
 macOS 与其他平台不在这些验收通道内。以下步骤构建源码绑定、运行聚合原生测试，
 并通过 Python 门面验证现有的空世界批运行生命周期。这是有界的工程评估，
-不等同于完整 CI 通道、已安装 SDK 验证或公开发行资格验收。首次未缓存的安装需要联网获取
-Git/CMake 依赖和 Python 包。空世界测试不需要领域数据、可选训练栈（PyTorch、Stable-Baselines3、TensorBoard）、GPU 或预训练检查点。
+不等同于完整 CI 通道、已安装 SDK 验证或公开发行资格验收。首次构建可能耗时：未缓存的安装需要联网获取
+Git/CMake 依赖和 Python 包，聚合原生测试使用仓库内置 fixture。空世界测试不需要领域数据或预训练检查点；
+整个评估不需要可选训练栈（PyTorch、Stable-Baselines3、TensorBoard）或 GPU。
 
 ### Linux
 
