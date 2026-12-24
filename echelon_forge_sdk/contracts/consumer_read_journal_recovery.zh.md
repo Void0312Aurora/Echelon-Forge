@@ -28,8 +28,9 @@ finally:
 reader 实现既有 `LocalReadAttemptRecoveryAccess`，仅返回
 `LocalReadAttemptMetadata`：预留、已取消、已返回、已拒绝（仅原因）、不确定、
 未保留。已有 `INVOKING` 标记统一为 `INDETERMINATE`，不能判定实际读取是否
-发生。返回标记不恢复读值，也不证明当前 owner 有效性。引用、选择不匹配或存储损坏
-按照已有读日志拒绝语义故障封闭。不恢复 owner 准入或 Runtime 终态结果，
+发生。返回标记不恢复读值，也不证明当前 owner 有效性。引用、选择不匹配、路径不可用或存储损坏
+按照已有读日志拒绝语义故障封闭。打开以及每次元数据读取时检查 v1 实际普通表、列类型及主键顺序；
+替换为视图或畸形 schema 的相同投影行不足以认证格式。不恢复 owner 准入或 Runtime 终态结果，
 不执行、重试或创建新历史。
 
 v1 文件保持不变，rollback-journal 和 `synchronous=FULL`。reader 只打开精确

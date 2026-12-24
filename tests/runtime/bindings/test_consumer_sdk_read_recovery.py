@@ -215,3 +215,103 @@ def test_shared_sqlite_connection_preserves_full_extra_and_no_creation(tmp_path)
         db.close()
     with pytest.raises(LocalSQLiteJournalError):
         connect_existing_local_journal(path, synchronous="FULL")
+
+
+@pytest.mark.parametrize("alteration", ("missing_pk", "view", "wrong_type", "reverse_pk", "identity_view", "nullable"))
+def test_actual_v1_schema_is_required_not_only_matching_rows(tmp_path, alteration):
+    path = tmp_path / "malformed-shape.db"
+    journal_id, scope = uuid4(), uuid4()
+    selection = dict(journal_id=journal_id, selection=_ROOM, capacity=5)
+    journal = LocalReadAttemptJournal.create(path, **selection)
+    journal.close()
+    # The underlying valid metadata and independent selector are not enough
+    # if the actual writer schema has been replaced by a lookalike.
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO attempts VALUES (?, ?, ?, ?, NULL)", (scope.hex, "k", "valid", "read_returned"))
+        if alteration == "identity_view":
+            db.execute("ALTER TABLE identity RENAME TO original_identity")
+            db.execute("CREATE VIEW identity AS SELECT * FROM original_identity")
+        else:
+            db.execute("ALTER TABLE attempts RENAME TO original_attempts")
+            if alteration == "view":
+                db.execute("CREATE VIEW attempts AS SELECT * FROM original_attempts")
+            else:
+                fields = "scope TEXT NOT NULL, key TEXT NOT NULL, correlation TEXT NOT NULL, state TEXT NOT NULL, refusal TEXT"
+                if alteration == "wrong_type":
+                    fields = fields.replace("correlation TEXT", "correlation BLOB")
+                if alteration == "nullable":
+                    fields = fields.replace("correlation TEXT NOT NULL", "correlation TEXT")
+                if alteration != "missing_pk":
+                    fields += ", PRIMARY KEY (key, scope)" if alteration == "reverse_pk" else ", PRIMARY KEY (scope, key)"
+                db.execute(f"CREATE TABLE attempts ({fields})")
+                db.execute("INSERT INTO attempts SELECT * FROM original_attempts")
+                if alteration == "missing_pk":
+                    # Contradictory duplicate on a different exact key; an
+                    # unrelated unique row must not validate this malformed store.
+                    other = uuid4().hex
+                    db.executemany("INSERT INTO attempts VALUES (?, ?, ?, ?, NULL)", [
+                        (other, "duplicate", "one", "prepared"),
+                        (other, "duplicate", "two", "read_returned"),
+                    ])
+    for opener in (LocalReadAttemptRecoveryReader, LocalReadAttemptJournal.open):
+        with pytest.raises(ConsumerRefusal) as unavailable:
+            opener(path, **selection)
+        assert unavailable.value.reason is ConsumerRefusalReason.READ_ATTEMPT_JOURNAL_UNAVAILABLE
+
+
+def test_recovery_refuses_schema_replacement_after_validation(tmp_path):
+    path = tmp_path / "changed-shape.db"
+    journal_id, scope = uuid4(), uuid4()
+    selection = dict(journal_id=journal_id, selection=_ROOM, capacity=5)
+    writer = LocalReadAttemptJournal.create(path, **selection)
+    writer.close()
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO attempts VALUES (?, ?, ?, ?, NULL)", (scope.hex, "k", "valid", "read_returned"))
+    reference = LocalReadAttemptRef(scope, _ROOM, "k", journal_id)
+    reader = LocalReadAttemptRecoveryReader(path, **selection)
+    try:
+        assert reader.recover_read_metadata(reference).state is State.READ_RETURNED
+        with sqlite3.connect(path) as db:
+            db.execute("ALTER TABLE attempts RENAME TO original_attempts")
+            db.execute("CREATE VIEW attempts AS SELECT * FROM original_attempts")
+        with pytest.raises(ConsumerRefusal) as unavailable:
+            reader.recover_read_metadata(reference)
+        assert unavailable.value.reason is ConsumerRefusalReason.READ_ATTEMPT_JOURNAL_UNAVAILABLE
+        assert reader.closed
+    finally:
+        reader.close()
+
+
+def test_path_resolution_failure_has_typed_refusal_without_selected_path(tmp_path):
+    import traceback
+
+    path = tmp_path / "private-cycle.db"
+    try:
+        path.symlink_to(path)
+    except (NotImplementedError, OSError):
+        pytest.skip("symlink creation unsupported on this platform")
+    selection = dict(journal_id=uuid4(), selection=_ROOM, capacity=2)
+    for opener in (LocalReadAttemptRecoveryReader, LocalReadAttemptJournal.open):
+        with pytest.raises(ConsumerRefusal) as unavailable:
+            opener(path, **selection)
+        assert unavailable.value.reason is ConsumerRefusalReason.READ_ATTEMPT_JOURNAL_UNAVAILABLE
+        assert str(path) not in "".join(traceback.format_exception(unavailable.value))
+    assert path.is_symlink()
+
+
+def test_shared_path_resolution_error_is_independent_of_sync_level(tmp_path):
+    import traceback
+
+    from echelon_forge_sdk.contracts.consumer_durable_step_files import connect_room_step_journal
+    from echelon_forge_sdk.contracts.consumer_durable_steps import RoomStepJournalError
+
+    # Invalid path before any SQLite access. This must not silently select a
+    # truncated path, leak the private path or alter FULL/EXTRA distinctions.
+    path = tmp_path / "private-path\x00suffix"
+    for mode in ("FULL", "EXTRA"):
+        with pytest.raises(LocalSQLiteJournalError) as unavailable:
+            connect_existing_local_journal(path, synchronous=mode)
+        assert "private-path" not in "".join(traceback.format_exception(unavailable.value))
+    with pytest.raises(RoomStepJournalError) as unavailable:
+        connect_room_step_journal(path)
+    assert "private-path" not in "".join(traceback.format_exception(unavailable.value))

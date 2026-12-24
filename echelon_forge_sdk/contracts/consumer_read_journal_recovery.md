@@ -35,8 +35,11 @@ refused (reason only), indeterminate, or not retained. An existing
 `INVOKING` marker becomes `INDETERMINATE` whether a read happened or not.
 A returned marker does not recover the previous reading or establish owner
 currentness. An absent exact row is `NOT_RETAINED`; a foreign reference,
-mismatched selector, missing file or corrupt storage fails closed according to
-the existing read-journal refusal meanings. There is no
+mismatched selector, unavailable path or corrupt storage fails closed according to
+the existing read-journal refusal meanings. The existing v1 ordinary table,
+column types and primary-key order are checked before opening and on each
+metadata read; matching projected rows from a substituted view or malformed
+schema are insufficient. There is no
 owner admission or terminal Runtime result, no execution or retry, and no
 new history creation.
 

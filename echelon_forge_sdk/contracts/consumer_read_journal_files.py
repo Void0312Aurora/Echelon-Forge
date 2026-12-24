@@ -26,6 +26,25 @@ __all__ = ("LocalReadAttemptRecoveryReader",)
 _SCHEMA = 1
 _STATES = LocalReadAttemptState
 _ATTEMPT_FIELDS = "scope, key, correlation, state, refusal"
+# Actual Host v1 writer's required table shape. table_xinfo includes hidden
+# and generated columns, unlike table_info. It reports cid, name, declared
+# type, notnull, default, PK order, hidden. Extra unrelated tables/triggers
+# are not a schema format change.
+_IDENTITY_COLUMNS = (
+    (0, "version", "INTEGER", 0, None, 0, 0),
+    (1, "journal_id", "TEXT", 0, None, 0, 0),
+    (2, "family", "TEXT", 0, None, 0, 0),
+    (3, "contract_ref", "TEXT", 0, None, 0, 0),
+    (4, "contract_version", "TEXT", 0, None, 0, 0),
+    (5, "capacity", "INTEGER", 0, None, 0, 0),
+)
+_ATTEMPT_COLUMNS = (
+    (0, "scope", "TEXT", 1, None, 1, 0),
+    (1, "key", "TEXT", 1, None, 2, 0),
+    (2, "correlation", "TEXT", 1, None, 0, 0),
+    (3, "state", "TEXT", 1, None, 0, 0),
+    (4, "refusal", "TEXT", 0, None, 0, 0),
+)
 
 
 def read_journal_unavailable() -> ConsumerRefusal:
@@ -68,7 +87,24 @@ def require_read_recovery_reference(
         raise ValueError("journal attempt labels require valid UTF-8") from error
 
 
+def _require_v1_schema(db: sqlite3.Connection) -> None:
+    for name, columns in (("identity", _IDENTITY_COLUMNS), ("attempts", _ATTEMPT_COLUMNS)):
+        # Reject a view or virtual table even if its projected rows/columns
+        # happen to match. A real persistent ordinary table has a root page.
+        tables = db.execute(
+            "SELECT type, rootpage FROM main.sqlite_master WHERE name=? AND type IN ('table','view')", (name,),
+        ).fetchall()
+        if (len(tables) != 1 or tables[0][0] != "table"
+                or type(tables[0][1]) is not int or tables[0][1] <= 0):
+            raise read_journal_unavailable()
+        # All SQL identifiers come from these fixed literals, not the file.
+        pragma = "PRAGMA main.table_xinfo(identity)" if name == "identity" else "PRAGMA main.table_xinfo(attempts)"
+        if db.execute(pragma).fetchall() != list(columns):
+            raise read_journal_unavailable()
+
+
 def _require_header(db: sqlite3.Connection, identity: tuple) -> None:
+    _require_v1_schema(db)
     rows = db.execute("SELECT * FROM identity").fetchmany(2)
     if rows != [identity] or tuple(type(item) for item in rows[0]) != tuple(type(item) for item in identity):
         raise ConsumerRefusal(ConsumerRefusalReason.READ_ATTEMPT_SCOPE_MISMATCH)
