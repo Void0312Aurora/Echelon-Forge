@@ -538,9 +538,105 @@ def exercise_round8_owner_adoption(fixtures, plan_path: Path, directory: Path) -
     }
 
 
+def exercise_round9_owner_adoption(fixtures, plan_path: Path, directory: Path) -> dict:
+    """Native admission, record commit boundary and independently pinned state."""
+    from dataclasses import replace
+    from echelon_forge_sdk.composition.byte_facts import raw_sha256
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    from echelon_forge_sdk.contracts.consumer_completion import ROOM_STEP_STATUS_SERVICE, RoomStepRecordState
+    from echelon_forge_sdk.contracts.consumer_host import OperationAdmission, OperationProgress
+    from echelon_forge_sdk.contracts.consumer_record_journal import NEUTRAL_RECORD_JOURNAL_SERVICE, RecordCommitKind
+    from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_text_state_file
+    from python.simulation.consumer_completion import create_room_step_status_host
+    from python.simulation.consumer_record_journal import NeutralRecordJournalService
+    from python.simulation.consumer_checkpoint import publish_neutral_record_checkpoint_text_state
+    from python.simulation.neutral_record_transfer import (
+        capture_world_record_checkpoint, describe_world_record_checkpoint_text_state,
+        import_world_record_checkpoint_text_state, record_world_text, read_world_record,
+    )
+
+    runtime, _, (ref,) = fixtures._worlds(plan_path=plan_path)
+    initial = runtime.read_room_temperature(ref)
+    room = runtime.runtime_entity_ref(initial)
+    episode = runtime.runtime_episode_ref(initial)
+    request = runtime.admit_selected_room_step(episode, room)
+    host = create_room_step_status_host(runtime, room, request)
+    route = ROOM_STEP_STATUS_SERVICE
+    try:
+        reader = host.attach(route).service(route.family, contract_ref=route.contract_ref,
+                                           contract_version=route.contract_version)
+        pending = reader.read()
+        assert pending.admission is OperationAdmission.ADMITTED and pending.progress is OperationProgress.PENDING
+        assert pending.state is RoomStepRecordState.ADMITTED
+        assert runtime.read_room_temperature(ref).publication_index == initial.publication_index
+        runtime.execute_admitted_room_step(request)
+        published = reader.read()
+        assert published.state is RoomStepRecordState.PUBLISHED and published.terminal_result_ref is not None
+        assert runtime.read_room_temperature(ref).publication_index == initial.publication_index + 1
+        assert runtime.runtime_result_ref(runtime.read_room_temperature(ref)).request == request
+        runtime.reset_batch()
+        assert reader.read() == published
+        runtime.release_selected_room_step_status(request)
+        assert reader.read().state is RoomStepRecordState.NOT_RETAINED
+    finally:
+        host.close()
+
+    branch, source, owner = fixtures._branch_record()
+    captured_world = fixtures._selection(branch)
+    journal_route = NEUTRAL_RECORD_JOURNAL_SERVICE
+    journal = NeutralRecordJournalService(source, contract_ref=journal_route.contract_ref,
+                                          contract_version=journal_route.contract_version)
+    baseline = journal.snapshot()
+    # This owner write is not initiated by a consumer and is not sampled.
+    source = replace(source, expected=record_world_text(source, captured_world, "selected neutral record state Ω"))
+    committed = journal.snapshot()
+    page = journal.read_events(after=baseline.cursor, limit=1)
+    assert len(page.commits) == 1 and page.commits[0].kind is RecordCommitKind.WRITE
+    assert committed.cursor == page.head and committed.value == page.commits[0]
+    assert owner.is_current(source.expected)
+    journal.close()
+    checkpoint = capture_world_record_checkpoint(captured_world, source)
+    artifact_path = directory / "selected-checkpoint-text-state-round9.json"
+    try:
+        state = describe_world_record_checkpoint_text_state(checkpoint)
+        raw = state.canonical_bytes()
+        pin = PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
+        assert publish_neutral_record_checkpoint_text_state(checkpoint, artifact_path, selection=pin).state == state
+    finally:
+        checkpoint.close()
+
+    inert = read_checkpoint_text_state_file(artifact_path, selection=pin)
+    independent, _, _ = fixtures._branch_record()
+    world = fixtures._selection(independent)
+    assert world.world_ref != captured_world.world_ref
+    destination, destination_owner = fixtures._endpoint()
+    consumer = NeutralRecordJournalService(destination, contract_ref=journal_route.contract_ref,
+                                           contract_version=journal_route.contract_version)
+    empty = consumer.snapshot()
+    assert empty.cursor.revision == 0 and empty.value is None
+    result = import_world_record_checkpoint_text_state(inert.state.canonical_bytes(), world, destination, selection=pin)
+    current = replace(destination, expected=result)
+    assert destination_owner.is_current(result)
+    assert read_world_record(world, current).text == state.text
+    events = consumer.read_events(after=empty.cursor, limit=1)
+    assert len(events.commits) == 1 and events.commits[0].kind is RecordCommitKind.WRITE
+    assert events.head.revision == 1 and consumer.snapshot().value == events.commits[0]
+    assert events.commits[0].copied_from is None
+    consumer.close()
+    return {
+        "actual_native_pre_effect_admission_and_retained_result": "passed",
+        "actual_coherent_record_snapshot_commit_cursor": "passed",
+        "actual_checkpoint_text_state_import_and_commit": "passed",
+        "checkpoint_text_state_pin": pin.pin.digest, "checkpoint_text_state_size": pin.size_bytes,
+        "general_native_execution_event_stream_or_world_restore_qualified": False,
+    }
+
+
 def exercise_process_installation(
     directory: Path, *, cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
     sdk_receipt: Path, sdk_client_python: Path | None, checkpoint_pin: str, checkpoint_size: int,
+    checkpoint_text_state_pin: str, checkpoint_text_state_size: int,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -578,7 +674,7 @@ def exercise_process_installation(
 import importlib.util, json, pathlib, runpy, sys
 from echelon_forge_sdk.composition.declarations import ContentPin
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
-from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file, read_checkpoint_text_state_file
 probe = runpy.run_path(sys.argv[1])
 verifier = probe['_helper']('_checkpoint_wheel_verifier', pathlib.Path(sys.argv[1]).resolve().parents[3] /
                            'tests/architecture/build_system/source_only_sdist_probe.py')
@@ -587,6 +683,9 @@ assert all(importlib.util.find_spec(name) is None for name in ('python', 'ef_py'
 selection = PinnedByteSelection(ContentPin('raw-file-sha256.v1', sys.argv[5]), int(sys.argv[6]))
 evidence = read_checkpoint_metadata_file(pathlib.Path(sys.argv[4]), selection=selection)
 assert evidence.selection == selection
+text_selection = PinnedByteSelection(ContentPin('raw-file-sha256.v1', sys.argv[8]), int(sys.argv[9]))
+text_evidence = read_checkpoint_text_state_file(pathlib.Path(sys.argv[7]), selection=text_selection)
+assert text_evidence.selection == text_selection and text_evidence.state.text == "selected neutral record state Ω"
 origins = {}
 for name, module in sys.modules.items():
     if name.partition('.')[0] == 'echelon_forge_sdk':
@@ -594,12 +693,13 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
          str(sdk_wheel.resolve()), str(sdk_receipt.resolve()), str(directory / "selected-checkpoint-round8.json"),
-         checkpoint_pin, str(checkpoint_size)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+         checkpoint_pin, str(checkpoint_size), str(directory / "selected-checkpoint-text-state-round9.json"),
+         checkpoint_text_state_pin, str(checkpoint_text_state_size)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
     tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
     tls = tls_probe.exercise_tls()
@@ -642,10 +742,13 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         result.update(exercise_round6_owner_adoption(passive_fixtures, Path(directory) / "round6"))
         result.update(exercise_round7_owner_adoption(fixtures, plan))
         result.update(exercise_round8_owner_adoption(fixtures, plan, Path(directory)))
+        result.update(exercise_round9_owner_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_process_installation(
             Path(directory), cmo_wheel=cmo_wheel, cmo_receipt=cmo_receipt, sdk_wheel=sdk_wheel,
             sdk_receipt=sdk_receipt, sdk_client_python=sdk_client_python,
             checkpoint_pin=result["checkpoint_artifact_pin"], checkpoint_size=result["checkpoint_artifact_size"],
+            checkpoint_text_state_pin=result["checkpoint_text_state_pin"],
+            checkpoint_text_state_size=result["checkpoint_text_state_size"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")
@@ -676,6 +779,8 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         "python.simulation.consumer_publication", "echelon_forge_sdk.contracts.consumer_publication",
         "python.simulation.consumer_checkpoint", "echelon_forge_sdk.contracts.consumer_checkpoint",
         "python.simulation.native_identity_projection",
+        "python.simulation.consumer_record_journal", "echelon_forge_sdk.contracts.consumer_record_journal",
+        "python.simulation.consumer_scoped_tls",
     ))
     return {
         **result, "installed_embedded_owner_adoption": "passed",

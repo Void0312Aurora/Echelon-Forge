@@ -99,3 +99,14 @@ def test_actual_scoped_tls_adoption_driver():
     assert evidence["actual_scoped_tls_principal_admission"] == "passed"
     assert evidence["actual_scoped_tls_revocation_and_quota"] == "passed"
     assert evidence["general_remote_host_qualified"] is False
+
+
+
+def test_round9_actual_owner_adoption(tmp_path):
+    from tests.runtime.bindings.installed_consumer_owner_probe import exercise_round9_owner_adoption
+
+    result = exercise_round9_owner_adoption(fixtures, fixtures.PLAN_PATH, tmp_path)
+    assert result["actual_native_pre_effect_admission_and_retained_result"] == "passed"
+    assert result["actual_coherent_record_snapshot_commit_cursor"] == "passed"
+    assert result["actual_checkpoint_text_state_import_and_commit"] == "passed"
+    assert result["general_native_execution_event_stream_or_world_restore_qualified"] is False
