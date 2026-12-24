@@ -34,7 +34,7 @@ python -m tests.architecture.build_system.consumer_distribution_ownership_probe 
   --source-archive /path/to/cmo.tar.gz
 ```
 
-报告离线闭包、额外 held 声明、既有分发已拥有路径及保留的直接使用者；`--require-disjoint`
+报告离线闭包、额外 connected-client/domain 源码闭包、既有分发已拥有路径及保留的直接使用者；源码纳入不证明可运行服务，所选产物可包含有界实际 adapter 或 held 声明。`--require-disjoint`
 要求不相交，发生同路径冲突以非零退出状态拒绝。这是同路径所有权审计，不制造候选 wheel，
 不是完整未来共存安装验证器。新 namespace 仍须针对两个真实安装产品验证。静态图不证明
 计算式动态导入、第三方依赖全集、运行时行为或源码开发工具闭包；既有独立导入和安装测试
@@ -80,9 +80,19 @@ room consumer。报告保留精确模块与边；计数仅属于该审计产物�
 拟议目标是独立项目名／导入 namespace（示意，未预留：`echelon-forge-consumer-sdk` /
 `echelon_forge_sdk`），内含共享 terminal Composition、经批准 public Runtime 合同和分开的
 client 子包；语义 owner 保留，路径迁移不是转移 World、Agency、Content、证据或执行权威。
-初期一个纯分发足够，未证明需求不另拆更多产品。普通 `cmo` 明确依赖兼容版本，绝不重复安装
+首个纯分发是拟议的实施顺序，不缩减 WP9 最终目标。普通 `cmo` 明确依赖兼容版本，绝不重复安装
 源文件。即使不新增第三方依赖，新第一方强制依赖也是重大决策；若维护者仍禁止，独立拆分
 保持 held，不绕过约束。
+
+RFC/WP9 仍要求**分离、可独立安装的逻辑产品**：公开 contracts/codecs、client core、可选
+embedded bridge/EF runtime、可选 remote transport、offline reader、binding/tools 与
+schema/artifact bundles。首个纯分发亦须保留这些依赖边界。后续依实际依赖与独立采用者边界
+拆分物理发布产品：公用合同 identity、schema/codecs/version owner 不依赖 engine 或 transport；
+client core 不加载特定 provider 或 transport；offline 不依赖 embedded 或 remote；
+remote 不要求本地 runtime；可选 provider bridge、bindings、tools、bundles 均须分别验证
+安装与兼容。每次拆分核对精确传递依赖、真实采用场景、资源所有权（包括 namespace 初始化器）、
+升级／版本矩阵及发布可维护性。每个逻辑产品仍须独立验证安装、实际使用和寿命，只声明已证实
+的有界能力。不复制规范实现，不重新引入文件所有权冲突。首个纯 wheel 不关闭 WP9。
 
 ### 具体迁移（须批准）
 
@@ -113,7 +123,7 @@ client 子包；语义 owner 保留，路径迁移不是转移 World、Agency、
 - 清洁环境分别安装 SDK-only 和带批准依赖的 `cmo`，以两种顺序验证支持的组合；工作目录在源码外，
   验证加载模块来源、规范 type identity、`pip check`、拒绝不兼容版本。实际 owner producer
   生成分离产物，验证正确／错误 kind/profile/pin、匹配 pin 非规范拒绝、精确字节及再发布，保留
-  原有 owner/consumer 测试；held Host/transport 声明不是成功。
+  原有 owner/consumer 测试；源码纳入或 held 声明不是运行成功，实际 connected slice 须保留适用 owner 验证。
 - 从最后支持的既有版本升级，保持真实外部 public 采用者及 persisted artifacts；测试支持的新旧
   API 组合或明确拒绝。卸载 `cmo` 后独立产品仍有效且拥有其文件；强行移除 `cmo` 必需 SDK 依赖
   属于不受支持的缺依赖环境，由 `pip check` 与明确 import failure 识别，不能 vendor fallback。

@@ -46,7 +46,7 @@ def test_reports_required_path_ownership_and_retained_importers(tmp_path):
         "python.consumer_sdk", "python.consumer_sdk.offline", "python.runtime_contracts",
         "python.runtime_contracts.detached",
     }
-    extra = report["held_contract_additional_module_paths"]
+    extra = report["additional_connected_client_and_domain_module_paths"]
     assert set(extra) == {
         "python.consumer_sdk.transport", "python.consumer_sdk.held",
         "python.runtime_contracts.consumer_services", "python.runtime_contracts.formal",

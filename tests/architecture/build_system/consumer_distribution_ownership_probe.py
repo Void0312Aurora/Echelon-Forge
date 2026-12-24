@@ -22,10 +22,10 @@ from tools.architecture.dependency_inventory import DependencyEdge, python_inven
 
 
 _OFFLINE = ("python.consumer_sdk.offline",)
-# These two additional roots are *held* structural contracts, not runtime
-# service providers. Account for their source placement without treating
-# their inclusion as installed Host/transport qualification.
-_CLIENT_AND_DECLARATIONS = (*_OFFLINE, "python.consumer_sdk.transport",
+# These additional roots cover connected client and domain contracts.
+# Account for source placement, never infer Host/transport qualification
+# or operational service availability from static import inclusion.
+_CLIENT_AND_DOMAIN = (*_OFFLINE, "python.consumer_sdk.transport",
                             "python.runtime_contracts.consumer_services")
 
 
@@ -65,7 +65,7 @@ def inspect_consumer_source_ownership(source_root: Path) -> dict[str, object]:
     """
     modules, edges, unresolved, unresolved_dynamic = python_inventory(source_root)
     offline = _closure(modules, edges, _OFFLINE)
-    combined = _closure(modules, edges, _CLIENT_AND_DECLARATIONS)
+    combined = _closure(modules, edges, _CLIENT_AND_DOMAIN)
     required_paths = {modules[name] for name in combined}
     unresolved_required = [
         row for row in (*unresolved, *unresolved_dynamic) if row["path"] in required_paths
@@ -79,7 +79,7 @@ def inspect_consumer_source_ownership(source_root: Path) -> dict[str, object]:
             incoming.setdefault(edge.source, set()).add(edge.target)
     return {
         "offline_module_paths": {name: modules[name] for name in sorted(offline)},
-        "held_contract_additional_module_paths": {
+        "additional_connected_client_and_domain_module_paths": {
             name: modules[name] for name in sorted(combined - offline)
         },
         "overlapping_required_install_paths": sorted(required_paths),

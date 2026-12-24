@@ -43,8 +43,10 @@ python -m tests.architecture.build_system.consumer_distribution_ownership_probe 
   --source-archive /path/to/cmo.tar.gz
 ```
 
-The report identifies the offline closure, additional held declarations,
-paths the incumbent already owns, and direct retained incumbent importers.
+The report identifies the offline closure, additional connected-client and
+domain source closure, paths the incumbent already owns, and direct retained
+incumbent importers. Source inclusion is not operational qualification: a
+selected artifact may contain a bounded live adapter or held declarations.
 Use `--require-disjoint` when a same-path split must be refused with nonzero
 exit status. This is an audit of current same-path ownership, not a candidate
 wheel builder or a complete future coinstallation verifier. A real new
@@ -108,13 +110,31 @@ not reserved: `echelon-forge-consumer-sdk` / `echelon_forge_sdk`) containing
 shared terminal Composition mechanisms, approved public Runtime contract
 modules and consumer-side clients as separate subpackages. Maintain the
 existing ownership of their semantics; moving a source path does not transfer
-World, Agency, Content, evidence or execution authority to the SDK. Initially
-one pure distribution is sufficient; no additional wheel/package split before
-a demonstrated independent requirement and compatibility plan. An ordinary
+World, Agency, Content, evidence or execution authority to the SDK. The first pure distribution is a proposed sequencing
+step, not an end-state narrowing of WP9. An ordinary
 `cmo` install would depend on an explicitly compatible version of that pure
 first-party product, not install its files again. This dependency decision is
 material even if no third-party runtime dependency is added. If the maintainer
 continues to prohibit it, keep the current held split; do not circumvent it.
+
+The RFC/WP9 target remains **separate independently installable logical
+products** for public contracts/codecs, client core, optional embedded
+bridge/EF runtime, optional remote transport, offline reader, binding/tools
+and schema/artifact bundles. Preserve those dependency boundaries even in
+the proposed first pure distribution. Split later physical release products
+along their actual dependency and independent-consumer boundaries: public
+contract identity, schema/codecs and version ownership must be reusable
+without any engine or transport; client core must not load a provider or
+specific transport; offline reader must not depend on embedded or remote;
+remote must not require a local runtime; optional provider bridges, bindings,
+tools and bundles must have separately demonstrated installation and
+compatibility. Evaluate exact transitive dependencies, consumer use cases,
+resource ownership (including shared namespace initializers), supported
+upgrade/version matrix and release maintainability at each split. Every
+logical product still has independently demonstrated install/usage and
+lifetime gates; only actual qualified slices may be advertised. No later
+split may copy canonical implementations or reintroduce conflicting file
+owners. The first pure wheel alone does not close WP9.
 
 ### Concrete migration sequence (requires approval)
 
@@ -176,7 +196,8 @@ Use the existing packaging gates, not a replacement green flag:
   agree. Exercise real detached artifacts from the existing owner producer,
   exact correct/incorrect kind/profile/pin and matching-pin noncanonical
   refusal, exact bytes and republication, all remaining existing owner and
-  consumer tests. Formal held Host/transport declarations are not success.
+  consumer tests. Source inclusion or formal held declarations are not runtime success; any
+  actual connected slices must retain their applicable owner tests.
 - Upgrade from the last supported incumbent, preserve real legacy public
   consumers and persisted artifacts, exercise supported previous/new API
   combinations or explicitly refuse incompatible versions. Remove `cmo` and
