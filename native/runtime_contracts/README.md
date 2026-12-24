@@ -54,11 +54,60 @@ owner validation and supported deployment/reader profiles remain independently
 qualified work; values alone never grant access, a lease, or freshness. Native
 object representations are not wire/storage or canonical artifact bytes.
 
+## Optional C11 and foreign-function value interface candidate
+
+The standalone project also supports an explicitly selected **candidate**
+shared library for the already-maintained detached Runtime Identity v1
+values. Build a fresh prefix with `-DEF_BUILD_RUNTIME_IDENTITY_C_API=ON`.
+The default C++ static-only install and integrated CMO/Python product remain
+unchanged. The additional CMake target is `EchelonForge::runtime_identity_c`;
+include `echelon_forge/runtime_contracts/runtime_identity_c.h` from C11 or FFI.
+The target is not a live Host, and the existing proposed stable **service** ABI
+in the [distribution ADR](../../docs/decisions/consumer_sdk_distribution_and_interface_adr.md)
+remains held pending actual service/lifetime qualification.
+
+The header specifies the versioned, scalar-word input convention and exact
+failure statuses. The wrapper reads typed `uint64_t` values through the same
+canonical generated field lists and delegates shape/equality to the real C++
+value contract; it does not reinterpret struct bytes, introduce a second schema,
+transfer ownership or validate permissions. This is a call-only convention,
+never a persisted or transmitted encoding. The P3-B artifact stays unchanged.
+
+```cmake
+project(CValueConsumer LANGUAGES C)
+find_package(EchelonForgeRuntimeContracts 0.2.0 EXACT CONFIG REQUIRED)
+add_executable(my_consumer main.c)
+target_link_libraries(my_consumer PRIVATE EchelonForge::runtime_identity_c)
+```
+
+```c
+#include <echelon_forge/runtime_contracts/runtime_identity_c.h>
+int main(void) {
+    const uint64_t words[] = {1, 2};
+    uint32_t valid = 0;
+    uint32_t status = ef_runtime_identity_c_v1_well_formed(
+        EF_RUNTIME_IDENTITY_C_GENERATION_V1, EF_RUNTIME_IDENTITY_C_IDENTITY128,
+        words, 2, &valid);
+    return (status == EF_RUNTIME_IDENTITY_C_OK && valid == 1) ? 0 : 1;
+}
+```
+
+The same-build C candidate is qualified by an independently compiled C11
+consumer for all eight identity kinds, malformed shapes, exact counts,
+full-width integers, equality and version/kind/argument refusal; an independent
+Python ctypes process also loads the exact relocated shared library. Windows
+consumers arrange access to the installed DLL directory (the verification
+subprocess does this explicitly); no source checkout or private engine symbol
+is needed. No cross-version/cross-compiler ABI or live owner support is claimed.
+
+
 ## Qualification
 
 The existing native identity-contract executable source is also used as an
 external consumer of the installed package. Run the independent build/install,
-relocation, package inventory, version refusal and consumer test:
+relocation, package inventory, version refusal and consumer test. The probe
+retains the default C++-only qualification and independently builds, relocates
+and checks the opt-in C/FFI candidate:
 
 ```sh
 python -I -S -B tests/architecture/build_system/runtime_contracts_distribution_probe.py "$PWD"

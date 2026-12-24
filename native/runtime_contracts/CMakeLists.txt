@@ -59,6 +59,33 @@ else()
     install(TARGETS ef_runtime_contracts EXPORT EchelonForgeRuntimeContractsTargets
         ARCHIVE DESTINATION lib
     )
+    # Explicit opt-in: the default standalone C++ package and integrated CMO
+    # build do not acquire a shared C artifact or an ABI commitment.
+    option(EF_BUILD_RUNTIME_IDENTITY_C_API "Build the candidate detached C identity value API" OFF)
+    if (EF_BUILD_RUNTIME_IDENTITY_C_API)
+        # Avoid exporting unrelated C++ symbols from the shared wrapper.
+        set_target_properties(ef_runtime_contracts PROPERTIES CXX_VISIBILITY_PRESET hidden)
+        add_library(ef_runtime_identity_c SHARED runtime_identity_c.cpp)
+        add_library(EchelonForge::runtime_identity_c ALIAS ef_runtime_identity_c)
+        target_link_libraries(ef_runtime_identity_c PRIVATE ef_runtime_contracts)
+        target_compile_definitions(ef_runtime_identity_c PRIVATE EF_RUNTIME_IDENTITY_C_BUILD)
+        target_include_directories(ef_runtime_identity_c PUBLIC
+            $<BUILD_INTERFACE:${_ef_public_root}>
+            $<INSTALL_INTERFACE:include>)
+        target_compile_features(ef_runtime_identity_c PRIVATE cxx_std_20)
+        set_target_properties(ef_runtime_identity_c PROPERTIES
+            EXPORT_NAME runtime_identity_c
+            OUTPUT_NAME ef_runtime_identity_c_v1
+            CXX_EXTENSIONS OFF
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+        )
+        ef_enable_project_warnings(ef_runtime_identity_c)
+        install(TARGETS ef_runtime_identity_c EXPORT EchelonForgeRuntimeContractsTargets
+            RUNTIME DESTINATION bin LIBRARY DESTINATION lib ARCHIVE DESTINATION lib)
+        list(APPEND _ef_contract_headers runtime_identity_c.h)
+    endif()
+
     foreach(header IN LISTS _ef_contract_headers)
         get_filename_component(header_dir "${header}" DIRECTORY)
         install(FILES "${_ef_public_root}/${_ef_contract_include_dir}/${header}"

@@ -248,6 +248,15 @@ merely because a same-build operation exists. The existing P3-B detached
 artifact canonical bytes and raw-file digest remain the maintained local
 format, not a live protocol handshake or authorizing token.
 
+A local opt-in cross-language **detached value** candidate now evaluates the
+C11/FFI call convention using the same generated identity field lists and
+actual C++ value predicates; it is built only in the standalone native package,
+under `EF_BUILD_RUNTIME_IDENTITY_C_API=ON`. See the native package README and
+its actual relocated C11/ctypes probes. This is neither a second persistent or
+wire format nor a service ABI; default static and ordinary CMO installs remain
+unchanged. The owner-backed service/lifetime and compatibility gates below
+are not satisfied by this value candidate.
+
 **Proposed stable native interface (held):** after an actual owner-approved
 service slice, evaluate a small separately versioned C ABI and shared library
 boundary with idiomatic C++/Python/other FFI wrappers. Own orchestration and

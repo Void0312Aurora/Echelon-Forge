@@ -42,3 +42,27 @@ add_test(NAME installed_runtime_contracts_consumer COMMAND ef_runtime_contracts_
 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/package-$<CONFIG>.txt" CONTENT
 "${EchelonForgeRuntimeContracts_VERSION}\n$<TARGET_FILE:EchelonForge::runtime_contracts>\n${CMAKE_VERSION}\n${CMAKE_CXX_COMPILER_ID}\n${CMAKE_CXX_COMPILER_VERSION}\n${CMAKE_SYSTEM_NAME}\n${CMAKE_SYSTEM_PROCESSOR}\n${CMAKE_SIZEOF_VOID_P}\n")
+
+# A real C11 translation unit against the opt-in shared installed candidate,
+# not a C++ compiler accepting a C-shaped header.
+option(EF_CONTRACTS_TEST_C_API "Exercise the installed candidate C API" OFF)
+if (EF_CONTRACTS_TEST_C_API)
+    enable_language(C)
+    get_target_property(c_type EchelonForge::runtime_identity_c TYPE)
+    get_target_property(c_includes EchelonForge::runtime_identity_c INTERFACE_INCLUDE_DIRECTORIES)
+    get_target_property(c_links EchelonForge::runtime_identity_c INTERFACE_LINK_LIBRARIES)
+    get_target_property(c_definitions EchelonForge::runtime_identity_c INTERFACE_COMPILE_DEFINITIONS)
+    if (NOT c_type STREQUAL SHARED_LIBRARY OR NOT c_includes STREQUAL expected_include
+            OR c_links OR c_definitions)
+        message(FATAL_ERROR "Unexpected C identity package boundary")
+    endif()
+    add_executable(ef_runtime_identity_c_consumer identity_c.c)
+    target_link_libraries(ef_runtime_identity_c_consumer PRIVATE EchelonForge::runtime_identity_c)
+    set_target_properties(ef_runtime_identity_c_consumer PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    add_test(NAME installed_runtime_identity_c_consumer COMMAND ef_runtime_identity_c_consumer)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/c-package-$<CONFIG>.txt" CONTENT
+"$<TARGET_FILE:EchelonForge::runtime_identity_c>\n$<TARGET_LINKER_FILE:EchelonForge::runtime_identity_c>\n${CMAKE_C_COMPILER_ID}\n${CMAKE_C_COMPILER_VERSION}\n")
+elseif (TARGET EchelonForge::runtime_identity_c)
+    message(FATAL_ERROR "Unexpected candidate C API in default package")
+endif()
