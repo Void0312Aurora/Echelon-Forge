@@ -601,7 +601,9 @@ print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'origi
          str(sdk_wheel.resolve()), str(sdk_receipt.resolve()), str(directory / "selected-checkpoint-round8.json"),
          checkpoint_pin, str(checkpoint_size)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
-    tls = _load_test_helper("_installed_tls_resource_probe", script).exercise_tls()
+    tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
+    tls = tls_probe.exercise_tls()
+    tls.update(tls_probe.exercise_scoped_tls())
     return {
         **tls, **artifact,
         "actual_independent_sdk_only_binary_process_adoption": "passed",

@@ -89,3 +89,13 @@ def test_actual_tls_adoption_driver():
     evidence = exercise_tls()
     assert evidence["actual_selected_mutual_tls_route"] == "passed"
     assert evidence["general_remote_host_qualified"] is False
+
+
+
+def test_actual_scoped_tls_adoption_driver():
+    from tests.runtime.bindings.consumer_process_probe import exercise_scoped_tls
+
+    evidence = exercise_scoped_tls()
+    assert evidence["actual_scoped_tls_principal_admission"] == "passed"
+    assert evidence["actual_scoped_tls_revocation_and_quota"] == "passed"
+    assert evidence["general_remote_host_qualified"] is False

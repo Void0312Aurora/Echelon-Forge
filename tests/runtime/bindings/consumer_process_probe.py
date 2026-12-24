@@ -73,29 +73,41 @@ def serve_swatch(incoming, outgoing, profile="base64"):
         host.close()
 
 
+def _tls_context(role, *, alternate_trust=False):
+    import ssl
+
+    certs = _ROOT / "tests/fixtures/consumer_tls"
+    server = role == "server"
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.load_verify_locations(cafile=str(certs / "ca.pem"))
+    if alternate_trust:
+        ctx.load_verify_locations(cafile=str(certs / "alternate-ca.pem"))
+    ctx.load_cert_chain(str(certs / f"{role}.pem"), str(certs / f"{role}-key.pem"))
+    return ctx
+
+
+def _tls_pin(role):
+    import ssl
+    from hashlib import sha256
+    from echelon_forge_sdk.contracts.consumer_tls import PinnedTLSPeer
+
+    cert = _ROOT / "tests/fixtures/consumer_tls" / f"{role}.pem"
+    return PinnedTLSPeer(sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest())
+
+
 def exercise_tls() -> dict:
     """Actual local socketpair; synthetic fixture trust only, no listener."""
     import socket
-    import ssl
     from concurrent.futures import ThreadPoolExecutor
-    from hashlib import sha256
 
-    from echelon_forge_sdk.client.process_tls import PinnedTLSPeer, SelectedResourceTLSClient
+    from echelon_forge_sdk.client.process_tls import SelectedResourceTLSClient
     from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
     from python.simulation.consumer_host import EmbeddedReadHost
     from python.simulation.consumer_process_tls import serve_selected_resource_tls
     from python.simulation.consumer_resources import PresentationResourceConsumerService
 
-    certs = _ROOT / "tests/fixtures/consumer_tls"
-    def context(role):
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if role == "server" else ssl.PROTOCOL_TLS_CLIENT)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        ctx.verify_mode = ssl.CERT_REQUIRED
-        ctx.load_verify_locations(cafile=str(certs / "ca.pem"))
-        ctx.load_cert_chain(str(certs / f"{role}.pem"), str(certs / f"{role}-key.pem"))
-        return ctx
-    def pin(role):
-        return PinnedTLSPeer(sha256(ssl.PEM_cert_to_DER_cert((certs / f"{role}.pem").read_text())).hexdigest())
     fixtures = _helper("_tls_neutral_owner_fixture", Path(__file__).with_name("consumer_passive_owner_fixtures.py"))
     selection, descriptor, content = fixtures.selected_presentation_resource()
     assert selection == selected_swatch()
@@ -113,16 +125,16 @@ def exercise_tls() -> dict:
         readers.append(reader)
         return reader
     a, b = socket.socketpair()
-    server_ctx, client_ctx = context("server"), context("client")
+    server_ctx, client_ctx = _tls_context("server"), _tls_context("client")
     offer = _offer("binary")
     try:
         with a, b, ThreadPoolExecutor(max_workers=1) as executor:
             a.settimeout(10)
             b.settimeout(10)
-            future = executor.submit(serve_selected_resource_tls, a, context=server_ctx, peer=pin("client"),
+            future = executor.submit(serve_selected_resource_tls, a, context=server_ctx, peer=_tls_pin("client"),
                                      offer=offer, selection=selection, open_reader=acquire)
             client = SelectedResourceTLSClient(b, context=client_ctx, server_hostname="localhost",
-                                               peer=pin("server"), offer=offer, selection=selection)
+                                               peer=_tls_pin("server"), offer=offer, selection=selection)
             try:
                 assert client.read().data == content
             finally:
@@ -132,6 +144,96 @@ def exercise_tls() -> dict:
     finally:
         host.close()
     return {"actual_selected_mutual_tls_route": "passed", "general_remote_host_qualified": False}
+
+
+def exercise_scoped_tls() -> dict:
+    """Real verified principals and exact actual installed Owner scopes."""
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+    from uuid import uuid4
+
+    from echelon_forge_sdk.client.process_tls import SelectedResourceTLSClient
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+    from echelon_forge_sdk.contracts.consumer_process import ScopedResourceTLSSelection
+    from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
+    from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
+    from python.simulation.consumer_resources import PresentationResourceConsumerService
+    from python.simulation.consumer_scoped_tls import ScopedResourceGrant, ScopedResourceTLSAuthority
+
+    fixture = _helper("_scoped_tls_neutral_owner", Path(__file__).with_name("consumer_passive_owner_fixtures.py"))
+    selection, descriptor, content = fixture.selected_presentation_resource()
+    assert selection == selected_swatch()
+    contract = PRESENTATION_RESOURCE_READ
+    acquired = [[], []]
+
+    def factory(index):
+        reader = PresentationResourceConsumerService(
+            selection, descriptor, content, contract_ref=contract.contract_ref,
+            contract_version=contract.contract_version, max_descriptor_bytes=4096, max_content_bytes=4096,
+        )
+        acquired[index].append(reader)
+        return reader
+
+    host = EmbeddedReadHost(bindings=tuple(
+        EmbeddedReadBinding(contract, lambda index=index: factory(index), owner_scope_id=uuid4())
+        for index in range(2)
+    ))
+    offer = _offer("binary")
+    routes = tuple(ScopedResourceTLSSelection(scope, selection, offer) for scope in host.available_scoped_selections())
+    grants = tuple(ScopedResourceGrant(uuid4(), uuid4(), _tls_pin(role), route, 2, 60)
+                   for role, route in zip(("client", "alternate-client"), routes))
+    authority = ScopedResourceTLSAuthority(host, grants=grants)
+
+    @contextmanager
+    def connect(route, role):
+        a, b = socket.socketpair()
+        with a, b, ThreadPoolExecutor(max_workers=1) as worker:
+            a.settimeout(10)
+            b.settimeout(10)
+            future = worker.submit(authority.serve, a, context=_tls_context("server", alternate_trust=True))
+            client = None
+            try:
+                client = SelectedResourceTLSClient(
+                    b, context=_tls_context(role), server_hostname="localhost", peer=_tls_pin("server"),
+                    offer=route.offer, selection=route.resource, scoped_selection=route,
+                )
+                yield client
+            finally:
+                if client is not None:
+                    client.close()
+                future.result(timeout=15)
+
+    def denied(route, role):
+        try:
+            with connect(route, role):
+                raise AssertionError("ungranted actual Owner route accepted")
+        except ConsumerRefusal as error:
+            assert error.reason is ConsumerRefusalReason.OWNER_REFUSED
+
+    try:
+        denied(routes[1], "client")
+        denied(routes[0], "alternate-client")
+        assert acquired == [[], []]
+        with connect(routes[0], "client") as first, connect(routes[1], "alternate-client") as second:
+            assert first.read().data == content and second.read().data == content
+            authority.revoke(grants[0].grant_id)
+            try:
+                first.read()
+            except ConsumerRefusal as error:
+                assert error.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED and first.closed
+            else:
+                raise AssertionError("revoked grant read accepted")
+            assert second.read().data == content
+        denied(routes[0], "client")
+        denied(routes[1], "alternate-client")  # cumulative budget exhausted
+        assert all(len(group) == 1 and group[0].closed for group in acquired)
+    finally:
+        authority.close()
+        assert not host.closed
+        host.close()
+    return {"actual_scoped_tls_principal_admission": "passed", "actual_scoped_tls_revocation_and_quota": "passed",
+            "general_remote_host_qualified": False}
 
 
 def exercise_client(server_command: list[str], cwd: Path, profile="base64") -> dict:
