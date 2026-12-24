@@ -12,8 +12,10 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
+import venv
 from tempfile import TemporaryDirectory
 
 _PLAN = "tests/fixtures/mechanisms/mechanism_reference_execution_plan.v1.json"
@@ -335,8 +337,44 @@ def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
     }
 
 
+def exercise_process_installation(
+    directory: Path, *, cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
+    sdk_receipt: Path, sdk_client_python: Path | None,
+) -> dict:
+    # Prefer the previously verified SDK-only interpreter. A direct standalone
+    # invocation can provision an exact SDK-only environment, never a paired
+    # interpreter masquerading as a standalone consumer.
+    if sdk_client_python is None:
+        environment = directory / "sdk-only-client"
+        venv.EnvBuilder(with_pip=True).create(environment)
+        sdk_client_python = environment / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        subprocess.run([str(sdk_client_python), "-I", "-m", "pip", "--disable-pip-version-check", "install",
+                        "--no-deps", "--no-index", str(sdk_wheel.resolve(strict=True))],
+                       cwd=directory, check=True, capture_output=True, timeout=90)
+    script = Path(__file__).with_name("consumer_process_probe.py").resolve()
+    if not sdk_client_python.is_file():
+        raise ValueError("explicit SDK-only interpreter does not exist")
+    # Preserve the venv executable path; resolving its symlink on POSIX
+    # would silently select the base interpreter outside that environment.
+    command = [str(sdk_client_python.absolute()), "-I", "-B", str(script), "client",
+               "--server-python", sys.executable, "--server-evidence", str(directory / "pipe-server.json")]
+    for name, path in (
+        ("sdk-wheel", sdk_wheel), ("sdk-receipt", sdk_receipt),
+        ("cmo-wheel", cmo_wheel), ("cmo-receipt", cmo_receipt),
+    ):
+        command += ["--" + name, str(path.resolve(strict=True))]
+    result = subprocess.run(command, cwd=directory, check=True, capture_output=True, text=True, timeout=90)
+    evidence = json.loads(result.stdout)
+    assert evidence["actual_content_over_private_pipe"] == "passed"
+    assert evidence["remote_authority_or_network_transport_qualified"] is False
+    return {
+        "actual_independent_sdk_only_process_adoption": "passed",
+        "private_pipe_evidence": evidence,
+    }
+
+
 def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
-              sdk_receipt: Path, source_archive: Path) -> dict:
+              sdk_receipt: Path, source_archive: Path, *, sdk_client_python: Path | None = None) -> dict:
     verifier = _load_test_helper(
         "_explicit_installed_wheel_verifier",
         _ROOT / "tests/architecture/build_system/source_only_sdist_probe.py",
@@ -362,6 +400,10 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         )
         result.update(exercise_extended_owner_adoption(passive_fixtures, Path(directory)))
         result.update(exercise_round6_owner_adoption(passive_fixtures, Path(directory) / "round6"))
+        result.update(exercise_process_installation(
+            Path(directory), cmo_wheel=cmo_wheel, cmo_receipt=cmo_receipt, sdk_wheel=sdk_wheel,
+            sdk_receipt=sdk_receipt, sdk_client_python=sdk_client_python,
+        ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")
     origins = {}
@@ -403,9 +445,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("cmo-wheel", "cmo-receipt", "sdk-wheel", "sdk-receipt", "source-archive", "receipt"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--sdk-client-python", type=Path)
     args = parser.parse_args()
     result = run_probe(args.cmo_wheel, args.cmo_receipt, args.sdk_wheel,
-                       args.sdk_receipt, args.source_archive)
+                       args.sdk_receipt, args.source_archive, sdk_client_python=args.sdk_client_python)
     # Native logs use the process stdout; never mix them into the JSON receipt.
     args.receipt.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return 0

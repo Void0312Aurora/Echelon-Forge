@@ -823,7 +823,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/installed_consumer_owner_probe.py" --cmo-wheel $env:WHEEL_PATH --cmo-receipt "$env:GITHUB_WORKSPACE/verification-results/wheel-archive-integrity.json" --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json" --source-archive "$env:CMO_SDIST_PATH" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-embedded-owner-adoption.json"
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/installed_consumer_owner_probe.py" --cmo-wheel $env:WHEEL_PATH --cmo-receipt "$env:GITHUB_WORKSPACE/verification-results/wheel-archive-integrity.json" --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json" --source-archive "$env:CMO_SDIST_PATH" --sdk-client-python "${{ runner.temp }}/ef-consumer-sdk-install/sdk-first/Scripts/python.exe" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-embedded-owner-adoption.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -1151,7 +1151,7 @@ jobs:
             "${GITHUB_WORKSPACE}/tests/runtime/bindings/installed_consumer_owner_probe.py" \
             --cmo-wheel "${wheel_path}" --cmo-receipt "${GITHUB_WORKSPACE}/verification-results/wheel-archive-integrity.json" \
             --sdk-wheel "${sdk_wheel}" --sdk-receipt "${GITHUB_WORKSPACE}/verification-results/consumer-sdk-distribution.json" \
-            --source-archive "${CMO_SDIST_PATH}" --receipt "${GITHUB_WORKSPACE}/verification-results/installed-embedded-owner-adoption.json")
+            --source-archive "${CMO_SDIST_PATH}" --sdk-client-python "${RUNNER_TEMP}/ef-consumer-sdk-install/sdk-first/bin/python" --receipt "${GITHUB_WORKSPACE}/verification-results/installed-embedded-owner-adoption.json")
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
             "${GITHUB_WORKSPACE}/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only)
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
