@@ -267,3 +267,31 @@ def test_joint_facade_builder_cannot_publish_after_owner_revocation():
         assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == before
     finally:
         backend.close()
+
+
+def test_fractional_link_due_boundary_routes_to_actual_native_owner():
+    from python.tasking_contracts.common.command_link import ScriptedCommandLink
+
+    backend = FacadeBatchBackend(database_path=DATABASE, setup_factory=_setup)
+    try:
+        snapshot = backend.reset()
+        link = ScriptedCommandLink(active_node_ids=("joint:director", "air:lead"),
+                                  command_edges=(("joint:director", "air:lead"),))
+        envelope = link.send(source_node_id="joint:director", target_node_id="air:lead", payload=b"intent",
+                             clock_s=0.1, delay_s=0.2, ttl_s=1)
+        router = JointFacadeCommandRouter(
+            backend, entity_key_by_node={"air:lead": snapshot.entity_keys[0]},
+            command_builder_by_node={"air:lead": _air_command}, task_graph=_graph(),
+            command_authorizer=lambda *_: True,
+        )
+        with pytest.raises(ValueError, match="not yet due"):
+            router.route((envelope,), clock_s=0.3 - 1e-10)
+        assert link.deliver(clock_s=0.3 - 1e-10) == ()
+        delivered = link.deliver(clock_s=0.3)
+        assert delivered == (envelope,)
+        assert router.route(delivered, clock_s=0.3) == ("air:lead",)
+        assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == 2
+        with pytest.raises(ValueError, match="expired"):
+            router.route(delivered, clock_s=1.1)
+    finally:
+        backend.close()

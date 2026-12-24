@@ -1555,6 +1555,14 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/config" DESTINATION exam
     PATTERN "examples/config/training/active/air_combat/air_combat_1v1_f16c_scripted_red_tg_p7_target_geometry_proxy_world_batch_probe_v1.json" EXCLUDE
 )
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scenarios" DESTINATION .)
+# The selectable scripted Air owner uses the same root-relative exact two-file
+# release in source and installed layouts. Do not distribute the example code
+# or imply support for arbitrary trained checkpoint formats.
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/policies/air_execution_scripted.v1.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/policies/air_execution_scripted.checkpoint.v1.json"
+    DESTINATION examples/policies
+)
 
 # Public-contract consumer boundary. The focused compile test, passive artifact
 # adapter, and actual published native owner in maintained facade build routes are admitted.

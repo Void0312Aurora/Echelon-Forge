@@ -116,10 +116,12 @@ class ScriptedJointRuntimeConsumer:
         if self._closed:
             raise RuntimeError("joint runtime consumer is closed")
         supplied = context_by_node or {}
+        self._preflight_inboxes(supplied)
         contexts: dict[str, Any] = {}
         for node_id in self.active_node_ids:
             raw = supplied.get(node_id, {})
             context = dict(raw) if isinstance(raw, Mapping) else {}
+            context["joint_command_inbox"] = ()
             if node_id == self._joint_director_id:
                 context.setdefault("task_graph", self.graph)
             contexts[node_id] = context
@@ -190,6 +192,16 @@ class ScriptedJointRuntimeConsumer:
             return True  # Existing static graph-scoped compatibility profile.
         return self._command_authorizer(source, target, payload, float(now)) is True
 
+    @staticmethod
+    def _preflight_inboxes(contexts: Mapping[str, Any]) -> None:
+        for context in contexts.values():
+            if isinstance(context, Mapping) and "joint_command_inbox" in context:
+                supplied = context["joint_command_inbox"]
+                # Empty legacy placeholders remain accepted but are never
+                # mutated, retained or used as the published inbox owner.
+                if not isinstance(supplied, (list, tuple)) or supplied:
+                    raise ValueError("joint runtime joint_command_inbox is owner-reserved")
+
     def step(
         self,
         *,
@@ -201,6 +213,8 @@ class ScriptedJointRuntimeConsumer:
     ) -> dict[str, DecisionRuntimeStep]:
         if self._closed:
             raise RuntimeError("joint runtime consumer is closed")
+        supplied = context_by_node or {}
+        self._preflight_inboxes(supplied)  # before transport clock/queue mutation
         delivered = self.command_link.deliver(clock_s=clock_s)
         self.last_delivered_commands = delivered
         for envelope in delivered:
@@ -213,27 +227,26 @@ class ScriptedJointRuntimeConsumer:
                 if envelope.expires_at_s is not None and float(clock_s) >= envelope.expires_at_s:
                     reason = "expired_before_consumption"
                 elif not self._allows_current_command(envelope.source_node_id, envelope.target_node_id,
-                                                     envelope.payload, clock_s):
+                                                      envelope.payload, clock_s):
                     reason = "command_scope_rejected"
+                else:
+                    try:
+                        self.command_link.require_route(envelope.source_node_id, envelope.target_node_id)
+                    except (KeyError, ValueError):
+                        reason = "transport_unavailable_before_consumption"
                 if reason is None:
                     retained.append(envelope)
                 else:
                     self._command_rejections.append(JointCommandRejection(envelope, float(clock_s), reason))
             self._pending_command_inboxes[node_id] = retained
-        supplied = context_by_node or {}
         routed_contexts: dict[str, Any] = {
             node_id: (dict(value) if isinstance(value, Mapping) else {})
             for node_id, value in supplied.items()
         }
-        for node_id, pending in self._pending_command_inboxes.items():
-            if not pending:
-                continue
-            inbox = routed_contexts.setdefault(node_id, {}).setdefault("joint_command_inbox", [])
-            if not isinstance(inbox, list):
-                raise TypeError(
-                    f"joint runtime context joint_command_inbox for {node_id!r} must be a list"
-                )
-            inbox.extend(pending)
+        for node_id in self.active_node_ids:
+            routed_contexts.setdefault(node_id, {})["joint_command_inbox"] = tuple(
+                self._pending_command_inboxes.get(node_id, ())
+            )
         results = self.roster.step(
             observations=observations,
             clock_s=clock_s,

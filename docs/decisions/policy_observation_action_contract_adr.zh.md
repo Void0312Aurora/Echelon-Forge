@@ -424,6 +424,12 @@ descriptor/body 联动重发、兼容性或 body 不匹配均在构造模型前�
 其他 registry 默认值与 Gym consumer 保持不变。重新加载是全新构造，不是 controller
 私有状态转移；此变更不代表 SB3 或任意训练 checkpoint 已采用此资源契约。
 
+[实际消费者清单](../../examples/policies/README.md#actual-consumer-inventory-and-remaining-adoption)
+区分 opt-in/default、显式 legacy、尚未迁移的 Gym/scripted 与 trained SB3 owner，
+逐项记录 member/sidecar、实际授权及 continuation 的待实现和验收路径。CMake 只在与源码一致的
+相对位置安装这两个 scripted JSON；安装资源可用性与 native 执行证据分开验证。
+可选 factory 或安装文件不代表 UA1/3/6/7、AG6/7 已完成。
+
 下文真实 native 双世界 parity 测试以相同 observation/action 和实时授权负向条件覆盖两条路径。
 单独的资源采用测试覆盖双 pin、失败时 factory 零调用、metadata 缺失和独立 binding/controller。
 下列历史时间测量仍是历史数据，不是新增 resource 路径的时间测量。

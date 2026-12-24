@@ -52,6 +52,16 @@ def scenario_data_from_world_bundle(
     if not isinstance(base, dict):
         raise TypeError("scenario_data must be a dict")
     result = copy.deepcopy(base)
+    meta = result.setdefault("meta", {})
+    if not isinstance(meta, dict) or "world_bundle" in meta:
+        raise ValueError("scenario.world_bundle.provenance_conflict")
+    declaration = bundle.declaration
+    meta["world_bundle"] = {
+        "key": {"namespace": declaration.key.namespace, "local_id": declaration.key.local_id,
+                "exact_version": declaration.key.exact_version},
+        "manifest_pin": {"profile": declaration.content_pin.profile, "digest": declaration.content_pin.digest},
+        "products": [product.to_metadata() for product in bundle.products],
+    }
     for product in bundle.products:
         if product.role.startswith("prefab:"):
             prefab = json.loads(product.snapshot.data, object_pairs_hook=reject_duplicate_json_pairs)
@@ -115,11 +125,6 @@ def ingest_selected_world_bundle(scenario_data: dict, *, project_root: str):
     bundle = read_compiled_world_bundle(snapshots[0], snapshots[1:], expected=expected)
     base = {name: value for name, value in scenario_data.items() if name != "world_bundle"}
     result = scenario_data_from_world_bundle(bundle, scenario_data=base)
-    meta = result.setdefault("meta", {})
-    if not isinstance(meta, dict) or "world_bundle" in meta:
-        raise ValueError("scenario.world_bundle.provenance_conflict")
-    meta["world_bundle"] = {"key": key, "manifest_pin": pin,
-                            "products": [product.to_metadata() for product in bundle.products]}
     return result, tuple(snapshots)
 
 

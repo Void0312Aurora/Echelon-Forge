@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, fields as dataclass_fields
 from math import isclose, isfinite
 from random import Random
 from typing import Any, Iterable
@@ -17,6 +17,11 @@ def _clock(value: Any, *, name: str) -> float:
     if not isfinite(result) or result < 0.0:
         raise ValueError(f"command-link {name} must be finite and non-negative")
     return result
+
+
+def command_is_due(deliver_at_s: float, clock_s: float) -> bool:
+    """Shared delivery/submission boundary; expiry remains exact and separate."""
+    return deliver_at_s <= clock_s or isclose(deliver_at_s, clock_s, rel_tol=0.0, abs_tol=1e-12)
 
 
 def _payload_is_immutable(value: Any, seen: set[int] | None = None) -> bool:
@@ -34,7 +39,15 @@ def _payload_is_immutable(value: Any, seen: set[int] | None = None) -> bool:
     # frozen declaration and its complete ordinary instance storage.
     params = vars(type(value)).get("__dataclass_params__")
     if params is not None and params.frozen:
-        fields = getattr(value, "__dataclass_fields__", {})
+        fields = {field.name for field in dataclass_fields(value)}
+        for base in type(value).__mro__:
+            slots = vars(base).get("__slots__", ())
+            if isinstance(slots, str):
+                slots = (slots,)
+            # Dataclass fields describe only part of inherited instance storage.
+            # Reject non-field slots, even if their current value looks benign.
+            if set(slots) - fields - {"__dict__", "__weakref__"}:
+                return False
         if set(vars(value) if hasattr(value, "__dict__") else ()) - set(fields):
             return False
         return all(
@@ -239,9 +252,7 @@ class ScriptedCommandLink:
             # has elapsed. No expired command reaches the domain consumer.
             if item.expires_at_s is not None and now >= item.expires_at_s:
                 self._record(item, clock_s=now, outcome="expired")
-            elif item.deliver_at_s <= now or isclose(
-                item.deliver_at_s, now, rel_tol=0.0, abs_tol=1e-12
-            ):
+            elif command_is_due(item.deliver_at_s, now):
                 due.append(item)
             else:
                 remaining.append(item)
@@ -376,4 +387,4 @@ class ScriptedCommandLink:
             raise ValueError("command-link transport edge is unavailable")
 
 
-__all__ = ["CommandLinkEnvelope", "CommandLinkReceipt", "CommandLinkCheckpoint", "ScriptedCommandLink"]
+__all__ = ["CommandLinkEnvelope", "CommandLinkReceipt", "CommandLinkCheckpoint", "ScriptedCommandLink", "command_is_due"]

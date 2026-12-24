@@ -54,7 +54,13 @@ Source and license evidence is passive author-supplied content, not rights
 clearance. Publication and redistribution remain the caller/release owner's
 explicit decisions under existing repository licensing rules.
 
-Incremental recipes bind exact inputs, options and producer-source closure.
+Incremental recipes bind exact typed selections (key/kind/owner/role and pin),
+options and producer-source closure. Relabelled bytes do not reuse another kind's
+recipe. Historical readers require the complete per-product typed input inventory
+and reconstruct recipe evidence from the retained producer record, not current
+mutable source files. Stored generation source inventory must agree with retained
+object-level source/evidence and producer identities; hashing a malformed manifest
+does not admit omitted edges or inconsistent provenance.
 Unchanged products retain their immutable objects. A prefab-only edit leaves
 environment products reusable; changing a generated input invalidates downstream
 manifest/projection/index products. Profiles used by generation are manifest
@@ -101,7 +107,9 @@ The consumed directive becomes detached `meta.world_bundle` provenance. Two
 scenarios can reuse one bundle with different instance seeds/initial conditions
 without recompiling the geographic resource or sharing mutable native state.
 Direct in-memory callers can use `compile_world_bundle_scenario` but diagnostic
-`source_path` labels still do not manufacture file provenance.
+`source_path` labels still do not manufacture file provenance. The shared seam
+attaches identical selected key/manifest pin/product provenance for direct and
+file callers, rejecting caller-populated conflicting `meta.world_bundle`.
 
 The compiler records each actual manifest/payload read with role `resource`.
 Existing Experiment dependency projection includes these facts and the root

@@ -30,8 +30,10 @@ realized scheduler identity 和 RunReceipt/status。experiment 层不重算或�
 
 规范化 identity 使用逻辑 ID、版本、规范化 JSON 和依赖闭包；键顺序及 import 遍历不应改变语义。
 ScenarioCompiler 在 owner 读取边界捕获每个 source/import/selected-resource occurrence 的摘要，并保持历史依赖 profile：
-`.json` 依赖保持规范语义摘要；其他后缀的 JSON 文档保持既有原始字节摘要。
-root `ScenarioRef` 只接受 `.json`，因此 root projection 和依赖条目共享同一语义摘要。
+按读入时 canonical target 的后缀选择历史 profile：`.json` 为语义摘要，其他后缀为原始字节摘要。
+occurrence 拼写/角色与 canonical identity 分开保留；同一 canonical target 的一致事实合并投影，
+摘要或 profile 冲突则报错，不覆盖旧行。root `ScenarioRef` 仍表示语义 JSON，即使 `.json`
+别名指向其他后缀；root 语义摘要与 target-profile 依赖摘要都来自同一次实际读取。
 lock 投影使用这些不可变事实，不重新打开可变路径。
 普通选定 World bundle 路径将实际 manifest/product snapshot 记录为 `resource` occurrence，
 沿用同一 lock digest profile；独立选择的 bundle raw pin 另存为 scenario provenance，
@@ -60,8 +62,11 @@ lock 投影使用这些不可变事实，不重新打开可变路径。
 方案比较以英文规范页的 Option comparison 为准。
 
 训练 invocation preflight 要求 root identity 与完整的 scenario-family 依赖子集相符，
-其他 owner 的引用保留在 lock 中，不由场景预检消费。该检查不是对后续文件读取的独占 lease，
-也不保证独立重编译的 runtime consumer 看不到此后发生的变化；实际消费连续性仍由相应 runtime owner 负责。
+其他 owner 的引用保留在 lock 中，不由场景预检消费。opt-in execution training factory 把准入的同一个
+`CompiledScenario` 交给实际 `WorldBatchVecEnv`；owner 在 native construction 前拒绝过期或不匹配的
+产物，后续 setup/reset 仍消费该产物，不按路径重编译。因此预检后、构造前的普通 changed-mtime
+编辑会报错，不会在 A 的锁下运行 B。既有 same-mtime cache 规则保持不变。这不是文件 lease、
+RunReceipt 绑定或完整 continuation；其他只接收路径的 runtime 入口没有因此自动获得该准入。
 
 输入身份已深冻结，并与后续 native 证据分开；场景依赖复用 ScenarioCompiler，并在文件依赖时间戳之外校验已编译语义快照。已实现 topology 与声明 graph 身份分开。evidence join 会保留 host receipt identity、backend system-graph digest、native validator evidence digest 和 durable acknowledgement；native adapter 提供同一绑定时，冲突会 fail closed。新增的 file-bound helper 会先读取 host 发布的 canonical RunReceipt，拒绝非 canonical bytes 后再调用现有 validator，不会合成 receipt。可比性要求绑定的已校验 RunReceipt 和完整 outcome；合成 receipt 契约夹具仍保留；下面的 native receipt-reference 检查点只证明本地发布及重新读取，完整实验执行与生产 wiring 仍待验收。
 
