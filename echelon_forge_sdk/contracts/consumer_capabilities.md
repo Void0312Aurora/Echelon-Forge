@@ -182,3 +182,14 @@ sampled publication retention](consumer_sampled_publication.md),
 and [exact binary profile / TLS route candidate](../client/process_read.md).
 These qualify only their recorded scopes; the complete affected families
 remain held, and no candidate qualifies Remote deployment.
+
+### Round 9 actual owner foundations
+
+Additive evidence: [pre-effect Native admission and retained status](consumer_admitted_step.md),
+[actual neutral record coherent commit journal](consumer_record_journal.md),
+[explicit independently selected neutral text state export/import](../../python/simulation/consumer_checkpoint.md),
+and [scoped certificate-principal read admission](../client/process_read.md).
+The old selected successful-completion, sampled observation and metadata-only
+contracts stay distinct. The policy candidate is a real scoped security
+mechanism, not a general Remote deployment qualification. No target or
+prerequisite of the full family ledger is removed.

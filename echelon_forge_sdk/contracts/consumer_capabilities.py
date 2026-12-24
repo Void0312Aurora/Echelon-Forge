@@ -440,6 +440,49 @@ _TLS_ADMISSION_CANDIDATE = ConsumerCapabilityEvidence(
 )
 
 
+_ADMITTED_ROOM_STEP_STATUS = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.admitted_step_status 1: actual Native pre-effect request admission and retained terminal identity.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_completion_contract.py",
+                       "tests/runtime/bindings/test_consumer_admitted_room_step.py"),
+  limitations=("Trusted caller-serialized single selected Native step status and owner-only execution/cancel/release; "
+               "no generic consumer effect grant, durable registry, concurrency or cross-process recovery."),
+)
+_RECORD_COMMIT_JOURNAL = ConsumerCapabilityEvidence(
+  scope="ef.neutral_record.commit_journal 1: actual neutral record owner commit boundary with coherent snapshot cursor.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_record_journal_contract.py",
+                       "tests/runtime/bindings/test_consumer_record_journal.py"),
+  limitations=("Trusted caller-serialized one admitted record slot, 64 contiguous commits; not Native World snapshots, "
+               "multi-owner barrier, durable log, push/ack or Remote streaming."),
+)
+_CHECKPOINT_TEXT_STATE_ARTIFACT = ConsumerCapabilityEvidence(
+  scope="ef.neutral_record.checkpoint_text_state.v1: exact actual owner-published detached selected record text and metadata.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_checkpoint_contract.py",
+                       "tests/runtime/bindings/test_consumer_checkpoint_evidence.py"),
+  limitations=("Explicit inert selected record-owned state only; no private World state, native continuation, "
+               "source authority or execution receipt."),
+)
+_CHECKPOINT_TEXT_STATE_IMPORT = ConsumerCapabilityEvidence(
+  scope="Actual neutral record owner import of independently pinned checkpoint text into a separately admitted destination.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_checkpoint_evidence.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized actual empty selected destination and matching observed snapshot facts; "
+               "ordinary WRITE, not World creation/restore, copied grant, complete Policy or execution equivalence."),
+)
+_SCOPED_TLS_PRINCIPAL_CANDIDATE = ConsumerCapabilityEvidence(
+  scope="ef.consumer.selected_resource.scope.v1: verified certificate-principal exact Host scope admission, lease, revocation and read budget.",
+  mode=None,
+  evidence_references=("tests/runtime/bindings/test_consumer_scoped_tls.py",
+                       "tests/runtime/bindings/consumer_process_probe.py",
+                       "python/simulation/consumer_scoped_tls.py"),
+  limitations=("Trusted fixed scoped selected Content read policy only; not general Remote Host, persistent or distributed "
+               "principal policy, dynamic registry, request deadline, arbitrary RPC or cross-release wire qualification."),
+)
+
+
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
@@ -480,7 +523,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -618,7 +661,7 @@ _CATALOG = (
      "Bounded stream delivery/retention/resume and gap qualification"),
     "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
     "history, subscriber authority or reconnect/recovery contract.",
-    (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION),
+    (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION, _RECORD_COMMIT_JOURNAL),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.STATE_TRANSFER,
@@ -635,7 +678,7 @@ _CATALOG = (
      "Deterministic roundtrip/branch, remapping, failure and receipt qualification"),
     "Selected native state transfer does not qualify general checkpoint closure, compatible "
     "restore/branch, arbitrary host/domain portability or external execution admission.",
-    (_SELECTED_CHECKPOINT_METADATA, _CHECKPOINT_ARTIFACT),
+    (_SELECTED_CHECKPOINT_METADATA, _CHECKPOINT_ARTIFACT, _CHECKPOINT_TEXT_STATE_ARTIFACT, _CHECKPOINT_TEXT_STATE_IMPORT),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.REPLAY_OFFLINE,
@@ -720,7 +763,7 @@ _CATALOG = (
      "Access, resource-limit, audit, abuse/isolation and supported deployment qualification"),
     "Detached integrity and package-version refusal grant no authenticity, authorization, quotas, "
     "audit or service administration; real admission/security owners are required.",
-    (_TLS_ADMISSION_CANDIDATE,),
+    (_TLS_ADMISSION_CANDIDATE, _SCOPED_TLS_PRINCIPAL_CANDIDATE),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.EXTENSIBILITY_TOOLING,

@@ -132,3 +132,12 @@ version、原生 ABI、传输编码、产物兼容性与语义资格分开。未
 [独立读取的选定 Checkpoint 元数据文件](../../python/simulation/consumer_checkpoint.zh.md)、
 [精确二进制 profile 与 TLS 路由候选](../client/process_read.zh.md)。
 这些仅验收明示的范围；相关完整能力族仍为 HELD，Remote 未获得资格。
+
+### 第九轮实际 Owner 基础设施
+
+新增 [Native 效果前准入及保留状态](consumer_admitted_step.zh.md)、
+[实际中性记录提交日志与一致快照](consumer_record_journal.zh.md)、
+[独立选定中性文本状态制品导出/导入](../../python/simulation/consumer_checkpoint.zh.md)
+及 [证书主体作用域读取准入](../client/process_read.zh.md)。
+保留旧成功结果状态、采样观察及仅元数据契约的独立语义；选定安全
+机制不代表通用 Remote 资格。完整能力族目标和前置条件不变。

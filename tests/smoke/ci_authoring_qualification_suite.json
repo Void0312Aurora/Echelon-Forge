@@ -122,6 +122,10 @@
     "tests/runtime/bindings/test_consumer_completion_status.py",
     "tests/architecture/runtime_contracts/test_consumer_sampled_publication_contract.py",
     "tests/runtime/bindings/test_consumer_sampled_publication.py",
-    "tests/runtime/bindings/test_consumer_bulk_tls_owner.py"
+    "tests/runtime/bindings/test_consumer_bulk_tls_owner.py",
+    "tests/runtime/bindings/test_consumer_admitted_room_step.py",
+    "tests/architecture/runtime_contracts/test_consumer_record_journal_contract.py",
+    "tests/runtime/bindings/test_consumer_record_journal.py",
+    "tests/runtime/bindings/test_consumer_scoped_tls.py"
   ]
 }
