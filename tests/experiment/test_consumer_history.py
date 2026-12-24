@@ -257,3 +257,21 @@ def test_actual_host_selected_history_revocation_and_independent_detached_source
     with pytest.raises(ConsumerRefusal) as exc:
         _service(selection, path, wrong)
     assert exc.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
+
+
+def test_detached_history_and_page_reject_inconsistent_locally_constructed_rows(tmp_path):
+    _, _, selection, path, _, _, _ = _source(tmp_path)
+    detached = _service(selection, path).read()
+    broken = replace(detached.transitions[0], source_snapshot_digest="0" * 64)
+    with pytest.raises(ValueError, match="preceding snapshot"):
+        replace(detached, transitions=(broken, *detached.transitions[1:]))
+    page = detached.page(TRANSITIONS, limit=2)
+    with pytest.raises(ValueError, match="continuation"):
+        replace(page, next_cursor=None)
+    with pytest.raises(ValueError, match="span and position"):
+        replace(page, rows=tuple(reversed(page.rows)))
+    comparison = compare_recorded_snapshot_references(detached, detached, limit=2)
+    with pytest.raises(ValueError, match="overlap"):
+        replace(comparison, shared_span=None)
+    with pytest.raises(ValueError, match="continuation"):
+        replace(comparison, next_cursor=None)

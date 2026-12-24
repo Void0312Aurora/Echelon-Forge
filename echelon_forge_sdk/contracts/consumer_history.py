@@ -141,6 +141,16 @@ class RecordedHistoryPage:
             raise TypeError("expected immutable typed recorded rows")
         if self.next_cursor is not None and type(self.next_cursor) is not RecordedHistoryCursor:
             raise TypeError("expected recorded history cursor")
+        self.span.require_cursor_step(self.start_step)
+        end = self.start_step + len(self.rows)
+        if end > self.span.end_step_exclusive or any(
+            row.step != self.start_step + index for index, row in enumerate(self.rows)
+        ):
+            raise ValueError("recorded page rows do not match span and position")
+        expected = (RecordedHistoryCursor(self.selection, self.kind, end)
+                    if end < self.span.end_step_exclusive else None)
+        if self.next_cursor != expected or (not self.rows and expected is not None):
+            raise ValueError("recorded page continuation does not match rows")
 
 
 @dataclass(frozen=True)
@@ -180,6 +190,13 @@ class RecordedTraceHistory:
             for index, row in enumerate(self.transitions)
         ):
             raise ValueError("expected contiguous immutable recorded transition references")
+        # Keep locally constructed detached values internally consistent as
+        # well; this is shape validation, not evidence of owner authenticity.
+        current = self.origin_snapshot_digest
+        for row in self.transitions:
+            if row.source_snapshot_digest != current:
+                raise ValueError("recorded transition source does not match preceding snapshot reference")
+            current = row.target_snapshot_digest
 
     def span(self, kind: RecordedHistoryKind) -> RecordedStepSpan:
         if type(kind) is not RecordedHistoryKind:
@@ -276,6 +293,24 @@ class RecordedSnapshotComparisonPage:
             raise TypeError("expected immutable comparison rows")
         if self.next_cursor is not None and type(self.next_cursor) is not RecordedComparisonCursor:
             raise TypeError("expected recorded comparison cursor")
+        first = max(self.left_span.first_step, self.right_span.first_step)
+        stop = min(self.left_span.end_step_exclusive, self.right_span.end_step_exclusive)
+        expected_span = RecordedStepSpan(first, stop) if first < stop else None
+        if self.shared_span != expected_span:
+            raise ValueError("comparison overlap does not match selected spans")
+        if expected_span is None:
+            if self.start_step is not None or self.rows or self.next_cursor is not None:
+                raise ValueError("comparison without overlap has no rows or cursor")
+            return
+        if self.start_step is None:
+            raise ValueError("comparison overlap requires position")
+        expected_span.require_cursor_step(self.start_step)
+        end = self.start_step + len(self.rows)
+        if end > stop or any(row.step != self.start_step + index for index, row in enumerate(self.rows)):
+            raise ValueError("comparison rows do not match shared span and position")
+        expected = RecordedComparisonCursor(self.left, self.right, end) if end < stop else None
+        if self.next_cursor != expected or (not self.rows and expected is not None):
+            raise ValueError("comparison continuation does not match rows")
 
 
 def compare_recorded_snapshot_references(
