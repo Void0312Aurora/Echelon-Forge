@@ -13,8 +13,9 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 from tests.runtime.bindings import consumer_neutral_owner_fixtures as fixtures  # noqa: E402
+from tests.runtime.bindings import consumer_passive_owner_fixtures as passive_fixtures  # noqa: E402
 from tests.runtime.bindings.installed_consumer_owner_probe import (  # noqa: E402
-    _PLAN, _plan_bytes, exercise_owner_adoption,
+    _PLAN, _plan_bytes, exercise_owner_adoption, exercise_extended_owner_adoption,
 )
 
 
@@ -47,3 +48,11 @@ def test_neutral_plan_source_archive_requires_exact_regular_unique_selected_byte
     else:
         with pytest.raises(ValueError):
             _plan_bytes(path, pin)
+
+
+def test_same_extended_adoption_driver_exercises_actual_passive_owners(tmp_path):
+    result = exercise_extended_owner_adoption(passive_fixtures, tmp_path)
+    assert result["retained_local_read_attempts"] == result["exact_prebound_selection_inventory"] == "passed"
+    assert result["actual_inline_scenario_inspection"] == result["actual_selected_presentation_resource"] == "passed"
+    assert result["actual_input_lock_artifact_read"] == result["actual_recorded_trace_manifest_read"] == "passed"
+    assert result["actual_execution_or_materialization_qualified"] is False

@@ -29,21 +29,7 @@ from python.experiment.resolved_input_lock import build_resolved_input_lock, can
 from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
 
 
-def _lock_pair(directory: Path, *, seed: int = 12, note: str = "source α", status: str = "static_candidate"):
-    directory.mkdir(exist_ok=True)
-    # Neutral static input fixture; the real registry, lock builder and writer
-    # run, but no native execution or qualified production receipt is claimed.
-    scenario = directory / "room.json"
-    scenario.write_text('{"name":"room temperature sample"}', encoding="utf-8")
-    registry = ExperimentRegistry()
-    registry.register_config_base("lab", {"metadata": {"sample_count": 1, "name": "room"}})
-    registry.register_evaluation_protocol(EvaluationProtocol("observe", "room sample"))
-    experiment = Experiment("room", ScenarioRef("room.json"), ConfigComposition("lab"), SeedSpec((seed,)), "observe")
-    lock = build_resolved_input_lock(experiment, registry, repo_root=directory, provenance={"note": note}, status=status)
-    projection_path, native_path = directory / "projection.json", directory / "native.json"
-    write_resolved_input_lock_artifacts(lock, projection_path=projection_path, native_input_lock_path=native_path)
-    selection = InputLockEvidenceSelection("lab/input-lock", raw_sha256(projection_path.read_bytes()), lock.digest)
-    return lock, selection, projection_path, native_path
+from tests.runtime.bindings.consumer_passive_owner_fixtures import _lock_pair, _trace
 
 
 def _lock_service(selection, projection_path, native_path, *, contract=INPUT_LOCK_EVIDENCE_SERVICE):
@@ -51,22 +37,6 @@ def _lock_service(selection, projection_path, native_path, *, contract=INPUT_LOC
         selection, projection_path=projection_path, native_input_lock_path=native_path, contract=contract,
     )
 
-
-def _trace(directory: Path):
-    # Actual existing deterministic ReferenceSession, not synthetic terminal
-    # evidence. Its producer explicitly labels the whole manifest "toy".
-    session = ReferenceSession.open(
-        session_id="reference", seed=12, agent_ids=("observer",), policy_ref="fixed:hold",
-    )
-    session.step(session.baseline, {"observer": "hold"}, observation_provenance=FIXED_PROTOCOL_PROVENANCE)
-    child = session.fork(session.baseline, session.head(session.baseline), intervention={"observer": "hold"}, label="repeat")
-    session.step(session.baseline, {"observer": "hold"}, observation_provenance=FIXED_PROTOCOL_PROVENANCE)
-    manifest = session.manifest()
-    raw = canonical_bytes(manifest.to_payload())
-    path = directory / "trace.json"
-    path.write_bytes(raw)
-    selection = RecordedTraceSelection("reference/trace", raw_sha256(raw), manifest.digest, session.baseline.digest)
-    return session, manifest, child, selection, path
 
 
 def _trace_service(selection, path, *, contract=TRACE_MANIFEST_EVIDENCE_SERVICE):

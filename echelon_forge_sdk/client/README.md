@@ -32,11 +32,11 @@ These checks qualify the actual offline reader, not native/live/remote access.
 | Mode | Current trust boundary | Required owner/release work before further support |
 | --- | --- | --- |
 | Offline | Caller-controlled local regular files; independently supplied pins; bounded exact read and parse; no write. | Verified source selection, authorization/rights if required, declared history/provenance and manifest closure; untrusted filesystem confinement, resource and time limits, consistent concurrent publication and artifact release policy are not promised. |
-| Embedded | Explicit in-process connection to an owner-prebound read Host with exact selection of one service per session. Trusted caller serialization of all actual owner access; no principal or lease authority. | General composition/Host discovery, multi-scope admission and authorization, lease/role/control separation and invalidation, scheduler and owner effect boundary, concurrent access/callback/close rules, scoped errors/faults and actual owner verification. |
+| Embedded | Explicit in-process connection to an owner-prebound read Host with exact selection of one service per session. Trusted caller serialization of all actual owner access; no principal or lease authority. | General composition/host search and dynamic discovery, multi-scope admission and authorization, lease/role/control separation and invalidation, scheduler and owner effect boundary, concurrent access/callback/close rules, scoped errors/faults and actual owner verification. |
 | Remote | Not available. No socket, credential, auth, transport or failover implementation. | Reviewed principal bootstrap/rotation/revocation and authorization, per-call scope/session/capability, transport security, parser/resource bounds, quotas/admission, cancellation/dedup/status recovery, safe telemetry/audit, isolation, teardown, hostile and fault-injection tests. |
 
 `transport.EmbeddedConsumerTransport` connects only to an explicitly supplied
-embedded `ConsumerHostAccess`. It neither discovers a host nor constructs
+embedded `ConsumerHostAccess`. It never searches for a host or constructs
 owners, and does not return the owner-side Host termination interface. Each
 connection tracks only sessions attached through that connection. Connection
 close prevents further attachment through retained connection access, closes
@@ -48,6 +48,17 @@ revoke by this client. The owner controls every service selection and revalidate
 the actual selected source rather than accepting static capability evidence.
 These rules require trusted caller serialization of all access, not concurrent
 or remote session security.
+
+`connection.available_selections()` exposes the exact immutable selector inventory
+of an explicitly connected endpoint implementing `ConsumerHostSelectionAccess`.
+Unsupported endpoints and closed connections refuse; there is no catalog fallback,
+provider invocation or inferred access grant. A listed service can still refuse
+attachment or a later read. Trusted assembly may opt an individual selected,
+detached read into `SelectedReadOperationAccess` (see
+[local Host contract](../../python/simulation/consumer_host.md)). The bounded
+session-local attempt history separates prepare, invocation, retained result,
+pre-invocation cancellation and indeterminate failure. It is not the general
+authoritative/durable operation lifecycle.
 
 A trusted embedding application receives an already owner-bound endpoint from
 EF assembly; the consumer need not import the simulation provider. For example:
@@ -93,8 +104,10 @@ operation implementation. The offline client remains disconnected and never
 falls back to the embedded bridge. Its constructor preserves owner selection
 errors and explicit static capability refusal. Outside-source and verified
 wheel probes additionally verify that importing the connected client does not
-load any provider or non-stdlib dependency. That import check does not prove
-installed embedded owner behavior.
+load any provider or non-stdlib dependency. The independent [installed owner probe](../../tests/runtime/bindings/installed_consumer_owner_probe.py)
+additionally executes the actual selected room, neutral record, inline authoring,
+presentation resource, InputLock and recorded trace owners against exact installed
+products. This is qualification only on the exact receipts of each passing run.
 
 A successful static capability negotiation is not principal authentication,
 contract selection is not World/role admission, and a valid digest is not a

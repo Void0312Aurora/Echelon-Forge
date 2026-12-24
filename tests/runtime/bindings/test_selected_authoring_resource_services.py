@@ -38,38 +38,19 @@ from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHos
 from python.simulation.consumer_resources import PresentationResourceConsumerService  # noqa: E402
 
 
-def _pin(data):
-    return PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(data)), len(data))
+from tests.runtime.bindings.consumer_passive_owner_fixtures import (  # noqa: E402
+    _pin, selected_inline_source, selected_presentation_resource,
+)
 
 
 @pytest.fixture
 def source():
-    return json.dumps({
-        "scenario_name": "Neutral empty landscape",
-        "environment": {
-            "time_step": 0.05,
-            "terrain_type": "flat",
-            "zones": [
-                {"name": "park", "surface": "SoftDirt", "x": 0.0, "y": 0.0, "width": 10.0, "length": 10.0},
-            ],
-        },
-        "entities": [],
-    }, indent=2).encode("utf-8")
+    return selected_inline_source()
 
 
 @pytest.fixture
 def resource():
-    # Independently selected exact identity/compatibility and body facts, not
-    # assertions extracted from an untrusted descriptor at read time.
-    key = DeclarationKey("neutral.assets", "swatch", "1")
-    owner, media, version = "neutral.art", "image/x-portable-pixmap", "P3"
-    body = b"P3\n1 1\n255\n0 128 0\n"
-    descriptor = encode_presentation_resource(create_presentation_resource(
-        body, key=key, owner_ref=owner, media_type=media, format_version=version,
-        source_ref="owner-selected-swatch", license="CC0-1.0",
-    ))
-    selected = PresentationResourceSelection(key, owner, media, version, _pin(descriptor), _pin(body))
-    return selected, descriptor, body
+    return selected_presentation_resource()
 
 
 def _resource_reader(resource, **overrides):

@@ -26,6 +26,8 @@ family，也不意味着另一部署方式、owner、provider、build、ABI、�
 `consumer_capability_family` 查阅。共享合同、Host、SDK、安全、发布和实际采用
 验证在适用范围内独立要求。
 
+本轮新增的有界 Embedded 证据：显式连接端点的精确预绑定 selector inventory；选定 detached read 的有界尝试留存及实际取消/状态；[实际 inline ScenarioCompiler 编译检视与展示资源读取](../../python/simulation/consumer_authoring_resources.zh.md)；[实际 Experiment InputLock 和选定 recorded trace manifest](consumer_evidence.zh.md)。仍要求可信串行调用。它们不建立通用发现、准入、依赖闭包/物化、资源权益、真实历史播放或执行及持久结果。全部 17 个完整能力族仍为 `HELD`。
+
 | 稳定 family ID | 原始能力 family | 主要工作包 |
 | --- | --- | --- |
 | `platform_discovery` | 平台、Host 与发现 | 1, 2, 8, 9 |

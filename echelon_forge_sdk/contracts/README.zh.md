@@ -2,6 +2,8 @@
 
 [Consumer 能力清单与精确选择](consumer_capabilities.zh.md) 记录完整目标范围与明确 held 的 owner 前置条件，不是活动 Host 能力通告。
 
+选定的被动 Owner 读取契约包括 `consumer_authoring`、`consumer_resources`、[consumer_evidence](consumer_evidence.zh.md) 及 `consumer_operations`；参见[客户端](../client/README.zh.md) 的精确选择、本地生命周期及范围约束。
+
 ### 公开身份投影（P3-B 已维护的分离 v1 合同）
 
 P3-B 支持范围是仓库内的 **分离维护产物**，而非 release wire format 或活动身份发布器。

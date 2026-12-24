@@ -159,6 +159,86 @@ def exercise_owner_adoption(fixtures, plan_path: Path) -> dict:
         host.close()
 
 
+def exercise_extended_owner_adoption(fixtures, directory: Path) -> dict:
+    """Independent actual portable routes, with no provider passed to the client."""
+    from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
+    from echelon_forge_sdk.contracts.consumer_authoring import INLINE_SCENARIO_INSPECTION, InlineScenarioSelection
+    from echelon_forge_sdk.contracts.consumer_evidence import INPUT_LOCK_EVIDENCE_SERVICE, TRACE_MANIFEST_EVIDENCE_SERVICE
+    from echelon_forge_sdk.contracts.consumer_operations import LocalReadAttemptState, SelectedReadOperationAccess
+    from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
+    from python.experiment.consumer_evidence import InputLockEvidenceConsumerService, RecordedTraceEvidenceConsumerService
+    from python.simulation.consumer_authoring import InlineScenarioInspectionService
+    from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
+    from python.simulation.consumer_resources import PresentationResourceConsumerService
+
+    source = fixtures.selected_inline_source()
+    pin = InlineScenarioSelection(fixtures._pin(source))
+    resource, descriptor, data = fixtures.selected_presentation_resource()
+    lock, lock_selection, projection, native = fixtures._lock_pair(directory / "input")
+    _, manifest, _, trace_selection, trace_path = fixtures._trace(directory)
+    selections = (INLINE_SCENARIO_INSPECTION, PRESENTATION_RESOURCE_READ,
+                  INPUT_LOCK_EVIDENCE_SERVICE, TRACE_MANIFEST_EVIDENCE_SERVICE)
+
+    def open_authoring():
+        return InlineScenarioInspectionService(pin, source, contract_ref=selections[0].contract_ref,
+                                               contract_version=selections[0].contract_version,
+                                               max_source_bytes=4096, max_product_bytes=4096)
+
+    def open_resource():
+        return PresentationResourceConsumerService(resource, descriptor, data,
+                                                   contract_ref=selections[1].contract_ref,
+                                                   contract_version=selections[1].contract_version,
+                                                   max_descriptor_bytes=4096, max_content_bytes=1024)
+
+    host = EmbeddedReadHost(bindings=(
+        EmbeddedReadBinding(selections[0], open_authoring, retained_read_limit=2),
+        EmbeddedReadBinding(selections[1], open_resource),
+        EmbeddedReadBinding(selections[2], lambda: InputLockEvidenceConsumerService(
+            lock_selection, projection_path=projection, native_input_lock_path=native, contract=selections[2])),
+        EmbeddedReadBinding(selections[3], lambda: RecordedTraceEvidenceConsumerService(
+            trace_selection, manifest_path=trace_path, contract=selections[3])),
+    ))
+    connection = EmbeddedConsumerTransport().connect(host)
+    try:
+        assert connection.available_selections() == selections
+        readers = []
+        for selection in selections:
+            session = connection.host.attach(selection)
+            readers.append(session.service(selection.family, contract_ref=selection.contract_ref,
+                                           contract_version=selection.contract_version))
+        authoring, presentation, input_lock, trace = readers
+        assert isinstance(authoring, SelectedReadOperationAccess)
+        request = authoring.prepare_read("one", correlation="outside-source")
+        outcome = authoring.execute_read(request.reference)
+        assert outcome.state is LocalReadAttemptState.READ_RETURNED
+        assert authoring.read_status(request.reference) == authoring.execute_read(request.reference) == outcome
+        assert outcome.reading.selection == pin and outcome.reading.zone_count == 1
+        assert outcome.reading.entity_count == 0 and outcome.reading.scenario_name == "Neutral empty landscape"
+        cancelled = authoring.prepare_read("two", correlation="cancel before invocation")
+        assert authoring.cancel_read(cancelled.reference).state is LocalReadAttemptState.CANCELLED_BEFORE_READ
+        assert authoring.execute_read(cancelled.reference).state is LocalReadAttemptState.CANCELLED_BEFORE_READ
+        resource_read = presentation.read()
+        assert resource_read.selection == resource and resource_read.descriptor_bytes == descriptor
+        assert resource_read.data == data
+        lock_read = input_lock.read()
+        assert lock_read.selection == lock_selection and lock_read.declared_status == lock.status
+        assert lock_read.projection_bytes == projection.read_bytes() and lock_read.native_input_lock_bytes == native.read_bytes()
+        trace_read = trace.read()
+        assert trace_read.selection == trace_selection and trace_read.evidence_label == manifest.session.evidence_label == "toy"
+        assert trace_read.transition_count == 2 and trace_read.manifest_bytes == trace_path.read_bytes()
+        connection.close()
+        assert all(reader.closed for reader in readers) and not host.closed
+    finally:
+        connection.close()
+        host.close()
+    return {
+        "exact_prebound_selection_inventory": "passed", "retained_local_read_attempts": "passed",
+        "actual_inline_scenario_inspection": "passed", "actual_selected_presentation_resource": "passed",
+        "actual_input_lock_artifact_read": "passed", "actual_recorded_trace_manifest_read": "passed",
+        "recorded_trace_evidence_label": "toy", "actual_execution_or_materialization_qualified": False,
+    }
+
+
 def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
               sdk_receipt: Path, source_archive: Path) -> dict:
     verifier = _load_test_helper(
@@ -181,6 +261,10 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         plan = Path(directory) / "selected-plan.json"
         plan.write_bytes(selected_plan)
         result = exercise_owner_adoption(fixtures, plan)
+        passive_fixtures = _load_test_helper(
+            "_explicit_passive_owner_fixture", Path(__file__).with_name("consumer_passive_owner_fixtures.py"),
+        )
+        result.update(exercise_extended_owner_adoption(passive_fixtures, Path(directory)))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")
     origins = {}
@@ -202,6 +286,8 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
     assert all(name in origins for name in (
         "ef_py", "echelon_forge_sdk.client.transport", "python.simulation.consumer_host",
         "python.simulation.consumer_room", "python.simulation.consumer_record",
+        "python.simulation.consumer_authoring", "python.simulation.consumer_resources",
+        "python.experiment.consumer_evidence", "echelon_forge_sdk.contracts.consumer_operations",
     ))
     return {
         **result, "installed_embedded_owner_adoption": "passed",

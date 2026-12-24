@@ -41,6 +41,14 @@ semantics are available through `consumer_capability_family`. Shared
 contract, Host, SDK, security, release and adoption verification apply
 where relevant.
 
+Additional bounded Embedded evidence covers exact prebound endpoint selector
+inventory, retained/cancelled selected read attempts through the actual local
+Host, [inline ScenarioCompiler inspection and static Content byte reads](../../python/simulation/consumer_authoring_resources.md),
+and [actual Experiment InputLock and recorded trace manifest evidence](consumer_evidence.md).
+These use trusted caller serialization; none establishes general discovery,
+admission, dependency closure/materialization, rights, execution/replay, or
+durable owner outcomes. All seventeen full families remain held.
+
 | Stable family ID | Original capability family | Primary work packages |
 | --- | --- | --- |
 | `platform_discovery` | Platform, host and discovery | 1, 2, 8, 9 |

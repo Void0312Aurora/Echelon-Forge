@@ -2,6 +2,10 @@
 
 [Consumer capability inventory and exact selection](consumer_capabilities.md) records the complete target envelope and explicitly held owner prerequisites. It is not a live Host advertisement.
 
+Selected passive, owner-backed contracts include `consumer_authoring`, `consumer_resources`,
+[consumer_evidence](consumer_evidence.md), and `consumer_operations`;
+see the [consumer client](../client/README.md) for exact selected local lifecycle and scope.
+
 ### Public identity projection (P3-B maintained detached v1 contract)
 
 The supported P3-B scope is the repository-local **detached maintenance
