@@ -163,6 +163,41 @@ def test_default_registry_selects_real_shipped_bodies_and_does_not_list_descript
     )
 
 
+def test_shipped_profile_uses_owner_registry_with_colliding_cwd(tmp_path, monkeypatch):
+    from examples.viz.app.profile_loader import load_viz_profile
+
+    profile = ROOT / "examples/viz/profiles/naval_csg_s0_ford_mirror_replay.json"
+    selected = load_viz_profile(str(profile))
+    first = load_asset_registry(selected["asset_registry"])
+    collision = tmp_path / "examples/viz/assets/registry/default.json"
+    collision.parent.mkdir(parents=True)
+    collision.write_text('{"resource_mode":"developer_preview","entries":[]}', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    same = load_viz_profile(str(profile))
+    second = load_asset_registry(same["asset_registry"])
+    assert same["asset_registry"] == selected["asset_registry"]
+    assert second["resource_mode"] == "strict" and len(second.verified_assets) == 6
+    assert second["snapshot_id"] == first["snapshot_id"]
+    assert load_asset_registry("examples/viz/assets/registry/default.json")["resource_mode"] == "strict"
+    # Deliberate external/developer selection remains supported, not demotion.
+    custom = tmp_path / "custom-profile.json"
+    custom.write_text(json.dumps({"scenario": "local.json", "asset_registry": str(collision)}))
+    preview = load_viz_profile(str(custom))
+    assert load_asset_registry(preview["asset_registry"])["resource_mode"] == "developer_preview"
+
+
+def test_registry_replacement_same_path_name_and_count_has_new_snapshot(tmp_path):
+    path, _, _ = _selection(tmp_path)
+    first = load_asset_registry(str(path))
+    _selection(tmp_path, data=_glb(generator="next exact release"))
+    second = load_asset_registry(str(path))
+    assert (first["path"], first["name"], len(first["entries"])) == (
+        second["path"], second["name"], len(second["entries"]),
+    )
+    assert first["snapshot_id"] != second["snapshot_id"]
+    assert first["entries"][0]["visual"]["asset_path"] != second["entries"][0]["visual"]["asset_path"]
+
+
 def test_registry_rejects_duplicate_selection_fields(tmp_path):
     path, _, _ = _selection(tmp_path)
     path.write_text(path.read_text(encoding="utf-8").replace(

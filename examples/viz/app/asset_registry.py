@@ -26,19 +26,23 @@ def _to_rel_if_possible(path: str) -> str:
     return rel
 
 
-def _resolve_registry_path(path: str | None = None) -> str:
+def _resolve_registry_path(path: str | None = None, *, owner_root: Path | None = None) -> str:
     ref = str(path or DEFAULT_ASSET_REGISTRY_PATH).strip()
     if not ref:
         ref = DEFAULT_ASSET_REGISTRY_PATH
     if os.path.isabs(ref):
         return ref
-    if path is None:
-        return str(REPO_ROOT / DEFAULT_ASSET_REGISTRY_PATH)
+    if owner_root is not None:
+        # A profile-selected locator has an explicit owner; never fall back to
+        # CWD and silently substitute a different registry/resource mode.
+        return str((owner_root / ref).resolve())
+    if path is None or ref.startswith("examples/viz/assets/registry/"):
+        return str(REPO_ROOT / ref)
     direct = os.path.abspath(ref)
     if os.path.isfile(direct):
         return direct
     for root in DEFAULT_ASSET_REGISTRY_ROOTS:
-        abs_root = os.path.abspath(root)
+        abs_root = str(REPO_ROOT / root)
         candidate = os.path.join(abs_root, ref)
         if os.path.isfile(candidate):
             return candidate
@@ -181,6 +185,7 @@ def load_asset_registry(path: str | None = None) -> dict:
             selected = select_visual_resource(visual.get("resource"), registry_dir=Path(registry_dir))
             entry["visual"]["asset_path"] = asset_url(selected)
             entry["visual"]["resource_key"] = dict(visual["resource"]["key"])
+            entry["visual"]["descriptor_pin"] = dict(visual["resource"]["descriptor_pin"])
             assets[selected.resource.declaration.content_pin.digest] = selected
 
     return LoadedAssetRegistry({
