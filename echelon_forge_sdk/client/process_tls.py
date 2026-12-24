@@ -6,76 +6,15 @@ There is no listener, discovery, downgrade, or general remote Host capability.
 from __future__ import annotations
 
 from contextlib import ExitStack
-from dataclasses import dataclass
-from hashlib import sha256
-from hmac import compare_digest
-from math import isfinite
-import re
 import ssl
 import socket
 
 from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
-from echelon_forge_sdk.contracts.consumer_process import PipeProtocolError, SelectedPipeOffer
+from echelon_forge_sdk.contracts.consumer_process import SelectedPipeOffer
+from echelon_forge_sdk.contracts.consumer_tls import PinnedTLSPeer as PinnedTLSPeer, open_selected_tls_socket
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceSelection
 
 
-@dataclass(frozen=True)
-class PinnedTLSPeer:
-    """Independent SHA-256 fingerprint of the expected DER leaf certificate."""
-
-    certificate_sha256: str
-
-    def __post_init__(self) -> None:
-        if type(self.certificate_sha256) is not str or not re.fullmatch(
-            r"[0-9a-f]{64}", self.certificate_sha256
-        ):
-            raise ValueError("exact lowercase certificate SHA-256 required")
-
-
-def open_selected_tls_socket(
-    sock: socket.socket, context: ssl.SSLContext, peer: PinnedTLSPeer, *,
-    server_side: bool, server_hostname: str | None = None,
-) -> ssl.SSLSocket:
-    """Own and wrap a connected raw socket, verifying the handshake itself.
-
-    Context and its trust provision are controlled exclusively by trusted
-    caller assembly; concurrent mutation/callback reconfiguration is unsupported.
-    No previously handshaken socket or post-hoc verification flags are accepted.
-    """
-    if not isinstance(sock, socket.socket) or isinstance(sock, ssl.SSLSocket):
-        raise TypeError("connected raw socket required")
-    try:
-        if not isinstance(context, ssl.SSLContext) or type(peer) is not PinnedTLSPeer:
-            raise TypeError("TLS context and independent peer pin required")
-        if context.minimum_version < ssl.TLSVersion.TLSv1_3:
-            raise PipeProtocolError("TLS 1.3 minimum version required")
-        if context.verify_mode != ssl.CERT_REQUIRED or (
-            not server_side and (not context.check_hostname or not server_hostname)
-        ):
-            raise PipeProtocolError("mutual certificate verification and client hostname verification required")
-        if server_side and server_hostname is not None:
-            raise ValueError("server hostname is client-side only")
-        timeout = sock.gettimeout()
-        if timeout is None or timeout <= 0 or not isfinite(timeout):
-            raise PipeProtocolError("finite positive socket timeout required")
-        sock.getpeername()
-        wrapped = context.wrap_socket(
-            sock, server_side=server_side, server_hostname=server_hostname,
-            do_handshake_on_connect=True,
-        )
-        try:
-            if wrapped.version() != "TLSv1.3" or not wrapped.getpeercert():
-                raise PipeProtocolError("verified TLS 1.3 peer required")
-            cert = wrapped.getpeercert(binary_form=True)
-            if not cert or not compare_digest(sha256(cert).hexdigest(), peer.certificate_sha256):
-                raise PipeProtocolError("connected TLS peer differs from independent pin")
-            return wrapped
-        except BaseException:
-            wrapped.close()
-            raise
-    except BaseException:
-        sock.close()
-        raise
 
 
 class SelectedResourceTLSClient:

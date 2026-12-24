@@ -5,7 +5,7 @@ import ssl
 import socket
 from typing import Callable
 
-from echelon_forge_sdk.client.process_tls import PinnedTLSPeer, open_selected_tls_socket
+from echelon_forge_sdk.contracts.consumer_tls import PinnedTLSPeer, open_selected_tls_socket
 from echelon_forge_sdk.contracts.consumer_host import SelectedReadService
 from echelon_forge_sdk.contracts.consumer_process import SelectedPipeOffer
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceReading, PresentationResourceSelection
