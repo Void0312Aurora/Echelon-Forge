@@ -1,6 +1,11 @@
 # Physics Engine Inventory (Implemented)
 
-> Goal: Organize the **already existing and actually effective** "physics/flight dynamics" foundations in the repository by module, provide corresponding code entry points, and facilitate future integration with RL training, gradually replacing reward-hacking learning.
+> Goal: Identify implemented physics/flight dynamics foundations and their
+> owning code entry points. The source corrections to control, fuel and
+> interface descriptions below were reviewed on
+> [main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
+> (2026-12-24). This is an implementation inventory, not a new runtime or
+> fidelity qualification receipt.
 
 ---
 
@@ -115,26 +120,28 @@ Entry:
 
 ### 4.1 ControlSystem: Feeds Commands to ControlModel
 
-- Priority: `MovementCommand(use_stick_control=true)` (direct stick) takes precedence over `LaggedCommand` (autopilot targets).
+- The maintained ControlSystem forwards the admitted entity into the
+  replaceable control model; the model consumes the current
+  PilotAction/MissionCommand control state. Legacy command values alone do
+  not establish the active owner contract.
 
 Entry:
 - `src/systems/domains/air/control_system.h`
 
-### 4.2 DefaultControlModel: Two Dynamics Paths
+### 4.2 DefaultControlModel: control paths and owning systems
 
-> This is the core of whether "physics actually takes effect": which control path an aircraft follows determines whether unrealistic trajectories appear (e.g., nearly vertical climb with almost no forward speed).
+The default control model has manual/stick and autopilot target paths.
+The native aerodynamic state, aerodynamic force/moment, propulsion and
+shared integration systems own physical evolution; do not describe the
+whole runtime as the earlier direct velocity-only control model. An
+implementation path is not evidence of general model calibration.
 
-1) **Stick Control Path (closer to "dynamics")**  
-   - Reads `Mass/Propulsion/LandingGear`, computes thrust, drag, simple gravity terms, updates velocity vector  
-   - Both ground and airborne branches exist (takeoff environment `F16TakeoffEnv` uses this path)
+Owners:
 
-2) **Autopilot Target Path (RTS/point-mass/kinematics oriented)**  
-   - Targets come from `ActionMapping -> MovementCommand -> CommandLag`  
-   - Historically had the vulnerability of "allocating almost all velocity to vz, vx≈0" (already fixed via climb angle/vertical speed command generation)
-   - Currently includes drag and simplified energy terms, but still needs to further use "energy conservation/thrust-to-weight ratio/drag" to genuinely limit climb and acceleration (this is also the focus for subsequent training integration)
-
-Entry:
 - `src/models/domains/air/default_control_model.cpp`
+- `src/systems/domains/air/README.md`
+- `src/systems/physics/rotational_system.h`
+- `src/systems/physics/leapfrog_system.h`
 
 ---
 
@@ -158,16 +165,19 @@ Entry:
 
 ---
 
-## 6) Python / RL Interface Entry Points (APIs Actually Used in Current Training)
+## 6) Python / RL Interface Entry Points
 
-### 6.1 ef_py Interface (Gym Environment Invocation)
+### 6.1 Source binding versus maintained consumer route
 
-- `set_action(entity_id, turn, accel, climb, fire, ...)`: goes through autopilot target chain
-- `set_stick_command(entity_id, roll, pitch, throttle, gear_down)`: goes through stick path
-- `set_command(entity_id, heading, speed, alt)`: directly sets MovementCommand target
-
-Entry:
-- `src/interfaces/python/python_module.cpp`
+The raw `SimulationKernel` source binding exposes `set_action`,
+`set_stick_command` and `set_command` in
+`src/interfaces/python/bindings_core_kernel_maintained.cpp`.
+These methods are not the production-wheel API. The maintained non-RL and
+RL consumers instead use the typed
+[RuntimeFacade](../../../src/runtime/facade/README.md) beneath their
+scenario/batch adapters. The
+[Python binding boundary](../../../src/interfaces/python/README.md)
+defines source, production and diagnostic build modes.
 
 ### 6.2 Training Environments (Current Usage)
 
@@ -193,10 +203,23 @@ Entry:
 
 ---
 
-## 7) Current Gaps (Most Critical for Training)
+## 7) Model limitations and evidence
 
-1) **Autopilot branch still leans toward "kinematics writing velocity"**: Drag/energy terms exist, but need to be tied to "climb/acceleration allocation" to avoid reward-driven unrealistic maneuvers.
-2) **Stick branch dynamics are highly simplified**: Currently no explicit lift/angle-of-attack model; velocity vector roughly follows aircraft heading, leading to the simplification that "pitch = directly changes flight path".
-3) **Inconsistency between logistics/fuel and thrust/throttle**: Current fuel consumption approximates "throttle" using `ActionCommand.accel_cmd`, which is inconsistent with the autopilot's `target_speed` logic.
+The older description of a stick model without explicit aerodynamic state
+and fuel use derived directly from an action value is not current:
 
-These gaps determine that "rewards/penalties" can easily be exploited; therefore it is more recommended to embed physical constraints (energy conservation, envelope, ground contact rules) into the control model, so that learning can only explore within reasonable trajectory space.
+- The [air systems owner](../../../src/systems/domains/air/README.md) includes
+  aerodynamic state, force/moment and propulsion updates.
+- The [logistics owner](../../../src/systems/systems/logistics_system.h)
+  derives fuel use from propulsion readouts and updates mass.
+- The [aerodynamic calculation](../../../src/tests/test_aero_physics_common.cpp)
+  and [propulsion/logistics](../../../src/tests/test_propulsion_logistics.cpp)
+  tests identify bounded evidence paths.
+
+Model coverage, parameter provenance, calibrated fidelity and training
+generalization remain distinct questions. The existing goal of verifying physical
+consistency and model constraints for learning remains; neither these sources nor selected
+tests alone establish full real-world fidelity. The
+[domain maturity and roadmap](../../domains/status_and_roadmap.md) owns future
+domain directions. This revision corrects stale current-behavior claims; it
+does not declare completion of earlier fidelity goals.

@@ -1,6 +1,9 @@
 # 物理引擎基础清单（已实现）
 
-> 目标：把仓库里**已经存在且在仿真循环中真实生效**的“物理/飞行动力学”基础按模块梳理出来，并给出对应代码入口，便于后续与 RL 训练对接、逐步替换掉奖励黑客式学习。
+> 目标：按责任模块梳理物理/飞行动力学已有实现和代码入口。下文有关控制、
+> 燃油消耗及接口的源码修订于 2026-12-24 基于
+> [main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
+> 复核。本页描述实现，不代表有新的运行时或保真度资格验证结果。
 
 ---
 
@@ -111,26 +114,26 @@
 
 ### 4.1 ControlSystem：把命令喂给 ControlModel
 
-- 优先级：`MovementCommand(use_stick_control=true)`（直接杆舵）优先于 `LaggedCommand`（自动驾驶目标）。
+- 维护中的 ControlSystem 将已接纳的实体交给可替换控制模型；
+  模型消费当前 PilotAction/MissionCommand 控制状态。
+  仅有旧命令值并不代表当前有效责任方契约。
 
 入口：
 - `src/systems/domains/air/control_system.h`
 
-### 4.2 DefaultControlModel：两条动力学路径
+### 4.2 DefaultControlModel：控制路径及责任系统
 
-> 这是当前“物理是否真的生效”的核心：同样是飞机，走哪条控制路径，决定是否会出现不符合现实的轨迹（例如几乎原地竖直爬升）。
+默认控制模型有手动/杆舵及自动驾驶目标两条路径。原生气动状态、
+气动力与力矩、推进和共享积分系统承担物理状态演进；
+不应把整个运行时描述成早期直接写速度的控制模型。
+实现路径存在不代表模型普遍经过校准。
 
-1) **Stick 控制路径（更接近“动力学”）**  
-   - 读取 `Mass/Propulsion/LandingGear`，计算推力、阻力、简单重力项，更新速度矢量  
-   - 地面与空中分支均有（起飞环境 `F16TakeoffEnv` 使用这一条）
+责任方：
 
-2) **Autopilot 目标路径（RTS/点质量/运动学为主）**  
-   - 目标来自 `ActionMapping -> MovementCommand -> CommandLag`  
-   - 历史上存在“把速度几乎全部分配给 vz、vx≈0”的漏洞（已通过爬升角/垂速命令生成修复）
-   - 当前含有阻力与简化能量项，但仍需要进一步把“能量守恒/推重比/阻力”真正用于限制爬升与加速（这也是后续与训练对接的重点）
-
-入口：
 - `src/models/domains/air/default_control_model.cpp`
+- `src/systems/domains/air/README.md`
+- `src/systems/physics/rotational_system.h`
+- `src/systems/physics/leapfrog_system.h`
 
 ---
 
@@ -154,16 +157,17 @@
 
 ---
 
-## 6) Python / RL 对接入口（当前训练实际用到的 API）
+## 6) Python / RL 对接入口
 
-### 6.1 ef_py 接口（Gym 环境调用）
+### 6.1 源码绑定与维护的消费端路径
 
-- `set_action(entity_id, turn, accel, climb, fire, ...)`：走 autopilot 目标链路
-- `set_stick_command(entity_id, roll, pitch, throttle, gear_down)`：走 stick 路径
-- `set_command(entity_id, heading, speed, alt)`：直接设置 MovementCommand 目标
-
-入口：
-- `src/interfaces/python/python_module.cpp`
+`src/interfaces/python/bindings_core_kernel_maintained.cpp` 中原始
+`SimulationKernel` 源码绑定暴露 `set_action`、`set_stick_command`
+及 `set_command`。这些方法不是生产 wheel API。维护中的非 RL
+和 RL 消费端通过其场景/batch adapter 使用类型化
+[RuntimeFacade](../../../src/runtime/facade/README.md)。
+[Python 绑定边界](../../../src/interfaces/python/README.zh.md)
+定义源码、生产和诊断构建模式。
 
 ### 6.2 训练环境（当前用法）
 
@@ -191,10 +195,20 @@
 
 ---
 
-## 7) 当前缺口（对训练最关键）
+## 7) 模型局限及证据
 
-1) **Autopilot 分支仍然偏“运动学写速度”**：阻力/能量项存在，但需要与“爬升/加速分配”绑定，避免奖励诱导的非现实机动。
-2) **Stick 分支动力学非常简化**：目前没有显式升力/迎角模型，速度矢量基本跟随机头方向，会导致“俯仰=直接改变飞行轨迹”的简化现象。
-3) **后勤/燃油与推力/节流的一致性**：当前燃油消耗用 `ActionCommand.accel_cmd` 近似“油门”，与 autopilot 的 `target_speed` 逻辑存在不一致。
+早期“杆舵模型没有显式气动状态、燃油消耗直接取自动驾驶动作值”的描述
+已不符合当前实现：
 
-这些缺口决定了“奖励/惩罚”很容易被钻空子；因此更推荐把物理约束（能量守恒、包线、地面接触规则）落到控制模型里，让学习只能在合理轨迹空间里探索。
+- [Air 系统责任方](../../../src/systems/domains/air/README.md)包含气动状态、
+  力和力矩及推进更新。
+- [后勤责任方](../../../src/systems/systems/logistics_system.h)从推进读数计算燃油
+  消耗并更新质量。
+- [气动计算](../../../src/tests/test_aero_physics_common.cpp)及
+  [推进/后勤](../../../src/tests/test_propulsion_logistics.cpp)测试提供有界证据入口。
+
+模型覆盖范围、参数来源、校准后的保真度和训练泛化能力是相互独立的问题；
+原有在学习中验证物理一致性及模型约束的目标仍保留。
+这些源码和特定测试本身无法证明完整现实保真度。
+[领域成熟度与路线图](../../domains/status_and_roadmap.md)维护未来领域方向。
+本次修订纠正过时的当前行为声明，不代表此前保真度目标已经完成。
