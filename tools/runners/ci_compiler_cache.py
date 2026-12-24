@@ -22,6 +22,7 @@ from tempfile import TemporaryDirectory
 
 COUNTERS = ("cache_miss", "preprocessed_cache_hit", "direct_cache_hit")
 PROFILES = ("checkout", "wheel", "coverage", "cuda-host")
+COVERAGE_COMPILE_FLAGS = "--coverage -O0 -g -fprofile-update=atomic"
 STRICT_CONFIG = {
     "compiler_check": "content",
     "direct_mode": "false",
@@ -229,8 +230,8 @@ def probe(profile: str = "checkout", cc: str = "cc", cxx: str = "c++") -> dict:
         def configure(offset: int = 0) -> None:
             flags = ["-DCMAKE_BUILD_TYPE=Release"]
             if coverage:
-                flags = ["-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_C_FLAGS=--coverage -O0 -g",
-                         "-DCMAKE_CXX_FLAGS=--coverage -O0 -g", "-DCMAKE_EXE_LINKER_FLAGS=--coverage"]
+                flags = ["-DCMAKE_BUILD_TYPE=Debug", f"-DCMAKE_C_FLAGS={COVERAGE_COMPILE_FLAGS}",
+                         f"-DCMAKE_CXX_FLAGS={COVERAGE_COMPILE_FLAGS}", "-DCMAKE_EXE_LINKER_FLAGS=--coverage"]
             subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
                             f"-DPROBE_OFFSET={offset}", f"-DCMAKE_C_COMPILER={compiler_path(cc)}",
                             f"-DCMAKE_CXX_COMPILER={compiler_path(cxx)}",
@@ -324,7 +325,7 @@ def verify_build(build: Path, source: Path, profile: str, cc: str, cxx: str) -> 
                                 EF_BUILD_DIAGNOSTICS_BINDINGS="OFF")
     if profile == "coverage":
         expected_options.update(
-            CMAKE_C_FLAGS="--coverage -O0 -g", CMAKE_CXX_FLAGS="--coverage -O0 -g",
+            CMAKE_C_FLAGS=COVERAGE_COMPILE_FLAGS, CMAKE_CXX_FLAGS=COVERAGE_COMPILE_FLAGS,
             CMAKE_EXE_LINKER_FLAGS="--coverage", CMAKE_SHARED_LINKER_FLAGS="--coverage",
         )
         if not any(build.rglob("*.gcno")):

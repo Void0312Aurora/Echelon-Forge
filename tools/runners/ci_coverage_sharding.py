@@ -17,6 +17,7 @@ from time import monotonic
 import xml.etree.ElementTree as ET
 
 from tools.runners import measure_test_coverage as coverage
+from tools.runners.ci_compiler_cache import COVERAGE_COMPILE_FLAGS, cmake_values
 
 SELECTOR = r"^(ef_test_all|kernel_core|kernel_json)$"
 EXPECTED_TESTS = {"ef_test_all", "kernel_core", "kernel_json"}
@@ -445,13 +446,13 @@ def tool_evidence(build: Path) -> dict:
         return subprocess.run(command, cwd=Path(__file__).resolve().parents[2],
                               check=True, capture_output=True, text=True).stdout.strip()
 
-    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
-    compilers = {
-        line.split(":", 1)[0]: line.split("=", 1)[1]
-        for line in cache
-        if line.startswith(("CMAKE_C_COMPILER:", "CMAKE_CXX_COMPILER:"))
-    }
-    require("CMAKE_CXX_COMPILER" in compilers, "missing configured C++ compiler")
+    cache = cmake_values(build)
+    compilers = {key: cache[key] for key in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")
+                 if key in cache}
+    require(set(compilers) == {"CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER"}, "missing configured compiler")
+    compile_flags = {key: cache.get(key) for key in ("CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS")}
+    require(all(value == COVERAGE_COMPILE_FLAGS for value in compile_flags.values()),
+            f"expected exact atomic GCC Coverage compiler flags: {compile_flags}")
     reporting_tool = coverage._python_module_tool("gcovr")
     require(reporting_tool is not None, "gcovr required for retained native reporting")
     gcov_tool_version = call(["gcov-tool", "--version"]).splitlines()[0]
@@ -467,6 +468,7 @@ def tool_evidence(build: Path) -> dict:
         "checkout_tree": call(["git", "rev-parse", "HEAD^{tree}"]),
         "checkout_tracked_status": call(["git", "status", "--porcelain", "--untracked-files=no"]),
         "compilers": compilers,
+        "compile_flags": compile_flags,
         "compiler_versions": versions,
         "gcov": gcov_version, "gcov_tool": gcov_tool_version,
         "gcovr": call([*reporting_tool, "--version"]),

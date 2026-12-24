@@ -823,13 +823,19 @@ invocation. Coverage sampling deliberately overlaps smoke but runs in its own
 instrumented job, not as a second execution in the release lane.
 
 Build the native targets in a fresh GCC coverage directory first, using the
-same interpreter that owns the reporting/test dependencies:
+same interpreter that owns the reporting/test dependencies. Require atomic
+GCC profile updates for both C and C++ in every Coverage mode, including the
+optional compiler-cache probe and build verification. Native simulation and
+Python-driven native workers may update the same instrumented counters
+concurrently; explicit atomic updates avoid relying on implicit thread
+compiler flags. This is instrumentation correctness, not a coverage exclusion,
+and does not change the report scope, test selection or thresholds:
 
 ```bash
 cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
   -DPython_EXECUTABLE="$(pwd)/.venv/bin/python" \
-  -DCMAKE_C_FLAGS="--coverage -O0 -g" -DCMAKE_CXX_FLAGS="--coverage -O0 -g" \
+  -DCMAKE_C_FLAGS="--coverage -O0 -g -fprofile-update=atomic" -DCMAKE_CXX_FLAGS="--coverage -O0 -g -fprofile-update=atomic" \
   -DCMAKE_EXE_LINKER_FLAGS="--coverage" -DCMAKE_SHARED_LINKER_FLAGS="--coverage"
 cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test --parallel 2
 ctest --test-dir build-coverage -L nightly \

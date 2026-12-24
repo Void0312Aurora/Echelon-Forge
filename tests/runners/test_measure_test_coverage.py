@@ -444,6 +444,19 @@ def test_coverage_sharding_parity_requires_exact_covered_and_uncovered_identitie
   assert not json.loads((tmp_path / "coverage-parity.json").read_text())["match"]
 
 
+@pytest.mark.parametrize("language", ["C", "CXX"])
+def test_coverage_sharding_requires_atomic_profile_flags(tmp_path, language):
+  flags = {"C": sharding.COVERAGE_COMPILE_FLAGS, "CXX": sharding.COVERAGE_COMPILE_FLAGS}
+  flags[language] = "--coverage -O0 -g"
+  (tmp_path / "CMakeCache.txt").write_text(
+    "CMAKE_C_COMPILER:FILEPATH=/usr/bin/gcc\nCMAKE_CXX_COMPILER:FILEPATH=/usr/bin/g++\n"
+    + "".join(f"CMAKE_{lang}_FLAGS:STRING={value}\n" for lang, value in flags.items()),
+    encoding="utf-8",
+  )
+  with pytest.raises(RuntimeError, match="exact atomic GCC Coverage"):
+    sharding.tool_evidence(tmp_path)
+
+
 def test_coverage_sharding_retains_failed_compare_but_never_qualifies(tmp_path):
   report = {
     "gcovr/format_version": "0.15",

@@ -116,12 +116,14 @@ jobs:
           if [[ -n "$CACHE_LAUNCHER" ]]; then
             launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$CACHE_LAUNCHER" "-DCMAKE_CXX_COMPILER_LAUNCHER=$CACHE_LAUNCHER")
           fi
+          # Concurrent native/Python runtime workers share instrumented
+          # counters within a process; do not rely on inferred -pthread flags.
           cmake -S . -B build-coverage -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
             -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python" \
-            -DCMAKE_C_FLAGS="--coverage -O0 -g" \
-            -DCMAKE_CXX_FLAGS="--coverage -O0 -g" \
+            -DCMAKE_C_FLAGS="--coverage -O0 -g -fprofile-update=atomic" \
+            -DCMAKE_CXX_FLAGS="--coverage -O0 -g -fprofile-update=atomic" \
             -DCMAKE_EXE_LINKER_FLAGS="--coverage" \
             -DCMAKE_SHARED_LINKER_FLAGS="--coverage" "${launcher[@]}"
 

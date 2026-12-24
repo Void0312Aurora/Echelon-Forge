@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from tools.runners.ci_compiler_cache import (
-    STRICT_CONFIG, actual_counts, build_contract_fingerprint, cache_stats, require_counts,
-    source_cache_counts, strict_configuration, verify_configuration, write_configuration, write_fixture,
+    COVERAGE_COMPILE_FLAGS, STRICT_CONFIG, actual_counts, build_contract_fingerprint, cache_stats, require_counts,
+    source_cache_counts, strict_configuration, verify_build, verify_configuration, write_configuration, write_fixture,
 )
 
 
@@ -102,6 +102,37 @@ class CompilerCacheProbeTest(unittest.TestCase):
             log.write_text(f"# {build}/CMakeCXXCompilerABI.cpp\ncache_miss\n")
             with self.assertRaisesRegex(ValueError, "no cacheable compiler"):
                 actual_counts(source_cache_counts(log, source, build))
+
+    def test_coverage_cache_verifies_exact_atomic_flags_for_both_languages(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name in ("cc", "c++", "ccache"):
+                (root / name).touch()
+            (root / "fixture.gcno").touch()
+            values = {
+                "CMAKE_HOME_DIRECTORY": str(root),
+                "CMAKE_C_COMPILER": str(root / "cc"),
+                "CMAKE_CXX_COMPILER": str(root / "c++"),
+                "CMAKE_C_COMPILER_LAUNCHER": str(root / "ccache"),
+                "CMAKE_CXX_COMPILER_LAUNCHER": str(root / "ccache"),
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_FLAGS": COVERAGE_COMPILE_FLAGS,
+                "CMAKE_CXX_FLAGS": COVERAGE_COMPILE_FLAGS,
+                "CMAKE_EXE_LINKER_FLAGS": "--coverage",
+                "CMAKE_SHARED_LINKER_FLAGS": "--coverage",
+            }
+            with patch("tools.runners.ci_compiler_cache.verify_configuration"), \
+                    patch("tools.runners.ci_compiler_cache.compiler_path",
+                          side_effect=lambda name: str(root / name)), \
+                    patch("tools.runners.ci_compiler_cache.output",
+                          return_value="cache_miss\t2\npreprocessed_cache_hit\t0\ndirect_cache_hit\t0\n"), \
+                    patch("tools.runners.ci_compiler_cache.cmake_values", return_value=values):
+                self.assertEqual(verify_build(root, root, "coverage", "cc", "c++")["cache_miss"], 2)
+                for key in ("CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS"):
+                    values[key] = "--coverage -O0 -g"
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                        verify_build(root, root, "coverage", "cc", "c++")
+                    values[key] = COVERAGE_COMPILE_FLAGS
 
     @unittest.skipUnless(shutil.which("cc") and shutil.which("c++"), "C/C++ compiler unavailable")
     def test_fixture_observes_header_from_both_languages(self):

@@ -736,12 +736,16 @@ TEST_SUITE("reference_physics_admission") {
         const auto other_id = independent.spawn_typed_platform_unit(typed);
         REQUIRE(initial_id != 0);
         REQUIRE(other_id != 0);
+        // Both owners admit the same local reference; neither may claim a
+        // readout from the other, regardless of weak-owner ordering.
+        REQUIRE(initial_id == other_id);
         const auto initial = first.read_room_temperature({0, initial_id}, "kelvin");
-        CHECK(
-            initial.source_temperature_kelvin() ==
-            independent.read_room_temperature({0, other_id}, "kelvin").source_temperature_kelvin());
+        const auto other = independent.read_room_temperature({0, other_id}, "kelvin");
+        CHECK(initial.source_temperature_kelvin() == other.source_temperature_kelvin());
         CHECK_FALSE(independent.room_temperature_readout_is_current(initial));
+        CHECK_FALSE(first.room_temperature_readout_is_current(other));
         CHECK(first.room_temperature_readout_is_current(initial));
+        CHECK(independent.room_temperature_readout_is_current(other));
 
         first.reset_world(0, 42);
         const auto replacement = first.spawn_typed_platform_unit(typed);
