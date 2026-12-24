@@ -145,6 +145,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/experiment/test_consumer_evidence.py",
         "tests/architecture/runtime_contracts/test_consumer_read_journal_contract.py",
         "tests/runtime/bindings/test_consumer_read_journal.py",
+        "tests/runtime/bindings/test_consumer_sdk_read_recovery.py",
         "tests/architecture/runtime_contracts/test_consumer_prebound_authoring.py",
         "tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py",
         "tests/experiment/test_consumer_history.py",

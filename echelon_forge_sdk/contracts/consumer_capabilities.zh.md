@@ -144,6 +144,7 @@ version、原生 ABI、传输编码、产物兼容性与语义资格分开。未
 
 ## 新增实际 Owner 实证（WP2、WP3、WP4、WP7、WP8）
 
+- [仅 SDK 的读取尝试元数据恢复](consumer_read_journal_recovery.zh.md)：实际选定 Host 元数据历史，不含结果值或 Native 附接。
 - [持久化选定准入和恢复](consumer_durable_steps.zh.md)：实际效果前准入、已提交的执行意图、释放 Native 槽之前提交真实终态，以及中断后明确不确定性的独立离线恢复。
 - [选定时间事实与固定步控制](consumer_time.zh.md)：实际配置步长、选定 World elapsed clock 及发布事实；不同组装的控制共享真实 Native 预留槽；不声称通用时钟或调度。
 - [选定 Agency 成员准入](consumer_agency.zh.md)：实际当前成员、角色、Policy 资源 pin 和已声明接口，并非可执行 Policy 或通用参与授权。

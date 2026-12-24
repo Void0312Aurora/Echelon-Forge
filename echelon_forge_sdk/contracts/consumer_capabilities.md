@@ -196,6 +196,7 @@ prerequisite of the full family ledger is removed.
 
 ## Additional owner-backed evidence (WP2, WP3, WP4, WP7, WP8)
 
+- [SDK-only read-attempt metadata recovery](consumer_read_journal_recovery.md): actual selected Host metadata history, no result values or Native attachment.
 - [Selected durable admission and recovery](consumer_durable_steps.md): actual pre-effect admission, committed execution intent, actual terminal persisted before releasing the Native slot, and independent offline recovery with explicit uncertainty after loss.
 - [Selected time facts and fixed-step control](consumer_time.md): actual configured cadence, selected World elapsed clock and publication facts; exact Native reservation competes with independently assembled control; no generalized clock or scheduling claim.
 - [Selected Agency member admission](consumer_agency.md): actual current member, role, Policy resource pins and declared interface; no executable Policy or general participation grant.

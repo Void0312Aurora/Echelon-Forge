@@ -482,6 +482,15 @@ _SCOPED_TLS_PRINCIPAL_CANDIDATE = ConsumerCapabilityEvidence(
                "principal policy, dynamic registry, request deadline, arbitrary RPC or cross-release wire qualification."),
 )
 
+_SDK_READ_METADATA_RECOVERY = ConsumerCapabilityEvidence(
+  scope="Independent SDK-only recovery of exact actual Host-owned local read-attempt journal v1 metadata.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/runtime/bindings/test_consumer_sdk_read_recovery.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted selected local file metadata only, no Owner attachment, replayed values, durable execution outcome "
+               "or resumed invocation; interrupted invocation is indeterminate."),
+)
+
 _DURABLE_ROOM_STEP = ConsumerCapabilityEvidence(
   scope="Actual selected Native room step durable admission, pre-effect intent and actual terminal before release.",
   mode=ConsumerDeploymentMode.EMBEDDED,
@@ -584,7 +593,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _DURABLE_ROOM_STEP_RECOVERY),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _DURABLE_ROOM_STEP_RECOVERY, _SDK_READ_METADATA_RECOVERY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
