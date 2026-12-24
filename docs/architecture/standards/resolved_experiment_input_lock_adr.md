@@ -47,10 +47,14 @@ experiment layer never recomputes or replaces those native hashes.
 Canonical identity uses logical IDs, versions, normalized JSON and dependency
 closure; key order and import traversal do not change semantics. ScenarioCompiler
 captures each source/import occurrence's digest at the owner read boundary,
-preserving the historical dependency profile: `.json` dependencies use canonical
-semantic digests, while JSON documents with other suffixes use raw-byte digests.
-The root `ScenarioRef` supports only `.json`, so the root projection and its
-dependency entry share one semantic digest. The lock projection uses these facts
+preserving the historical dependency profile: canonical `.json` targets use
+semantic digests, while JSON targets with other suffixes use raw-byte digests.
+The occurrence spelling/role and read-time canonical identity remain distinct.
+Aliases with identical canonical facts coalesce in the lock; conflicting digests
+or profiles for one canonical dependency reject instead of overwriting a row.
+The root `ScenarioRef` is semantic JSON even when its `.json` spelling aliases a
+non-`.json` target: its semantic fact and the target-profile dependency fact are
+captured from the same bytes. The lock projection uses these facts
 instead of reopening mutable paths. A `compile_data` source label is diagnostic provenance only and
 does not mint a file fact; strict projection rejects an inline or label-only root.
 Missing or stale resources, incomplete compiler facts, unsupported
@@ -89,6 +93,16 @@ RunReceipt ABI remain unchanged by default. No second ledger, replay engine,
 composition authority or telemetry bus is introduced.
 
 ## Option comparison and implementation checkpoint
+
+The opted-in execution training factory retains the exact admitted
+`CompiledScenario` and passes it into the actual `WorldBatchVecEnv` owner. That
+owner rejects a stale or mismatched product before native construction and uses
+the admitted product for setup/reset; it never recompiles that admitted path.
+A normal changed-mtime edit between admission and construction therefore rejects
+instead of running new input B under input A's lock. The existing same-mtime
+cache policy is unchanged. This is not a filesystem lease, receipt binding or
+proof of complete training/World continuation; other runtime entry points do not
+acquire this opt-in admission merely by accepting a scenario path.
 
 | Option | Disposition in this proposed ADR |
 | --- | --- |
