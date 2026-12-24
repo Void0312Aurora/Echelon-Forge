@@ -17,8 +17,16 @@ import ef_py
 
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_agency import (
+    ActionContractDescription,
+    AgencyMemberAdmissionEvidence,
+    AgencyMemberSource,
+    ObservationContractDescription,
+    ObservationFieldDescription,
+)
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_checkpoint import NeutralRecordCheckpointMetadata
+from echelon_forge_sdk.contracts.consumer_host import LocalOwnerServiceSelection
 from echelon_forge_sdk.contracts.consumer_record_journal import (
     MAX_RECORD_REVISION,
     NEUTRAL_RECORD_JOURNAL_CAPACITY,
@@ -45,6 +53,7 @@ from python.tasking_contracts.common.decision_runtime import (
 )
 from python.tasking_contracts.policy import (
     AgentBinding,
+    FieldSpec,
     PolicyDescriptor,
     PolicyRuntimeBinding,
     validate_policy_admission,
@@ -299,6 +308,89 @@ def _resolve_endpoint(
     return agent, binding, record
 
 
+def _describe_observation_field(field: FieldSpec) -> ObservationFieldDescription:
+    return ObservationFieldDescription(
+        field.name, field.schema, field.shape, field.unit, field.source_layer, field.frame,
+    )
+
+
+class SelectedNeutralRecordMember:
+    """Trusted initial exact endpoint selection for progressing member views.
+
+    Reuse the actual roster/resource and record-generation boundary across
+    journal and scoped Agency evidence. Legitimate record writes retain the
+    generation; replacement, retirement or reset never refresh the selection.
+    No initial record value or Native expectation is retained by this view.
+    """
+
+    def __init__(self, endpoint: NeutralRecordEndpoint) -> None:
+        _, _, owner = _resolve_endpoint(endpoint)
+        current = owner._current
+        if current is None:
+            raise NeutralRecordTransferError("neutral_record.not_live")
+        self._roster = endpoint.roster
+        self._member = endpoint.member
+        self._owner = owner
+        self._generation = current.generation
+        self._descriptor_pin = endpoint.descriptor_pin
+        self._artifact_pin = endpoint.artifact_pin
+
+    @property
+    def generation(self) -> UUID:
+        return self._generation
+
+    def _current(
+        self, generation_error: str,
+    ) -> tuple[DecisionRuntimeAgent, PolicyRuntimeBinding, _RecordPublicationState]:
+        agent, binding, owner = _resolve_record_member(
+            self._roster, self._member, self._descriptor_pin, self._artifact_pin,
+        )
+        state = owner._current
+        if owner is not self._owner or state is None or state.generation != self._generation:
+            raise NeutralRecordTransferError(generation_error)
+        return agent, binding, state
+
+    def describe_admission(self, scope: LocalOwnerServiceSelection) -> AgencyMemberAdmissionEvidence:
+        """Project actual existing member admission, never issue a new admission."""
+        agent, binding, _ = self._current("neutral_record.member_generation_not_current")
+        # Roster.agent's live-member gate has validated the actual assignment
+        # and Policy admission through the existing binding owner. The
+        # independently selected consumed resource pins were also checked.
+        policy, admission = binding.policy, binding.admission
+        checkpoint = admission.checkpoint
+        if checkpoint is None:
+            raise NeutralRecordTransferError("neutral_record.member_resource_unavailable")
+        observation, action = policy.observation, policy.action
+        source = AgencyMemberSource(
+            scope, self._generation, self._member.agent_id, self._member.reset_index,
+            self._descriptor_pin, self._artifact_pin,
+        )
+        return AgencyMemberAdmissionEvidence(
+            source=source,
+            policy_id=policy.policy_id,
+            policy_version=policy.version,
+            role_id=agent.spec.role_id,
+            domain=agent.spec.domain,
+            admission_schema_version=admission.schema_version,
+            checkpoint_ref=checkpoint.checkpoint_ref,
+            checkpoint_owner_ref=checkpoint.owner_ref,
+            stateful=policy.stateful,
+            scheduler_status=agent.status,
+            scheduler_decision_period_s=agent.spec.decision_period_s,
+            observation=ObservationContractDescription(
+                observation.view_ref, observation.major, observation.minor,
+                tuple(_describe_observation_field(field) for field in observation.required),
+                tuple(_describe_observation_field(field) for field in observation.optional),
+                observation.requires_owner_input,
+                admission.observation_view_ref, admission.observation_view_schema_version,
+            ),
+            action=ActionContractDescription(
+                action.interface_ref, action.major, action.minor, action.dimension,
+                action.authority_scope, action.timing,
+            ),
+        )
+
+
 class SelectedNeutralRecordJournal:
     """Owner-side selection of one actual record reset generation.
 
@@ -308,27 +400,14 @@ class SelectedNeutralRecordJournal:
     """
 
     def __init__(self, endpoint: NeutralRecordEndpoint) -> None:
-        _, _, owner = _resolve_endpoint(endpoint)
-        current = owner._current
-        if current is None:
-            raise NeutralRecordTransferError("neutral_record.not_live")
-        # Hold the route, not the initial record value or Native expectation.
-        self._roster = endpoint.roster
-        self._member = endpoint.member
-        self._owner = owner
+        self._selected = SelectedNeutralRecordMember(endpoint)
         self._source = RecordJournalSource(
-            NEUTRAL_RECORD_JOURNAL_SERVICE, current.generation, endpoint.member.agent_id,
+            NEUTRAL_RECORD_JOURNAL_SERVICE, self._selected.generation, endpoint.member.agent_id,
             endpoint.member.reset_index, endpoint.descriptor_pin, endpoint.artifact_pin,
         )
 
     def _current(self) -> _RecordPublicationState:
-        _, _, owner = _resolve_record_member(
-            self._roster, self._member, self._source.descriptor_pin, self._source.artifact_pin,
-        )
-        state = owner._current
-        if owner is not self._owner or state is None or state.generation != self._source.generation:
-            raise NeutralRecordTransferError("neutral_record.journal_generation_not_current")
-        return state
+        return self._selected._current("neutral_record.journal_generation_not_current")[2]
 
     def snapshot(self) -> NeutralRecordJournalSnapshot:
         state = self._current()
@@ -736,6 +815,7 @@ __all__ = [
     "NeutralTextRecordOwner",
     "NeutralTextRecordValue",
     "SelectedNeutralRecordJournal",
+    "SelectedNeutralRecordMember",
     "capture_world_record_checkpoint",
     "describe_world_record_checkpoint",
     "describe_world_record_checkpoint_text_state",

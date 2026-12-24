@@ -154,7 +154,7 @@ def _selection(native, index=0):
 
 def _endpoint(
     *, owner_ref="ordinary-record-owner", loader=NeutralTextRecordOwner,
-    stateful=True, role_id="record-owner",
+    stateful=True, role_id="record-owner", observation=None, field_catalogue=None,
 ):
     payload = NEUTRAL_TEXT_RECORD_ARTIFACT
     artifact_pin = _pin(payload)
@@ -178,7 +178,7 @@ def _endpoint(
         expected_metadata=checkpoint,
     )
     policy = PolicyDescriptor(
-        "neutral-record", "1", ObservationContract("record-view", 1, 0),
+        "neutral-record", "1", observation if observation is not None else ObservationContract("record-view", 1, 0),
         ActionContract("record-unused-output", 1, 0, 1, "record-local"),
         stateful=stateful, checkpoint=checkpoint,
     )
@@ -187,7 +187,8 @@ def _endpoint(
         frozenset({"record-unused-output"}), frozenset({"record-local"}),
     )
     admission = admit_policy(
-        policy, owner_binding, field_catalogue={}, observation_version=(1, 0),
+        policy, owner_binding, field_catalogue={} if field_catalogue is None else field_catalogue,
+        observation_version=(1, 0),
         action_versions={"record-unused-output": (1, 0)},
         action_dimensions={"record-unused-output": 1}, checkpoint=checkpoint,
     )
