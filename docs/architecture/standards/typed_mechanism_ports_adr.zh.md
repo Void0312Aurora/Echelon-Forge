@@ -42,6 +42,14 @@ schema 必须在发布前拒绝。vocabulary 是不可变且带版本的资格�
 标记；采样/新鲜度属于端口契约；状态写入只在 owner 的 publication/commit barrier 后可见；延迟
 反馈必须声明正的边延迟和源节点状态 owner。这些检查不证明数值标定或 timestep 不变性。
 
+Numerical cadence 与 retained state 独立：`per_second` sampler 或 algebraic transform
+可声明 `stateful=False`，cadence 不再强制虚构 persistent-state 声明。Delayed feedback
+仍要求 stateful source 及足够的显式 source-owned delay window；未引入自动积分或新 scheduler。
+已有序列化 graph 不重新编码，native reference v1 graph 保持历史 `stateful=True` workspace
+标注和精确 pin，以其 `clock_policy.state_scope` / `persistent_state_shards` 区分 scratch 与
+publisher 的 future-affecting state。新 authored stateless variant 的身份不同，不继承旧 v1
+pin 的 native admission。一般 lifecycle/State-owner mapping 仍是独立任务。
+
 ## 方案比较与实现检查点
 
 方案比较以英文规范页的 Option comparison 为准。

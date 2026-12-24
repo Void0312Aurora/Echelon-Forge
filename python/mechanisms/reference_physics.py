@@ -4,10 +4,11 @@ These descriptors and their generated identities do not grant native admission.
 The native owner must verify the closed package and lower its known stages into
 the existing execution path. There is no Python physics interpreter here.
 
-The existing compiler requires every ``per_second`` node to be ``stateful``.
-For sampling, algebra and the heater source this means entity-local step
-workspace, not a fabricated persistent state shard. Only ``publish`` owns the
-committed entity state. Explicit one-window edges read its previous snapshot;
+The frozen v1 identities mark every ``per_second`` node ``stateful``. That
+historical workspace annotation is preserved byte-for-byte, not inferred from
+cadence by the compiler. For sampling, algebra and the heater source it means
+entity-local step workspace, not a fabricated persistent state shard. Only
+``publish`` owns the committed entity state. Explicit one-window edges read its previous snapshot;
 ``thermal_integrate.initial_temperature_k`` initializes that snapshot, while
 the drag initial position/velocity belong to spawn placement.
 """

@@ -22,9 +22,8 @@ def _with_readout(*, clock="per_second"):
         "1",
         inputs=(published,),
         clock=clock,
-        # As required by the existing per_second declaration contract. No
-        # persistent shard or writer is declared by this read-only stub.
-        stateful=clock == "per_second",
+        # Numerical cadence does not introduce persistent state in this reader.
+        stateful=False,
     )
     result = compile_mechanism_graph(
         "qualification.room_readout",
@@ -42,6 +41,7 @@ def test_room_display_can_declare_an_explicit_published_temperature_read():
     assert "readout" not in dict(room.nodes)
     assert dict(result.nodes)["readout"].inputs == dict(room.nodes)["publish"].outputs
     assert dict(result.nodes)["readout"].outputs == ()
+    assert not dict(result.nodes)["readout"].stateful
 
 
 def test_room_mean_cannot_be_used_as_an_individual_temperature_representation():
