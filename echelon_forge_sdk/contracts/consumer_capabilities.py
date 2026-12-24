@@ -204,6 +204,79 @@ _SELECTED_LOCAL_RECORD_READ = ConsumerCapabilityEvidence(
 )
 
 
+_LOCAL_SELECTION_INVENTORY = ConsumerCapabilityEvidence(
+  scope="Exact prebound local Host selector inventory and connection-scoped discovery/refusal.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/runtime/bindings/test_consumer_read_operations.py",
+    "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized inventory only; no Host search, owner liveness, discovery across providers, "
+    "admission, authentication, dynamic registration or remote transport."
+  ),
+)
+_SELECTED_LOCAL_READ_ATTEMPTS = ConsumerCapabilityEvidence(
+  scope="Opt-in bounded local selected read attempts: prepare, execute, retained status, duplicate refusal "
+        "to re-execute and cancellation before invocation.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_consumer_read_operations_contract.py",
+    "tests/runtime/bindings/test_consumer_read_operations.py",
+  ),
+  limitations=(
+    "Caller-serialized session-local read bookkeeping; no authoritative Runtime operation admission/outcome, "
+    "durable status, async dispatch, global quota, mutation cancellation or lease."
+  ),
+)
+_SELECTED_INLINE_AUTHORING = ConsumerCapabilityEvidence(
+  scope="ef.scenario.inline_compiled_inspection 1: independently pinned inline source and actual "
+        "ScenarioCompiler detached inspection with semantic digest and diagnostics.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_consumer_authoring_resources.py",
+    "tests/runtime/bindings/test_selected_authoring_resource_services.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized selected inline compile; no imports/groups, dependency or asset closure, "
+    "World generation/materialization, write or execution authority."
+  ),
+)
+_SELECTED_PRESENTATION_RESOURCE = ConsumerCapabilityEvidence(
+  scope="ef.presentation-resource.v1.selected_read 1: exact descriptor and payload pins, actual "
+        "Content owner verification and detached bytes and declared metadata.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_consumer_authoring_resources.py",
+    "tests/runtime/bindings/test_selected_authoring_resource_services.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized static prebound presentation resource read; no registry, authorization/rights, "
+    "cache, streaming, resource publication or general acquisition."
+  ),
+)
+_SELECTED_INPUT_LOCK = ConsumerCapabilityEvidence(
+  scope="echelon_forge.experiment.input_lock_artifacts 1: actual InputLock pair owner validation, "
+        "independent projection/native raw pins and detached declared status.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/experiment/test_consumer_evidence.py", "python/experiment/input_lock_artifacts.py"),
+  limitations=(
+    "Trusted caller-serialized selected local artifact read, not execution, durable job/receipt issuance, "
+    "authorization, concurrent filesystem transaction or reproducibility guarantee."
+  ),
+)
+_SELECTED_RECORDED_TRACE = ConsumerCapabilityEvidence(
+  scope="echelon_forge.experiment.recorded_trace_manifest 1: exact owner-validated recorded manifest "
+        "and explicit branch reference endpoints and count from maintained reference evidence.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/experiment/test_consumer_evidence.py", "python/experiment/trace.py"),
+  limitations=(
+    "Trusted caller-serialized selected recorded manifest; original evidence label retained, no live state, "
+    "historical snapshot/stream, visibility admission, production execution, playback or restoration."
+  ),
+)
+
+
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
@@ -222,8 +295,9 @@ _CATALOG = (
     ),
     ("Public contract/profile review", "Admitted composition and actual owner capabilities",
      "Host discovery, authentication and transport qualification"),
-    "Only detached format preflight is established here; no endpoint or live capability advertisement.",
-    (_DETACHED_PREFLIGHT,),
+    "Detached preflight and exact prebound local selectors only; no general endpoint or live "
+    "capability advertisement.",
+    (_DETACHED_PREFLIGHT, _LOCAL_SELECTION_INVENTORY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.SESSION_LIFECYCLE,
@@ -241,8 +315,9 @@ _CATALOG = (
     ("Actual owner identity and currentness", "Separate consumer access and world lifecycles",
      "Owner-reviewed leases, arbitration, admission, operation outcome and concurrency"),
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
-    "general multi-scope attachment, retained/concurrent leases, cancellation and recovery remain held.",
-    (_SELECTED_LOCAL_HOST_SESSIONS,),
+    "bounded local read attempts do not establish general multi-scope attachment, retained/concurrent "
+    "leases, authoritative operation cancellation and recovery.",
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -259,6 +334,7 @@ _CATALOG = (
      "Actual producer-to-adopter and materialized-result qualification"),
     "Existing selected compile and setup paths do not qualify a general generation/materialization "
     "service or the required World/asset consuming-owner handoff.",
+    (_SELECTED_INLINE_AUTHORING,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS,
@@ -361,6 +437,7 @@ _CATALOG = (
      "Owner-approved acquisition, access/rights and distribution/availability decisions"),
     "Exact declaration/pin mechanisms and selected resources do not establish an asset registry, "
     "general resource acquisition, rights, distribution or cache lifetime contract.",
+    (_SELECTED_PRESENTATION_RESOURCE,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
@@ -408,9 +485,9 @@ _CATALOG = (
     ),
     ("Exact recorded-source and owner representation contracts", "Snapshot/event time and provenance",
      "Actual replay/branch execution and state closure where claimed"),
-    "Only the exact selected detached identity read is negotiable here; recorded-source discovery, "
+    "Exact detached identity and selected recorded trace manifest reads only; recorded-source discovery, "
     "history/seek/compare and executable replay/branch remain held.",
-    (_DETACHED_READ,),
+    (_DETACHED_READ, _SELECTED_RECORDED_TRACE),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.EXPERIMENT_RESEARCH,
@@ -427,6 +504,7 @@ _CATALOG = (
      "Applicable replay/branch state closure and repeatability qualification"),
     "Scoped Experiment sessions, locks and receipt validators do not establish a durable general "
     "consumer job service, cancellation/result recovery or reproducibility for every profile.",
+    (_SELECTED_INPUT_LOCK,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.BATCH_LEARNING,

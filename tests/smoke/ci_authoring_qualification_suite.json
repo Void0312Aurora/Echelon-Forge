@@ -99,6 +99,11 @@
     "tests/runtime/bindings/test_embedded_consumer_host.py",
     "tests/runtime/bindings/test_embedded_consumer_client.py",
     "tests/runtime/bindings/test_multi_service_consumer_host.py",
-    "tests/runtime/bindings/test_installed_consumer_owner_probe.py"
+    "tests/runtime/bindings/test_installed_consumer_owner_probe.py",
+    "tests/architecture/runtime_contracts/test_consumer_read_operations_contract.py",
+    "tests/runtime/bindings/test_consumer_read_operations.py",
+    "tests/architecture/runtime_contracts/test_consumer_authoring_resources.py",
+    "tests/runtime/bindings/test_selected_authoring_resource_services.py",
+    "tests/experiment/test_consumer_evidence.py"
   ]
 }

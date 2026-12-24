@@ -74,26 +74,32 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
     (entry.family, evidence) for entry in catalog for evidence in entry.qualified_slices
     if evidence.mode is ConsumerDeploymentMode.EMBEDDED
   ]
-  assert len(embedded) == 3
-  expected = {
-    ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS: (
-      "runtime.ordinary_room_temperature 1.0",
-      "tests/runtime/bindings/test_consumer_room_service.py",
-    ),
-    ConsumerCapabilityFamily.SESSION_LIFECYCLE: (
-      "exact selected read Host",
-      "tests/runtime/bindings/test_embedded_consumer_host.py",
-    ),
-    ConsumerCapabilityFamily.INFORMATION_VIEWS: (
-      "echelon_forge.neutral_text_record 1",
-      "tests/runtime/bindings/test_consumer_record_service.py",
-    ),
-  }
-  assert {family for family, _ in embedded} == set(expected)
-  for family, evidence in embedded:
-    scope, check = expected[family]
-    assert scope in evidence.scope and check in evidence.evidence_references
-    if family is ConsumerCapabilityFamily.SESSION_LIFECYCLE:
+  expected = (
+    (ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS, "runtime.ordinary_room_temperature 1.0",
+     "tests/runtime/bindings/test_consumer_room_service.py"),
+    (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "exact selected read Host",
+     "tests/runtime/bindings/test_embedded_consumer_host.py"),
+    (ConsumerCapabilityFamily.INFORMATION_VIEWS, "echelon_forge.neutral_text_record 1",
+     "tests/runtime/bindings/test_consumer_record_service.py"),
+    (ConsumerCapabilityFamily.PLATFORM_DISCOVERY, "Exact prebound local Host selector inventory",
+     "tests/runtime/bindings/test_consumer_read_operations.py"),
+    (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "Opt-in bounded local selected read attempts",
+     "tests/runtime/bindings/test_consumer_read_operations.py"),
+    (ConsumerCapabilityFamily.WORLD_AUTHORING, "ef.scenario.inline_compiled_inspection 1",
+     "tests/runtime/bindings/test_selected_authoring_resource_services.py"),
+    (ConsumerCapabilityFamily.RESOURCES_CONTENT, "ef.presentation-resource.v1.selected_read 1",
+     "tests/runtime/bindings/test_selected_authoring_resource_services.py"),
+    (ConsumerCapabilityFamily.EXPERIMENT_RESEARCH, "echelon_forge.experiment.input_lock_artifacts 1",
+     "tests/experiment/test_consumer_evidence.py"),
+    (ConsumerCapabilityFamily.REPLAY_OFFLINE, "echelon_forge.experiment.recorded_trace_manifest 1",
+     "tests/experiment/test_consumer_evidence.py"),
+  )
+  assert len(embedded) == len(expected)
+  for family, scope, check in expected:
+    matches = [evidence for actual, evidence in embedded if actual is family and scope in evidence.scope]
+    assert len(matches) == 1 and check in matches[0].evidence_references
+    if scope == "exact selected read Host":
+      evidence = matches[0]
       assert "two actual" in evidence.scope
       assert "one exact service per session" in evidence.limitations
       assert "tests/runtime/bindings/test_multi_service_consumer_host.py" in evidence.evidence_references
