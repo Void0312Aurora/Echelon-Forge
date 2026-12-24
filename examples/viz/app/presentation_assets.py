@@ -23,7 +23,9 @@ class LoadedAssetRegistry(dict):
     """Serializable display metadata with separately retained immutable bodies."""
 
     def __init__(self, metadata: dict, assets: dict[str, VerifiedPresentationResource]):
-        super().__init__(metadata, snapshot_id=raw_sha256(encode_codepoint_finite_json_bytes(metadata)))
+        # Display locators may be CWD-relative; they are not content identity.
+        selection = {key: value for key, value in metadata.items() if key != "path"}
+        super().__init__(metadata, snapshot_id=raw_sha256(encode_codepoint_finite_json_bytes(selection)))
         self._verified_assets = MappingProxyType(dict(assets))
 
     @property
