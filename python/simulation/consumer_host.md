@@ -269,9 +269,10 @@ library SQLite. This is **metadata-only** history for the above existing local
 read-attempt state machine, not a second authoritative Runtime operation ledger.
 It does not serialize, restore or replay any read values, provider, owner
 reference, Runtime request/result, or diagnostic. The SDK recovery interfaces
-remain stdlib-only and never import SQLite or EF; only the trusted Host-side
-implementation opens a database. No third-party dependency or consumer file
-resolver is introduced.
+remain stdlib-only and never import EF. The independently selected
+[SDK-only journal reader](../../echelon_forge_sdk/contracts/consumer_read_journal_recovery.md)
+can reopen this same v1 file without the Host writer. No third-party
+dependency or consumer file resolver is introduced.
 
 The assembly independently establishes a trusted local database path, a
 journal UUID unique to this intended history namespace, exact service selector,
@@ -351,8 +352,9 @@ are never evicted or reused. Further reservations at the journal or per-session
 count limit fail closed; full history may still be queried. Route, connection
 and Host close revoke live access, release in-memory readings and leave the
 assembly-owned journal intact. A separately supplied recovery interface may
-close independently; journal close revokes all its recovery interfaces and
+close independently; journal close revokes its delegated recovery interfaces and
 tracked access, releases the SQLite connection and keeps its persisted metadata.
+An independently opened SDK-only recovery reader owns a separate connection.
 Closing or reopening a journal does not resume anything, or close a World.
 
 The qualification covers clean close and reopen, process interruption before

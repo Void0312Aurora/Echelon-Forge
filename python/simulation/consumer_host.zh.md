@@ -179,8 +179,8 @@ Key 仅对**同一选定 session 中的无参数读取**去重，correlation 为
 
 可信组装方若需要进程重启后的元数据恢复，可以显式启用标准库 SQLite 的
 [`LocalReadAttemptJournal`](consumer_read_journal.py)。它记录上述既有本地读取尝试状态机的**元数据**，并非第二套权威 Runtime operation ledger。
-不持久化／恢复／重演领域读值、provider、owner 引用、Runtime request/result 或 diagnostic。SDK 便携恢复合同不导入 SQLite 或 EF，
-仅可信 Host-side 实现打开数据库；不引入第三方依赖或消费者文件定位服务。
+不持久化／恢复／重演领域读值、provider、owner 引用、Runtime request/result 或 diagnostic。SDK 便携恢复合同保持仅标准库且不导入 EF；[仅 SDK 的独立选定日志 reader](../../echelon_forge_sdk/contracts/consumer_read_journal_recovery.zh.md)可不构造 Host writer 而重开同一个 v1 文件。
+不引入第三方依赖或消费者文件定位服务。
 
 组装方独立选择可信本地文件路径、对此历史 namespace 唯一的 journal UUID、确切服务 selector 及跨全部使用该历史 session 的正整数尝试数上限。
 显式 `create` 新历史（排他创建，不覆盖）；恢复时使用之前独立保留的上述相同预期调用 `open`（只打开已存在的文件，不自动创建或回退）。
@@ -226,7 +226,7 @@ callback 后故障不得重试；未最终记录的旧 marker 恢复为 INDETERM
 
 容量是整个历史的固定尝试数，不是 byte/disk quota、全局 EF/session 限制；不会逐出、替换或重用 key，达到 journal 或 session 上限拒绝新预约，旧记录仍可查询。
 Route、connection 或 Host 关闭释放内存读值并撤销 live access，但不关闭组装方拥有的 journal。独立恢复接口可以独立关闭；journal 关闭撤销其恢复接口及追踪访问，
-释放 SQLite connection，保留持久元数据，不会恢复执行，也不会关闭 World。
+释放 SQLite connection，保留持久元数据，不会恢复执行，也不会关闭 World。独立选定的 SDK reader 使用自己的连接，不随 writer 关闭。
 
 验证覆盖正常关闭及新进程打开、实际读取 callback 前后进程中断、实际 SQLite 状态写入失败、错误 identity、畸形持久记录及容量拒绝。
 假设可信本地普通数据库存储，不支持意外文件替换、外部修改或并发调用；SQLite 持久性亦依赖文件系统／平台正确实现同步。
