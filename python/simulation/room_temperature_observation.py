@@ -114,6 +114,16 @@ class RoomTemperatureObservationOwner:
         except ValueError as error:
             raise RoomObservationRefusal("room_observation.selected_room_read_refused") from error
 
+    def require_current(self) -> None:
+        """Require the selected source lifetime, without creating a room sample.
+
+        A result-pinned owner also checks the exact result/room relation.
+        This check alone does not prove any detached publication is current.
+        Caller serialization with all Native access remains required.
+        """
+        self._require_selected_room()
+        self._require_selected_result()
+
     def read_selected(self) -> OwnerObservationProjection:
         """Actual selected World-truth read; trusted serialized local owner only.
 

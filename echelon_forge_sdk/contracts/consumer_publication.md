@@ -104,7 +104,10 @@ There is no general World snapshot, coherent multi-member observation, stream
 subscription, notification, event schema, retention, reconnect/resume, replay
 of missing records, transport wire/ABI, or control/operations authority here.
 Detached recorded history is a separate [artifact contract](consumer_history.md).
-These and all other original #636 owner gates remain held.
+A distinct [owner-retained sampled pull](consumer_sampled_publication.md)
+provides explicit bounded sampling at the trusted owner boundary, not a
+reliable Native stream or general snapshot barrier. Those unresolved
+owner gates and all other original #636 owner gates remain held.
 
 The concrete boundary and actual owner tests are
 [`test_consumer_latest_publication_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_latest_publication_contract.py)

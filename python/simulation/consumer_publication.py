@@ -83,6 +83,11 @@ class RoomTemperatureLatestPublicationAccess:
         return ROOM_TEMPERATURE_PUBLICATION_SERVICE.contract_version
 
     @property
+    def source(self) -> PublicationSource:
+        """Detached preselected source identity, not a live access proof."""
+        return self._source
+
+    @property
     def closed(self) -> bool:
         return self._reader is None
 

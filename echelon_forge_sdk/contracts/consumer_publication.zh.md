@@ -81,7 +81,9 @@ Host/boot、incarnation、World 和 entity 代次。Native 适配器复用
 
 本接口不承诺一般 World 快照、跨成员同步观测、订阅、通知、事件模式、保留记录、
 重连/恢复、缺失记录回放、传输 wire/ABI，或控制和操作权限。分离历史记录仍由
-[独立产物契约](consumer_history.md)维护。#636 的其他原始 Owner 门槛保持未完成。
+[独立产物契约](consumer_history.md)维护。独立的[所有者保留的采样拉取](consumer_sampled_publication.zh.md)在受信任
+所有者边界提供显式有界采样，不提供可靠 Native 流或通用快照屏障。这些以及 #636 的其他
+原始 Owner 门槛保持未完成。
 
 相关公有契约及真实 Owner 测试为
 [`test_consumer_latest_publication_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_latest_publication_contract.py)
