@@ -3,8 +3,6 @@
 import copy
 from dataclasses import replace
 import gc
-import hashlib
-import json
 from pathlib import Path
 import pickle
 
@@ -16,12 +14,9 @@ ensure_repo_imports()
 
 import ef_py  # noqa: E402
 
-from echelon_forge_sdk.composition.declarations import ContentPin  # noqa: E402
 from python.simulation.neutral_record_transfer import (  # noqa: E402
-    NEUTRAL_TEXT_RECORD_ARTIFACT,
     NativeRecordWorldSelection,
     NeutralRecordCheckpoint,
-    NeutralRecordEndpoint,
     NeutralRecordTransferError,
     NeutralTextRecordOwner,
     capture_world_record_checkpoint,
@@ -29,101 +24,16 @@ from python.simulation.neutral_record_transfer import (  # noqa: E402
     restore_world_record_checkpoint,
     transfer_world_record,
 )
-from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
-    DecisionRuntimeAgent,
-    DecisionRuntimeAgentSpec,
-    DecisionRuntimeRoster,
-)
-from python.tasking_contracts.policy import (  # noqa: E402
-    ActionContract,
-    AgentBinding,
-    ObservationContract,
-    PolicyCheckpoint,
-    PolicyDescriptor,
-    PolicyRuntimeBinding,
-    admit_policy,
-)
-from python.tasking_contracts.policy_checkpoint_resource import (  # noqa: E402
-    RAW_FILE_PROFILE,
-    verify_checkpoint_resource,
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import (  # noqa: E402
+    _endpoint as _endpoint,
+    _pin as _pin,
+    _selection as _selection,
+    _source as _source,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
 REFERENCE_PLAN = ROOT / "tests/fixtures/mechanisms/mechanism_reference_execution_plan.v1.json"
 DIGEST = "a" * 64
-
-
-def _pin(raw):
-    return ContentPin(RAW_FILE_PROFILE, hashlib.sha256(raw).hexdigest())
-
-
-def _selection(native, index=0):
-    if isinstance(native, ef_py.RuntimeFacade):
-        return NativeRecordWorldSelection(
-            native, index, native.runtime_world_ref(index), native.native_snapshot_expectation(index),
-        )
-    return NativeRecordWorldSelection(
-        native, None, native.runtime_world_ref(), native.snapshot_expectation(),
-    )
-
-
-def _endpoint(
-    *, owner_ref="ordinary-record-owner", loader=NeutralTextRecordOwner,
-    stateful=True, role_id="record-owner",
-):
-    payload = NEUTRAL_TEXT_RECORD_ARTIFACT
-    artifact_pin = _pin(payload)
-    checkpoint = PolicyCheckpoint(
-        checkpoint_ref="artifact://laboratory/neutral-text-record",
-        artifact_sha256=artifact_pin.digest,
-        policy_id="neutral-record",
-        policy_version="1",
-        observation_view_ref="record-view",
-        observation_major=1,
-        observation_minor=0,
-        action_interface_ref="record-unused-output",
-        action_major=1,
-        action_minor=0,
-        owner_ref=owner_ref,
-    )
-    descriptor = json.dumps(checkpoint.as_dict(), sort_keys=True).encode("utf-8")
-    descriptor_pin = _pin(descriptor)
-    resource = verify_checkpoint_resource(
-        descriptor, payload, expected_descriptor_pin=descriptor_pin,
-        expected_metadata=checkpoint,
-    )
-    policy = PolicyDescriptor(
-        "neutral-record", "1", ObservationContract("record-view", 1, 0),
-        ActionContract("record-unused-output", 1, 0, 1, "record-local"),
-        stateful=stateful, checkpoint=checkpoint,
-    )
-    owner_binding = AgentBinding(
-        role_id, frozenset({"agent_observation"}),
-        frozenset({"record-unused-output"}), frozenset({"record-local"}),
-    )
-    admission = admit_policy(
-        policy, owner_binding, field_catalogue={}, observation_version=(1, 0),
-        action_versions={"record-unused-output": (1, 0)},
-        action_dimensions={"record-unused-output": 1}, checkpoint=checkpoint,
-    )
-    assert admission.admitted
-    model_binding = PolicyRuntimeBinding.from_checkpoint_resource(
-        policy, admission, resource, expected_descriptor_pin=descriptor_pin,
-        expected_binding=owner_binding, owner_loader=loader, bounds=((0, 1),), timing="window",
-    )
-    agent = DecisionRuntimeAgent(
-        DecisionRuntimeAgentSpec(
-            "record", policy.policy_id, "neutral", owner_binding.role_id,
-            authority_scope="record-local",
-        ), model_binding,
-    )
-    roster = DecisionRuntimeRoster([agent])
-    roster.reset(episode_seed=4)
-    model = model_binding.model
-    expected = model.capture() if type(model) is NeutralTextRecordOwner else None
-    return NeutralRecordEndpoint(
-        roster, roster.capture_member("record"), descriptor_pin, artifact_pin, expected,
-    ), model
 
 
 def _facts(expected):
@@ -132,11 +42,6 @@ def _facts(expected):
         facts.step, facts.state_digest, facts.event_cursor, facts.rng_digest,
         facts.terminated, facts.episode_seed,
     )
-
-
-def _source(world, text="ordinary inert text record"):
-    endpoint, owner = _endpoint()
-    return replace(endpoint, expected=record_world_text(endpoint, world, text)), owner
 
 
 def _transfer(world, source, destination, *, digest=DIGEST):

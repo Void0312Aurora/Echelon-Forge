@@ -98,6 +98,7 @@
     "tests/runtime/bindings/test_consumer_record_service.py",
     "tests/runtime/bindings/test_embedded_consumer_host.py",
     "tests/runtime/bindings/test_embedded_consumer_client.py",
-    "tests/runtime/bindings/test_multi_service_consumer_host.py"
+    "tests/runtime/bindings/test_multi_service_consumer_host.py",
+    "tests/runtime/bindings/test_installed_consumer_owner_probe.py"
   ]
 }

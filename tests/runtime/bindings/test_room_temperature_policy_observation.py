@@ -27,11 +27,7 @@ from python.tasking_contracts.policy import (  # noqa: E402
     admit_policy,
     project_policy_observation,
 )
-from tests.runtime.bindings.test_reference_physics_facade_bindings import (  # noqa: E402
-    PLAN_PATH,
-    _ordinary_room_descriptor,
-    _ordinary_room_setup,
-)
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import _worlds as _worlds  # noqa: E402
 
 
 class _Recorder:
@@ -47,30 +43,6 @@ class _Recorder:
 
     def close(self):
         pass
-
-
-def _worlds(count=1):
-    _, descriptor = _ordinary_room_descriptor()
-    setup = _ordinary_room_setup(descriptor)
-    setup.seeds = [42] * count
-    setup.time_steps = [0.25] * count
-    requests = []
-    for index in range(count):
-        request, = _ordinary_room_setup(descriptor).typed_platform_spawn_requests
-        request.world_index = index
-        requests.append(request)
-    setup.typed_platform_spawn_requests = requests
-    runtime = ef_py.RuntimeFacade(count, PLAN_PATH.read_text(encoding="utf-8"))
-    results = runtime.apply_world_setup(setup).typed_platform_spawn_results
-    assert len(results) == count
-    refs = []
-    for result in results:
-        assert result.admitted and result.materialized
-        ref = ef_py.WorldEntityRef()
-        ref.world_index = result.world_index
-        ref.entity_id = result.entity_id
-        refs.append(ref)
-    return runtime, setup, refs
 
 
 def _policy():

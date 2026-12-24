@@ -1,0 +1,49 @@
+"""Real owner path plus negative exact archive selections used by installed CI."""
+from __future__ import annotations
+
+import hashlib
+import io
+from pathlib import Path
+import tarfile
+
+import pytest
+
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
+from tests.runtime.bindings import consumer_neutral_owner_fixtures as fixtures  # noqa: E402
+from tests.runtime.bindings.installed_consumer_owner_probe import (  # noqa: E402
+    _PLAN, _plan_bytes, exercise_owner_adoption,
+)
+
+
+def test_same_neutral_adoption_driver_exercises_actual_owners_from_checkout():
+    result = exercise_owner_adoption(fixtures, fixtures.PLAN_PATH)
+    assert result["actual_selected_room_read"] == result["actual_selected_record_read"] == "passed"
+    assert result["general_host_or_write_authority_qualified"] is False
+
+
+@pytest.mark.parametrize("kind", ["valid", "duplicate", "symlink", "missing", "wrong-pin"])
+def test_neutral_plan_source_archive_requires_exact_regular_unique_selected_bytes(tmp_path: Path, kind: str):
+    path = tmp_path / "source.tar.gz"
+    raw = b'{"selected": true}'
+    name = "cmo-0.2.0/" + _PLAN
+    with tarfile.open(path, "w:gz") as archive:
+        if kind != "missing":
+            info = tarfile.TarInfo(name)
+            if kind == "symlink":
+                info.type = tarfile.SYMTYPE
+                info.linkname = "another.json"
+                archive.addfile(info)
+            else:
+                info.size = len(raw)
+                archive.addfile(info, io.BytesIO(raw))
+                if kind == "duplicate":
+                    archive.addfile(info, io.BytesIO(raw))
+    pin = "0" * 64 if kind == "wrong-pin" else hashlib.sha256(path.read_bytes()).hexdigest()
+    if kind == "valid":
+        assert _plan_bytes(path, pin) == raw
+    else:
+        with pytest.raises(ValueError):
+            _plan_bytes(path, pin)

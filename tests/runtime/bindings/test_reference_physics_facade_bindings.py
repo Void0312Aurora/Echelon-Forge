@@ -24,7 +24,12 @@ from python.mechanisms.reference_physics import (  # noqa: E402
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-PLAN_PATH = ROOT / "tests/fixtures/mechanisms/mechanism_reference_execution_plan.v1.json"
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import (  # noqa: E402
+    PLAN_PATH as PLAN_PATH,
+    _ordinary_room_descriptor as _ordinary_room_descriptor,
+    _ordinary_room_setup as _ordinary_room_setup,
+    _request_for_descriptor as _request_for_descriptor,
+)
 
 
 def _request(world: int, drag: float) -> object:
@@ -40,54 +45,6 @@ def _request(world: int, drag: float) -> object:
         setattr(descriptor, key, value)
 
     return _request_for_descriptor(world, descriptor, f"{world}.{drag}")
-
-
-def _request_for_descriptor(world: int, descriptor: object, label: str) -> object:
-    capability = ef_py.PlatformCapability()
-    capability.capability_id = "python.reference.health"
-    capability.family = "survivability"
-    capability.capability_type = "health_and_damage_model"
-    capability.implementation_ref = "platform.definition.referencephysicsbody"
-    capability.required = True
-    capability.supported = True
-    capability.evidence_refs = ["fixture.python.reference.health"]
-
-    bundle = ef_py.CapabilityBundle()
-    bundle.bundle_id = "python.reference.body"
-    bundle.source_type_name = "ReferencePhysicsBody"
-    bundle.capabilities = [capability]
-    bundle.template_evidence_ref = "fixture.python.reference.template"
-    bundle.evidence_refs = ["fixture.python.reference.bundle"]
-    bundle.type_name_projection_preserved = False
-
-    plan = ef_py.ResolvedPlatformSpawnPlan()
-    plan.plan_id = f"python.reference.{label}"
-    plan.source_request_kind = "typed_platform_request"
-    plan.source_type_name = "ReferencePhysicsBody"
-    plan.capability_bundle_id = bundle.bundle_id
-    plan.resolved_platform_definition_ref = capability.implementation_ref
-    plan.materialization_strategy = "resolved_spawn_plan_bridge"
-    plan.template_evidence_ref = bundle.template_evidence_ref
-    plan.resolution_evidence_ref = "fixture.python.reference.resolution"
-    plan.materialization_evidence_ref = "fixture.python.reference.materialization"
-    plan.evidence_refs = ["fixture.python.reference.plan"]
-    plan.resolved_capabilities = [capability]
-    plan.mechanism_bindings = [descriptor]
-    plan.type_name_projection_preserved = False
-    plan.admitted = True
-
-    request = ef_py.TypedPlatformSpawnRequest()
-    request.world_index = world
-    request.side = ef_py.Side.Blue
-    request.request_id = f"python.reference.{label}"
-    request.source_type_name = "ReferencePhysicsBody"
-    request.vx = 10.0
-    request.z = 100.0
-    request.capability_bundle = bundle
-    request.resolved_spawn_plan = plan
-    request.type_name_projection_preserved = False
-    request.facade_evidence_refs = ["fixture.python.reference.facade"]
-    return request
 
 
 def _setup(drag: float = 2.0) -> object:
@@ -137,26 +94,6 @@ def test_python_graph_binding_executes_native_selected_facade_not_default() -> N
     assert not list(rejected.entity_ids)
     assert all(value.fail_closed and not value.materialized for value in rejected.typed_platform_spawn_results)
     assert baseline.batch_failure_status().healthy
-
-
-def _ordinary_room_descriptor() -> tuple[MechanismBindingReference, object]:
-    authored = MechanismBindingReference.from_graph("ordinary-room", room_temperature_graph(), {})
-    descriptor = ef_py.MechanismBindingDescriptor()
-    for key, value in authored.as_dict().items():
-        setattr(descriptor, key, value)
-    return authored, descriptor
-
-
-def _ordinary_room_setup(descriptor: object) -> object:
-    request = _request_for_descriptor(0, descriptor, "ordinary-room")
-    request.side = ef_py.Side.Neutral
-    request.vx = 0.0
-    request.z = 0.0
-    setup = ef_py.BatchWorldSetupRequest()
-    setup.seeds = [42]
-    setup.time_steps = [0.25]
-    setup.typed_platform_spawn_requests = [request]
-    return setup
 
 
 def test_room_compiled_definition_artifact_enters_existing_owner(tmp_path: Path) -> None:

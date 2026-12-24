@@ -137,6 +137,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/runtime/bindings/test_embedded_consumer_host.py",
         "tests/runtime/bindings/test_embedded_consumer_client.py",
         "tests/runtime/bindings/test_multi_service_consumer_host.py",
+        "tests/runtime/bindings/test_installed_consumer_owner_probe.py",
         "tests/content/test_presentation_resource.py",
         "tests/content/test_presentation_resource_authoring.py",
         "tests/architecture/mechanisms/test_ground_effects_qualification.py",
@@ -260,6 +261,8 @@ def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> N
         assert "consumer-sdk-distribution.json" in source
         assert "consumer-sdk-wheel-pair.json" in source
         assert "consumer-sdk-install-lifecycle.json" in source
+        assert "tests/runtime/bindings/installed_consumer_owner_probe.py" in source
+        assert "installed-embedded-owner-adoption.json" in source
         assert "--sdk-wheel" in source and "--sdk-receipt" in source
         assert "pip check" in source
 

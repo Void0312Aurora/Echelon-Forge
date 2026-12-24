@@ -639,7 +639,17 @@ version/dependency selection, RECORD/source identity and disjoint installed
 paths. The independent SDK-only and paired install-order, missing-dependency
 and uninstall/reinstall checks use separate clean environments; the ordinary
 CMO environment installs the exact two qualified artifacts and runs all
-previous native, authoring and owner probes. Source imports remain available
+previous native, authoring and owner probes. The additional
+[installed Embedded consumer](../../../tests/runtime/bindings/installed_consumer_owner_probe.py)
+uses actual selected neutral room and record owners, exact plan bytes from
+the verified source archive, and SDK/EF/native imports from the two selected
+installed wheels. Both existing wheel lanes retain
+`installed-embedded-owner-adoption.json`: selected reads, owner publication
+and stale refusal, independent session/connection teardown and preserved
+World identity. The fixture assembly is shared with checkout tests, loaded
+explicitly as test code, never a package import fallback. This qualifies no
+other live provider, action, authorization, concurrency, ABI or Remote mode.
+Source imports remain available
 from the checkout without an implicit installed dependency. No standalone
 SDK wheel is a substitute for those native/runtime acceptance gates, and
 this migration alone does not declare a stable ABI, Remote or release matrix.

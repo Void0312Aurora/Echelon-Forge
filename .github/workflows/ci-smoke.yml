@@ -823,6 +823,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/runtime_owner_consumer.py" "$env:GITHUB_WORKSPACE" --wheel $env:WHEEL_PATH --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/installed_consumer_owner_probe.py" --cmo-wheel $env:WHEEL_PATH --cmo-receipt "$env:GITHUB_WORKSPACE/verification-results/wheel-archive-integrity.json" --sdk-wheel $env:SDK_WHEEL_PATH --sdk-receipt "$env:GITHUB_WORKSPACE/verification-results/consumer-sdk-distribution.json" --source-archive "$env:CMO_SDIST_PATH" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-embedded-owner-adoption.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/binding_lifecycle_probe.py" --installed
@@ -1145,6 +1147,11 @@ jobs:
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
             "${GITHUB_WORKSPACE}/tests/architecture/composition/runtime_owner_consumer.py" "${GITHUB_WORKSPACE}" --wheel "${wheel_path}" \
             --sdk-wheel "${sdk_wheel}" --sdk-receipt "${GITHUB_WORKSPACE}/verification-results/consumer-sdk-distribution.json")
+          (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/runtime/bindings/installed_consumer_owner_probe.py" \
+            --cmo-wheel "${wheel_path}" --cmo-receipt "${GITHUB_WORKSPACE}/verification-results/wheel-archive-integrity.json" \
+            --sdk-wheel "${sdk_wheel}" --sdk-receipt "${GITHUB_WORKSPACE}/verification-results/consumer-sdk-distribution.json" \
+            --source-archive "${CMO_SDIST_PATH}" --receipt "${GITHUB_WORKSPACE}/verification-results/installed-embedded-owner-adoption.json")
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
             "${GITHUB_WORKSPACE}/tests/runtime/bindings/binding_lifecycle_probe.py" --installed --normal-only)
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" -I -B \
