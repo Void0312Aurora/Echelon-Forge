@@ -1,5 +1,7 @@
 """Pure client access contracts; owner integration is tested separately."""
 
+from uuid import uuid4
+
 import pytest
 
 from echelon_forge_sdk.client.transport import (
@@ -10,6 +12,7 @@ from echelon_forge_sdk.client.transport import (
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerHostSelectionAccess, ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection,
+    LocalOwnerScopeRef, LocalOwnerScopeSelectionAccess, LocalOwnerServiceSelection,
 )
 
 
@@ -142,4 +145,57 @@ def test_discovery_rejects_malformed_endpoint_offers(offers):
     connection = EmbeddedConsumerTransport().connect(_SelectionEndpoint())
     with pytest.raises(ConsumerRefusal) as exc:
         connection.available_selections()
+    assert exc.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
+
+
+def test_scoped_discovery_does_not_infer_unscoped_selector_and_preserves_connection_lifetime():
+    selection = ConsumerServiceSelection(ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS, "example.read", "1")
+    incarnation = uuid4()
+    first_scope = LocalOwnerServiceSelection(LocalOwnerScopeRef(incarnation, uuid4()), selection)
+    second_scope = LocalOwnerServiceSelection(LocalOwnerScopeRef(incarnation, uuid4()), selection)
+
+    class _ScopedEndpoint(_ProbeEndpoint):
+        def available_scoped_selections(self):
+            return first_scope, second_scope
+
+    endpoint = _ScopedEndpoint()
+    first = EmbeddedConsumerTransport().connect(endpoint)
+    second = EmbeddedConsumerTransport().connect(endpoint)
+    assert isinstance(first.host, LocalOwnerScopeSelectionAccess)
+    assert first.available_scoped_selections() == second.host.available_scoped_selections() == (first_scope, second_scope)
+    with pytest.raises(ConsumerRefusal) as exc:
+        first.available_selections()
+    assert exc.value.reason is ConsumerRefusalReason.UNIMPLEMENTED
+    assert not endpoint.selections
+    preserved = first.host
+    first.close()
+    with pytest.raises(ConsumerRefusal) as exc:
+        preserved.available_scoped_selections()
+    assert exc.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+    assert second.available_scoped_selections() == (first_scope, second_scope)
+    second.close()
+    legacy = EmbeddedConsumerTransport().connect(_ProbeEndpoint())
+    with pytest.raises(ConsumerRefusal) as exc:
+        legacy.available_scoped_selections()
+    assert exc.value.reason is ConsumerRefusalReason.UNIMPLEMENTED
+
+
+@pytest.mark.parametrize("variant", ("list", "bare", "duplicate", "different_host"))
+def test_scoped_discovery_refuses_malformed_or_mixed_host_offers(variant):
+    selection = ConsumerServiceSelection(ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS, "example.read", "1")
+    scoped = LocalOwnerServiceSelection(LocalOwnerScopeRef(uuid4(), uuid4()), selection)
+    offers = {
+        "list": [scoped],
+        "bare": (selection,),
+        "duplicate": (scoped, scoped),
+        "different_host": (scoped, LocalOwnerServiceSelection(LocalOwnerScopeRef(uuid4(), uuid4()), selection)),
+    }[variant]
+
+    class _ScopedEndpoint(_ProbeEndpoint):
+        def available_scoped_selections(self):
+            return offers
+
+    connection = EmbeddedConsumerTransport().connect(_ScopedEndpoint())
+    with pytest.raises(ConsumerRefusal) as exc:
+        connection.available_scoped_selections()
     assert exc.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT

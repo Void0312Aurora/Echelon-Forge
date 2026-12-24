@@ -10,7 +10,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Generic, Iterable, Mapping, TypeVar, overload
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from echelon_forge_sdk.contracts.consumer_capabilities import (
     ConsumerCapabilityFamily,
@@ -20,6 +20,9 @@ from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerRefusal,
     ConsumerRefusalReason,
     ConsumerServiceSelection,
+    LocalOwnerScopeRef,
+    LocalOwnerServiceSelection,
+    LocalScopedReadAccessRef,
     SelectedReadService,
     SelectedReadSession,
 )
@@ -81,7 +84,7 @@ class _RetainedSessionReadAccess(_SessionReadAccess[_ReadingT]):
         self, session: _EmbeddedReadSession[_ReadingT], capacity: int, journal: LocalReadAttemptJournal | None,
     ) -> None:
         super().__init__(session)
-        self._scope = uuid4()
+        self._scope = session._access_id
         self._capacity = capacity
         self._journal = journal
         self._journal_id = journal.journal_id if journal is not None else None
@@ -191,13 +194,18 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
 
     def __init__(
         self,
-        selection: ConsumerServiceSelection,
+        selection: ConsumerServiceSelection | LocalOwnerServiceSelection,
         provider: SelectedReadService[_ReadingT],
         release: Callable[[_EmbeddedReadSession[_ReadingT]], None],
         retained_read_limit: int,
         attempt_journal: LocalReadAttemptJournal | None,
     ) -> None:
-        self._selection = selection
+        self._access_id = uuid4()
+        self._scoped_access = (
+            LocalScopedReadAccessRef(selection, self._access_id)
+            if type(selection) is LocalOwnerServiceSelection else None
+        )
+        self._selection = selection.selection if type(selection) is LocalOwnerServiceSelection else selection
         self._provider: SelectedReadService[_ReadingT] | None = provider
         self._release: Callable[[_EmbeddedReadSession[_ReadingT]], None] | None = release
         self._route: _SessionReadAccess[_ReadingT] | None = (
@@ -208,6 +216,10 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
     @property
     def closed(self) -> bool:
         return self._provider is None
+
+    @property
+    def scoped_access(self) -> LocalScopedReadAccessRef | None:
+        return self._scoped_access
 
     def service(
         self, family: ConsumerCapabilityFamily, *, contract_ref: str, contract_version: str,
@@ -264,10 +276,15 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
     # No implicit journal creation or owner/session reopening. Trusted assembly
     # explicitly supplies a selected history namespace, independent of reader lifetime.
     attempt_journal: LocalReadAttemptJournal | None = None
+    # Assembly-provided scope grouping for independently preselected owners.
+    # Neither this label nor the Host-issued scoped selector is owner authority.
+    owner_scope_id: UUID | None = None
 
     def __post_init__(self) -> None:
         if type(self.selection) is not ConsumerServiceSelection or not callable(self.open_service):
             raise TypeError("embedded read Host requires trusted owner factory and exact selection")
+        if self.owner_scope_id is not None and type(self.owner_scope_id) is not UUID:
+            raise TypeError("embedded owner scope requires an exact UUID")
         if type(self.retained_read_limit) is not int or self.retained_read_limit < 0:
             raise ValueError("embedded read retention requires a finite nonnegative attempt count")
         if self.attempt_journal is not None:
@@ -284,8 +301,10 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
 class EmbeddedReadHost(Generic[_ReadingT]):
     """Exact local routing to explicitly prebound actual owner contracts.
 
-    Trusted assembly supplies a nonempty set of unique selectors and factories,
-    not consumer-supplied routing or a dynamic registry. Each factory must
+    Trusted assembly supplies a nonempty set of unique route selectors and
+    factories, not consumer-supplied routing or a dynamic registry. A scoped
+    binding uses an independent assembler label and fresh Host incarnation;
+    it never participates in legacy contract-only lookup. Each factory must
     produce an independently closeable fresh reader of its fixed owner and
     contract, without giving the Host ownership of the underlying runtime.
     Each attached session still routes to precisely one selected service.
@@ -317,19 +336,43 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         elif selection is not None or open_service is not None:
             raise TypeError("provide one embedded read Host assembly form")
 
-        routes: dict[ConsumerServiceSelection, EmbeddedReadBinding[_ReadingT]] = {}
+        self._incarnation = uuid4()
+        routes: dict[ConsumerServiceSelection | LocalOwnerServiceSelection, EmbeddedReadBinding[_ReadingT]] = {}
+        scoped_contracts: set[ConsumerServiceSelection] = set()
+        journal_scopes: dict[UUID, UUID | None] = {}
         for binding in bindings:
             if type(binding) is not EmbeddedReadBinding:
                 raise TypeError("embedded read Host requires explicit owner bindings")
-            if binding.selection in routes:
-                # Even two owners exposing the same contract are ambiguous:
-                # a selector contains no independently admitted owner identity.
+            key: ConsumerServiceSelection | LocalOwnerServiceSelection = binding.selection
+            if binding.owner_scope_id is not None:
+                if binding.selection in routes:
+                    raise ValueError("cannot mix unscoped and scoped routes for one service contract")
+                key = LocalOwnerServiceSelection(
+                    LocalOwnerScopeRef(self._incarnation, binding.owner_scope_id), binding.selection,
+                )
+                scoped_contracts.add(binding.selection)
+            elif binding.selection in scoped_contracts:
+                raise ValueError("cannot mix unscoped and scoped routes for one service contract")
+            if key in routes:
                 raise ValueError("duplicate embedded read service selection")
-            routes[binding.selection] = binding
+            # A metadata journal is not a scope admission mechanism. Within
+            # this assembly its explicitly selected namespace must not serve
+            # distinct owner scopes. Cross-Host reuse remains the trusted
+            # assembler's independent history selection responsibility.
+            if binding.attempt_journal is not None:
+                journal_id = binding.attempt_journal.journal_id
+                if journal_id in journal_scopes and journal_scopes[journal_id] != binding.owner_scope_id:
+                    raise ValueError("read journal cannot span distinct embedded owner scopes")
+                journal_scopes[journal_id] = binding.owner_scope_id
+            routes[key] = binding
         if not routes:
             raise ValueError("embedded read Host requires at least one owner binding")
-        # Copy the input; assembly cannot add/remove routes via a retained list.
-        self._routes: Mapping[ConsumerServiceSelection, EmbeddedReadBinding[_ReadingT]] | None = MappingProxyType(routes)
+        # A copied route inventory can only be reduced by trusted revocation;
+        # no dynamic additions or rebinding of old labels are permitted.
+        self._routes: Mapping[
+            ConsumerServiceSelection | LocalOwnerServiceSelection, EmbeddedReadBinding[_ReadingT]
+        ] | None = MappingProxyType(routes)
+        self._revoked_scopes: set[LocalOwnerScopeRef] = set()
         # Insertion-ordered active local sessions only; close removes its item.
         self._sessions: dict[_EmbeddedReadSession[_ReadingT], None] = {}
 
@@ -346,14 +389,25 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         routes = self._routes
         if routes is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-        return tuple(routes)
+        return tuple(key for key in routes if type(key) is ConsumerServiceSelection)
 
-    def attach(self, selection: ConsumerServiceSelection) -> SelectedReadSession[_ReadingT]:
+    def available_scoped_selections(self) -> tuple[LocalOwnerServiceSelection, ...]:
+        """Exact active locally assembled scopes; no inference of access or liveness."""
         routes = self._routes
         if routes is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-        if type(selection) is not ConsumerServiceSelection:
+        return tuple(key for key in routes if type(key) is LocalOwnerServiceSelection)
+
+    def attach(
+        self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection,
+    ) -> SelectedReadSession[_ReadingT]:
+        routes = self._routes
+        if routes is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+        if type(selection) not in (ConsumerServiceSelection, LocalOwnerServiceSelection):
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        if type(selection) is LocalOwnerServiceSelection and selection.scope in self._revoked_scopes:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
         binding = routes.get(selection)
         if binding is None:
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
@@ -383,9 +437,16 @@ class EmbeddedReadHost(Generic[_ReadingT]):
             # and optional completion at attach time. No value is exposed by
             # attach, and it creates no request/result ID, lease or permission.
             provider.read()
-            if provider.closed or self.closed:
+            if provider.closed or self._routes is None or self._routes.get(selection) is not binding:
                 raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-            session = _EmbeddedReadSession(expected, provider, self._release, binding.retained_read_limit, binding.attempt_journal)
+            admitted_selection = (
+                LocalOwnerServiceSelection(LocalOwnerScopeRef(self._incarnation, binding.owner_scope_id), expected)
+                if binding.owner_scope_id is not None else expected
+            )
+            session = _EmbeddedReadSession(
+                admitted_selection,
+                provider, self._release, binding.retained_read_limit, binding.attempt_journal,
+            )
             self._sessions[session] = None
         except BaseException as failure:
             # Preserve owner refusal or unexpected primary failure, including
@@ -400,14 +461,46 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     def _release(self, session: _EmbeddedReadSession[_ReadingT]) -> None:
         self._sessions.pop(session, None)
 
+    def revoke_scope(self, scope: LocalOwnerScopeRef) -> None:
+        """Trusted assembly revocation of a single exact owner scope, not a World.
+
+        Remove all scope routes before fallible cleanup and revoke attached
+        local sessions, retaining no ability to rebind that label. Unrelated
+        scoped and legacy sessions remain untouched.
+        """
+        routes = self._routes
+        if routes is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+        if type(scope) is not LocalOwnerScopeRef or scope.host_incarnation != self._incarnation:
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        if scope in self._revoked_scopes:
+            return
+        selected = tuple(
+            key for key in routes if type(key) is LocalOwnerServiceSelection and key.scope == scope
+        )
+        if not selected:
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        self._revoked_scopes.add(scope)
+        excluded = set(selected)
+        self._routes = MappingProxyType({key: binding for key, binding in routes.items() if key not in excluded})
+        self._close_sessions(
+            session for session in self._sessions
+            if session.scoped_access is not None and session.scoped_access.selection.scope == scope
+        )
+
+    @staticmethod
+    def _close_sessions(sessions: Iterable[_EmbeddedReadSession[_ReadingT]]) -> None:
+        # ExitStack drains all callbacks and propagates a cleanup failure
+        # with its exception context. Register in reverse to close in attach
+        # order. The local route revokes before each fallible provider close.
+        with ExitStack() as cleanup:
+            for session in reversed(tuple(sessions)):
+                cleanup.callback(session.close)
+
     def close(self) -> None:
         """Close all local routes, never implicitly shut down an owner runtime."""
         if self.closed:
             return
         self._routes = None
-        # ExitStack drains all callbacks and propagates a cleanup failure
-        # with its exception context. Register in reverse to close in attach
-        # order. The local route revokes before each fallible provider close.
-        with ExitStack() as cleanup:
-            for session in reversed(tuple(self._sessions)):
-                cleanup.callback(session.close)
+        self._revoked_scopes.clear()
+        self._close_sessions(self._sessions)

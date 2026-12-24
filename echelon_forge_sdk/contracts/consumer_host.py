@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol, TypeVar, runtime_checkable
+from uuid import UUID
 
 from .consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 
@@ -61,6 +62,57 @@ class ConsumerServiceSelection:
             and type(contract_ref) is str and contract_ref == self.contract_ref
             and type(contract_version) is str and contract_version == self.contract_version
         )
+
+
+@dataclass(frozen=True)
+class LocalOwnerScopeRef:
+    """Exact locally assembled scope, not an owner/World identity or entitlement.
+
+    The assembler supplies an independent owner scope label; each assembled
+    Host issues a fresh incarnation. Matching labels across Hosts do not
+    establish that their owners are identical, current, or interchangeable.
+    """
+
+    host_incarnation: UUID
+    owner_scope_id: UUID
+
+    def __post_init__(self) -> None:
+        if type(self.host_incarnation) is not UUID or type(self.owner_scope_id) is not UUID:
+            raise TypeError("local owner scope requires exact UUID identifiers")
+
+
+@dataclass(frozen=True)
+class LocalOwnerServiceSelection:
+    """Explicit scope plus exact service selector; never a transferable grant.
+
+    A trusted Host chooses the owner-side binding and verifies the actual
+    selected provider. This detached value cannot identify a raw runtime
+    owner, establish currentness, or admit access by itself.
+    """
+
+    scope: LocalOwnerScopeRef
+    selection: ConsumerServiceSelection
+
+    def __post_init__(self) -> None:
+        if type(self.scope) is not LocalOwnerScopeRef or type(self.selection) is not ConsumerServiceSelection:
+            raise TypeError("local scoped service requires exact scope and service selection")
+
+
+@dataclass(frozen=True)
+class LocalScopedReadAccessRef:
+    """Host-issued local attachment identity; not an owner operation or lease.
+
+    Every scoped attachment has a fresh access ID, including a reattachment
+    to the same selected scope and service. Detached identity never permits
+    access or reuse of a closed session.
+    """
+
+    selection: LocalOwnerServiceSelection
+    access_id: UUID
+
+    def __post_init__(self) -> None:
+        if type(self.selection) is not LocalOwnerServiceSelection or type(self.access_id) is not UUID:
+            raise TypeError("local scoped read access requires exact selection and access ID")
 
 
 class ConsumerService(Protocol):
@@ -129,6 +181,16 @@ class SelectedReadSession(ConsumerSession, Protocol[_ReadingT]):
     ) -> SelectedReadService[_ReadingT]: ...
 
 
+@runtime_checkable
+class LocalScopedReadSessionAccess(Protocol):
+    """Optional local attachment metadata, never a proof of live access."""
+
+    @property
+    def scoped_access(self) -> LocalScopedReadAccessRef | None:
+        """Original scoped identity, retained as metadata after local close."""
+        ...
+
+
 _SelectionT = TypeVar("_SelectionT", contravariant=True)
 
 
@@ -155,6 +217,13 @@ class ConsumerHostSelectionAccess(Protocol):
     """
 
     def available_selections(self) -> tuple[ConsumerServiceSelection, ...]: ...
+
+
+@runtime_checkable
+class LocalOwnerScopeSelectionAccess(Protocol):
+    """Optional prebound scoped route inventory; no inferred default owner."""
+
+    def available_scoped_selections(self) -> tuple[LocalOwnerServiceSelection, ...]: ...
 
 
 class ConsumerHost(ConsumerHostAccess[_SelectionT], Protocol[_SelectionT]):

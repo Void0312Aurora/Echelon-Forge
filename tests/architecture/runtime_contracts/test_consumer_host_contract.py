@@ -17,9 +17,15 @@ sys.path.insert(0, sys.argv[1])
 from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerHost, ConsumerHostAccess, ConsumerSession, ConsumerOperationAccess, ConsumerOperationStatus,
     ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection, SelectedReadService, SelectedReadSession,
+    LocalOwnerScopeRef, LocalOwnerServiceSelection, LocalScopedReadAccessRef,
+    LocalOwnerScopeSelectionAccess, LocalScopedReadSessionAccess,
 )
+from uuid import uuid4
+from dataclasses import FrozenInstanceError
+
 for held in (ConsumerHost, ConsumerHostAccess, ConsumerSession, ConsumerOperationAccess,
-             ConsumerOperationStatus, SelectedReadService, SelectedReadSession):
+             ConsumerOperationStatus, SelectedReadService, SelectedReadSession,
+             LocalOwnerScopeSelectionAccess, LocalScopedReadSessionAccess):
     try:
         held()
     except TypeError:
@@ -39,6 +45,31 @@ for inputs in (("world_entity_access", "view", "1"),
         pass
     else:
         raise AssertionError("unchecked service selector")
+scope = LocalOwnerScopeRef(uuid4(), uuid4())
+scoped = LocalOwnerServiceSelection(scope, selection)
+ref = LocalScopedReadAccessRef(scoped, uuid4())
+assert ref.selection == scoped and scoped.selection == selection and scoped.scope == scope
+assert hash(ref) == hash(LocalScopedReadAccessRef(scoped, ref.access_id))
+for factory, inputs in (
+    (LocalOwnerScopeRef, ("raw", scope.owner_scope_id)),
+    (LocalOwnerScopeRef, (scope.host_incarnation, "raw")),
+    (LocalOwnerServiceSelection, (scope.owner_scope_id, selection)),
+    (LocalOwnerServiceSelection, (scope, {"ref": "view"})),
+    (LocalScopedReadAccessRef, (scoped, "raw")),
+    (LocalScopedReadAccessRef, (selection, uuid4())),
+):
+    try:
+        factory(*inputs)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("unchecked scoped selector or access identity")
+try:
+    scoped.selection = selection
+except FrozenInstanceError:
+    pass
+else:
+    raise AssertionError("mutable scoped selection")
 assert "ef_py" not in sys.modules
 assert "python.simulation" not in sys.modules
 refusal = ConsumerRefusal(ConsumerRefusalReason.UNIMPLEMENTED)

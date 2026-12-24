@@ -20,6 +20,8 @@ from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerRefusalReason,
     ConsumerServiceSelection,
     ConsumerSession,
+    LocalOwnerScopeSelectionAccess,
+    LocalOwnerServiceSelection,
 )
 
 
@@ -84,6 +86,20 @@ class _ConnectionHostAccess(Generic[_EmbeddedAttachT]):
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT, "invalid selection offers")
         return offers
 
+    def available_scoped_selections(self) -> tuple[LocalOwnerServiceSelection, ...]:
+        if self._endpoint is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+        if not isinstance(self._endpoint, LocalOwnerScopeSelectionAccess):
+            raise ConsumerRefusal(ConsumerRefusalReason.UNIMPLEMENTED, "endpoint scoped selection discovery")
+        offers = self._endpoint.available_scoped_selections()
+        if (type(offers) is not tuple
+            or any(type(offer) is not LocalOwnerServiceSelection for offer in offers)
+            or len(set(offers)) != len(offers)
+            or len({offer.scope.host_incarnation for offer in offers}) > 1
+        ):
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT, "invalid scoped selection offers")
+        return offers
+
     def _release(self) -> None:
         # Invalidate saved access references even if an unexpected cleanup
         # exception occurs. ExitStack attempts all child closes and preserves
@@ -124,6 +140,10 @@ class EmbeddedConsumerConnection(Generic[_EmbeddedAttachT]):
     def available_selections(self) -> tuple[ConsumerServiceSelection, ...]:
         """Exact prebound local selections, never proof of admission or liveness."""
         return self._access.available_selections()
+
+    def available_scoped_selections(self) -> tuple[LocalOwnerServiceSelection, ...]:
+        """Exact scoped route metadata, never proof of authority or currentness."""
+        return self._access.available_scoped_selections()
 
     def close(self) -> None:
         """Release this connection's sessions and prevent further attachment."""

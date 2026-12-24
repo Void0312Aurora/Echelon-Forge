@@ -35,10 +35,10 @@ host = EmbeddedReadHost(bindings=(
 
 Each `open_service` is an owner-side factory returning a **fresh independently
 closeable** reader of that fixed owner/contract per attachment. The Host copies
-the nonempty binding input into an immutable exact selector map. It rejects
-duplicate family/reference/version keys before opening any provider: even two
+the nonempty binding input into an exact route map. It rejects duplicate
+unscoped family/reference/version keys before opening any provider: even two
 legitimate actual owners offering the same contract are ambiguous without an
-independently admitted owner selection. No default route, approximate version,
+explicit additional scope selection. No default route, approximate version,
 fallback, dynamic modification, provider registry or owner discovery API is supplied.
 The two construction forms cannot be mixed. Correct
 assembly is essential: the adapter cannot independently prove arbitrary
@@ -102,6 +102,89 @@ be externally serialized and non-reentrant. These are independent local reader
 lifetimes in a trusted process, not authentication, secure capability handles,
 concurrent sessions, retained live owner access or transport-level multiplexing.
 No untrusted code isolation is provided by Python attributes or Protocols.
+
+
+## Explicitly prebound owner scopes
+
+For two independently selected actual owners offering the **same** service
+contract, trusted assembly may supply distinct `owner_scope_id` UUID labels.
+Each binding's factory still closes over its independently selected actual
+owner/expected source. The label groups only these explicitly assembled
+routes; it is not the owner's actual runtime identity, permission, or proof
+that different service contracts share a coherent source.
+
+```python
+from uuid import uuid4
+
+# Chosen independently by trusted assembly alongside each actual owner.
+left_scope_id, right_scope_id = uuid4(), uuid4()
+host = EmbeddedReadHost(bindings=(
+    EmbeddedReadBinding(record_selection, open_left_record, owner_scope_id=left_scope_id),
+    EmbeddedReadBinding(record_selection, open_right_record, owner_scope_id=right_scope_id),
+))
+# The consumer receives the independently intended scope ID and contract
+# from trusted configuration. Select exactly, not by inventory position.
+left_selection, = (
+    offer for offer in host.available_scoped_selections()
+    if offer.scope.owner_scope_id == left_scope_id and offer.selection == record_selection
+)
+session = host.attach(left_selection)
+access_ref = session.scoped_access
+```
+
+The stdlib `LocalOwnerScopeRef` pairs the assembly label with a fresh
+Host-issued incarnation UUID. `LocalOwnerServiceSelection` combines that scope
+with the exact service contract. The optional `LocalOwnerScopeSelectionAccess`
+inventory returns only prebound scoped selections; legacy
+`available_selections()` lists **only unscoped** bindings. An unscoped contract
+cannot silently select an owner among scoped routes, even when exactly one
+scope remains. Mixing a bare binding and scoped bindings of the same exact
+contract, or duplicating a scoped route, is rejected before any owner is
+opened. Distinct service contracts may use either form and scoped bindings
+may group several contracts. No source lookup, implicit default, or version
+fallback is supplied. A different Host incarnation, unknown scope, raw
+identity or wrong service fails closed before opening any provider.
+
+An attach performs the same owner factory validation and actual source-read
+preflight as the legacy path. Each successfully attached scoped session
+exposes `LocalScopedReadAccessRef` via the optional
+`LocalScopedReadSessionAccess.scoped_access` property; legacy sessions expose
+`None`. The access ID is fresh per attachment, independent of scope and service
+labels, and is the same local session UUID used for opt-in tracked-read
+references. A detached access reference retained after close is historical
+metadata, not a credential or a means to reopen. Sessions for equal contracts
+in different scopes cannot execute each other's local read attempts.
+
+Only trusted Host assembly may call `host.revoke_scope(left_selection.scope)`.
+No scope revocation or Host termination API is exposed through a consumer
+connection. Revocation removes every route of that exact scope before
+fallible cleanup, invalidates all its attached local sessions (including
+those from other connections), and prevents further attach; it cannot rebind
+the same label or retire a different scope/independent service. It is
+idempotent for an already revoked scope on the same open Host; a foreign
+incarnation or unknown scope is refused. Cleanup failure is reported and
+does not restore routes; remaining selected sessions are still closed.
+Individual session/connection close remains local and never revokes the
+assembly scope. Even if all scopes are revoked, the Host remains an empty
+open access boundary until explicitly closed. None of these actions
+destroys, resets or advances underlying owners.
+
+Scoped bindings may opt into existing detached read-attempt retention and
+journals. Trusted assembly must independently select a journal namespace
+unique to the intended owner history; within one Host a journal UUID cannot
+be shared across distinct owner scopes (including legacy unscoped bindings).
+Revocation closes live access and memory-only retained readouts while
+preserving separately assembled journal metadata/recovery access. The
+journal stores the service selection and local session identity, not the
+Host's scope or an owner identity; cross-Host history selection is an
+explicit trusted assembly responsibility. No owner state or retained access
+can be recovered from it.
+
+This is same-contract selection and revocation of independently **prebound
+local routes**, not general owner discovery, authenticated scope admission,
+lease/control transfer, coherent multi-owner reads or concurrency. A stale
+actual source still fails owner preflight/read without opening another
+scope; scope inventory is not a proof of currentness.
 
 ## Optional bounded local read-attempt access
 
@@ -287,8 +370,9 @@ intentional and do not shrink the wider RFC.
 ## Remaining Host and operation obligations
 
 Generalized provider discovery/selection, world creation, automatic or
-stateful provider/owner composition, owner-aware routing for ambiguous equal
-contract offers, multi-service sessions and coherent cross-owner operations,
+stateful provider/owner composition, general owner-aware discovery and admission
+for ambiguous equal-contract offers beyond explicitly prebound local scopes,
+multi-service sessions and coherent cross-owner operations,
 principal/session admission, authorization, leases
 and control grants, owner lifecycle/clock termination, simultaneous access,
 remote attach/detach/reconnect, safe revocation under concurrency,
@@ -316,7 +400,15 @@ exact selector ambiguity refusal, immutable binding inventory, cross-service
 session/connection close, stale source isolation, incompatible or reused
 provider refusal and cross-service cleanup failures. This is explicit trusted
 prebinding of those two qualified read services, not a general provider or
-multi-owner consistency model. The local read-attempt tests
+multi-owner consistency model.
+[`test_scoped_consumer_host.py`](../../tests/runtime/bindings/test_scoped_consumer_host.py)
+adds two actual neutral record owners bound to the same contract with
+independent native World selections, exact scoped/foreign selector refusal,
+fresh local access identities, independent read-attempt and journal namespaces,
+owner-stale refusal without fallback, scoped revocation and cleanup failure
+isolation from other scopes and legacy services.
+The owner/connection contracts have corresponding isolated stdlib tests.
+The local read-attempt tests
 [`test_consumer_read_operations.py`](../../tests/runtime/bindings/test_consumer_read_operations.py)
 use these same actual two owners and preflight, verify returned historical
 values across a new publication and record update, owner stale refusal,

@@ -27,8 +27,8 @@ host = EmbeddedReadHost(bindings=(
 ```
 
 每个 `open_service` 都是 owner 侧 factory，每次 attach 返回绑定于同一选定 owner／合同、可以独立关闭的新 reader。
-Host 将非空输入复制为不可变的确切 selector map，在任何 factory 调用前拒绝重复的 family／reference／version；
-即使两个实际 owner 都支持同一合同，在没有独立 owner 选择与准入的场景下也不能消除歧义。
+Host 将非空输入复制为确切 route map，在任何 factory 调用前拒绝无 scope 路由的重复 family／reference／version；
+即使两个实际 owner 都支持同一合同，没有额外显式 scope 选择也不能消除歧义。
 不存在默认路由、近似版本、fallback、动态注册、provider registry 或 owner discovery；两种构造形式不能混用。适配器不能独立证明任意 factory
 具备 EF owner 权威或语义；actual service owner 继续负责 currentness 与精确来源校验。
 具体实例见 [实际 room owner](consumer_room.md)。
@@ -65,6 +65,61 @@ Host 将非空输入复制为不可变的确切 selector map，在任何 factory
 attach、route、read、追踪读取与 close 及全部底层 owner 操作必须在调用方串行化且不可重入的条件下进行。
 这里仅有同一可信进程中的独立本地 reader 生命周期，不是认证、安全 capability handle、并发 session、
 持久 live access 或传输复用；Python 属性与 Protocol 不隔离不可信代码。
+
+
+## 显式预绑定 owner scope
+
+两个独立选定的实际 owner 提供**同一确切服务合同**时，可信组装方可以为 binding
+指定不同的 `owner_scope_id` UUID；factory 仍独立绑定选定的实际 owner 及其预期来源。
+此标签仅用于将显式组装的服务分组，不代表实际 Runtime identity、权限或跨服务来源一致性。
+
+```python
+from uuid import uuid4
+
+left_scope_id, right_scope_id = uuid4(), uuid4()
+host = EmbeddedReadHost(bindings=(
+    EmbeddedReadBinding(record_selection, open_left_record, owner_scope_id=left_scope_id),
+    EmbeddedReadBinding(record_selection, open_right_record, owner_scope_id=right_scope_id),
+))
+# 从可信配置独立获得预期 scope 与合同，而不是按照 inventory 下标选择。
+left_selection, = (
+    offer for offer in host.available_scoped_selections()
+    if offer.scope.owner_scope_id == left_scope_id and offer.selection == record_selection
+)
+session = host.attach(left_selection)
+access_ref = session.scoped_access
+```
+
+纯标准库 `LocalOwnerScopeRef` 将组装标签与每次 Host 创建时发布的新 incarnation UUID 结合。
+`LocalOwnerServiceSelection` 再绑定确切服务合同，可选的 `LocalOwnerScopeSelectionAccess`
+提供预绑定 scoped inventory；原 `available_selections()` **仅列出无 scope binding**。
+即使 scoped 路由只剩一个，裸合同也不能自动路由至它。同一合同混用裸 binding 与 scoped
+binding 或重复同一 scope 路由时，在调用任何 factory 之前拒绝；同一 scope 可显式分组不同
+合同。其他 Host incarnation、未知 scope、原始 owner identity 或错误合同均在 provider
+打开之前拒绝。不存在自动查找、默认路由、按近似版本或其他 scope 回退。
+
+attach 继续使用既有实际 owner factory 验证及当前来源读取 preflight。成功的 scoped
+session 通过可选 `LocalScopedReadSessionAccess.scoped_access` 暴露 `LocalScopedReadAccessRef`；
+旧无 scope session 返回 `None`。每次 attach 独立产生 access ID，与 scope、合同标签不同，
+也用于本地 tracked-read 的 session UUID。关闭后的 detached access ref 仅为历史元数据，
+不是凭证或重开渠道。同一合同的其他 scope/session 不可执行之前 session 的读取尝试。
+
+只有可信 Host 组装方可以调用 `host.revoke_scope(left_selection.scope)`。消费者连接不暴露
+scope 撤销或终止 Host 的方法。撤销在可能失败的 cleanup 之前移除此确切 scope 全部路由，
+关闭由任意连接 attach 的相关 session，阻止再 attach；不重绑该标签、不影响其他 scope 或 legacy
+无关服务。对同一开放 Host 已撤销的 scope 重复调用幂等，未知或外来 scope 拒绝。清理失败可见，
+不会恢复路由，仍会关闭其余相关 session。普通 session／连接 close 不撤销组装 scope。
+全部 scope 撤销后，Host 保持空的开放访问边界，直到显式关闭；这些操作均不销毁、重置或推进 owner。
+
+scoped binding 可启用既有 detached 读取尝试保留与 journal。组装方必须独立选择预期 owner
+历史对应的 journal namespace；同一 Host 下不同 scope（包括无 scope）不可共用一个 journal
+UUID。撤销只关闭 live access 与内存读取值，保留单独组装的 journal 元数据和 recovery access。
+日志保存的是确切合同和本地 session identity，不是 Host scope 或 owner identity；
+跨 Host 保留历史选择仍由可信组装方明确决定，无法从日志恢复 owner 状态或访问权限。
+
+这是**显式预绑定本地路由**的同合同选择与撤销，不是通用 owner discovery、已认证 scope 准入、
+租约／控制权转移、跨 owner 一致读取或并发。实际来源失效仍由 owner preflight/read 拒绝，
+不会调用其他 scope；inventory 不代表 currentness。
 
 ## 可选的有界本地读取尝试访问
 
@@ -180,7 +235,7 @@ Route、connection 或 Host 关闭释放内存读值并撤销 live access，但�
 
 ## 仍待实现的 Host 与 operation 职责
 
-通用 provider discovery／selection、World 创建、动态或状态化的 provider／owner 组装、同一合同多 owner 消歧、
+通用 provider discovery／selection、World 创建、动态或状态化的 provider／owner 组装、显式预绑定本地 scope 之外同合同多 owner 的通用发现与准入、
 多服务 session、跨 owner 一致操作、principal/session 准入与授权、
 租约及控制权限、owner 生命周期与时钟控制、并发访问、远程 attach/detach/reconnect、并发撤销、
 通用 owner 崩溃或断连恢复及隔离仍开放。`ConsumerOperationAccess` 和 `ConsumerOperationStatus` 仍只是 held 声明，
@@ -207,4 +262,7 @@ Host 关闭后 owner 仍然存活。实际多服务测试
 [`test_consumer_read_journal.py`](../../tests/runtime/bindings/test_consumer_read_journal.py)
 验证实际 SQLite 本地元数据恢复与独立撤销，使用实际选定 room、neutral text record 与 neutral Content owner，包含进程中断及存储故障。
 [`test_consumer_read_journal_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_read_journal_contract.py) 隔离验证元数据合同。
+[`test_scoped_consumer_host.py`](../../tests/runtime/bindings/test_scoped_consumer_host.py)
+验证同合同的两个实际 neutral record owner 与独立 native World 选择、精确 scoped／外来选择拒绝、
+本地 access identity、读取尝试与 journal 隔离、实际来源失效不回退、scope 撤销与清理异常隔离。
 本验证不证明持续 live 或并发 owner access、通用 operation 协议、安全、独立发布、权威 operation status 或远程传输。

@@ -60,6 +60,18 @@ session-local attempt history separates prepare, invocation, retained result,
 pre-invocation cancellation and indeterminate failure. It is not the general
 authoritative/durable operation lifecycle.
 
+For explicitly named prebound owner scopes, `connection.available_scoped_selections()`
+exposes the separate `LocalOwnerScopeSelectionAccess` inventory, containing the
+Host-incarnation-scoped owner label and exact service selection. The client
+chooses the independently intended scope and contract, not an arbitrary first
+offer. Bare `available_selections()` and `attach(service_selection)` cannot
+implicitly select a scoped owner. A scoped attachment exposes its fresh local
+access identity through `LocalScopedReadSessionAccess.scoped_access`, not a
+credential. Trusted assembly can revoke that scope across its connections
+without retiring other scopes; consumer-side session/connection close is still
+independent. This is a local trusted assembly slice, not generalized authenticated
+multi-scope admission (see [Host contract](../../python/simulation/consumer_host.md)).
+
 A trusted embedding application receives an already owner-bound endpoint from
 EF assembly; the consumer need not import the simulation provider. For example:
 
