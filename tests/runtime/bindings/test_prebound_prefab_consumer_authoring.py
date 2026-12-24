@@ -37,40 +37,14 @@ from python.simulation.consumer_authoring import (  # noqa: E402
 from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost  # noqa: E402
 
 
-_GREEN = "selected/garden.prefab.json"
-_BLANK = "selected/empty.prefab.json"
-
-
-def _pin(data):
-    return PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(data)), len(data))
-
-
-def _json(value):
-    return json.dumps(value, indent=2).encode("utf-8")
-
-
-def _zone(name, x):
-    return {"name": name, "surface": "SoftDirt", "x": x, "y": 0.0, "width": 10.0, "length": 10.0}
+from tests.runtime.bindings.consumer_passive_owner_fixtures import (  # noqa: E402
+    _BLANK, _GREEN, _json, _pin, selected_prefab_sources,
+)
 
 
 @pytest.fixture
 def neutral_sources():
-    source = _json({
-        "scenario_name": "Selected public garden",
-        "environment": {
-            "time_step": 0.05,
-            "terrain_type": "flat",
-            "zones": [_zone("entry", 0.0)],
-        },
-        "entities": [],
-        "imports": [{"file": _BLANK}, {"file": _GREEN}, {"file": _BLANK}],
-    })
-    prefabs = {_GREEN: _json({"zones": [_zone("garden", 20.0)]}), _BLANK: b"{}\n"}
-    selected = PreboundPrefabScenarioSelection(
-        _pin(source), tuple(PrefabSourceSelection(ref, _pin(data)) for ref, data in prefabs.items()),
-    )
-    return selected, source, prefabs
-
+    return selected_prefab_sources()
 
 def _reader(inputs, **overrides):
     kwargs = {

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.composition.declarations import ContentPin, DeclarationKey
+from echelon_forge_sdk.contracts.consumer_authoring import PreboundPrefabScenarioSelection, PrefabSourceSelection
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_evidence import InputLockEvidenceSelection, RecordedTraceSelection
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceSelection
@@ -86,3 +87,33 @@ def _trace(directory: Path):
     path.write_bytes(raw)
     selection = RecordedTraceSelection("reference/trace", raw_sha256(raw), manifest.digest, session.baseline.digest)
     return session, manifest, child, selection, path
+
+
+_GREEN = "selected/garden.prefab.json"
+_BLANK = "selected/empty.prefab.json"
+
+
+def _json(value):
+    return json.dumps(value, indent=2).encode("utf-8")
+
+
+def _zone(name, x):
+    return {"name": name, "surface": "SoftDirt", "x": x, "y": 0.0, "width": 10.0, "length": 10.0}
+
+
+def selected_prefab_sources():
+    source = _json({
+        "scenario_name": "Selected public garden",
+        "environment": {
+            "time_step": 0.05,
+            "terrain_type": "flat",
+            "zones": [_zone("entry", 0.0)],
+        },
+        "entities": [],
+        "imports": [{"file": _BLANK}, {"file": _GREEN}, {"file": _BLANK}],
+    })
+    prefabs = {_GREEN: _json({"zones": [_zone("garden", 20.0)]}), _BLANK: b"{}\n"}
+    selected = PreboundPrefabScenarioSelection(
+        _pin(source), tuple(PrefabSourceSelection(ref, _pin(data)) for ref, data in prefabs.items()),
+    )
+    return selected, source, prefabs

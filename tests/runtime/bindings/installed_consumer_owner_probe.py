@@ -239,6 +239,90 @@ def exercise_extended_owner_adoption(fixtures, directory: Path) -> dict:
     }
 
 
+def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
+    """New exact source closure, recorded history and durable local recovery."""
+    from dataclasses import replace
+    from uuid import uuid4
+    from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
+    from echelon_forge_sdk.contracts.consumer_authoring import PREBOUND_PREFAB_SCENARIO_INSPECTION
+    from echelon_forge_sdk.contracts.consumer_history import (
+        TRACE_HISTORY_SERVICE, RecordedHistoryKind, compare_recorded_snapshot_references,
+    )
+    from echelon_forge_sdk.contracts.consumer_operations import LocalReadAttemptState, SelectedReadOperationAccess
+    from python.experiment.consumer_history import RecordedTraceHistoryConsumerService
+    from python.simulation.consumer_authoring import PreboundPrefabScenarioInspectionService
+    from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
+    from python.simulation.consumer_read_journal import LocalReadAttemptJournal
+
+    directory.mkdir(exist_ok=True)
+    source_pin, source, prefabs = fixtures.selected_prefab_sources()
+    _, manifest, child, trace_pin, trace_path = fixtures._trace(directory)
+    prefab_offer, trace_offer = PREBOUND_PREFAB_SCENARIO_INSPECTION, TRACE_HISTORY_SERVICE
+    journal_id, journal_path = uuid4(), directory / "owner-attempts.db"
+    journal = LocalReadAttemptJournal.create(journal_path, journal_id=journal_id, selection=prefab_offer, capacity=3)
+
+    def open_prefab():
+        return PreboundPrefabScenarioInspectionService(
+            source_pin, source, prefabs, contract_ref=prefab_offer.contract_ref,
+            contract_version=prefab_offer.contract_version, max_input_bytes=4096,
+            max_product_bytes=4096, max_import_occurrences=8,
+        )
+
+    host = EmbeddedReadHost(bindings=(
+        EmbeddedReadBinding(prefab_offer, open_prefab, retained_read_limit=2, attempt_journal=journal),
+        EmbeddedReadBinding(trace_offer, lambda: RecordedTraceHistoryConsumerService(
+            trace_pin, manifest_path=trace_path, contract=trace_offer)),
+    ))
+    transport = EmbeddedConsumerTransport()
+    connection = transport.connect(host)
+    try:
+        assert connection.available_selections() == (prefab_offer, trace_offer)
+        session = connection.host.attach(prefab_offer)
+        reader = session.service(prefab_offer.family, contract_ref=prefab_offer.contract_ref, contract_version=prefab_offer.contract_version)
+        assert isinstance(reader, SelectedReadOperationAccess)
+        attempt = reader.prepare_read("prefab", correlation="exact installed producer")
+        outcome = reader.execute_read(attempt.reference)
+        assert outcome.state is LocalReadAttemptState.READ_RETURNED
+        assert reader.execute_read(attempt.reference) == outcome
+        assert outcome.reading.selection == source_pin and outcome.reading.scenario_name == "Selected public garden"
+        assert outcome.reading.zone_count == 2 and outcome.reading.entity_count == 0
+        assert tuple(item.file_ref for item in outcome.reading.import_occurrences) == (fixtures._BLANK, fixtures._GREEN, fixtures._BLANK)
+        cancelled = reader.prepare_read("cancel", correlation="before owner")
+        assert reader.cancel_read(cancelled.reference).state is LocalReadAttemptState.CANCELLED_BEFORE_READ
+        history_session = connection.host.attach(trace_offer)
+        history_reader = history_session.service(trace_offer.family, contract_ref=trace_offer.contract_ref, contract_version=trace_offer.contract_version)
+        history = history_reader.read()
+        assert history.selection == trace_pin and history.evidence_label == manifest.session.evidence_label == "toy"
+        page = history.page(RecordedHistoryKind.SNAPSHOT_REFERENCES, limit=2)
+        assert len(page.rows) == 2 and page.next_cursor is not None
+        final = history.page(RecordedHistoryKind.SNAPSHOT_REFERENCES, limit=2, cursor=page.next_cursor)
+        assert len(final.rows) == 1 and final.next_cursor is None
+        child_reader = RecordedTraceHistoryConsumerService(replace(trace_pin, branch_digest=child.digest), manifest_path=trace_path, contract=trace_offer)
+        try:
+            comparison = compare_recorded_snapshot_references(history, child_reader.read(), limit=10)
+            assert len(comparison.rows) == 1 and comparison.rows[0].same_reference
+        finally:
+            child_reader.close()
+    finally:
+        connection.close()
+        host.close()
+        journal.close()
+    reopened = LocalReadAttemptJournal.open(journal_path, journal_id=journal_id, selection=prefab_offer, capacity=3)
+    try:
+        recovery = reopened.recovery_access()
+        recovered = recovery.recover_read_metadata(attempt.reference)
+        assert recovered.state is LocalReadAttemptState.READ_RETURNED and recovered.correlation == "exact installed producer"
+        assert not hasattr(recovered, "reading") and not hasattr(recovered, "refusal_diagnostic")
+        assert recovery.recover_read_metadata(cancelled.reference).state is LocalReadAttemptState.CANCELLED_BEFORE_READ
+        recovery.close()
+    finally:
+        reopened.close()
+    return {
+        "actual_prebound_prefab_source_closure": "passed", "actual_recorded_reference_history": "passed",
+        "durable_local_read_metadata_reopen": "passed", "historical_result_or_live_owner_reopened": False,
+    }
+
+
 def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
               sdk_receipt: Path, source_archive: Path) -> dict:
     verifier = _load_test_helper(
@@ -265,6 +349,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
             "_explicit_passive_owner_fixture", Path(__file__).with_name("consumer_passive_owner_fixtures.py"),
         )
         result.update(exercise_extended_owner_adoption(passive_fixtures, Path(directory)))
+        result.update(exercise_round6_owner_adoption(passive_fixtures, Path(directory) / "round6"))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")
     origins = {}
@@ -288,6 +373,8 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         "python.simulation.consumer_room", "python.simulation.consumer_record",
         "python.simulation.consumer_authoring", "python.simulation.consumer_resources",
         "python.experiment.consumer_evidence", "echelon_forge_sdk.contracts.consumer_operations",
+        "python.experiment.consumer_history", "python.simulation.consumer_read_journal",
+        "python.scenario.compiler.prebound",
     ))
     return {
         **result, "installed_embedded_owner_adoption": "passed",
