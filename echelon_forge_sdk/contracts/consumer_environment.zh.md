@@ -27,7 +27,10 @@ ID、声明 coordinate frame，以及两个独立 `PinnedByteSelection` raw SHA-
 manifest/profile identity 和装配者设定的 source/product byte budget。调用实际
 [EnvironmentManifest constructor](../../python/scenario/environment_substrate/manifest.py)，
 拒绝重复/无效 JSON、nonfinite、字段缺失/默认/不同 normalization 后的完整 metadata
-roundtrip。既有 projection owner 自身允许的数值转换、缺省行为不变；投影输出仍须与
+roundtrip。既有 manifest admission 也要求声明为 object 的 properties、provenance、
+component attributes 及 opaque relationship/validation-evidence 记录具有正确 collection
+shape；此处不验证这些 opaque 记录的语义。既有 projection owner 自身允许的数值转换、
+缺省行为不变；投影输出仍须与
 独立预期精确字节一致，而非 SDK 实现另一套 geometry/normalization。
 
 [Projection setup owner](../../python/scenario/environment_substrate/projection_setup.py)

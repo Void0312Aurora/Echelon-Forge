@@ -118,6 +118,16 @@ def validate_environment_manifest(
             )
         )
 
+    # The constructor preserves arbitrary JSON-like record values. Retain
+    # opaque record contents, but require their declared collection shape
+    # before a manifest can be released as validated static metadata.
+    for records, field_name, reason in (
+        (manifest.relationships, "relationships", "environment_substrate_invalid_relationship_records"),
+        (manifest.validation_evidence, "validation_evidence", "environment_substrate_invalid_validation_evidence_records"),
+    ):
+        if any(not isinstance(record, dict) for record in records):
+            failures.append((reason, f"manifest {field_name} entries must be objects"))
+
     branch_ids = [branch.branch_id for branch in manifest.branch_registry]
     component_families = [component.family for component in manifest.component_registry]
     layer_ids = [layer.layer_id for layer in manifest.layer_registry]
@@ -307,6 +317,26 @@ def validate_environment_manifest(
                 )
             )
             break
+        # Static metadata may be constructed from decoded JSON-like values.
+        # These are declared object-valued fields and are later consumed as
+        # mappings or exposed as provenance; reject wrong collection shapes
+        # at this existing owner admission boundary, not in each projection.
+        if not isinstance(item.properties, dict):
+            failures.append(
+                (
+                    "environment_substrate_invalid_object_properties",
+                    f"object {item.object_id} properties must be an object",
+                )
+            )
+            break
+        if not isinstance(item.provenance, dict):
+            failures.append(
+                (
+                    "environment_substrate_invalid_object_provenance",
+                    f"object {item.object_id} provenance must be an object",
+                )
+            )
+            break
         if not item.branch_membership:
             failures.append(
                 (
@@ -420,6 +450,14 @@ def validate_environment_manifest(
                     (
                         "environment_substrate_illegal_branch_combination",
                         f"component {component.family!r} is not allowed by object {item.object_id} branches",
+                    )
+                )
+                break
+            if not isinstance(component.attributes, dict):
+                failures.append(
+                    (
+                        "environment_substrate_invalid_component_attributes",
+                        f"component {component.component_id} attributes must be an object",
                     )
                 )
                 break

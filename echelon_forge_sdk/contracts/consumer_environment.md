@@ -36,7 +36,11 @@ product byte sizes selected by assembly. It uses the actual
 [EnvironmentManifest constructor](../../python/scenario/environment_substrate/manifest.py)
 and rejects duplicate or malformed JSON, nonfinite values, missing/defaulted
 or differently normalized complete metadata via the owner's full metadata
-roundtrip. This does not replace the owner's projection semantics: the
+roundtrip. The existing manifest admission also requires the declared
+object-valued properties, provenance and component attributes, and opaque
+relationship/validation-evidence records to have the correct collection
+shape; this is not validation of those opaque records' semantics.
+This does not replace the owner's projection semantics: the
 existing permitted geometry conversion/defaults in the actual projection
 remain unchanged and the resulting product must match the independent
 expected bytes. Neither a matching source pin nor a valid constructor alone

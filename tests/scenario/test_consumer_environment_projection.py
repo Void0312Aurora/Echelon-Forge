@@ -26,6 +26,7 @@ from python.scenario.environment_substrate.manifest import (
     EnvironmentGeometry, EnvironmentManifest, EnvironmentObject, EnvironmentProjectionProfile, EnvironmentRegionExtent,
 )
 from python.scenario.environment_substrate.projection_setup import build_world_zone_projection_setup_payload
+from python.scenario.environment_substrate.validation import validate_environment_manifest
 from python.simulation.consumer_host import EmbeddedReadHost
 
 from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_environment_projection
@@ -167,6 +168,76 @@ def test_malformed_metadata_and_actual_owner_projection_refusal(damage, expected
         raw = b"\xff"
     diagnostic = _refused(_service(replace(selection, source=_pin(raw)), raw))
     assert expected.lower() in diagnostic.lower()
+
+
+@pytest.mark.parametrize("bad_field,bad_value,reason", [
+    ("properties", [], "environment_substrate_invalid_object_properties"),
+    ("properties", None, "environment_substrate_invalid_object_properties"),
+    ("provenance", [], "environment_substrate_invalid_object_provenance"),
+    ("provenance", "not a record", "environment_substrate_invalid_object_provenance"),
+    ("component_attributes", ["surface"], "environment_substrate_invalid_component_attributes"),
+    ("component_attributes", [], "environment_substrate_invalid_component_attributes"),
+    ("geometry_coordinates", [], "environment_substrate_unsupported_geometry"),
+    ("relationships", ["not a record"], "environment_substrate_invalid_relationship_records"),
+    ("validation_evidence", [[]], "environment_substrate_invalid_validation_evidence_records"),
+])
+def test_roundtrip_exact_wrong_metadata_collection_shapes_refuse_at_owner_and_selected_host(
+    bad_field, bad_value, reason,
+):
+    manifest, _, selection, _, _ = _fixture()
+    raw_metadata = manifest.to_metadata()
+    if bad_field == "component_attributes":
+        raw_metadata["objects"][0]["components"][0]["attributes"] = bad_value
+    elif bad_field == "geometry_coordinates":
+        raw_metadata["objects"][0]["geometry"]["coordinates"] = bad_value
+    elif bad_field in ("properties", "provenance"):
+        raw_metadata["objects"][0][bad_field] = bad_value
+    else:
+        raw_metadata[bad_field] = bad_value
+
+    # The owner's constructor intentionally preserves these JSON-like values.
+    # The complete metadata roundtrip alone cannot establish field admission.
+    malformed = EnvironmentManifest(**raw_metadata)
+    assert encode_ascii_finite_json_bytes(malformed.to_metadata()) == encode_ascii_finite_json_bytes(raw_metadata)
+    validation = validate_environment_manifest(malformed)
+    assert not validation.valid and validation.fail_closed
+    assert validation.rejection_reason == reason
+    owner = build_world_zone_projection_setup_payload(malformed, profile_id=PROFILE)
+    assert not owner.valid and owner.fail_closed and owner.payload is None
+    assert owner.rejection_reason == reason
+
+    # An exact independently selected source pin cannot bypass actual
+    # validation, and the adapter cannot return a misleading setup product.
+    selected_bytes = json.dumps(raw_metadata, ensure_ascii=False).encode("utf-8")
+    selected = replace(selection, source=_pin(selected_bytes))
+    adapter = _service(selected, selected_bytes)
+    assert reason in _refused(adapter)
+    host = EmbeddedReadHost(STATIC_ENVIRONMENT_PROJECTION, lambda: adapter)
+    try:
+        with pytest.raises(ConsumerRefusal) as exc:
+            host.attach(STATIC_ENVIRONMENT_PROJECTION)
+        assert exc.value.reason is ConsumerRefusalReason.OWNER_REFUSED
+        assert reason in exc.value.diagnostic
+        assert adapter.closed and not host.closed
+    finally:
+        host.close()
+
+
+def test_valid_opaque_metadata_records_remain_preserved_without_semantic_claim():
+    manifest, _, selection, _, expected_product = _fixture()
+    metadata = manifest.to_metadata()
+    # This gate only enforces opaque record shape, not a relationship/evidence
+    # interpretation or authoritative provenance.
+    metadata["relationships"] = [{"record": "garden note", "values": [0, False, []]}]
+    metadata["validation_evidence"] = [{"declared": {"details": ["local note", {}]}}]
+    authored = EnvironmentManifest(**metadata)
+    assert validate_environment_manifest(authored).valid
+    owner = build_world_zone_projection_setup_payload(authored, profile_id=PROFILE)
+    assert owner.valid and owner.payload is not None
+    assert encode_ascii_finite_json_bytes(owner.payload.to_metadata()) == expected_product
+    selected_bytes = json.dumps(authored.to_metadata(), ensure_ascii=False).encode("utf-8")
+    reading = _service(replace(selection, source=_pin(selected_bytes)), selected_bytes).read()
+    assert reading.source_bytes == selected_bytes and reading.setup_bytes == expected_product
 
 
 def test_actual_embedded_host_exact_route_and_local_close_without_owner_write():
