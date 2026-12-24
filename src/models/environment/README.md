@@ -53,3 +53,25 @@ datum-aware paired-surface, passability or richer `query_terrain` claim. Rich
 optional query seams remain unavailable. Loaded raster/overlay settings export
 and native resource reconstruction remain unsupported rather than dropping them
 from a child World.
+
+### Admission and evidence boundary
+
+The ordinary `RuntimeFacade` setup path currently admits analytic terrain
+profiles, not a metric raster. Its public layout selector therefore returns
+`false` without changing source facts on those profiles. The ordinary binding
+tests exercise analytic setup, owner/World isolation and retirement, read-only
+values and this unsupported conversion outcome. They are not positive raster
+admission evidence.
+
+The positive raster/overlay conversion case in
+[`test_environment_fixture_transactions.cpp`](../../tests/test_environment_fixture_transactions.cpp)
+loads the exact frozen population through `world_raw_quarantine`; the all-cell,
+slope and row-major snapshot case in
+[`test_environment_terrain_point.cpp`](../../tests/test_environment_terrain_point.cpp)
+uses Environment's source-test access. These establish native owner conversion,
+not an ordinary facade importer. The existing
+[Ground/Arnis promotion boundary](../../../docs/architecture/work/issues/rfc458_native_reference_implementation.md#490-follow-up-decision-the-complete-query-loop-is-native-probe-only)
+is unchanged. An owner-approved typed metric-resource setup request, backend
+admission, atomic publication/failure behavior and ordinary facade consumer
+qualification must precede a positive public raster claim; exposing a fixture
+loader or bypassing unsupported transfer is not that implementation.

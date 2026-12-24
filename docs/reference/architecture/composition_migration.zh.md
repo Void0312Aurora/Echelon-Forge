@@ -85,10 +85,10 @@ ownership 不变。
 
 | Family / 实际 consumer | 当前裁决 | Availability/replacement 与未完成项 |
 | --- | --- | --- |
-| Scenario/prefab → Experiment/Training [input lock](../../../python/training/input_lock.py) | **正常路径已修正：** 编译时 root/import/resource fact 与 occurrence role 投影到 lock，不重开路径冒充历史 consumption。In-memory diagnostic path 不产生 file fact。 | 保持 semantic-JSON/raw-other profile、existence-only OOB prerequisite 和 accepted timestamp cache。Same-mtime edit 可保留旧 compiled content/fact；不是 filesystem lease 或 whole-run receipt。 |
-| Environment/bundle → 普通 Scenario/native setup | **新增 strict selection：** 同一独立 pin 的 bundle 供不同 scenario 使用，保持 source/derived lineage，仍经原 ingestion/native admission。 | Missing/incompatible payload 显式失败，不换版本、不 hot reload 旧实例。当前 flat local selection；一般递归 composition、frozen raster/catalog adopter、完整 State transfer 仍开放。 |
+| Scenario/prefab → Experiment/Training [input lock](../../../python/training/input_lock.py) | **正常路径已修正：** actual-read canonical identity 合并 alias、保留 occurrence role、拒绝矛盾 fact。编译时 semantic evidence 投影到 lock，diagnostic path 不产生 file fact；opt-in training factory 把已准入 compiled result 交给真实 WorldBatch owner，不重编译 mutable path。 | 保持 target 的历史 semantic-JSON/raw-other profile、existence-only OOB 与 timestamp cache。Admission 前普通 edit 使旧 lock 失败；same-mtime edit 仍可保留旧 content/fact。该有界 handoff 不是 filesystem lease 或 whole-run receipt。 |
+| Environment/bundle → 普通 Scenario/native setup | **新增 strict selection：** 同一独立 pin 的 bundle 供不同 scenario 使用，经原 ingestion/native admission。验证 typed role inventory、producer/phase、source/object edge，recipe 绑定 typed selection。Direct/file 共用 detached key/manifest/product provenance 并拒绝 caller conflict，仅 file admission 产生 actual-read fact。 | Historical product 不依赖当前 source；clean/incremental 对错误 typed input 一致失败。不替换版本或 hot reload。当前 flat selection；recursive operator、public metric raster/catalog 与完整 State transfer 仍开放。 |
 | 执行中的 Air configuration resource | **默认迁移：** 独立 descriptor/body selection 经原 `from_checkpoint_resource` 和实际 loader。 | `legacy_body_only=True` 明确保留 body-pin；只有 supported caller/artifact 已裁决才退役。SB3 ZIP/sidecar、其他 trained model 与 executable trust 仍需独立选择；host input 不声明 scripted checkpoint provenance。 |
-| Presentation registry → retained HTTP bytes → GLTFLoader | **已迁移 shipped registry：** 六个 strict selection、embedded-only GLB-2 closure 与 immutable response。[合同](../../../python/content/presentation_resource.md)区分 independent selection 和 trusted-descriptor preflight。 | Failed replacement 保留旧 snapshot，已返回 response/mesh 不追溯撤回。旧 custom registry 的 developer preview/discovery 与 preflight 是合理 distinct non-strict 路径。Geometry 不获得 simulation authority，hash 不补齐已有 CC-BY version 证据。 |
+| Presentation registry → retained HTTP bytes → GLTFLoader | **已迁移 shipped registry：** 六个 strict selection 锚定 owner repo 而非 CWD；snapshot identity 排除 display locator，真实 GLTFLoader 在相同 path/name/count 的 selected content 改变时替换 mesh。[合同](../../../python/content/presentation_resource.md)区分 selection/preflight。 | Failed replacement 保留旧 snapshot，已返回 response/mesh 不追溯撤回。Explicit custom preview/discovery 仍独立且 non-strict。Geometry 不获得 simulation authority，hash 不补齐 CC-BY version 证据。 |
 | Research → semantic platform/catalog → native definition | **保留 distinct：** research evidence 不等于 admission；已批准 bounded assembly 与普通 native DB loading 分离。 | Strict ordinary catalog manifest、duplicate precedence、Python loadout overlap 需 owner 决策；external catalog branch 仍失败，不从 mutable directory 重建。不宣称 #236 全量切换或 research 自动 promotion。 |
 | Room mechanism product/runtime composition package/frozen terrain | **保留 specialized owner：** 既有 exact pin、source/product reader、native admission、package closure。 | 不迁移到 universal store/descriptor；room reader 仍核对 current source，frozen terrain 仍只选 exact population，five-scope package 不代表仓库整体 availability。 |
 | Experiment artifact、learned/generated private value | **Owner-specific：** provenance/config/output role 分离；不是所有 output、cache 或 private state 都是 reusable resource。 | Persistent publication、dependency、compatibility、rights/retention 由实际 producer 明确；不自动 promotion/acquisition 或执行模型。 |
@@ -114,7 +114,7 @@ Missing resource 按实际 owner 失败，不全局静默 download/rebuild。
 | W-A6 | Known-alias record 修正与 link-only closure 已实现；完整 controller/scheduler/inbox/native/resource capture/restore 待 owner qualification，unsupported 路径继续失败。 |
 | W-A7 | Elevation 精确存储置换与 room source projection 在独立 State owner 保持选定语义。广义 fidelity compatibility/validity 仍开放，不推导 numerical equivalence/reconstruction/AMR/multi-rate/camera→physical fidelity。 |
 | AG-0 / AG-1 | 上述实际映射；独立 subject/position/assignment/host/endpoint/source、cardinality、organization lifetime owner 仍开放。 |
-| AG-2 / AG-3 | Independent direct topology、issue/inbox/native submission 当前 callback、edge failure/recovery 与 deterministic transport continuation；无 grant issuer/delegation/conflict engine、relay 或 endpoint migration。 |
+| AG-2 / AG-3 | Independent topology、issue/inbox/native submission 当前 callback、owner-only fresh immutable inbox 与外部 injection preflight。消费前复核 transport/authority/TTL，delivery/submission 共用 fractional due boundary，expiry 保持精确。无 grant issuer/delegation/conflict engine、relay 或 endpoint migration。 |
 | AG-4 / AG-5 | 保留 Track/DataLink/owner observation；因果 subordinate execution→report→role projection、persistent position/incumbent/rehost/succession 仍开放。 |
 | AG-6 / AG-7 | Link-only closure；实际 host-input/automated Air 共用准入并验证 native trajectory。Human identity/input event recording、handoff、general private continuation 待 owner 决策。 |
 | AG-8 | 原十项组织结果尚无一次完整 qualified end-to-end run；八项架构输出的 identity/taxonomy/graph/lifecycle/migration 决策仍保留，不由定向测试推导 umbrella acceptance。 |
@@ -122,6 +122,26 @@ Missing resource 按实际 owner 失败，不全局静默 download/rebuild。
 | UA2b / UA3 / UA4 | 实际 Environment/executing Air/strict Viz adopter；strict native catalog、trained multi-payload checkpoint 仍开放。 |
 | UA5 / UA6 | Environment lineage、exact retention/replacement、selected private receiver；一般 research publication/rights、unsupported model/resource lifecycle 仍开放。 |
 | UA7 / UA8 | 内部 U4 alternative 如上；provider implementation 仍 conditional，最终 cross-owner objective/migration acceptance pending。 |
+
+### 仍需实现的依赖与验收
+
+下列 Draft 修复选定 consumer，不豁免原验收或新增架构裁决。精确 commit/tree/run receipt
+放在对应 PR；标为未实现的依赖尚无 implementation PR，先由 umbrella 跟踪。
+
+| 未完成工作 | Owner / 当前依赖 | 下一步实现及行为验收 |
+| --- | --- | --- |
+| W-A0/1/2：heterogeneous State、Relation、partition/permission/cache | Native State/provider；[#645](https://github.com/Void0312Aurora/Echelon-Forge/pull/645)、#545 | 补实际 inventory，选择 typed Relation、partition/currentness，再验证跨 owner isolation、write/commit conflict、cache invalidation、递归 compatible representation。Entity/Field label 本身不是该实现。 |
+| W-A3/7、关联 W-A6：Dynamics | Mechanism/native publisher；[#644](https://github.com/Void0312Aurora/Echelon-Forge/pull/644)、#545 | 区分 logical process 与 implementation/config/binding；实现第二个真实 adopter 的 read/contribution/final publication、time/delay/failure/lifecycle；独立验收 private/pending closure 与 fidelity/validity。本局部修正不要求 universal solver。 |
+| W-A4/5、UA2b/5：recursive resource/public metric Field | Scenario/Environment/backend；[#642](https://github.com/Void0312Aurora/Echelon-Forge/pull/642)、#645、#545/#564 | Recursive operator/第二资源 domain 仍未实现。普通 facade 只准入 analytic terrain；metric 正向证据来自 quarantine/source-test。先经 owner 审定 typed metric setup/transaction/currentness，再做普通 facade 全 cell/layout/ground query/snapshot；保持 frozen population、Ground quarantine 与 unsupported transfer，尚无 promotion implementation PR。 |
+| W-A6、AG-6、UA6：continuation | Native/resource/Policy/controller/scheduler/Joint；[#638](https://github.com/Void0312Aurora/Echelon-Forge/pull/638)、[#643](https://github.com/Void0312Aurora/Echelon-Forge/pull/643)、三个 umbrella | 协调 private integrator、held output/cadence、delivered inbox/grant/native/resource capture/restore；验证 branch independence、future parity、stale epoch 与发布前失败。Link-only checkpoint 拒绝未知/non-field slot closure，不等于 whole Agency。 |
+| AG-0/1/2/3/4/5/7/8：organization | Joint/domain tasking/information；#643、#549 | 选定 subject/position/incumbent/appointment/host/source identity/lifetime；实现 lawful issue、causal execution/report/entitled view、rehost/succession 与 human/automated handoff；完整验证下列 §9/§10。 |
+| UA0/1/2a/3/4：family adoption | Compiler/Experiment、Air/trained model、catalog/Presentation；[#639](https://github.com/Void0312Aurora/Echelon-Forge/pull/639)–[#641](https://github.com/Void0312Aurora/Echelon-Forge/pull/641)、#564 | 保持 canonical read/真实训练 handoff、installed Air 与 exact browser replacement 回归；Gym/ScriptedExecutiveController、SB3/trained/resume、strict catalog 迁移仍开放。处置 caller/package/version/rights/load admission 后才退役旧支持路径。 |
+| UA5/7/8 与集成验收 | Resource/release 与前述 owner；#545/#549/#564 | 保持 provenance/rights/publication/availability 与原 selected semantics；有实际理由时选择 external pack/provider。依赖完成后对 current-main 实际 candidate 跑全 native/browser/wheel/Windows/CUDA/coverage。Draft skip/定向 HEI 不等于全 CI，#638 canceled Linux facade/wheel 仍需完整 candidate run。 |
+
+State 切片的 ordinary-room Entity publication/readout 与普通 analytic Environment Field
+source/epoch 是两个真实 adopter；native frozen-raster conversion、exact value、row-major
+snapshot 是另一组正向证据，不证明普通 facade metric setup、一般 Relation/partition 或
+resource continuation 已实现。
 
 共同 I1–I5 对应 exact definition、native/member currentness、historical restore；I2 heterogeneous
 State identity 仍 partial。O1/O3/O4 对应 owner/read/commit map，O2 contribution/final publisher

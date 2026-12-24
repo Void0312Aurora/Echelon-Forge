@@ -59,3 +59,30 @@ def test_native_field_readout_and_source_are_read_only_and_not_constructible() -
         reading.elevation_m = -100.0
     with pytest.raises(AttributeError):
         reading.source.logical_revision = 100
+
+
+@pytest.mark.parametrize("profile,elevation", [("flat", 0.0), ("legacy", 2000.0)])
+def test_ordinary_facade_setup_admits_analytic_field_not_metric_raster(profile, elevation):
+    runtime = ef_py.RuntimeFacade(2)
+    before = runtime.read_terrain_elevation(0, 25_000.0, 25_000.0)
+    sibling = runtime.read_terrain_elevation(1, 25_000.0, 25_000.0)
+    request = ef_py.RuntimeWorldLayoutRequest()
+    request.world_index = 0
+    request.seed = 31
+    request.terrain_type = profile
+    runtime.apply_world_layout(request)
+    current = runtime.read_terrain_elevation(0, 25_000.0, 25_000.0)
+    assert current.elevation_m == elevation
+    assert not runtime.terrain_elevation_readout_is_current(before)
+    assert not before.source.same_state_instance(current.source)
+    assert runtime.terrain_elevation_readout_is_current(sibling)
+    # Public layout selection is not a raster importer. The owner keeps the
+    # admitted analytic Field, including its current source facts, on failure.
+    for layout in (ef_py.TerrainRasterLayout.RowMajor, ef_py.TerrainRasterLayout.ColumnMajor):
+        assert not runtime.set_terrain_raster_layout(0, layout)
+        after = runtime.read_terrain_elevation(0, 25_000.0, 25_000.0)
+        assert current.source.same_current_source(after.source)
+        assert after.elevation_m == elevation
+    runtime.step_batch()
+    assert runtime.terrain_elevation_readout_is_current(current)
+    assert runtime.terrain_elevation_readout_is_current(sibling)

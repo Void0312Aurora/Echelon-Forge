@@ -45,3 +45,20 @@ Effective scalar readout 保留原 off-raster analytic fallback，不声明 datu
 surface、passability 或 richer `query_terrain`。Rich optional query 仍 unavailable；
 loaded raster/overlay settings export 与 native resource reconstruction 仍未支持，
 不会在 child World 中静默丢失。
+
+### 准入与证据边界
+
+普通 `RuntimeFacade` setup 当前只准入 analytic terrain profile，不准入 metric raster。
+因此 public layout selector 对这些 profile 返回 `false` 且不改变 source fact。普通 binding
+测试覆盖 analytic setup、owner/World isolation/retirement、只读 value 与不支持的转换结果，
+不构成正向 raster admission 证据。
+
+[`test_environment_fixture_transactions.cpp`](../../tests/test_environment_fixture_transactions.cpp)
+中的 raster/overlay 正向用例通过 `world_raw_quarantine` 加载 exact frozen population；
+[`test_environment_terrain_point.cpp`](../../tests/test_environment_terrain_point.cpp)
+的全 cell/slope/row-major snapshot 用例使用 Environment source-test access。
+它们证明 native owner 转换，不证明普通 facade importer。
+既有 [Ground/Arnis 晋升边界](../../../docs/architecture/work/issues/rfc458_native_reference_implementation.zh.md)
+保持不变。正向 public raster 声明之前仍需 owner 批准的 typed metric-resource setup request、
+backend admission、原子 publication/failure 与普通 facade consumer qualification；
+公开 fixture loader 或绕过 unsupported transfer 不等于这些实现。
