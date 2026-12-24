@@ -17,6 +17,8 @@ class ConsumerRefusalReason(str, Enum):
     UNIMPLEMENTED = "unimplemented"
     LOCAL_ACCESS_CLOSED = "local_access_closed"
     OWNER_REFUSED = "owner_refused"
+    READ_ATTEMPT_SCOPE_MISMATCH = "read_attempt_scope_mismatch"
+    READ_ATTEMPT_CAPACITY_REACHED = "read_attempt_capacity_reached"
 
 
 class ConsumerRefusal(RuntimeError):
@@ -140,6 +142,18 @@ class ConsumerHostAccess(Protocol[_SelectionT]):
     def deployment_mode(self) -> ConsumerDeploymentMode: ...
 
     def attach(self, selection: _SelectionT) -> ConsumerSession: ...
+
+
+@runtime_checkable
+class ConsumerHostSelectionAccess(Protocol):
+    """Optional exact selector inventory of a locally assembled Host.
+
+    This narrow structural access exposes prebound route metadata only. It
+    does not discover actual owners, establish currentness, or grant attach
+    authorization. A Host without the extension has no inferred inventory.
+    """
+
+    def available_selections(self) -> tuple[ConsumerServiceSelection, ...]: ...
 
 
 class ConsumerHost(ConsumerHostAccess[_SelectionT], Protocol[_SelectionT]):

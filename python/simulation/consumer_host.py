@@ -7,9 +7,10 @@ provider registry, authorization boundary, lease or concurrent access guard.
 from __future__ import annotations
 
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Callable, Generic, Iterable, Mapping, TypeVar, overload
+from uuid import uuid4
 
 from echelon_forge_sdk.contracts.consumer_capabilities import (
     ConsumerCapabilityFamily,
@@ -21,6 +22,12 @@ from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerServiceSelection,
     SelectedReadService,
     SelectedReadSession,
+)
+from echelon_forge_sdk.contracts.consumer_operations import (
+    LocalReadAttemptRef,
+    LocalReadAttemptState,
+    LocalReadAttemptStatus,
+    validate_read_attempt_label,
 )
 
 
@@ -61,6 +68,94 @@ class _SessionReadAccess(Generic[_ReadingT]):
         # session as well; no hidden re-opening from a retained session.
         self._session.close()
 
+    def _discard_attempts(self) -> None:
+        """Default routes have no retained read attempts."""
+
+
+class _RetainedSessionReadAccess(_SessionReadAccess[_ReadingT]):
+    """Explicitly opted-in local read-attempt history in one selected session."""
+
+    def __init__(self, session: _EmbeddedReadSession[_ReadingT], capacity: int) -> None:
+        super().__init__(session)
+        self._scope = uuid4()
+        self._capacity = capacity
+        self._attempts: dict[str, LocalReadAttemptStatus[_ReadingT]] = {}
+
+    def _require_open(self) -> None:
+        if self.closed:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+
+    def prepare_read(
+        self, idempotency_key: str, *, correlation: str,
+    ) -> LocalReadAttemptStatus[_ReadingT]:
+        self._require_open()
+        reference = LocalReadAttemptRef(self._scope, self._session._selection, idempotency_key)
+        validate_read_attempt_label(correlation)
+        retained = self._attempts.get(idempotency_key)
+        if retained is not None:
+            # The selected owner read has no request payload. Correlation is a
+            # label only; the original reference/status (and first label) wins.
+            return retained
+        if len(self._attempts) >= self._capacity:
+            # Never evict an old key then allow accidental re-execution.
+            raise ConsumerRefusal(ConsumerRefusalReason.READ_ATTEMPT_CAPACITY_REACHED)
+        prepared = LocalReadAttemptStatus(reference, LocalReadAttemptState.PREPARED, correlation)
+        self._attempts[idempotency_key] = prepared
+        return prepared
+
+    def read_status(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
+        self._require_open()
+        if (
+            type(reference) is not LocalReadAttemptRef
+            or reference.session_scope != self._scope
+            or reference.selection != self._session._selection
+        ):
+            raise ConsumerRefusal(ConsumerRefusalReason.READ_ATTEMPT_SCOPE_MISMATCH)
+        retained = self._attempts.get(reference.idempotency_key)
+        if retained is None:
+            return LocalReadAttemptStatus(reference, LocalReadAttemptState.NOT_RETAINED, None)
+        return retained
+
+    def execute_read(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
+        prepared = self.read_status(reference)
+        if prepared.state is not LocalReadAttemptState.PREPARED:
+            # Neither status recovery nor a duplicate, unknown, cancelled or
+            # indeterminate submission can invoke the owner.
+            return prepared
+        key = reference.idempotency_key
+        self._attempts[key] = replace(prepared, state=LocalReadAttemptState.INVOKING)
+        try:
+            try:
+                reading = self._session._read()
+            except ConsumerRefusal as refusal:
+                final = replace(
+                    prepared, state=LocalReadAttemptState.READ_REFUSED,
+                    refusal_reason=refusal.reason, refusal_diagnostic=refusal.diagnostic,
+                )
+            else:
+                final = replace(prepared, state=LocalReadAttemptState.READ_RETURNED, reading=reading)
+            # Local close discards retention even if a malformed/reentrant
+            # provider tries to return after the route was revoked.
+            self._require_open()
+            self._attempts[key] = final
+            return final
+        finally:
+            # Unexpected exceptions propagate. The failure must not recreate
+            # PREPARED or fabricate an authoritative failed/rolled-back result.
+            if not self.closed and self._attempts[key].state is LocalReadAttemptState.INVOKING:
+                self._attempts[key] = replace(prepared, state=LocalReadAttemptState.INDETERMINATE)
+
+    def cancel_read(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
+        prepared = self.read_status(reference)
+        if prepared.state is not LocalReadAttemptState.PREPARED:
+            return prepared
+        cancelled = replace(prepared, state=LocalReadAttemptState.CANCELLED_BEFORE_READ)
+        self._attempts[reference.idempotency_key] = cancelled
+        return cancelled
+
+    def _discard_attempts(self) -> None:
+        self._attempts.clear()
+
 
 class _EmbeddedReadSession(Generic[_ReadingT]):
     """A single selected, synchronous local read, owned by its assembled Host."""
@@ -70,11 +165,14 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         selection: ConsumerServiceSelection,
         provider: SelectedReadService[_ReadingT],
         release: Callable[[_EmbeddedReadSession[_ReadingT]], None],
+        retained_read_limit: int,
     ) -> None:
         self._selection = selection
         self._provider: SelectedReadService[_ReadingT] | None = provider
         self._release: Callable[[_EmbeddedReadSession[_ReadingT]], None] | None = release
-        self._route: _SessionReadAccess[_ReadingT] | None = _SessionReadAccess(self)
+        self._route: _SessionReadAccess[_ReadingT] | None = (
+            _RetainedSessionReadAccess(self, retained_read_limit) if retained_read_limit else _SessionReadAccess(self)
+        )
 
     @property
     def closed(self) -> bool:
@@ -106,7 +204,9 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
             return
         self._provider = None
         self._release = None
-        self._route = None
+        route, self._route = self._route, None
+        if route is not None:
+            route._discard_attempts()
         try:
             provider.close()
         finally:
@@ -127,10 +227,15 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
 
     selection: ConsumerServiceSelection
     open_service: Callable[[], SelectedReadService[_BindingReadingT]]
+    # Trusted assembly opts in only if owner readouts are detached immutable
+    # values; no live borrows or credentials may enter retained status.
+    retained_read_limit: int = 0
 
     def __post_init__(self) -> None:
         if type(self.selection) is not ConsumerServiceSelection or not callable(self.open_service):
             raise TypeError("embedded read Host requires trusted owner factory and exact selection")
+        if type(self.retained_read_limit) is not int or self.retained_read_limit < 0:
+            raise ValueError("embedded read retention requires a finite nonnegative attempt count")
 
 
 class EmbeddedReadHost(Generic[_ReadingT]):
@@ -193,6 +298,13 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     def closed(self) -> bool:
         return self._routes is None
 
+    def available_selections(self) -> tuple[ConsumerServiceSelection, ...]:
+        """Exact trusted local route metadata, not owner discovery or admission."""
+        routes = self._routes
+        if routes is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+        return tuple(routes)
+
     def attach(self, selection: ConsumerServiceSelection) -> SelectedReadSession[_ReadingT]:
         routes = self._routes
         if routes is None:
@@ -228,7 +340,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
             provider.read()
             if provider.closed or self.closed:
                 raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-            session = _EmbeddedReadSession(expected, provider, self._release)
+            session = _EmbeddedReadSession(expected, provider, self._release, binding.retained_read_limit)
             self._sessions[session] = None
         except BaseException as failure:
             # Preserve owner refusal or unexpected primary failure, including
