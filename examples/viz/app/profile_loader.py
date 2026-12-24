@@ -311,7 +311,10 @@ def load_viz_profile(profile_ref: str, roots: Iterable[str] | None = None) -> di
                 raise FileNotFoundError(f"Profile-selected asset registry not found: {asset_registry}")
         else:
             # Explicit custom/developer profiles retain their documented lookup.
-            asset_registry = _resolve_path(asset_registry, profile_dir=profile_dir) or ""
+            custom_registry = _resolve_path(asset_registry, profile_dir=profile_dir)
+            # Preserve the explicit resolved selection as an absolute locator;
+            # do not send a CWD-relative spelling back through shipped lookup.
+            asset_registry = os.path.abspath(custom_registry) if custom_registry else ""
     if "environment_bundle" in data:
         raise ValueError("Viz profile environment_bundle is retired; use a fixed scene_geometry_snapshot")
     scene_geometry_snapshot = str(data.get("scene_geometry_snapshot") or "").strip()
