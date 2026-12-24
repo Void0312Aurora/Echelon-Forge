@@ -16,7 +16,7 @@ from .clone import (
     _clone_scenario_value,
 )
 from .common import _mtime_ns, REPO_ROOT
-from .dependency_facts import ScenarioDependencyFact, dependency_digest
+from .dependency_facts import ScenarioDependencyFact, dependency_digest, semantic_json_digest
 from .group_composition import expand_group_composition
 from .layout_template import _compile_world_layout_template, _extract_ils_beacons
 from .merge import _compile_merged_scenario_data
@@ -189,12 +189,13 @@ class ScenarioCompiler:
 
     @classmethod
     def _compile_from_path(cls, abs_path: str) -> CompiledScenario:
-        with open(abs_path, "rb") as handle:
+        canonical_path = str(Path(abs_path).resolve())
+        with open(canonical_path, "rb") as handle:
             raw_bytes = handle.read()
         raw = json.loads(raw_bytes.decode("utf-8"))
         if not isinstance(raw, dict):
             raise ValueError(f"Scenario file must contain a JSON object: {abs_path}")
-        content_digest, digest_profile = dependency_digest(abs_path, raw_bytes, raw)
+        content_digest, digest_profile = dependency_digest(canonical_path, raw_bytes, raw)
         return cls._compile_from_data(
             raw,
             source_path=abs_path,
@@ -203,6 +204,8 @@ class ScenarioCompiler:
                 "source",
                 content_digest,
                 digest_profile,
+                canonical_path,
+                semantic_json_digest(raw),
             ),
         )
 

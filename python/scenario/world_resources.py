@@ -72,6 +72,40 @@ def _require_pin(snapshot: RawFileSnapshot, pin: ContentPin) -> None:
         raise ValueError("world_resource.content_pin_mismatch")
 
 
+def _source_inventory(value: dict[str, Any], *, manifest: bool) -> set[str]:
+    """Check generation inventory against retained object-level evidence."""
+    generation = value.get("generation", {}) if manifest else value
+    declared = set(generation.get("source_inputs", ()))
+    if not manifest:
+        declared.update(row["ref_id"] for row in value.get("evidence_refs", ()))
+        return declared
+    observed: set[str] = set()
+    has_inventory = False
+    for obj in value.get("objects", ()):
+        provenance = obj.get("provenance", {})
+        if "source_inputs" in provenance or "evidence_refs" in provenance:
+            has_inventory = True
+            observed.update(provenance.get("source_inputs", ()))
+            observed.update(row["ref_id"] for row in provenance.get("evidence_refs", ()))
+            for name in ("generator_id", "generator_version"):
+                if name in provenance and provenance[name] != generation.get(name):
+                    raise ValueError("world_resource.source_provenance_mismatch")
+    if has_inventory and observed != declared:
+        raise ValueError("world_resource.source_provenance_mismatch")
+    return declared
+
+
+def _recipe_pin(role, inputs, options, producer_sources, selections) -> ContentPin:
+    recipe = _snapshot("recipe.json", {
+        "owner": _OWNER, "profile": WORLD_BUNDLE_SCHEMA,
+        "producer_sources": producer_sources, "role": role,
+        "inputs": [{"slot": slot, "pin": _pin(pin),
+                    "selection": selections.get(slot)} for slot, pin in inputs],
+        "options": options,
+    })
+    return ContentPin(RAW_PROFILE, recipe.sha256)
+
+
 @dataclass(frozen=True)
 class WorldResourceInput:
     """An explicitly selected declaration and its read-once consuming bytes."""
@@ -269,6 +303,30 @@ class CompiledWorldBundle:
                 or row["pin"] != _pin(ref.expected_content_pin)
             ):
                 raise ValueError("world_bundle.source_selection_mismatch")
+        manifest_value = _json(self.product("environment_manifest").snapshot)
+        source_labels = {slot.removeprefix("source:") for slot in source_by_slot if slot.startswith("source:")}
+        if _source_inventory(manifest_value, manifest=True) != source_labels:
+            raise ValueError("world_resource.source_prerequisite_missing")
+        producers = build_record["producer_sources"]
+        if not isinstance(producers, dict) or not producers or any(
+            not isinstance(key, str) or not isinstance(pin, str) or len(pin) != 64
+            or any(c not in "0123456789abcdef" for c in pin) for key, pin in producers.items()
+        ):
+            raise ValueError("world_bundle.producer_sources_invalid")
+        if build_record["phases"] != [{"phase": phase, "owner": owner} for phase, owner in _PHASES]:
+            raise ValueError("world_bundle.producer_phases_mismatch")
+        manifest_inputs = tuple(sorted((ref.slot, ref.expected_content_pin) for ref in self.definition.references
+                                if ref.slot == "environment" or ref.slot.startswith(("source:", "catalog:"))
+                                or (source_by_slot["environment"]["kind"] == "environment.generator_request"
+                                    and ref.slot.startswith("profile:"))))
+        projected_inputs = (("manifest", self.product("environment_manifest").declaration.content_pin), *(
+            (ref.slot, ref.expected_content_pin) for ref in self.definition.references if ref.slot.startswith("profile:")
+        ))
+        inventories = {"environment_manifest": manifest_inputs, "zone_projection": projected_inputs,
+                       "derived_products": projected_inputs}
+        options = {"environment_manifest": {}, "zone_projection": {"profile_id": self.definition.projection_profile_id},
+                   "derived_products": {"profile_id": self.definition.projection_profile_id,
+                                        "kinds": list(self.definition.derived_product_kinds)}}
         nodes = [*source_by_slot, *expected_roles]
         # A passthrough prefab is the source node itself, not a self dependency.
         nodes = list(dict.fromkeys(nodes))
@@ -280,12 +338,19 @@ class CompiledWorldBundle:
                         or product.declaration.owner_ref != source["owner_ref"]
                         or product.declaration.content_pin != ContentPin(**source["pin"])):
                     raise ValueError("world_bundle.prefab_selection_mismatch")
+                if product.input_pins != ((product.role, product.declaration.content_pin),) or product.recipe_pin != product.declaration.content_pin:
+                    raise ValueError("world_bundle.product_input_inventory_mismatch")
                 continue
             expected_key = DeclarationKey(self.definition.key.namespace,
                                           self.definition.key.local_id + "/" + product.role,
                                           self.definition.key.exact_version)
             if product.declaration.key != expected_key or product.declaration.owner_ref != _OWNER:
                 raise ValueError("world_bundle.product_owner_mismatch")
+            if product.input_pins != inventories[product.role]:
+                raise ValueError("world_bundle.product_input_inventory_mismatch")
+            if product.recipe_pin != _recipe_pin(product.role, product.input_pins, options[product.role],
+                                                  producers, source_by_slot):
+                raise ValueError("world_bundle.product_recipe_mismatch")
             seen = set()
             for slot, pin in product.input_pins:
                 if slot in seen:
@@ -354,11 +419,12 @@ def compile_world_resources(
     products: list[WorldResourceProduct] = []
 
     def product(role: str, kind: str, inputs: tuple[tuple[str, ContentPin], ...], options: Any, make) -> WorldResourceProduct:
-        recipe = _snapshot("recipe.json", {"owner": _OWNER, "profile": WORLD_BUNDLE_SCHEMA,
-                                           "producer_sources": producer_sources,
-                                           "role": role, "inputs": [{"slot": slot, "pin": _pin(pin)} for slot, pin in inputs],
-                                           "options": options})
-        recipe_pin = ContentPin(RAW_PROFILE, recipe.sha256)
+        inputs = tuple(sorted(inputs))
+        selections = {slot: {"slot": slot, "key": _key(resource.declaration.key),
+                             "kind": resource.declaration.kind, "owner_ref": resource.declaration.owner_ref,
+                             "pin": _pin(resource.declaration.content_pin), "size_bytes": resource.snapshot.size}
+                      for slot, resource in selected.items()}
+        recipe_pin = _recipe_pin(role, inputs, options, producer_sources, selections)
         old = next((row for row in previous.products if row.role == role), None) if previous else None
         key = DeclarationKey(definition.key.namespace, definition.key.local_id + "/" + role, definition.key.exact_version)
         if old is not None and old.recipe_pin == recipe_pin and old.declaration.key == key:
@@ -392,10 +458,7 @@ def compile_world_resources(
     # A strict reusable publication binds every declared evidence reference.
     # The older direct Environment owner remains available for unpinned labels.
     sources = {slot.removeprefix("source:") for slot in selected if slot.startswith("source:")}
-    source_inputs = set(raw_environment.get("source_inputs", ()))
-    source_inputs.update(row["ref_id"] for row in raw_environment.get("evidence_refs", ()))
-    if environment.declaration.kind == "environment.manifest":
-        source_inputs = set(raw_environment.get("generation", {}).get("source_inputs", ()))
+    source_inputs = _source_inventory(raw_environment, manifest=environment.declaration.kind == "environment.manifest")
     if source_inputs != sources:
         raise ValueError("world_resource.source_prerequisite_missing")
     if raw_environment.get("coordinate_frame") != definition.coordinate_frame:
