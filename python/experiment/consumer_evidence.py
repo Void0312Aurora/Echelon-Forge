@@ -25,7 +25,7 @@ from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerR
 from python.experiment.contracts import ContractError, canonical_bytes
 from python.experiment.input_lock_artifacts import load_resolved_input_lock_artifacts
 from python.experiment.resolved_input_lock import InputLockError, canonical_json_bytes
-from python.experiment.trace import manifest_from_payload
+from python.experiment.trace import BranchTrace, TraceManifest, manifest_from_payload
 
 
 class InputLockEvidenceConsumerService:
@@ -95,6 +95,38 @@ class InputLockEvidenceConsumerService:
         self._source = None
 
 
+def _load_selected_trace(
+    selection: RecordedTraceSelection, path: Path,
+) -> tuple[TraceManifest, BranchTrace, bytes]:
+    """Shared owner gate for exact selected recorded manifest reads."""
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+    if not matches_raw_bytes(raw, sha256=selection.manifest_sha256):
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace raw pin mismatch")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        # Decode errors include Python's integer-string-size limit and
+        # malformed UTF-8. Do not give an invalid document to the owner.
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace decode refused") from error
+    try:
+        manifest = manifest_from_payload(payload)
+        # The owner sorts branches; aliases, duplicate JSON fields or
+        # noncanonical wire bytes must not be silently repaired on read.
+        if canonical_bytes(manifest.to_payload()) != raw:
+            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace is not canonical")
+    except ContractError as error:
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+    if manifest.digest != selection.manifest_digest:
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace manifest identity mismatch")
+    branch = next((item for item in manifest.branches if item.branch.digest == selection.branch_digest), None)
+    if branch is None:
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "selected experiment trace branch is absent")
+    return manifest, branch, raw
+
+
 class RecordedTraceEvidenceConsumerService:
     """Byte-bound read/query of a selected canonical owner trace manifest.
 
@@ -138,31 +170,7 @@ class RecordedTraceEvidenceConsumerService:
         if source is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
         selection, path = source
-        try:
-            raw = path.read_bytes()
-        except OSError as error:
-            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
-        if not matches_raw_bytes(raw, sha256=selection.manifest_sha256):
-            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace raw pin mismatch")
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (ValueError, RecursionError) as error:
-            # Decode errors include Python's integer-string-size limit and
-            # malformed UTF-8. Do not give an invalid document to the owner.
-            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace decode refused") from error
-        try:
-            manifest = manifest_from_payload(payload)
-            # The owner sorts branches; aliases, duplicate JSON fields or
-            # noncanonical wire bytes must not be silently repaired on read.
-            if canonical_bytes(manifest.to_payload()) != raw:
-                raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace is not canonical")
-        except ContractError as error:
-            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
-        if manifest.digest != selection.manifest_digest:
-            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "experiment trace manifest identity mismatch")
-        branch = next((item for item in manifest.branches if item.branch.digest == selection.branch_digest), None)
-        if branch is None:
-            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "selected experiment trace branch is absent")
+        manifest, branch, raw = _load_selected_trace(selection, path)
         origin = branch.branch.origin_snapshot_digest
         return RecordedTraceReading(
             selection=selection, evidence_label=manifest.session.evidence_label,
