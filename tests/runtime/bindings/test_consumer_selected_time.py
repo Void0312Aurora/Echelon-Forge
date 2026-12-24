@@ -339,3 +339,50 @@ def test_release_projection_fault_retires_actual_slot_and_closes_access(monkeypa
     assert new.grant.admitted_step.request_ref != holder.grant.admitted_step.request_ref
     assert new.read_status().state is RoomStepRecordState.ADMITTED
     new.close()
+
+
+def test_selected_clock_and_batch_members_keep_independent_actual_world_cadences():
+    """Distinct real World clocks, no common elapsed inferred from batch index."""
+    from echelon_forge_sdk.contracts.consumer_batch import ROOM_TEMPERATURE_BATCH_SERVICE
+    from python.simulation.consumer_batch import RoomTemperatureBatchReadService
+
+    runtime, setup, _ = _worlds(2)
+    setup.time_steps = [0.125, 0.375]
+    results = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    assert len(results) == 2 and all(result.materialized for result in results)
+    owners = []
+    refs = []
+    for result in results:
+        local = ef_py.WorldEntityRef()
+        local.world_index = result.world_index
+        local.entity_id = result.entity_id
+        refs.append(local)
+        owners.append(RoomTemperatureObservationOwner(runtime, runtime.runtime_entity_ref(runtime.read_room_temperature(local))))
+    first, second = tuple(_reader(owner) for owner in owners)
+    route = ROOM_TEMPERATURE_BATCH_SERVICE
+    batch = RoomTemperatureBatchReadService(
+        tuple(reversed(owners)), contract_ref=route.contract_ref, contract_version=route.contract_version,
+    )
+    try:
+        assert first.read().simulation_time_seconds == second.read().simulation_time_seconds == 0.0
+        runtime.step_batch()
+        facts = (first.read(), second.read())
+        reading = batch.read()
+        assert tuple(fact.simulation_time_seconds for fact in facts) == (0.125, 0.375)
+        assert tuple(fact.configured_step_seconds for fact in facts) == (0.125, 0.375)
+        assert all(fact.publication_cursor.publication_index == 1 for fact in facts)
+        assert tuple(reading.values.row_values(i)[1] for i in range(2)) == (0.375, 0.125)
+        assert tuple(member.publication.position.cursor for member in reading.members) == tuple(
+            fact.publication_cursor for fact in reversed(facts)
+        )
+        runtime.resize(1)
+        assert first.read().simulation_time_seconds == 0.125
+        _owner_refusal(second.read, "selected_room_not_current")
+        retired = batch.read()
+        assert retired.values.row_values(0) == (None, None)
+        assert retired.values.row_values(1)[1] == 0.125
+        assert reading.values.row_values(0)[1] == 0.375
+    finally:
+        first.close()
+        second.close()
+        batch.close()
