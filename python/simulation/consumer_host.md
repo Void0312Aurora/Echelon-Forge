@@ -171,11 +171,118 @@ local session destruction. New keys at capacity fail closed with
 `READ_ATTEMPT_SCOPE_MISMATCH`. Unknown matching-scope references return
 `NOT_RETAINED` and never reserve or execute anything. Closing the route,
 session, connection or Host revokes local access and discards retained attempt
-history **before provider cleanup**, including cleanup failure. Detached values
+in-memory history **before provider cleanup**, including cleanup failure. Detached values
 already returned to the caller do not become revoked data, but they do not
 confer present owner validity. A fresh attachment receives a separate scope;
-there is no reconnect or persistent recovery of old attempts. Retained owner
+there is no re-execution of old attempts through a new session. The default
+tracked read route has no persistent recovery. Retained owner
 diagnostics are local only, with no remote disclosure contract.
+
+## Optional durable local read-attempt metadata
+
+A trusted assembly needing process-restart recovery may additionally opt into
+[`LocalReadAttemptJournal`](consumer_read_journal.py) using Python's standard
+library SQLite. This is **metadata-only** history for the above existing local
+read-attempt state machine, not a second authoritative Runtime operation ledger.
+It does not serialize, restore or replay any read values, provider, owner
+reference, Runtime request/result, or diagnostic. The SDK recovery interfaces
+remain stdlib-only and never import SQLite or EF; only the trusted Host-side
+implementation opens a database. No third-party dependency or consumer file
+resolver is introduced.
+
+The assembly independently establishes a trusted local database path, a
+journal UUID unique to this intended history namespace, exact service selector,
+and positive maximum attempt count across all sessions that use it. It calls
+`create` (exclusive; never overwrites an existing file) for an explicitly new
+history, or `open` (existing file only, no `create` fallback) using these same
+independently selected expectations for recovery. The UUID identifies only this
+local history, not the actual owner or a credential. Choosing to reuse a
+particular history is an assembly responsibility, not inference from an offered
+contract, caller key or stored metadata.
+
+```python
+from python.simulation.consumer_read_journal import LocalReadAttemptJournal
+
+# journal_path, expected_journal_id and room_selection were independently
+# chosen by trusted assembly and retained for explicit future reopening.
+journal = LocalReadAttemptJournal.create(
+    journal_path, journal_id=expected_journal_id,
+    selection=room_selection, capacity=64,
+)
+host = EmbeddedReadHost(bindings=(
+    EmbeddedReadBinding(room_selection, open_room_reader,
+                        retained_read_limit=16, attempt_journal=journal),
+))
+# Separately and explicitly delegate this revocable metadata-only interface.
+recovery = journal.recovery_access()
+```
+
+A binding must opt into positive in-memory retention and match the journal's
+exact selector. The journal is not an attach selector. Existing bindings and
+plain `read()` calls remain unchanged. Journal-enabled references add the exact
+journal UUID to the fresh session UUID and selection; memory-only references
+carry `None`. Only this exact live session can execute prepared references. The
+journal reserves each attempt transactionally (identity and correlation labels
+must encode as UTF-8, with the original label bounds). A prepared reservation
+is committed before the reference is returned. `INVOKING` is committed before
+entering the existing actual owner callback; a terminal local observation or
+cancellation is committed before the corresponding tracked call returns. The
+SQLite connection uses rollback-journal mode and `synchronous=FULL`. The
+caller still serializes all accesses including actual owner operations.
+
+| Recovered metadata state | What can be concluded |
+| --- | --- |
+| `PREPARED` | Reservation durably recorded; no committed entry marker. Not resumable through a new session. |
+| `READ_RETURNED` | Old local adapter observed an actual read return and recorded it; the read value is **unavailable**, no currentness claim. |
+| `READ_REFUSED` | Old local adapter recorded a provider refusal; reason retained, diagnostic and reading unavailable. |
+| `CANCELLED_BEFORE_READ` | Old local reservation was cancelled before callback entry. |
+| `INDETERMINATE` | Interrupted `INVOKING` marker or recorded unexpected failure; cannot know whether the owner read occurred/returned. No execution or rollback inferred. |
+| `NOT_RETAINED` | No row for this exact reference; not authority evidence. |
+
+`LocalReadAttemptRecoveryAccess.recover_read_metadata(reference)` returns the
+separate detached `LocalReadAttemptMetadata` value, never a
+`LocalReadAttemptStatus` with a misleading `None` reading. The assembly may
+reopen a journal in a new process with the same exact expectations and provide
+a new recovery interface without constructing a provider or attaching to a
+live Host. The caller must retain its original reference (including session
+UUID and journal UUID); no discovery or guessing by correlation alone. Wrong
+journal/route fails with `READ_ATTEMPT_SCOPE_MISMATCH`. Fresh attachments keep
+new session scopes, cannot execute/recover an earlier attempt as a live read,
+and still perform the actual owner preflight. A returned historical metadata
+record never grants source or owner access.
+
+Persistence writes use conditional transactions and never silently degrade to
+in-memory tracking. A storage failure with possible uncertainty makes this
+journal instance unavailable to all tracked routes and recovery accesses;
+new tracked reservation/status and new bound attachments fail closed with
+`READ_ATTEMPT_JOURNAL_UNAVAILABLE`. A failed entry-marker commit cannot start
+an owner callback. A failure after callback entry must not retry it; the old
+persistent marker, if not finalized, is recovered as `INDETERMINATE`. Unexpected
+owner exceptions still propagate and record an indeterminate attempt when
+possible. Ordinary explicitly untracked reads remain available on an already
+attached reader, without any durable-attempt claim.
+
+Journal capacity is a fixed count across its entire retained history, not a
+byte/disk quota, global EF/session budget, or an unbounded log. Existing keys
+are never evicted or reused. Further reservations at the journal or per-session
+count limit fail closed; full history may still be queried. Route, connection
+and Host close revoke live access, release in-memory readings and leave the
+assembly-owned journal intact. A separately supplied recovery interface may
+close independently; journal close revokes all its recovery interfaces and
+tracked access, releases the SQLite connection and keeps its persisted metadata.
+Closing or reopening a journal does not resume anything, or close a World.
+
+The qualification covers clean close and reopen, process interruption before
+or after an actual read callback, actual SQLite transition-write failure,
+wrong identity, malformed persisted state and bounded-capacity refusal. It
+assumes trusted regular local database storage, no unexpected file replacement,
+external modification or concurrent calls; SQLite transaction durability also
+depends on filesystem/platform honoring synchronization. Not a distributed or
+power-loss qualification, authenticated journal, owner state persistence, global
+idempotency key, retention/compaction/migration service or exactly-once owner
+operation guarantee. There is no automatic retry, credential, remote status,
+durable readout or general operation cancellation. These distinctions are
+intentional and do not shrink the wider RFC.
 
 ## Remaining Host and operation obligations
 
@@ -185,11 +292,12 @@ contract offers, multi-service sessions and coherent cross-owner operations,
 principal/session admission, authorization, leases
 and control grants, owner lifecycle/clock termination, simultaneous access,
 remote attach/detach/reconnect, safe revocation under concurrency,
-crash/disconnect recovery and isolation remain open. `ConsumerOperationAccess`
+general owner crash/disconnect recovery and isolation remain open. `ConsumerOperationAccess`
 and `ConsumerOperationStatus` are held types only: the optional local read-attempt
 path does not satisfy generalized authoritative operation admission, request
 correlation/deduplication, durable status, cancellation, execution commit or
-recovery. Prior owner-issued request/result references
+recovery. The durable metadata journal above does not advance authority evidence
+or owner result persistence. Prior owner-issued request/result references
 may be read as selected source evidence only, not as new consumer operation
 admission. Domain access/effects remain the domain owners' responsibilities.
 
@@ -216,6 +324,12 @@ no-repeat invocation, cancellation before read, exact session/route scoping,
 unknown-key behavior, bounded count, exact local selector inventory without owner
 invocation, unexpected failures and revocation on
 cleanup failure. [`test_consumer_read_operations_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_read_operations_contract.py)
-qualifies the isolated portable contract shape. These tests qualify no
+qualifies the isolated portable contract shape.
+[`test_consumer_read_journal.py`](../../tests/runtime/bindings/test_consumer_read_journal.py)
+qualifies the actual local SQLite metadata recovery and separate revocation
+through the selected room, neutral text record and neutral Content owner,
+including forced process termination and storage failures.
+[`test_consumer_read_journal_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_read_journal_contract.py)
+checks the isolated metadata contract. These tests qualify no
 retained live or concurrent owner access, general operation protocol, security,
 standalone distribution, authoritative operation status, or remote transport.

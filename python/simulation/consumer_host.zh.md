@@ -116,17 +116,75 @@ Key 仅对**同一选定 session 中的无参数读取**去重，correlation 为
 配置值只限制**此 session 保留的尝试数量**，并非 byte budget、全局 session 上限或面对不可信方的资源限制。
 在本地 session 生命周期内不逐出、替换或复用已完成／取消 key。达到上限后新 key 以 `READ_ATTEMPT_CAPACITY_REACHED` 拒绝；
 错误的 session／selection 以 `READ_ATTEMPT_SCOPE_MISMATCH` 拒绝；同 session scope 的未知 key 返回 `NOT_RETAINED`，不保留或执行。
-关闭 route、session、connection 或 Host 时在 provider cleanup 前撤销本地访问并丢弃 retained history，即使 cleanup 失败也不恢复。
+关闭 route、session、connection 或 Host 时在 provider cleanup 前撤销本地访问并丢弃内存 retained history，即使 cleanup 失败也不恢复。
 已返回给调用者的脱离 owner 的值不会被收回，但也不代表当下 owner 有效性。新 attach 使用独立 scope，
-不支持重连或持久恢复旧尝试。保留的 owner diagnostic 为本地信息，不代表远程 disclosure 合同。
+不可执行旧 session 的尝试。默认追踪读取没有持久恢复；下节是独立的、可选的元数据恢复。保留的 owner diagnostic 为本地信息，不代表远程 disclosure 合同。
+
+## 可选的持久本地读取尝试元数据
+
+可信组装方若需要进程重启后的元数据恢复，可以显式启用标准库 SQLite 的
+[`LocalReadAttemptJournal`](consumer_read_journal.py)。它记录上述既有本地读取尝试状态机的**元数据**，并非第二套权威 Runtime operation ledger。
+不持久化／恢复／重演领域读值、provider、owner 引用、Runtime request/result 或 diagnostic。SDK 便携恢复合同不导入 SQLite 或 EF，
+仅可信 Host-side 实现打开数据库；不引入第三方依赖或消费者文件定位服务。
+
+组装方独立选择可信本地文件路径、对此历史 namespace 唯一的 journal UUID、确切服务 selector 及跨全部使用该历史 session 的正整数尝试数上限。
+显式 `create` 新历史（排他创建，不覆盖）；恢复时使用之前独立保留的上述相同预期调用 `open`（只打开已存在的文件，不自动创建或回退）。
+UUID 标识此本地历史，不标识实际 owner 或权限。重用哪一份历史由组装方负责，而非根据同名合同、调用方 key 或数据库中的元数据推测。
+
+```python
+from python.simulation.consumer_read_journal import LocalReadAttemptJournal
+
+journal = LocalReadAttemptJournal.create(
+    journal_path, journal_id=expected_journal_id,
+    selection=room_selection, capacity=64,
+)
+host = EmbeddedReadHost(bindings=(
+    EmbeddedReadBinding(room_selection, open_room_reader,
+                        retained_read_limit=16, attempt_journal=journal),
+))
+recovery = journal.recovery_access()
+```
+
+Binding 仍需正的内存 retention 上限，并匹配 journal 的确切 selector。Journal 不是 attach selector，旧 binding 和普通 `read()` 不变。
+Journal-enabled 引用新增确切 journal UUID，内存-only 引用为 `None`；仍只能由原先的新 session UUID 及确切 selection 执行。
+Key 与 correlation 标签保留原文本限制且须为有效 UTF-8，不做归一化。PREPARED 在返回引用前事务提交，INVOKING 在实际 owner callback 前提交，
+终态或取消在对应追踪调用返回前提交；SQLite 使用 rollback-journal 模式及 `synchronous=FULL`，调用方继续串行化包括实际 owner 的所有操作。
+
+| 恢复元数据状态 | 含义 |
+| --- | --- |
+| `PREPARED` | 持久记录预约，未记录进入 callback 的 marker；新 session 不可继续执行。 |
+| `READ_RETURNED` | 旧本地 adapter 观察实际读取返回并记录；**读值不可获得**，不代表当下有效。 |
+| `READ_REFUSED` | 旧本地 adapter 记录实际 provider 拒绝；仅保留 reason，不保留 diagnostic 或读值。 |
+| `CANCELLED_BEFORE_READ` | 旧本地预约在进入 callback 前取消。 |
+| `INDETERMINATE` | 中断的 INVOKING marker 或记录的意外异常；无法确认实际 owner 是否读取或返回，不推论执行或回滚。 |
+| `NOT_RETAINED` | 此确切引用没有记录，不构成权威证据。 |
+
+`LocalReadAttemptRecoveryAccess.recover_read_metadata(reference)` 返回独立的 detached `LocalReadAttemptMetadata`，不是含歧义 `None` 读值的 `LocalReadAttemptStatus`。
+可信方可以用相同预期在新进程打开 journal 后独立组装恢复接口，无须构造 provider 或获取 live Host；调用方须保留原始引用（含 session UUID 及 journal UUID），
+不会根据 correlation 猜测。错误 journal／route 以 `READ_ATTEMPT_SCOPE_MISMATCH` 拒绝。新 attach 继续新建 session scope，不能执行或作为 live read 恢复旧尝试，
+且仍必须走实际 owner preflight。历史 metadata 不授予来源或 owner 访问。
+
+写入使用条件事务，不会悄然回退为仅内存追踪。可能产生不确定性的持久化故障使此 journal 实例对所有追踪路由及恢复接口不可用；
+新追踪操作、查询或绑定 attach 以 `READ_ATTEMPT_JOURNAL_UNAVAILABLE` 拒绝。写入 INVOKING marker 失败不能调用 owner。
+callback 后故障不得重试；未最终记录的旧 marker 恢复为 INDETERMINATE。意外 owner 异常继续向上传播，并在可能时记录为 INDETERMINATE。
+已 attach reader 的显式普通读取保持可用，但不宣称持久追踪。
+
+容量是整个历史的固定尝试数，不是 byte/disk quota、全局 EF/session 限制；不会逐出、替换或重用 key，达到 journal 或 session 上限拒绝新预约，旧记录仍可查询。
+Route、connection 或 Host 关闭释放内存读值并撤销 live access，但不关闭组装方拥有的 journal。独立恢复接口可以独立关闭；journal 关闭撤销其恢复接口及追踪访问，
+释放 SQLite connection，保留持久元数据，不会恢复执行，也不会关闭 World。
+
+验证覆盖正常关闭及新进程打开、实际读取 callback 前后进程中断、实际 SQLite 状态写入失败、错误 identity、畸形持久记录及容量拒绝。
+假设可信本地普通数据库存储，不支持意外文件替换、外部修改或并发调用；SQLite 持久性亦依赖文件系统／平台正确实现同步。
+这不是分布式／断电验证、认证日志、owner 状态持久化、全局幂等 key、保留期清理／迁移服务或 exactly-once owner operation 保证，
+没有自动重试、凭据、远程状态、持久读值或通用作业取消，不缩减原有 RFC 范围。
 
 ## 仍待实现的 Host 与 operation 职责
 
 通用 provider discovery／selection、World 创建、动态或状态化的 provider／owner 组装、同一合同多 owner 消歧、
 多服务 session、跨 owner 一致操作、principal/session 准入与授权、
 租约及控制权限、owner 生命周期与时钟控制、并发访问、远程 attach/detach/reconnect、并发撤销、
-崩溃或断连恢复及隔离仍开放。`ConsumerOperationAccess` 和 `ConsumerOperationStatus` 仍只是 held 声明，
-上述可选本地读取尝试不等于通用权威 operation admission、correlation/deduplication、持久状态、取消、执行 commit 或恢复实现。
+通用 owner 崩溃或断连恢复及隔离仍开放。`ConsumerOperationAccess` 和 `ConsumerOperationStatus` 仍只是 held 声明，
+上述可选本地读取尝试不等于通用权威 operation admission、correlation/deduplication、持久状态、取消、执行 commit 或恢复实现；可选元数据 journal 也不提供 owner 结果持久化或权威证据。
 已有 owner request/result 引用只能作为选定来源证据，不代表新的 consumer operation。
 领域 owner 继续拥有领域访问与 effect 的职责。
 
@@ -145,4 +203,8 @@ Host 关闭后 owner 仍然存活。实际多服务测试
 使用相同两个实际 owner 及 preflight，验证新 publication、record 更新后的历史读值、实际 owner 失效拒绝、无重复调用、读取前取消、
 确切 session／route scope、未知 key、有界数量、不调用 owner 的本地确切 selector inventory、意外异常与 cleanup 失败后撤销。
 [`test_consumer_read_operations_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_read_operations_contract.py)
-隔离验证可移植合同结构。本验证不证明持续 live 或并发 owner access、通用 operation 协议、安全、独立发布、权威 operation status 或远程传输。
+隔离验证可移植合同结构。
+[`test_consumer_read_journal.py`](../../tests/runtime/bindings/test_consumer_read_journal.py)
+验证实际 SQLite 本地元数据恢复与独立撤销，使用实际选定 room、neutral text record 与 neutral Content owner，包含进程中断及存储故障。
+[`test_consumer_read_journal_contract.py`](../../tests/architecture/runtime_contracts/test_consumer_read_journal_contract.py) 隔离验证元数据合同。
+本验证不证明持续 live 或并发 owner access、通用 operation 协议、安全、独立发布、权威 operation status 或远程传输。

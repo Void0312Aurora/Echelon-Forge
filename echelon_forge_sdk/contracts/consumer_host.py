@@ -19,6 +19,7 @@ class ConsumerRefusalReason(str, Enum):
     OWNER_REFUSED = "owner_refused"
     READ_ATTEMPT_SCOPE_MISMATCH = "read_attempt_scope_mismatch"
     READ_ATTEMPT_CAPACITY_REACHED = "read_attempt_capacity_reached"
+    READ_ATTEMPT_JOURNAL_UNAVAILABLE = "read_attempt_journal_unavailable"
 
 
 class ConsumerRefusal(RuntimeError):
