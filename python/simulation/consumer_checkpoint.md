@@ -96,3 +96,92 @@ retirement and Host read path tests are in
 [test_consumer_checkpoint_evidence.py](../../tests/runtime/bindings/test_consumer_checkpoint_evidence.py).
 Passive contract shape/precision/selection tests are in
 [test_consumer_checkpoint_contract.py](../../tests/architecture/runtime_contracts/test_consumer_checkpoint_contract.py).
+
+## Detached metadata artifact publication and reopening
+
+Trusted owner assembly may publish this exact metadata to a new local file
+before retiring the checkpoint. The explicitly selected metadata, not the
+private captured state, is the only output. The offline consumer uses the
+same independently retained pin and count rather than calculating its
+expectation from the candidate file.
+
+```python
+from pathlib import Path
+from python.simulation.consumer_checkpoint import publish_neutral_record_checkpoint_metadata
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
+    read_checkpoint_metadata_file,
+)
+
+path = Path("checkpoint-metadata.json")  # existing trusted parent, absent file
+published = publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
+
+# Subsequently, even in a new SDK-only process with no native Runtime:
+reopened = read_checkpoint_metadata_file(path, selection=selected)
+assert reopened == published
+```
+
+The owner-side publication first uses the existing selected read path to
+verify actual checkpoint currentness and digest/length. It writes only the
+same existing canonical metadata bytes; no new envelope or schema is
+introduced. With caller-serialized assembly and a local filesystem that
+supports hard links, the publisher writes and flushes a temporary file
+before linking its complete bytes to the new destination. Existing paths
+(including symlinks) are never overwritten, and ordinary refusal or failure
+before the link leaves no published file. I/O errors are explicit; there is
+no overwrite or copy fallback. This is not an append-only journal, storage
+service, signature, directory-confinement mechanism, or power-loss guarantee
+(the directory entry has not been durably acknowledged). Use an existing
+trusted parent directory and regular files, not a hostile path namespace.
+
+The detached reader also accepts bytes with
+`read_checkpoint_metadata_bytes(data, selection=selected)`. Both reader
+entry points enforce a positive selected length of at most 16,384 bytes,
+exact independent raw pin and exact length before parsing, duplicate-free
+canonical v2 JSON, exact metadata schema/fields, and the existing metadata
+and nested Runtime Identity validators. A noncanonical encoding or invalid
+field is refused even if repinned. File reads are bounded by the selected
+length plus one byte. Unsupported selections and malformed/mismatched
+artifacts raise `CheckpointMetadataArtifactError`; file access errors
+propagate as I/O errors. A valid detached artifact establishes only selected
+content and format, not who published it. It remains readable after owner
+closure without native runtime dependencies; it cannot attest a live
+checkpoint, successful execution, access permission, replay or restoration.
+The actual publisher, retirement, isolated SDK-only reopening, substitution,
+exclusive destination and I/O failure tests extend the existing two test
+modules above.
+
+## Remaining RunReceipt and World-association dependencies
+
+This metadata artifact must not be relabeled as a RunReceipt or used as
+execution-world association. The
+[Experiment InputLock and comparability ADR](../../docs/architecture/standards/resolved_experiment_input_lock_adr.md)
+records one earlier native receipt-reference qualification and the retirement
+of the opt-in RunRecorder/ledger shell (#356). Its historical evidence is
+not a maintained production publisher. The maintained native Facade and its
+[session](../experiment/runtime_session_adapter.py) /
+[backend](../experiment/runtime_facade_backend.py) adapters provide selected
+local operation and result facts, not the durable terminal run and
+acknowledgment required by the existing
+[RunReceipt validator](../runtime_contracts/run_receipt.py). A separate
+[training export](../experiment/runtime_facade_training_export.py) is also
+explicitly not a RunReceipt. The captured private World of a checkpoint is
+not its historical source, and neither identity provides an observed mapping
+from execution outcome indexes to receipt World IDs.
+
+An owner-led production integration therefore has these dependencies, all
+beyond this metadata implementation:
+
+| Dependency | Owner and acceptance boundary |
+| --- | --- |
+| 1. Admission and attempt | The actual maintained execution owner binds an independent canonical InputLock and admitted composition to run/attempt/host identity and writes an acknowledged admission before effects. A rejected attempt never becomes an admitted run; a crash between admission and execution must preserve ambiguity rather than fabricate completion. |
+| 2. Terminal lifecycle and output | Capture actual scheduler topology, plan/build/dependencies, effective seeds/config, native validation and operation/results with the admitted lifetime. Persist actual terminal events, journal tail, result and referenced output artifact bytes; only owner-observed durable acknowledgment permits receipt completion. Interruptions, unknown state and partial world outcomes cannot pass a completed run gate. |
+| 3. Exact World association | At the same execution boundary record the actual World IDs and full host boot/incarnation/epoch association for every expected outcome index, then persist the receipt-bound topology and World scope artifacts. No ordering, cardinality, detached checkpoint ID or caller-generated substitutes. |
+| 4. Reopen and join | The production owner emits the existing RunReceipt envelope using its established writer role/canonical contract; reuse `validate_run_receipt` and `join_run_receipt_path` in [ResolvedInputLock](../experiment/resolved_input_lock.py). Reopen from a fresh process and verify canonical bytes, artifact size/digest/media/retention, source run and exact complete World binding. Refuse corrupt, missing, substituted, stale or foreign evidence. Interrupted, failed or partially completed runs must remain non-comparable to completed successful samples. |
+
+The first two dependencies require selection/design of a maintained durable
+owner mechanism, not a new SDK-authority role or reactivation of the retired
+candidate. Native owner integration must satisfy the existing lifecycle
+semantics and use independently observed facts. Validation/qualification
+fixtures are not production evidence. The detached SDK may transport and
+validate the eventual owner outputs, but cannot issue them or upgrade their
+assurance level.

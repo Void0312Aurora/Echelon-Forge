@@ -60,3 +60,74 @@ Native Owner 继续拥有捕获与恢复；完整 plan/build/profile、时钟、
 读取路径；
 [test_consumer_checkpoint_contract.py](../../tests/architecture/runtime_contracts/test_consumer_checkpoint_contract.py)
 覆盖被动契约结构、精度及选择约束。
+
+## 分离后的元数据制品发布与重新读取
+
+可信 Owner 组装方可在 Checkpoint 退役前，将精确选定的元数据发布至一个
+新建本地文件。唯一的输出是该元数据，不是私有捕获状态。离线消费者必须
+通过独立可信渠道持有相同的选定 Pin 与字节长度，不能用候选文件计算自己的
+预期值。
+
+```python
+from pathlib import Path
+from python.simulation.consumer_checkpoint import publish_neutral_record_checkpoint_metadata
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
+    read_checkpoint_metadata_file,
+)
+
+path = Path("checkpoint-metadata.json")  # 已存在的可信目录下尚不存在的文件
+published = publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
+
+# 此后即使在无 Native Runtime 的新 SDK-only 进程中也可读取：
+reopened = read_checkpoint_metadata_file(path, selection=selected)
+assert reopened == published
+```
+
+Owner 侧发布先复用现有选定读取路径，验证实际 Checkpoint 当前性以及摘要和
+长度；写入同一现有元数据契约的规范字节，不另增封装或 Schema。在调用方
+串行化组装、且本地文件系统支持硬链接的前提下，发布方写入并刷新临时文件，
+再将完整字节链接至新目标。已有目标（包括符号链接）不被覆盖；普通的拒绝
+或链接前故障不会产生已发布文件。I/O 错误明确传播，不静默覆盖或回退复制。
+该能力不是追加式 Journal、存储服务、签名、目录隔离机制或断电保证
+（未确认目录项持久化）。仅限由调用方选择的可信已存在父目录及普通文件。
+
+脱离 Owner 的读取器还支持
+`read_checkpoint_metadata_bytes(data, selection=selected)`。两种读取入口均
+要求选定长度为正且不超过 16,384 字节；解析之前验证独立原始字节 Pin 和
+精确长度，再拒绝重复键及非规范 v2 JSON、非精确 Schema / 字段，并复用现有
+元数据与嵌套 Runtime Identity Validator。即使重新计算候选制品的 Pin，非
+规范编码或无效字段仍被拒绝。文件最多读取选定长度加一个字节。无效选择、
+不匹配及畸形制品均产生 `CheckpointMetadataArtifactError`，文件访问错误
+按 I/O 异常传播。合法的分离制品仅可验证选定内容及格式，不证明发布者。
+退役后可在无 Native Runtime 依赖的 SDK-only 进程读取，但不证明 Checkpoint
+仍有效、执行成功、访问权、Replay 或恢复。实际发布、退役、隔离进程重新读取、
+替换拒绝、独占目标及 I/O 故障的测试均扩展上述两个现有测试模块。
+
+## 剩余 RunReceipt 与 World 关联依赖
+
+不能把该元数据制品标记为 RunReceipt，亦不能作为实际执行的 World 关联。
+[Experiment InputLock 与可比性 ADR](../../docs/architecture/standards/resolved_experiment_input_lock_adr.zh.md)
+记录此前 Native Receipt 引用资格验证，并说明旧的可选 RunRecorder / Ledger
+外壳已随 #356 退役。历史证据并非受维护的生产发布方。现有 Native Facade
+以及 [Session](../experiment/runtime_session_adapter.py) /
+[Backend](../experiment/runtime_facade_backend.py) Adapter 提供选定的本地操作
+及结果事实，但未提供现有
+[RunReceipt Validator](../runtime_contracts/run_receipt.py) 所要求的持久化
+终态运行证据与确认。独立的
+[Training Export](../experiment/runtime_facade_training_export.py) 也明确不是
+RunReceipt。Checkpoint 捕获的私有 World 与历史源 World 不同，二者均不提供
+实际执行结果索引到 Receipt World ID 的观测关联。
+
+后续由生产 Owner 主导的集成需要满足以下依赖，均超出本次元数据实现：
+
+| 依赖 | 责任与验收边界 |
+| --- | --- |
+| 1. Admission / Attempt | 真实受维护执行 Owner 将独立规范 InputLock 和已准入 Composition 绑定至 Run/Attempt/Host 身份，在执行发生效果前写入已确认的 Admission。拒绝的 Attempt 不得成为已准入 Run；Admission 与执行之间中断时保留不确定性，不构造虚假完成。 |
+| 2. 终态生命周期与输出 | 同一已准入生命周期内捕获真实调度器拓扑、Plan/Build/依赖、有效种子/配置、Native Validation 及实际操作/结果；持久化真实终态事件、Journal 尾部、结果及引用输出制品。仅 Owner 观测并完成持久化确认后才可 Receipt 完成。中断、状态未知及部分 World 完成不得通过完整成功门槛。 |
+| 3. 精确 World 关联 | 同一实际执行边界记录每个预期结果索引对应的真实 World ID、Host Boot、Incarnation 及 Epoch；持久化由 Receipt 绑定的拓扑与 World Scope 制品。不得用排序、数量、分离 Checkpoint ID 或调用方构造值替代。 |
+| 4. 重新打开并 Join | 生产 Owner 按现有 Writer Role / 规范契约输出 RunReceipt 封装，复用 `validate_run_receipt` 和 [ResolvedInputLock](../experiment/resolved_input_lock.py) 的 `join_run_receipt_path`。新进程重新打开并验证规范字节、制品长度/摘要/媒体/保留类别、运行来源及完整 World 关联。拒绝损坏、缺失、替换、过期或外部运行的证据。中断、失败及部分完成运行不得与完整成功样本一并比较。 |
+
+前两项要求明确选择和设计受维护的持久化 Owner 机制，而非赋予 SDK 新的 Authority，
+或复活已退役 Candidate。Native Owner 集成必须满足现有生命周期语义并采用独立
+观测的真实事实。校验和资格测试 Fixture 不是生产证据。脱离 Owner 的 SDK 可以
+传输和校验后续 Owner 输出，不可签发、补造或提升其保证等级。

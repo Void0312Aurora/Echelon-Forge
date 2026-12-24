@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -18,13 +22,20 @@ from echelon_forge_sdk.contracts.consumer_checkpoint import (  # noqa: E402
     NEUTRAL_RECORD_CHECKPOINT_EVIDENCE,
     NeutralRecordCheckpointEvidence,
 )
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (  # noqa: E402
+    CheckpointMetadataArtifactError,
+    read_checkpoint_metadata_file,
+)
 from echelon_forge_sdk.contracts.consumer_host import (  # noqa: E402
     ConsumerRefusal,
     ConsumerRefusalReason,
     SelectedReadService,
 )
 from echelon_forge_sdk.contracts.runtime_identity_projection import DIGEST_PROFILE  # noqa: E402
-from python.simulation.consumer_checkpoint import NeutralRecordCheckpointConsumerService  # noqa: E402
+from python.simulation.consumer_checkpoint import (  # noqa: E402
+    NeutralRecordCheckpointConsumerService,
+    publish_neutral_record_checkpoint_metadata,
+)
 from python.simulation.consumer_host import EmbeddedReadHost  # noqa: E402
 from python.simulation.native_identity_projection import project_native_world_ref  # noqa: E402
 from python.simulation.neutral_record_transfer import (  # noqa: E402
@@ -144,7 +155,7 @@ def test_no_other_checkpoint_can_be_substituted_even_with_same_source_and_native
     assert branch.validate_snapshot_expectation(world.expectation).current()
 
 
-def test_owner_refuses_stale_private_checkpoint_expectation():
+def test_owner_refuses_stale_private_checkpoint_expectation(tmp_path):
     _, _, _, _, checkpoint, metadata, selected = _assembly()
     # Test-only fault injection at the checkpoint owner boundary. No public
     # read exposes the private clone and no consumer can advance it.
@@ -154,6 +165,11 @@ def test_owner_refuses_stale_private_checkpoint_expectation():
     with pytest.raises(NeutralRecordTransferError, match="world_state_not_current"):
         describe_world_record_checkpoint(checkpoint)
     assert selected.matches(metadata.canonical_bytes())
+    path = tmp_path / "stale.json"
+    with pytest.raises(ConsumerRefusal, match="world_state_not_current"):
+        publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("ref,version", [("not-this-contract", "1"), (ROUTE.contract_ref, "2")])
@@ -179,3 +195,116 @@ def test_existing_embedded_host_adopts_actual_selected_checkpoint_read():
     with pytest.raises(ConsumerRefusal) as error:
         reader.read()
     assert error.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+
+
+def test_actual_checkpoint_produces_portable_metadata_after_owner_retirement(tmp_path):
+    branch, world, source, owner, checkpoint, metadata, selected = _assembly()
+    path = tmp_path / "metadata.json"
+    assert publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected) == (
+        NeutralRecordCheckpointEvidence(selected, metadata)
+    )
+    assert path.read_bytes() == metadata.canonical_bytes()
+    assert b"laboratory captured" not in path.read_bytes()
+    assert {p.name for p in tmp_path.iterdir()} == {path.name}
+
+    # Reopening exact historical metadata does not need the actual owner.
+    checkpoint.close()
+    source.roster.close()
+    assert not checkpoint.valid() and not owner.is_current(source.expected)
+    assert read_checkpoint_metadata_file(path, selection=selected).metadata == metadata
+    with pytest.raises(ConsumerRefusal, match="checkpoint_retired"):
+        publish_neutral_record_checkpoint_metadata(checkpoint, tmp_path / "retired.json", selection=selected)
+    assert not (tmp_path / "retired.json").exists()
+
+    # Reopen in an isolated process with only an SDK copy, no runtime package,
+    # native library, checkout path, or parent process's opaque checkpoint.
+    sdk_only = tmp_path / "sdk-only"
+    root = Path(__file__).resolve().parents[3]
+    shutil.copytree(root / "echelon_forge_sdk", sdk_only / "echelon_forge_sdk",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    result = subprocess.run([
+        sys.executable, "-I", "-S", "-B", "-c", """
+import importlib.util
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+assert importlib.util.find_spec('python') is None and importlib.util.find_spec('ef_py') is None
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file
+selection = PinnedByteSelection(ContentPin('raw-file-sha256.v1', sys.argv[3]), int(sys.argv[4]))
+path = Path(sys.argv[2])
+evidence = read_checkpoint_metadata_file(path, selection=selection)
+assert evidence.metadata.canonical_bytes() == path.read_bytes()
+assert not hasattr(evidence, 'checkpoint') and not hasattr(evidence.metadata, 'restore')
+print(evidence.metadata.state_digest)
+""", str(sdk_only), str(path), selected.pin.digest, str(selected.size_bytes),
+    ], cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == metadata.state_digest
+
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(CheckpointMetadataArtifactError, match="independently selected"):
+        read_checkpoint_metadata_file(path, selection=selected)
+
+
+def test_checkpoint_publication_refuses_substitution_and_existing_paths(tmp_path):
+    _, world, source, _, checkpoint, metadata, selected = _assembly()
+    another = capture_world_record_checkpoint(world, source)
+    path = tmp_path / "metadata.json"
+    with pytest.raises(ConsumerRefusal, match="checkpoint_metadata_mismatch"):
+        publish_neutral_record_checkpoint_metadata(another, path, selection=selected)
+    with pytest.raises(ConsumerRefusal, match="checkpoint_metadata_mismatch"):
+        publish_neutral_record_checkpoint_metadata(
+            checkpoint, path, selection=replace(selected, pin=ContentPin(DIGEST_PROFILE, "0" * 64)),
+        )
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
+
+    path.write_bytes(b"previous selected artifact")
+    with pytest.raises(FileExistsError):
+        publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
+    assert path.read_bytes() == b"previous selected artifact"
+    assert {p.name for p in tmp_path.iterdir()} == {path.name}
+
+    # No overwrite even when preexisting content is the exact selected bytes.
+    path.write_bytes(metadata.canonical_bytes())
+    with pytest.raises(FileExistsError):
+        publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
+    assert path.read_bytes() == metadata.canonical_bytes()
+
+    assert checkpoint.valid() and another.valid()
+    another.close()
+    checkpoint.close()
+
+
+@pytest.mark.parametrize("operation", ["fsync", "link"])
+def test_checkpoint_publication_failure_never_publishes_partial_bytes(tmp_path, monkeypatch, operation):
+    _, _, _, _, checkpoint, _, selected = _assembly()
+    path = tmp_path / "metadata.json"
+
+    def fail_operation(*args):
+        raise OSError("injected publication failure")
+
+    monkeypatch.setattr(f"python.simulation.consumer_checkpoint.os.{operation}", fail_operation)
+    with pytest.raises(OSError, match="injected publication failure"):
+        publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
+    assert checkpoint.valid()
+    checkpoint.close()
+
+
+def test_checkpoint_publication_refuses_existing_symlink(tmp_path):
+    _, _, _, _, checkpoint, _, selected = _assembly()
+    path = tmp_path / "metadata.json"
+    target = tmp_path / "absent-target.json"
+    try:
+        path.symlink_to(target)
+    except (OSError, NotImplementedError):
+        checkpoint.close()
+        pytest.skip("symlink creation is unavailable in this environment")
+    with pytest.raises(FileExistsError):
+        publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
+    assert path.is_symlink() and path.readlink() == target and not target.exists()
+    assert {p.name for p in tmp_path.iterdir()} == {path.name}
+    checkpoint.close()

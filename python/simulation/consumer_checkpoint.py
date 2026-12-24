@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_checkpoint import (
     NEUTRAL_RECORD_CHECKPOINT_EVIDENCE,
     NeutralRecordCheckpointEvidence,
 )
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import require_checkpoint_metadata_selection
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from python.simulation.neutral_record_transfer import (
     NeutralRecordCheckpoint,
@@ -72,3 +77,42 @@ class NeutralRecordCheckpointConsumerService:
     def close(self) -> None:
         """Release this adapter only; retirement is owned by the checkpoint."""
         self._selection = None
+
+
+def publish_neutral_record_checkpoint_metadata(
+    checkpoint: NeutralRecordCheckpoint, path: Path, *, selection: PinnedByteSelection,
+) -> NeutralRecordCheckpointEvidence:
+    """Publish the actual selected owner metadata, never its state or a receipt.
+
+    Trusted, caller-serialized local assembly supplies the owner, an independent
+    selection and an absent destination in an existing directory. Publish a
+    complete file without overwriting any existing path, on a local filesystem
+    supporting hard links. Refusal and I/O failures propagate; there is no
+    fallback, implicit selection, path confinement or power-loss guarantee.
+    """
+    require_checkpoint_metadata_selection(selection)
+    service = NeutralRecordCheckpointConsumerService(
+        checkpoint, selection,
+        contract_ref=NEUTRAL_RECORD_CHECKPOINT_EVIDENCE.contract_ref,
+        contract_version=NEUTRAL_RECORD_CHECKPOINT_EVIDENCE.contract_version,
+    )
+    try:
+        evidence = service.read()
+    finally:
+        service.close()
+    data = evidence.metadata.canonical_bytes()
+
+    temporary_path = None
+    try:
+        # Stage complete bytes in the destination filesystem, then exclusively
+        # link them into place. A preexisting file or symlink is never replaced.
+        with NamedTemporaryFile(prefix=".checkpoint-", dir=path.parent, delete=False) as stream:
+            temporary_path = Path(stream.name)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary_path, path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+    return evidence
