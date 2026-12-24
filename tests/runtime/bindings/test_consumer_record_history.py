@@ -198,3 +198,100 @@ reader.close()
         first_reader.recover()
     assert first_reader.closed and second_reader.recover() == second_history
     second_reader.close()
+
+
+@pytest.mark.parametrize("fault_point", ["after_commit_ack", "before_sqlite_commit"])
+def test_actual_hard_process_loss_preserves_only_durable_record_history(tmp_path, fault_point):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = str(Path(__file__).resolve().parents[3])
+    path = tmp_path / "history.db"
+    selection_path = tmp_path / "independent-source.json"
+    process = subprocess.run([
+        sys.executable, "-I", "-B", "-c", '''
+import json
+import os
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from python.runtime_bootstrap import ensure_repo_imports
+ensure_repo_imports()
+import ef_py
+from dataclasses import replace
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import _endpoint, _selection
+from python.simulation.neutral_record_transfer import enable_neutral_record_durable_history, record_world_text
+from python.simulation.neutral_record_history import _RecordHistoryWriter
+from echelon_forge_sdk.contracts.consumer_record_history import NeutralRecordHistoryReader
+path, selection_path = Path(sys.argv[2]), Path(sys.argv[3])
+endpoint, owner = _endpoint()
+world = _selection(ef_py.RuntimeFacade(1))
+source = enable_neutral_record_durable_history(endpoint, path)
+# Assembly independently retains the actual owner-issued exact source before
+# either requested owner mutation; never derive it from the journal file.
+selection_path.write_text(json.dumps([source.generation.hex, source.agent_id, source.reset_index,
+    source.descriptor_pin.profile, source.descriptor_pin.digest,
+    source.artifact_pin.profile, source.artifact_pin.digest]))
+endpoint = replace(endpoint, expected=record_world_text(endpoint, world, 'already durable'))
+append = _RecordHistoryWriter.append
+
+def exit_hard():
+    print('ACTUAL OWNER BEFORE IN-MEMORY PUBLICATION', flush=True)
+    os._exit(86)
+
+if sys.argv[4] == 'after_commit_ack':
+    def lost_ack(writer, revision, commits, commit):
+        append(writer, revision, commits, commit)
+        assert owner.is_current(endpoint.expected)
+        reader = NeutralRecordHistoryReader(path, source=source)
+        assert reader.recover().snapshot.value == commit
+        reader.close()
+        exit_hard()
+    _RecordHistoryWriter.append = lost_ack
+else:
+    # SQLite has actually written the transaction's changes; terminate at
+    # the real COMMIT trace before it executes, leaving a rollback journal.
+    def trace(sql):
+        if sql == 'COMMIT':
+            assert Path(str(path) + '-journal').exists()
+            assert owner.is_current(endpoint.expected)
+            exit_hard()
+    owner._history._db.set_trace_callback(trace)
+record_world_text(endpoint, world, 'possibly durable')
+raise AssertionError('expected hard process loss')
+''', root, str(path), str(selection_path), fault_point,
+    ], capture_output=True, text=True, timeout=30)
+    assert process.returncode == 86, process.stdout + process.stderr
+    assert "ACTUAL OWNER BEFORE IN-MEMORY PUBLICATION" in process.stdout
+    # A new isolated SDK-only process uses the separately retained selection.
+    # Recovery is a detached historical read, not a revived owner, execution
+    # replay, proof of a returned live World attachment or reset completion.
+    recovered = subprocess.run([
+        sys.executable, "-I", "-B", "-c", '''
+import json
+import sys
+from pathlib import Path
+from uuid import UUID
+sys.path.insert(0, sys.argv[1])
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_record_journal import RecordJournalSource, NEUTRAL_RECORD_JOURNAL_SERVICE
+from echelon_forge_sdk.contracts.consumer_record_history import NeutralRecordHistoryReader, RecordHistoryRetirement
+values = json.loads(Path(sys.argv[3]).read_text())
+source = RecordJournalSource(NEUTRAL_RECORD_JOURNAL_SERVICE, UUID(values[0]), values[1], values[2],
+    ContentPin(values[3], values[4]), ContentPin(values[5], values[6]))
+reader = NeutralRecordHistoryReader(Path(sys.argv[2]), source=source)
+result = reader.recover()
+assert result.retirement is RecordHistoryRetirement.UNKNOWN
+assert result.snapshot.cursor.source == source
+if sys.argv[4] == 'after_commit_ack':
+    assert result.snapshot.cursor.revision == 2
+    assert [c.text for c in result.commits] == ['already durable', 'possibly durable']
+else:
+    assert result.snapshot.cursor.revision == 1
+    assert [c.text for c in result.commits] == ['already durable']
+assert 'ef_py' not in sys.modules and 'python.simulation.neutral_record_transfer' not in sys.modules
+reader.close()
+''', root, str(path), str(selection_path), fault_point,
+    ], capture_output=True, text=True, timeout=30)
+    assert recovered.returncode == 0, recovered.stdout + recovered.stderr
