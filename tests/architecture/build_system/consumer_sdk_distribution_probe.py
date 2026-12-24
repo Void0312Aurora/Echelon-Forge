@@ -19,6 +19,7 @@ import tarfile
 import venv
 import zipfile
 
+from tests.architecture.build_system.consumer_distribution_ownership_probe import inspect_consumer_source_ownership
 from tests.architecture.build_system.repository_only_sdist_probe import verify_production_archive_scope
 from tests.architecture.build_system.sdist_wheel_stage import extract_verified_source
 from tests.architecture.build_system.wheel_archive_probe import (
@@ -184,8 +185,6 @@ def build(root: Path, source_archive: Path, stage: Path, revision: str) -> dict[
 
 
 def verify_pair(root: Path, cmo_wheel: Path, sdk_wheel: Path, source_archive: Path, revision: str) -> dict[str, object]:
-    # Imported here because the source ownership helper also supports a CLI.
-    from tests.architecture.build_system.consumer_distribution_ownership_probe import inspect_consumer_source_ownership
     cmo = verify_production_wheel(root, cmo_wheel, revision, REPOSITORY_ONLY_RESOURCES, source_archive)
     sdk = verify_sdk_wheel(root, sdk_wheel, revision, source_archive)
     if cmo["source_archive_sha256"] != sdk["source_archive_sha256"] or cmo["revision"] != sdk["revision"]:

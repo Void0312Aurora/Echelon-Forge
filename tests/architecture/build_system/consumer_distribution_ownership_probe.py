@@ -5,8 +5,6 @@ matrix exercises actual standalone and paired import/installation semantics.
 """
 from __future__ import annotations
 
-import argparse
-import json
 from pathlib import Path
 
 from tools.architecture.dependency_inventory import DependencyEdge, python_inventory
@@ -86,22 +84,3 @@ def inspect_consumer_source_ownership(source_root: Path) -> dict[str, object]:
             "imports, source-only tooling, runtime behavior or candidate wheel qualification."
         ),
     }
-
-
-def main() -> int:
-    from tests.architecture.build_system.consumer_sdk_distribution_probe import verify_pair
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cmo-wheel", type=Path, required=True)
-    parser.add_argument("--sdk-wheel", type=Path, required=True)
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
-    parser.add_argument("--revision", default="HEAD")
-    parser.add_argument("--source-archive", type=Path, required=True)
-    args = parser.parse_args()
-    report = verify_pair(args.root, args.cmo_wheel, args.sdk_wheel, args.source_archive, args.revision)
-    print(json.dumps(report, indent=2))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

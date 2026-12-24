@@ -46,7 +46,7 @@ reuses the existing production wheel and source-archive verifier and Python
 It examines verified installed Python source members without importing or
 executing them, including implicit package initializers and syntactically
 resolved deferred/type-checking imports. A local example using an exact
-source/wheel pair (run from the repository root):
+source/wheel pair (run at the historical pre-migration revision, not the current checkout):
 
 ```sh
 python -m tests.architecture.build_system.consumer_distribution_ownership_probe \

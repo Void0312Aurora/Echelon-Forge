@@ -32,7 +32,7 @@ namespace／产品迁移：`echelon-forge-consumer-sdk==0.2.0` 独占
 [同路径分发所有权探针](../../tests/architecture/build_system/consumer_distribution_ownership_probe.py)
 复用已有生产 wheel/源码归档核验和 [依赖 inventory](../../tools/architecture/dependency_inventory.py)，
 不导入或运行待审源码，调查真实已安装成员、隐式包初始化和可静态解析延迟／type-checking
-导入。仓库根目录运行：
+导入。以下命令只对应历史迁移前 revision，而非当前 checkout：
 
 ```sh
 python -m tests.architecture.build_system.consumer_distribution_ownership_probe \
