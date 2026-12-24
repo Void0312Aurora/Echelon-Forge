@@ -25,7 +25,9 @@ from echelon_forge_sdk.contracts.consumer_resources import (
 
 PIPE_PROTOCOL = "ef.consumer.selected_read.pipe.v1"
 PRESENTATION_RESOURCE_CODEC = "ef.consumer.presentation_resource_read.base64.v1"
+PRESENTATION_RESOURCE_BULK_CODEC = "ef.consumer.presentation_resource_read.binary_chunks.v1"
 MAX_FRAME_BYTES = 8 * 1024 * 1024
+MAX_BULK_BYTES = 64 * 1024 * 1024
 MAX_SEQUENCE = 2**53 - 1
 
 
@@ -40,6 +42,7 @@ class SelectedPipeOffer:
     service: ConsumerServiceSelection
     payload_profile: str
     max_frame_bytes: int
+    max_payload_bytes: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.service) is not ConsumerServiceSelection or (
@@ -48,19 +51,33 @@ class SelectedPipeOffer:
             raise ValueError("exact service and payload profile required")
         if type(self.max_frame_bytes) is not int or not 512 <= self.max_frame_bytes <= MAX_FRAME_BYTES:
             raise ValueError("invalid bounded frame size")
+        if self.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC:
+            if type(self.max_payload_bytes) is not int or not 0 < self.max_payload_bytes <= MAX_BULK_BYTES:
+                raise ValueError("invalid aggregate bulk budget")
+        elif self.max_payload_bytes is not None:
+            raise ValueError("aggregate budget is only defined for the binary-chunk profile")
 
     def to_payload(self) -> dict:
-        return {
+        payload = {
             "family": self.service.family.value,
             "contract_ref": self.service.contract_ref,
             "contract_version": self.service.contract_version,
             "payload_profile": self.payload_profile,
             "max_frame_bytes": self.max_frame_bytes,
         }
+        if self.max_payload_bytes is not None:
+            payload["max_payload_bytes"] = self.max_payload_bytes
+        return payload
 
 
 def resource_pipe_offer(max_frame_bytes: int) -> SelectedPipeOffer:
     return SelectedPipeOffer(PRESENTATION_RESOURCE_READ, PRESENTATION_RESOURCE_CODEC, max_frame_bytes)
+
+
+def resource_bulk_pipe_offer(max_frame_bytes: int, max_payload_bytes: int) -> SelectedPipeOffer:
+    """Exact chunk limits and aggregate independent read byte budget."""
+    return SelectedPipeOffer(PRESENTATION_RESOURCE_READ, PRESENTATION_RESOURCE_BULK_CODEC,
+                             max_frame_bytes, max_payload_bytes)
 
 
 def resource_selection_payload(selection: PresentationResourceSelection) -> dict:
@@ -79,15 +96,21 @@ def resource_selection_payload(selection: PresentationResourceSelection) -> dict
 
 
 def resource_handshake(offer: SelectedPipeOffer, selection: PresentationResourceSelection) -> dict:
-    if type(offer) is not SelectedPipeOffer or offer != resource_pipe_offer(offer.max_frame_bytes):
+    if type(offer) is not SelectedPipeOffer:
         raise ValueError("exact presentation resource pipe offer required")
     payload = resource_selection_payload(selection)
-    # No decompression and no allocation based on peer-supplied byte counts.
-    # Base64 overhead for the independently expected bytes must fit even
-    # before counting the envelope and declared metadata.
-    minimum = sum(4 * ((n + 2) // 3) for n in (selection.descriptor.size_bytes, selection.content.size_bytes))
-    if minimum >= offer.max_frame_bytes:
-        raise ValueError("resource sizes cannot fit the selected frame budget")
+    sizes = (selection.descriptor.size_bytes, selection.content.size_bytes)
+    if offer.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC:
+        if offer != resource_bulk_pipe_offer(offer.max_frame_bytes, offer.max_payload_bytes):
+            raise ValueError("exact binary resource pipe offer required")
+        if sum(sizes) > offer.max_payload_bytes:
+            raise ValueError("resource sizes exceed aggregate bulk budget")
+    else:
+        if offer != resource_pipe_offer(offer.max_frame_bytes):
+            raise ValueError("exact presentation resource pipe offer required")
+        # Base64 overhead must fit even before the envelope and metadata.
+        if sum(4 * ((n + 2) // 3) for n in sizes) >= offer.max_frame_bytes:
+            raise ValueError("resource sizes cannot fit the selected frame budget")
     return {"offer": offer.to_payload(), "selection": payload}
 
 
@@ -202,13 +225,83 @@ def write_frame(stream: BinaryIO, value: dict, limit: int) -> None:
         raw = encode_ascii_finite_json_bytes(_validate_frame(value))
         if not 0 < len(raw) <= limit:
             raise PipeProtocolError("frame exceeds selected byte budget")
-        data = struct.pack(">I", len(raw)) + raw
-        view = memoryview(data)
-        while view:
-            written = stream.write(view)
-            if type(written) is not int or not 0 < written <= len(view):
-                raise PipeProtocolError("incomplete pipe write")
-            view = view[written:]
+        _write_all(stream, struct.pack(">I", len(raw)))
+        _write_all(stream, raw)
         stream.flush()
     except (OSError, ValueError, TypeError, RecursionError, OverflowError) as error:
         raise PipeProtocolError("failed pipe frame") from error
+
+
+
+def _write_all(stream: BinaryIO, raw: bytes | memoryview) -> None:
+    view = memoryview(raw)
+    while view:
+        written = stream.write(view)
+        if type(written) is not int or not 0 < written <= len(view):
+            raise PipeProtocolError("incomplete pipe write")
+        view = view[written:]
+
+
+def _write_binary_segment(stream: BinaryIO, raw: bytes, limit: int) -> None:
+    for offset in range(0, len(raw), limit):
+        chunk = memoryview(raw)[offset:offset + limit]
+        _write_all(stream, struct.pack(">I", len(chunk)))
+        _write_all(stream, chunk)
+
+
+def _read_binary_segment(stream: BinaryIO, size: int, limit: int) -> bytes:
+    result = bytearray()
+    while len(result) < size:
+        expected = min(limit, size - len(result))
+        actual, = struct.unpack(">I", _receive_exact(stream, 4))
+        if actual != expected:
+            raise PipeProtocolError("non-exact binary chunk length")
+        result.extend(_receive_exact(stream, expected))
+    return bytes(result)
+
+
+def write_bulk_resource_reading(
+    stream: BinaryIO, sequence: int, reading: PresentationResourceReading,
+    selection: PresentationResourceSelection, offer: SelectedPipeOffer,
+) -> None:
+    """Emit one reading envelope then exact bounded descriptor/content chunks."""
+    resource_handshake(offer, selection)
+    if offer.payload_profile != PRESENTATION_RESOURCE_BULK_CODEC:
+        raise ValueError("binary resource offer required")
+    if not _resource_reading_matches(reading, selection):
+        raise PipeProtocolError("owner result differs from independent resource selection")
+    limit = offer.max_frame_bytes
+    # The correlated control message contains only metadata. Both byte counts
+    # are drawn from the previously agreed independent selection, not the peer.
+    write_frame(stream, frame(sequence, "reading_binary", {
+        "declared_source_ref": reading.declared_source_ref,
+        "declared_license": reading.declared_license,
+    }), limit)
+    try:
+        _write_binary_segment(stream, reading.descriptor_bytes, limit)
+        _write_binary_segment(stream, reading.data, limit)
+        stream.flush()
+    except (OSError, ValueError, TypeError, OverflowError) as error:
+        raise PipeProtocolError("failed binary transfer") from error
+
+
+def read_bulk_resource_reading(
+    stream: BinaryIO, body: dict, selection: PresentationResourceSelection, offer: SelectedPipeOffer,
+) -> PresentationResourceReading:
+    """No partial reading is exposed: verify both pins after bounded receipt."""
+    resource_handshake(offer, selection)
+    if offer.payload_profile != PRESENTATION_RESOURCE_BULK_CODEC:
+        raise ValueError("binary resource offer required")
+    if (type(body) is not dict or set(body) != {"declared_source_ref", "declared_license"}
+            or not all(_valid_peer_text(value) for value in body.values())):
+        raise PipeProtocolError("invalid binary resource reading shape")
+    try:
+        descriptor = _read_binary_segment(stream, selection.descriptor.size_bytes, offer.max_frame_bytes)
+        data = _read_binary_segment(stream, selection.content.size_bytes, offer.max_frame_bytes)
+    except (OSError, ValueError, TypeError, OverflowError) as error:
+        raise PipeProtocolError("invalid binary transfer") from error
+    reading = PresentationResourceReading(selection, descriptor, data,
+                                          body["declared_source_ref"], body["declared_license"])
+    if not _resource_reading_matches(reading, selection):
+        raise PipeProtocolError("received resource bytes differ from independent pins")
+    return reading

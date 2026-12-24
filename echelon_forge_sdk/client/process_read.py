@@ -12,11 +12,13 @@ from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_byte
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from echelon_forge_sdk.contracts.consumer_process import (
     MAX_SEQUENCE,
+    PRESENTATION_RESOURCE_BULK_CODEC,
     PipeProtocolError,
     SelectedPipeOffer,
     decode_resource_reading,
     frame,
     read_frame,
+    read_bulk_resource_reading,
     resource_handshake,
     write_frame,
 )
@@ -85,8 +87,11 @@ class SelectedResourcePipeClient:
             raise
 
     def read(self) -> PresentationResourceReading:
-        body = self._exchange("read", {}, "reading")
+        bulk = self._offer.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC
+        body = self._exchange("read", {}, "reading_binary" if bulk else "reading")
         try:
+            if bulk:
+                return read_bulk_resource_reading(self._incoming, body, self._selection, self._offer)
             return decode_resource_reading(body, self._selection)
         except BaseException:
             self._closed = True

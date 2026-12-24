@@ -1,0 +1,149 @@
+"""Real Content Owner, exact binary profile and TLS admission integration."""
+from dataclasses import replace
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+import socket
+import ssl
+import struct
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
+from echelon_forge_sdk.client.process_tls import PinnedTLSPeer, SelectedResourceTLSClient
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal
+from echelon_forge_sdk.contracts.consumer_process import (
+    PipeProtocolError, frame, read_frame, resource_bulk_pipe_offer, resource_handshake,
+    write_frame,
+)
+from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
+from python.content.presentation_resource import create_presentation_resource, encode_presentation_resource
+from python.simulation.consumer_process import serve_admitted_resource_pipe
+from python.simulation.consumer_process_tls import serve_selected_resource_tls
+from python.simulation.consumer_resources import PresentationResourceConsumerService
+from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_presentation_resource
+
+_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "consumer_tls"
+
+
+def _resource():
+    source, _, _ = selected_presentation_resource()
+    data = bytes(range(256)) * 48
+    descriptor = encode_presentation_resource(create_presentation_resource(
+        data, key=source.key, owner_ref=source.owner_ref, media_type=source.media_type,
+        format_version=source.format_version, source_ref="static-source", license="CC0-1.0",
+    ))
+    def pin(raw):
+        return PinnedByteSelection(ContentPin("raw-file-sha256.v1", sha256(raw).hexdigest()), len(raw))
+    selection = replace(source, descriptor=pin(descriptor), content=pin(data))
+    service = PresentationResourceConsumerService(
+        selection, descriptor, data, contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+        contract_version=PRESENTATION_RESOURCE_READ.contract_version,
+        max_descriptor_bytes=4096, max_content_bytes=len(data),
+    )
+    return selection, descriptor, data, service
+
+
+def _exchange(selection, offer, service):
+    stream = BytesIO()
+    for message in (frame(0, "select", resource_handshake(offer, selection)),
+                    frame(1, "read", {}), frame(2, "close", {})):
+        write_frame(stream, message, offer.max_frame_bytes)
+    stream.seek(0)
+    output = BytesIO()
+    serve_admitted_resource_pipe(stream, output, offer=offer, selection=selection, open_reader=lambda: service)
+    assert service.closed
+    return output.getvalue()
+
+
+def test_exact_bulk_roundtrip_beyond_control_budget():
+    selection, descriptor, data, service = _resource()
+    offer = resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
+    raw = _exchange(selection, offer, service)
+    client = SelectedResourcePipeClient(BytesIO(raw), BytesIO(), offer=offer, selection=selection)
+    reading = client.read()
+    assert reading.descriptor_bytes == descriptor and reading.data == data
+    client.close()
+    assert client.closed
+    with pytest.raises((ValueError, PipeProtocolError)):
+        resource_handshake(resource_bulk_pipe_offer(2048, len(data)), selection)
+
+
+@pytest.mark.parametrize("damage", ["truncated", "wrong_chunk_size", "wrong_digest"])
+def test_damaged_bulk_never_returns_partial_result(damage):
+    selection, descriptor, data, service = _resource()
+    offer = resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
+    raw = _exchange(selection, offer, service)
+    stream = BytesIO(raw)
+    assert read_frame(stream, 2048)["kind"] == "selected"
+    assert read_frame(stream, 2048)["kind"] == "reading_binary"
+    offset = stream.tell()
+    if damage == "truncated":
+        raw = raw[:offset + 8]
+    elif damage == "wrong_chunk_size":
+        raw = raw[:offset] + struct.pack(">I", 4096) + raw[offset+4:]
+    else:
+        raw = raw[:offset+4] + bytes([raw[offset+4] ^ 1]) + raw[offset+5:]
+    client = SelectedResourcePipeClient(BytesIO(raw), BytesIO(), offer=offer, selection=selection)
+    with pytest.raises(PipeProtocolError):
+        client.read()
+    assert client.closed
+
+
+def _context(role):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if role == "server" else ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.load_verify_locations(cafile=str(_FIXTURES / "ca.pem"))
+    ctx.load_cert_chain(_FIXTURES / f"{role}.pem", _FIXTURES / f"{role}-key.pem")
+    return ctx
+
+
+def _pin(role):
+    return PinnedTLSPeer(sha256(ssl.PEM_cert_to_DER_cert((_FIXTURES / f"{role}.pem").read_text())).hexdigest())
+
+
+@pytest.mark.parametrize("case", ["success", "wrong_client_pin", "wrong_server_pin", "wrong_offer"])
+def test_real_mutual_tls_before_owner_acquisition(case):
+    selection, descriptor, data, service = _resource()
+    offer = resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
+    calls = []
+    server_ctx, client_ctx = _context("server"), _context("client")
+    a, b = socket.socketpair()
+    a.settimeout(4)
+    b.settimeout(4)
+    def owner():
+        calls.append(1)
+        return service
+    def serve():
+        try:
+            with server_ctx.wrap_socket(a, server_side=True) as sock:
+                serve_selected_resource_tls(
+                    sock, peer=_pin("client") if case != "wrong_client_pin" else PinnedTLSPeer("0"*64),
+                    offer=offer, selection=selection, open_reader=owner,
+                )
+        except (OSError, PipeProtocolError):
+            if case not in ("wrong_client_pin", "wrong_server_pin"):
+                raise
+    with a, b, ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(serve)
+        with client_ctx.wrap_socket(b, server_hostname="localhost") as sock:
+            if case == "success":
+                client = SelectedResourceTLSClient(sock, peer=_pin("server"), offer=offer, selection=selection)
+                reading = client.read()
+                assert reading.data == data
+                client.close()
+            else:
+                with pytest.raises((OSError, PipeProtocolError, ConsumerRefusal)):
+                    SelectedResourceTLSClient(
+                        sock, peer=_pin("server") if case != "wrong_server_pin" else PinnedTLSPeer("0"*64),
+                        offer=offer if case != "wrong_offer" else resource_bulk_pipe_offer(2048, offer.max_payload_bytes+1),
+                        selection=selection,
+                    )
+        future.result(timeout=5)
+    assert calls == ([1] if case == "success" else [])
+    assert service.closed == (case == "success")
+    service.close()
