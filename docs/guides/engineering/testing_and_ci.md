@@ -341,7 +341,11 @@ observed in the previous ordinary Windows wheel run; backend versions may
 change, so actual hosted results are still required.
 
 Every selected worker first runs isolated fixtures using the actual default
-Visual Studio generator and exact x64 compiler. Required evidence includes
+Visual Studio generator and exact x64 compiler. Fixture sources and build
+trees belong to the checked-out workspace, outside the AppData/system TEMP
+paths excluded by [MSBuild FileTracker](https://github.com/dotnet/msbuild/blob/main/src/Utilities/TrackedDependencies/FileTracker.cs).
+The isolated compiler-cache storage remains outside the source/build trees.
+Required evidence includes
 zero configure-probe requests (including an intentionally negative check),
 three separate C/C++ translation units and distinct tracked object files,
 cold/warm clean-tree builds, no-op incremental rebuild, one localized source
@@ -356,7 +360,7 @@ MultiToolTask behavior and tracking on cache hits depend on the hosted
 Visual Studio/toolset version; a local parser contract does not prove them.
 The experiment fails closed rather than forcing success, including if a new
 tracker format needs explicit review. Inspect the partial probe receipt and
-build logs when this occurs. The fixture's raw CL tlogs are retained under
+build logs when this occurs. All of the fixture's raw tlogs are retained under
 `vs-cache-tracking/`; when the first cached build fails its tracker proof,
 the diagnostic-only uncached fixture builds with and without MultiToolTask
 retain their own tlogs and results. Neither can replace the failed gate.

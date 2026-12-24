@@ -275,13 +275,28 @@ def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, 
 
 
 def retain_fixture_tracking(build: Path, receipt: Path, stage: str) -> None:
-    """Keep the raw fixture CL tracker input even when its proof rejects it."""
+    """Keep every fixture tracker file even when its CL proof rejects it."""
     destination = receipt.parent / "vs-cache-tracking" / stage
     for path in sorted(build.rglob("*.tlog")):
-        if path.name.casefold().startswith(("cl.read.", "cl.write.", "cl.command.")):
+        if path.is_file():
             target = destination / path.relative_to(build)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
+
+
+def fixture_workspace(env: dict[str, str]) -> Path:
+    # MSBuild FileTracker deliberately discards dependencies under AppData
+    # and system TEMP. Keep the cache itself there, but put the actual fixture
+    # sources/builds in the ordinary checkout filesystem, like the Native
+    # qualification. Never "fix" this by disabling tracking or ignoring headers.
+    workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+    if workspace != Path.cwd().resolve() or not workspace.is_dir():
+        raise RuntimeError("Visual Studio fixture requires the checked-out CI workspace")
+    excluded = {"TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "ALLUSERSPROFILE"}
+    for key, value in env.items():
+        if key.upper() in excluded and value and workspace.is_relative_to(Path(value).resolve()):
+            raise RuntimeError(f"Visual Studio fixture workspace is excluded from tracking: {key}")
+    return workspace
 
 
 def fixture(root: Path) -> None:
@@ -342,8 +357,9 @@ def response_file_probe(source: Path, launcher: Path, env: dict[str, str]) -> di
 
 def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, evidence: dict) -> None:
     proof = evidence["probe"] = {}
-    with TemporaryDirectory(prefix="ef-vs-cache-probe-") as temp:
+    with TemporaryDirectory(prefix=".ef-vs-cache-probe-", dir=fixture_workspace(env)) as temp:
         source, build = Path(temp) / "source", Path(temp) / "build"
+        proof["fixture_source"] = str(source)
         source.mkdir()
         fixture(source)
         with cache_env(launcher, directory / "fixture-cache", env) as (active, _):

@@ -275,16 +275,35 @@ class VisualStudioCacheTest(unittest.TestCase):
             content = "^D:\\SRC\\A.CPP|D:\\SRC\\B.CPP\r\nD:\\SRC\\HEADER.H\r\n".encode("utf-16")
             for category in ("read", "write", "command"):
                 (logs / f"CL.{category}.1.tlog").write_bytes(content)
-            (logs / "link.read.1.tlog").write_bytes(b"not CL")
+            (logs / "link.read.1.tlog").write_bytes(b"other tracker")
             receipt = root / "verification-results" / "vs-cache-probe.json"
             vs_cache.retain_fixture_tracking(build, receipt, "cold")
             snapshot = receipt.parent / "vs-cache-tracking" / "cold"
-            self.assertEqual(sum(path.is_file() for path in snapshot.rglob("*.tlog")), 3)
+            self.assertEqual(sum(path.is_file() for path in snapshot.rglob("*.tlog")), 4)
+            self.assertEqual((snapshot / logs.relative_to(build) /
+                              "link.read.1.tlog").read_bytes(), b"other tracker")
             for category in ("read", "write", "command"):
                 self.assertEqual((snapshot / logs.relative_to(build) /
                                   f"CL.{category}.1.tlog").read_bytes(), content)
             with self.assertRaisesRegex(RuntimeError, "individual CL read tracker"):
                 vs_cache.fixture_tracking(build, ("a.cpp", "b.cpp"), ("header.h",))
+
+    def test_fixture_sources_require_workspace_outside_filetracker_exclusions(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            workspace = (root / "checkout").resolve()
+            workspace.mkdir()
+            with patch.dict(os.environ, {"GITHUB_WORKSPACE": str(workspace)}), \
+                    patch.object(Path, "cwd", return_value=workspace):
+                self.assertEqual(vs_cache.fixture_workspace({"TEMP": str(root / "temp")}), workspace)
+                for key in ("TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA"):
+                    with (self.subTest(key=key),
+                          self.assertRaisesRegex(RuntimeError, "excluded from tracking")):
+                        vs_cache.fixture_workspace({key: str(root)})
+            with patch.dict(os.environ, {"GITHUB_WORKSPACE": str(workspace)}), \
+                    patch.object(Path, "cwd", return_value=root.resolve()):
+                with self.assertRaisesRegex(RuntimeError, "checked-out CI workspace"):
+                    vs_cache.fixture_workspace({})
 
     def test_per_source_stats_must_correlate_and_exclude_configure(self):
         counts = {key: 0 for key in (*vs_cache.CACHE_COUNTERS, *vs_cache.BYPASS)}
