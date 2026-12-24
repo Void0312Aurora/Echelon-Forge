@@ -12,7 +12,11 @@ Owner: `architecture/runtime-contracts` 与 `engineering/release`（拟联合评
 Host 或 release 已具备。全部原能力 family、owner 关口和部署模式仍为目标要求。
 此提案不授权新增分发、强制依赖、namespace、wire codec 或二进制 API。
 
-**本地实施说明：** 下文源码路径与 census 对应迁移前精确候选。拟议 namespace 迁移只将规范实现移至 [`echelon_forge_sdk`](../../echelon_forge_sdk/README.zh.md) 一次；实际打包与兼容仍需适用独立安装验证。历史收据／schema 字节不重写。
+**本地实施说明：** 下文源码路径与 census 对应迁移前精确候选。后续本地候选落实推荐的
+namespace／产品迁移：`echelon-forge-consumer-sdk==0.2.0` 独占
+[`echelon_forge_sdk`](../../echelon_forge_sdk/README.zh.md)，本地 `cmo` 元数据声明该精确第一方依赖。
+这是供评审的本地实现候选，不代表上游批准或正式发布。双包归档、安装生命周期、实际 Owner
+及其余产品关口仍须满足。历史收据／schema 字节不重写，下文保留原方案比较与决策。
 
 ## 1. 现状与具体冲突
 

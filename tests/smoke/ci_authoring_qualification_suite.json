@@ -90,6 +90,7 @@
     "tests/architecture/composition/test_rfc_qualified_composition.py::test_scenario_dependency_change_invalidates_owner_snapshot",
     "tests/architecture/runtime_contracts/test_consumer_capabilities.py",
     "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
+    "tests/architecture/runtime_contracts/test_consumer_sdk_namespace.py",
     "tests/architecture/runtime_contracts/test_consumer_host_contract.py",
     "tests/architecture/runtime_contracts/test_consumer_service_boundaries.py",
     "tests/architecture/runtime_contracts/test_runtime_identity_offline_consumer.py",

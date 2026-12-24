@@ -14,7 +14,16 @@ Host or release. All original capability families, owner gates and deployment
 modes remain target requirements. No new distribution, mandatory dependency,
 namespace, wire codec or binary API is authorized by this proposal.
 
-**Local implementation note:** the source paths and census below describe the exact pre-migration baseline. The proposed namespace transition moves canonical sources once into [`echelon_forge_sdk`](../../echelon_forge_sdk/README.md); actual packaging and compatibility still require the applicable independent installed qualification. Historical receipt/schema bytes are not rewritten.
+**Local implementation note:** the source paths and census below describe
+the exact pre-migration baseline. The later local candidate implements the
+recommended namespace/product migration with
+`echelon-forge-consumer-sdk==0.2.0` owning
+[`echelon_forge_sdk`](../../echelon_forge_sdk/README.md), and the local
+`cmo` metadata declaring that exact first-party dependency. This is a
+candidate implementation for review, not an upstream ratification or public
+release. The independent paired archive, install lifecycle, actual owner and
+remaining product gates still apply. Historical receipt/schema bytes are not
+rewritten. Sections below preserve the original alternatives and decisions.
 
 ## 1. Observed distribution boundary and concrete conflict
 

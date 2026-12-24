@@ -3,8 +3,8 @@
 This is the consumer-side Python layer, separate from the Runtime's
 contract owners, simulation providers, and host. It depends on explicit
 public contract selections and does not own World, Agency, UAA, scheduling,
-identity, authorization, or publication. It is not yet the separately
-released Python SDK product. The executable dependency policy permits this
+identity, authorization, or publication. The independently owned Python SDK
+product is a local release candidate, not a published release. The executable dependency policy permits this
 layer to consume the contract layer and itself, not owner implementations.
 
 ## Actually supported client slices
@@ -22,17 +22,17 @@ Run the [independent example](../../examples/consumer/read_runtime_identity_arti
 with the chosen source projection and pin; do not infer the expected digest
 from the sidecar being checked. The existing outside-source probe also runs
 this client using exact extracted source and, when an actual production
-archive receipt is supplied, from the installed `cmo` wheel. It checks
-module import origin, absence of implicit non-stdlib dependencies, exact
-bytes and tamper rejection. This is a qualification of the offline client
-within that artifact, not a separate wheel or native/live/remote release.
+archive receipt is supplied, from the separate installed SDK wheel, alone
+or alongside the matching `cmo` wheel. It checks module import origins,
+absence of implicit non-stdlib dependencies, exact bytes and tamper rejection.
+These checks qualify the actual offline reader, not native/live/remote access.
 
 ## Deployment and security disposition
 
 | Mode | Current trust boundary | Required owner/release work before further support |
 | --- | --- | --- |
 | Offline | Caller-controlled local regular files; independently supplied pins; bounded exact read and parse; no write. | Verified source selection, authorization/rights if required, declared history/provenance and manifest closure; untrusted filesystem confinement, resource and time limits, consistent concurrent publication and artifact release policy are not promised. |
-| Embedded | Explicit in-process connection to an owner-prebound selected read Host. Trusted caller serialization of all actual owner access; no principal or lease authority. | General composition/Host discovery, multi-scope admission and authorization, lease/role/control separation and invalidation, scheduler and owner effect boundary, concurrent access/callback/close rules, scoped errors/faults and actual owner verification. |
+| Embedded | Explicit in-process connection to an owner-prebound read Host with exact selection of one service per session. Trusted caller serialization of all actual owner access; no principal or lease authority. | General composition/Host discovery, multi-scope admission and authorization, lease/role/control separation and invalidation, scheduler and owner effect boundary, concurrent access/callback/close rules, scoped errors/faults and actual owner verification. |
 | Remote | Not available. No socket, credential, auth, transport or failover implementation. | Reviewed principal bootstrap/rotation/revocation and authorization, per-call scope/session/capability, transport security, parser/resource bounds, quotas/admission, cancellation/dedup/status recovery, safe telemetry/audit, isolation, teardown, hostile and fault-injection tests. |
 
 `transport.EmbeddedConsumerTransport` connects only to an explicitly supplied
@@ -83,7 +83,9 @@ The exact domain contract determines the returned immutable value; a structural
 type check alone does not establish access. The
 [actual independent client tests](../../tests/runtime/bindings/test_embedded_consumer_client.py)
 exercise this routing/lifetime pattern with two real neutral services and
-independent native World scopes, without replacing either owner.
+independent native World scopes, without replacing either owner. The
+[multi-service Host tests](../../tests/runtime/bindings/test_multi_service_consumer_host.py)
+verify both owner kinds in one immutable prebound Host with distinct sessions.
 
 The `ConsumerTransport` and `ConsumerConnection` protocols remain structural;
 there is no remote transport, wire schema, authentication, lease or durable
@@ -104,15 +106,16 @@ lifecycle, compatibility and release requirements remain open.
 
 ## Product and packaging disposition
 
-The existing `cmo` wheel currently owns the broad `python` package namespace.
-The independent source-level client currently reuses its contract modules;
-shipping those same paths in another wheel would create two distributions
-owning identical installation paths and risk uninstall/upgrade collisions.
-No duplicate standalone wheel is generated. A distinct independently
-installable contracts/client product needs an accepted namespace and shared
-owner-migration/dependency/version decision before introducing new wheel
-metadata. The native standalone C++ value package is independent already;
-source-level package matching does not establish stable ABI.
+The local #636 candidate moves canonical sources once into
+`echelon_forge_sdk`. The pure first-party
+`echelon-forge-consumer-sdk==0.2.0` candidate owns that namespace;
+`cmo==0.2.0` declares the exact SDK dependency and keeps its own
+`python`, `gym_envs` and native members. No copied implementation or
+implicit import fallback is provided. Build both from the same verified EF
+source archive; see the [distribution qualification driver](../../tests/architecture/build_system/consumer_sdk_distribution_probe.py).
+Candidate metadata and install checks do not authorize a public release, compatibility
+promise or closure of all logical products of WP9. The native standalone C++
+value package remains distinct; same-source matching does not establish stable ABI.
 
 Keep the public contract version, package/source version, transport/wire
 version, ABI and owner semantic profile separate. Only exact compatibility

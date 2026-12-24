@@ -128,6 +128,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/runtime/bindings/test_runtime_public_owner_identity.py",
         "tests/architecture/runtime_contracts/test_consumer_capabilities.py",
         "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
+        "tests/architecture/runtime_contracts/test_consumer_sdk_namespace.py",
         "tests/architecture/runtime_contracts/test_consumer_host_contract.py",
         "tests/architecture/runtime_contracts/test_consumer_service_boundaries.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_offline_consumer.py",
