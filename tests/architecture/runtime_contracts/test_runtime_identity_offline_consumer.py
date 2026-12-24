@@ -62,6 +62,8 @@ for name, module in sys.modules.items():
         assert name.split(".", 1)[0] in sys.stdlib_module_names, name
         location = getattr(module, "__file__", None)
         assert location is None or not Path(location).resolve().is_relative_to(root)
+assert "python.consumer_sdk.offline" in sys.modules
+assert "python.runtime_contracts.consumer_capabilities" in sys.modules
 assert "python.runtime_contracts.runtime_identity_projection" in sys.modules
 assert "python.runtime_contracts.runtime_identity_artifact_files" in sys.modules
 raise SystemExit(status)
@@ -76,8 +78,10 @@ def consumer(tmp_path):
     sources = [
         _ROOT / "python/__init__.py",
         *(_ROOT / "python/composition").glob("*.py"),
+        *(_ROOT / "python/consumer_sdk" / name for name in ("__init__.py", "offline.py")),
         *(_ROOT / "python/runtime_contracts" / name for name in (
             "__init__.py", "runtime_identity_projection.py", "runtime_identity_artifact_files.py",
+            "consumer_capabilities.py",
         )),
     ]
     for source in sources:

@@ -13,11 +13,8 @@ import sys
 from pathlib import Path
 
 from python.composition.declarations import ContentPin
-from python.runtime_contracts.runtime_identity_artifact_files import read_identity_artifact_files
-from python.runtime_contracts.runtime_identity_projection import (
-    RuntimeIdentityArtifactSelection,
-    negotiate_runtime_identity_read_contract,
-)
+from python.consumer_sdk.offline import OfflineIdentityClient
+from python.runtime_contracts.runtime_identity_projection import RuntimeIdentityArtifactSelection
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,15 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # Check the independently requested capability before opening either
         # artifact file. Use the selected profile, without automatic fallback.
-        contract = negotiate_runtime_identity_read_contract(
-            kind=args.kind, schema_version=args.schema_version, digest_profile=args.digest_profile,
-        )
-        artifact = read_identity_artifact_files(
-            args.artifact_dir,
-            selection=RuntimeIdentityArtifactSelection(
-                args.kind, contract.schema_version, ContentPin(contract.digest_profile, args.sha256),
-            ),
-        )
+        client = OfflineIdentityClient(RuntimeIdentityArtifactSelection(
+            args.kind, args.schema_version, ContentPin(args.digest_profile, args.sha256),
+        ))
+        artifact = client.read(args.artifact_dir)
         sys.stdout.buffer.write(artifact.data)
     except (OSError, ValueError, TypeError) as exc:
         print(f"detached identity artifact read failed: {exc}", file=sys.stderr)

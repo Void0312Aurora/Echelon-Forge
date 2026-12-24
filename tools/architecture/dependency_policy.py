@@ -31,6 +31,8 @@ _PREFIX_ROLES = (
   ("python.coercion", "contracts"),
   ("python.composition", "contracts"),
   ("python.runtime_contracts", "contracts"),
+  # Client code may consume admitted contracts, not owner/provider internals.
+  ("python.consumer_sdk", "consumer_client"),
   ("python.mission_obs_taxonomy", "contracts"),
   ("python.scenario", "substrate"),
   ("python.content", "substrate"),
@@ -67,6 +69,7 @@ _PREFIX_ROLES = (
 
 ALLOWED_TARGETS = {
   "contracts": frozenset({"contracts"}),
+  "consumer_client": frozenset({"contracts", "consumer_client"}),
   "substrate": frozenset({"contracts", "substrate", "shared"}),
   "shared": frozenset({"contracts", "substrate", "shared"}),
   "environment": frozenset({"contracts", "substrate", "shared", "environment", "compatibility"}),
@@ -78,7 +81,7 @@ ALLOWED_TARGETS = {
   "tool_eval": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_eval", "external"}),
   "tool_diagnostics": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_diagnostics", "external"}),
   "test_support": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "external"}),
-  "external": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "external"}),
+  "external": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "consumer_client", "external"}),
 }
 
 

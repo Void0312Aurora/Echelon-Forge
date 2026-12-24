@@ -100,12 +100,13 @@ owner 读取器返回分离的不可变快照；文件对不建立真实性或�
 这是调用者选定的本地常规文件读取器，不是任意路径服务；不保证符号链接约束，
 也不保证并发 writer 或 crash-consistent 的文件系统快照。
 
-架构测试仅使用迁移到独立目录的 owner 源文件（`python/__init__.py`、
-`python/composition/*.py` 及 `python/runtime_contracts/` 下的 package init、
-projection 与文件对读取器），在仓库之外的隔离解释器中运行该外部示例。
+架构测试仅使用迁移到独立目录的源文件（`python/__init__.py`、
+`python/composition/*.py`、`python/consumer_sdk/` 及 `python/runtime_contracts/` 下的 package init、
+capability catalog、projection 与文件对读取器），在仓库之外的隔离解释器中运行该外部示例。
 实际维护生产器提供文件对，既有发布器独立核验并消费示例输出的精确字节。
 此资格验证仅针对已有 P3-B profile 的源码式离线读取器，不代表已安装 wheel、
-活动 Runtime API、归档回放或新的分发合同。
+活动 Runtime API、归档回放或新的分发合同。另有精确源码归档与生产 wheel 安装探针
+验证同一客户端的真实读取及标准库依赖闭包；不代表独立 Python SDK 分发。
 
 #### 原生被动产物消费者
 

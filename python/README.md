@@ -47,6 +47,10 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     overlay copy profiles, existing-only paths and named canonical identity
     byte mechanics. Domain admission, callable storage, profile selection and execution stay with
     their owners; existing mutable host registries share only private key mechanics.
+- `consumer_sdk/`
+  - Explicit consumer-side APIs over public contracts, with held/unsupported
+    capabilities and independent source/wheel qualification scoped by actual
+    evidence. See [Consumer SDK client boundary](consumer_sdk/README.md).
 - `runtime_contracts/`
   - Stdlib Authority and RunReceipt semantic validation, named identity/framing,
     kind/domain/media/writer and immutable field declarations, generating checked-in

@@ -125,7 +125,7 @@ are not a second identity encoding or a runtime admission interface.
 #### Independent Python passive artifact consumer
 
 The maintained [read-only consumer example](../../examples/consumer/read_runtime_identity_artifact.py)
-uses the owner negotiation and shared bounded pair reader, without importing
+uses the [offline client](../consumer_sdk/README.md), owner negotiation and shared bounded pair reader, without importing
 maintenance tools or engine modules. From the repository root, with an
 independently selected expected artifact digest:
 
@@ -147,14 +147,18 @@ service; it promises neither symlink confinement nor a concurrent-writer
 or crash-consistent filesystem snapshot.
 
 The architecture test runs the external example in an isolated interpreter
-using only relocated owner sources (`python/__init__.py`,
-`python/composition/*.py` and the package init, projection and pair reader
-under `python/runtime_contracts/`), outside the checkout. An actual maintenance
+using only relocated sources (`python/__init__.py`,
+`python/composition/*.py`, `python/consumer_sdk/`, and the package init,
+capability catalog, projection and pair reader under `python/runtime_contracts/`),
+outside the checkout. An actual maintenance
 producer supplies the pair, and the existing publisher independently verifies
 and consumes the external example's exact-byte output. This qualifies a
 source-based offline reader for the existing P3-B profile only, not an
 installed wheel, a live Runtime API, archive replay or a new distribution
-contract.
+contract. The separate exact source/archive and installed-production-wheel
+probes also exercise this client from the verified artifact and check its
+stdlib-only module origins. These probes do not qualify a standalone Python
+SDK distribution.
 
 #### Native passive artifact consumer
 

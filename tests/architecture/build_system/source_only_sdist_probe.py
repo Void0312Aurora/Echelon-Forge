@@ -10,6 +10,7 @@ import hashlib
 import importlib
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -28,8 +29,11 @@ def run_probe(source_root: Path) -> dict[str, object]:
     # Add only the explicitly selected source archive, not the original checkout.
     sys.path.insert(0, str(root))
     origins = _exercise_common(root)
+    consumer_origins = _exercise_offline_consumer(root)
     return {
         "source_only_composition": "passed",
+        "source_only_offline_consumer": "passed",
+        "loaded_consumer_modules": consumer_origins,
         "source_root": str(root),
         "loaded_project_modules": origins,
         "interpreter": sys.executable,
@@ -97,6 +101,78 @@ def _exercise_common(root: Path, *, startup_modules: frozenset[str] = frozenset(
         raise AssertionError("one or more common modules were not loaded")
     return origins
 
+
+
+# This is the exact imported SDK closure beyond the already checked common
+# mechanisms. The test must fail if an owner, engine or provider becomes an
+# implicit dependency of the detached client. Do not treat this as an inventory
+# of all public APIs or all files in the production distribution.
+OFFLINE_CONSUMER_MODULES = {
+    "python.consumer_sdk": "python/consumer_sdk/__init__.py",
+    "python.consumer_sdk.offline": "python/consumer_sdk/offline.py",
+    "python.runtime_contracts": "python/runtime_contracts/__init__.py",
+    "python.runtime_contracts.consumer_capabilities": "python/runtime_contracts/consumer_capabilities.py",
+    "python.runtime_contracts.runtime_identity_artifact_files":
+        "python/runtime_contracts/runtime_identity_artifact_files.py",
+    "python.runtime_contracts.runtime_identity_projection":
+        "python/runtime_contracts/runtime_identity_projection.py",
+}
+
+
+def _exercise_offline_consumer(root: Path) -> dict[str, str]:
+    # Common modules and their origins have already been checked by the
+    # existing probe. Capture that verified baseline before importing SDK.
+    startup = frozenset(sys.modules)
+    expected_path = tuple(sys.path)
+    from python.composition.declarations import ContentPin
+    from python.consumer_sdk.offline import OfflineIdentityClient
+    from python.runtime_contracts.runtime_identity_artifact_files import (
+        DIGEST_NAME, PAYLOAD_NAME, identity_digest_file_bytes,
+    )
+    from python.runtime_contracts.runtime_identity_projection import (
+        DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection,
+        RuntimeIdentityProjectionError, project_runtime_identity,
+    )
+
+    kind = "runtime_identity_128"
+    value = {"high": (1 << 64) - 1, "low": (1 << 53) + 1}
+    payload, digest = project_runtime_identity(kind, value)
+    if hashlib.sha256(payload).hexdigest() != digest:
+        raise AssertionError("producer's detached identity digest does not match exact bytes")
+    client = OfflineIdentityClient(RuntimeIdentityArtifactSelection(
+        kind, SCHEMA_VERSION, ContentPin(DIGEST_PROFILE, digest),
+    ))
+    with tempfile.TemporaryDirectory(prefix="ef-offline-consumer-") as directory:
+        pair = Path(directory)
+        (pair / PAYLOAD_NAME).write_bytes(payload)
+        (pair / DIGEST_NAME).write_bytes(identity_digest_file_bytes(digest))
+        verified = client.read(pair)
+        if verified.data != payload or verified.value_copy() != value:
+            raise AssertionError("installed detached identity client changed pinned bytes or values")
+        (pair / PAYLOAD_NAME).write_bytes(payload + b"\n")
+        try:
+            client.read(pair)
+        except RuntimeIdentityProjectionError:
+            pass
+        else:
+            raise AssertionError("detached identity client accepted tampered payload")
+
+    origins = {}
+    for name, module in sorted(sys.modules.items()):
+        if name in OFFLINE_CONSUMER_MODULES:
+            location = getattr(module, "__file__", None)
+            if location is None or not Path(location).resolve().is_relative_to(root):
+                raise AssertionError(f"consumer import did not come from selected artifact: {name}")
+            origins[name] = Path(location).resolve().relative_to(root).as_posix()
+        elif name not in startup:
+            if name.split(".", 1)[0] not in sys.stdlib_module_names:
+                raise AssertionError(f"unexpected consumer dependency: {name}")
+            location = getattr(module, "__file__", None)
+            if location and Path(location).resolve().is_relative_to(root):
+                raise AssertionError(f"stdlib import was shadowed by consumer artifact: {name}")
+    if origins != OFFLINE_CONSUMER_MODULES or tuple(sys.path) != expected_path:
+        raise AssertionError("detached SDK import closure or import path changed")
+    return origins
 
 def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
     if not (sys.flags.isolated and sys.flags.dont_write_bytecode) or sys.flags.no_site:
@@ -176,8 +252,16 @@ def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
     origins = _exercise_common(root, startup_modules=frozenset(sys.modules))
     if set(origins.values()) != set(files):
         raise AssertionError("installed project module origins differ from wheel receipt")
+    # A common-only probe does not claim an installed SDK. The production
+    # receipt already binds all installed source members to the exact wheel;
+    # exercise the independently selected client only against those members.
+    consumer_origins = _exercise_offline_consumer(root) if production is not None else {}
+    if production is not None and not set(consumer_origins.values()).issubset(production):
+        raise AssertionError("installed consumer modules are outside the production receipt")
     return {
         "installed_common_composition": "passed",
+        "installed_offline_consumer": "passed" if production is not None else None,
+        "loaded_consumer_modules": consumer_origins,
         "wheel_sha256": digest.hexdigest(),
         "site_packages": str(root),
         "loaded_project_modules": origins,

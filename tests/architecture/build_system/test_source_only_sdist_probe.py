@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.build_system.source_only_sdist_probe import OFFLINE_CONSUMER_MODULES
+
 
 ROOT = Path(__file__).resolve().parents[3]
 PROBE = Path("tests/architecture/build_system/source_only_sdist_probe.py")
@@ -26,6 +28,10 @@ def extracted_root(tmp_path: Path) -> Path:
         root / "python/composition",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
+    for relative in OFFLINE_CONSUMER_MODULES.values():
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, target)
     (root / PROBE).parent.mkdir(parents=True)
     shutil.copyfile(ROOT / PROBE, root / PROBE)
     (root / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: sample\n", encoding="utf-8")
@@ -44,6 +50,8 @@ def test_actual_common_module_origins_and_behavior(extracted_root: Path) -> None
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["source_only_composition"] == "passed"
+    assert report["source_only_offline_consumer"] == "passed"
+    assert report["loaded_consumer_modules"] == OFFLINE_CONSUMER_MODULES
     assert not report["wheel_or_domain_runtime_qualified"]
     assert report["loaded_project_modules"]["python.composition.paths"] == "python/composition/paths.py"
     assert set(report["loaded_project_modules"]) == {
@@ -111,6 +119,7 @@ def installed_fixture(extracted_root: Path) -> tuple[Path, Path, Path, Path]:
     files = {
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in (root / "python").rglob("*.py")
+        if path == root / "python/__init__.py" or path.is_relative_to(root / "python/composition")
     }
     receipt = outside / "wheel-receipt.json"
     receipt.write_text(json.dumps({
@@ -137,6 +146,7 @@ def test_installed_mode_verifies_common_module_origins(
     receipt = json.loads(result.stdout)
     assert receipt["installed_common_composition"] == "passed"
     assert not receipt["native_or_domain_runtime_qualified"]
+    assert receipt["installed_offline_consumer"] is None
     assert receipt["loaded_project_modules"]["python.composition.identity"] == "python/composition/identity.py"
 
 
@@ -195,7 +205,10 @@ def test_installed_mode_verifies_complete_production_members_when_supplied(
     _production_receipt(installed_fixture)
     result = _run_installed(extracted_root, installed_fixture)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["verified_installed_production_source_members"] > 1
+    report = json.loads(result.stdout)
+    assert report["verified_installed_production_source_members"] > 1
+    assert report["installed_offline_consumer"] == "passed"
+    assert report["loaded_consumer_modules"] == OFFLINE_CONSUMER_MODULES
 
 
 @pytest.mark.parametrize("change", ["modify", "omit", "extra"])
@@ -212,3 +225,12 @@ def test_installed_mode_rejects_production_resource_drift(
     result = _run_installed(extracted_root, installed_fixture)
     assert result.returncode != 0
     assert "installed production source/resource" in result.stderr
+
+
+def test_consumer_probe_rejects_new_owner_dependency(extracted_root: Path) -> None:
+    (extracted_root / "python/owner_fixture.py").write_text("VALUE = 1\n", encoding="utf-8")
+    with (extracted_root / "python/consumer_sdk/offline.py").open("a", encoding="utf-8") as stream:
+        stream.write("\nimport python.owner_fixture\n")
+    result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
+    assert result.returncode != 0
+    assert "unexpected consumer dependency: python.owner_fixture" in result.stderr

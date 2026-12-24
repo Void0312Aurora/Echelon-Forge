@@ -43,6 +43,8 @@ python/simulation/facade_batch（不依赖 RL）
   - 供架构验证复用的信息层与消费者分类声明（`information_layer.py`、`consumer_classification.py`）。
 - `composition/`
   - 仅依赖标准库的快照、声明元数据/owner 序号、精确引用绑定、有限依赖排序、两个固定复制域的 overlay、existing-only 路径和命名身份编码机制。领域准入、callable 存储、profile 选择及执行仍归各 owner；现有可变 host 注册表只共用私有键机制。
+- `consumer_sdk/`
+  - 公共契约上的消费端 API；缺失能力显式保留，并按实际证据限定独立源码/wheel 验证。参见 [Consumer SDK 消费端边界](consumer_sdk/README.zh.md)。
 - `runtime_contracts/`
   - 纯标准库 Authority 和 RunReceipt 语义验证、命名身份／framing、kind/domain/media/writer 与不可变字段声明，生成受版本控制的 schema 和 native 元数据。显式 qualification 适配与生产准入分离；Experiment 拥有 input-lock 文档。
 - `content/`
