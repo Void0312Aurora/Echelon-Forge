@@ -649,6 +649,13 @@ registry defaults and other Gym consumers are unchanged. Resource reload is
 fresh construction, not controller private-state transfer; SB3 and arbitrary
 trained checkpoints are not adopted by this change.
 
+The [actual consumer inventory](../../examples/policies/README.md#actual-consumer-inventory-and-remaining-adoption)
+names default/opt-in and legacy call points, the still-unmigrated Gym/scripted and
+trained SB3 owners, their required member/sidecar and continuation gates. CMake
+installs only this scripted descriptor/body pair at its source-equivalent path;
+installed-resource verification is separate from native execution proof. UA1/3/6/7
+and AG6/7 are not completed by a selectable factory or a package file alone.
+
 The real native two-world parity test below exercises both selections with the
 same admitted observations, actions and live authorization negatives. Separate
 resource-adoption tests exercise both independent pins, factory non-entry on
