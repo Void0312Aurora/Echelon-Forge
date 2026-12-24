@@ -6,6 +6,7 @@ from math import isfinite
 from typing import Any, Callable, Mapping, Sequence
 
 from python.tasking_contracts.joint.command_link import JointCommandLinkEnvelope
+from python.tasking_contracts.common.command_link import command_is_due
 from python.tasking_contracts.joint.coordination import ScriptedJointTaskGraph
 
 
@@ -81,7 +82,7 @@ class JointFacadeCommandRouter:
                     f"{envelope.source_node_id!r} -> {node_id!r}"
                 )
             if now is not None:
-                if now < envelope.deliver_at_s:
+                if not command_is_due(envelope.deliver_at_s, now):
                     raise ValueError("joint facade router command is not yet due")
                 if envelope.expires_at_s is not None and now >= envelope.expires_at_s:
                     raise ValueError("joint facade router command has expired")

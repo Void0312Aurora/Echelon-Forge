@@ -142,3 +142,37 @@ def test_host_input_invalid_action_never_reaches_projection(monkeypatch, values)
             agent.step(observation={"instruments": [0] * 42, "mission": [0] * 4}, clock_s=0)
     finally:
         agent.close()
+
+
+def test_installed_layout_consumes_same_exact_release_from_unrelated_cwd(tmp_path, monkeypatch):
+    from pathlib import Path
+    import shutil
+
+    from python.tasking_contracts.policy_checkpoint_resource import verify_checkpoint_resource
+
+    installed = tmp_path / "site-packages"
+    source_root = Path(owner.__file__).resolve().parents[3]
+    # Use the maintained install rules, not a test copy of the resource list.
+    cmake = (source_root / "CMakeLists.txt").read_text(encoding="utf-8")
+    for path in (owner.AIR_EXECUTION_ARTIFACT, owner.AIR_EXECUTION_DESCRIPTOR):
+        relative = path.relative_to(source_root)
+        assert f'"${{CMAKE_CURRENT_SOURCE_DIR}}/{relative.as_posix()}"' in cmake
+        destination = installed / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, destination)
+    monkeypatch.chdir(tmp_path)
+    descriptor = installed / owner.AIR_EXECUTION_DESCRIPTOR.relative_to(source_root)
+    artifact = installed / owner.AIR_EXECUTION_ARTIFACT.relative_to(source_root)
+    resource = verify_checkpoint_resource(
+        descriptor.read_bytes(), artifact.read_bytes(),
+        expected_descriptor_pin=owner.AIR_EXECUTION_DESCRIPTOR_PIN,
+        expected_metadata=owner.AIR_EXECUTION_CHECKPOINT,
+    )
+    assert resource is not None
+    agent = owner.create_air_execution_policy_agent(**_kwargs(
+        artifact=artifact.read_bytes(), descriptor=descriptor.read_bytes(),
+    ))
+    try:
+        assert agent.model.checkpoint_resource_pin == owner.AIR_EXECUTION_DESCRIPTOR_PIN
+    finally:
+        agent.close()

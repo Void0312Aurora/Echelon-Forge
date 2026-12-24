@@ -41,7 +41,11 @@ binding 和领域验证，发布 environment manifest、zone projection、静态
 也不证明物理 fidelity。Source/license evidence 是作者声明，不自动证明 rights；
 是否发布、分发仍由现有 caller/release owner 按仓库许可约定决定。
 
-增量 recipe 绑定输入、选项和 producer 源码闭包；未变产品保留原不可变对象。
+增量 recipe 绑定 typed selection（key/kind/owner/role/pin）、选项和 producer 源码闭包；
+换 kind 的相同字节不复用旧 recipe。历史 reader 验证每个 product 的完整 typed input inventory，
+按保留的 producer record 复核 recipe，不依赖当前源文件。Stored manifest 的 generation source
+必须与 object-level source/evidence 和 producer identity 一致；给缺边/矛盾 manifest 重新 pin
+不构成准入。未变产品保留原不可变对象。
 Prefab-only 更改复用环境产品；生成请求变化使相关下游失效。生成阶段使用的 profile
 是 manifest 输入，避免先发布未通过 profile 引用验证的产品。Clean 与 incremental
 产物 manifest 一致，复用 receipt 可不同；没有全局 cache/store。
@@ -61,7 +65,9 @@ Native owner 仍独立解释和 admission。
 prefab merge 和 projection ingestion，随后编译 native layout；冲突 identity 显式失败，
 不引入 last-load-wins。指令变为 detached `meta.world_bundle` provenance。
 两个 Scenario 可复用一个资源包，以不同 seed/initial conditions 创建独立 native state。
-内存调用可用 `compile_world_bundle_scenario`；diagnostic source label 不生成文件来源事实。
+内存调用可用 `compile_world_bundle_scenario`；shared seam 与 file caller 保留相同的选定
+key/manifest pin/product provenance，拒绝 caller 预填冲突 `meta.world_bundle`；diagnostic
+source label 不生成文件来源事实。
 
 实际 manifest/payload read 以 `resource` role 记录。Experiment projection 连同 root
 scenario 投影这些已消费事实，保留历史 semantic-JSON/raw-other digest profile；资源包

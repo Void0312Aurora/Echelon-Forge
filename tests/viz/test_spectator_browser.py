@@ -703,3 +703,73 @@ def test_real_gltf_loader_imports_exact_registry_http_snapshots(spectator_browse
             assert set(served) == set(registry.verified_assets)
         finally:
             page.close()
+
+
+def test_actual_scene_adopts_replacement_snapshot_same_path_name_count(spectator_browser, tmp_path):
+    """Real manager/HTTP/scene3d/GLTFLoader; no replacement selection logic."""
+    from examples.viz.app.server import build_arg_parser, create_app
+    from tests.viz.test_presentation_asset_consumption import _glb, _selection
+
+    app, _, manager = create_app(build_arg_parser().parse_args([]))
+    client = app.test_client()
+    path, _, first_bytes = _selection(tmp_path)
+    manager.load_asset_registry_only(str(path))
+    first = json.loads(json.dumps(manager.status_payload()["asset_registry"]))
+    first_url = first["entries"][0]["visual"]["asset_path"]
+    html = """<!doctype html><script type="importmap">{"imports":{
+        "three":"/static/vendor/three/three.module.js",
+        "three/addons/":"/static/vendor/three/addons/"
+    }}</script>"""
+    served = []
+
+    def serve(route):
+        request_path = route.request.url.split("http://viz.test", 1)[1]
+        if request_path == "/":
+            route.fulfill(status=200, content_type="text/html", body=html)
+            return
+        # Only unrelated UI/map drawing is isolated; scene3d, store, matching,
+        # three.js and GLTFLoader all execute their actual shipped modules.
+        if request_path == "/static/js/tactical-map.js":
+            route.fulfill(status=200, content_type="text/javascript", body="export const requestTacticalDraw=()=>{};")
+            return
+        if request_path == "/static/js/ui-shell.js":
+            route.fulfill(status=200, content_type="text/javascript", body="export const renderUnitList=()=>{};")
+            return
+        response = client.get(request_path)
+        if request_path.startswith("/api/viz/presentation/"):
+            served.append((request_path, response.data))
+        route.fulfill(status=response.status_code, body=response.data,
+                      headers={"Content-Type": response.content_type})
+
+    with spectator_browser.new_context() as context:
+        context.route("http://viz.test/**", serve)
+        page = context.new_page()
+        try:
+            page.goto("http://viz.test/")
+            page.evaluate("""async registry => {
+                const scene = await import('/static/js/scene3d.js');
+                const {vizState} = await import('/static/js/store.js');
+                window.actualScene = scene;
+                window.actualState = vizState;
+                scene.applyAssetRegistry(registry);
+                scene.getOrSpawnUnit({id:1,name:'first',type:'Aircraft',side:'Blue',x:0,y:0,z:1000});
+            }""", first)
+            page.wait_for_function("window.actualState.currentAssetRegistry.snapshot_id === " + json.dumps(first["snapshot_id"]))
+            page.wait_for_function("url => performance.getEntriesByName(location.origin + url).length > 0", arg=first_url)
+            _, _, second_bytes = _selection(tmp_path, data=_glb(generator="replacement"))
+            manager.load_asset_registry_only(str(path))
+            second = json.loads(json.dumps(manager.status_payload()["asset_registry"]))
+            second_url = second["entries"][0]["visual"]["asset_path"]
+            page.evaluate("""registry => {
+                window.actualScene.applyAssetRegistry(registry);
+                window.actualScene.getOrSpawnUnit({id:2,name:'next',type:'Aircraft',side:'Blue',x:0,y:0,z:1000});
+                if (window.actualState.units.get(2).assetEntry.visual.asset_path !== registry.entries[0].visual.asset_path)
+                    throw new Error('new unit retained old selection');
+            }""", second)
+            page.wait_for_function("window.actualState.currentAssetRegistry.snapshot_id === " + json.dumps(second["snapshot_id"]))
+            page.wait_for_function("url => performance.getEntriesByName(location.origin + url).length > 0", arg=second_url)
+            assert first["snapshot_id"] != second["snapshot_id"]
+            assert (first_url, first_bytes) in served
+            assert (second_url, second_bytes) in served
+        finally:
+            page.close()

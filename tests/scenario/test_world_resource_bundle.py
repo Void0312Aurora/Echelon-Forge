@@ -192,6 +192,65 @@ def test_historical_reader_rejects_inexact_selection(change):
         read_compiled_world_bundle(bundle.manifest, payloads, expected=expected)
 
 
+@pytest.mark.parametrize("role", ["environment_manifest", "zone_projection", "derived_products", "prefab:aircraft"])
+def test_independently_pinned_historical_manifest_requires_complete_product_edges(role):
+    bundle = _bundle()
+    metadata = json.loads(bundle.manifest.data)
+    row = next(row for row in metadata["products"] if row["role"] == role)
+    row["input_pins"] = []
+    manifest = RawFileSnapshot(Path("malformed-publication.json"), encode_codepoint_finite_json_bytes(metadata))
+    expected = replace(bundle.declaration, content_pin=ContentPin(RAW_PROFILE, manifest.sha256))
+    with pytest.raises(ValueError, match="product_input_inventory_mismatch"):
+        read_compiled_world_bundle(manifest, [row.snapshot for row in bundle.products], expected=expected)
+
+
+def test_manifest_generation_cannot_omit_object_source_evidence():
+    resources = _resources()
+    bundle = _bundle(resources)
+    value = json.loads(bundle.product("environment_manifest").snapshot.data)
+    value["generation"]["source_inputs"] = []
+    manifest = _resource("environment", "environment.manifest", value)
+    selected = (manifest, *(row for row in resources if row.declaration.kind not in (
+        "environment.generator_request", "world.source_evidence",
+    )))
+    with pytest.raises(ValueError, match="source_provenance_mismatch"):
+        _bundle(selected)
+
+
+def test_wrong_typed_environment_has_same_rejection_clean_and_incremental():
+    resources = _resources()
+    generated = _bundle(resources)
+    stored = _resource("environment", "environment.manifest", generated.product("environment_manifest").snapshot.data)
+    selected = (stored, *(row for row in resources if row.declaration.kind != "environment.generator_request"))
+    previous = _bundle(selected)
+    wrong = replace(stored, declaration=replace(stored.declaration, kind="environment.generator_request"))
+    relabelled = (wrong, *selected[1:])
+    for prior in (None, previous):
+        with pytest.raises((KeyError, TypeError, ValueError)):
+            _bundle(relabelled, prior)
+
+
+def test_direct_and_file_consumption_keep_same_selection_not_diagnostic_file_facts(tmp_path, monkeypatch):
+    from python.scenario.compiler import ScenarioCompiler, service
+
+    bundle = _bundle()
+    diagnostic = tmp_path / "diagnostic.json"
+    diagnostic.write_text('{"not": "the consumed input"}', encoding="utf-8")
+    direct = compile_world_bundle_scenario(bundle, source_path=str(diagnostic))
+    assert direct.semantic_dependency_facts == ()
+    selection = _publish(tmp_path, bundle)
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    path = tmp_path / "scenario.json"
+    path.write_text(json.dumps({"world_bundle": selection}), encoding="utf-8")
+    file_backed = ScenarioCompiler.compile_path(str(path))
+    provenance = direct.instantiate()["meta"]["world_bundle"]
+    assert provenance == file_backed.instantiate()["meta"]["world_bundle"]
+    assert provenance["manifest_pin"] == selection["manifest_pin"]
+    assert len(file_backed.semantic_dependency_facts) == len(bundle.products) + 2
+    with pytest.raises(ValueError, match="provenance_conflict"):
+        compile_world_bundle_scenario(bundle, scenario_data={"meta": {"world_bundle": provenance}})
+
+
 @pytest.mark.parametrize("field,value", [("coordinate_frame", "ecef"), ("length_unit", "km"), ("angle_unit", "rad")])
 def test_world_definition_rejects_unsupported_frame_or_units(field, value):
     with pytest.raises(ValueError):
