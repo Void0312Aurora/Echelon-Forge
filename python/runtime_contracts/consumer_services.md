@@ -39,8 +39,9 @@ to the shared capability and host contracts, not these domain boundaries.
   freshness, permission, authenticity, resource acquisition, replay or
   executable state. The broader ReplayOfflineBoundary remains held.
 - A separately qualified narrow owner service (for example, one explicitly
-  selected room observation in the existing W2/A1 owner path) must retain
-  its exact profile, mode and owner checks. It does not implement an entire
+  selected room observation, or the fixed resource-admitted neutral text
+  record) must retain its exact profile, mode and owner checks. Routing
+  through a trusted caller-serialized local Host does not implement an entire
   EnvironmentBoundary, WorldEntityAccessBoundary, InformationViewsBoundary
   or AgencyPolicyTaskingBoundary merely by returning a real value.
 - There is no generic `invoke(family, payload)` or provider registry here.

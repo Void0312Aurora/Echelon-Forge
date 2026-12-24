@@ -29,8 +29,8 @@
   `VerifiedRuntimeIdentityArtifact`，无需另设 DTO 或 verifier。
   此操作不授予新鲜度、权限、真实性、资源获取、回放或可执行状态；广义
   ReplayOfflineBoundary 继续 held。
-- 单独取得资格的狭窄 owner 服务（例如已有 W2/A1 路径中明确选定的单室观测）
-  必须保留其精确 profile、mode 和 owner 检查。真实返回一个值不等于实现
+- 单独取得资格的狭窄 owner 服务（例如明确选定的单室观测与经实际资源准入的固定中性文本记录）
+  必须保留其精确 profile、mode 和 owner 检查。经可信串行本地 Host 连接并真实返回一个值不等于实现
   EnvironmentBoundary、WorldEntityAccessBoundary、InformationViewsBoundary
   或 AgencyPolicyTaskingBoundary 的整个能力范围。
 - 不建立通用 `invoke(family, payload)` 或 provider registry。应用请求进入实际选定

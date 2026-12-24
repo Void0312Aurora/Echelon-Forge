@@ -67,17 +67,32 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
       assert evidence.status is ConsumerCapabilityStatus.QUALIFIED
       assert evidence.scope and evidence.evidence_references and evidence.limitations
       if evidence.mode is ConsumerDeploymentMode.EMBEDDED:
-        assert entry.family is ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS
-        assert "runtime.ordinary_room_temperature 1.0" in evidence.scope
-        assert "caller-serialized" in evidence.limitations
-        assert "tests/runtime/bindings/test_consumer_room_service.py" in evidence.evidence_references
+        assert "caller-serialized" in evidence.limitations.lower()
       else:
         assert evidence.mode in (None, ConsumerDeploymentMode.OFFLINE)
   embedded = [
     (entry.family, evidence) for entry in catalog for evidence in entry.qualified_slices
     if evidence.mode is ConsumerDeploymentMode.EMBEDDED
   ]
-  assert len(embedded) == 1
+  assert len(embedded) == 3
+  expected = {
+    ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS: (
+      "runtime.ordinary_room_temperature 1.0",
+      "tests/runtime/bindings/test_consumer_room_service.py",
+    ),
+    ConsumerCapabilityFamily.SESSION_LIFECYCLE: (
+      "exact selected read Host",
+      "tests/runtime/bindings/test_embedded_consumer_host.py",
+    ),
+    ConsumerCapabilityFamily.INFORMATION_VIEWS: (
+      "echelon_forge.neutral_text_record 1",
+      "tests/runtime/bindings/test_consumer_record_service.py",
+    ),
+  }
+  assert {family for family, _ in embedded} == set(expected)
+  for family, evidence in embedded:
+    scope, check = expected[family]
+    assert scope in evidence.scope and check in evidence.evidence_references
   assert isinstance(catalog, tuple)
   with pytest.raises(FrozenInstanceError):
     catalog[0].held_reason = "pretend qualified"

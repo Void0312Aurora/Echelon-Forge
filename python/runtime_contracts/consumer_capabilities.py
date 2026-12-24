@@ -172,6 +172,37 @@ _SELECTED_LOCAL_WORLD_READ = ConsumerCapabilityEvidence(
 )
 
 
+_SELECTED_LOCAL_HOST_SESSIONS = ConsumerCapabilityEvidence(
+  scope="Trusted local exact selected read Host, attach-only connection, independent session "
+        "and reader close for actual ordinary-room and neutral-record providers.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/runtime/bindings/test_embedded_consumer_host.py",
+    "tests/runtime/bindings/test_embedded_consumer_client.py",
+    "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
+  ),
+  limitations=(
+    "Caller-serialized prebound single-service Host, no dynamic registry/discovery, principal "
+    "authorization, world lease, control, concurrent access, remote transport or operation ledger."
+  ),
+)
+
+
+_SELECTED_LOCAL_RECORD_READ = ConsumerCapabilityEvidence(
+  scope="Selected actual neutral record, echelon_forge.neutral_text_record 1, exact admitted "
+        "resource/member, fixed record revision and World state/attachment, detached readout.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/runtime/bindings/test_consumer_record_service.py",
+    "tests/runtime/bindings/test_embedded_consumer_client.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized local record selection only; caller-recorded text is not World "
+    "truth or role-visible Information admission, no automatic refresh, write or state transfer."
+  ),
+)
+
+
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
@@ -203,12 +234,14 @@ _CATALOG = (
       "src/runtime/facade/runtime_facade_native_owner.cpp",
       "python/simulation/facade_batch.py",
       "python/experiment/runtime_session_adapter.py",
+      "python/simulation/consumer_host.py",
       "native/kernel/include/echelon_forge/kernel/lifecycle.h",
     ),
     ("Actual owner identity and currentness", "Separate consumer access and world lifecycles",
      "Owner-reviewed leases, arbitration, admission, operation outcome and concurrency"),
-    "Selected synchronous owner identities and local sessions do not qualify general consumer "
-    "attachment, retained/concurrent leases, cancellation or recovery.",
+    "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
+    "general multi-scope attachment, retained/concurrent leases, cancellation and recovery remain held.",
+    (_SELECTED_LOCAL_HOST_SESSIONS,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -285,12 +318,15 @@ _CATALOG = (
       "python/tasking_contracts/policy.py",
       "python/tasking_contracts/common/agent_contracts.py",
       "python/simulation/room_temperature_observation.py",
+      "python/simulation/consumer_record.py",
+      "python/simulation/neutral_record_transfer.py",
       "docs/architecture/standards/spectator_presentation_boundary_adr.md",
     ),
     ("Actual Information/Agency view and role owner", "World representation and coherent revision",
      "Authorized scope, invalidation and non-leakage qualification"),
-    "Source-layer World truth and scoped observation admission are not a general role-aware "
-    "information, view discovery or visibility service.",
+    "World truth, scoped observation admission and a selected neutral caller record are not "
+    "general role-aware information, view discovery or visibility services.",
+    (_SELECTED_LOCAL_RECORD_READ,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.AGENCY_POLICY_TASKING,
