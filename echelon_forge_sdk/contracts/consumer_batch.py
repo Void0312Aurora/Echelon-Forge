@@ -247,4 +247,3 @@ class RoomTemperatureBatchReading:
         )
         if self.values != OwnedFloat64Rows.from_rows(ROOM_TEMPERATURE_BATCH_COLUMNS, expected_rows):
             raise ValueError("batch buffer does not match exact member publication bytes")
-
