@@ -93,9 +93,12 @@ process loss after successful Native publication but before its durable
 terminal commit must recover as unavailable, not a reconstructed success
 or a new execution. A previously committed result survives owner reset
 and process death as detached historical evidence, not currentness or
-a permission grant. Corruption, incompatible selection, lock failure
-or missing file causes explicit journal unavailability, not an operation
-refusal or a result.
+a permission grant. Detected corruption, incompatible selection, lock
+failure or a missing file causes explicit journal unavailability, not an
+operation refusal or a result. Within the trusted-file boundary, an absent
+selected row cannot distinguish logical deletion from unretained history:
+it remains `NOT_RETAINED` / unknown, without inferring any execution effect
+or allowing a retry.
 
 The selected file is a trusted local SQLite database in rollback-journal
 mode with `synchronous=EXTRA`. The writer's transaction boundaries rely

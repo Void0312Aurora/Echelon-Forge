@@ -328,3 +328,82 @@ def test_recovery_corruption_refuses_without_inventing_owner_outcome(tmp_path):
     with pytest.raises(RoomStepJournalError):
         RoomStepRecoveryReader(missing, selection=selection)
     assert not missing.exists()
+
+
+def test_failure_after_terminal_commit_before_release_preserves_actual_durable_result(tmp_path, monkeypatch):
+    path = tmp_path / "steps.sqlite"
+    owner, _, runtime, local, initial = _owner(path)
+    reference = owner.admit()
+    native_request = owner._request  # inspect the actual Native slot for qualification
+    actual_persist = DurableRoomStepOwner._persist_terminal
+    persisted = []
+
+    def fail_after_ack(writer, exact_reference, *, intent):
+        terminal = actual_persist(writer, exact_reference, intent=intent)
+        # Observe acknowledged commit through a separate actual recovery
+        # connection before Native release is permitted.
+        assert terminal.phase is DurableRoomStepPhase.TERMINAL_DURABLE
+        assert _recover(path, reference) == terminal
+        assert runtime.selected_room_step_status(native_request).state == ef_py.RuntimeSelectedRoomStepState.Published
+        persisted.append(terminal)
+        # Fault-injection only at the already committed terminal boundary,
+        # before the existing Native release. No synthetic owner result.
+        raise OSError("injected failure after terminal commit before release")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DurableRoomStepOwner, "_persist_terminal", fail_after_ack)
+        with pytest.raises(OSError, match="after terminal commit before release"):
+            owner.execute(reference)
+    terminal, = persisted
+    assert owner.faulted
+    assert runtime.selected_room_step_status(native_request).state == ef_py.RuntimeSelectedRoomStepState.Published
+    assert runtime.read_room_temperature(local).publication_index == initial.publication_index + 1
+    assert terminal.terminal_status.state is RoomStepRecordState.PUBLISHED
+    with pytest.raises(RoomStepJournalError):
+        owner.execute(reference)
+    with pytest.raises(RoomStepJournalError):
+        owner.admit()
+    owner.close()
+    # Faulted close releases no quarantined Native slot or retries anything.
+    assert runtime.selected_room_step_status(native_request).state == ef_py.RuntimeSelectedRoomStepState.Published
+    assert _recover(path, reference) == terminal
+    assert _sdk_only_recover(tmp_path, path, reference) == {
+        "phase": "terminal_durable", "admission": "admitted", "progress": "terminal", "intent": True,
+        "terminal": "published", "result": terminal.terminal_result_ref.selection.pin.digest,
+    }
+
+
+def test_valid_owner_result_from_different_request_cannot_be_substituted(tmp_path):
+    path = tmp_path / "steps.sqlite"
+    owner, selection, _, _, _ = _owner(path)
+    first_ref = owner.admit()
+    first = owner.execute(first_ref)
+    second_ref = owner.admit()
+    second = owner.cancel_before_execution(second_ref)
+    owner.close()
+    assert first_ref.selected.entity_ref == second_ref.selected.entity_ref
+    assert first_ref.selected.request_ref != second_ref.selected.request_ref
+    other_result = second.terminal_result_ref
+    assert first.terminal_result_ref != other_result
+    # Intentional file fault: use another actual owner-issued result and its
+    # matching raw digest, not merely invalid bytes or a bogus digest.
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE operations SET result_bytes=?, result_digest=? WHERE request_digest=?",
+            (other_result.data, other_result.selection.pin.digest, first_ref.selected.request_ref.selection.pin.digest),
+        )
+    reader = RoomStepRecoveryReader(path, selection=selection)
+    with pytest.raises(RoomStepJournalError):
+        reader.recover(first_ref)
+    assert reader.closed
+    assert _recover(path, second_ref) == second
+
+    # This local journal is not a tamper-proof store. If a previously
+    # acknowledged logical row is deleted, absence is conservative unknown,
+    # not a synthesized rejection, terminal outcome or permission to retry.
+    with sqlite3.connect(path) as db:
+        db.execute("DELETE FROM operations WHERE request_digest=?", (first_ref.selected.request_ref.selection.pin.digest,))
+    missing = _recover(path, first_ref)
+    assert missing.phase is DurableRoomStepPhase.NOT_RETAINED
+    assert missing.admission is OperationAdmission.UNKNOWN and missing.progress is OperationProgress.STATUS_UNAVAILABLE
+    assert missing.terminal_result_ref is None and missing.terminal_status is None
