@@ -33,12 +33,16 @@ from python.tasking_contracts.policy_checkpoint_resource import RAW_FILE_PROFILE
 
 # This loadable resource selects the one state schema. Dynamic record contents
 # are NOT part of the resource and are not recreated by loading these bytes.
-NEUTRAL_TEXT_RECORD_ARTIFACT = b"echelon_forge.neutral_text_record.v1\n"
+NEUTRAL_TEXT_RECORD_CONTRACT_REF = "echelon_forge.neutral_text_record"
+NEUTRAL_TEXT_RECORD_CONTRACT_VERSION = "1"
+NEUTRAL_TEXT_RECORD_ARTIFACT = (
+    f"{NEUTRAL_TEXT_RECORD_CONTRACT_REF}.v{NEUTRAL_TEXT_RECORD_CONTRACT_VERSION}\n".encode("ascii")
+)
 _NEUTRAL_ARTIFACT_PIN = ContentPin(RAW_FILE_PROFILE, raw_sha256(NEUTRAL_TEXT_RECORD_ARTIFACT))
 
 
 class NeutralRecordTransferError(RuntimeError):
-    """The selected record transfer boundary refused the operation."""
+    """The selected record owner boundary refused the operation."""
 
     def __init__(self, code: str, diagnostic: str = "") -> None:
         self.code = code
@@ -133,6 +137,21 @@ class NeutralRecordEndpoint:
     descriptor_pin: ContentPin
     artifact_pin: ContentPin
     expected: NeutralRecordExpectation
+
+
+@dataclass(frozen=True)
+class NeutralTextRecordReading:
+    """Inert point-in-time value, not an expectation or owner handle.
+
+    World identifiers and resource pins are detached value facts. The text is
+    explicitly recorded caller data, not physical World truth.
+    """
+
+    text: str
+    world_ref: ef_py.RuntimeWorldRef
+    copied_from: ef_py.RuntimeWorldRef | None
+    descriptor_pin: ContentPin
+    artifact_pin: ContentPin
 
 
 @dataclass(frozen=True, eq=False)
@@ -281,6 +300,28 @@ def _check_world(
             raise NeutralRecordTransferError(
                 "neutral_record.world_attachment_stale", result.diagnostic,
             )
+
+
+def read_world_record(
+    world: NativeRecordWorldSelection,
+    endpoint: NeutralRecordEndpoint,
+) -> NeutralTextRecordReading:
+    """Read one selected actual current record on its selected World state.
+
+    Reuse the existing admitted resource/member and record revision checks,
+    including the actual native World and attachment checks. The fixed
+    selection is never refreshed. All owner access must be caller-serialized,
+    as for the existing local record boundary. No live expectation, owner
+    callback, model, roster, branch or transfer capability is returned.
+    """
+    _resolve_endpoint(endpoint)
+    value = endpoint.expected.value
+    if value is None:
+        raise NeutralRecordTransferError("neutral_record.source_empty")
+    _check_world(world, value)
+    return NeutralTextRecordReading(
+        value.text, value.world_ref, value.copied_from, endpoint.descriptor_pin, endpoint.artifact_pin,
+    )
 
 
 def _prepare_record(

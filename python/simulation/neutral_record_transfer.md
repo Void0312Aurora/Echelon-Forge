@@ -143,3 +143,18 @@ grant expansion follows from this actual historical restoration capability.
 The original wider W5/A3/A4/G4 obligations for other owner states, model/private
 state compatibility, other resources, owner scopes, and joint State transfer
 remain explicit open scope. No general codec is implied by a `stateful` flag.
+
+
+## Selected passive consumer read
+
+`read_world_record(world, endpoint)` uses the existing actual member,
+resource-pin and record revision checks, then checks the independently
+selected World and the record's attached state expectation. It returns an
+inert immutable `NeutralTextRecordReading` (text, detached World and copied-from
+value identifiers, independently selected descriptor/artifact pins), without
+returning the actual expectation, owner, roster, or model. It neither changes
+the record nor performs transfer/capture/restore. A missing or stale record
+or mismatched/stale World is refused; an actual recorded empty string is a
+valid text value. The same external serialized owner-call discipline applies.
+See the [selected consumer service](consumer_record.md) for its exact
+profile, independent local lifecycle and limits.
