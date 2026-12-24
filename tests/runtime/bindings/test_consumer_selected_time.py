@@ -1,0 +1,290 @@
+"""Actual neutral Native configured cadence, publication facts and selected control."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from python.runtime_bootstrap import ensure_repo_imports
+
+ensure_repo_imports()
+
+import ef_py  # noqa: E402
+
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode  # noqa: E402
+from echelon_forge_sdk.contracts.consumer_completion import RoomStepRecordState  # noqa: E402
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason  # noqa: E402
+from echelon_forge_sdk.contracts.consumer_time import (  # noqa: E402
+    ROOM_STEP_CONTROL_SERVICE,
+    ROOM_TIME_FACTS_SERVICE,
+    SelectedFixedStepControlAccess,
+    SelectedTimeFactsAccess,
+    TimeControlRefusal,
+    TimeControlRefusalCode,
+)
+from python.simulation.consumer_completion import RoomStepStatusService  # noqa: E402
+from python.simulation.consumer_time import (  # noqa: E402
+    RoomTimeFactsService,
+    acquire_room_fixed_step_control,
+    create_room_time_facts_host,
+)
+from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner  # noqa: E402
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import _worlds  # noqa: E402
+from tests.runtime.bindings.test_reference_physics_facade_bindings import (  # noqa: E402
+    PLAN_PATH, _ordinary_room_descriptor, _ordinary_room_setup, _request,
+)
+
+
+def _selected(runtime=None, ref=None):
+    if runtime is None:
+        runtime, _, (ref,) = _worlds()
+    readout = runtime.read_room_temperature(ref)
+    source = runtime.runtime_entity_ref(readout)
+    episode = runtime.runtime_episode_ref(readout)
+    owner = RoomTemperatureObservationOwner(runtime, source)
+    return runtime, ref, owner, episode
+
+
+def _reader(owner):
+    route = ROOM_TIME_FACTS_SERVICE
+    return RoomTimeFactsService(owner, contract_ref=route.contract_ref, contract_version=route.contract_version)
+
+
+def _acquire(owner, episode, expected):
+    route = ROOM_STEP_CONTROL_SERVICE
+    return acquire_room_fixed_step_control(
+        owner, episode, expected=expected, contract_ref=route.contract_ref, contract_version=route.contract_version,
+    )
+
+
+def _native_index(runtime, ref):
+    return runtime.read_room_temperature(ref).publication_index
+
+
+def _owner_refusal(call, diagnostic):
+    with pytest.raises(ConsumerRefusal) as exc:
+        call()
+    assert exc.value.reason is ConsumerRefusalReason.OWNER_REFUSED
+    assert diagnostic in exc.value.diagnostic
+
+
+def test_actual_time_facts_and_single_exact_control_readers_coexist():
+    runtime, ref, owner, episode = _selected()
+    route = ROOM_TIME_FACTS_SERVICE
+    host = create_room_time_facts_host(owner)
+    first = host.attach(route).service(route.family, contract_ref=route.contract_ref,
+                                       contract_version=route.contract_version)
+    other = _reader(owner)
+    assert isinstance(other, SelectedTimeFactsAccess)
+    assert other.family is ConsumerCapabilityFamily.DYNAMICS_TIME
+    assert other.deployment_mode is ConsumerDeploymentMode.EMBEDDED
+    zero = first.read()
+    assert zero == other.read()
+    assert zero.configured_step_seconds == runtime.world_time_step(0) == 0.25
+    assert zero.publication_cursor.publication_index == _native_index(runtime, ref) == 0
+    assert zero.last_publication_interval_seconds is None
+    assert zero.simulation_time_seconds is None and zero.world_step_index is None
+
+    controller = _acquire(owner, episode, zero)
+    assert isinstance(controller, SelectedFixedStepControlAccess)
+    assert controller.family is ConsumerCapabilityFamily.DYNAMICS_TIME
+    assert controller.grant.before == zero
+    assert controller.read_status().selected == controller.grant.admitted_step
+    assert controller.read_status().state is RoomStepRecordState.ADMITTED
+    assert _native_index(runtime, ref) == 0 and other.read() == zero
+    # A separate trusted acquisition path competes for the actual Native slot,
+    # not a Python-local broker. Ordinary read-only consumers still coexist.
+    independent_owner = RoomTemperatureObservationOwner(runtime, owner.expected_room)
+    _owner_refusal(lambda: _acquire(independent_owner, episode, zero), "occupied")
+    assert first.read() == zero
+    first.close()
+    assert first.closed and not other.closed and not controller.closed
+
+    published = controller.execute()
+    assert published.state is RoomStepRecordState.PUBLISHED
+    assert published.terminal_outcome.publication_index == _native_index(runtime, ref) == 1
+    after = other.read()
+    assert after.publication_cursor.publication_index == 1
+    assert after.last_publication_interval_seconds == runtime.read_room_temperature(ref).source_publication_interval_seconds
+    assert after.configured_step_seconds == runtime.world_time_step(0)
+    assert after.simulation_time_seconds is None and after.world_step_index is None
+    # Duplicates cannot execute another step or turn a publication into cancellation.
+    assert controller.execute() == published == controller.cancel_before_execution()
+    assert _native_index(runtime, ref) == 1
+    _owner_refusal(lambda: _acquire(independent_owner, episode, after), "occupied")
+    assert controller.release() == published
+    assert controller.closed
+    controller.close()
+    with pytest.raises(ConsumerRefusal) as exc:
+        controller.execute()
+    assert exc.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+    # The exact owner slot is now empty. Trusted next acquisition creates a
+    # distinct actual admitted request, not reuse of the previous detached grant.
+    next_controller = _acquire(independent_owner, episode, after)
+    assert next_controller.grant.admitted_step.request_ref != controller.grant.admitted_step.request_ref
+    retired = next_controller.release()  # pending release explicitly cancels
+    assert retired.state is RoomStepRecordState.NOT_EXECUTED
+    assert retired.terminal_result_ref is not None
+    assert _native_index(runtime, ref) == 1
+    assert other.read() == after
+    host.close()
+    other.close()
+
+
+def test_scope_refusals_precede_actual_admission_and_independent_worlds_can_control():
+    runtime, ref, owner, episode = _selected()
+    foreign, foreign_ref, foreign_owner, foreign_episode = _selected()
+    first, other = _reader(owner), _reader(foreign_owner)
+    zero, foreign_zero = first.read(), other.read()
+    with pytest.raises(TimeControlRefusal) as exc:
+        _acquire(owner, episode, foreign_zero)
+    assert exc.value.code is TimeControlRefusalCode.WRONG_TIME_SCOPE
+    with pytest.raises(TimeControlRefusal) as exc:
+        _acquire(owner, episode, None)
+    assert exc.value.code is TimeControlRefusalCode.INVALID_EXPECTATION
+    with pytest.raises(TimeControlRefusal) as exc:
+        _acquire(owner, episode, replace(zero, configured_step_seconds=0.5))
+    assert exc.value.code is TimeControlRefusalCode.TIME_EXPECTATION_CHANGED
+    _owner_refusal(lambda: _acquire(owner, foreign_episode, zero), "exact current")
+    route = ROOM_STEP_CONTROL_SERVICE
+    with pytest.raises(ConsumerRefusal) as exc:
+        acquire_room_fixed_step_control(owner, episode, expected=zero,
+                                        contract_ref=route.contract_ref, contract_version="2")
+    assert exc.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
+    assert _native_index(runtime, ref) == _native_index(foreign, foreign_ref) == 0
+
+    runtime.step_batch()
+    with pytest.raises(TimeControlRefusal) as exc:
+        _acquire(owner, episode, zero)
+    assert exc.value.code is TimeControlRefusalCode.TIME_EXPECTATION_CHANGED
+    current = first.read()
+    # Rejected expectations did not occupy any actual Native reservation.
+    one = _acquire(owner, episode, current)
+    independent = _acquire(foreign_owner, foreign_episode, foreign_zero)
+    assert one.execute().state is RoomStepRecordState.PUBLISHED
+    assert _native_index(runtime, ref) == 2 and _native_index(foreign, foreign_ref) == 0
+    assert independent.execute().state is RoomStepRecordState.PUBLISHED
+    assert _native_index(foreign, foreign_ref) == 1
+    one.close()
+    independent.close()
+
+
+def test_legacy_step_reset_and_external_release_never_adopt_old_grant():
+    runtime, ref, owner, episode = _selected()
+    reader = _reader(owner)
+    grant = _acquire(owner, episode, reader.read())
+    runtime.step_batch()  # trusted legacy path still exists; not this request
+    legacy = runtime.runtime_result_ref(runtime.read_room_temperature(ref))
+    ended = grant.execute()
+    assert ended.state is RoomStepRecordState.NOT_EXECUTED
+    assert ended.terminal_result_ref.value["request"] == grant.grant.admitted_step.request_ref.value
+    # Explicitly compare actual owner result identity and exact selected request.
+    from python.simulation.native_identity_projection import project_native_request_ref
+    assert project_native_request_ref(legacy.request)[0] != grant.grant.admitted_step.request_ref.data
+    grant.close()
+    pending = _acquire(owner, episode, reader.read())
+    runtime.reset_batch()
+    assert pending.execute().state is RoomStepRecordState.NOT_EXECUTED
+    assert pending.release().state is RoomStepRecordState.NOT_EXECUTED
+    _owner_refusal(reader.read, "selected_room_not_current")
+
+    # External release while a local controller still exists cannot rebind it
+    # to any later actual admission. Controller has no raw Native handle API.
+    runtime, ref, owner, episode = _selected()
+    zero = _reader(owner).read()
+    old = _acquire(owner, episode, zero)
+    # Test-only trusted assembler uses the private actual issued request,
+    # not an identity reconstructed from the detached grant.
+    request = old._request
+    runtime.cancel_admitted_room_step_before_execution(request)
+    runtime.release_selected_room_step_status(request)
+    new = _acquire(owner, episode, zero)
+    assert old.execute().state is RoomStepRecordState.NOT_RETAINED
+    assert old.release().state is RoomStepRecordState.NOT_RETAINED
+    assert new.read_status().state is RoomStepRecordState.ADMITTED
+    assert new.execute().state is RoomStepRecordState.PUBLISHED
+    new.close()
+
+
+def test_native_failure_propagates_and_no_reexecution_after_unknown_effect():
+    _, descriptor = _ordinary_room_descriptor()
+    setup = _ordinary_room_setup(descriptor)
+    # Actual neutral reference physics stability refusal, not a mock backend.
+    bad = _request(0, 100.0)
+    bad.side = ef_py.Side.Neutral
+    setup.typed_platform_spawn_requests = [*setup.typed_platform_spawn_requests, bad]
+    runtime = ef_py.RuntimeFacade(1, PLAN_PATH.read_text(encoding="utf-8"))
+    room, failed_model = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    assert room.materialized and failed_model.materialized
+    ref = ef_py.WorldEntityRef()
+    ref.entity_id = room.entity_id
+    runtime, _, owner, episode = _selected(runtime, ref)
+    reader = _reader(owner)
+    controller = _acquire(owner, episode, reader.read())
+    with pytest.raises(RuntimeError, match="stability contract"):
+        controller.execute()
+    assert not runtime.batch_failure_status().healthy
+    unknown = controller.read_status()
+    assert unknown.state is RoomStepRecordState.OUTCOME_UNAVAILABLE
+    assert unknown.terminal_outcome is None and unknown.terminal_result_ref is not None
+    assert controller.execute() == unknown
+    assert controller.release() == unknown
+
+
+def test_pre_effect_cadence_mismatch_cancels_actual_request_and_acquire_cleanup(monkeypatch):
+    runtime, ref, owner, episode = _selected()
+    zero = _reader(owner).read()
+    controller = _acquire(owner, episode, zero)
+    original_read = RoomTimeFactsService.read
+
+    def changed(reader):
+        # Test-only injected inconsistent cadence at the control boundary.
+        # Do not assert Native permits changing cadence in the same epoch.
+        return replace(original_read(reader), configured_step_seconds=0.5)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(RoomTimeFactsService, "read", changed)
+        with pytest.raises(TimeControlRefusal) as exc:
+            controller.execute()
+        assert exc.value.code is TimeControlRefusalCode.TIME_EXPECTATION_CHANGED
+    assert controller.read_status().state is RoomStepRecordState.NOT_EXECUTED
+    assert _native_index(runtime, ref) == 0
+    controller.close()
+
+    def fault(_):
+        raise RuntimeError("test status projection failure after admission")
+
+    # Failed holder assembly after actual Native admission retires that exact
+    # slot before re-raising. No effect or hidden owner reservation remains.
+    with monkeypatch.context() as patch:
+        patch.setattr(RoomStepStatusService, "read", fault)
+        with pytest.raises(RuntimeError, match="test status projection failure"):
+            _acquire(owner, episode, zero)
+    assert _native_index(runtime, ref) == 0
+    fresh = _acquire(owner, episode, zero)
+    assert fresh.read_status().state is RoomStepRecordState.ADMITTED
+    assert fresh.grant.admitted_step.request_ref != controller.grant.admitted_step.request_ref
+    fresh.close()
+
+
+def test_release_projection_fault_retires_actual_slot_and_closes_access(monkeypatch):
+    runtime, ref, owner, episode = _selected()
+    zero = _reader(owner).read()
+    holder = _acquire(owner, episode, zero)
+
+    def fault(_):
+        raise RuntimeError("test status projection failure on release")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(RoomStepStatusService, "read", fault)
+        with pytest.raises(RuntimeError, match="test status projection failure"):
+            holder.release()
+    assert holder.closed
+    assert _native_index(runtime, ref) == 0
+    # Owner cleanup uses exact Native status even if its passive projection
+    # failed. No fabricated status or leftover block of the next admission.
+    new = _acquire(owner, episode, zero)
+    assert new.grant.admitted_step.request_ref != holder.grant.admitted_step.request_ref
+    assert new.read_status().state is RoomStepRecordState.ADMITTED
+    new.close()
