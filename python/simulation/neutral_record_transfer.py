@@ -16,6 +16,8 @@ import ef_py
 
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_checkpoint import NeutralRecordCheckpointMetadata
+from python.simulation.native_identity_projection import project_native_world_ref
 from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
     DecisionRuntimeMemberRef,
@@ -472,6 +474,32 @@ def _current_checkpoint(checkpoint: NeutralRecordCheckpoint) -> _RecordCheckpoin
     return state
 
 
+def describe_world_record_checkpoint(checkpoint: NeutralRecordCheckpoint) -> NeutralRecordCheckpointMetadata:
+    """Inspect detached metadata of the current private captured clone only.
+
+    The existing checkpoint owner checks the exact branch expectation before
+    reading its facts. No clone is made; no record text, live expectation,
+    native owner, payload, or destination authority is returned. Caller
+    serialization is the same as at the capture and restoration boundary.
+    """
+    captured = _current_checkpoint(checkpoint)
+    facts = captured.world.expectation.facts
+    source_identity, _ = project_native_world_ref(captured.source_ref)
+    captured_identity, _ = project_native_world_ref(captured.world.world_ref)
+    return NeutralRecordCheckpointMetadata(
+        historical_source_world=source_identity,
+        captured_state_world=captured_identity,
+        step=facts.step,
+        state_digest=facts.state_digest,
+        event_cursor=facts.event_cursor,
+        rng_digest=facts.rng_digest,
+        terminated=facts.terminated,
+        episode_seed=facts.episode_seed,
+        descriptor_pin=captured.resource.descriptor_pin,
+        artifact_pin=captured.resource.artifact_pin,
+    )
+
+
 def restore_world_record_checkpoint(
     checkpoint: NeutralRecordCheckpoint, destination: NeutralRecordEndpoint,
 ) -> NeutralRecordTransferResult:
@@ -517,6 +545,7 @@ __all__ = [
     "NeutralTextRecordOwner",
     "NeutralTextRecordValue",
     "capture_world_record_checkpoint",
+    "describe_world_record_checkpoint",
     "record_world_text",
     "restore_world_record_checkpoint",
     "transfer_world_record",
