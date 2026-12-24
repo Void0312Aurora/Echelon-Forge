@@ -93,6 +93,10 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
   for family, evidence in embedded:
     scope, check = expected[family]
     assert scope in evidence.scope and check in evidence.evidence_references
+    if family is ConsumerCapabilityFamily.SESSION_LIFECYCLE:
+      assert "two actual" in evidence.scope
+      assert "one exact service per session" in evidence.limitations
+      assert "tests/runtime/bindings/test_multi_service_consumer_host.py" in evidence.evidence_references
   assert isinstance(catalog, tuple)
   with pytest.raises(FrozenInstanceError):
     catalog[0].held_reason = "pretend qualified"

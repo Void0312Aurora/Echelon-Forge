@@ -174,15 +174,16 @@ _SELECTED_LOCAL_WORLD_READ = ConsumerCapabilityEvidence(
 
 _SELECTED_LOCAL_HOST_SESSIONS = ConsumerCapabilityEvidence(
   scope="Trusted local exact selected read Host, attach-only connection, independent session "
-        "and reader close for actual ordinary-room and neutral-record providers.",
+        "and reader close across two actual ordinary-room and neutral-record providers in one Host.",
   mode=ConsumerDeploymentMode.EMBEDDED,
   evidence_references=(
     "tests/runtime/bindings/test_embedded_consumer_host.py",
     "tests/runtime/bindings/test_embedded_consumer_client.py",
+    "tests/runtime/bindings/test_multi_service_consumer_host.py",
     "tests/architecture/runtime_contracts/test_consumer_client_transport.py",
   ),
   limitations=(
-    "Caller-serialized prebound single-service Host, no dynamic registry/discovery, principal "
+    "Caller-serialized prebound multi-service Host with one exact service per session, no dynamic registry/discovery, principal "
     "authorization, world lease, control, concurrent access, remote transport or operation ledger."
   ),
 )

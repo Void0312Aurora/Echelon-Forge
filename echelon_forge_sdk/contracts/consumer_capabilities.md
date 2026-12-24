@@ -24,8 +24,10 @@ owner guard and immutable result, caller-serialized). The selected neutral
 [text record](../../python/simulation/consumer_record.md) adds a second distinct owner
 read with fixed admitted resource/member, record revision and World attachment.
 The local read Host and [embedded client](../client/README.md) qualify
-only explicit owner-prebound exact service attachment and isolated session,
-connection and reader close, with no World destruction. The static inventory
+only explicit owner-prebound exact service attachment, two actual owner kinds
+within one Host, and isolated session, connection and reader close, with no
+World destruction. Each session selects one exact service; duplicate or
+ambiguous selectors are rejected rather than resolved by the client. The static inventory
 does not open any endpoint or imply role authorization, control, general
 Host discovery, leases, concurrency, mutation, remote or operation recovery;
 family-wide access and all other owner, security and lifecycle exits remain held.
