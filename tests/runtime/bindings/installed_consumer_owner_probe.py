@@ -685,11 +685,159 @@ def exercise_round10_batch_adoption(fixtures, plan_path: Path, directory: Path) 
     }
 
 
+def exercise_round10_agency_adoption(fixtures) -> dict:
+    """Independently selected real member/Policy resource admission facts."""
+    from echelon_forge_sdk.contracts.consumer_agency import AGENCY_MEMBER_ADMISSION_SERVICE, AgencyMemberAdmissionState
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+    from python.simulation.consumer_agency import create_neutral_agency_admission_host
+
+    first, _ = fixtures._endpoint()
+    second, second_owner = fixtures._endpoint(role_id="independent-record-role")
+    route = AGENCY_MEMBER_ADMISSION_SERVICE
+    host = create_neutral_agency_admission_host((first, second), max_active_sessions=2)
+    try:
+        scopes = host.available_scoped_selections()
+        sessions = tuple(host.attach(scope) for scope in scopes)
+        readers = tuple(session.service(route.family, contract_ref=route.contract_ref,
+                                        contract_version=route.contract_version) for session in sessions)
+        facts = tuple(reader.read() for reader in readers)
+        for index, selected in enumerate((first, second)):
+            assert facts[index].source.scope == scopes[index]
+            assert facts[index].source.descriptor_pin == selected.descriptor_pin
+            assert facts[index].source.artifact_pin == selected.artifact_pin
+            assert facts[index].admission_state is AgencyMemberAdmissionState.CURRENT_ADMITTED
+        assert facts[0].source.owner_generation != facts[1].source.owner_generation
+        assert facts[0].source.agent_id == facts[1].source.agent_id
+        assert facts[1].role_id == "independent-record-role"
+        first.roster.reset(episode_seed=4)
+        try:
+            readers[0].read()
+        except ConsumerRefusal as error:
+            assert error.reason is ConsumerRefusalReason.OWNER_REFUSED
+        else:
+            raise AssertionError("retired member admission remained readable")
+        assert readers[1].read() == facts[1]
+        sessions[0].close()
+        assert readers[0].closed and not readers[1].closed
+    finally:
+        host.close()
+    assert second_owner.is_current(second.expected)
+    return {
+        "actual_scoped_agency_member_admission": "passed",
+        "actual_agency_retirement_and_surviving_scope": "passed",
+        "general_agency_task_or_policy_execution_qualified": False,
+    }
+
+
+def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Path) -> dict:
+    """Actual shared Native slot, independent time read and durable owner evidence."""
+    from uuid import uuid4
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_completion import RoomStepRecordState
+    from echelon_forge_sdk.contracts.consumer_durable_steps import DurableRoomStepPhase, RoomStepJournalSelection
+    from echelon_forge_sdk.contracts.consumer_durable_step_files import RoomStepRecoveryReader
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+    from echelon_forge_sdk.contracts.consumer_time import ROOM_TIME_FACTS_SERVICE, ROOM_STEP_CONTROL_SERVICE
+    from echelon_forge_sdk.contracts.runtime_identity_projection import (
+        DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection, read_verified_runtime_identity,
+    )
+    from python.simulation.consumer_durable_steps import DurableRoomStepOwner
+    from python.simulation.consumer_time import acquire_room_fixed_step_control, create_room_time_facts_host
+    from python.simulation.native_identity_projection import project_native_entity_ref
+    from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
+
+    runtime, _, (local,) = fixtures._worlds(plan_path=plan_path)
+    initial = runtime.read_room_temperature(local)
+    room = runtime.runtime_entity_ref(initial)
+    episode = runtime.runtime_episode_ref(initial)
+    selected_owner = RoomTemperatureObservationOwner(runtime, room)
+    route = ROOM_TIME_FACTS_SERVICE
+    host = create_room_time_facts_host(selected_owner)
+    path = directory / "selected-durable-steps-round10.sqlite"
+    data, digest = project_native_entity_ref(room)
+    source = read_verified_runtime_identity(data, selection=RuntimeIdentityArtifactSelection(
+        "runtime_entity_ref", SCHEMA_VERSION, ContentPin(DIGEST_PROFILE, digest),
+    ))
+    journal = RoomStepJournalSelection(uuid4(), source, 2)
+    durable = DurableRoomStepOwner.create(path, selection=journal, runtime=runtime, source=room, episode=episode)
+
+    def acquire(expected):
+        control_route = ROOM_STEP_CONTROL_SERVICE
+        return acquire_room_fixed_step_control(
+            selected_owner, episode, expected=expected, contract_ref=control_route.contract_ref,
+            contract_version=control_route.contract_version,
+        )
+
+    try:
+        reader = host.attach(route).service(route.family, contract_ref=route.contract_ref,
+                                            contract_version=route.contract_version)
+        before = reader.read()
+        assert before.configured_step_seconds == runtime.world_time_step(0)
+        assert before.simulation_time_seconds is None and before.world_step_index is None
+        reference = durable.admit()
+        offline = RoomStepRecoveryReader(path, selection=journal)
+        try:
+            pending = offline.recover(reference)
+            assert pending.phase is DurableRoomStepPhase.ADMISSION_DURABLE
+            assert not pending.execution_intent_recorded and pending.terminal_status is None
+            assert reader.read() == before
+            # Both independently assembled interfaces share the actual Native
+            # reservation, not competing Python owner registries.
+            try:
+                acquire(before)
+            except ConsumerRefusal as error:
+                assert error.reason is ConsumerRefusalReason.OWNER_REFUSED
+            else:
+                raise AssertionError("independent time control bypassed durable Native reservation")
+            assert reader.read() == before
+            terminal = durable.execute(reference)
+            assert terminal.phase is DurableRoomStepPhase.TERMINAL_DURABLE
+            assert terminal.terminal_status.state is RoomStepRecordState.PUBLISHED
+            assert terminal.terminal_result_ref is not None
+            assert offline.recover(reference) == terminal
+            next_facts = reader.read()
+            assert next_facts.publication_cursor.publication_index == 1
+            assert next_facts.last_publication_interval_seconds == runtime.read_room_temperature(local).source_publication_interval_seconds
+            control = acquire(next_facts)
+            try:
+                assert control.execute().state is RoomStepRecordState.PUBLISHED
+                assert reader.read().publication_cursor.publication_index == 2
+                assert control.release().state is RoomStepRecordState.PUBLISHED
+            finally:
+                control.close()
+            runtime.reset_batch()
+            assert offline.recover(reference) == terminal
+        finally:
+            offline.close()
+    finally:
+        durable.close()
+        host.close()
+
+    def identity(artifact):
+        return [artifact.data.decode("utf-8"), artifact.selection.pin.digest]
+
+    # Pass the original independently selected facts to a standalone client,
+    # never derive the expectations from the SQLite file being verified.
+    return {
+        "actual_durable_admission_terminal_ordering": "passed",
+        "actual_time_control_shared_native_reservation": "passed",
+        "actual_selected_time_facts": "passed",
+        "general_world_clock_execution_receipt_or_durable_resume_qualified": False,
+        "durable_recovery_selection": {
+            "journal": journal.journal_id.hex, "capacity": journal.capacity,
+            "source": identity(reference.selected.entity_ref),
+            "request": identity(reference.selected.request_ref),
+            "before": reference.selected.before_publication_index,
+            "terminal_digest": terminal.terminal_result_ref.selection.pin.digest,
+        },
+    }
+
+
 def exercise_process_installation(
     directory: Path, *, cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
     sdk_receipt: Path, sdk_client_python: Path | None, checkpoint_pin: str, checkpoint_size: int,
     checkpoint_text_state_pin: str, checkpoint_text_state_size: int,
-    batch_buffer_pin: str, batch_buffer_size: int,
+    batch_buffer_pin: str, batch_buffer_size: int, durable_recovery_selection: dict,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -725,10 +873,17 @@ def exercise_process_installation(
     assert binary["payload_profile"] == "ef.consumer.presentation_resource_read.binary_chunks.v1"
     artifact_worker = """
 import importlib.util, json, pathlib, runpy, sys
+from uuid import UUID
 from echelon_forge_sdk.composition.declarations import ContentPin
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file, read_checkpoint_text_state_file
 from echelon_forge_sdk.contracts.consumer_batch import read_owned_float64_rows
+from echelon_forge_sdk.contracts.consumer_completion import SelectedRuntimeStep, RoomStepRecordState
+from echelon_forge_sdk.contracts.consumer_durable_steps import DurableRoomStepRef, RoomStepJournalSelection, DurableRoomStepPhase
+from echelon_forge_sdk.contracts.consumer_durable_step_files import RoomStepRecoveryReader
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
+    DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection, read_verified_runtime_identity,
+)
 probe = runpy.run_path(sys.argv[1])
 verifier = probe['_helper']('_checkpoint_wheel_verifier', pathlib.Path(sys.argv[1]).resolve().parents[3] /
                            'tests/architecture/build_system/source_only_sdist_probe.py')
@@ -745,6 +900,22 @@ batch = read_owned_float64_rows(pathlib.Path(sys.argv[10]).read_bytes(), selecti
 assert batch.shape == (3, 2) and batch.validity == b"\\0\\0\\1\\1\\1\\1"
 assert batch.row_values(0) == (None, None)
 assert all(value is not None for value in batch.row_values(1))
+selected = json.loads(sys.argv[14])
+def identity(kind, pair):
+    return read_verified_runtime_identity(pair[0].encode("utf-8"), selection=RuntimeIdentityArtifactSelection(
+        kind, SCHEMA_VERSION, ContentPin(DIGEST_PROFILE, pair[1])))
+source = identity("runtime_entity_ref", selected["source"])
+journal = RoomStepJournalSelection(UUID(hex=selected["journal"]), source, selected["capacity"])
+ref = DurableRoomStepRef(journal, SelectedRuntimeStep(
+    source, identity("runtime_request_ref", selected["request"]), selected["before"]))
+recovery = RoomStepRecoveryReader(pathlib.Path(sys.argv[13]), selection=journal)
+try:
+    outcome = recovery.recover(ref)
+    assert outcome.phase is DurableRoomStepPhase.TERMINAL_DURABLE
+    assert outcome.terminal_status.state is RoomStepRecordState.PUBLISHED
+    assert outcome.terminal_result_ref.selection.pin.digest == selected["terminal_digest"]
+finally:
+    recovery.close()
 origins = {}
 for name, module in sys.modules.items():
     if name.partition('.')[0] == 'echelon_forge_sdk':
@@ -752,14 +923,15 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
          str(sdk_wheel.resolve()), str(sdk_receipt.resolve()), str(directory / "selected-checkpoint-round8.json"),
          checkpoint_pin, str(checkpoint_size), str(directory / "selected-checkpoint-text-state-round9.json"),
          checkpoint_text_state_pin, str(checkpoint_text_state_size), str(directory / "selected-numeric-batch-round10.bin"),
-         batch_buffer_pin, str(batch_buffer_size)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+         batch_buffer_pin, str(batch_buffer_size), str(directory / "selected-durable-steps-round10.sqlite"),
+         json.dumps(durable_recovery_selection)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
     tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
     tls = tls_probe.exercise_tls()
@@ -804,6 +976,8 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         result.update(exercise_round8_owner_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_round9_owner_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_round10_batch_adoption(fixtures, plan, Path(directory)))
+        result.update(exercise_round10_agency_adoption(fixtures))
+        result.update(exercise_round10_operation_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_process_installation(
             Path(directory), cmo_wheel=cmo_wheel, cmo_receipt=cmo_receipt, sdk_wheel=sdk_wheel,
             sdk_receipt=sdk_receipt, sdk_client_python=sdk_client_python,
@@ -811,6 +985,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
             checkpoint_text_state_pin=result["checkpoint_text_state_pin"],
             checkpoint_text_state_size=result["checkpoint_text_state_size"],
             batch_buffer_pin=result["batch_buffer_pin"], batch_buffer_size=result["batch_buffer_size"],
+            durable_recovery_selection=result["durable_recovery_selection"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")

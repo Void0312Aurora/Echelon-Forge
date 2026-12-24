@@ -119,3 +119,19 @@ def test_round10_actual_batch_adoption(tmp_path):
     assert result["actual_selected_multi_world_cpu_batch"] == "passed"
     assert result["actual_batch_member_retirement_and_owned_buffer"] == "passed"
     assert result["general_device_batch_execution_or_learning_qualified"] is False
+
+
+def test_round10_actual_agency_adoption():
+    from tests.runtime.bindings.installed_consumer_owner_probe import exercise_round10_agency_adoption
+
+    result = exercise_round10_agency_adoption(fixtures)
+    assert result["actual_scoped_agency_member_admission"] == "passed"
+    assert result["actual_agency_retirement_and_surviving_scope"] == "passed"
+
+
+def test_round10_actual_durable_operation_and_time_adoption(tmp_path):
+    from tests.runtime.bindings.installed_consumer_owner_probe import exercise_round10_operation_adoption
+
+    result = exercise_round10_operation_adoption(fixtures, fixtures.PLAN_PATH, tmp_path)
+    assert result["actual_durable_admission_terminal_ordering"] == "passed"
+    assert result["actual_time_control_shared_native_reservation"] == "passed"
