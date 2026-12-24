@@ -77,7 +77,9 @@
 - `Mass`：`empty/fuel/stores` 与 `get_total_kg()`（控制模型可读取总重）
 - `Propulsion`：`mil/AB thrust` + 状态
 - `FuelSystem`：燃油量、流量、AB 状态（由 LogisticsSystem 更新）
-- `MassProperties`：空重、当前总重、`drag_index`（目前用于存储“阻力索引”，但参考面积等仍有硬编码）
+- `MassProperties`：空重及总重镜像读数、`base_drag_index`、
+  `current_drag_index`，及配置的参考面积、翼展和弦长字段。
+  工厂根据已接纳内容进行初始化（存在默认回退值）；字段存在不代表参数已经校准。
 
 入口：
 - `src/components/physics/dynamics.h`

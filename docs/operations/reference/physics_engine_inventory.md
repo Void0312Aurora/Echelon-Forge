@@ -83,7 +83,11 @@ Entry:
 - `Mass`: `empty/fuel/stores` and `get_total_kg()` (control model can read total weight)
 - `Propulsion`: `mil/AB thrust` + state
 - `FuelSystem`: fuel quantity, flow rate, AB status (updated by LogisticsSystem)
-- `MassProperties`: empty weight, current total weight, `drag_index` (currently used to store "drag index", but reference area etc. still hardcoded)
+- `MassProperties`: mirrored empty and total mass readouts,
+  `base_drag_index`, `current_drag_index`, and configured reference area,
+  span and chord fields. The factory initializes these from admitted content
+  (with default fallbacks); their presence does not establish calibrated
+  parameter fidelity.
 
 Entry:
 - `src/components/physics/dynamics.h`
