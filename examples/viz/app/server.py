@@ -7,6 +7,7 @@ from flask import Flask, render_template, request
 from flask_socketio import SocketIO
 
 from examples.viz.app.session_manager import SessionManager
+from examples.viz.app.presentation_assets import register_presentation_route
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -76,6 +77,7 @@ def create_app(args: argparse.Namespace):
     app = Flask(__name__, template_folder=template_dir, static_folder=static_dir)
     socketio = SocketIO(app, cors_allowed_origins="*", async_mode=async_mode)
     manager = SessionManager(socketio, default_args=args)
+    register_presentation_route(app, manager.presentation_asset)
 
     def report_load_error(action: str, exc: Exception) -> None:
         message = f"{action}: {type(exc).__name__}: {exc}"

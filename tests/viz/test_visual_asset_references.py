@@ -24,7 +24,12 @@ SOURCE_ARCHIVE_SUFFIXES = {".zip", ".7z", ".rar", ".tar", ".tgz"}
 
 
 def test_registry_visual_assets_exist_on_disk() -> None:
+  from examples.viz.app.asset_registry import load_asset_registry
+
   registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+  loaded = load_asset_registry(str(REGISTRY_PATH))
+  assert loaded["resource_mode"] == "strict"
+  selected_entries = {entry["id"]: entry for entry in loaded["entries"]}
   entries = registry["entries"]
   assert entries
 
@@ -39,8 +44,14 @@ def test_registry_visual_assets_exist_on_disk() -> None:
       continue
     assert isinstance(asset_path, str), entry["id"]
     assert asset_path.startswith("/static/"), asset_path
-    if not (STATIC_ROOT / asset_path[len("/static/") :]).is_file():
+    shipped_file = STATIC_ROOT / asset_path[len("/static/") :]
+    if not shipped_file.is_file():
       missing.append(f"{entry['id']} -> {asset_path}")
+      continue
+    selected_url = selected_entries[entry["id"]]["visual"]["asset_path"]
+    assert selected_url.startswith("/api/viz/presentation/"), selected_url
+    digest = selected_url.rsplit("/", 1)[-1][:-4]
+    assert loaded.verified_assets[digest].data == shipped_file.read_bytes(), entry["id"]
 
   assert missing == []
 

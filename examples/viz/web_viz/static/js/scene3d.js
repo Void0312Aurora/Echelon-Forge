@@ -1110,14 +1110,12 @@ export function applyAssetRegistry(registry) {
     const current = vizState.currentAssetRegistry;
     const nextPath = String(registry?.path || '').trim();
     const nextName = String(registry?.name || 'default').trim() || 'default';
-    const nextEntries = Array.isArray(registry?.entries) ? registry.entries : [];
-    const currentPath = String(current?.path || '').trim();
-    const currentName = String(current?.name || '').trim();
-    const currentEntryCount = Array.isArray(current?.entries) ? current.entries.length : 0;
+    // Snapshot identity covers exact selection pins/URLs and visual metadata.
+    // Older explicit preview senders have no owner ID: compare their actual
+    // selection rather than treating path/name/count as immutable content.
+    const selectionIdentity = registry?.snapshot_id || JSON.stringify(registry || {});
     if (
-        currentPath === nextPath
-        && currentName === nextName
-        && currentEntryCount === nextEntries.length
+        current?.selectionIdentity === selectionIdentity
         && assetModelCache.size > 0
     ) {
         return;
@@ -1127,6 +1125,8 @@ export function applyAssetRegistry(registry) {
         name: nextName,
         description: String(registry?.description || '').trim(),
         path: nextPath,
+        selectionIdentity,
+        snapshot_id: registry?.snapshot_id || '',
         entries,
     };
     assetModelCache.clear();

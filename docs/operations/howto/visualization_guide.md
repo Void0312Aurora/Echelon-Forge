@@ -128,3 +128,25 @@ warning receiver from those fallbacks. Check source capability and provenance
 before interpreting values, inferred events, or derived/preset overlays as
 simulation evidence. The proposed ADR calls for clearer availability semantics;
 this guide does not claim that migration has shipped.
+
+## 6. Reproducible Visual Asset Selection
+
+The unified app uses the checked-in default asset registry's `resource_mode:
+strict`. Its six shipped GLBs have independently selected metadata pins and body
+identities. The backend resolves strict locators relative to that registry,
+validates the embedded-only GLB-2 profile, and serves retained immutable bytes
+to the existing `GLTFLoader` through `/api/viz/presentation/<digest>.glb`.
+Changing source files after loading does not change the active bytes. Reloading
+a registry revalidates it; missing metadata/body, pin mismatch or an unsupported
+external buffer/image/extension rejects the load without replacing the previous
+selection. No asset download or automatic substitute model is attempted.
+
+For the established custom-locator development workflow, select a registry with
+`resource_mode: developer_preview` (old registries without a mode retain this
+compatibility behavior). That preview mode does not claim a pinned resource
+selection; do not use its path resolution as reproducibility evidence. A null
+asset path still means the existing procedural visual. The raw `/static` files
+remain legacy developer resources, not proof that their bytes passed strict
+selection. See the [Content contract](../../../python/content/presentation_resource.md)
+for identity, renderer, provenance and rights boundaries. Neither strict nor
+preview visual geometry changes simulation state or observation/action rights.
