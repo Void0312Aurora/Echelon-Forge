@@ -17,6 +17,7 @@ import ef_py
 
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_checkpoint import NeutralRecordCheckpointMetadata
 from echelon_forge_sdk.contracts.consumer_record_journal import (
     MAX_RECORD_REVISION,
@@ -30,6 +31,10 @@ from echelon_forge_sdk.contracts.consumer_record_journal import (
     RecordJournalRefusal,
     RecordJournalRefusalCode,
     RecordJournalSource,
+)
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
+    NeutralRecordCheckpointTextState,
+    read_checkpoint_text_state_bytes,
 )
 from python.simulation.native_identity_projection import project_native_world_ref
 from python.tasking_contracts.common.decision_runtime import (
@@ -628,6 +633,63 @@ def describe_world_record_checkpoint(checkpoint: NeutralRecordCheckpoint) -> Neu
     )
 
 
+def describe_world_record_checkpoint_text_state(
+    checkpoint: NeutralRecordCheckpoint,
+) -> NeutralRecordCheckpointTextState:
+    """Trusted owner selects explicit inert record text, never native state.
+
+    The actual captured private branch and record history must still be
+    current. Keep this explicit data-bearing export separate from the
+    metadata-only Consumer read, with identical caller serialization.
+    """
+    captured = _current_checkpoint(checkpoint)
+    return NeutralRecordCheckpointTextState(
+        describe_world_record_checkpoint(checkpoint), captured.text,
+    )
+
+
+def import_world_record_checkpoint_text_state(
+    data: bytes,
+    world: NativeRecordWorldSelection,
+    destination: NeutralRecordEndpoint,
+    *,
+    selection: PinnedByteSelection,
+) -> NeutralRecordExpectation:
+    """Import only selected recorded text into an actual empty admitted owner.
+
+    The caller independently selects the entire artifact and the actual
+    destination World, member, admission/resource and record revision. Native
+    snapshot facts must match the captured facts, without implying complete
+    native-state or continuation equivalence. No World is created, restored
+    or advanced. No source grant, Policy or old attachment is imported.
+    """
+    artifact = read_checkpoint_text_state_bytes(data, selection=selection)
+    state = artifact.state
+    _, binding, _ = _resolve_endpoint(destination)
+    resource = _resource(destination, binding)
+    if (
+        resource.descriptor_pin != state.metadata.descriptor_pin
+        or resource.artifact_pin != state.metadata.artifact_pin
+    ):
+        raise NeutralRecordTransferError("neutral_record.destination_incompatible")
+    if destination.expected.value is not None:
+        raise NeutralRecordTransferError("neutral_record.destination_not_empty")
+    _check_world(world)
+    facts = world.expectation.facts
+    if (
+        facts.step, facts.state_digest, facts.event_cursor, facts.rng_digest,
+        facts.terminated, facts.episode_seed,
+    ) != (
+        state.metadata.step, state.metadata.state_digest, state.metadata.event_cursor,
+        state.metadata.rng_digest, state.metadata.terminated, state.metadata.episode_seed,
+    ):
+        raise NeutralRecordTransferError("neutral_record.destination_snapshot_facts_mismatch")
+    # Reuse actual record publication and current owner/World checks. This is
+    # text import, not the native World+record transfer path, so do not create
+    # a copied_from native World ref or resurrect any prior owner's identity.
+    return record_world_text(destination, world, state.text)
+
+
 def restore_world_record_checkpoint(
     checkpoint: NeutralRecordCheckpoint, destination: NeutralRecordEndpoint,
 ) -> NeutralRecordTransferResult:
@@ -676,6 +738,8 @@ __all__ = [
     "SelectedNeutralRecordJournal",
     "capture_world_record_checkpoint",
     "describe_world_record_checkpoint",
+    "describe_world_record_checkpoint_text_state",
+    "import_world_record_checkpoint_text_state",
     "record_world_text",
     "restore_world_record_checkpoint",
     "transfer_world_record",

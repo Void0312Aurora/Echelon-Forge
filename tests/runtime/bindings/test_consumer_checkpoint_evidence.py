@@ -24,7 +24,9 @@ from echelon_forge_sdk.contracts.consumer_checkpoint import (  # noqa: E402
 )
 from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (  # noqa: E402
     CheckpointMetadataArtifactError,
+    CheckpointTextStateArtifactError,
     read_checkpoint_metadata_file,
+    read_checkpoint_text_state_file,
 )
 from echelon_forge_sdk.contracts.consumer_host import (  # noqa: E402
     ConsumerRefusal,
@@ -35,6 +37,7 @@ from echelon_forge_sdk.contracts.runtime_identity_projection import DIGEST_PROFI
 from python.simulation.consumer_checkpoint import (  # noqa: E402
     NeutralRecordCheckpointConsumerService,
     publish_neutral_record_checkpoint_metadata,
+    publish_neutral_record_checkpoint_text_state,
 )
 from python.simulation.consumer_host import EmbeddedReadHost  # noqa: E402
 from python.simulation.native_identity_projection import project_native_world_ref  # noqa: E402
@@ -42,6 +45,9 @@ from python.simulation.neutral_record_transfer import (  # noqa: E402
     NeutralRecordTransferError,
     capture_world_record_checkpoint,
     describe_world_record_checkpoint,
+    describe_world_record_checkpoint_text_state,
+    import_world_record_checkpoint_text_state,
+    read_world_record,
     record_world_text,
     restore_world_record_checkpoint,
 )
@@ -307,4 +313,140 @@ def test_checkpoint_publication_refuses_existing_symlink(tmp_path):
         publish_neutral_record_checkpoint_metadata(checkpoint, path, selection=selected)
     assert path.is_symlink() and path.readlink() == target and not target.exists()
     assert {p.name for p in tmp_path.iterdir()} == {path.name}
+    checkpoint.close()
+
+
+def test_actual_text_state_publication_and_new_process_owner_import(tmp_path):
+    branch, world, source, owner, checkpoint, metadata, _ = _assembly()
+    state = describe_world_record_checkpoint_text_state(checkpoint)
+    data = state.canonical_bytes()
+    selected = _pin(data)
+    path = tmp_path / "neutral-record.json"
+    assert state.metadata == metadata
+    assert state.text == "laboratory captured Ω\n"
+    assert state.text.encode()[:-1] in data
+    assert b"laboratory captured" not in metadata.canonical_bytes()
+    assert publish_neutral_record_checkpoint_text_state(checkpoint, path, selection=selected).state == state
+    assert path.read_bytes() == data
+    checkpoint.close()
+    source.roster.close()
+    assert not checkpoint.valid() and not owner.is_current(source.expected)
+    assert read_checkpoint_text_state_file(path, selection=selected).state == state
+    with pytest.raises(ConsumerRefusal, match="checkpoint_retired"):
+        publish_neutral_record_checkpoint_text_state(checkpoint, tmp_path / "retired.json", selection=selected)
+
+    # SDK-only artifact inspection needs no native package or live World.
+    sdk_only = tmp_path / "sdk-only-text"
+    root = Path(__file__).resolve().parents[3]
+    shutil.copytree(root / "echelon_forge_sdk", sdk_only / "echelon_forge_sdk",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    inspected = subprocess.run([
+        sys.executable, "-I", "-S", "-B", "-c", """
+import importlib.util
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+assert importlib.util.find_spec('python') is None and importlib.util.find_spec('ef_py') is None
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_text_state_file
+selection = PinnedByteSelection(ContentPin('raw-file-sha256.v1', sys.argv[3]), int(sys.argv[4]))
+path = Path(sys.argv[2])
+evidence = read_checkpoint_text_state_file(path, selection=selection)
+assert evidence.state.canonical_bytes() == path.read_bytes()
+assert not hasattr(evidence, 'checkpoint') and not hasattr(evidence.state, 'restore')
+print("isolated selected text state")
+""", str(sdk_only), str(path), selected.pin.digest, str(selected.size_bytes),
+    ], cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert inspected.stdout.strip() == "isolated selected text state"
+
+    # Actual independent destination execution/record owner in a new process.
+    # Only the artifact, independent selection and ordinary new setup cross
+    # the process boundary. No source checkpoint or live Native handle exists.
+    result = subprocess.run([
+        sys.executable, "-B", "-c", """
+from dataclasses import replace
+from pathlib import Path
+import sys
+from python.runtime_bootstrap import ensure_repo_imports
+ensure_repo_imports()
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_text_state_file
+from python.simulation.native_identity_projection import project_native_world_ref
+from python.simulation.neutral_record_transfer import import_world_record_checkpoint_text_state, read_world_record
+from tests.runtime.bindings.consumer_neutral_owner_fixtures import _branch_record, _endpoint, _selection
+selection = PinnedByteSelection(ContentPin("raw-file-sha256.v1", sys.argv[2]), int(sys.argv[3]))
+path = Path(sys.argv[1])
+artifact = read_checkpoint_text_state_file(path, selection=selection)
+branch, _, _ = _branch_record()
+assert branch.step_pilot_actions([])
+world = _selection(branch)
+assert project_native_world_ref(world.world_ref)[0] not in {
+    artifact.state.metadata.historical_source_world, artifact.state.metadata.captured_state_world,
+}
+destination, owner = _endpoint()
+expected = import_world_record_checkpoint_text_state(
+    artifact.state.canonical_bytes(), world, destination, selection=selection,
+)
+assert owner.is_current(expected)
+reading = read_world_record(world, replace(destination, expected=expected))
+assert reading.text == artifact.state.text
+assert reading.world_ref == world.world_ref and reading.copied_from is None
+assert branch.validate_snapshot_expectation(world.expectation).current()
+assert not owner.is_current(destination.expected)
+print("independent record imported")
+""", str(path), selected.pin.digest, str(selected.size_bytes),
+    ], cwd=Path(__file__).resolve().parents[3], capture_output=True, text=True, check=True)
+    assert "independent record imported" in result.stdout
+
+
+def test_text_state_import_refuses_wrong_pin_resource_world_and_nonempty_destination(tmp_path):
+    branch, world, source, owner, checkpoint, _, _ = _assembly()
+    state = describe_world_record_checkpoint_text_state(checkpoint)
+    data, selected = state.canonical_bytes(), _pin(state.canonical_bytes())
+    path = tmp_path / "record.json"
+    wrong = replace(selected, pin=ContentPin(DIGEST_PROFILE, "0" * 64))
+    with pytest.raises(ConsumerRefusal, match="checkpoint_text_state_mismatch"):
+        publish_neutral_record_checkpoint_text_state(checkpoint, path, selection=wrong)
+    assert not path.exists()
+    another = capture_world_record_checkpoint(world, source)
+    with pytest.raises(ConsumerRefusal, match="checkpoint_text_state_mismatch"):
+        publish_neutral_record_checkpoint_text_state(another, path, selection=selected)
+    another.close()
+    publish_neutral_record_checkpoint_text_state(checkpoint, path, selection=selected)
+    with pytest.raises(FileExistsError):
+        publish_neutral_record_checkpoint_text_state(checkpoint, path, selection=selected)
+    assert path.read_bytes() == data
+
+    # Import never implicitly changes admission/resource or current live
+    # snapshots. Wrong step refuses even if underlying state digest matches.
+    receiver, receiver_owner = _endpoint()
+    independent, _, _ = _branch_record()
+    initial = _selection(independent)
+    with pytest.raises(CheckpointTextStateArtifactError):
+        import_world_record_checkpoint_text_state(data, initial, receiver, selection=wrong)
+    with pytest.raises(NeutralRecordTransferError, match="destination_snapshot_facts_mismatch"):
+        import_world_record_checkpoint_text_state(data, initial, receiver, selection=selected)
+    assert receiver.expected.value is None and receiver_owner.is_current(receiver.expected)
+    assert independent.step_pilot_actions([])
+    live = _selection(independent)
+    with pytest.raises(NeutralRecordTransferError, match="world_state_not_current"):
+        import_world_record_checkpoint_text_state(data, initial, receiver, selection=selected)
+    wrong_receiver, wrong_owner = _endpoint(owner_ref="different admitted resource")
+    with pytest.raises(NeutralRecordTransferError, match="destination_incompatible"):
+        import_world_record_checkpoint_text_state(data, live, wrong_receiver, selection=selected)
+    assert wrong_owner.is_current(wrong_receiver.expected) and wrong_receiver.expected.value is None
+    assert receiver_owner.is_current(receiver.expected)
+
+    preexisting = record_world_text(receiver, live, "already committed record")
+    with pytest.raises(NeutralRecordTransferError, match="destination_not_empty"):
+        import_world_record_checkpoint_text_state(
+            data, live, replace(receiver, expected=preexisting), selection=selected,
+        )
+    with pytest.raises(NeutralRecordTransferError, match="record_stale"):
+        import_world_record_checkpoint_text_state(data, live, receiver, selection=selected)
+    assert receiver_owner.is_current(preexisting) and preexisting.value.text == "already committed record"
+    assert independent.validate_snapshot_expectation(live.expectation).current()
+    assert owner.is_current(source.expected) and branch.validate_snapshot_expectation(world.expectation).current()
     checkpoint.close()

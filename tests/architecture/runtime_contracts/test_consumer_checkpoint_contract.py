@@ -21,8 +21,13 @@ from echelon_forge_sdk.contracts.consumer_checkpoint import (
 from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
     MAX_CHECKPOINT_METADATA_BYTES,
     CheckpointMetadataArtifactError,
+    CheckpointTextStateArtifactError,
+    MAX_CHECKPOINT_TEXT_STATE_BYTES,
+    NeutralRecordCheckpointTextState,
     read_checkpoint_metadata_bytes,
     read_checkpoint_metadata_file,
+    read_checkpoint_text_state_bytes,
+    read_checkpoint_text_state_file,
 )
 from echelon_forge_sdk.contracts.runtime_identity_projection import (
     DIGEST_PROFILE,
@@ -188,3 +193,54 @@ def test_checkpoint_file_reader_refuses_nonregular_without_waiting(tmp_path):
     data = _metadata().canonical_bytes()
     with pytest.raises(CheckpointMetadataArtifactError, match="regular"):
         read_checkpoint_metadata_file(pipe, selection=_pin(data))
+
+
+def test_checkpoint_text_state_is_explicit_separate_exact_bounded_format(tmp_path):
+    state = NeutralRecordCheckpointTextState(_metadata(), "neutral Ω\n e\u0301 \x00")
+    data = state.canonical_bytes()
+    selected = _pin(data)
+    path = tmp_path / "text-state.json"
+    path.write_bytes(data)
+    evidence = read_checkpoint_text_state_file(path, selection=selected)
+    assert evidence.state == state
+    assert evidence.state.text == state.text
+    assert evidence.state.canonical_bytes() == data
+    assert state.text not in repr(state) and "neutral" not in repr(evidence)
+    with pytest.raises(CheckpointMetadataArtifactError):
+        read_checkpoint_metadata_bytes(data, selection=selected)
+    with pytest.raises(CheckpointTextStateArtifactError):
+        read_checkpoint_text_state_bytes(state.metadata.canonical_bytes(), selection=_pin(state.metadata.canonical_bytes()))
+    with pytest.raises(CheckpointTextStateArtifactError, match="independently selected"):
+        read_checkpoint_text_state_bytes(data + b" ", selection=selected)
+    with pytest.raises(CheckpointTextStateArtifactError, match="bounds"):
+        read_checkpoint_text_state_file(path, selection=replace(selected, size_bytes=MAX_CHECKPOINT_TEXT_STATE_BYTES+1))
+    with pytest.raises(ValueError):
+        NeutralRecordCheckpointTextState(_metadata(), "\ud800")
+    with pytest.raises(CheckpointTextStateArtifactError, match="bounds"):
+        NeutralRecordCheckpointTextState(_metadata(), "x" * (MAX_CHECKPOINT_TEXT_STATE_BYTES + 1))
+    with pytest.raises(CheckpointTextStateArtifactError, match="bounds"):
+        NeutralRecordCheckpointTextState(_metadata(), "\x00" * MAX_CHECKPOINT_TEXT_STATE_BYTES).canonical_bytes()
+    path.write_bytes(data + b" ")
+    with pytest.raises(CheckpointTextStateArtifactError, match="independently selected"):
+        read_checkpoint_text_state_file(path, selection=selected)
+
+
+def test_checkpoint_text_state_rejects_malformed_repinned_document():
+    state = NeutralRecordCheckpointTextState(_metadata(), "real text")
+    data = state.canonical_bytes()
+    document = json.loads(data)
+    nested = document["checkpoint_metadata"]
+    wrong_facts = {**nested, "snapshot_facts": {**nested["snapshot_facts"], "event_cursor": "0"}}
+    for malformed in (
+        data + b" ",
+        data.replace(b'"record_text":"real text"', b'"record_text":"real text","record_text":"replacement"'),
+        data.replace(b'"terminated":false', b'"terminated":false,"terminated":false'),
+        data.replace(b'"real text"', b'"\\ud800"'),
+        *(canonical_v2_bytes(value) for value in (
+            {**document, "record_text": []}, {**document, "unknown": None},
+            {**document, "checkpoint_metadata": wrong_facts},
+            {**document, "checkpoint_metadata": []}, {**document, "schema_version": "future"},
+        )),
+    ):
+        with pytest.raises(CheckpointTextStateArtifactError):
+            read_checkpoint_text_state_bytes(malformed, selection=_pin(malformed))

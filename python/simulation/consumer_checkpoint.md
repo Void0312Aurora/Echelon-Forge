@@ -191,3 +191,98 @@ then fails, the call can report an I/O error while the complete target already
 exists. Do not retry by overwriting it; re-open the exact selected pathname
 with the independently retained pin to resolve the outcome. This is not a
 durable directory-acknowledged transaction.
+
+## Explicit neutral text-state artifact and independent record import
+
+The checkpoint owner also supports a **different, data-bearing artifact**
+for its single inert neutral record. This is deliberately not the
+metadata-only Consumer read route or a portable Native checkpoint. Trusted
+assembly explicitly selects the actual captured checkpoint, including its
+record text, and retains the exact new artifact's pin and length independently.
+The artifact is named `ef.neutral_record.checkpoint_text_state.v1`. It has
+exactly three fields: schema version, the existing canonical
+`checkpoint_metadata` object, and the one captured `record_text` string.
+No other dynamic records, Native World state, policy/model executable data,
+source grants or live owners are exported.
+
+```python
+from python.simulation.neutral_record_transfer import (
+    describe_world_record_checkpoint_text_state,
+    import_world_record_checkpoint_text_state,
+)
+from python.simulation.consumer_checkpoint import publish_neutral_record_checkpoint_text_state
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
+    read_checkpoint_text_state_file,
+)
+
+# Trusted capture boundary: select the exact actual record content for this
+# separate artifact using describe_world_record_checkpoint_text_state(checkpoint).
+# retained_selection must independently bind those entire exact artifact bytes,
+# not the metadata-only selection or a pin inferred from a candidate file.
+published = publish_neutral_record_checkpoint_text_state(
+    checkpoint, record_path, selection=retained_selection,
+)
+# Later, possibly after the source checkpoint/process has retired:
+reading = read_checkpoint_text_state_file(record_path, selection=retained_selection)
+# destination_world: independently obtained live native World and expectation
+# destination_record: independently admitted current empty neutral record endpoint
+expected = import_world_record_checkpoint_text_state(
+    reading.state.canonical_bytes(), destination_world, destination_record,
+    selection=retained_selection,
+)
+```
+
+Publication rechecks currentness of the actual private captured checkpoint,
+requires exact selected content and uses the same exclusive staged local-file
+publisher as metadata-only artifacts. The text-state reader is SDK-only,
+bounds selected positive bytes to 65,536, requires exact raw SHA-256/length
+before duplicate-free canonical v2 parsing, reuses the existing checkpoint
+metadata validator, and verifies the entire canonical encoding. Preserves
+exact Unicode scalar text including newlines and non-normalized characters;
+a text value or encoded artifact outside supported bounds is refused
+explicitly. The existing live record may contain other text spellings which
+this portable profile cannot encode; that is not silently normalized. Neither
+metadata-only nor text-state reader accepts the other's format. Bytes or
+file mismatches raise `CheckpointTextStateArtifactError`; ordinary I/O
+errors propagate. Use the same trusted local path and publication limitations
+above. The artifact contains caller-recorded **data** and is not encrypted
+or signed; choose export/storage/access accordingly. No data-bearing value is
+silently added to the original metadata-only route.
+
+Record import is a trusted, externally serialized **owner-side** operation,
+not a Consumer write grant and not `restore_world_record_checkpoint`. It
+validates the entire independently selected raw artifact again, resolves the
+actual current admitted neutral record member and admission using the
+existing resource checks, requires the exact captured descriptor/artifact
+pins and an empty destination revision, and checks the independently
+selected actual Native World and expectation. Its six observed snapshot facts
+(step, cursor, state/RNG digests, termination, seed) must match the captured
+metadata. Mismatch is not repaired by moving or advancing the World. The
+existing `record_world_text` owner publication is the only commit boundary.
+Old record and World expectations are never reconstructed from the artifact:
+it writes the one exact text value to the new actual attachment and returns
+the owner's new record revision. The historical identities remain in the
+artifact; the imported live record's `copied_from` is not a World-copy
+claim.
+
+The destination supplies its **own** admission and grant; matching resource
+pins are not equality of complete Policy descriptor/grant. No source Policy
+or role is loaded or inherited. The destination owner must already exist;
+import does not establish authorization, source provenance or cross-release
+compatibility. The six snapshot facts are not complete Native World or
+continuation identity. A matching current destination has only the recorded
+comparison facts, not a proven deterministic equivalent World. There is no
+Native state/World rehydration, replay, generalized state transfer, or
+RunReceipt here. Full World + record restoration remains local using the
+actual private checkpoint owner and its stronger complete resource and
+guarded native clone contract. Portable full-state closure and actual
+production RunReceipt/World association retain their original dependency
+and acceptance gates above.
+
+The actual tests reopen selected text after source retirement and in a fresh
+process create an independently admitted native/record destination, confirm
+the new distinct World identity and unchanged current native state, and
+import the captured record through the actual commit boundary. Wrong pin,
+different actual capture, malformed format/metadata, stale or different
+World facts, different resource, nonempty/stale destination and overwrite
+refuse without recreating any World or replacing the receiver's prior text.

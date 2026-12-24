@@ -1,4 +1,4 @@
-"""Selected passive metadata read through the actual neutral checkpoint owner."""
+"""Selected metadata read and explicit artifact publication through the actual neutral checkpoint owner."""
 
 from __future__ import annotations
 
@@ -12,12 +12,17 @@ from echelon_forge_sdk.contracts.consumer_checkpoint import (
     NEUTRAL_RECORD_CHECKPOINT_EVIDENCE,
     NeutralRecordCheckpointEvidence,
 )
-from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import require_checkpoint_metadata_selection
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
+    NeutralRecordCheckpointTextStateEvidence,
+    require_checkpoint_metadata_selection,
+    require_checkpoint_text_state_selection,
+)
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from python.simulation.neutral_record_transfer import (
     NeutralRecordCheckpoint,
     NeutralRecordTransferError,
     describe_world_record_checkpoint,
+    describe_world_record_checkpoint_text_state,
 )
 
 
@@ -100,8 +105,33 @@ def publish_neutral_record_checkpoint_metadata(
         evidence = service.read()
     finally:
         service.close()
-    data = evidence.metadata.canonical_bytes()
+    _publish_exclusive(path, evidence.metadata.canonical_bytes())
+    return evidence
 
+
+def publish_neutral_record_checkpoint_text_state(
+    checkpoint: NeutralRecordCheckpoint, path: Path, *, selection: PinnedByteSelection,
+) -> NeutralRecordCheckpointTextStateEvidence:
+    """Publish explicitly selected neutral record text and historical metadata only.
+
+    Unlike the metadata-only service this contains caller data. Trusted owner
+    assembly chooses the exact owner and independently pinned state artifact;
+    no raw native state, grants or unrelated records are published.
+    """
+    require_checkpoint_text_state_selection(selection)
+    try:
+        state = describe_world_record_checkpoint_text_state(checkpoint)
+    except NeutralRecordTransferError as error:
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+    data = state.canonical_bytes()
+    if not selection.matches(data):
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "neutral_record.checkpoint_text_state_mismatch")
+    evidence = NeutralRecordCheckpointTextStateEvidence(selection, state)
+    _publish_exclusive(path, data)
+    return evidence
+
+
+def _publish_exclusive(path: Path, data: bytes) -> None:
     temporary_path = None
     try:
         # Stage complete bytes in the destination filesystem, then exclusively
@@ -115,4 +145,3 @@ def publish_neutral_record_checkpoint_metadata(
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
-    return evidence

@@ -134,3 +134,79 @@ RunReceipt。Checkpoint 捕获的私有 World 与历史源 World 不同，二者
 
 若独占硬链接已经成功但移除临时链接失败，调用可能报告 I/O 错误而完整目标已存在。
 不得覆盖重试；应使用独立保留的精确 pin 重新读取目标确认结果。该接口不承诺目录持久确认事务。
+
+## 明确选定的中性文本状态制品与独立记录导入
+
+Checkpoint Owner 另提供一项**包含记录内容**的独立制品，限定于一个中性无
+决策文本记录；它不是原元数据 Consumer Read，也不是可移植 Native
+Checkpoint。可信组装方明确选择实际捕获 Checkpoint 所含文本，在可信捕获
+边界独立保留新制品的精确 Pin 和长度。Schema 为
+`ef.neutral_record.checkpoint_text_state.v1`，仅包含 Schema Version、
+原有规范 `checkpoint_metadata` 对象与该条 `record_text` 字符串；
+不输出其他动态记录、Native World 状态、Policy/Model 可执行数据、
+源 Grant 或活跃 Owner。
+
+```python
+from python.simulation.neutral_record_transfer import (
+    describe_world_record_checkpoint_text_state,
+    import_world_record_checkpoint_text_state,
+)
+from python.simulation.consumer_checkpoint import publish_neutral_record_checkpoint_text_state
+from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
+    read_checkpoint_text_state_file,
+)
+
+# 可信捕获边界通过 describe_world_record_checkpoint_text_state(checkpoint)
+# 明确选定实际文本状态，retained_selection 独立绑定整个新制品的规范字节，
+# 不使用元数据制品 Pin，也不根据候选文件计算预期 Pin。
+published = publish_neutral_record_checkpoint_text_state(
+    checkpoint, record_path, selection=retained_selection,
+)
+# 此后即使原 Checkpoint / 进程已退役：
+reading = read_checkpoint_text_state_file(record_path, selection=retained_selection)
+# destination_world: 独立选定实际当前 Native World 和 Expectation
+# destination_record: 独立准入且当前为空的中性记录 Endpoint
+expected = import_world_record_checkpoint_text_state(
+    reading.state.canonical_bytes(), destination_world, destination_record,
+    selection=retained_selection,
+)
+```
+
+发布重新检查实际私有 Checkpoint 当前性和精确选定内容，复用元数据制品的
+独占本地文件发布机制。SDK-only 读取器限制选定正字节长度最多 65,536，
+解析前校验独立原始 SHA-256 及精确长度，拒绝重复键，复用原有 Checkpoint
+元数据校验，并验证整个规范 v2 编码。精确保留 Unicode Scalar 文本（包括
+换行和未规范化字符）；超限文本或编码后的制品、无法编码的现有文本值明确
+拒绝，不做静默规范化。元数据和文本状态读取器不接受对方格式。字节/格式
+失败通过 `CheckpointTextStateArtifactError` 表示，I/O 错误传播。与上文相同
+的可信本地路径和发布限制仍适用。该制品包含调用方记录的**数据**，没有加密、
+签名，因此需明确选择发布以及存储/访问方式。原元数据读取路径不会自动附带
+文本内容。
+
+文本记录导入是可信调用方串行化的 **Owner 侧**操作，不是 Consumer
+写权限，也不是 `restore_world_record_checkpoint`。重新验证独立选定
+的完整字节制品，复用现有 Owner Resource / Admission 检查来解析实际
+当前已准入中性记录 Member，要求与捕获记录完全相同的 Descriptor/Artifact
+Pin 和当前空接收 Revision，并验证独立选定的实际 Native World 及
+Expectation。六项实际观测快照事实（Step、Cursor、State/RNG Digest、
+Termination、Seed）必须匹配捕获元数据；不匹配不通过推进或迁移 World
+修复。唯一提交边界是现有 `record_world_text`。不从制品重建之前的
+记录或 World Expectation，而将精确文本写入新的实际 Attachment，由 Owner
+返回新记录 Revision。历史身份仍在制品中；新记录的 `copied_from` 不
+宣称发生 World Copy。
+
+目标端提供**自身**独立 Admission / Grant；Resource Pin 相同不等于
+完整 Policy Descriptor / Grant 相同。源 Policy / Role 不被加载或继承。
+接收 Owner 已独立存在；导入不建立授权、发布来源或跨版本兼容。六项快照
+事实并非完整 Native World / Continuation Identity；匹配只说明该实际目标
+的对比事实符合要求，不能证明 World 完全等价或确定性复现。这里未实现
+Native State/World Rehydration、Replay、通用 State Transfer 或 RunReceipt。
+完整 World + Record Restore 仍限定于现有本地私有 Checkpoint Owner 更强的
+完整 Resource 和 Guarded Native Clone 契约；可移植完整状态闭包和实际生产
+RunReceipt / World Association 保留原有依赖与验收门槛。
+
+实际测试在源退役后读取选定制品，在新进程独立构造真实 Native/Record
+接收 Owner，确认目标为新的独立 World，导入不改变当前 Native 状态，并通过
+实际记录提交边界恢复文本。错误 Pin、不同实际捕获、畸形格式/元数据、
+过期或不同 World 事实、不同 Resource、非空/过期接收端及覆盖均拒绝，不
+重建任何 World 或替换接收端先前文本。
